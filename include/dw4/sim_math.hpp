@@ -34,6 +34,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <immintrin.h>
+#include <intrin.h>
+#endif
 
 namespace dw4::sim {
 
@@ -46,11 +50,13 @@ namespace dw4::sim {
 // double ulp toward the error first. Ties sit at bit 29 of the double's
 // fraction for a normal float result and at the odd multiples of 2^-150
 // below 2^-126 (the float's subnormal range). AArch64's fmadd instruction
-// is the correctly rounded operation itself (no libm call).
-inline float fma(float a, float b, float c) noexcept {
-#if defined(__aarch64__)
-    return __builtin_fmaf(a, b, c);
-#else
+// is the correctly rounded operation itself (no libm call); so is x86's
+// FMA3 vfmadd, which MSVC builds (for any x86-64 CPU) take where the CPU
+// has it (the same bits: on the PC the software path made the simulation
+// 10-14 % slower than the host libm's build, docs/ANDROID.md "Phase C
+// leftovers of the determinism"). The software path is detail::fma_float.
+namespace detail {
+inline float fma_float(float a, float b, float c) noexcept {
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #endif
@@ -73,6 +79,29 @@ inline float fma(float a, float b, float c) noexcept {
         if (tie) s = std::bit_cast<double>((error > 0.0) == (s > 0.0) ? bits + 1 : bits - 1);
     }
     return float(s);
+}
+#if defined(_MSC_VER) && defined(_M_X64)
+// FMA3 and the OS saving the AVX state (cpuid 1: ECX bits 12, 27, 28;
+// XCR0 bits 1 and 2), asked once at start-up. (A plain flag, not a local
+// static: its guard cost every call more than the instruction saved. A
+// call before the flag is set takes the software path: the same bits.)
+inline bool detect_fma3() noexcept {
+    int r[4]{};
+    __cpuid(r, 1);
+    const bool fma = (r[2] >> 12) & 1, osxsave = (r[2] >> 27) & 1, avx = (r[2] >> 28) & 1;
+    return fma && osxsave && avx && (_xgetbv(0) & 6) == 6;
+}
+inline const bool cpu_fma3 = detect_fma3();
+#endif
+} // namespace detail
+inline float fma(float a, float b, float c) noexcept {
+#if defined(__aarch64__)
+    return __builtin_fmaf(a, b, c);
+#elif defined(_MSC_VER) && defined(_M_X64)
+    if (detail::cpu_fma3) return _mm_cvtss_f32(_mm_fmadd_ss(_mm_set_ss(a), _mm_set_ss(b), _mm_set_ss(c)));
+    return detail::fma_float(a, b, c);
+#else
+    return detail::fma_float(a, b, c);
 #endif
 }
 // The original's double fmadd: std::fma (correctly rounded everywhere).

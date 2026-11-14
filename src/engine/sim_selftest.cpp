@@ -86,6 +86,9 @@ const char* compute() {
     // rounding would take up to 2^40 + 2^18 (Bionic's x86_64 fmaf did).
     volatile float ta = 256.0f + 0x1p-15f, tb = 256.0f - 0x1p-15f, tc = 0x1p40f + 0x1p17f;
     if (bits(sim::fma(float(ta), float(tb), float(tc))) != bits(0x1p40f + 0x1p17f)) return "sim::fma on a double tie";
+    // (The software path, every platform's fallback, also where an FMA
+    // instruction answers sim::fma.)
+    if (bits(sim::detail::fma_float(float(ta), float(tb), float(tc))) != bits(0x1p40f + 0x1p17f)) return "sim::fma's software path on a double tie";
     // And the double std::fma (correctly rounded on every path but the sign
     // of a zero when a * b underflows completely, never in the game's range).
     volatile double a = 1.0 + 0x1p-27, b = 1.0 - 0x1p-27, c = -1.0;
