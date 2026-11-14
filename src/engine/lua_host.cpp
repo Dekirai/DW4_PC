@@ -1,4 +1,5 @@
 #include "dw4/engine/engine.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/overflow.hpp"
 
@@ -23,7 +24,8 @@ std::optional<std::string> opt_string(const Lua4Value& value) {
 }
 
 std::int32_t to_int(const Lua4Value& value, std::int32_t fallback = 0) {
-    if (value.type() == Lua4Type::Number) return static_cast<std::int32_t>(value.as_number());
+    // (fctiwz's rule for a number out of range, the same on every platform.)
+    if (value.type() == Lua4Type::Number) return sim::to_i32(value.as_number());
     if (value.type() == Lua4Type::String) {
         try { return std::stoi(std::string(value.as_string())); } catch (...) { return fallback; }
     }
@@ -263,8 +265,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // NETsplit(mask [, kind]): a fork with `mask` as the side that goes
         // on (ForkKind: 0 exit, 1 in-stage, 2 give up); 1 when this copy is
         // on that side.
-        const auto mask = std::uint8_t(call.arguments.empty() ? 0 : int(to_number(call.arguments[0])) & 0xF);
-        const int kind = call.arguments.size() > 1 ? int(to_number(call.arguments[1])) : 0;
+        const auto mask = std::uint8_t(call.arguments.empty() ? 0 : sim::to_i32(to_number(call.arguments[0])) & 0xF);
+        const int kind = call.arguments.size() > 1 ? sim::to_i32(to_number(call.arguments[1])) : 0;
         const bool goes_on = online_split(mask, kind == 1 ? ForkKind::in_stage : kind == 2 ? ForkKind::give_up : ForkKind::exit);
         return {Lua4Value::number(goes_on ? 1 : 0)};
     }
@@ -329,9 +331,9 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             ++next;
             char buffer[512];
             if (std::strchr("dic", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), int(to_number(value)));
+                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), int(sim::to_i32(to_number(value))));
             } else if (std::strchr("xXou", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), static_cast<unsigned>(static_cast<long long>(to_number(value))));
+                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), static_cast<unsigned>(sim::to_i64(to_number(value))));
             } else if (std::strchr("eEfgG", conversion)) {
                 std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), to_number(value));
             } else if (conversion == 's' || conversion == 'q') {
@@ -568,7 +570,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
                 value = {column(0), column(1), column(2)};
             } else {
                 constexpr float to_degrees = 57.29577951308232f; // 80424B38 (0x42652EE1)
-                value = {a, std::atan2(m(2, 0), m(2, 2)) * to_degrees + b, c};
+                value = {a, dw4::sim::atan2(m(2, 0), m(2, 2)) * to_degrees + b, c};
             }
         }
         return string_result(vector_string(value));
@@ -868,7 +870,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         packet.ints = {to_int(arg(0)), to_int(arg(1))};
         messenger().send(*this, "PLAYERPOINT", std::nullopt, -1, "GETMATRIXDIRECT", packet);
         const Mat4 m = packet.matrices.empty() ? Mat4{} : packet.matrices[0];
-        const float yaw = std::atan2(m(2, 0), m(2, 2)) * 57.29578f + float(to_number(arg(2)));
+        const float yaw = dw4::sim::atan2(m(2, 0), m(2, 2)) * 57.29578f + float(to_number(arg(2)));
         char buffer[128];
         std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>/V<0,%f,0>", m(3, 0), m(3, 1), m(3, 2), yaw);
         return string_result(buffer);

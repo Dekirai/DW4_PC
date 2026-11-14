@@ -1,4 +1,5 @@
 #include "dw4/sndf.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -68,7 +69,7 @@ constexpr std::uint8_t kSfpPan[128] = {
     125, 125, 126, 126, 126, 126, 126, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127};
 } // namespace
 
-float mix_level(int db10) { return db10 <= -904 ? 0.0f : std::pow(10.0f, float(std::min(db10, 60)) / 200.0f); }
+float mix_level(int db10) { return db10 <= -904 ? 0.0f : dw4::sim::pow(10.0f, float(std::min(db10, 60)) / 200.0f); }
 std::pair<float, float> mix_pan(int pan) {
     pan = std::clamp(pan, 0, 127);
     return {mix_level(kMixPan[pan]), mix_level(kMixPan[127 - pan])};
@@ -477,7 +478,7 @@ void Driver::note_on(int channel, const BankData& bank, const std::shared_ptr<co
     v.aux_left = v.aux_right = 0.0f;
     if (!split->channel_aux && bank.bank->program_type() != 0 && split->aux_a) {
         const double ratio = double(float(split->aux_a) / 127.0f);
-        const float aux = mix_level(int(10.0 * (20.0 * std::log10(ratio))));
+        const float aux = mix_level(int(10.0 * (20.0 * dw4::sim::log10(ratio))));
         v.aux_left = v.left * aux;
         v.aux_right = v.right * aux;
     }

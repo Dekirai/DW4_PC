@@ -1,4 +1,5 @@
 #include "dw4/engine/engine.hpp"
+#include "dw4/sim_math.hpp"
 #include "online_detail.hpp"
 #include "dw4/engine/online_membership.hpp"
 
@@ -900,7 +901,12 @@ std::uint64_t Engine::fingerprint() {
             h *= 0x100000001b3ull;
         }
     };
-    auto mix_value = [&](auto value) { mix(&value, sizeof value); };
+    // (A NaN is hashed as the canonical quiet NaN: x86 and AArch64 make
+    // different ones, dw4/sim_math.hpp.)
+    auto mix_value = [&](auto value) {
+        if constexpr (std::is_floating_point_v<decltype(value)>) value = sim::canonical(value);
+        mix(&value, sizeof value);
+    };
     mix_value(frame_);
     mix_value(time_);
     mix(stage_name_.data(), stage_name_.size());

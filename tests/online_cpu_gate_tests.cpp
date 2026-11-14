@@ -1,7 +1,10 @@
 // The online CPU gate: the CRT's FMA3 choice computed from CPUID words, step
 // for step as __acrt_initialize_fma3 (docs/SEAMLESS.md 6.12), and on this
-// machine the same value the static CRT holds.
+// machine the same value the static CRT holds (diagnostics now); the gate
+// itself is the math self-test (dw4::sim, docs/ANDROID.md).
 #include "online/cpu_gate.hpp"
+
+#include "dw4/engine/sim_selftest.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -50,8 +53,15 @@ void this_machine() {
     const int crt = crt_math_path();
     std::cout << "this machine: computed " << computed << ", the CRT's choice " << crt << '\n';
     check(computed == crt, "the replication gives the CRT's own value on this machine");
-    check((crt == 3) == !online_cpu_refusal().has_value(), "the gate wants exactly 3");
-    if (crt != 3) check(*online_cpu_refusal() == kCpuRefusal, "refusal text");
+    // The gate is the self-test now, whatever the CRT chose.
+    const char* failure = dw4::engine::sim_self_test_failure();
+    std::cout << "the math self-test: " << (failure ? failure : "passed") << '\n';
+#ifdef __ANDROID__
+    check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android stays refused (phase D)");
+#else
+    check((failure == nullptr) == !online_cpu_refusal().has_value(), "the gate wants the self-test");
+    if (failure) check(online_cpu_refusal()->rfind(kSelfTestRefusal, 0) == 0, "refusal text");
+#endif
 }
 } // namespace
 

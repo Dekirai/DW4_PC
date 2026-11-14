@@ -149,6 +149,9 @@ string(REPLACE ";" "," DW4_PINS_JOINED "${DW4_PIN_LIST}")
 if(ANDROID)
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake)
 endif()
+# The simulation's floating-point flags on every compiler and the configure
+# check that they hold (docs/ANDROID.md, "Determinism across platforms").
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sim_flags.cmake)
 
 # Development tools: IGB inspection and logical resource catalog.
 add_executable(dw4_inspect tools/dw4_inspect.cpp)
