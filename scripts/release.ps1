@@ -604,6 +604,8 @@ $script:logFile = Join-Path $logDir 'release.log'
 Write-Log "DW4_PC release $version (commit $commit, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))$(if ($TestSign) { ' TEST' })"
 foreach ($c in $checks) { Write-Log ("  [{0}] {1}: {2}" -f $(if ($c.Ok) { 'ok' } else { 'FAIL' }), $c.Name, $c.Detail) }
 $staging = Join-Path $buildDir 'out'
+# (An earlier run that stopped half-way may have left its outputs there.)
+if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $staging | Out-Null
 $startedEmulator = $null
 $fetchContent = @(
