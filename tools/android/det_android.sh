@@ -40,7 +40,7 @@ fi
 ADB="$ADB -s $SERIAL"
 DATA=${DATA:-/storage/emulated/0/Android/data/org.dw4pc.game/files/data/dw4.iso}
 if [ -z "$SCRIPT" ]; then
-  main_tree=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  main_tree=$(cd "$here" && git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')  # (cd: MSYS_NO_PATHCONV keeps git from reading a POSIX -C path)
   for candidate in "$here/../scripts" "$here/../../work/dref/scripts" "${main_tree:+$(cygpath -u "$main_tree" 2>/dev/null || echo "$main_tree")/work/dref/scripts}"; do
     [ -f "$candidate/newgame_dng101b1.txt" ] && { SCRIPT=$candidate/newgame_dng101b1.txt; break; }
   done
