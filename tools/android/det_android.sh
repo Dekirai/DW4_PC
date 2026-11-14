@@ -8,9 +8,12 @@
 # pipeline as det.sh (grep fingerprint | md5sum | cut -c1-8).
 #
 #   SERIAL   adb serial (default emulator-5580)
+#   ADB      adb (default: adb on the PATH, else platform-tools of $ANDROID_SDK_ROOT, $ANDROID_HOME or the SDK's
+#            default folder %LOCALAPPDATA%\Android\Sdk)
 #   DATA     the disc image on the device (default: the app's own copy, read only:
 #            /storage/emulated/0/Android/data/org.dw4pc.game/files/data/dw4.iso)
-#   SCRIPT   the input script (default work/dref/scripts/newgame_dng101b1.txt of the main checkout)
+#   SCRIPT   the input script (default newgame_dng101b1.txt in work/dref/scripts: next to this copy in
+#            work/dref/checks, else of this checkout, else of the repository's main worktree)
 #   FRAMES   (default 6000)
 #   OUT      local result folder (default: det/det_android_NAME next to the script in work/dref/checks,
 #            else build/phc/det/det_android_NAME of the current folder)
@@ -22,12 +25,29 @@ export MSYS_NO_PATHCONV=1
 exe=$1 name=$2
 [ -f "$exe" ] && [ -n "$name" ] || { echo "usage: det_android.sh EXE NAME"; exit 2; }
 SERIAL=${SERIAL:-emulator-5580}
-ADB="${ADB:-/c/Users/shinz/AppData/Local/Android/Sdk/platform-tools/adb.exe} -s $SERIAL"
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -z "$ADB" ]; then
+  if command -v adb > /dev/null 2>&1; then ADB=adb
+  else
+    for sdk in "$ANDROID_SDK_ROOT" "$ANDROID_HOME" "${LOCALAPPDATA:+$(cygpath -u "$LOCALAPPDATA")/Android/Sdk}"; do
+      for candidate in "$sdk/platform-tools/adb.exe" "$sdk/platform-tools/adb"; do
+        [ -n "$sdk" ] && [ -x "$candidate" ] && { ADB=$candidate; break 2; }
+      done
+    done
+  fi
+  [ -n "$ADB" ] || { echo "det_android.sh: no adb found (set ADB)"; exit 2; }
+fi
+ADB="$ADB -s $SERIAL"
 DATA=${DATA:-/storage/emulated/0/Android/data/org.dw4pc.game/files/data/dw4.iso}
-SCRIPT=${SCRIPT:-/c/Users/shinz/source/repos/DW4_PC/work/dref/scripts/newgame_dng101b1.txt}
+if [ -z "$SCRIPT" ]; then
+  main_tree=$(git -C "$here" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  for candidate in "$here/../scripts" "$here/../../work/dref/scripts" "${main_tree:+$(cygpath -u "$main_tree" 2>/dev/null || echo "$main_tree")/work/dref/scripts}"; do
+    [ -f "$candidate/newgame_dng101b1.txt" ] && { SCRIPT=$candidate/newgame_dng101b1.txt; break; }
+  done
+  [ -n "$SCRIPT" ] || { echo "det_android.sh: newgame_dng101b1.txt not found (set SCRIPT)"; exit 2; }
+fi
 FRAMES=${FRAMES:-6000}
 SDL_LIB=${SDL_LIB:-$(dirname "$exe")/_deps/sdl3-build/libSDL3.so}
-here=$(cd "$(dirname "$0")" && pwd)
 case "$here" in
   */work/dref/checks) OUT=${OUT:-$here/det/det_android_$name} ;;  # next to det.sh's det/det_NAME
   *) OUT=${OUT:-build/phc/det/det_android_$name} ;;
