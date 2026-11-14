@@ -524,5 +524,12 @@ install(FILES licenses/enbrip-MIT.txt DESTINATION licenses)
 if(DW4_BUILD_APP)
   install(FILES licenses/pl_mpeg-MIT.txt DESTINATION licenses)
 endif()
-install(DIRECTORY docs DESTINATION . FILES_MATCHING PATTERN "*.md")
+# The development notes (docs/*.md: round notes, research, plans with local
+# paths and accounts) are no part of the players' package (cmake --install,
+# scripts/release.ps1, docs/RELEASE.md); DW4_INSTALL_DEVELOPER_DOCS=ON puts
+# them in as before.
+option(DW4_INSTALL_DEVELOPER_DOCS "Install the development notes (docs/*.md) with the package" OFF)
+if(DW4_INSTALL_DEVELOPER_DOCS)
+  install(DIRECTORY docs DESTINATION . FILES_MATCHING PATTERN "*.md")
+endif()
 install(FILES tools/verify_game.py DESTINATION tools)

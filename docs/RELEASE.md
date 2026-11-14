@@ -28,7 +28,8 @@ DW4-Online`, read only):
   `cmake --install` into `dist/DW4_PC`: `DW4_PC.exe` (the game, `dw4_game` in
   the build: AGENTS.md's single entry point), `dw4_inspect.exe`,
   `dw4_catalog.exe`, `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md`,
-  `licenses/`, `docs/**.md`, `tools/verify_game.py`.
+  `licenses/`, `docs/**.md`, `tools/verify_game.py` (`docs/` no longer since
+  the review of 14.11.2026, below).
 
 The release zip `DW4_PC-<version>-windows-x64.zip` is that `cmake --install`
 tree with the files at the zip's root as the server's zips, plus the committed
@@ -37,8 +38,22 @@ since the build only copied them next to `build/.../dw4_game.exe`). Against the
 hand-filled folder the game is **`DW4_PC.exe`** instead of `dw4_game.exe`: a
 player extracts the zip into the old folder (settings.ini and saves stay, the
 game finds them next to the new exe) and deletes the old `dw4_game.exe`
-(CHANGELOG says so). Nothing of a player's folder (settings, saves, logs, the
-disc) and nothing game-derived is ever in the zip.
+(the changelog's file list says so, and to point a shortcut at `DW4_PC.exe`).
+Nothing of a player's folder (settings, saves, logs, the disc) and nothing
+game-derived is ever in the zip.
+
+**No development notes in the zip** (since 14.11.2026): `docs/*.md` are the
+port's development notes (round notes, research, plans) with local paths, an
+account name and the website's address; until then the install rule put all
+of them (248 files) into the package, so the first zips through this script
+would have handed them to the players for the first time. The install rule
+leaves them out now (`DW4_INSTALL_DEVELOPER_DOCS=ON` puts them in, for a
+developer's own install). Which documents players get (none, or a short
+player's guide) is the owner's decision; until then the zip holds README,
+LICENSE, THIRD_PARTY_NOTICES, `licenses/`, `lang/` and the tools. `DW4_PC.exe`
+still carries SDL's source file names with the build machine's path (SDL's
+`__FILE__` in its asserts and logs, as every `dw4_game.exe` before; the
+APK's `libmain.so` has none).
 
 ## 2. One release
 
@@ -54,17 +69,24 @@ disc) and nothing game-derived is ever in the zip.
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 
    (`sh scripts/release.sh -DryRun` in Git Bash.) The dry run prints the
-   values and every check and builds nothing. The real run asks for the
-   keystore's password once (or reads it from the environment variable named
-   by `-KeystorePasswordEnv`), takes about 40 minutes at idle priority and
-   stops at the first failed check.
+   values and every check and builds nothing (it asks for no password). The
+   real run asks for the keystore's password at its start, in the preflight
+   (or reads it from the environment variable named by
+   `-KeystorePasswordEnv`), and checks it with `keytool` before anything is
+   built; then it takes about 40 minutes at idle priority and stops at the
+   first failed check. The checkout needs no `android/local.properties`: the
+   Gradle step gets the SDK the preflight found (`ANDROID_HOME`). The
+   preflight's key scan looks at the files git tracks or would add (`git
+   ls-files -co --exclude-standard`), so ignored leftovers of other work (a
+   test run's TLS files under `tools/online_test/.work`) do not stop it.
 3. The Thor's det gate only on the owner's word: `-Device <serial>` (its
    `adb devices` serial). It runs `dw4_det` by `adb shell` (no app, works on a
    locked device) in `/data/local/tmp/dw4c` and removes that folder.
 4. Publish by hand: the zip to the players, the APK sideloaded on the Thor
    (`adb install -r`, or copied over and opened there; an update keeps the
-   app's data), the server values (below) into the server's
-   `appsettings.Production.json` when the server goes with it.
+   app's data; **the first release-signed APK on a device that has a debug
+   APK needs one uninstall**, section 4), the server values (below) into the
+   server's `appsettings.Production.json` when the server goes with it.
 
 `dist/release/<version>/` then holds:
 
@@ -230,12 +252,48 @@ colons, in lower case).
 3. Check each copy once: `keytool -list -v -keystore <copy> -alias dw4pc` must
    print the same `SHA256:` as the original.
 
+**The first release-signed APK on a device with a debug APK** (the owner's
+Thor until then: every APK so far was a debug build). Android installs an
+update only when its certificate is the installed app's, so `adb install -r`
+of the first release-signed APK over a debug one fails with
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Once, on that device:
+
+1. Back up the app's folder: `adb pull /sdcard/Android/data/org.dw4pc.game/files
+   <a folder on the PC>` (the saves, settings.ini, `lang/` with a `game.tsv`,
+   `mods/`; the disc copy `data/dw4.iso` is 1.4 GB and can be imported again
+   from the disc image instead). The remembered online login lies in the
+   app's internal folder and is not kept: log in again afterwards.
+2. Uninstall the debug APK: Settings > Apps > DW4_PC > Uninstall (or `adb
+   uninstall org.dw4pc.game`). The app declares `hasFragileUserData`, so
+   Android asks whether to keep the app's data: keeping it is no help here (a
+   differently signed app does not get it back), the backup is.
+3. Install the release APK and start it once (the first start asks for the
+   disc image and imports it).
+4. Put the backup back into the app's folder the way docs/ANDROID.md shows
+   for a `game.tsv` (`run-as` works only for a debug build, so for the
+   release APK: copy the files with the device's file manager into
+   `Android/data/org.dw4pc.game/files`, or `adb push` into a folder the app
+   made itself), then start the game again.
+
+From then on every update is `adb install -r` (never an uninstall).
+
 **Test signing** (`-TestSign`): the pipeline's test signs with the SDK's debug
 key (`%USERPROFILE%\.android\debug.keystore`, the public password `android`).
 Every output is marked: the folder `dist/release/<version>[-b<N>]-TEST`, the
 APK `...-TESTSIGNED.apk`, `"test_signed": true` in `manifest.json` and a TEST
 line at the top of the changelog. A real run refuses the debug key's
-certificate, so a test-signed APK can never come out as a release.
+certificate, so a test-signed APK can never come out as a release. A test run
+builds no server package, also when the protocol counts as changed:
+`publish.ps1` writes `dist/DW4Online-<version>.zip`, the name of a real server
+release, which a later real run would then refuse to rebuild (two such test
+zips of 14.11.2026 lie in the `android-f` worktree's `dist/`: they are not
+the live 0.1.9 package; deleting them is the owner's choice).
+
+**Open: the version players see.** Players know the releases as "DW4Online
+0.1.x" (the server's changelogs also name the client, "keep playing with the
+0.1.7 client"); this pipeline names packages and changelog "DW4_PC <CMake
+version>" (0.46.0). Which scheme players get is the owner's decision; this
+file and the changelog's first line follow it.
 
 ## 5. Parameters
 
