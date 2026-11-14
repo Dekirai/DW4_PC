@@ -478,7 +478,20 @@ if ($TestSign) {
         $problems += "$Keystore is another project's or the SDK's key (DW4_PC's release key lives in %USERPROFILE%\.dw4-signing)"
     }
     if ($KeystorePasswordEnv -and -not [Environment]::GetEnvironmentVariable($KeystorePasswordEnv)) { $problems += "the environment variable $KeystorePasswordEnv is empty" }
-    Add-Check 'signing' ($problems.Count -eq 0) $(if ($problems) { $problems -join '; ' } else { "$Keystore, alias $KeyAlias, certificate $releaseCert" })
+    # The password now, before anything is built (a wrong one would stop the run after the builds, an unattended
+    # run would wait at the prompt): keytool opens the keystore with it. It stays in memory as a SecureString and
+    # reaches keytool's and apksigner's environment only (never a command line or a file). A dry run asks nothing.
+    $passwordNote = ''
+    if ($problems.Count -eq 0 -and -not $DryRun) {
+        $script:signingSecret = if ($KeystorePasswordEnv) { ConvertTo-SecureString -String ([Environment]::GetEnvironmentVariable($KeystorePasswordEnv)) -AsPlainText -Force } else {
+            Read-Host -AsSecureString "Password of the release keystore $Keystore" }
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($script:signingSecret))
+        $r = Invoke-Capture (Join-Path $javaHome 'bin\keytool.exe') @('-J-Duser.language=en', '-list', '-keystore', $Keystore, '-alias', $KeyAlias, '-storepass:env', 'DW4_SIGNING_PASSWORD') @{ DW4_SIGNING_PASSWORD = $plain }
+        $plain = $null
+        if ($r.ExitCode -ne 0) { $problems += "the password does not open $Keystore (alias $KeyAlias): $(($r.Out + $r.Err).Trim() -replace '\s+', ' ')" }
+        else { $passwordNote = '; the password opens it' }
+    } elseif ($DryRun) { $passwordNote = '; the password is asked and checked when a real run starts' }
+    Add-Check 'signing' ($problems.Count -eq 0) $(if ($problems) { $problems -join '; ' } else { "$Keystore, alias $KeyAlias, certificate $releaseCert$passwordNote" })
 }
 # The APK's ABIs: arm64-v8a only (the AYN Thor); a test run may add x86_64.
 $apkAbis = @('arm64-v8a')
@@ -487,14 +500,15 @@ if ($TestAbis) {
     $abisOk = $TestSign -and ($apkAbis -contains 'arm64-v8a') -and (@($apkAbis | Where-Object { @('arm64-v8a', 'x86_64') -notcontains $_ }).Count -eq 0)
     Add-Check 'ABIs (TEST)' $abisOk "$($apkAbis -join ', ')$(if (-not $TestSign) { ': -TestAbis is for -TestSign runs only (a release is arm64-v8a only)' } elseif (-not $abisOk) { ': arm64-v8a and optionally x86_64' })"
 }
-# No key or signing file anywhere in the checkout (build output and work\ aside).
-$keyFiles = @(Get-ChildItem -LiteralPath $repoRoot -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(build.*|work|dist|\.git)$' } | ForEach-Object {
-    if ($_.PSIsContainer) {
-        Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '\\(\.gradle|\.cxx|build|bin|obj|node_modules)\\' }
-    } else { $_ }
-} | Where-Object { $_.Name -match '(?i)\.(jks|keystore|p12|pfx|pem|key)$|signing.*\.properties$|keystore.*\.properties$' } | ForEach-Object { $_.FullName })
-Add-Check 'no keys in the checkout' ($keyFiles.Count -eq 0) $(if ($keyFiles) { $keyFiles -join ', ' } else { 'none' })
+# No key or signing file in the checkout: every file git tracks or would add (git ls-files: the tracked ones and
+# the untracked ones no .gitignore excludes). Ignored files (build output, a test run's TLS files under
+# tools/online_test/.work) never reach a package; the package checks below look at what does.
+$listed = Invoke-Capture 'git' @('-C', $repoRoot, 'ls-files', '-co', '--exclude-standard')
+if ($listed.ExitCode -ne 0) { Stop-Release "git ls-files: $($listed.Err.Trim())" }
+$keyFiles = @($listed.Out -split "`r?`n" | Where-Object { $_ } |
+    Where-Object { [System.IO.Path]::GetFileName($_) -match '(?i)\.(jks|keystore|p12|pfx|pem|key)$|signing.*\.properties$|keystore.*\.properties$' } |
+    ForEach-Object { Join-Path $repoRoot $_.Replace('/', '\') })
+Add-Check 'no keys in the checkout' ($keyFiles.Count -eq 0) $(if ($keyFiles) { $keyFiles -join ', ' } else { 'none (the files git tracks or would add)' })
 
 # The det gates' devices.
 $emulatorSerial = $Emulator
@@ -537,7 +551,9 @@ if (-not $MinimumClientVersion) {
     if ($protocolChanged -or -not $previous) { $MinimumClientVersion = $version }
     else { $MinimumClientVersion = [string]$previous.server.'Play:MinimumClientVersion' }
 }
-$serverPackage = ($protocolChanged -and -not $SkipServer)
+# (A -TestSign run builds no server package: publish.ps1 writes dist\DW4Online-<version>.zip, the name of a
+# real server release, which a later real run would then refuse to rebuild.)
+$serverPackage = ($protocolChanged -and -not $SkipServer -and -not $TestSign)
 $serverZipInDist = Join-Path $repoRoot "dist\DW4Online-$serverVersion.zip"
 $previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script)' }
 $serverProblem = ''
@@ -546,6 +562,7 @@ if ($serverPackage) {
     elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
 }
 Add-Check 'previous release' ($serverProblem -eq '') "$previousText$(if ($serverProblem) { ": $serverProblem" })"
+if ($TestSign -and $protocolChanged -and -not $SkipServer) { Add-Check 'server (TEST)' $true "the protocol counts as changed ($previousProtocolValue -> $protocol), but a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
 if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
 if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
 
@@ -741,6 +758,8 @@ try {
     }
     Assert-IdleStep 'android_gradle' @(
         "set ""JAVA_HOME=$javaHome""",
+        "set ""ANDROID_HOME=$sdk""",
+        "set ""ANDROID_SDK_ROOT=$sdk""",
         "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
     if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')) -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
     if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
@@ -753,11 +772,9 @@ try {
     if ($TestSign) {
         $signArguments += @('--ks-pass', 'pass:android', '--key-pass', 'pass:android')
     } else {
-        # The password goes to apksigner's environment only (never a command line, a file or this process's environment).
-        $password = if ($KeystorePasswordEnv) { [Environment]::GetEnvironmentVariable($KeystorePasswordEnv) } else {
-            $secure = Read-Host -AsSecureString "Password of the release keystore $Keystore"
-            [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-        }
+        # The password (asked and checked in the preflight) goes to apksigner's environment only (never a command
+        # line, a file or this process's environment).
+        $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($script:signingSecret))
         $signEnvironment['DW4_SIGNING_PASSWORD'] = $password
         $signArguments += @('--ks-pass', 'env:DW4_SIGNING_PASSWORD', '--key-pass', 'env:DW4_SIGNING_PASSWORD')
     }
@@ -852,10 +869,14 @@ try {
         $exe = $Exe
         $out = Join-Path $buildDir "det\det_android_$Label"
         $name = "release_$($shortCommit)_$Label"
-        Assert-IdleStep "det_$Label" @("set SERIAL=$Serial", "set ""ADB=$($adb.Replace('\', '/'))""", "set ""OUT=$($out.Replace('\', '/'))""",
-            "set ""SCRIPT=$($detScript.Replace('\', '/'))""", 'set MSYS_NO_PATHCONV=1',
-            (Join-CmdLine @($bash, $detAndroid.Replace('\', '/'), $exe.Replace('\', '/'), $name)))
-        [void](Invoke-Adb $Serial @('shell', 'rm -rf /data/local/tmp/dw4c'))
+        # (The device's folder goes also when the gate fails: on -Device the owner's Thor.)
+        try {
+            Assert-IdleStep "det_$Label" @("set SERIAL=$Serial", "set ""ADB=$($adb.Replace('\', '/'))""", "set ""OUT=$($out.Replace('\', '/'))""",
+                "set ""SCRIPT=$($detScript.Replace('\', '/'))""", 'set MSYS_NO_PATHCONV=1',
+                (Join-CmdLine @($bash, $detAndroid.Replace('\', '/'), $exe.Replace('\', '/'), $name)))
+        } finally {
+            [void](Invoke-Adb $Serial @('shell', 'rm -rf /data/local/tmp/dw4c'))
+        }
         $runs = Read-DetLines (Join-Path $logDir "det_$Label.log") $Label
         foreach ($i in 1, 2) {
             $identity = Get-RunIdentity (Join-Path $out "run$i.lf.log")
@@ -975,7 +996,7 @@ try {
     $zipSha = Get-Sha256 $zipPath
     $apkSha = Get-Sha256 $apkPath
     $date = Get-Date
-    $notes = if ($hasChangelog) { (Get-Content -Raw -LiteralPath $changelogSource).TrimEnd() } else {
+    $notes = if ($hasChangelog) { (Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource).TrimEnd() } else {
         $log = @()
         if ($previous -and $previous.commit) {
             $r = Invoke-Capture 'git' @('-C', $repoRoot, 'log', '--no-merges', '--format=  - %s', "$($previous.commit)..$commit")
@@ -986,6 +1007,7 @@ try {
     }
     $footer = @('', 'Files',
         "* Windows: $zipName (SHA-256 $zipSha): extract it into your game folder (settings.ini and saves stay); start DW4_PC.exe",
+        "  (An older dw4_game.exe in that folder is the previous version: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* Online protocol $protocol, LAN protocol $lanProtocol; both built from commit $commit")
     if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
