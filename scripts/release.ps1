@@ -169,8 +169,11 @@ function Invoke-Capture([string]$File, [string[]]$Arguments = @(), [hashtable]$E
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    # (stdin closed at once: a tool that reads it must not wait on this process's input, e.g. a pipe from Git Bash)
+    $psi.RedirectStandardInput = $true
     foreach ($key in $Environment.Keys) { $psi.EnvironmentVariables[$key] = [string]$Environment[$key] }
     $process = [System.Diagnostics.Process]::Start($psi)
+    $process.StandardInput.Close()
     $out = $process.StandardOutput.ReadToEndAsync()
     $err = $process.StandardError.ReadToEndAsync()
     if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
@@ -187,16 +190,21 @@ function ConvertTo-CmdArgument([string]$Value) {
 }
 
 # A long step as a .cmd file of its own, run at idle priority (start /low: every child process inherits it) with
-# its output in logs\<name>.log. Returns the exit code.
+# its output in logs\<name>.log and no input. Returns the exit code (start /b /wait does not pass it on: a small
+# wrapper writes it into logs\<name>.exitcode).
 function Invoke-IdleStep([string]$Name, [string[]]$Lines) {
     $cmdFile = Join-Path $logDir "$Name.cmd"
+    $runFile = Join-Path $logDir "$Name.run.cmd"
+    $codeFile = Join-Path $logDir "$Name.exitcode"
     $log = Join-Path $logDir "$Name.log"
-    $body = @('@echo off', 'setlocal') + $Lines + @('exit /b %errorlevel%')
-    Set-Content -LiteralPath $cmdFile -Value $body -Encoding ascii
+    Set-Content -LiteralPath $cmdFile -Value (@('@echo off', 'setlocal') + $Lines + @('exit /b %errorlevel%')) -Encoding ascii
+    Set-Content -LiteralPath $runFile -Encoding ascii -Value @('@echo off', "call ""$cmdFile"" < nul > ""$log"" 2>&1",
+        "> ""$codeFile"" echo %errorlevel%")
+    if (Test-Path -LiteralPath $codeFile) { Remove-Item -LiteralPath $codeFile -Force }
     Write-Log "   $Name (log: $log)"
     $started = Get-Date
-    & $env:ComSpec /d /c start """""" /low /b /wait $env:ComSpec /d /c """$cmdFile"" > ""$log"" 2>&1"
-    $code = $LASTEXITCODE
+    $null = & $env:ComSpec /d /c start """""" /low /b /wait $env:ComSpec /d /c $runFile
+    $code = if (Test-Path -LiteralPath $codeFile) { [int](Get-Content -LiteralPath $codeFile -TotalCount 1).Trim() } else { -1 }
     Write-Log ("   {0}: exit {1}, {2:N0} s" -f $Name, $code, ((Get-Date) - $started).TotalSeconds)
     return $code
 }
@@ -628,8 +636,8 @@ function Invoke-Adb([string]$Serial, [string[]]$Arguments, [int]$TimeoutSeconds 
 function Start-Emulator {
     Write-Log "   starting AVD $Avd headless as $emulatorSerial (idle priority)"
     $emuLog = Join-Path $logDir 'emulator.log'
-    $line = (Join-CmdLine @($emulatorExe, '-avd', $Avd, '-no-window', '-no-audio', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-no-boot-anim', '-port', "$EmulatorPort")) + " > ""$emuLog"" 2>&1"
-    & $env:ComSpec /d /c "start """" /low /b $line"
+    $line = (Join-CmdLine @($emulatorExe, '-avd', $Avd, '-no-window', '-no-audio', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-no-boot-anim', '-port', "$EmulatorPort")) + " < nul > ""$emuLog"" 2>&1"
+    $null = & $env:ComSpec /d /c "start """" /low /b $line"
     $deadline = (Get-Date).AddSeconds(900)
     do {
         Start-Sleep -Seconds 5
