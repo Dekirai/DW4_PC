@@ -931,10 +931,10 @@ changed on this branch).
   where fdlibm 5.3 has `|x| - 1`; over- and underflow in that branch are
   unsigned as in fdlibm 5.3, also for a negative `x` and an odd integer `y`:
   `pow(-2, 2^33 + 1)` is +inf, `pow(-0.5, 2^33 + 1)` +0). The table
-  reduction beyond `2^20 pi / 2` (`ix > 0x413921fb`: `__kernel_rem_pio2`)
-  is not transcribed; an exact IEEE remainder takes its place (the same on
-  every platform, hash c610a3ce3880bd0d on the PC, the emulator and the
-  Thor, not the original's; the game's angles never get there).
+  reduction beyond `2^20 pi / 2` (`ix > 0x413921fb`: `__kernel_rem_pio2`
+  800A10F0) is transcribed too since lane C2 (until then an exact IEEE
+  remainder stood in for it; the game's angles never get there; "Phase C
+  leftovers of the determinism").
 - **Golden vectors from the DOL itself**: `tools/msl_golden.py` is a small
   PowerPC interpreter that runs the DOL's own instructions of these routines
   (the player's `main.dol`; every floating point instruction rounded once,
@@ -974,9 +974,10 @@ changed on this branch).
   (and makes 0 of a NaN), C++ calls it undefined. `dw4::sim::to_i32` /
   `to_i64` follow the Gekko's `fctiwz` (truncation, saturation, NaN gives
   INT_MIN); the Lua number conversions use them (`to_int`, the status mask
-  and kind, `string.format`'s `%d` and `%x`). Other conversions were not
-  audited one by one; the UBSan run below looks for out-of-range ones at
-  run time.
+  and kind, `string.format`'s `%d` and `%x`). Since lane C2 every other
+  conversion of the simulation targets is audited ("Phase C leftovers of
+  the determinism"); the UBSan run below looks for out-of-range ones at run
+  time.
 - **Compiler flags** (`cmake/sim_flags.cmake`): Clang and GCC build
   `dw4_core`, `dw4_engine` and `dw4_online` with `-ffp-contract=off
   -fno-fast-math -fsigned-char` (Clang contracts `a * b + c` into fused
@@ -1188,15 +1189,113 @@ dng102b1; newgame_lobby is work/dref's new game into the lobby.
   different fingerprint); det.sh makes both folders, segments.sh only
   `Card A` (and so does `seg_android.sh`).
 
+### Phase C leftovers of the determinism (lane C2, 14.11.2026)
+
+**The cost of the MSL path** (the merge rule's measurement). The same
+headless routes with `dw4_det` (RelWithDebInfo) of this branch and of its
+parent (add95de4: feat-android 0dc24e67 with the det harness, the host
+libm), run one after the other, alternating, by `work/c2/step_bench.sh`
+(local; `step_bench_pc.sh` on the PC): `det_walk3` (22,000 frames) and the
+first 38,000 frames of r25c's segment p5 (the battles of stag0301; the two
+builds part only at frame 38,540 there), means of 4 and 3 rounds, wall time
+per frame (the start-up, 55-65 ms on Android, included):
+
+| | det_walk3, host libm | MSL | p5 38,000, host libm | MSL |
+| --- | --- | --- | --- | --- |
+| Thor (arm64) | 83.6 us | 83.0 us (-0.7 %) | 213.4 us | 211.5 us (-0.9 %) |
+| x86_64 emulator (WHPX) | 213.6 us | 208.0 us (-2.6 %) | 464.6 us | 453.0 us (-2.5 %) |
+| PC (MSVC, idle priority) | 133 us | 147 us (+10 %) | 312 us | 357 us (+14 %) |
+
+(PC: per frame without the 0.7 s start-up; the host libm side is a PC build
+of `feat-android-cux`, whose simulation is the parent's.) On Android the
+MSL routines cost nothing: Bionic's libm (and on x86_64 its software
+`fmaf`) is no faster, and AArch64's `sim::fma` is the `fmadd` instruction.
+The PC pays 10-14 %: its UCRT takes the FMA3 paths and the hardware `fmaf`,
+while the MSL file is built `/fp:strict` and `sim::fma`'s float case is the
+software TwoSum path on x86 (no runtime choice of the FMA3 instruction,
+which would give the same bits). In absolute terms that is 0.01-0.05 ms per
+step at a budget of 16.7 ms; online it lowers the replay rate (the
+catch-up after a join) by about an eighth on the PC. A first run of the
+fe2dae4d head on the Thor gave the same picture (walk3 1,831 / 1,826 ms, p5
+8,138 / 7,997 ms).
+
+**`__kernel_rem_pio2` transcribed.** `__ieee754_rem_pio2`'s large branch
+(|x| beyond 2^20 pi/2 cut into three 24-bit pieces) and `__kernel_rem_pio2`
+800A10F0 (fdlibm 5.3's `k_rem_pio2.c`, prec 2) replace the exact IEEE
+remainder: CodeWarrior's fused multiply-adds (the products' sums, the
+24-bit splits, the trim below 8) as the DOL has them, fdlibm's tables (the
+DOL's at 80413BC8, 80413D50 and 80413D60 equal them). `tools/msl_golden.py`
+runs the routine now (stmw / lmw, CTR loops, integer division were
+missing): all 8,496 of its results for sin, cos and tan (both signs, a
+random argument per exponent from 21 to 1023 and 400 more, 2^20 pi/2
+itself, 1e22, the largest double, 6381956970095103 * 2^797) match the C++
+bit for bit on the PC, the emulator and the Thor; 300 of them joined
+`tests/msl_edge_vectors.txt` (ctest `msl_math_vectors`). The sweep hashes
+are unchanged (their arguments stay below 2e5).
+
+**Float-to-integer conversions outside the Lua bridge.** Every
+`FloatingToIntegral` conversion of `dw4_core`, `dw4_engine` and `dw4_online`
+from clang's AST (`work/c2/f2i_scan.py`, local: 97 sites; Data Overflow's
+36 left alone, paused). Routed through `sim::to_i32` / `to_i64` (fctiwz:
+truncated, saturated, NaN INT_MIN; the plain cast's result everywhere
+inside the range): the Lua arguments taken as ints (GameSystem's
+`arg_int`, the MAT slot and mask, the exit ports' point, `strfind`'s
+start), the collision grid's cells (`CollisionWorld::grid_cell`; a box over
+more than 2^20 cells, which only a runaway position makes, takes the grid's
+lists inside it instead of walking every cell: the same lists) and the
+water grid's cell, the 30.8 clocks (`scaled_clock`, the node clocks,
+`motion_timer`: NaN as x86 gave it), `frames_to_time`, the demo length and
+the shake timers, the aux send words, the random wait span, the stepped
+key index, the CRI fade index. A Lua number's text (`text_of`) is
+`sim::number_text`: integer digits only below 2^63, else "%f" (before, a
+`long long` of 1e20 or inf: LLONG_MIN on x86). The AX mix's 16-bit output
+is `sim::to_pcm16`: `std::lrint` returns a `long`, 32 bits on Windows and
+64 on Android, so an overloaded sample beyond 2^31 went to opposite ends;
+the float is saturated first now (the same samples as before in the
+range, checked over -40,000..40,000 in quarter steps). In range by
+construction and left as they are: the GX colour bytes (clamped first),
+the ADX predictor coefficients, the AX dB table, the SNDF levels (a send
+of 0 never reaches the log), the disc timings, the shadow border
+(constexpr), the movie frame, `msl_math`'s own; the online client's timing
+and statistics (`session`, `pacing`, `net_stats`, `character`) and the
+wire's stick steps (`pad_wire`, from a stick in -1..1) are no simulation
+input. Tests: msl_math's `conversion_sites`.
+
+A first version took every grid list for any box over more cells than the
+grid held lists, also while a stage's triangles were indexed (an empty grid
+then: a triangle went into no cell). det, the save state suite and ctest
+did not notice; r25c's segment p5 did (its campaign bot stalled in
+stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
+2^20 cells as before.
+
+**Checks of the head** (0b7374d6; logs in `build/phe/` of the worktree):
+
+- PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 80 of 80 (the
+  new checks in `msl_math`, 1,804 vectors in `msl_math_vectors`); det
+  (a private copy of det.sh at idle priority) twice: 4004f056 / 396cb219 in
+  all four runs; the save state suite 17 of 17; r25c 10 of 10 segments,
+  **1,725,856 frames** (p5 156,739): the reference holds.
+- The emulator (`dw4cux33`): `dw4_det` x86_64 by `det_android.sh` twice:
+  4004f056 / 396cb219 in all four runs; `msl_math_tests` x86_64 (linked
+  against the det build's libraries, `work/c2/msl_android.sh`): 136 checks
+  passed, 10,300 vectors without a mismatch, the sweep hashes as before.
+- The Thor (`adb shell`, thor.lock, the lock screen still secure, battery
+  80 %, thermal status 0): `dw4_det` arm64 twice: 4004f056 / 396cb219 in
+  all four runs; `msl_math_tests` arm64: 136 checks, 10,300 vectors without
+  a mismatch, the same sweep hashes; `/data/local/tmp/dw4c` removed.
+
 ### Open after C1 and C2
 
 - The merge into main: its own online protocol bump after the I1b release
-  (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit and
-  the cost of the MSL path re-measured (not measured here).
+  (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit (the
+  cost of the MSL path: measured in lane C2, "Phase C leftovers of the
+  determinism").
 - Data Overflow (paused) still calls the host libm in 30 places.
 - `__kernel_rem_pio2` (arguments beyond `2^20 pi / 2`) is not transcribed.
+  (Done in lane C2.)
 - Float-to-integer conversions outside the Lua bridge were not audited one
-  by one (UBSan found none out of range on the routes above).
+  by one (UBSan found none out of range on the routes above). (Done in lane
+  C2, but Data Overflow's: paused.)
 - In-game parity on the Thor (C3), the lower screen (E) and online on
   Android (D) are not part of this branch.
 
