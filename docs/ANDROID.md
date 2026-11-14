@@ -914,7 +914,8 @@ changed on this branch).
   (TwoSum); a sum exactly on a float tie with an error moves one double ulp
   toward the error before the rounding to float (ties at bit 29 of the
   double's fraction, in the float's subnormal range at the odd multiples of
-  2^-150). AArch64 uses its `fmadd` instruction (correctly rounded itself).
+  2^-150). AArch64 uses its `fmadd` instruction (correctly rounded itself),
+  an MSVC build FMA3's `vfmadd` where the CPU has it (since lane C2).
   Mixed argument types do not compile (a deleted overload: they would
   quietly take the double operation and round twice). The double `std::fma`
   is correctly rounded everywhere except the sign of a zero when `a * b`
@@ -1198,25 +1199,32 @@ libm), run one after the other, alternating, by `work/c2/step_bench.sh`
 (local; `step_bench_pc.sh` on the PC): `det_walk3` (22,000 frames) and the
 first 38,000 frames of r25c's segment p5 (the battles of stag0301; the two
 builds part only at frame 38,540 there), means of 4 and 3 rounds, wall time
-per frame (the start-up, 55-65 ms on Android, included):
+per frame (the start-up included: 55-65 ms on Android, 0.7 s on the PC):
 
 | | det_walk3, host libm | MSL | p5 38,000, host libm | MSL |
 | --- | --- | --- | --- | --- |
 | Thor (arm64) | 83.6 us | 83.0 us (-0.7 %) | 213.4 us | 211.5 us (-0.9 %) |
 | x86_64 emulator (WHPX) | 213.6 us | 208.0 us (-2.6 %) | 464.6 us | 453.0 us (-2.5 %) |
-| PC (MSVC, idle priority) | 133 us | 147 us (+10 %) | 312 us | 357 us (+14 %) |
+| PC (MSVC, idle priority), `sim::fma` in software | 164.8 us | 179.5 us (+8.9 %) | 330.4 us | 376.0 us (+13.8 %) |
+| PC, `sim::fma` by FMA3 (since 14.11.2026) | 164.1 us | 160.2 us (-2.4 %) | 336.1 us | 332.4 us (-1.1 %) |
 
-(PC: per frame without the 0.7 s start-up; the host libm side is a PC build
-of `feat-android-cux`, whose simulation is the parent's.) On Android the
-MSL routines cost nothing: Bionic's libm (and on x86_64 its software
-`fmaf`) is no faster, and AArch64's `sim::fma` is the `fmadd` instruction.
-The PC pays 10-14 %: its UCRT takes the FMA3 paths and the hardware `fmaf`,
-while the MSL file is built `/fp:strict` and `sim::fma`'s float case is the
-software TwoSum path on x86 (no runtime choice of the FMA3 instruction,
-which would give the same bits). In absolute terms that is 0.01-0.05 ms per
-step at a budget of 16.7 ms; online it lowers the replay rate (the
-catch-up after a join) by about an eighth on the PC. A first run of the
-fe2dae4d head on the Thor gave the same picture (walk3 1,831 / 1,826 ms, p5
+(The host libm side on the PC is a PC build of `feat-android-cux`, whose
+simulation is the parent's.) On Android the MSL routines cost nothing:
+Bionic's libm (and on x86_64 its software `fmaf`) is no faster, and
+AArch64's `sim::fma` is the `fmadd` instruction. On the PC the cost was
+`sim::fma`'s float case, the software TwoSum path on x86: an experiment
+build (not committed) with UCRT's `fmaf` there ran walk3 in 3,638 ms
+instead of 3,951 and p5 in 12,707 ms instead of 14,425, as fast as the host
+libm's build, with the same det pair. So MSVC builds now take FMA3's
+`vfmadd` (`_mm_fmadd_ss`: correctly rounded, the same bits) where the CPU
+has it (`cpuid`: FMA, OSXSAVE, AVX; XCR0's SSE and AVX state; asked once
+at start-up into a plain flag, as a function-local static its guard cost
+more than the instruction saved: +8 % / +5 %), and the software path
+(`sim::detail::fma_float`, the fallback; the start-up self-test, the tie
+vectors and the 2,000,000 operands check it too) elsewhere; Clang builds
+are unchanged (AArch64 `fmadd`, x86_64 the software path). With it the MSL
+path costs nothing measurable on the PC either. A first run of the fe2dae4d
+head on the Thor gave the same picture as above (walk3 1,831 / 1,826 ms, p5
 8,138 / 7,997 ms).
 
 **`__kernel_rem_pio2` transcribed.** `__ieee754_rem_pio2`'s large branch
@@ -1268,20 +1276,24 @@ did not notice; r25c's segment p5 did (its campaign bot stalled in
 stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
 2^20 cells as before.
 
-**Checks of the head** (0b7374d6; logs in `build/phe/` of the worktree):
+**Checks of the head** (5356313f, the code of this round; logs in
+`build/phe/` of the worktree):
 
-- PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 80 of 80 (the
-  new checks in `msl_math`, 1,804 vectors in `msl_math_vectors`); det
-  (a private copy of det.sh at idle priority) twice: 4004f056 / 396cb219 in
-  all four runs; the save state suite 17 of 17; r25c 10 of 10 segments,
-  **1,725,856 frames** (p5 156,739): the reference holds.
+- PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 80 of 80
+  (`msl_math` with the new checks: 143; `msl_math_vectors`: 1,804 vectors);
+  the 8,496 large-argument vectors without a mismatch; det (a private copy
+  of det.sh at idle priority) twice: 4004f056 / 396cb219 in all four runs;
+  the save state suite 17 of 17; r25c 10 of 10 segments, **1,725,856
+  frames** (p5 156,739): the reference holds (wall time 355 s in parallel,
+  431 s with the software fma).
 - The emulator (`dw4cux33`): `dw4_det` x86_64 by `det_android.sh` twice:
   4004f056 / 396cb219 in all four runs; `msl_math_tests` x86_64 (linked
-  against the det build's libraries, `work/c2/msl_android.sh`): 136 checks
-  passed, 10,300 vectors without a mismatch, the sweep hashes as before.
-- The Thor (`adb shell`, thor.lock, the lock screen still secure, battery
+  against the det build's libraries, `work/c2/msl_android.sh`): 141 checks
+  passed, 10,300 vectors without a mismatch (Bionic's own `fmaf` still
+  misses 221 of the 353 fmaf lines), the sweep hashes as before.
+- The Thor (`adb shell`, thor.lock; the lock screen still shown, battery
   80 %, thermal status 0): `dw4_det` arm64 twice: 4004f056 / 396cb219 in
-  all four runs; `msl_math_tests` arm64: 136 checks, 10,300 vectors without
+  all four runs; `msl_math_tests` arm64: 141 checks, 10,300 vectors without
   a mismatch, the same sweep hashes; `/data/local/tmp/dw4c` removed.
 
 ### Open after C1 and C2
