@@ -53,7 +53,16 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+// The headless det executable (docs/ANDROID.md, "The det runs on Android"):
+// a plain program for adb shell, main is its own.
+#define SDL_MAIN_HANDLED 1
+#include <SDL3/SDL_main.h>
+// Without SDLActivity, SDL's Android event pump waits for lifecycle events
+// that never come (Android_WaitLifecycleEvent on a semaphore Java makes): a
+// det run reads no events.
+#define SDL_PollEvent(event) (static_cast<void>(event), false)
+#elif defined(SDL_PLATFORM_ANDROID)
 // (SDLActivity calls SDL_main in libmain.so: main below is renamed to it.)
 #include <SDL3/SDL_main.h>
 #endif
@@ -1663,7 +1672,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         {
             std::filesystem::path lang_root = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "lang";
             if (const char* folder = std::getenv("DW4_LANG_DIR"); folder && *folder && options.smoke_frames) lang_root = std::filesystem::u8path(folder);
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
             // (Android: the APK's packs into lang/ of the app's folder first,
             // as the PC build copies them next to the program.)
             else
@@ -3461,10 +3470,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
                     // With the system generator's state (not in the netplay
                     // fingerprint): a draw more or less shows up here first.
+                    // The generator's text through FNV-1a 64 (the value MSVC's
+                    // std::hash<std::string> gives on x64; libc++'s std::hash
+                    // differs, and the line must be the same on every platform).
                     std::ostringstream random;
                     random << dw4::engine::fight::generator();
-                    std::printf("[%d] fingerprint %016llx random %016zx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
-                                std::hash<std::string>{}(random.str()));
+                    std::uint64_t random_hash = 0xcbf29ce484222325ull;
+                    for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
+                    std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
+                                static_cast<unsigned long long>(random_hash));
                     // DW4_TRACE_NET=1 (Data Overflow's isolation check, SURVIVAL.md
                     // T3): the net fingerprint (the generator, the models' turns, the
                     // sound's random value, ...) and the running stage's canonical
@@ -5288,7 +5302,12 @@ int save_command(const Options& options, dw4::game::Settings& settings) {
 } // namespace
 
 int main(int argc, char** argv) {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+    // (No SDLActivity: the output stays on stdout / stderr. SDL_Init's log
+    // of the app's name would ask Java for the package name without it.)
+    SDL_SetMainReady();
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "dw4_det");
+#elif defined(SDL_PLATFORM_ANDROID)
     dw4::game::route_output_to_logcat();
 #endif
     // Test runs and the converter never open dialogs (they run unattended).
@@ -5299,7 +5318,7 @@ int main(int argc, char** argv) {
             std::string_view(argv[i]) == "--export-presence-art")
             interactive = false;
     try {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
         if (const std::string problem = dw4::game::app_root_problem(); !problem.empty()) throw std::runtime_error(problem);
 #endif
         Options options;

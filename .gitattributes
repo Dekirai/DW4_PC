@@ -12,3 +12,4 @@
 /android/*.sh text eol=lf
 /android/*.bat text eol=crlf
 /android/*.cmd text eol=crlf
+/tools/android/*.sh text eol=lf
