@@ -1110,7 +1110,10 @@ dng102b1; newgame_lobby is work/dref's new game into the lobby.
   same pairs as above. A three-line probe built the same way reports its
   out-of-range conversion and its 41-bit shift, so the checks are active.
 - No ctest golden value moved (the suites pass unchanged); the APK builds
-  offline with Gradle as before (`assembleDebug`, both ABIs).
+  offline with Gradle as before (`assembleDebug`, both ABIs). `git
+  merge-tree` of the head with int-i1b 446595aa, feat-remaster 150f42a2 and
+  main 12f6a1a8: no conflict (`sim_selftest.cpp` joins `dw4_engine` on a
+  line of its own, next to int-i1b's new engine source).
 - A harness trap found on the way: a card folder with `Card B` makes the
   title's slot select show a second slot mark (a generated model, so a
   different fingerprint); det.sh makes both folders, segments.sh only
