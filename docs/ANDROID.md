@@ -685,6 +685,8 @@ renderer section). Checked:
 
 ### Open for phase C (and later)
 
+(What phase C did of this list and what is left: "Phase C status" below.)
+
 - Depth read-back for the name tags on GLES; a debug walk through every
   menu with `DW4_GL_CHECK=1` (the title, the new game, the dungeon, the F1
   menu and the Graphics options are checked, 14.11.2026).
@@ -1374,6 +1376,121 @@ closes), with these differences:
 - The online screens on the Thor at their window-height size (24 px text):
   the owner's judgement.
 
+## Phase C status (14.11.2026)
+
+Both lanes of phase C are merged into feat-android: `feat-android-cdet`
+(b98f0b49, merge commit c05978f3) and `feat-android-cux` (36f03340, merge
+commit abc45a3c). The lane branches stay as they are, so the player's side
+can reach main without the determinism part. The one conflict was
+`online_presentation_env()` in `src/engine/online.cpp`, where both lanes
+added test switches to the same list (`DW4_APP_ROOT`; `DW4_UI_SCALE`,
+`DW4_TOUCH_UI`, `DW4_FRAME_STATS`): both kept. The UX lane's JNI helpers
+(`android_set_frame_rate`, `android_restart_text_input`) return at once
+without a JNIEnv and `android_property` needs no Java side, so the det
+lane's `dw4_det` builds and runs with them (checked below).
+
+### The rule for merging into main
+
+- **The determinism part** (`feat-android-cdet`; and so feat-android from
+  c05978f3 on) changes simulation results: r25c's segment p5 takes another
+  course. It reaches main or int-i1b only **with its own online protocol
+  bump after the I1b release**, together with S4's two-machine test kit
+  and a measurement of the MSL path's cost (docs/SEAMLESS.md, 6.12 and
+  S4): a client whose simulation calls the host libm must never meet one
+  that calls MSL. With it the PC's references are: the det pair 4004f056 /
+  396cb219 (unchanged), r25c 1,725,856 frames (p5 156,739; checkpoint set
+  r25c itself unchanged), ctest 79.
+- **The player's side** (`feat-android-cux`) changes no simulation result:
+  its simulation-side additions are a test switch (`DW4_CAMPAIGN_SAVE_NOW`)
+  and the L2 / R2 keys of a real pad folded into its trigger axes (input,
+  not math); its det pair is the old one. It may go to main before the
+  determinism part, with phases A and B under it (feat-android 0dc24e67,
+  which it starts from), after the usual review and the owner's look at it
+  on the Thor in the game.
+- feat-android as a whole therefore goes to main only with the determinism
+  part. If `feat-android-cux` went first, merging the rest later meets the
+  `online_presentation_env` conflict once more: keep both lines.
+
+### Done (the phase plan's items)
+
+| Item | State |
+| --- | --- |
+| C1: `dw4::sim` at every simulation and audio math call (43 calls in 13 files, the test bots' 122), MSL tan / exp / log / log10 / pow from the DOL, canonical NaN in every hash, fctiwz conversions, the configure check of the floating-point flags, the start-up self-test as the online gate | done ("Determinism across platforms") |
+| C2: the det runs on Android (`dw4_det` by `adb shell`, `det_android.sh`; the APK by `dw4args`) | done |
+| Done when 1: the det pair the same on the PC, the x86_64 emulator and the Thor | done: 4004f056 / 396cb219 everywhere (the re-based pair is the old one) |
+| Done when 2: multi-stage scripts PC = Thor | done: det_walk3, newgame_lobby, all ten r25c segments (5,748 fingerprint lines) |
+| Done when 3: a clean UBSan run on the emulator | done |
+| C3 input: the AYN Thor's prompt family with the device's controller style, L2 / R2 once in every mode, the system keyboard for text fields (password kind), the menus at the display's scale | done on the emulator and the PC |
+| C3 lifecycle: settings saved and the game paused in the background, no catch-up afterwards, real low-memory warnings only | done on the emulator |
+| C3 frame pacing: 60 Hz asked of the display (`Surface.setFrameRate`) | done on the emulator (the Thor's panel runs 60 Hz under the owner's Smooth Display 60) |
+| C3 saves: the GCI round trip PC / emulator / PC; save states between x86-64 and arm64; settings.ini's Android defaults | done (the arm64 GCI turn is open) |
+| Phase B's open points: immersive full screen, the menus' size, a visible menu button for touch, the PC-only F1 entries (Fullscreen, window sizes, the WinUSB adapter) hidden on Android, `LOW_MEMORY` | done ("Dump textures" stays: it writes into the app's folder) |
+| GPU cost of the kept picture and the Sharpening option on the Thor | measured with gles_check (0.1 / 0.4 ms GPU at 4x MSAA): no GLES default changed |
+
+### Left
+
+- **On the Thor in the game** (its lock screen is secure, so it needs the
+  owner or an unlocked device): the title, F1 by the Back button, the
+  immersive window and its log line, the menus at 231 %, the touch button,
+  the Thor prompts and the controller style switched (one getevent capture
+  of the printed A in each style), L2 / R2 in Digital and Both, HOME and
+  the app switcher, the system keyboard, the language switch with the
+  owner's game.tsv, a 4x multisampled surface with the kept picture and
+  Sharpening, a texture pack (BC formats compressed on Adreno),
+  `DW4_FRAME_STATS` in the intro, the title and the det route, and the
+  owner's checklist (done when 4): a new game, the first dungeon, a save,
+  loaded on the PC and back (the arm64 turn of the save round trip).
+- **Done when 5**: the reference scenes at a steady 60 fps on the Thor;
+  measured with an optimized native build (the debug APK's native code is
+  built without optimization).
+- The printed icons of START / SELECT; `persist.sys.gamepad.type` 1 =
+  Xbox is assumed (only 0 = Standard was seen).
+- The name tags' depth test on GLES (no depth read-back yet); a walk
+  through every menu with `DW4_GL_CHECK=1`; a provoked context loss; a
+  full and an unmounted external storage; the RVZ import on a device; the
+  per-item skinning palette upload on the Thor (not measured).
+- Mods, PNG texture packs and offline achievements on Android (plan C3):
+  not checked yet.
+- The online screens' text size on the Thor (24 px, sized by the window's
+  height): the owner's judgement.
+- Determinism leftovers: Data Overflow (paused) still calls the host libm
+  in 30 places; `__kernel_rem_pio2` is not transcribed (an exact IEEE
+  remainder instead); float-to-integer conversions outside the Lua bridge
+  are not audited one by one (UBSan found none out of range).
+- Not phase C: online on Android (phase D), the lower screen (phase E).
+
+### Checks of the merged head (14.11.2026)
+
+- **The PC** (`build/Clean` from scratch, MSVC, idle priority, 6 jobs):
+  `ctest` 79 of 79; `det.sh` twice on an exe copy, 4004f056 / 396cb219 in
+  both runs both times (`math self-test: passed`); the save state suite 17
+  of 17; hidden UI runs of the Thor's look (1920 x 1080,
+  `DW4_UI_SCALE=231`, `DW4_PROMPTS=thor`, `DW4_TOUCH_UI=1`: the Controls
+  tab, the name entry) byte for byte the UX lane's pictures, 0 GL errors.
+- **Gradle** `assembleDebug --offline` (idle priority, `--max-workers=1`,
+  `-Pdw4.nativeJobs=6`): the debug APK (48.0 MB, both ABIs), its only
+  assets `lang/de/language.ini` and `textures.tsv`.
+- **The emulator** (`dw4cux33`, `-gpu host`, headless; `install -r` over
+  the earlier APK, the disc copy stayed): `math self-test: passed`, `ui:
+  menus at 231 %`, `window: 1920x1080, status bar hidden, navigation bar
+  hidden, display 0 at 60.00 Hz`; the touch button at the start; F1 opened
+  and closed by the Back key; HOME and back (the lifecycle lines, `trim
+  memory level 20 ... not passed on`, `the game goes on`, the bars hidden
+  again); a silent scripted run (`--mute --smoke-test 4300`,
+  newgame_dng101b1, `DW4_PROMPTS=thor`): the name entry with the Thor
+  prompts, the dungeon, `GL error check: 0 errors in 4300 checks`; 59-60
+  presents/s at 16.7 ms in the intro; no error line in logcat. The APK's
+  det run (`dw4args`) and `dw4_det` x86_64 by `adb shell` (both runs):
+  4004f056 / 396cb219.
+- **The Thor**: `adb install -r` of this APK (the same signature; data
+  kept: `dw4.iso` 1,459,978,240 bytes, settings.ini and game.tsv with the
+  same md5). The lock screen was still secure, so the game was not
+  started there. `dw4_det` arm64 of this head (RelWithDebInfo) by `adb
+  shell`: 4004f056 / 396cb219 in both runs, `math self-test: passed`;
+  r25c's segment p5 (`seg_android.sh`): checkpoint k7 at frame 156,739,
+  522 fingerprint lines with md5 c1e86c27, the det lane's result on the
+  Thor and the PC. `/data/local/tmp/dw4c` removed afterwards.
+
 ## Compile status (NDK clang 21, phase A)
 
 - `dw4_core`, `dw4_engine`, `dw4_online`: no errors for arm64-v8a and x86_64.
@@ -1512,3 +1629,7 @@ On 14.11.2026 the new debug APK (main 12f6a1a8 merged) was installed with
 `adb install -r` (data and settings.ini kept); the lock screen is secure,
 so the game was not started while the owner was away ("The main merge of
 14.11.2026").
+
+The phase C APK (both lanes merged, 14.11.2026) went on the same way:
+`adb install -r`, data and settings kept, the lock screen secure, so the
+game was not started; `dw4_det` ran by `adb shell` ("Phase C status").
