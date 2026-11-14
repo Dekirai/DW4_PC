@@ -17,9 +17,7 @@ namespace {
 std::optional<std::string> opt_string(const Lua4Value& value) {
     if (value.type() == Lua4Type::String) return std::string(value.as_string());
     if (value.type() == Lua4Type::Number) {
-        const double n = value.as_number();
-        if (std::floor(n) == n) return std::to_string(static_cast<long long>(n));
-        return std::to_string(n);
+        return dw4::sim::number_text(value.as_number());
     }
     return std::nullopt;
 }
@@ -292,7 +290,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const std::string pattern = text_of(call.arguments[1]);
         if (pattern.find_first_of("^$()%.[]*+-?") != std::string::npos) note("strfind pattern " + pattern);
         long long init = call.arguments.size() > 2 && call.arguments[2].type() == Lua4Type::Number
-                             ? static_cast<long long>(call.arguments[2].as_number()) : 1;
+                             ? static_cast<long long>(dw4::sim::to_i64(call.arguments[2].as_number())) : 1;
         if (init < 0) init = std::max<long long>(1, static_cast<long long>(value.size()) + init + 1);
         const auto at = init <= 0 ? 0 : std::size_t(init - 1);
         const auto found = at <= value.size() ? value.find(pattern, at) : std::string::npos;

@@ -3237,7 +3237,7 @@ bool ActionManager::execute(Engine& engine, ActionRam& ram, const Command& c) {
                 random_wait_min_ = c.first;
                 return true;
             }
-            const auto span = std::uint32_t(std::int32_t(sim::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
+            const auto span = std::uint32_t(sim::to_i32(sim::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
             const auto roll = span ? fight::random() % span : fight::random();
             const float frames = random_wait_min_ + float(roll) / 100.0f;
             auto& timer = ram.timers["WAIT"];
