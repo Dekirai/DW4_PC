@@ -1,5 +1,7 @@
 #include "cpu_gate.hpp"
 
+#include "dw4/engine/sim_selftest.hpp"
+
 #include <cmath>
 
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
@@ -56,8 +58,14 @@ int crt_math_path() noexcept {
 }
 
 std::optional<std::string> online_cpu_refusal() {
-    if (crt_math_path() != 3) return std::string(kCpuRefusal);
+#ifdef __ANDROID__
+    return std::string(kAndroidRefusal); // (phase D)
+#else
+    // The simulation no longer calls the CRT's math routines (dw4::sim): the
+    // self-test is the condition, not crt_math_path() == 3.
+    if (const char* failure = dw4::engine::sim_self_test_failure()) return std::string(kSelfTestRefusal) + failure + ").";
     return std::nullopt;
+#endif
 }
 
 } // namespace dw4::game::online

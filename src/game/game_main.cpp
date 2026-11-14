@@ -39,6 +39,7 @@
 #include "online/title_driver.hpp"
 #include "online_achievements.hpp"
 #include "online/cpu_gate.hpp"
+#include "dw4/engine/sim_selftest.hpp"
 #include "online/env_check.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -1018,6 +1019,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // disc (image or extraction, with the same mods) gives the same value on
     // the PC and on Android.
     std::printf("data: %s, data_hash %016llx\n", reinterpret_cast<const char*>(options.data.u8string().c_str()), static_cast<unsigned long long>(data_hash(engine.resources())));
+    // The simulation's math (dw4::sim: the MSL routines, the Gekko
+    // arithmetic, no contraction) checked once at start-up; online play
+    // depends on it (online_cpu_refusal).
+    if (const char* failure = dw4::engine::sim_self_test_failure())
+        std::printf("math self-test: FAILED (%s): this build or machine does not compute the game's results exactly\n", failure);
+    else
+        std::printf("math self-test: passed\n");
     // Fast loading (settings.ini [gameplay] loading; --loading; test runs:
     // DW4_FAST_LOADING=1). A stage load latches it (Engine::fast_loading).
     // A choice in the F1 menu replaces the command line's.

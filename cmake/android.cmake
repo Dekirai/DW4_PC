@@ -15,14 +15,11 @@ if(CMAKE_VERSION VERSION_LESS 3.24)
   message(FATAL_ERROR "The Android build needs CMake 3.24 or newer (the SDK package cmake;3.31.6)")
 endif()
 
-# Clang on every target of the simulation and the game: no contraction into
-# fused multiply-adds (MSVC x64 does not contract either), no fast math, and
-# char signed as on x86 (AArch64 makes it unsigned). (The PC's MSVC build
-# keeps its own flags; the targets below exist already.)
+# Clang on the game target too: no contraction into fused multiply-adds (MSVC
+# x64 does not contract either), no fast math, and char signed as on x86
+# (AArch64 makes it unsigned). The simulation's libraries get the same flags
+# from cmake/sim_flags.cmake, which also checks them.
 set(DW4_ANDROID_FP_FLAGS -ffp-contract=off -fno-fast-math -fsigned-char)
-foreach(target dw4_core dw4_engine dw4_online)
-  target_compile_options(${target} PRIVATE ${DW4_ANDROID_FP_FLAGS})
-endforeach()
 
 # OFF: only the portable libraries, no SDL (android/ndk-core-check.cmd).
 option(DW4_ANDROID_APP "Build the Android app's native library main with SDL3" ON)
