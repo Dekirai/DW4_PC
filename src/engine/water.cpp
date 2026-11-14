@@ -1,6 +1,7 @@
 // beWaterPlain (manager 80317xxx): rippling water surfaces.
 
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -109,8 +110,11 @@ bool WaterPlainManager::inside(const Water& w, const Vec3f& p) const {
 
 // 803176F0: the grid point under p takes the band's depth times the strength.
 void WaterPlainManager::push(Water& w, const Vec3f& p, float strength) {
-    const int cell = int((p.x - w.min.x - w.origin.x) / w.cell) + int((p.z - w.min.z - w.origin.z) / w.cell) * w.width;
-    if (cell < 0 || std::size_t(cell) >= w.map.size() || w.map[std::size_t(cell)] == -1) return;
+    // (A position beyond the int range or NaN: fctiwz's rule, dw4/sim_math.hpp; the
+    // sum in 64 bits, so such a point is off the grid on every platform.)
+    const std::int64_t cell = std::int64_t(sim::to_i32((p.x - w.min.x - w.origin.x) / w.cell)) +
+                              std::int64_t(sim::to_i32((p.z - w.min.z - w.origin.z) / w.cell)) * w.width;
+    if (cell < 0 || std::uint64_t(cell) >= w.map.size() || w.map[std::size_t(cell)] == -1) return;
     float amount = -2.0f; // 80452578
     if (w.origin.y + w.range1_top >= p.y && w.origin.y + w.range1_bottom < p.y) amount = w.range1_amount;
     else if (w.origin.y + w.range2_top >= p.y && w.origin.y + w.range2_bottom < p.y) amount = w.range2_amount;

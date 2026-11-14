@@ -25,10 +25,8 @@ namespace dw4::engine {
 std::uint64_t scaled_clock(std::int64_t world, float scale) {
     const auto coarse = static_cast<std::uint32_t>(static_cast<std::uint64_t>(world) >> 18);
     const float scaled = static_cast<float>(coarse) * scale;
-    std::int64_t integer;
-    if (scaled >= 0x1p63f) integer = std::numeric_limits<std::int64_t>::max();
-    else if (scaled <= -0x1p63f) integer = std::numeric_limits<std::int64_t>::min();
-    else integer = static_cast<std::int64_t>(scaled);
+    // (Saturated; NaN gives INT64_MIN as x86 did: sim::to_i64.)
+    const std::int64_t integer = sim::to_i64(scaled);
     return static_cast<std::uint64_t>(integer) << 18;
 }
 
@@ -69,7 +67,7 @@ bool timer_expired(const NodeTimer& timer, std::int64_t world) { return timer.en
 std::int64_t frames_to_time(float frames) {
     if (frames == 0 || !std::isfinite(frames)) return 0;
     const float scaled = 1000000000.0f * frames;
-    return static_cast<std::int64_t>(scaled / 60.0f);
+    return sim::to_i64(scaled / 60.0f); // (a product beyond float's range is infinite: saturated)
 }
 
 namespace {
@@ -297,7 +295,7 @@ void CameraManager::add_info(Engine& engine, const ObjectView& info) {
             p.name = p.nodes.back()->name;
             demo = std::move(p);
             demo_duration = data.i64(3);
-            if (demo_duration <= 0) demo_duration = std::int64_t(data.f32(4) * 1e9f);
+            if (demo_duration <= 0) demo_duration = sim::to_i64(data.f32(4) * 1e9f);
         }
     }
     std::optional<BoxData> box;
@@ -605,7 +603,7 @@ void CameraManager::update_box(Engine& engine, CameraRam& ram) {
             ++shake.index;
             if (shake.index >= shake.pattern.size()) shake.index = 0;
             if (!shake.one) shake.one.emplace();
-            timer_start(*shake.one, now, std::int64_t(1.0e9f * shake.step / 60.0f));
+            timer_start(*shake.one, now, sim::to_i64(1.0e9f * shake.step / 60.0f));
         }
         if (timer_expired(shake.all, now)) {
             set_translation(eye->matrix, shake.eye);
@@ -702,7 +700,7 @@ bool CameraManager::command(Engine& engine, Ram& base, std::string_view command,
         shake.total = packet.real(2);
         // 0x802F3DF4: 8031DE44 (re)starts "SHAKEALL" with (int64)(1e9f *
         // total / 60f); 0x802F3E00 removes "SHAKEONE", so the first update steps.
-        timer_start(shake.all, engine.time(), std::int64_t(1.0e9f * shake.total / 60.0f));
+        timer_start(shake.all, engine.time(), sim::to_i64(1.0e9f * shake.total / 60.0f));
         shake.one.reset();
         ram.shake = std::move(shake);
         return true;
@@ -2083,7 +2081,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         for (int j = 0; j < n; ++j)
             for (int c = 0; c < 2; ++c) main[std::size_t(2 * j + c)] += float(back->data()[std::size_t(c * n + j)]);
         std::array<std::int32_t, 2 * n> words{};
-        for (std::size_t i = 0; i < words.size(); ++i) words[i] = std::int32_t(std::floor(sends[i] + 0.5f));
+        for (std::size_t i = 0; i < words.size(); ++i) words[i] = sim::to_i32(std::floor(sends[i] + 0.5f));
         aux_a_.end_frame(words);
     }
 
@@ -3675,7 +3673,7 @@ void PassiveManager::clear_stage(Engine&) { rams_.clear(); }
 bool GameSystem::script_call(Engine& engine, const std::string& method, std::span<const Lua4Value> args,
                              std::vector<Lua4Value>& out) {
     auto arg_int = [&](std::size_t i, int fallback = 0) {
-        return i < args.size() && args[i].type() == Lua4Type::Number ? int(args[i].as_number()) : fallback;
+        return i < args.size() && args[i].type() == Lua4Type::Number ? int(sim::to_i32(args[i].as_number())) : fallback;
     };
     // A DW4_CARD_RECORD test character is in place before the stage scripts
     // pick the player models.

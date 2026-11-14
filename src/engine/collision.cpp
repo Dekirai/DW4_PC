@@ -74,10 +74,21 @@ void CollisionWorld::set_group_enabled(std::uint32_t group, bool enabled) {
 }
 
 void CollisionWorld::cells(const Vec3f& lo, const Vec3f& hi, std::vector<std::int64_t>& out) const {
-    const int x0 = int(std::floor(lo.x / cell_)), x1 = int(std::floor(hi.x / cell_));
-    const int z0 = int(std::floor(lo.z / cell_)), z1 = int(std::floor(hi.z / cell_));
-    for (int x = x0; x <= x1; ++x)
-        for (int z = z0; z <= z1; ++z) out.push_back(key(x, z));
+    // (A coordinate beyond the int range or NaN: fctiwz's rule,
+    // dw4/sim_math.hpp; the host's conversion made INT_MIN of both on x86
+    // and saturated on AArch64.)
+    const std::int32_t x0 = grid_cell(lo.x, cell_), x1 = grid_cell(hi.x, cell_);
+    const std::int32_t z0 = grid_cell(lo.z, cell_), z1 = grid_cell(hi.z, cell_);
+    // A box over more cells than the grid holds lists (a segment from a
+    // runaway position): every list instead, the same triangles as its
+    // cells (the others are empty) without walking billions of them.
+    const std::int64_t span = (std::int64_t(x1) - x0 + 1) * (std::int64_t(z1) - z0 + 1);
+    if (x1 >= x0 && z1 >= z0 && span > std::int64_t(grid_.size())) {
+        for (const auto& entry : grid_) out.push_back(entry.first);
+        return;
+    }
+    for (std::int64_t x = x0; x <= x1; ++x)
+        for (std::int64_t z = z0; z <= z1; ++z) out.push_back(key(int(x), int(z)));
 }
 
 void CollisionWorld::index_triangle(std::size_t index) {

@@ -132,5 +132,16 @@ constexpr std::int64_t to_i64(double x) {
     if (x <= -9223372036854775808.0) return std::numeric_limits<std::int64_t>::min();
     return std::int64_t(x);
 }
+// A mixed sample as 16-bit PCM: rounded to nearest (ties to even, as lrint
+// in the default rounding mode), saturated to -32768..32767; NaN gives
+// -32768 (what the PC's lrint gave before: LONG_MIN, then saturated).
+// Saturating the float first keeps every sample the same as rounding
+// first, and never asks lrint for a value its long cannot hold (32 bits on
+// Windows, 64 on Android: an overloaded sample beyond 2^31 went to opposite
+// ends).
+inline std::int16_t to_pcm16(float x) {
+    if (!(x == x)) return -32768;
+    return std::int16_t(std::lrint(x < -32768.0f ? -32768.0f : x > 32767.0f ? 32767.0f : x));
+}
 
 } // namespace dw4::sim

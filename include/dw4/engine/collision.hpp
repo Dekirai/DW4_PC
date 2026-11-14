@@ -2,8 +2,11 @@
 
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/math.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <array>
+#include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -248,6 +251,13 @@ private:
     float cell_ = 20.0f;
     std::unordered_map<std::int64_t, std::vector<std::uint32_t>> grid_;
     std::int64_t key(int x, int z) const { return (std::int64_t(x) << 32) ^ std::int64_t(std::uint32_t(z)); }
+
+public:
+    // The grid column (or row) of a coordinate: floor(coordinate / cell),
+    // converted by fctiwz's rule (sim::to_i32: saturated, NaN INT_MIN).
+    static std::int32_t grid_cell(float coordinate, float cell) { return sim::to_i32(std::floor(coordinate / cell)); }
+
+private:
     void cells(const Vec3f& lo, const Vec3f& hi, std::vector<std::int64_t>& out) const;
 };
 

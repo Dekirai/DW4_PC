@@ -15,6 +15,7 @@
 #include "dw4/sim_math.hpp"
 
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -77,6 +78,16 @@ inline std::string format_number(std::string_view spec, char conversion, double 
     }
     if (body.size() > 511) body.resize(511); // (as the 512-byte buffer of printf's caller)
     return body;
+}
+
+// A Lua number as text where the port's host functions take a string
+// (lua_host.cpp text_of): an integral value as its integer digits, any
+// other as printf's "%f" (std::to_string's text). Integral values from
+// 2^63 on (and the infinities) take "%f" too: the conversion to long long
+// is undefined there (x86 made LLONG_MIN of them, AArch64 saturates).
+inline std::string number_text(double n) {
+    if (std::floor(n) == n && n > -0x1p63 && n < 0x1p63) return std::to_string(static_cast<long long>(n));
+    return format_number("%", 'f', n);
 }
 
 } // namespace dw4::sim

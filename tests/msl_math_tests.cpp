@@ -17,12 +17,16 @@
 //                                      host's libm computes differently
 //                                      (the same hashes on every platform;
 //                                      the counts are the host's gap)
+#include "dw4/engine/collision.hpp"
 #include "dw4/engine/gekko_math.hpp"
+#include "dw4/engine/actor.hpp"
+#include "dw4/engine/managers.hpp"
 #include "dw4/engine/sim_selftest.hpp"
 #include "dw4/msl_math.hpp"
 #include "dw4/sim_format.hpp"
 #include "dw4/sim_math.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -175,6 +179,47 @@ void sim_rules() {
     check(dw4::sim::to_i32(d(0x7ff8000000000000ull)) == -2147483647 - 1, "to_i32(NaN) = INT_MIN");
     check(dw4::sim::to_i32(-1.999) == -1 && dw4::sim::to_i32(1.999) == 1, "to_i32 truncates");
     check(dw4::sim::to_i64(1e30) == 9223372036854775807ll && dw4::sim::to_i64(-1e30) == -9223372036854775807ll - 1, "to_i64 saturates");
+}
+
+// The conversions outside the Lua bridge (docs/ANDROID.md, "Determinism
+// across platforms"): the same results as the plain casts inside the
+// range, fctiwz's rule (saturated, NaN INT_MIN) outside it.
+void conversion_sites() {
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    // 16-bit PCM (axmix Output::saturate): lrint and clamp as before for every
+    // in-range float (a sweep of quarter steps around the limits), saturated
+    // beyond the long of either platform.
+    int differences = 0;
+    for (float v = -40000.0f; v <= 40000.0f; v += 0.25f) {
+        const long old = std::clamp(std::lrint(v), -32768L, 32767L);
+        if (dw4::sim::to_pcm16(v) != old) ++differences;
+    }
+    check(differences == 0, "to_pcm16 = clamp(lrint) inside the long's range (" + std::to_string(differences) + " differ)");
+    check(dw4::sim::to_pcm16(0.5f) == 0 && dw4::sim::to_pcm16(1.5f) == 2 && dw4::sim::to_pcm16(-2.5f) == -2, "to_pcm16 rounds ties to even");
+    check(dw4::sim::to_pcm16(3.0e9f) == 32767 && dw4::sim::to_pcm16(-3.0e9f) == -32768, "to_pcm16 beyond 2^31 saturates (MSVC's 32-bit long gave -32768 for both)");
+    check(dw4::sim::to_pcm16(inf) == 32767 && dw4::sim::to_pcm16(-inf) == -32768 && dw4::sim::to_pcm16(nan) == -32768, "to_pcm16 of inf and NaN");
+    // A Lua number's text (lua_host text_of).
+    check(dw4::sim::number_text(3.0) == "3" && dw4::sim::number_text(-2.0) == "-2" && dw4::sim::number_text(0.0) == "0", "number_text integers");
+    check(dw4::sim::number_text(1.5) == "1.500000" && dw4::sim::number_text(-0.25) == "-0.250000", "number_text as %f");
+    check(dw4::sim::number_text(4611686018427387904.0) == "4611686018427387904", "number_text 2^62 as an integer");
+    check(dw4::sim::number_text(9223372036854775808.0) == "9223372036854775808.000000", "number_text 2^63 as %f (no long long)");
+    check(dw4::sim::number_text(1e20) == "100000000000000000000.000000", "number_text 1e20 as %f");
+    check(dw4::sim::number_text(double(inf)) == "inf" && dw4::sim::number_text(-double(inf)) == "-inf" && dw4::sim::number_text(double(nan)) == "nan",
+          "number_text of inf and NaN");
+    // The collision grid's cells (CollisionWorld::cells).
+    using dw4::engine::CollisionWorld;
+    check(CollisionWorld::grid_cell(25.0f, 20.0f) == 1 && CollisionWorld::grid_cell(-0.5f, 20.0f) == -1 && CollisionWorld::grid_cell(-20.0f, 20.0f) == -1,
+          "grid_cell floors");
+    check(CollisionWorld::grid_cell(1e30f, 20.0f) == 2147483647 && CollisionWorld::grid_cell(-1e30f, 20.0f) == -2147483647 - 1,
+          "grid_cell beyond the int range saturates");
+    check(CollisionWorld::grid_cell(nan, 20.0f) == -2147483647 - 1 && CollisionWorld::grid_cell(inf, 20.0f) == 2147483647, "grid_cell of NaN and inf");
+    // The 30.8 clocks (scaled_clock, frames_to_time): saturated, NaN INT64_MIN.
+    check(dw4::engine::scaled_clock(std::int64_t(1000) << 18, 2.0f) == std::uint64_t(2000) << 18, "scaled_clock in range");
+    check(dw4::engine::scaled_clock(std::int64_t(1000) << 18, nan) == std::uint64_t(0x8000000000000000ull) << 18, "scaled_clock(NaN) as x86 gave it");
+    check(dw4::engine::scaled_clock(std::int64_t(1000) << 18, 1e30f) == std::uint64_t(0x7fffffffffffffffull) << 18, "scaled_clock saturates");
+    const float sixty = 1000000000.0f * 60.0f;
+    check(dw4::engine::frames_to_time(60.0f) == static_cast<std::int64_t>(sixty / 60.0f) && dw4::engine::frames_to_time(1e30f) == 9223372036854775807ll,
+          "frames_to_time as before in range, saturated beyond");
 }
 
 void self_test() {
@@ -466,6 +511,7 @@ int main(int argc, char** argv) {
         sim_rules();
         fma_rules();
         format_rules();
+        conversion_sites();
         self_test();
         sweeps();
     } catch (const std::exception& error) {

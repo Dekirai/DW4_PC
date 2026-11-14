@@ -131,9 +131,7 @@ void Output::position(std::int64_t s, std::int64_t& base, int& phase) const {
     phase = int(x - base * Resampler::kPhases);
 }
 
-std::int16_t Output::saturate(float value) {
-    return std::int16_t(std::clamp(std::lrint(value), -32768L, 32767L));
-}
+std::int16_t Output::saturate(float value) { return dw4::sim::to_pcm16(value); }
 
 const Resampler& Output::resampler() {
     static const Resampler filter;
