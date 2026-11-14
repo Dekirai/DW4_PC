@@ -1,4 +1,5 @@
 #include "dw4/engine/particles.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/gx_color.hpp"
 
 #include <algorithm>
@@ -123,7 +124,7 @@ bool build_particles(const ObjectView& particle_attr, float time, const Mat4& mo
         if (!bec && rotation_terms > 0) {
             // 800E0C44: the sprite turns in the view plane.
             const float angle = read_f32(p, 0x84) + read_f32(p, 0x80) * t + read_f32(p, 0x7C) * t * t;
-            const float c = std::cos(angle), s = std::sin(angle);
+            const float c = dw4::sim::cos(angle), s = dw4::sim::sin(angle);
             const Vec3f rx = ax * c + ay * s, ry = ay * c - ax * s;
             ax = rx;
             ay = ry;

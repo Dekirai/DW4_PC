@@ -51,6 +51,10 @@ target_sources(dw4_engine PRIVATE src/engine/overflow/rules.cpp src/engine/overf
   src/engine/overflow/field_start.cpp src/engine/overflow/donors.cpp src/engine/overflow/director.cpp
   src/engine/overflow/spawner.cpp src/engine/overflow/abilities.cpp src/engine/overflow/offers.cpp
   src/engine/overflow/human_bot.cpp src/engine/overflow/guardians.cpp src/engine/overflow/gear.cpp)
+# The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
+# "Determinism across platforms"): its own line, so branches that add engine
+# sources above do not meet it.
+target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -149,6 +153,9 @@ string(REPLACE ";" "," DW4_PINS_JOINED "${DW4_PIN_LIST}")
 if(ANDROID)
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake)
 endif()
+# The simulation's floating-point flags on every compiler and the configure
+# check that they hold (docs/ANDROID.md, "Determinism across platforms").
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sim_flags.cmake)
 
 # Development tools: IGB inspection and logical resource catalog.
 add_executable(dw4_inspect tools/dw4_inspect.cpp)
@@ -185,7 +192,9 @@ if(BUILD_TESTING)
   # (pad: the PADINPUT redirect of Engine::pads too; online_cameras: the
   # seamless co-op cameras and exits, docs/SEAMLESS.md 4 and 5.2; i18n: the
   # translation catalog, language packs and font additions, docs/L10N.md)
-  foreach(suite gekko_math messenger pad online_cameras i18n)
+  # (msl_math: the MSL routines against the DOL's results, dw4::sim's rules and
+  # the start-up self-test, docs/ANDROID.md "Determinism across platforms")
+  foreach(suite gekko_math msl_math messenger pad online_cameras i18n)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)

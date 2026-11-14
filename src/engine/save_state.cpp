@@ -217,6 +217,7 @@ std::uint32_t online_layout_version() { return kSnapshotVersion; }
 std::vector<std::uint8_t> encode_snapshot(const StageSnapshot& snapshot, SnapshotForm form) {
     std::vector<std::uint8_t> out;
     StateArchive archive(out);
+    archive.canonical_floats(form == SnapshotForm::canonical);
     auto copy = snapshot;
     serialize_snapshot(archive, copy, form);
     return out;

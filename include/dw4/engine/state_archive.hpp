@@ -5,6 +5,7 @@
 // apart. Little endian, sizes as 32-bit counts; reading past the end or an
 // implausible count throws.
 #include "dw4/engine/math.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,12 +30,23 @@ public:
     explicit StateArchive(std::span<const std::uint8_t> in) : in_(in) {}
     bool reading() const { return out_ == nullptr; }
     bool at_end() const { return reading() && position_ == in_.size(); }
+    // The canonical forms (hashes, the online layouts): a NaN is written as
+    // the canonical quiet NaN (dw4::sim::canonical), so its payload and sign
+    // (0xFFC00000 from x86, 0x7FC00000 from AArch64) never reach a hash.
+    void canonical_floats(bool on) { canonical_floats_ = on; }
 
     template <class T> void io(T& value) {
         if constexpr (std::is_same_v<T, bool>) {
             std::uint8_t b = value ? 1 : 0;
             bytes(&b, 1);
             value = b != 0;
+        } else if constexpr (std::is_floating_point_v<T>) {
+            if (canonical_floats_ && !reading() && value != value) {
+                T nan = dw4::sim::canonical(value);
+                bytes(&nan, sizeof nan);
+            } else {
+                bytes(&value, sizeof value);
+            }
         } else if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
             bytes(&value, sizeof value);
         } else if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::u16string>) {
@@ -115,6 +127,7 @@ private:
     std::vector<std::uint8_t>* out_{};
     std::span<const std::uint8_t> in_;
     std::size_t position_{};
+    bool canonical_floats_{};
 };
 
 } // namespace dw4::engine

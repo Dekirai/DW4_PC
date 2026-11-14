@@ -15,7 +15,11 @@ below, with what is left for phase C). Phase A (toolchain, the Gradle build
 offline, the device probe) is done. Phase B's APK reached the title on the
 owner's Thor (13.11.2026). main 12f6a1a8 (the display languages with the
 live switch, the remaster's Graphics options and texture streaming) is merged
-in (14.11.2026, "The main merge of 14.11.2026" below).
+in (14.11.2026, "The main merge of 14.11.2026" below). Phase C's determinism
+(C1, C2; branch `feat-android-cdet`, not merged: it needs its own protocol
+bump after the I1b release) is done: the simulation's math is the original's
+MSL routines everywhere and the det pair 4004f056 / 396cb219 is the same on
+the PC, the x86_64 emulator and the Thor ("Determinism across platforms").
 
 ## Decisions this port follows
 
@@ -24,9 +28,10 @@ in (14.11.2026, "The main merge of 14.11.2026" below).
   touch on demand, and "off" as a setting. Every one of these also exists on
   the PC as an overlay or F1 panel; there is no Android-only UI.
 - Touch serves menus only (both screens); gameplay uses the controller.
-- Simulation math: the original's bit-exact MSL routines on every platform (a
-  later phase). The det reference is re-based once and must then match on PC,
-  emulator and Thor.
+- Simulation math: the original's bit-exact MSL routines on every platform.
+  The det reference is re-based once and must then match on PC, emulator and
+  Thor (done on `feat-android-cdet`, "Determinism across platforms"; the
+  re-based pair is the old one).
 - Distribution: an APK sideloaded, signed with the project's own release key
   (phase F; later a download link through DW4Online). Application id
   `org.dw4pc.game`, minSdk 33 (Android 13).
@@ -74,6 +79,10 @@ ABIs: `arm64-v8a` (the Thor) and `x86_64` (the emulator), `c++_static`.
 | `android/ndk-core-check.cmd` | Compiles `dw4_core`, `dw4_engine`, `dw4_online` with the NDK for both ABIs |
 | `android/gradle/cache-retention.init.gradle` | The cache retention (365 days) that `gradlew-dw4` copies into its Gradle user home's `init.d` before every run |
 | `tools/android/gles_check.cpp` | A plain `adb shell` executable (EGL pbuffer, no app) that runs the renderer's OpenGL ES paths of the Graphics options and the texture streaming on a device ("GLES checks without the app") |
+| `tools/android/det_android.sh` | det.sh on a device by `adb shell` with the det executable `dw4_det` ("The det runs on Android") |
+| `cmake/sim_flags.cmake` | The simulation's floating-point flags on every compiler and the configure check ("Determinism across platforms") |
+| `include/dw4/sim_math.hpp`, `src/engine/sim_selftest.cpp` | `dw4::sim` (the MSL routines for every simulation and audio call, NaN and conversion rules) and the start-up self-test |
+| `tools/msl_golden.py` | Golden vectors of the MSL routines from the DOL's own instructions (a small PowerPC interpreter) |
 
 SDL's Java classes (`org.libsdl.app.*`) are never kept in the repository: the
 Gradle task `copySdlJava` copies them at build time from the same SDL source
@@ -387,7 +396,9 @@ Findings for phase B:
   other target goes to the built-in command (`_add_executable`).
 - Clang flags on `dw4_core`, `dw4_engine`, `dw4_online` and `dw4_game`:
   `-ffp-contract=off -fno-fast-math -fsigned-char` (no fused multiply-adds
-  as MSVC x64, `char` signed as on x86). `dw4_game` also gets
+  as MSVC x64, `char` signed as on x86; since phase C the libraries' flags
+  come from `cmake/sim_flags.cmake` for every Clang or GCC build, which
+  checks them). `dw4_game` also gets
   `-Wno-error=format-security` (the NDK's default error; the F1 menu's
   wrapped text helpers pass literal formats through a variadic lambda).
 - Data Overflow builds unchanged (it reaches the paths through
@@ -401,8 +412,10 @@ name for the call sites): MXCSR 0x1F80 on x86 / x86-64 as before; on
 AArch64 FPCR with RMode round to nearest, FZ, FIZ, DN, AH, NEP and every
 trap enable off, put back on exit. `Engine::mxcsr_repairs()` counts either;
 `tests/online_tests.cpp` checks FPCR on AArch64 the way it checks MXCSR on
-x86. Online play stays refused on Android (`online_cpu_refusal`) until the
-simulation math is the MSL routines everywhere (a later phase).
+x86. Online play stays refused on Android (`online_cpu_refusal`, since phase
+C with its own text "Online play is not available on Android yet.") until
+phase D; the simulation math is the MSL routines everywhere since phase C
+("Determinism across platforms").
 
 ### Paths and logs
 
@@ -858,6 +871,265 @@ palette; the shadow map at 128, 512 and 1024 texels complete, drawn and
 read back; the multisampled window resolved by a blit, copied, sharpened,
 and blitted into the kept picture; `GL_DEPTH_CLAMP_EXT` on and off:
 **PASSED, 0 failures** (with and without multisampling).
+
+## Determinism across platforms (phase C: C1 and C2, 14.11.2026)
+
+Branch `feat-android-cdet` (from feat-android 0dc24e67). The decision of
+question 6 (a): the simulation's math is the original's bit-exact MSL routines
+on every platform, without a switch; the det reference is re-based once and
+must then match on the PC (MSVC), the x86_64 emulator (Clang, libc++, Bionic)
+and the Thor (arm64). **Merging this into main or int-i1b needs its own online
+protocol bump after the I1b release**: a client whose simulation calls the
+host libm must never meet one that calls MSL (the protocol number is not
+changed on this branch).
+
+### What makes the simulation compute the same bits everywhere
+
+- **`dw4::sim`** (`include/dw4/sim_math.hpp`): every transcendental function
+  that feeds the simulation state, a fingerprint, a save state or the audio
+  is the original's MSL routine, for doubles and floats (a float goes through
+  double and is rounded once, as MSL's `sinf` is `(float)sin((double)x)`).
+  The call sites (43 calls in 13 files): the projection's `tan` / `atan`
+  (`engine/math.cpp`, and through it the frustum cull), Enbaya's slerp
+  (`acos`, `sin`), skinning's manual rotations, the pad's stick angle
+  (`atan2`, as the guest's 80311AA4), the Lua 4 VM's `pow` (800A2D14),
+  lua_host's yaw reads (`atan2`), model_ctrl's twelve sites (turns, homing,
+  follow, CHKBULLET), managers_core's volume curve (`pow`) and particle turn,
+  particles.cpp, and the audio: ADX's filter (`cos`), AXFX's comb
+  coefficients (`pow`), the AX mix's dB table (`pow`) and resampler (`sin`),
+  SNDF's mix levels (`pow`) and aux send (`log10`). The Gekko arithmetic
+  (`dw4::engine::gekko`) already used the MSL trigonometry. Square roots,
+  `fabs`, `floor`, `fmod`, `std::fma` and the four operations are correctly
+  rounded or exact in IEEE 754 and need no wrapper.
+- **The MSL routines** (`src/msl_math.cpp`): sin, cos, asin, acos, atan and
+  atan2 were transcribed before; tan (800A2BBC with `__kernel_tan`
+  800A1FE4), exp (`__ieee754_exp` 8009FB40), log (800A00A0), log10
+  (800A031C) and pow (800A042C) are new, with the fused multiply-adds where
+  CodeWarrior made them (MSL's pow takes `x - 1` in its `|y| > 2^31` branch
+  where fdlibm 5.3 has `|x| - 1`). The table reduction beyond `2^19 pi / 2`
+  (`__kernel_rem_pio2`) is not transcribed; an exact IEEE remainder takes its
+  place (the same on every platform, not the original's; the game's angles
+  never get there).
+- **Golden vectors from the DOL itself**: `tools/msl_golden.py` is a small
+  PowerPC interpreter that runs the DOL's own instructions of these routines
+  (the player's `main.dol`; every floating point instruction rounded once,
+  `fmadd` through Python 3.13's `math.fma`; needs `capstone`). It reproduces
+  the Dolphin-logged vectors of `tests/gekko_math_tests.cpp`, and 66,000 of
+  its vectors (6,000 per routine over the ranges the routines' branches
+  split, the game's dB levels for pow) match the C++ transcription bit for
+  bit (`dw4_msl_math_tests --vectors FILE...`). No disassembly is kept in
+  the repository; the tests keep result bit patterns only.
+- **NaN**: x86 makes the default NaN 0xFFF8... (0xFFC00000 as a float),
+  AArch64 0x7FF8.... dw4::sim's results are canonical (the Gekko's default
+  NaN, `std::numeric_limits<double>::quiet_NaN()`), and every hash writes a
+  NaN canonically: `Engine::fingerprint`, online.cpp's `Fnv` (the net
+  fingerprint, the session context hash) and the canonical forms of the
+  StateArchive (`encode_snapshot(canonical)`, the canonical TickArchive).
+- **Float to integer out of range**: x86 gives INT_MIN, AArch64 saturates
+  (and makes 0 of a NaN), C++ calls it undefined. `dw4::sim::to_i32` /
+  `to_i64` follow the Gekko's `fctiwz` (truncation, saturation, NaN gives
+  INT_MIN); the Lua number conversions use them (`to_int`, the status mask
+  and kind, `string.format`'s `%d` and `%x`). Other conversions were not
+  audited one by one; the UBSan run below looks for out-of-range ones at
+  run time.
+- **Compiler flags** (`cmake/sim_flags.cmake`): Clang and GCC build
+  `dw4_core`, `dw4_engine` and `dw4_online` with `-ffp-contract=off
+  -fno-fast-math -fsigned-char` (Clang contracts `a * b + c` into fused
+  multiply-adds by default wherever the target has FMA, every AArch64 CPU;
+  AArch64 makes plain `char` unsigned), Android's `dw4_game` too; MSVC keeps
+  `/fp:precise` (no contraction on x64) and the hand-made Gekko and MSL files
+  `/fp:strict`. A configure check stops the configure when a simulation
+  target (or `dw4_game`) misses a flag, or gets fast math or contraction
+  (`CMAKE_CXX_FLAGS=-ffp-contract=fast` fails: checked), or MSVC gets
+  `/fp:fast` or `/fp:contract`. A grep of the simulation's plain `char`
+  arithmetic found only ASCII comparisons; `-fsigned-char` covers the rest.
+- **The start-up self-test** (`src/engine/sim_selftest.cpp`,
+  `dw4::engine::sim_self_test_failure`): golden vectors of every MSL routine
+  (results of the DOL's instructions), the float path, the NaN and
+  conversion rules, the Gekko arithmetic (`fmadds` rounded once, `fmuls`,
+  `frsqrte`, the Newton square root) and a contraction-sensitive `a * b + c`
+  (`a = 1 + 2^-27`, `b = 1 - 2^-27`, `c = -1` through volatile objects: 0
+  rounded, -2^-54 fused). Every start logs `math self-test: passed` (or
+  FAILED and the check's name).
+- **The online gate**: `online_cpu_refusal()` asks the self-test instead of
+  the static CRT's FMA3 choice (the simulation no longer calls the CRT's
+  math; `crt_math_path()` stays for diagnostics). Android is refused with
+  its own text ("Online play is not available on Android yet.") until phase
+  D. With the protocol bump this opens online play to CPUs without FMA3 or
+  AVX2 (Piledriver, older Intel).
+- **The test bots** decide the pads a test run feeds the simulation, so
+  their math is `dw4::sim` too: the stick of the GOTO / SEEK steering, the
+  campaign driver and the online scenario bots (`game_main.cpp`), and every
+  call of `test_path.cpp`, `campaign.cpp` and `online_script.cpp` (122),
+  with `dw4::sim::hypot` (float: the exact squares summed in double, the
+  correctly rounded square root; the host's `hypot` differs between
+  libraries). Without that, r25c's segment p5 on the emulator left the PC's
+  course at frame 3,796 (the player's yaw one float ulp apart after a stick
+  from Bionic's `sin` / `cos`), with the steering fixed at frame 138,300.
+- **Not on the MSL path**: Data Overflow (`src/engine/overflow`, paused: 30
+  host libm calls; its runs are not cross-platform equal until they are
+  routed), the renderer and other presentation (the free camera, ghost
+  figures and their probes, the presence yaw, engine_adapter's replay
+  benchmark pads).
+- **`std::hash`** differs between MSVC's STL (FNV-1a) and libc++: the det
+  line's `random` column hashes the generator's text with FNV-1a 64 now (the
+  value MSVC's `std::hash` gave, so the PC's lines are unchanged). The
+  engine's unordered containers serve lookups only (the S1 audit); the equal
+  fingerprints below are the measurement.
+
+### The det runs on Android (C2)
+
+`dw4_det` is the game target built as a plain executable for `adb shell`
+(`-DDW4_ANDROID_DET=ON` in a direct NDK CMake build, never Gradle's): no
+SDLActivity, no window, no Java side, so it runs while the device is locked
+(the Thor's lock screen is secure). Under `DW4_ANDROID_DET`: `app_root()` is
+`DW4_APP_ROOT` or the current folder, no logcat routing (stdout and stderr
+stay the shell's), no APK language packs, SDL's app name is set before
+`SDL_Init` (its start-up log would ask Java for the package name and crash
+on a null JNIEnv) and `SDL_PollEvent` reads nothing (SDL's Android event
+pump waits for lifecycle events on a semaphore only SDLActivity creates: an
+endless loop otherwise). `libSDL3.so` of the same build goes next to it
+(`LD_LIBRARY_PATH`). Build (idle priority, 6 jobs; the third-party sources
+from the PC build's `_deps`):
+
+    cmake -S . -B build/det-arm64-v8a -G Ninja -DCMAKE_TOOLCHAIN_FILE=%NDK%/build/cmake/android.toolchain.cmake ^
+          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_static ^
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDW4_ANDROID_DET=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON ^
+          -DFETCHCONTENT_SOURCE_DIR_SDL3=<deps>/sdl3-src ... (as the NDK compile check)
+    ninja -C build/det-arm64-v8a -j6 dw4_game        (makes build/det-arm64-v8a/dw4_det)
+    llvm-strip -o build/det-arm64-v8a/dw4_det_s build/det-arm64-v8a/dw4_det
+
+`tools/android/det_android.sh EXE NAME` (a copy in `work/dref/checks/`) is
+det.sh on a device: it pushes the executable and `libSDL3.so` (only when
+changed) and the input script into `/data/local/tmp/dw4c`, runs the two runs
+side by side with `DW4_TRACE_FINGERPRINT=300`, `DW4_AUDIO_DUMP`,
+`--smoke-test 6000` and `--input newgame_dng101b1.txt` on the app's own disc
+copy (`files/data/dw4.iso`, read only: the shell user is in the app folder's
+group `ext_data_rw`), pulls the logs and WAVs and reduces them with det.sh's
+pipeline (`grep fingerprint | md5sum | cut -c1-8`). `SERIAL`, `DATA`,
+`SCRIPT`, `FRAMES` and `OUT` choose the device, disc, script and length.
+The det input on the PC reads the Dolphin extraction; the ISO gives the same
+pair (checked: 4004f056 / 396cb219 with either).
+
+The debug APK's `dw4args` path (`--mute --smoke-test 6000 ... --env
+DW4_TRACE_FINGERPRINT=300 --env DW4_AUDIO_DUMP=...`, the lines from logcat
+with `logcat -v raw -s DW4`) gives the same: the APK of this branch's head
+(unoptimized Debug native code) on the emulator logs `math self-test:
+passed` and 4004f056 / 396cb219. It needs an unlocked screen (SDLActivity
+starts the game only in front), so the Thor's runs use dw4_det.
+
+### Results (14.11.2026)
+
+The det pair before and after the re-base, per platform (two runs each, both
+runs equal; logs in `build/phc/det/` of the worktree). det_walk3 is a stage 3
+script of this branch (`work/dref/scripts/det_walk3.txt`, made by
+`make_walk3.py` there): newgame_dng101b1's new game, then 18,000 frames of
+walking with the analog stick (`STICK:x,y`) in turning directions with
+attacks, NEXTSTAGE to stag0102 (the player walks on into stag0101) and to
+dng102b1; newgame_lobby is work/dref's new game into the lobby.
+
+| Route | PC (MSVC, UCRT) | x86_64 emulator (Clang 21, libc++, Bionic) | Thor (arm64, Bionic) |
+| --- | --- | --- | --- |
+| det, host libm (stage 0) | 4004f056 / 396cb219 | 4004f056 / 396cb219 | 4004f056 / 396cb219 |
+| det, dw4::sim (stages 1, 2) | 4004f056 / 396cb219 (twice) | 4004f056 / 396cb219 (twice) | 4004f056 / 396cb219 (twice) |
+| det_walk3 (22,000 frames, 3 stages), host libm | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 |
+| det_walk3, dw4::sim | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 |
+| newgame_lobby (8,000 frames, 4 stages), dw4::sim | 627a893c / b2a93735 | 627a893c / b2a93735 | 627a893c / b2a93735 |
+
+- **The re-base changed nothing on these routes**: the new det pair is the
+  old one, 4004f056 / 396cb219, and it applies to all three platforms. The
+  libm results differ from MSL in the last bit only, and almost every
+  simulation call site rounds the double to a float, which takes such a
+  difference only when the double lies within 2^-29 of a float's rounding
+  boundary. Stage 0 found no gap on these routes either: with the host libm
+  the three platforms already printed the same fingerprints (on the emulator
+  the det line's `random` column differed until it stopped using
+  `std::hash`; the APK's `dw4args` run of the unchanged code gave the same
+  fingerprints and audio and that column `ee784931a18dcc2a` instead of
+  `20ae925e7128374f`).
+- **The gap is real below the fingerprints** (`dw4_msl_math_tests --sweep`,
+  100,000 arguments per routine over the routines' ranges): MSL's results,
+  hashed, are the same on all three platforms for all eleven routines,
+  while the host libm differs from them in this many cases:
+
+  | | sin | cos | tan | asin | acos | atan | atan2 | exp | log | log10 | pow |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | PC (UCRT, FMA3 path) | 2387 | 2520 | 3900 | 9117 | 268 | 1035 | 17541 | 9382 | 3646 | 13093 | 9563 |
+  | emulator (Bionic x86_64) | 3021 | 3488 | 3506 | 6067 | 4613 | 3237 | 17578 | 9542 | 3651 | 13104 | 9494 |
+  | Thor (Bionic arm64) | 1562 | 1507 | 1024 | 612 | 199 | 372 | 165 | 9613 | 3651 | 13086 | 9570 |
+
+  The three host libraries differ from each other as well (acos: 268,
+  4613 and 199 differences from the same MSL results), so before this
+  change any double that reached the state through one of these calls could
+  split the platforms.
+- **Contraction**: the msl_math test built for arm64 with
+  `-ffp-contract=on` (Clang's default) fails its probe on the Thor
+  (`a * b + c` fused), and its MSL pow hash changes (db9d792d1fb8edfc
+  instead of 85e32fdb5c21a9dc): the flags matter, and the self-test and the
+  configure check catch them.
+- **Save states across platforms**: a state saved by the PC's build of the
+  unchanged code (det_walk3 at frame 4500, `DW4_STATE_FILE`) loads with
+  `--load-state` in the new PC build, in the emulator's and in the Thor's
+  dw4_det (892 steps replayed) and all four continue with the same
+  fingerprints to frame 9000 (f4d32710): old states still load, and a state
+  moves between x86-64 and arm64.
+- **The PC's other references**: ctest 79 of 79 (the new msl_math suite);
+  the save state suite 17 of 17 identical after loading; r25c 10 of 10
+  segments reach their checkpoints, but **1,748,011 -> 1,725,856 frames**:
+  nine segments run exactly as before, segment p5 (from checkpoint p5 to k7)
+  takes 156,739 frames instead of 178,894 (twice the same; the unchanged
+  build gives 178,894) and its save holds level 10 instead of 9, the same
+  story state. With `DW4_TRACE_FINGERPRINT=1` the two builds part at frame
+  38,540 of the segment in stag0301 while the player walks (the printed
+  positions still agree to 0.01: a model's position differs in its last
+  bits), meet again for three frames and part for good at 38,548; from
+  there the campaign bot meets another situation, takes another course and
+  reaches k7 sooner. r25c's reference for this branch is 1,725,856 frames
+  (p5 156,739; the same with and without the bots' math on dw4::sim, and in
+  a third run with `DW4_TRACE_FINGERPRINT=300`); checkpoint set r25c itself
+  is unchanged.
+- **r25c on the Thor** (stage 3: every segment by `adb shell` with the arm64
+  dw4_det, `work/dref/checks/seg_android.sh EXE NAME SEGMENT SERIAL`: the
+  segment's checkpoint card, segments.sh's environment and
+  `DW4_TRACE_FINGERPRINT=300`; one segment after the other): all ten
+  segments reach their checkpoints at the PC's frames and print the PC's
+  fingerprint lines, 5,748 lines in all, bit for bit (per segment, e.g. p5
+  c1e86c27, k9 b6167c06, k10 28baf9fa); the story ends in k10 as on the PC.
+  The 1,725,856 frames took 638 s on the Thor (one segment at a time,
+  headless, RelWithDebInfo: about 2,700 frames per second; the PC ran four
+  at a time at idle priority in 370 s). Segment p5 gives the same lines on
+  the x86_64 emulator too.
+- **Old save states**: a state file of the unchanged build loads in the new
+  one with the same continuation (above); the state format and
+  `kSnapshotVersion` are unchanged.
+- **UBSan** (`-fsanitize=float-cast-overflow,shift`, a dw4_det for x86_64
+  built with `-DCMAKE_CXX_FLAGS=-fsanitize=float-cast-overflow,shift
+  -DCMAKE_EXE_LINKER_FLAGS=-static-libsan`; `libSDL3.so` of that build needs
+  `libclang_rt.ubsan_standalone-x86_64-android.so` next to it): det,
+  det_walk3 and newgame_lobby on the emulator report nothing and print the
+  same pairs as above. A three-line probe built the same way reports its
+  out-of-range conversion and its 41-bit shift, so the checks are active.
+- No ctest golden value moved (the suites pass unchanged); the APK builds
+  offline with Gradle as before (`assembleDebug`, both ABIs). `git
+  merge-tree` of the head with int-i1b 446595aa, feat-remaster 150f42a2 and
+  main 12f6a1a8: no conflict (`sim_selftest.cpp` joins `dw4_engine` on a
+  line of its own, next to int-i1b's new engine source).
+- A harness trap found on the way: a card folder with `Card B` makes the
+  title's slot select show a second slot mark (a generated model, so a
+  different fingerprint); det.sh makes both folders, segments.sh only
+  `Card A` (and so does `seg_android.sh`).
+
+### Open after C1 and C2
+
+- The merge into main: its own online protocol bump after the I1b release
+  (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit and
+  the cost of the MSL path re-measured (not measured here).
+- Data Overflow (paused) still calls the host libm in 30 places.
+- `__kernel_rem_pio2` (arguments beyond `2^19 pi / 2`) is not transcribed.
+- Float-to-integer conversions outside the Lua bridge were not audited one
+  by one (UBSan found none out of range on the routes above).
+- In-game parity on the Thor (C3), the lower screen (E) and online on
+  Android (D) are not part of this branch.
 
 ## Compile status (NDK clang 21, phase A)
 

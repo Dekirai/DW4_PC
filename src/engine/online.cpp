@@ -8,6 +8,7 @@
 
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/online_membership.hpp"
 
 #include <algorithm>
@@ -174,6 +175,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the renderer's check of the depth clamp emulation (gl_renderer.cpp, docs/ANDROID.md: a CPU count of
         // crossing orthographic triangles, logged; presentation only) and of the GL errors (logged and counted)
         "DW4_CHECK_DEPTH_CLAMP", "DW4_GL_CHECK",
+        // the Android det executable's folder (app_paths.hpp, DW4_ANDROID_DET builds only, docs/ANDROID.md: where
+        // the program reads and writes its files; never online, and that build has no online at all)
+        "DW4_APP_ROOT",
         // a test run's controller prompt family (button_prompts.hpp: which pictures are drawn, nothing else)
         "DW4_PROMPTS",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
@@ -268,7 +272,15 @@ struct Fnv {
             h *= 0x100000001b3ull;
         }
     }
-    template <class T> void value(const T& v) { bytes(&v, sizeof v); }
+    // (A NaN as the canonical quiet NaN, dw4/sim_math.hpp.)
+    template <class T> void value(const T& v) {
+        if constexpr (std::is_floating_point_v<T>) {
+            const T c = sim::canonical(v);
+            bytes(&c, sizeof c);
+        } else {
+            bytes(&v, sizeof v);
+        }
+    }
     void text(std::string_view s) {
         value(std::uint32_t(s.size()));
         bytes(s.data(), s.size());

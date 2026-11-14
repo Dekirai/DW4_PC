@@ -1,4 +1,5 @@
 #include "dw4/axmix.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,7 @@ const std::array<Compressor::Ramp, Compressor::kRamps>& Compressor::table() {
             const double to = r < kAttackRamps ? -4.0 : -0.4 * (r - kAttackRamps);
             for (int j = 0; j < kFrameSamples; ++j) {
                 const double db = from + (to - from) * double(j + 1) / double(kFrameSamples);
-                out[std::size_t(r)][std::size_t(j)] = std::uint16_t(std::floor(32768.0 * std::pow(10.0, db / 20.0)));
+                out[std::size_t(r)][std::size_t(j)] = std::uint16_t(std::floor(32768.0 * dw4::sim::pow(10.0, db / 20.0)));
             }
         }
         return out;
@@ -90,7 +91,7 @@ Resampler::Resampler() : taps_(std::size_t(kPhases) * (2 * kHalfTaps)) {
             const double r = u / double(kHalfTaps);
             const double window = std::fabs(r) >= 1.0 ? 0.0 : bessel_i0(kBeta * std::sqrt(1.0 - r * r)) / i0_beta;
             const double x = 2.0 * kCutoff * u;
-            const double sinc = std::fabs(x) < 1e-12 ? 1.0 : std::sin(std::numbers::pi * x) / (std::numbers::pi * x);
+            const double sinc = std::fabs(x) < 1e-12 ? 1.0 : dw4::sim::sin(std::numbers::pi * x) / (std::numbers::pi * x);
             w[std::size_t(t)] = 2.0 * kCutoff * sinc * window;
             sum += w[std::size_t(t)];
         }

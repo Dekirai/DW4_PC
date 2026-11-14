@@ -1,4 +1,5 @@
 #include "dw4/axfx.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <cmath>
 #include <limits>
@@ -49,7 +50,7 @@ bool ReverbStd::init(float coloration, float time, float mix, float damping, flo
             comb_[k * 2 + i].create(kCombLength[i]);
             // powf (800A2F58): the double pow rounded to single.
             const float exponent = float(kCombLength[i] * -3) / span;
-            comb_coef_[k * 2 + i] = float(std::pow(10.0, double(exponent)));
+            comb_coef_[k * 2 + i] = float(dw4::sim::pow(10.0, double(exponent)));
         }
         for (std::size_t i = 0; i < 2; ++i) all_pass_[k * 2 + i].create(kAllPassLength[i]);
         lp_last_[k] = 0.0f;
