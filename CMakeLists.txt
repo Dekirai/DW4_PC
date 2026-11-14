@@ -381,6 +381,20 @@ if(DW4_BUILD_APP)
     src/game/overflow_text.cpp src/game/sim_ui.cpp src/game/presentation_actor.cpp src/game/overflow_lobby.cpp src/game/overflow_screens.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
+  # The commit a release is built from (scripts/release.ps1 passes the full
+  # hash to the Windows build, Gradle and the det builds alike, docs/RELEASE.md);
+  # the game prints it at start. Empty in every other build.
+  set(DW4_PC_COMMIT "" CACHE STRING "The git commit a release build is made from (40 hex digits; empty: not a release build)")
+  if(NOT DW4_PC_COMMIT STREQUAL "")
+    if(NOT DW4_PC_COMMIT MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR "DW4_PC_COMMIT '${DW4_PC_COMMIT}' is not a full git commit hash (40 lower-case hex digits)")
+    endif()
+    string(LENGTH "${DW4_PC_COMMIT}" dw4_commit_length)
+    if(NOT dw4_commit_length EQUAL 40)
+      message(FATAL_ERROR "DW4_PC_COMMIT '${DW4_PC_COMMIT}' is not a full git commit hash (40 lower-case hex digits)")
+    endif()
+    target_compile_definitions(dw4_game PRIVATE DW4_PC_COMMIT="${DW4_PC_COMMIT}")
+  endif()
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
   # The language packs next to the program (docs/L10N.md): data/lang and a
   # translator's local/lang game.tsv (never installed: game-derived text).
@@ -491,6 +505,13 @@ if(DW4_BUILD_APP)
   # The release's single entry point is DW4_PC.exe (dw4_game in the build).
   if(NOT ANDROID)
   install(PROGRAMS $<TARGET_FILE:dw4_game> DESTINATION . RENAME DW4_PC${CMAKE_EXECUTABLE_SUFFIX})
+  # The committed language packs next to the program (docs/L10N.md), as the
+  # build puts them there: lang/<code>/ with language.ini and textures.tsv.
+  # Never a game.tsv (the game's own text, derived from its script): the
+  # install takes data/lang only, never local/lang, and leaves out any file
+  # named game.* (scripts/release.ps1 checks the package for it again).
+  install(DIRECTORY data/lang/ DESTINATION lang
+    FILES_MATCHING PATTERN "*.ini" PATTERN "*.tsv" PATTERN "*.po" PATTERN "game.*" EXCLUDE)
   endif()
   install(FILES ${SDL3_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME SDL.txt)
   install(FILES ${imgui_src_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME imgui.txt)

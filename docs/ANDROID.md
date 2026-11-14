@@ -24,7 +24,10 @@ trip). A review of the merged head found 18 points; their fixes are on the
 lane branches and merged again (14.11.2026, "The review of the merged head
 and its fixes"). What is done and left, and **the rule for merging into
 main** (the MSL math only with its own online protocol bump after the I1b
-release): "Phase C status" below.
+release): "Phase C status" below. Phase F, the common release pipeline
+(`scripts/release.ps1`: the Windows zip and the APK from one commit, the det
+gates, the release key), is on `feat-android-f` ("Phase F: the release
+pipeline" below, [RELEASE.md](RELEASE.md)).
 
 ## Decisions this port follows
 
@@ -88,6 +91,8 @@ ABIs: `arm64-v8a` (the Thor) and `x86_64` (the emulator), `c++_static`.
 | `cmake/sim_flags.cmake` | The simulation's floating-point flags on every compiler and the configure check ("Determinism across platforms") |
 | `include/dw4/sim_math.hpp`, `src/engine/sim_selftest.cpp` | `dw4::sim` (the MSL routines for every simulation and audio call, NaN and conversion rules) and the start-up self-test |
 | `tools/msl_golden.py` | Golden vectors of the MSL routines from the DOL's own instructions (a small PowerPC interpreter) |
+| `scripts/release.ps1`, `scripts/release.sh` | The release pipeline for both platforms (phase F, [RELEASE.md](RELEASE.md)) |
+| `android/release_certificate.txt` | The release key's certificate digest the pipeline checks the APK against (a placeholder until the owner creates the key), and the refused certificates |
 
 SDL's Java classes (`org.libsdl.app.*`) are never kept in the repository: the
 Gradle task `copySdlJava` copies them at build time from the same SDL source
@@ -107,9 +112,9 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
 
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
-with `BUILD` 0..99 (`-Pdw4.build=N`, default 0) for a rebuild of the same
-version. 0.46.0 is 460000. Any change of the version happens in
-`CMakeLists.txt` only.
+with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
+N`) for a rebuild of the same version. 0.46.0 is 460000. Any change of the
+version happens in `CMakeLists.txt` only.
 
 ## Building
 
@@ -152,10 +157,25 @@ missing SDK package stops the build instead of being downloaded.
 
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`, signed with
 the SDK's debug key (`%USERPROFILE%\.android\debug.keystore`, which the build
-only reads). Release signing comes in phase F: a key of this project
-kept outside the repository (never another project's key); `.gitignore`
-excludes `*.jks`, `*.keystore`, `*signing*.properties` and
+only reads). `assembleRelease` makes `app-release-unsigned.apk`: the release
+build type is not debuggable and has no signing configuration; Gradle never
+sees the release key. `scripts/release.ps1` signs it with apksigner and the
+project's own key kept outside the repository (never another project's key;
+phase F, [RELEASE.md](RELEASE.md)); `.gitignore` excludes `*.jks`,
+`*.keystore`, `*.p12`, `*.pfx`, `*signing*.properties` and
 `*keystore*.properties` (the usual `keystore.properties`).
+
+Gradle properties for the native build (all optional): `-Pdw4.abis=arm64-v8a`
+(a comma-separated list; default `arm64-v8a,x86_64`), `-Pdw4.commit=<40 hex
+digits>` (`DW4_PC_COMMIT`, which the game prints at start), `-Pdw4.pinsFile=
+<file>` (`DW4_ONLINE_PINS_FILE`; by default the root CMakeLists.txt reads
+`local/online_pins.txt` of the checkout), `-Pdw4.requirePins=true`
+(`DW4_ONLINE_REQUIRE_PINS`). `buildToolsVersion` is pinned to 34.0.0 (AGP
+8.7.3's default) and lint's release checks are off (`checkReleaseBuilds
+false`: `com.android.tools.lint:lint-gradle:31.7.3` is not in the offline
+Gradle user home; `lintAnalyzeRelease --offline` stops with "No cached
+version ... available for offline mode"), so `assembleRelease` builds offline
+like `assembleDebug` (checked: 5 min 28 s at idle priority, no download).
 
 The wrapper: `gradle-wrapper.jar` is Gradle 8.9's own (SHA-256 `49849512...`,
 the same file as `lib/plugins/gradle-wrapper-main-8.9.jar` of the 8.9
@@ -1721,6 +1741,30 @@ Checks of the head after the fixes (feat-android 6ae2a43f; logs in
   passed`; `dw4_msl_math_tests` arm64: 119 checks, 1,504 vectors without a
   mismatch (the hardware `fmadd`), the same sweep hashes as the PC and the
   emulator. `/data/local/tmp/dw4c` removed.
+
+## Phase F: the release pipeline (14.11.2026)
+
+Branch `feat-android-f` (from feat-android 53442c07). The whole procedure, the
+checks and the release key: [RELEASE.md](RELEASE.md). What it adds to the
+Android side:
+
+- `assembleRelease` offline, arm64-v8a only (`-Pdw4.abis`), the same commit,
+  pins and third-party sources as the Windows build (the Gradle properties
+  above); its native code is `RelWithDebInfo` (AGP's release default),
+  stripped in the APK. The APK (11 MB) carries `lib/arm64-v8a/libmain.so`,
+  `libSDL3.so` and the language packs' `lang/de/language.ini` and
+  `textures.tsv` only.
+- Signing outside Gradle (apksigner, v2 + v3 schemes for minSdk 33), the
+  certificate compared with `android/release_certificate.txt`; the SDK's debug
+  key and EmuSaveSync's key are refused.
+- The det gate on Android uses `dw4_det` of the same commit (the release
+  APK is not debuggable, so it takes no `dw4args`): RelWithDebInfo as the
+  APK's native code, the same flags, pins and commit; the start-up line
+  `DW4_PC <version>, commit <commit>, online protocol <n>` proves it is the
+  release's.
+- `DW4_PC_COMMIT` (CMake cache, empty outside a release) is compiled into
+  `dw4_game` on every platform; the game prints it at start (logcat `I/DW4`
+  on Android) and the pipeline finds it in `DW4_PC.exe` and `libmain.so`.
 
 ## Compile status (NDK clang 21, phase A)
 
