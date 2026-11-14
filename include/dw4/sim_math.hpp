@@ -10,11 +10,16 @@
 //   double as the original's MSL did (sinf(x) = (float)sin((double)x)).
 //   A NaN result is the canonical quiet NaN (the Gekko's default NaN): x86
 //   makes 0xFFF8... for an invalid operation, AArch64 0x7FF8....
-// - Square roots, fabs, floor, fmod, fma and the four operations are
-//   correctly rounded (or exact) in IEEE 754 and need no wrapper; the
-//   simulation's targets are built without contraction into fused
-//   multiply-adds (CMakeLists.txt checks the flags) and std::fma marks the
-//   fused operations the original made.
+// - Square roots, fabs, floor, fmod and the four operations are correctly
+//   rounded (or exact) in IEEE 754 and need no wrapper; the simulation's
+//   targets are built without contraction into fused multiply-adds
+//   (cmake/sim_flags.cmake checks the flags). The fused operations the
+//   original made are sim::fma, never std::fma on floats: Bionic's x86_64
+//   fmaf (the emulator's) rounds twice when the double sum of a * b and a
+//   much larger c lands exactly on a float tie, so sim::fma computes the
+//   float case itself (below). The double std::fma is correctly rounded on
+//   every platform (UCRT without FMA3 and Bionic x86_64 return +0 instead
+//   of -0 when a * b underflows completely; never in the game's range).
 // - A floating-point value converted to an integer out of range goes
 //   through to_i32 / to_i64: x86 gives the "integer indefinite" (INT_MIN),
 //   AArch64 saturates and makes 0 of a NaN, C++ calls it undefined. The rule
@@ -25,11 +30,57 @@
 // The start-up self-test of all of it: dw4/engine/sim_selftest.hpp.
 #include "dw4/msl_math.hpp"
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
 namespace dw4::sim {
+
+// a * b + c rounded once to float (the Gekko's fmadds), the same bits on
+// every platform without the host's fmaf. The product of two floats is
+// exact in double; s = a * b + c is rounded once and TwoSum gives its
+// rounding error exactly. Rounding s to float is then the correct result
+// unless s lies exactly half way between two floats while the error is not
+// 0 (the double rounding Bionic's x86_64 fmaf gets wrong): then s moves one
+// double ulp toward the error first. Ties sit at bit 29 of the double's
+// fraction for a normal float result and at the odd multiples of 2^-150
+// below 2^-126 (the float's subnormal range). AArch64's fmadd instruction
+// is the correctly rounded operation itself (no libm call).
+inline float fma(float a, float b, float c) noexcept {
+#if defined(__aarch64__)
+    return __builtin_fmaf(a, b, c);
+#else
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+    const double ab = double(a) * double(b);
+    double s = ab + double(c);
+    const std::uint64_t bits = std::bit_cast<std::uint64_t>(s);
+    const unsigned exponent = unsigned(bits >> 52) & 0x7ffu;
+    if (exponent == 0x7ffu) return float(s); // inf, NaN
+    const double bb = s - ab;
+    const double error = (ab - (s - bb)) + (double(c) - bb);
+    if (error != 0.0) {
+        bool tie;
+        if (exponent >= 1023u - 126u) {
+            tie = (bits & 0x1fffffffull) == 0x10000000ull;
+        } else {
+            const double t = s * 0x1p150; // exact; |t| < 2^24
+            const auto whole = std::int64_t(t);
+            tie = double(whole) == t && (whole & 1) != 0;
+        }
+        if (tie) s = std::bit_cast<double>((error > 0.0) == (s > 0.0) ? bits + 1 : bits - 1);
+    }
+    return float(s);
+#endif
+}
+// The original's double fmadd: std::fma (correctly rounded everywhere).
+inline double fma(double a, double b, double c) noexcept { return std::fma(a, b, c); }
+// Mixed argument types would quietly take the double operation and round
+// twice: a call names its type.
+template <class A, class B, class C>
+void fma(A, B, C) = delete;
 
 inline double canonical(double x) { return x == x ? x : std::numeric_limits<double>::quiet_NaN(); }
 inline float canonical(float x) { return x == x ? x : std::numeric_limits<float>::quiet_NaN(); }

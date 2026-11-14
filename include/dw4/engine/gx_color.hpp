@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dw4/engine/math.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -36,7 +37,7 @@ inline std::uint8_t gx_round_byte(float c) {
     if (c != c) return 0;
     if (c > 1.0f) c = 1.0f;
     if (c < 0.0f) c = 0.0f;
-    return static_cast<std::uint8_t>(static_cast<std::int32_t>(std::fma(c, 255.0f, 0.5f)));
+    return static_cast<std::uint8_t>(static_cast<std::int32_t>(sim::fma(c, 255.0f, 0.5f)));
 }
 
 // Truncation, (int)(255 * c), in the lighting flush 800F6DC0 and the fog

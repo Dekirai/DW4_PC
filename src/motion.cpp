@@ -1,4 +1,5 @@
 #include "dw4/motion.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/msl_math.hpp"
 
 #include <algorithm>
@@ -321,7 +322,7 @@ float euler_product(float a,float b) {
     return rounded;
 }
 float euler_fused(float a,float b,float addend) {
-    const float rounded=std::fma(a,b,addend);
+    const float rounded=sim::fma(a,b,addend);
     const float magnitude=std::abs(rounded),minimum=std::numeric_limits<float>::min();
     if (magnitude<minimum) return std::copysign(0.0f,rounded);
     if (magnitude!=minimum) return rounded;
@@ -373,8 +374,8 @@ void translate_model_local(std::array<float,16>& matrix, const std::array<float,
     auto candidate = matrix;
     for (std::size_t row = 0; row < 4; ++row) {
         const float y = matrix[4+row] * translation[1]; finite(y);
-        const float xy = std::fma(matrix[row],translation[0],y); finite(xy);
-        const float xyz = std::fma(matrix[8+row],translation[2],xy); finite(xyz);
+        const float xy = sim::fma(matrix[row],translation[0],y); finite(xy);
+        const float xyz = sim::fma(matrix[8+row],translation[2],xy); finite(xyz);
         candidate[12+row] = matrix[12+row] + xyz; finite(candidate[12+row]);
     }
     matrix = candidate;

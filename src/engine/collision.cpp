@@ -1,4 +1,5 @@
 #include "dw4/engine/collision.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
@@ -358,8 +359,8 @@ float triangle_hit(const HitSegment& segment, const CollisionTriangle& t, Vec3f&
     if (facing >= -epsilon) return -2.0f;
     const float distance = -fused_dot(n, segment.origin - t.a) / facing;
     if (std::signbit(distance) || distance > segment.length) return -3.0f;
-    position = {std::fma(distance, segment.direction.x, segment.origin.x), std::fma(distance, segment.direction.y, segment.origin.y),
-                std::fma(distance, segment.direction.z, segment.origin.z)};
+    position = {sim::fma(distance, segment.direction.x, segment.origin.x), sim::fma(distance, segment.direction.y, segment.origin.y),
+                sim::fma(distance, segment.direction.z, segment.origin.z)};
     const Vec3f pa = t.a - position, pb = t.b - position, pc = t.c - position;
     const float x = fused_dot(fused_cross(pb, pc), n), y = fused_dot(fused_cross(pa, pb), n), z = fused_dot(fused_cross(pc, pa), n);
     return std::signbit(x) == std::signbit(y) && std::signbit(y) == std::signbit(z) ? distance : -4.0f;
@@ -622,8 +623,8 @@ WallResult CollisionWorld::wall_query(const Vec3f& position, const Vec3f& direct
             // 0x802FF170..0x802FF1A0: -(2H - distance) times the direction,
             // fused onto the position (fmadds).
             const float scale = -((radius + radius) - hits[selected].distance);
-            result.position = {std::fma(scale, direction.x, result.position.x), std::fma(scale, direction.y, result.position.y),
-                               std::fma(scale, direction.z, result.position.z)};
+            result.position = {sim::fma(scale, direction.x, result.position.x), sim::fma(scale, direction.y, result.position.y),
+                               sim::fma(scale, direction.z, result.position.z)};
             result.hits.push_back(hits[selected]);
             result.hit = true;
         }
@@ -636,7 +637,7 @@ WallResult CollisionWorld::wall_query(const Vec3f& position, const Vec3f& direct
         // 0x802FF23C..0x802FF24C / 0x802FF2B4..0x802FF2C0: the ends are
         // +-H times the side fused onto the centre.
         const auto end = [&](float h) {
-            return Vec3f{std::fma(h, side.x, center.x), std::fma(h, side.y, center.y), std::fma(h, side.z, center.z)};
+            return Vec3f{sim::fma(h, side.x, center.x), sim::fma(h, side.y, center.y), sim::fma(h, side.z, center.z)};
         };
         const std::array<HitSegment, 2> segments{HitSegment::between(center, end(radius)), HitSegment::between(center, end(-radius))};
         bounds(segments, lo, hi);
@@ -648,8 +649,8 @@ WallResult CollisionWorld::wall_query(const Vec3f& position, const Vec3f& direct
             const Vec3f& normal = hits[selected].normal;
             const float scale = (radius - hits[selected].distance) * push_ratio(normal);
             // 0x802FF680..0x802FF690: fused onto the position (fmadds).
-            result.position = {std::fma(scale, normal.x, result.position.x), std::fma(scale, normal.y, result.position.y),
-                               std::fma(scale, normal.z, result.position.z)};
+            result.position = {sim::fma(scale, normal.x, result.position.x), sim::fma(scale, normal.y, result.position.y),
+                               sim::fma(scale, normal.z, result.position.z)};
             result.hits.push_back(hits[selected]);
             result.hit = true;
         }
