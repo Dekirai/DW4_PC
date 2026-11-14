@@ -25,6 +25,7 @@
 // The start-up self-test of all of it: dw4/engine/sim_selftest.hpp.
 #include "dw4/msl_math.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -56,6 +57,15 @@ inline float exp(float x) { return canonical(float(msl::exp(double(x)))); }
 inline float log(float x) { return canonical(float(msl::log(double(x)))); }
 inline float log10(float x) { return canonical(float(msl::log10(double(x)))); }
 inline float pow(float x, float y) { return canonical(float(msl::pow(double(x), double(y)))); }
+
+// The length of (x, y) with the same result everywhere (the host's hypot
+// differs between libraries): for floats the exact squares summed in
+// double, correctly rounded square root, rounded to float; for doubles
+// sqrt(x * x + y * y) (no protection against overflow, which game
+// coordinates never reach). Not the original's: the original has no hypot;
+// the test bots use it.
+inline float hypot(float x, float y) { return float(std::sqrt(double(x) * double(x) + double(y) * double(y))); }
+inline double hypot(double x, double y) { return std::sqrt(x * x + y * y); }
 
 // fctiwz: truncation toward zero, saturated; NaN gives INT32_MIN.
 constexpr std::int32_t to_i32(double x) {

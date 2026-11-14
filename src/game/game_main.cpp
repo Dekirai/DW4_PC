@@ -3137,7 +3137,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             const dw4::engine::Vec3f me{p->node->matrix(3, 0), p->node->matrix(3, 1), p->node->matrix(3, 2)};
                             const dw4::engine::Vec3f goal{tx, me.y, tz};
                             auto flat = [](const dw4::engine::Vec3f& a, const dw4::engine::Vec3f& b) {
-                                return std::hypot(a.x - b.x, a.z - b.z);
+                                return dw4::sim::hypot(a.x - b.x, a.z - b.z);
                             };
                             // Routes lead to mats; enemies and pickups are walked at
                             // directly (a boss body is not a place to route to).
@@ -3154,7 +3154,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                                       std::to_string(int(route.back().z)) + ")").c_str());
                                 if (std::getenv("DW4_TRACE_ROUTE") && !route.empty())
                                     for (const auto& m : models->rams())
-                                        if (m->generated && m->node && std::hypot(m->node->matrix(3, 0) - route.back().x,
+                                        if (m->generated && m->node && dw4::sim::hypot(m->node->matrix(3, 0) - route.back().x,
                                                                                   m->node->matrix(3, 2) - route.back().z) < 60.0f)
                                             std::printf("      near the end: %s#%d %s %s (%.0f,%.0f,%.0f)\n", m->info_name.c_str(), m->index,
                                                         m->category.c_str(), m->seq_name.c_str(), m->node->matrix(3, 0),
