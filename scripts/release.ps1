@@ -965,7 +965,11 @@ try {
         Write-Log "   compared with $compare (read only): $($zipFiles.Count - $onlyNew.Count) in both, $($onlyNew.Count) only in the new zip, $($onlyOld.Count) only in the old"
         foreach ($f in $onlyNew | Select-Object -First 40) { Write-Log "     + $f" }
         foreach ($f in $onlyOld | Select-Object -First 40) { Write-Log "     - $f" }
-        $comparison = [ordered]@{ with = $compare; both = $zipFiles.Count - $onlyNew.Count; only_new = $onlyNew; only_old = $onlyOld }
+        # The lists stay in the build's logs: a player's folder names their saves and accounts, which a published
+        # manifest must not carry (it keeps the counts).
+        Write-TextFile (Join-Path $logDir 'compare.txt') ((@("compared with $compare") + @($onlyNew | ForEach-Object { "+ $_" }) + @($onlyOld | ForEach-Object { "- $_" })) -join "`r`n")
+        $comparison = [ordered]@{ with = [System.IO.Path]::GetFileName($compare.TrimEnd('\', '/')); both = $zipFiles.Count - $onlyNew.Count
+            only_new = $onlyNew.Count; only_old = $onlyOld.Count }
     }
 
     $zipSha = Get-Sha256 $zipPath
@@ -987,7 +991,7 @@ try {
     if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$version.txt"
-    Write-TextFile (Join-Path $staging $changelogName) (($header + ($notes -split "`r?`n") + $footer) -join "`r`n")
+    Write-TextFile (Join-Path $staging $changelogName) ((($header + ($notes -split "`r?`n") + $footer) -join "`r`n") + "`r`n")
 
     $manifest = [ordered]@{
         format = 'dw4pc-release/1'
