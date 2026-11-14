@@ -199,6 +199,9 @@ if(BUILD_TESTING)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
+  # (The DOL's results at the MSL routines' edges and the exact fmaf ties.)
+  add_test(NAME msl_math_vectors COMMAND dw4_msl_math_tests --vectors "${CMAKE_CURRENT_SOURCE_DIR}/tests/msl_edge_vectors.txt"
+                                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmaf_vectors.txt")
   # The translation lint on synthetic fonts and texts (tools/l10n).
   add_executable(dw4_l10n_lint_tests tests/l10n_lint_tests.cpp)
   target_link_libraries(dw4_l10n_lint_tests PRIVATE dw4_l10n_tools)

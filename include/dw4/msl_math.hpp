@@ -11,9 +11,10 @@
 //   log 800A2CD4 (__ieee754_log 800A00A0), log10 800A2CF4
 //   (__ieee754_log10 800A031C), pow 800A2D14 (__ieee754_pow 800A042C).
 // The argument reduction (__ieee754_rem_pio2 800A0C5C) is followed up to
-// |x| <= 2^19 pi / 2; the table reduction beyond (__kernel_rem_pio2
-// 800A10F0, never reached by the game's angles) is replaced by an exact
-// IEEE remainder (the same result on every platform, not the original's).
+// |x| <= 2^20 pi / 2 (ix <= 0x413921fb); the table reduction beyond
+// (__kernel_rem_pio2 800A10F0, never reached by the game's angles) is
+// replaced by an exact IEEE remainder (the same result on every platform,
+// not the original's).
 // Square roots (__ieee754_sqrt 800A2D34) are correctly rounded, as
 // std::sqrt is. Special results: the original's NaN for an invalid
 // argument (log of a negative number, pow of a negative number to a
