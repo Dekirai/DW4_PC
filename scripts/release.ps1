@@ -590,7 +590,7 @@ Write-Host "DW4_PC release $version$(if ($TestSign) { ' (TEST: signed with the d
 Write-Host "  commit            $commit ($branch)"
 Write-Host "  version           $version, versionCode $versionCode (build $Build)"
 Write-Host "  protocols         online $protocol, LAN $lanProtocol; previous release: $previousText"
-Write-Host "  protocol changed  $(if ($protocolChanged) { 'yes' } else { 'no' }) -> server package: $(if ($serverPackage) { "DW4Online $serverVersion (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($protocolChanged) { 'skipped (-SkipServer)' } else { 'none' })"
+Write-Host "  protocol changed  $(if ($protocolChanged) { 'yes' } else { 'no' }) -> server package: $(if ($serverPackage) { "DW4Online $serverVersion (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($protocolChanged -and $TestSign) { 'none in a TEST run' } elseif ($protocolChanged) { 'skipped (-SkipServer)' } else { 'none' })"
 Write-Host "  server values     $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
 Write-Host "  Windows           $buildDir (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON) -> $zipName"
 Write-Host "  Android           assembleRelease $($apkAbis -join ', '), minSdk $minSdk, targetSdk $targetSdk -> $apkName"
