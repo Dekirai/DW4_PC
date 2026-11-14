@@ -168,8 +168,10 @@ pins.
   native code, the same pins and commit) by `tools/android/det_android.sh` on
   the app's disc copy in the emulator (the AVD must have had the game's first
   start once); the run starts the AVD headless (`-Avd`, default `dw4thor33`,
-  port `-EmulatorPort`) and stops it with `adb emu kill`, or uses a running
-  emulator (`-Emulator emulator-NNNN`);
+  port `-EmulatorPort`) once the det executables are built and stops it with
+  `adb emu kill`, or uses an emulator started apart from it (`-Emulator
+  emulator-NNNN`: the run waits up to `-EmulatorWaitMinutes`, default 30, for
+  it to have booted, and leaves it running);
 - `-Device`: the same on that device with its ABI's `dw4_det`.
 
 Every run must print the release's version, commit and protocol (the start-up
@@ -246,7 +248,7 @@ certificate, so a test-signed APK can never come out as a release.
 | `-ShowCertificate` | Print the keystore's certificate line for `android/release_certificate.txt` |
 | `-Build N` | The versionCode's BUILD (a rebuild of the same version: the folder `<version>-b<N>`, the APK `...-build<N>-...`) |
 | `-PinsFile`, `-DepsDir` | Another pins file or third-party source folder |
-| `-Avd`, `-EmulatorPort`, `-Emulator` | The emulator of the det gate (default AVD `dw4thor33` on port 5580) |
+| `-Avd`, `-EmulatorPort`, `-Emulator`, `-EmulatorWaitMinutes` | The emulator of the det gate (default: the run starts AVD `dw4thor33` on port 5580; `-Emulator` names one started apart from the run) |
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2) |

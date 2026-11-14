@@ -61,8 +61,10 @@ param(
     # The third-party sources (the FetchContent copies; default build\Release\_deps of this checkout, else of the
     # main worktree). Nothing in it is written.
     [string]$DepsDir = '',
-    # A running emulator (adb serial emulator-NNNN, x86_64) for the Android det gate; empty: the script starts -Avd.
+    # An emulator (adb serial emulator-NNNN, x86_64) for the Android det gate that runs, or is started apart from this
+    # run and booted by the time the gate comes (the run waits up to -EmulatorWaitMinutes); empty: the run starts -Avd.
     [string]$Emulator = '',
+    [ValidateRange(1, 240)][int]$EmulatorWaitMinutes = 30,
     [string]$Avd = 'dw4thor33',
     [ValidateRange(5554, 5680)][int]$EmulatorPort = 5580,
     # A real device (the AYN Thor) for a third det gate; only when its owner says so.
@@ -485,7 +487,8 @@ Add-Check 'no keys in the checkout' ($keyFiles.Count -eq 0) $(if ($keyFiles) { $
 $emulatorSerial = $Emulator
 if ($Emulator) {
     $state = (Invoke-Capture $adb @('-s', $Emulator, 'get-state')).Out.Trim()
-    Add-Check 'emulator' ($state -eq 'device' -and $Emulator -like 'emulator-*') "$Emulator ($state)"
+    if (-not $state) { $state = "not running yet: the det gate waits up to $EmulatorWaitMinutes minutes for it" }
+    Add-Check 'emulator' ($Emulator -match '^emulator-\d+$') "$Emulator ($state)"
 } else {
     $avds = if ($emulatorExe -and (Test-Path -LiteralPath $emulatorExe)) { @((Invoke-Capture $emulatorExe @('-list-avds')).Out -split "`r?`n" | Where-Object { $_ }) } else { @() }
     $emulatorSerial = "emulator-$EmulatorPort"
@@ -822,10 +825,10 @@ try {
             (Join-CmdLine @((Join-Path $ndkDir 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'), '-o', (Join-Path $dir 'dw4_det_s'), (Join-Path $dir 'dw4_det'))))
         return (Join-Path $dir 'dw4_det_s')
     }
-    function Invoke-DetAndroid([string]$Serial, [string]$Abi, [string]$Label) {
+    function Invoke-DetAndroid([string]$Serial, [string]$Exe, [string]$Label) {
         $state = (Invoke-Adb $Serial @('shell', "ls -l $DetDiscOnDevice")).Out
         if ($state -notmatch '1459978240') { Stop-Release "det gate ${Label}: no disc copy at $DetDiscOnDevice on $Serial (the app's first start imports it once)" }
-        $exe = Build-Det $Abi
+        $exe = $Exe
         $out = Join-Path $buildDir "det\det_android_$Label"
         $name = "release_$($shortCommit)_$Label"
         Assert-IdleStep "det_$Label" @("set SERIAL=$Serial", "set ""ADB=$($adb.Replace('\', '/'))""", "set ""OUT=$($out.Replace('\', '/'))""",
@@ -840,14 +843,27 @@ try {
         }
         $detResults[$Label] = "$($runs[0].Fingerprints) / $($runs[0].Audio) (both runs, $Serial)"
     }
-    if (-not $Emulator) { $startedEmulator = Start-Emulator }
-    $emulatorAbi = (Invoke-Adb $emulatorSerial @('shell', 'getprop', 'ro.product.cpu.abi')).Out.Trim()
-    if ($emulatorAbi -ne 'x86_64') { Stop-Release "$emulatorSerial is $emulatorAbi, not x86_64" }
-    Invoke-DetAndroid $emulatorSerial 'x86_64' 'android-x86_64-emulator'
+    # The det executables first (the emulator runs only for the gate itself).
+    $emulatorExeDet = Build-Det 'x86_64'
+    $deviceAbi = ''
     if ($Device) {
         $deviceAbi = (Invoke-Adb $Device @('shell', 'getprop', 'ro.product.cpu.abi')).Out.Trim()
-        Invoke-DetAndroid $Device $deviceAbi "android-$deviceAbi-device"
+        $deviceExeDet = if ($deviceAbi -eq 'x86_64') { $emulatorExeDet } else { Build-Det $deviceAbi }
     }
+    if ($Emulator) {
+        Write-Log "   waiting for $emulatorSerial (up to $EmulatorWaitMinutes minutes)"
+        $deadline = (Get-Date).AddMinutes($EmulatorWaitMinutes)
+        while ((Invoke-Adb $emulatorSerial @('shell', 'getprop', 'sys.boot_completed') 30).Out.Trim() -ne '1') {
+            if ((Get-Date) -gt $deadline) { Stop-Release "the emulator $emulatorSerial did not come up within $EmulatorWaitMinutes minutes" }
+            Start-Sleep -Seconds 10
+        }
+    } else {
+        $startedEmulator = Start-Emulator
+    }
+    $emulatorAbi = (Invoke-Adb $emulatorSerial @('shell', 'getprop', 'ro.product.cpu.abi')).Out.Trim()
+    if ($emulatorAbi -ne 'x86_64') { Stop-Release "$emulatorSerial is $emulatorAbi, not x86_64" }
+    Invoke-DetAndroid $emulatorSerial $emulatorExeDet 'android-x86_64-emulator'
+    if ($Device) { Invoke-DetAndroid $Device $deviceExeDet "android-$deviceAbi-device" }
     $dataHashes = @($identities | ForEach-Object { $_.DataHash } | Sort-Object -Unique)
     if ($dataHashes.Count -ne 1) { Stop-Release "the platforms report different data_hash values: $(($identities | ForEach-Object { "$($_.Platform) $($_.DataHash)" }) -join ', ')" }
     $dataHash = $dataHashes[0]
