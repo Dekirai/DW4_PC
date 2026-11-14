@@ -79,12 +79,17 @@ void CollisionWorld::cells(const Vec3f& lo, const Vec3f& hi, std::vector<std::in
     // and saturated on AArch64.)
     const std::int32_t x0 = grid_cell(lo.x, cell_), x1 = grid_cell(hi.x, cell_);
     const std::int32_t z0 = grid_cell(lo.z, cell_), z1 = grid_cell(hi.z, cell_);
-    // A box over more cells than the grid holds lists (a segment from a
-    // runaway position): every list instead, the same triangles as its
-    // cells (the others are empty) without walking billions of them.
-    const std::int64_t span = (std::int64_t(x1) - x0 + 1) * (std::int64_t(z1) - z0 + 1);
-    if (x1 >= x0 && z1 >= z0 && span > std::int64_t(grid_.size())) {
-        for (const auto& entry : grid_) out.push_back(entry.first);
+    // A box over millions of cells (only a runaway position's coordinates
+    // make one; saturated, a box from -1e30 to 1e30 spans 2^64 cells): the
+    // grid's lists inside it instead of every cell, the same lists (cells
+    // without a list hold no triangle). Never for indexing a triangle (64
+    // cells at most, index_triangle).
+    constexpr std::int64_t kWalkedCells = std::int64_t(1) << 20;
+    if (x1 >= x0 && z1 >= z0 && (std::int64_t(x1) - x0 + 1) * (std::int64_t(z1) - z0 + 1) > kWalkedCells) {
+        for (const auto& entry : grid_) {
+            const auto x = std::int32_t(entry.first >> 32), z = std::int32_t(std::uint32_t(entry.first));
+            if (x >= x0 && x <= x1 && z >= z0 && z <= z1) out.push_back(entry.first);
+        }
         return;
     }
     for (std::int64_t x = x0; x <= x1; ++x)
