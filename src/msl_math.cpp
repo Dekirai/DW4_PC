@@ -420,4 +420,383 @@ double atan2(double y, double x) {
     }
 }
 
+
+namespace {
+// The bit patterns the routines below build with __HI / __LO.
+double with_high(double x, std::uint32_t high) { return with_words(high, low_word(x)); }
+double without_low(double x) { return with_words(std::uint32_t(high_word(x)), 0); }
+
+// __kernel_tan 800A1FE4 (fdlibm 5.3's, before the 2004 rework).
+double kernel_tan(double x, double y, int iy) {
+    static constexpr double T[13] = {
+        3.33333333333334091986e-01, 1.33333333333201242699e-01, 5.39682539762260521377e-02,
+        2.18694882948595424599e-02, 8.86323982359930005737e-03, 3.59207910759131235356e-03,
+        1.45620945432529025516e-03, 5.88041240820264096874e-04, 2.46463134818469906812e-04,
+        7.81794442939557092300e-05, 7.14072491382608190305e-05, -1.85586374855275456654e-05,
+        2.59073051863633712884e-05,
+    };
+    constexpr double pio4 = 7.85398163397448278999e-01, pio4lo = 3.06161699786838301793e-17;
+    const std::int32_t hx = high_word(x), ix = hx & 0x7fffffff;
+    if (ix < 0x3e300000 && fctiwz(x) == 0) { // |x| < 2^-28
+        if (((ix | std::int32_t(low_word(x))) | (iy + 1)) == 0) return 1.0 / std::fabs(x);
+        return iy == 1 ? x : -1.0 / x;
+    }
+    if (ix >= 0x3FE59428) { // |x| >= 0.6744
+        if (hx < 0) {
+            x = -x;
+            y = -y;
+        }
+        const double z = pio4 - x;
+        const double w = pio4lo - y;
+        x = z + w;
+        y = 0.0;
+    }
+    const double z = x * x;
+    const double w = z * z;
+    const double s = z * x;
+    double odd = fmadd(w, T[12], T[10]);
+    const double even9 = fmadd(w, T[11], T[9]);
+    odd = fmadd(w, odd, T[8]);
+    const double even7 = fmadd(w, even9, T[7]);
+    odd = fmadd(w, odd, T[6]);
+    const double even5 = fmadd(w, even7, T[5]);
+    odd = fmadd(w, odd, T[4]);
+    const double even3 = fmadd(w, even5, T[3]);
+    odd = fmadd(w, odd, T[2]);
+    const double r1 = fmadd(w, even3, T[1]);
+    const double v = z * odd;
+    double r = fmadd(z, fmadd(s, r1 + v, y), y);
+    r = fmadd(T[0], s, r);
+    const double sum = x + r;
+    if (ix >= 0x3FE59428) {
+        const double fv = double(iy);
+        const double sign = double(1 - ((hx >> 30) & 2));
+        return sign * fnmsub(2.0, x - (sum * sum / (sum + fv) - r), fv);
+    }
+    if (iy == 1) return sum;
+    // -1 / (x + r) accurately.
+    const double zz = without_low(sum);
+    const double vv = r - (zz - x);
+    const double a = -1.0 / sum;
+    const double t = without_low(a);
+    const double ss = fmadd(t, zz, 1.0);
+    return fmadd(a, fmadd(t, vv, ss), t);
+}
+
+// __ieee754_log 800A00A0.
+double ieee_log(double x) {
+    constexpr double ln2_hi = 6.93147180369123816490e-01, ln2_lo = 1.90821492927058770002e-10;
+    constexpr double two54 = 1.80143985094819840000e+16;
+    constexpr double Lg1 = 6.666666666666735130e-01, Lg2 = 3.999999999940941908e-01, Lg3 = 2.857142874366239149e-01,
+                     Lg4 = 2.222219843214978396e-01, Lg5 = 1.818357216161805012e-01, Lg6 = 1.531383769920937332e-01,
+                     Lg7 = 1.479819860511658591e-01;
+    std::int32_t hx = high_word(x);
+    const std::uint32_t lx = low_word(x);
+    int k = 0;
+    if (hx < 0x00100000) { // x < 2^-1022
+        if (((hx & 0x7fffffff) | std::int32_t(lx)) == 0) return -std::numeric_limits<double>::infinity(); // log(+-0) = -two54 / 0
+        if (hx < 0) return std::numeric_limits<double>::quiet_NaN();               // log(-#) = (x - x) / 0
+        k -= 54;
+        x *= two54;
+        hx = high_word(x);
+    }
+    if (hx >= 0x7ff00000) return x + x;
+    k += (hx >> 20) - 1023;
+    hx &= 0x000fffff;
+    const std::int32_t i = (hx + 0x95f64) & 0x100000;
+    x = with_high(x, std::uint32_t(hx | (i ^ 0x3ff00000))); // x or x / 2 normalized
+    k += i >> 20;
+    const double f = x - 1.0;
+    if ((0x000fffff & (2 + hx)) < 3) { // |f| < 2^-20
+        if (f == 0.0) {
+            if (k == 0) return 0.0;
+            const double dk = double(k);
+            return fmadd(ln2_hi, dk, ln2_lo * dk);
+        }
+        const double R = fnmsub(0.33333333333333333, f, 0.5) * (f * f);
+        if (k == 0) return f - R;
+        const double dk = double(k);
+        return fmsub(ln2_hi, dk, fnmsub(ln2_lo, dk, R) - f);
+    }
+    const double s = f / (2.0 + f);
+    const double dk = double(k);
+    const double z = s * s;
+    const double w = z * z;
+    std::int32_t ii = hx - 0x6147a;
+    const std::int32_t j = 0x6b851 - hx;
+    const double t75 = fmadd(Lg7, w, Lg5);
+    const double t64 = fmadd(Lg6, w, Lg4);
+    const double t753 = fmadd(w, t75, Lg3);
+    const double t642 = fmadd(w, t64, Lg2);
+    const double t7531 = fmadd(w, t753, Lg1);
+    const double t1 = w * t642;
+    const double t2 = z * t7531;
+    ii |= j;
+    const double R = t2 + t1;
+    if (ii > 0) {
+        const double hfsq = (0.5 * f) * f;
+        if (k == 0) return f - fnmsub(s, hfsq + R, hfsq);
+        return fmsub(ln2_hi, dk, (hfsq - fmadd(s, hfsq + R, ln2_lo * dk)) - f);
+    }
+    if (k == 0) return fnmsub(s, f - R, f);
+    return fmsub(ln2_hi, dk, fmsub(s, f - R, ln2_lo * dk) - f);
+}
+} // namespace
+
+double tan(double x) {
+    const std::int32_t ix = high_word(x) & 0x7fffffff;
+    if (ix <= 0x3fe921fb) return kernel_tan(x, 0.0, 1);
+    if (ix >= 0x7ff00000) return x - x;
+    double y0 = 0.0, y1 = 0.0;
+    const int n = rem_pio2(x, y0, y1);
+    return kernel_tan(y0, y1, 1 - ((n & 1) << 1));
+}
+
+double exp(double x) {
+    constexpr double halF[2] = {0.5, -0.5};
+    constexpr double ln2HI[2] = {6.93147180369123816490e-01, -6.93147180369123816490e-01};
+    constexpr double ln2LO[2] = {1.90821492927058770002e-10, -1.90821492927058770002e-10};
+    constexpr double o_threshold = 7.09782712893383973096e+02, u_threshold = -7.45133219101941108420e+02;
+    constexpr double invln2 = 1.44269504088896338700e+00, twom1000 = 9.33263618503218878990e-302;
+    constexpr double P1 = 1.66666666666666019037e-01, P2 = -2.77777777770155933842e-03, P3 = 6.61375632143793436117e-05,
+                     P4 = -1.65339022054652515390e-06, P5 = 4.13813679705723846039e-08;
+    const std::uint32_t whole = std::uint32_t(high_word(x));
+    const int xsb = int(whole >> 31);
+    const std::uint32_t hx = whole & 0x7fffffff;
+    if (hx >= 0x40862E42) { // |x| >= 709.78
+        if (hx >= 0x7ff00000) {
+            if (((hx & 0xfffff) | low_word(x)) != 0) return x + x; // NaN
+            return xsb == 0 ? x : 0.0;                           // exp(+-inf) = inf, 0
+        }
+        if (x > o_threshold) return std::numeric_limits<double>::infinity();
+        if (x < u_threshold) return 0.0;
+    }
+    double hi = 0.0, lo = 0.0;
+    int k = 0;
+    if (hx > 0x3fd62e42) {     // |x| > 0.5 ln2
+        if (hx < 0x3FF0A2B2) { // and |x| < 1.5 ln2
+            hi = x - ln2HI[xsb];
+            lo = ln2LO[xsb];
+            k = 1 - xsb - xsb;
+        } else {
+            k = fctiwz(fmadd(invln2, x, halF[xsb]));
+            const double t = double(k);
+            hi = fnmsub(t, ln2HI[0], x); // x - t * ln2HI, fused
+            lo = t * ln2LO[0];
+        }
+        x = hi - lo;
+    } else if (hx < 0x3e300000) { // |x| < 2^-28
+        if (1.0e300 + x > 1.0) return 1.0 + x;
+    }
+    const double t = x * x;
+    double p = fmadd(P5, t, P4);
+    p = fmadd(t, p, P3);
+    p = fmadd(t, p, P2);
+    p = fmadd(t, p, P1);
+    const double c = fnmsub(t, p, x);
+    if (k == 0) return 1.0 - ((x * c) / (c - 2.0) - x);
+    const double y = 1.0 - ((lo - (x * c) / (2.0 - c)) - hi);
+    if (k >= -1021) return with_high(y, std::uint32_t(high_word(y) + k * 0x100000));
+    return twom1000 * with_high(y, std::uint32_t(high_word(y) + (k + 1000) * 0x100000));
+}
+
+double log(double x) { return ieee_log(x); }
+
+double log10(double x) {
+    constexpr double two54 = 1.80143985094819840000e+16, ivln10 = 4.34294481903251816668e-01;
+    constexpr double log10_2hi = 3.01029995663611771306e-01, log10_2lo = 3.69423907715893078616e-13;
+    std::int32_t hx = high_word(x);
+    const std::uint32_t lx = low_word(x);
+    int k = 0;
+    if (hx < 0x00100000) {
+        if (((hx & 0x7fffffff) | std::int32_t(lx)) == 0) return -std::numeric_limits<double>::infinity();
+        if (hx < 0) return std::numeric_limits<double>::quiet_NaN();
+        k -= 54;
+        x *= two54;
+        hx = high_word(x);
+    }
+    if (hx >= 0x7ff00000) return x + x;
+    k += (hx >> 20) - 1023;
+    const int i = int(std::uint32_t(k) >> 31);
+    hx = (hx & 0x000fffff) | ((0x3ff - i) << 20);
+    const double y = double(k + i);
+    x = with_high(x, std::uint32_t(hx));
+    const double z = fmadd(log10_2lo, y, ivln10 * ieee_log(x));
+    return fmadd(log10_2hi, y, z);
+}
+
+double pow(double x, double y) {
+    constexpr double bp[2] = {1.0, 1.5}, dp_h[2] = {0.0, 5.84962487220764160156e-01};
+    constexpr double dp_l[2] = {0.0, 1.35003920212974897128e-08};
+    constexpr double two53 = 9007199254740992.0, inf = std::numeric_limits<double>::infinity();
+    constexpr double L1 = 5.99999999999994648725e-01, L2 = 4.28571428578550184252e-01, L3 = 3.33333329818377432918e-01,
+                     L4 = 2.72728123808534006489e-01, L5 = 2.30660745775561754067e-01, L6 = 2.06975017800338417784e-01;
+    constexpr double P1 = 1.66666666666666019037e-01, P2 = -2.77777777770155933842e-03, P3 = 6.61375632143793436117e-05,
+                     P4 = -1.65339022054652515390e-06, P5 = 4.13813679705723846039e-08;
+    constexpr double lg2 = 6.93147180559945286227e-01, lg2_h = 6.93147182464599609375e-01;
+    constexpr double lg2_l = -1.90465429995776804525e-09, ovt = 8.0085662595372944372e-17;
+    constexpr double cp = 9.61796693925975554329e-01, cp_h = 9.61796700954437255859e-01, cp_l = -7.02846165095275826516e-09;
+    constexpr double ivln2 = 1.44269504088896338700e+00, ivln2_h = 1.44269502162933349609e+00;
+    constexpr double ivln2_l = 1.92596299112661746887e-08;
+    const std::int32_t hx = high_word(x), hy = high_word(y);
+    const std::uint32_t lx = low_word(x), ly = low_word(y);
+    std::int32_t ix = hx & 0x7fffffff;
+    const std::int32_t iy = hy & 0x7fffffff;
+    if ((iy | std::int32_t(ly)) == 0) return 1.0; // x ** 0
+    if (ix > 0x7ff00000 || (ix == 0x7ff00000 && lx != 0) || iy > 0x7ff00000 || (iy == 0x7ff00000 && ly != 0))
+        return x + y; // NaN
+    // yisint (x < 0): 0 y is no integer, 1 an odd integer, 2 an even one.
+    int yisint = 0;
+    if (hx < 0) {
+        if (iy >= 0x43400000) {
+            yisint = 2;
+        } else if (iy >= 0x3ff00000) {
+            const int k = (iy >> 20) - 0x3ff;
+            if (k > 20) {
+                const std::uint32_t j = ly >> (52 - k);
+                if ((j << (52 - k)) == ly) yisint = 2 - int(j & 1);
+            } else if (ly == 0) {
+                const std::int32_t j = iy >> (20 - k);
+                if ((j << (20 - k)) == iy) yisint = 2 - int(j & 1);
+            }
+        }
+    }
+    if (ly == 0) {
+        if (iy == 0x7ff00000) { // y = +-inf
+            if (((ix - 0x3ff00000) | std::int32_t(lx)) == 0) return std::numeric_limits<double>::quiet_NaN(); // y - y
+            if (ix >= 0x3ff00000) return hy >= 0 ? y : 0.0;
+            return hy < 0 ? -y : 0.0;
+        }
+        if (iy == 0x3ff00000) return hy < 0 ? 1.0 / x : x;   // y = +-1
+        if (hy == 0x40000000) return x * x;                   // y = 2
+        if (hy == 0x3fe00000 && hx >= 0) return std::sqrt(x); // y = 0.5: __ieee754_sqrt 800A2D34 (correctly rounded)
+    }
+    double ax = std::fabs(x);
+    if (lx == 0 && (ix == 0x7ff00000 || ix == 0 || ix == 0x3ff00000)) { // x = +-0, +-inf, +-1
+        double z = ax;
+        if (hy < 0) z = 1.0 / z;
+        if (hx < 0) {
+            if (((ix - 0x3ff00000) | yisint) == 0) z = std::numeric_limits<double>::quiet_NaN(); // (-1) ** no integer
+            else if (yisint == 1) z = -z;
+        }
+        return z;
+    }
+    int n = (hx >> 31) + 1;
+    if ((n | yisint) == 0) return std::numeric_limits<double>::quiet_NaN(); // (x < 0) ** no integer (errno EDOM)
+    const double s = (n | (yisint - 1)) == 0 ? -1.0 : 1.0;                    // (x < 0) ** odd integer
+    double t1, t2;
+    if (iy > 0x41e00000) {     // |y| > 2^31
+        if (iy > 0x43f00000) { // |y| > 2^64
+            if (ix <= 0x3fefffff) return hy < 0 ? inf : 0.0; // huge * huge, tiny * tiny
+            if (ix >= 0x3ff00000) return hy > 0 ? inf : 0.0;
+        }
+        if (ix < 0x3fefffff) return hy < 0 ? s * inf : s * 0.0;
+        if (ix > 0x3ff00000) return hy > 0 ? s * inf : s * 0.0;
+        // |1 - x| <= 2^-20: log(x) by x - x^2 / 2 + x^3 / 3 - x^4 / 4 (MSL's fdlibm takes x - 1 here where
+        // fdlibm 5.3 has |x| - 1).
+        const double t = x - 1.0;
+        const double w = (t * t) * fnmsub(t, fnmsub(0.25, t, 0.3333333333333333333333), 0.5);
+        const double u = ivln2_h * t;
+        const double v = fmsub(ivln2_l, t, ivln2 * w);
+        t1 = without_low(u + v);
+        t2 = v - (t1 - u);
+    } else {
+        n = 0;
+        if (ix < 0x00100000) { // subnormal x
+            ax *= two53;
+            n -= 53;
+            ix = high_word(ax);
+        }
+        n += (ix >> 20) - 0x3ff;
+        const std::int32_t j = ix & 0x000fffff;
+        ix = j | 0x3ff00000;
+        int k = 0;
+        if (j <= 0x3988E) {
+            k = 0; // |x| < sqrt(3/2)
+        } else if (j < 0xBB67A) {
+            k = 1; // |x| < sqrt(3)
+        } else {
+            k = 0;
+            n += 1;
+            ix -= 0x00100000;
+        }
+        ax = with_high(ax, std::uint32_t(ix));
+        // ss = s_h + s_l = (x - 1) / (x + 1) or (x - 1.5) / (x + 1.5)
+        const double u = ax - bp[k];
+        const double v = 1.0 / (ax + bp[k]);
+        const double ss = u * v;
+        const double s_h = without_low(ss);
+        const double t_h0 = with_words(std::uint32_t(((ix >> 1) | 0x20000000) + 0x00080000 + (k << 18)), 0);
+        const double t_l0 = ax - (t_h0 - bp[k]);
+        const double s_l = v * fnmsub(s_h, t_l0, fnmsub(s_h, t_h0, u));
+        // log(ax)
+        const double s2 = ss * ss;
+        double r = fmadd(L6, s2, L5);
+        r = fmadd(s2, r, L4);
+        r = fmadd(s2, r, L3);
+        r = fmadd(s2, r, L2);
+        r = fmadd(s2, r, L1);
+        r = (s2 * s2) * r;
+        r = fmadd(s_l, s_h + ss, r);
+        const double sh2 = s_h * s_h;
+        const double t_h = without_low((3.0 + sh2) + r);
+        const double t_l = r - ((t_h - 3.0) - sh2);
+        // u + v = ss * (1 + ...)
+        const double uu = s_h * t_h;
+        const double vv = fmadd(s_l, t_h, t_l * ss);
+        // 2 / (3 log2) * (ss + ...)
+        const double p_h = without_low(uu + vv);
+        const double p_l = vv - (p_h - uu);
+        const double z_h = cp_h * p_h;
+        const double z_l = dp_l[k] + fmadd(cp_l, p_h, cp * p_l);
+        // log2(ax) = (ss + ...) * 2 / (3 log2) = n + dp_h + z_h + z_l
+        const double t = double(n);
+        t1 = without_low(t + ((z_h + z_l) + dp_h[k]));
+        t2 = z_l - (((t1 - t) - dp_h[k]) - z_h);
+    }
+    // (y1 + y2) * (t1 + t2), y1 = y with its low word cleared
+    const double y1 = without_low(y);
+    const double p_l = fmadd(t1, y - y1, y * t2);
+    double p_h = y1 * t1;
+    double z = p_l + p_h;
+    std::int32_t j = high_word(z);
+    const std::int32_t i = std::int32_t(low_word(z));
+    if (j >= 0x40900000) { // z >= 1024
+        if (((j - 0x40900000) | i) != 0) return s * inf; // s * huge * huge
+        if (p_l + ovt > z - p_h) return s * inf;
+    } else if ((j & 0x7fffffff) >= 0x4090cc00) { // z <= -1075
+        if ((std::int32_t(std::uint32_t(j) - 0xc090cc00u) | i) != 0) return s * 0.0; // s * tiny * tiny
+        if (p_l <= z - p_h) return s * 0.0;
+    }
+    // 2 ** (p_h + p_l)
+    const std::int32_t ii = j & 0x7fffffff;
+    int k = (ii >> 20) - 0x3ff;
+    n = 0;
+    if (ii > 0x3fe00000) { // |z| > 0.5: n = [z + 0.5]
+        n = j + (0x00100000 >> (k + 1));
+        k = ((n & 0x7fffffff) >> 20) - 0x3ff;
+        const double t = with_words(std::uint32_t(n & ~(0x000fffff >> k)), 0);
+        n = ((n & 0x000fffff) | 0x00100000) >> (20 - k);
+        if (j < 0) n = -n;
+        p_h -= t;
+    }
+    const double t = without_low(p_l + p_h);
+    const double u = t * lg2_h;
+    const double v = fmadd(lg2, p_l - (t - p_h), lg2_l * t);
+    z = u + v;
+    const double w = v - (z - u);
+    const double tt = z * z;
+    double p = fmadd(P5, tt, P4);
+    p = fmadd(tt, p, P3);
+    p = fmadd(tt, p, P2);
+    p = fmadd(tt, p, P1);
+    const double t1b = z - tt * p;
+    const double r = (z * t1b) / (t1b - 2.0) - fmadd(z, w, w);
+    z = 1.0 - (r - z);
+    j = std::int32_t(std::uint32_t(high_word(z)) + std::uint32_t(n) * 0x100000u);
+    if ((j >> 20) <= 0) z = std::ldexp(z, n); // a subnormal result (scalbn 800A2824)
+    else z = with_high(z, std::uint32_t(j));
+    return s * z;
+}
+
 } // namespace dw4::msl
