@@ -86,10 +86,49 @@ def jobPoolArguments = nativeJobs > 0
         ? ["-DCMAKE_JOB_POOLS=dw4_jobs=${nativeJobs}".toString(), '-DCMAKE_JOB_POOL_COMPILE=dw4_jobs', '-DCMAKE_JOB_POOL_LINK=dw4_jobs']
         : []
 
+// The ABIs: -Pdw4.abis=arm64-v8a,x86_64 (the default: the Thor and the
+// emulator). A release is arm64-v8a only (scripts/release.ps1 passes it and
+// checks the APK, docs/RELEASE.md).
+def knownAbis = ['arm64-v8a', 'x86_64']
+def dw4Abis = ((project.findProperty('dw4.abis') ?: knownAbis.join(',')) as String).split(',')
+        .collect { it.trim() }.findAll { !it.isEmpty() }
+if (dw4Abis.isEmpty() || !knownAbis.containsAll(dw4Abis)) {
+    throw new GradleException("dw4.abis '${project.findProperty('dw4.abis')}': a comma-separated list of ${knownAbis.join(', ')}")
+}
+
+// What scripts/release.ps1 hands the native build (docs/RELEASE.md), the same
+// values as its Windows build: -Pdw4.commit=<40 hex digits> (DW4_PC_COMMIT,
+// printed by the game at start), -Pdw4.pinsFile=<file> (DW4_ONLINE_PINS_FILE:
+// the DW4Online server's SPKI pins, local/online_pins.txt by default) and
+// -Pdw4.requirePins=true (DW4_ONLINE_REQUIRE_PINS: the configure fails
+// without pins). Unset, the CMake defaults apply.
+def releaseArguments = []
+def dw4Commit = project.findProperty('dw4.commit') as String
+if (dw4Commit) {
+    if (!(dw4Commit ==~ /[0-9a-f]{40}/)) {
+        throw new GradleException("dw4.commit '${dw4Commit}' is not a full git commit hash (40 lower-case hex digits)")
+    }
+    releaseArguments << "-DDW4_PC_COMMIT=${dw4Commit}".toString()
+}
+def dw4PinsFile = project.findProperty('dw4.pinsFile') as String
+if (dw4PinsFile) {
+    def pins = new File(dw4PinsFile)
+    if (!pins.isFile()) {
+        throw new GradleException("dw4.pinsFile: no file ${pins}")
+    }
+    releaseArguments << "-DDW4_ONLINE_PINS_FILE=${forwardSlashes(pins)}".toString()
+}
+if ((project.findProperty('dw4.requirePins') ?: 'false') == 'true') {
+    releaseArguments << '-DDW4_ONLINE_REQUIRE_PINS=ON'
+}
+
 android {
     namespace 'org.dw4pc.game'
     compileSdk 35
     ndkVersion '30.0.16248370'
+    // Pinned (AGP 8.7.3's default): scripts/release.ps1 signs and checks the
+    // release APK with this version's apksigner, zipalign and aapt2.
+    buildToolsVersion '34.0.0'
 
     defaultConfig {
         applicationId 'org.dw4pc.game'
@@ -99,14 +138,14 @@ android {
         versionCode dw4VersionCode
         versionName dw4VersionName
         ndk {
-            // arm64-v8a for the Thor, x86_64 for the emulator.
-            abiFilters 'arm64-v8a', 'x86_64'
+            // arm64-v8a for the Thor, x86_64 for the emulator (dw4.abis).
+            abiFilters(*dw4Abis)
         }
         externalNativeBuild {
             cmake {
                 arguments(*(['-DANDROID_STL=c++_static',
                               "-DFETCHCONTENT_SOURCE_DIR_SDL3=${forwardSlashes(sdlSource)}".toString(),
-                              '-DFETCHCONTENT_FULLY_DISCONNECTED=ON'] + fetchContentDirs + jobPoolArguments))
+                              '-DFETCHCONTENT_FULLY_DISCONNECTED=ON'] + fetchContentDirs + jobPoolArguments + releaseArguments))
                 // The game as libmain.so (cmake/android.cmake).
                 targets 'dw4_game'
             }
@@ -133,11 +172,25 @@ android {
     }
 
     buildTypes {
-        // Debug builds carry the debug key. Release signing (an own key kept
-        // outside the repository, never another project's) comes in phase F.
+        // Debug builds carry the SDK's debug key. The release build is left
+        // unsigned here: scripts/release.ps1 signs it with apksigner and the
+        // project's own release key, kept outside the repository (never
+        // another project's key), and checks the certificate against
+        // android/release_certificate.txt (docs/RELEASE.md). Gradle never
+        // sees the key or its password.
         release {
             minifyEnabled false
+            debuggable false
+            jniDebuggable false
         }
+    }
+
+    lint {
+        // assembleRelease would run lint's "vital" checks, whose
+        // com.android.tools.lint:lint-gradle the offline Gradle user home does
+        // not hold (docs/ANDROID.md, "Gradle user home"): the release builds
+        // offline without them.
+        checkReleaseBuilds false
     }
 }
 

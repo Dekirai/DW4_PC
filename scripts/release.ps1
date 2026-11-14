@@ -1,0 +1,983 @@
+<#
+.SYNOPSIS
+  Builds a DW4_PC release from one clean commit: the Windows zip and the Android APK, with the det gates
+  (docs/RELEASE.md).
+
+.DESCRIPTION
+  One run, in this order (every long step at idle priority, its log in build\Release-<version>\logs):
+
+   1. Preflight: a clean working tree (its commit is the release's), local\online_pins.txt with the two server pins,
+      the signing files outside the repository, the pinned tools (NDK, CMake, build tools, compile SDK, JDK 17,
+      Gradle 8.9, Visual Studio, Python, Git Bash, adb), the versions (VERSION from CMakeLists.txt, the protocols
+      from the sources, the versionCode from docs/ANDROID.md's formula) and the server's protocol.
+   2. Windows: a fresh build\Release-<version> (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit
+      compiled in), ctest and the Python tests, cmake --install, the package checked (no game-derived file, no key,
+      no settings or saves) and zipped as DW4_PC-<version>-windows-x64.zip (the files at the zip's root, as the
+      server's release zips).
+   3. Android: gradlew-dw4 assembleRelease offline (arm64-v8a only, the same commit, pins and third-party sources),
+      zipalign checked, signed with apksigner and the release key (or the SDK's debug key with -TestSign), the
+      certificate compared with android\release_certificate.txt, aapt2 dump badging checked (package, version,
+      SDK levels, permissions, not debuggable, arm64-v8a only) and the APK's files checked.
+   4. The det gates: work\dref\checks\det.sh on a copy of the Windows build (twice), det_android.sh on the x86_64
+      emulator (an AVD the script starts headless, or a running emulator by -Emulator) and, only with -Device, on
+      that device. Every run must print the det pair, the release's version, commit and protocol, and the same
+      data_hash on every platform.
+   5. The server package when the online protocol changed since the previous release: the server's own
+      deploy\publish.ps1 (into dist\ only; nothing is uploaded or installed).
+   6. With -UpdateTest: the APK installed as an update over the installed previous version on the emulator (or
+      -UpdateSerial): the same certificate, a higher versionCode, the app's files unchanged afterwards.
+   7. dist\release\<version>\: the zip, the APK, CHANGELOG_<version>.txt (English, from docs\changelog\<version>.txt),
+      manifest.json (version, protocols, commit, SHA-256 of both packages, the APK certificate, the det results, the
+      server's Play values) and SHA256SUMS.txt.
+
+  -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Device 1f22804e
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -TestSign -Build 1 -UpdateTest
+#>
+[CmdletBinding()]
+param(
+    # Preflight only: the values, the checks and the plan; nothing is built, started or written.
+    [switch]$DryRun,
+    # A test of the pipeline: the APK is signed with the SDK's debug key, every output is marked TEST and goes to
+    # dist\release\<version>[-b<N>]-TEST. Never a release (a real run refuses the debug key's certificate).
+    [switch]$TestSign,
+    # The release keystore (PKCS12 or JKS), outside the repository. Default: $env:DW4_RELEASE_KEYSTORE, else
+    # %USERPROFILE%\.dw4-signing\dw4pc-release.p12.
+    [string]$Keystore = '',
+    [string]$KeyAlias = 'dw4pc',
+    # The name of an environment variable that holds the keystore password; without it the script asks for it.
+    [string]$KeystorePasswordEnv = '',
+    # The versionCode's BUILD (0..99) for a rebuild of the same version (docs/ANDROID.md, Version).
+    [ValidateRange(0, 99)][int]$Build = 0,
+    # The DW4Online server's SPKI pins (default local\online_pins.txt of this checkout, else of the main worktree).
+    [string]$PinsFile = '',
+    # The third-party sources (the FetchContent copies; default build\Release\_deps of this checkout, else of the
+    # main worktree). Nothing in it is written.
+    [string]$DepsDir = '',
+    # A running emulator (adb serial emulator-NNNN, x86_64) for the Android det gate; empty: the script starts -Avd.
+    [string]$Emulator = '',
+    [string]$Avd = 'dw4thor33',
+    [ValidateRange(5554, 5680)][int]$EmulatorPort = 5580,
+    # A real device (the AYN Thor) for a third det gate; only when its owner says so.
+    [string]$Device = '',
+    # Install the APK as an update over the installed previous version and check the data stayed.
+    [switch]$UpdateTest,
+    # The device for -UpdateTest (default: the det gate's emulator).
+    [string]$UpdateSerial = '',
+    # The previous release's manifest.json (default: the newest one in dist\release below this version).
+    [string]$PreviousManifest = '',
+    # The previous release's online protocol when there is no previous manifest (the first release by this script).
+    [int]$PreviousProtocol = 0,
+    # Play:MinimumClientVersion for the server (default: this version when the protocol changed, else the previous
+    # release's value).
+    [string]$MinimumClientVersion = '',
+    # No server package even when the protocol changed (the server release is made separately).
+    [switch]$SkipServer,
+    # Compare the zip's file list with this zip or folder (read only); default: the previous release's zip.
+    [string]$CompareWith = '',
+    # Parallel compile jobs (the Windows build, the NDK builds, Gradle's native build; Gradle itself runs one worker).
+    [ValidateRange(1, 64)][int]$Jobs = 4,
+    # Keep an existing build\Release-<version> and Gradle's native release build (test runs only).
+    [switch]$ReuseBuild,
+    [string]$Python = '',
+    # Print the release keystore's certificate digest as the line for android\release_certificate.txt (asks for the
+    # keystore's password) and stop.
+    [switch]$ShowCertificate
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+if ($ShowCertificate) {
+    if (-not $Keystore) { $Keystore = if ($env:DW4_RELEASE_KEYSTORE) { $env:DW4_RELEASE_KEYSTORE } else { Join-Path $env:USERPROFILE '.dw4-signing\dw4pc-release.p12' } }
+    $jdk = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { Join-Path $env:ProgramFiles 'Java\jdk-17' }
+    if (-not (Test-Path -LiteralPath $Keystore)) { throw "release: no keystore at $Keystore" }
+    $secure = Read-Host -AsSecureString "Password of the keystore $Keystore"
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = Join-Path $jdk 'bin\keytool.exe'
+    $psi.Arguments = "-J-Duser.language=en -list -v -keystore ""$Keystore"" -alias $KeyAlias -storepass:env DW4_SIGNING_PASSWORD"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.EnvironmentVariables['DW4_SIGNING_PASSWORD'] = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+    $process = [System.Diagnostics.Process]::Start($psi)
+    $text = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0 -or $text -notmatch 'SHA256:\s*([0-9A-F:]{95})') { throw "release: keytool could not read $Keystore (alias $KeyAlias)" }
+    $digest = $Matches[1].Replace(':', '').ToLowerInvariant()
+    if ($text -match 'Owner:\s*(.+)') { Write-Host "Owner: $($Matches[1].Trim())" }
+    Write-Host "The line for android\release_certificate.txt:"
+    Write-Host "release: $digest"
+    exit 0
+}
+
+# The det reference (docs/ANDROID.md, "Determinism across platforms"): newgame_dng101b1, 6000 frames.
+$DetFingerprints = '4004f056'
+$DetAudio = '396cb219'
+# The disc data det.sh reads (its own fixed path) and the APK's disc copy det_android.sh reads.
+$DetDiscOnDevice = '/storage/emulated/0/Android/data/org.dw4pc.game/files/data/dw4.iso'
+$ApplicationId = 'org.dw4pc.game'
+$ExpectedPermissions = @('android.permission.INTERNET', 'android.permission.VIBRATE')
+
+# ---------------------------------------------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------------------------------------------
+
+$script:logFile = $null
+function Write-Log([string]$Text) {
+    Write-Host $Text
+    if ($script:logFile) { Add-Content -LiteralPath $script:logFile -Value $Text -Encoding utf8 }
+}
+function Write-Step([string]$Text) { Write-Log ''; Write-Log "== $Text ($(Get-Date -Format 'HH:mm:ss'))" }
+function Stop-Release([string]$Text) { throw "release: $Text" }
+
+# Windows command-line quoting (the C runtime's rules) for Process.Start.
+function ConvertTo-ArgumentString([string[]]$Arguments) {
+    $parts = foreach ($argument in $Arguments) {
+        $a = [string]$argument
+        if ($a.Length -gt 0 -and $a -notmatch '[\s"]') { $a; continue }
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.Append('"')
+        $backslashes = 0
+        foreach ($ch in $a.ToCharArray()) {
+            if ($ch -eq '\') { $backslashes++; continue }
+            if ($ch -eq '"') { [void]$sb.Append('\' * (2 * $backslashes + 1)); [void]$sb.Append('"') }
+            else { [void]$sb.Append('\' * $backslashes); [void]$sb.Append($ch) }
+            $backslashes = 0
+        }
+        [void]$sb.Append('\' * (2 * $backslashes))
+        [void]$sb.Append('"')
+        $sb.ToString()
+    }
+    return ($parts -join ' ')
+}
+
+# A short tool call with its output captured (git, adb, keytool, apksigner, aapt2). $Environment adds variables to
+# the child's environment only (the keystore password never enters this process's environment or a command line).
+function Invoke-Capture([string]$File, [string[]]$Arguments = @(), [hashtable]$Environment = @{}, [int]$TimeoutSeconds = 600) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $File
+    $psi.Arguments = ConvertTo-ArgumentString $Arguments
+    $psi.WorkingDirectory = $repoRoot
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    foreach ($key in $Environment.Keys) { $psi.EnvironmentVariables[$key] = [string]$Environment[$key] }
+    $process = [System.Diagnostics.Process]::Start($psi)
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+        Stop-Release "$([System.IO.Path]::GetFileName($File)) did not finish within $TimeoutSeconds s"
+    }
+    $process.WaitForExit()
+    return [pscustomobject]@{ ExitCode = $process.ExitCode; Out = $out.Result; Err = $err.Result }
+}
+
+function ConvertTo-CmdArgument([string]$Value) {
+    $v = $Value.Replace('%', '%%')
+    if ($v -match '[\s&|<>^(),;=]' -or $v.Length -eq 0) { return '"' + $v + '"' }
+    return $v
+}
+
+# A long step as a .cmd file of its own, run at idle priority (start /low: every child process inherits it) with
+# its output in logs\<name>.log. Returns the exit code.
+function Invoke-IdleStep([string]$Name, [string[]]$Lines) {
+    $cmdFile = Join-Path $logDir "$Name.cmd"
+    $log = Join-Path $logDir "$Name.log"
+    $body = @('@echo off', 'setlocal') + $Lines + @('exit /b %errorlevel%')
+    Set-Content -LiteralPath $cmdFile -Value $body -Encoding ascii
+    Write-Log "   $Name (log: $log)"
+    $started = Get-Date
+    & $env:ComSpec /d /c start """""" /low /b /wait $env:ComSpec /d /c """$cmdFile"" > ""$log"" 2>&1"
+    $code = $LASTEXITCODE
+    Write-Log ("   {0}: exit {1}, {2:N0} s" -f $Name, $code, ((Get-Date) - $started).TotalSeconds)
+    return $code
+}
+function Assert-IdleStep([string]$Name, [string[]]$Lines) {
+    $code = Invoke-IdleStep $Name $Lines
+    if ($code -ne 0) {
+        $log = Join-Path $logDir "$Name.log"
+        if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 30 | ForEach-Object { Write-Log "   | $_" } }
+        Stop-Release "step $Name failed (exit $code, $log)"
+    }
+}
+function Join-CmdLine([string[]]$Parts) { return (($Parts | ForEach-Object { ConvertTo-CmdArgument $_ }) -join ' ') }
+
+function Get-Sha256([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+
+# Does the file contain this ASCII text (a string literal compiled into a program)?
+function Test-BinaryContains([byte[]]$Bytes, [string]$Text) {
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    return $latin1.GetString($Bytes).Contains($Text)
+}
+
+function Get-ZipEntryBytes([string]$Zip, [string]$EntryName) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        $entry = $archive.GetEntry($EntryName)
+        if (-not $entry) { return $null }
+        $stream = $entry.Open()
+        $memory = New-Object System.IO.MemoryStream
+        $stream.CopyTo($memory)
+        $stream.Dispose()
+        return , $memory.ToArray()
+    } finally { $archive.Dispose() }
+}
+function Get-ZipEntryNames([string]$Zip) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+    try { return @($archive.Entries | Where-Object { $_.FullName -notmatch '/$' } | ForEach-Object { $_.FullName }) }
+    finally { $archive.Dispose() }
+}
+
+# The files of a folder relative to it, with forward slashes.
+function Get-RelativeFiles([string]$Folder) {
+    $root = (Resolve-Path -LiteralPath $Folder).Path.TrimEnd('\')
+    return @(Get-ChildItem -LiteralPath $root -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') } | Sort-Object)
+}
+
+# Files that never go into a package: the game's content (the .gitignore's list), game-derived text, exported
+# pictures and sounds, keys and certificates, the pins file, a player's settings and saves, logs.
+$ForbiddenPackagePattern = '(^|/)(game\.[^/]*|online_pins\.txt|settings\.ini|imgui\.ini|keystore\.properties|[^/]*signing[^/]*\.properties)$|' +
+    '\.(iso|gcm|rvz|wia|wbfs|dol|elf|rel|afs|igb|bnr|bin|raw|sav|gci|png|bmp|dds|wav|adp|hps|thp|pem|pfx|p12|key|jks|keystore|pdb|log)$|' +
+    '(^|/)(saves|mods|data)/'
+function Test-PackageFiles([string[]]$Files, [string]$What) {
+    $bad = @($Files | Where-Object { $_ -match $ForbiddenPackagePattern })
+    if ($bad.Count -gt 0) { Stop-Release "$What holds files that never go into a release: $($bad -join ', ')" }
+}
+
+function Read-Version([string]$Text) {
+    if ($Text -notmatch '^(\d+)\.(\d+)\.(\d+)$') { return $null }
+    return [version]$Text
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Preflight
+# ---------------------------------------------------------------------------------------------------------------
+
+$checks = New-Object System.Collections.ArrayList
+function Add-Check([string]$Name, [bool]$Ok, [string]$Detail) {
+    [void]$checks.Add([pscustomobject]@{ Name = $Name; Ok = $Ok; Detail = $Detail })
+}
+
+function Invoke-Git([string[]]$Arguments) {
+    $r = Invoke-Capture 'git' (@('-C', $repoRoot) + $Arguments)
+    if ($r.ExitCode -ne 0) { Stop-Release "git $($Arguments -join ' '): $($r.Err.Trim())" }
+    return $r.Out.TrimEnd()
+}
+
+# The repository and its worktrees (the main one first).
+$worktrees = @((Invoke-Git @('worktree', 'list', '--porcelain')) -split "`n" | Where-Object { $_ -like 'worktree *' } |
+    ForEach-Object { [System.IO.Path]::GetFullPath($_.Substring(9).Trim()) })
+$mainTree = $worktrees[0]
+function Test-InsideRepository([string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') + '\'
+    foreach ($tree in (@($repoRoot) + $worktrees)) {
+        if ($full.StartsWith($tree.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+# The first of the paths (relative to this checkout, then the main worktree) that exists.
+function Find-InTrees([string]$Relative) {
+    foreach ($tree in @($repoRoot, $mainTree)) {
+        $candidate = Join-Path $tree $Relative
+        if (Test-Path -LiteralPath $candidate) { return (Resolve-Path -LiteralPath $candidate).Path }
+    }
+    return $null
+}
+
+$commit = Invoke-Git @('rev-parse', 'HEAD')
+$shortCommit = $commit.Substring(0, 8)
+$branch = Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')
+$dirty = Invoke-Git @('status', '--porcelain', '--untracked-files=normal')
+Add-Check 'clean working tree' ([string]::IsNullOrEmpty($dirty)) $(if ($dirty) { "uncommitted or untracked: $(($dirty -split "`n" | Select-Object -First 8) -join '; ')" } else { "commit $commit ($branch)" })
+
+# Versions: CMakeLists.txt, the protocols, the server.
+$cmakeText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt')
+if ($cmakeText -notmatch 'project\(\s*DW4_PC\s+VERSION\s+(\d+)\.(\d+)\.(\d+)') { Stop-Release "CMakeLists.txt has no 'project(DW4_PC VERSION x.y.z' line" }
+$vMajor = [int]$Matches[1]; $vMinor = [int]$Matches[2]; $vPatch = [int]$Matches[3]
+$version = "$vMajor.$vMinor.$vPatch"
+$versionFits = ($vMajor -le 209 -and $vMinor -le 999 -and $vPatch -le 99)
+$versionCode = $vMajor * 10000000 + $vMinor * 10000 + $vPatch * 100 + $Build
+Add-Check 'version' $versionFits "VERSION $version, versionCode $versionCode (MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD $Build)"
+
+$onlineRun = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\game\online_run.hpp')
+if ($onlineRun -notmatch 'inline constexpr std::uint32_t kOnlineProtocol = (\d+);') { Stop-Release 'kOnlineProtocol not found in src\game\online_run.hpp' }
+$protocol = [int]$Matches[1]
+$netplay = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\game\netplay.cpp')
+if ($netplay -notmatch 'constexpr std::uint32_t kProtocol = (\d+);') { Stop-Release 'kProtocol not found in src\game\netplay.cpp' }
+$lanProtocol = [int]$Matches[1]
+$serverRoot = Join-Path $repoRoot 'server\DW4Online'
+$serverVersion = ([xml](Get-Content -Raw -LiteralPath (Join-Path $serverRoot 'Directory.Build.props'))).Project.PropertyGroup.Version
+$worldProtocolText = Get-Content -Raw -LiteralPath (Join-Path $serverRoot 'src\DW4Online.Domain\World\WorldProtocol.cs')
+if ($worldProtocolText -notmatch 'public const int Version = (\d+);') { Stop-Release 'WorldProtocol.Version not found in the server' }
+$serverProtocol = [int]$Matches[1]
+Add-Check 'protocols' ($serverProtocol -eq $protocol) "online $protocol (kOnlineProtocol), LAN $lanProtocol; the server's world relay speaks $serverProtocol (DW4Online $serverVersion)$(if ($serverProtocol -ne $protocol) { ': the release''s client and server must speak the same protocol' })"
+$cpuGate = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\game\online\cpu_gate.hpp')
+$simMathAwaitsBump = $cpuGate -match 'inline constexpr bool kSimMathAwaitsProtocolBump = true;'
+if ($simMathAwaitsBump) {
+    $text = 'kSimMathAwaitsProtocolBump is true: online and LAN play are off in this build (its simulation math waits for its protocol bump, docs/ANDROID.md)'
+    if ($TestSign) { Add-Check 'online play' $true "warning: $text" } else { Add-Check 'online play' $false "$text; a release needs the bump first" }
+}
+
+# Pins: two, base64 SHA-256, not tracked by git.
+if (-not $PinsFile) { $PinsFile = Find-InTrees 'local\online_pins.txt' }
+$pins = @()
+if ($PinsFile -and (Test-Path -LiteralPath $PinsFile)) {
+    $pins = @(Get-Content -LiteralPath $PinsFile | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $pinsOk = ($pins.Count -eq 2 -and ($pins | Where-Object { $_ -notmatch '^[A-Za-z0-9+/]{43}=$' }).Count -eq 0 -and $pins[0] -ne $pins[1])
+    $tracked = $false
+    if (Test-InsideRepository $PinsFile) {
+        $tracked = (Invoke-Capture 'git' @('-C', $repoRoot, 'ls-files', '--error-unmatch', $PinsFile)).ExitCode -eq 0
+    }
+    Add-Check 'server pins' ($pinsOk -and -not $tracked) "$PinsFile$(if (-not $pinsOk) { ": needs exactly two different SPKI pins (base64 SHA-256, 44 characters), has $($pins.Count)" })$(if ($tracked) { ': tracked by git (it must never be committed)' })"
+} else {
+    Add-Check 'server pins' $false "no local\online_pins.txt (server\DW4Online\deploy\print-pins.ps1 -Out writes it; DEPLOY.md 6.1)"
+}
+
+# Third-party sources.
+if (-not $DepsDir) { $DepsDir = Find-InTrees 'build\Release\_deps' }
+$depsNames = @('sdl3-src', 'imgui_src-src', 'pl_mpeg_src-src', 'stb_src-src', 'zstd_src-src')
+$depsMissing = @()
+if ($DepsDir) { $depsMissing = @($depsNames | Where-Object { -not (Test-Path -LiteralPath (Join-Path $DepsDir $_)) }) }
+Add-Check 'third-party sources' ($DepsDir -and $depsMissing.Count -eq 0) "$DepsDir$(if ($depsMissing) { ": missing $($depsMissing -join ', ')" })"
+
+# The Android SDK and the pinned packages (android\app\build.gradle).
+$gradleText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'android\app\build.gradle')
+$ndkVersion = if ($gradleText -match "ndkVersion '([^']+)'") { $Matches[1] } else { '' }
+$cmakeVersion = if ($gradleText -cmatch "(?m)^\s+version '(\d+\.\d+\.\d+)'") { $Matches[1] } else { '' }
+$buildToolsVersion = if ($gradleText -match "buildToolsVersion '([^']+)'") { $Matches[1] } else { '' }
+$compileSdk = if ($gradleText -match 'compileSdk (\d+)') { $Matches[1] } else { '' }
+$minSdk = if ($gradleText -match 'minSdk (\d+)') { $Matches[1] } else { '' }
+$targetSdk = if ($gradleText -match 'targetSdk (\d+)') { $Matches[1] } else { '' }
+$agpVersion = if ((Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'android\build.gradle')) -match "com\.android\.application' version '([^']+)'") { $Matches[1] } else { '' }
+$wrapperText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'android\gradle\wrapper\gradle-wrapper.properties')
+$gradleVersion = if ($wrapperText -match 'gradle-(\d+\.\d+(\.\d+)?)-bin\.zip') { $Matches[1] } else { '' }
+$sdk = $null
+$localProperties = Join-Path $repoRoot 'android\local.properties'
+if (Test-Path -LiteralPath $localProperties) {
+    foreach ($line in Get-Content -LiteralPath $localProperties) {
+        if ($line -match '^\s*sdk\.dir\s*=\s*(.+?)\s*$') { $sdk = $Matches[1].Replace('\:', ':').Replace('\\', '\') }
+    }
+}
+foreach ($candidate in @($sdk, $env:ANDROID_SDK_ROOT, $env:ANDROID_HOME, (Join-Path $env:LOCALAPPDATA 'Android\Sdk'))) {
+    if ($candidate -and (Test-Path -LiteralPath (Join-Path $candidate 'platform-tools'))) { $sdk = (Resolve-Path -LiteralPath $candidate).Path; break }
+}
+$ndkDir = if ($sdk) { Join-Path $sdk "ndk\$ndkVersion" } else { '' }
+$ndkRevision = ''
+if ($ndkDir -and (Test-Path -LiteralPath (Join-Path $ndkDir 'source.properties'))) {
+    foreach ($line in Get-Content -LiteralPath (Join-Path $ndkDir 'source.properties')) { if ($line -match '^Pkg\.Revision\s*=\s*(\S+)') { $ndkRevision = $Matches[1] } }
+}
+Add-Check 'NDK' ($ndkVersion -and $ndkRevision -eq $ndkVersion) "ndkVersion $ndkVersion (build.gradle), installed $ndkRevision at $ndkDir"
+$sdkCmake = if ($sdk) { Join-Path $sdk "cmake\$cmakeVersion\bin\cmake.exe" } else { '' }
+$sdkNinja = if ($sdk) { Join-Path $sdk "cmake\$cmakeVersion\bin\ninja.exe" } else { '' }
+Add-Check 'SDK CMake' ($sdkCmake -and (Test-Path -LiteralPath $sdkCmake) -and (Test-Path -LiteralPath $sdkNinja)) "cmake;$cmakeVersion"
+$buildTools = if ($sdk) { Join-Path $sdk "build-tools\$buildToolsVersion" } else { '' }
+$apksigner = Join-Path $buildTools 'apksigner.bat'
+$zipalign = Join-Path $buildTools 'zipalign.exe'
+$aapt2 = Join-Path $buildTools 'aapt2.exe'
+Add-Check 'build tools' ($buildToolsVersion -and (Test-Path -LiteralPath $apksigner) -and (Test-Path -LiteralPath $zipalign) -and (Test-Path -LiteralPath $aapt2)) "build-tools;$buildToolsVersion (apksigner, zipalign, aapt2)"
+Add-Check 'compile SDK' ($sdk -and (Test-Path -LiteralPath (Join-Path $sdk "platforms\android-$compileSdk"))) "platforms;android-$compileSdk, minSdk $minSdk, targetSdk $targetSdk, AGP $agpVersion"
+$adb = if ($sdk) { Join-Path $sdk 'platform-tools\adb.exe' } else { '' }
+$emulatorExe = if ($sdk) { Join-Path $sdk 'emulator\emulator.exe' } else { '' }
+Add-Check 'adb' ($adb -and (Test-Path -LiteralPath $adb)) $adb
+
+$javaHome = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { Join-Path $env:ProgramFiles 'Java\jdk-17' }
+$javaVersion = ''
+if (Test-Path -LiteralPath (Join-Path $javaHome 'bin\java.exe')) {
+    $r = Invoke-Capture (Join-Path $javaHome 'bin\java.exe') @('-version')
+    if ($r.Err -match 'version "([^"]+)"') { $javaVersion = $Matches[1] }
+}
+Add-Check 'JDK 17' ($javaVersion -like '17.*') "$javaHome ($javaVersion)"
+$gradleHome = if ($env:DW4_GRADLE_USER_HOME) { $env:DW4_GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE '.gradle-dw4' }
+$gradleDist = @(Get-ChildItem -LiteralPath (Join-Path $gradleHome 'wrapper\dists') -Directory -Filter "gradle-$gradleVersion-bin" -ErrorAction SilentlyContinue)
+Add-Check 'Gradle' ($gradleVersion -and $gradleDist.Count -gt 0) "Gradle $gradleVersion in DW4_PC's Gradle user home $gradleHome (offline)"
+
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vsRoot = ''; $vsVersion = ''
+if (Test-Path -LiteralPath $vswhere) {
+    $vsRoot = (Invoke-Capture $vswhere @('-latest', '-prerelease', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath')).Out.Trim()
+    $vsVersion = (Invoke-Capture $vswhere @('-latest', '-prerelease', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationVersion')).Out.Trim()
+}
+$vcvars = if ($vsRoot) { Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat' } else { '' }
+$vsCmake = if ($vsRoot) { Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe' } else { '' }
+$vsCtest = if ($vsRoot) { Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\ctest.exe' } else { '' }
+Add-Check 'Visual Studio' ($vcvars -and (Test-Path -LiteralPath $vcvars) -and (Test-Path -LiteralPath $vsCmake)) "$vsRoot ($vsVersion)"
+
+$pythonExe = ''
+foreach ($candidate in @($Python, 'python', 'py')) {
+    if (-not $candidate) { continue }
+    $command = Get-Command $candidate -ErrorAction SilentlyContinue
+    if (-not $command) { continue }
+    $arguments = if ($candidate -eq 'py') { @('-3', '--version') } else { @('--version') }
+    $r = Invoke-Capture $command.Source $arguments
+    if ($r.ExitCode -eq 0 -and ($r.Out + $r.Err) -match 'Python 3\.') { $pythonExe = $command.Source; if ($candidate -eq 'py') { $pythonExe = "$($command.Source)|-3" }; break }
+}
+Add-Check 'Python 3' ([bool]$pythonExe) $(if ($pythonExe) { $pythonExe.Replace('|', ' ') } else { 'pass -Python' })
+$bash = ''
+foreach ($candidate in @((Join-Path $env:ProgramFiles 'Git\bin\bash.exe'), (Join-Path $env:ProgramFiles 'Git\usr\bin\bash.exe'))) {
+    if (Test-Path -LiteralPath $candidate) { $bash = $candidate; break }
+}
+Add-Check 'Git Bash' ([bool]$bash) $bash
+$detSh = Find-InTrees 'work\dref\checks\det.sh'
+$detScript = Find-InTrees 'work\dref\scripts\newgame_dng101b1.txt'
+Add-Check 'det.sh' ($detSh -and $detScript) "$detSh, $detScript"
+$detAndroid = Join-Path $repoRoot 'tools\android\det_android.sh'
+
+# Signing: the expected certificate, the key file outside the repository, no key files inside it.
+$certFile = Join-Path $repoRoot 'android\release_certificate.txt'
+$releaseCert = ''; $refusedCerts = @{}
+foreach ($line in Get-Content -LiteralPath $certFile) {
+    if ($line -match '^\s*release:\s*(\S+)') { $releaseCert = $Matches[1].ToLowerInvariant() }
+    if ($line -match '^\s*refuse:\s*([0-9a-fA-F]{64})\s*(.*)$') { $refusedCerts[$Matches[1].ToLowerInvariant()] = $Matches[2].Trim() }
+}
+$debugKeystore = Join-Path $env:USERPROFILE '.android\debug.keystore'
+$debugCert = ''
+if (Test-Path -LiteralPath $debugKeystore) {
+    $r = Invoke-Capture (Join-Path $javaHome 'bin\keytool.exe') @('-J-Duser.language=en', '-list', '-v', '-keystore', $debugKeystore, '-storepass', 'android', '-alias', 'androiddebugkey')
+    if ($r.Out -match 'SHA256:\s*([0-9A-F:]{95})') { $debugCert = $Matches[1].Replace(':', '').ToLowerInvariant() }
+}
+if ($debugCert) { $refusedCerts[$debugCert] = "the SDK's debug key ($debugKeystore)" }
+if ($TestSign) {
+    $Keystore = $debugKeystore
+    $KeyAlias = 'androiddebugkey'
+    Add-Check 'signing (TEST)' ([bool]$debugCert) "TEST: the SDK's debug key $debugKeystore (certificate $debugCert); every output is marked TEST"
+} else {
+    if (-not $Keystore) { $Keystore = if ($env:DW4_RELEASE_KEYSTORE) { $env:DW4_RELEASE_KEYSTORE } else { Join-Path $env:USERPROFILE '.dw4-signing\dw4pc-release.p12' } }
+    $problems = @()
+    if ($releaseCert -notmatch '^[0-9a-f]{64}$') { $problems += 'android\release_certificate.txt holds no certificate yet (the placeholder: create the release key first, docs/RELEASE.md)' }
+    elseif ($refusedCerts.ContainsKey($releaseCert)) { $problems += "android\release_certificate.txt names a refused certificate: $($refusedCerts[$releaseCert])" }
+    if (-not (Test-Path -LiteralPath $Keystore)) { $problems += "no keystore at $Keystore" }
+    elseif (Test-InsideRepository $Keystore) { $problems += "the keystore $Keystore lies inside the repository" }
+    $leaf = [System.IO.Path]::GetFileName($Keystore)
+    if ($leaf -match '(?i)emusavesync|debug\.keystore' -or [System.IO.Path]::GetFullPath($Keystore).StartsWith((Join-Path $env:USERPROFILE '.android\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        $problems += "$Keystore is another project's or the SDK's key (DW4_PC's release key lives in %USERPROFILE%\.dw4-signing)"
+    }
+    if ($KeystorePasswordEnv -and -not [Environment]::GetEnvironmentVariable($KeystorePasswordEnv)) { $problems += "the environment variable $KeystorePasswordEnv is empty" }
+    Add-Check 'signing' ($problems.Count -eq 0) $(if ($problems) { $problems -join '; ' } else { "$Keystore, alias $KeyAlias, certificate $releaseCert" })
+}
+# No key or signing file anywhere in the checkout (build output and work\ aside).
+$keyFiles = @(Get-ChildItem -LiteralPath $repoRoot -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(build.*|work|dist|\.git)$' } | ForEach-Object {
+    if ($_.PSIsContainer) {
+        Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch '\\(\.gradle|\.cxx|build|bin|obj|node_modules)\\' }
+    } else { $_ }
+} | Where-Object { $_.Name -match '(?i)\.(jks|keystore|p12|pfx|pem|key)$|signing.*\.properties$|keystore.*\.properties$' } | ForEach-Object { $_.FullName })
+Add-Check 'no keys in the checkout' ($keyFiles.Count -eq 0) $(if ($keyFiles) { $keyFiles -join ', ' } else { 'none' })
+
+# The det gates' devices.
+$emulatorSerial = $Emulator
+if ($Emulator) {
+    $state = (Invoke-Capture $adb @('-s', $Emulator, 'get-state')).Out.Trim()
+    Add-Check 'emulator' ($state -eq 'device' -and $Emulator -like 'emulator-*') "$Emulator ($state)"
+} else {
+    $avds = if ($emulatorExe -and (Test-Path -LiteralPath $emulatorExe)) { @((Invoke-Capture $emulatorExe @('-list-avds')).Out -split "`r?`n" | Where-Object { $_ }) } else { @() }
+    $emulatorSerial = "emulator-$EmulatorPort"
+    $busy = (Invoke-Capture $adb @('devices')).Out -match [regex]::Escape($emulatorSerial)
+    Add-Check 'emulator' (($avds -contains $Avd) -and -not $busy) "AVD $Avd started headless as $emulatorSerial$(if ($busy) { ': that port is in use (pass -Emulator or another -EmulatorPort)' })$(if ($avds -notcontains $Avd) { ": no AVD $Avd" })"
+}
+if ($Device) {
+    $state = (Invoke-Capture $adb @('-s', $Device, 'get-state')).Out.Trim()
+    Add-Check 'device' ($state -eq 'device') "$Device ($state): det gate on it"
+}
+
+# The previous release, the protocol change, the server's Play values.
+$releaseBase = Join-Path $repoRoot 'dist\release'
+$folderName = $version + $(if ($Build -gt 0) { "-b$Build" } else { '' }) + $(if ($TestSign) { '-TEST' } else { '' })
+$outDir = Join-Path $releaseBase $folderName
+$previous = $null
+if ($PreviousManifest) {
+    $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
+} elseif (Test-Path -LiteralPath $releaseBase) {
+    $current = [version]"$version.$Build"
+    $candidates = foreach ($file in Get-ChildItem -LiteralPath $releaseBase -Directory | ForEach-Object { Join-Path $_.FullName 'manifest.json' } | Where-Object { Test-Path -LiteralPath $_ }) {
+        $m = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+        if ([bool]$m.test_signed -ne [bool]$TestSign) { continue }
+        $v = [version]"$($m.version).$($m.android.versionCode % 100)"
+        if ($v -lt $current) { [pscustomobject]@{ Version = $v; Manifest = $m; File = $file } }
+    }
+    $newest = @($candidates | Sort-Object Version -Descending | Select-Object -First 1)
+    if ($newest.Count -gt 0) { $previous = $newest[0].Manifest; $PreviousManifest = $newest[0].File }
+}
+$previousProtocolValue = if ($previous) { [int]$previous.protocol.online } elseif ($PreviousProtocol -gt 0) { $PreviousProtocol } else { 0 }
+$protocolChanged = ($previousProtocolValue -ne $protocol)
+if (-not $MinimumClientVersion) {
+    if ($protocolChanged -or -not $previous) { $MinimumClientVersion = $version }
+    else { $MinimumClientVersion = [string]$previous.server.'Play:MinimumClientVersion' }
+}
+$serverPackage = ($protocolChanged -and -not $SkipServer)
+$serverZipInDist = Join-Path $repoRoot "dist\DW4Online-$serverVersion.zip"
+$previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script)' }
+$serverProblem = ''
+if ($serverPackage) {
+    if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the protocol changed but the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props" }
+    elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
+}
+Add-Check 'previous release' ($serverProblem -eq '') "$previousText$(if ($serverProblem) { ": $serverProblem" })"
+if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
+if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
+
+$changelogSource = Join-Path $repoRoot "docs\changelog\$version.txt"
+$hasChangelog = Test-Path -LiteralPath $changelogSource
+if (-not $TestSign) { Add-Check 'changelog' $hasChangelog "docs\changelog\$version.txt$(if (-not $hasChangelog) { ': missing (the release notes in English, committed with the release)' })" }
+
+# ---------------------------------------------------------------------------------------------------------------
+# The values and the plan
+# ---------------------------------------------------------------------------------------------------------------
+
+$buildDir = Join-Path $repoRoot "build\Release-$version"
+$logDir = Join-Path $buildDir 'logs'
+$zipName = "DW4_PC-$version-windows-x64.zip"
+$apkName = "DW4_PC-$version" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
+$play = [ordered]@{
+    'Play:CurrentClientVersion' = $version
+    'Play:MinimumClientVersion' = $MinimumClientVersion
+    'Play:CurrentProtocol' = $protocol
+    'Play:MinimumProtocol' = $protocol
+}
+
+Write-Host ''
+Write-Host "DW4_PC release $version$(if ($TestSign) { ' (TEST: signed with the debug key, not for distribution)' })"
+Write-Host "  commit            $commit ($branch)"
+Write-Host "  version           $version, versionCode $versionCode (build $Build)"
+Write-Host "  protocols         online $protocol, LAN $lanProtocol; previous release: $previousText"
+Write-Host "  protocol changed  $(if ($protocolChanged) { 'yes' } else { 'no' }) -> server package: $(if ($serverPackage) { "DW4Online $serverVersion (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($protocolChanged) { 'skipped (-SkipServer)' } else { 'none' })"
+Write-Host "  server values     $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
+Write-Host "  Windows           $buildDir (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON) -> $zipName"
+Write-Host "  Android           assembleRelease arm64-v8a, minSdk $minSdk, targetSdk $targetSdk -> $apkName"
+Write-Host "  signing           $(if ($TestSign) { "TEST: $debugKeystore" } else { "$Keystore (alias $KeyAlias), expected certificate $releaseCert" })"
+Write-Host "  det gates         PC (det.sh twice) $DetFingerprints / $DetAudio; emulator $emulatorSerial$(if (-not $Emulator) { " (AVD $Avd, started and stopped by this run)" })$(if ($Device) { "; device $Device" } else { '; no device (-Device)' })"
+Write-Host "  update test       $(if ($UpdateTest) { if ($UpdateSerial) { $UpdateSerial } else { $emulatorSerial } } else { 'no (-UpdateTest)' })"
+Write-Host "  output            $outDir"
+Write-Host "  tools             MSVC $vsVersion; NDK $ndkVersion; CMake $cmakeVersion; build-tools $buildToolsVersion; JDK $javaVersion; Gradle $gradleVersion; AGP $agpVersion"
+Write-Host ''
+Write-Host 'Preflight:'
+foreach ($c in $checks) { Write-Host ("  [{0}] {1,-24} {2}" -f $(if ($c.Ok) { 'ok' } else { 'FAIL' }), $c.Name, $c.Detail) }
+$failed = @($checks | Where-Object { -not $_.Ok })
+if ($DryRun) {
+    Write-Host ''
+    if ($failed.Count -gt 0) { Write-Host "Dry run: $($failed.Count) check(s) failed; a release run would stop here."; exit 1 }
+    Write-Host 'Dry run: every check passed; nothing was built or written.'
+    exit 0
+}
+if ($failed.Count -gt 0) { Stop-Release "preflight: $(($failed | ForEach-Object { $_.Name }) -join ', ') failed" }
+
+# ---------------------------------------------------------------------------------------------------------------
+# The run
+# ---------------------------------------------------------------------------------------------------------------
+
+if (-not $ReuseBuild -and (Test-Path -LiteralPath $buildDir)) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$script:logFile = Join-Path $logDir 'release.log'
+Write-Log "DW4_PC release $version (commit $commit, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))$(if ($TestSign) { ' TEST' })"
+foreach ($c in $checks) { Write-Log ("  [{0}] {1}: {2}" -f $(if ($c.Ok) { 'ok' } else { 'FAIL' }), $c.Name, $c.Detail) }
+$staging = Join-Path $buildDir 'out'
+New-Item -ItemType Directory -Force -Path $staging | Out-Null
+$startedEmulator = $null
+$fetchContent = @(
+    "-DFETCHCONTENT_SOURCE_DIR_SDL3=$((Join-Path $DepsDir 'sdl3-src').Replace('\', '/'))",
+    "-DFETCHCONTENT_SOURCE_DIR_IMGUI_SRC=$((Join-Path $DepsDir 'imgui_src-src').Replace('\', '/'))",
+    "-DFETCHCONTENT_SOURCE_DIR_PL_MPEG_SRC=$((Join-Path $DepsDir 'pl_mpeg_src-src').Replace('\', '/'))",
+    "-DFETCHCONTENT_SOURCE_DIR_STB_SRC=$((Join-Path $DepsDir 'stb_src-src').Replace('\', '/'))",
+    "-DFETCHCONTENT_SOURCE_DIR_ZSTD_SRC=$((Join-Path $DepsDir 'zstd_src-src').Replace('\', '/'))",
+    '-DFETCHCONTENT_FULLY_DISCONNECTED=ON')
+$releaseDefinitions = @('-DDW4_ONLINE_DEV=OFF', '-DDW4_ONLINE_REQUIRE_PINS=ON', '-DDW4_ONLINE_PINS=',
+    "-DDW4_ONLINE_PINS_FILE=$($PinsFile.Replace('\', '/'))", "-DDW4_PC_COMMIT=$commit")
+
+# What a program of this release prints at start (game_main.cpp): the version, the commit, the protocol, the data.
+function Get-RunIdentity([string]$Log) {
+    $text = Get-Content -Raw -LiteralPath $Log
+    $identity = [ordered]@{ Version = ''; Commit = ''; Protocol = 0; DataHash = ''; SelfTest = '' }
+    if ($text -match 'DW4_PC (\S+), commit (\S+), online protocol (\d+)') { $identity.Version = $Matches[1]; $identity.Commit = $Matches[2]; $identity.Protocol = [int]$Matches[3] }
+    if ($text -match 'data_hash ([0-9a-f]{16})') { $identity.DataHash = $Matches[1] }
+    if ($text -match 'math self-test: (\S+)') { $identity.SelfTest = $Matches[1] }
+    return [pscustomobject]$identity
+}
+# det.sh's / det_android.sh's lines: "runN <lines> lines md5 <fingerprints> audio <audio> | ...".
+function Read-DetLines([string]$Log, [string]$Platform) {
+    $runs = @(Get-Content -LiteralPath $Log | Where-Object { $_ -match '^run(\d) (\d+) lines md5 ([0-9a-f]{8}) audio ([0-9a-f]{8})' } | ForEach-Object {
+        [pscustomobject]@{ Run = [int]$Matches[1]; Lines = [int]$Matches[2]; Fingerprints = $Matches[3]; Audio = $Matches[4] } })
+    if ($runs.Count -ne 2) { Stop-Release "det gate ${Platform}: no result lines in $Log" }
+    foreach ($run in $runs) {
+        Write-Log ("   {0} run{1}: {2} lines, {3} / {4}" -f $Platform, $run.Run, $run.Lines, $run.Fingerprints, $run.Audio)
+        if ($run.Lines -eq 0 -or $run.Fingerprints -ne $DetFingerprints -or $run.Audio -ne $DetAudio) {
+            Stop-Release "det gate ${Platform}: run$($run.Run) gave $($run.Fingerprints) / $($run.Audio), the reference is $DetFingerprints / $DetAudio"
+        }
+    }
+    return $runs
+}
+function Assert-Identity($Identity, [string]$Platform) {
+    if ($Identity.Version -ne $version -or $Identity.Commit -ne $commit -or $Identity.Protocol -ne $protocol) {
+        Stop-Release "det gate ${Platform}: the program says version $($Identity.Version), commit $($Identity.Commit), protocol $($Identity.Protocol); the release is $version, $commit, $protocol"
+    }
+    if ($Identity.SelfTest -ne 'passed') { Stop-Release "det gate ${Platform}: math self-test $($Identity.SelfTest)" }
+    if ($Identity.DataHash -notmatch '^[0-9a-f]{16}$') { Stop-Release "det gate ${Platform}: no data_hash line" }
+}
+
+function Invoke-Adb([string]$Serial, [string[]]$Arguments, [int]$TimeoutSeconds = 600) {
+    return Invoke-Capture $adb (@('-s', $Serial) + $Arguments) @{ MSYS_NO_PATHCONV = '1' } $TimeoutSeconds
+}
+function Start-Emulator {
+    Write-Log "   starting AVD $Avd headless as $emulatorSerial (idle priority)"
+    $emuLog = Join-Path $logDir 'emulator.log'
+    $line = (Join-CmdLine @($emulatorExe, '-avd', $Avd, '-no-window', '-no-audio', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-no-boot-anim', '-port', "$EmulatorPort")) + " > ""$emuLog"" 2>&1"
+    & $env:ComSpec /d /c "start """" /low /b $line"
+    $deadline = (Get-Date).AddSeconds(900)
+    do {
+        Start-Sleep -Seconds 5
+        $booted = (Invoke-Adb $emulatorSerial @('shell', 'getprop', 'sys.boot_completed') 30).Out.Trim()
+    } while ($booted -ne '1' -and (Get-Date) -lt $deadline)
+    if ($booted -ne '1') { Stop-Release "the emulator $emulatorSerial did not boot within 15 minutes ($emuLog)" }
+    $process = Get-CimInstance Win32_Process -Filter "Name like 'emulator%' or Name like 'qemu%'" | Where-Object { $_.CommandLine -match "-avd\s+$([regex]::Escape($Avd))\b" -and $_.CommandLine -match "-port\s+$EmulatorPort\b" } | Select-Object -First 1
+    Write-Log "   $emulatorSerial booted$(if ($process) { " (process $($process.ProcessId))" })"
+    return $(if ($process) { [int]$process.ProcessId } else { -1 })
+}
+function Stop-Emulator {
+    Write-Log "   stopping $emulatorSerial (adb emu kill)"
+    [void](Invoke-Capture $adb @('-s', $emulatorSerial, 'emu', 'kill') @{} 60)
+    $deadline = (Get-Date).AddSeconds(120)
+    while ((Get-Date) -lt $deadline -and ((Invoke-Capture $adb @('devices')).Out -match [regex]::Escape($emulatorSerial))) { Start-Sleep -Seconds 3 }
+}
+
+try {
+    # -----------------------------------------------------------------------------------------------------------
+    Write-Step 'Windows: build, tests, package'
+    $configure = @($vsCmake, '-S', $repoRoot, '-B', $buildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
+        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF') + $releaseDefinitions + $fetchContent
+    $vcvarsLine = "call $(ConvertTo-CmdArgument $vcvars) >nul 2>nul || exit /b 1"
+    Assert-IdleStep 'win_configure' @($vcvarsLine, (Join-CmdLine $configure))
+    $cache = Get-Content -LiteralPath (Join-Path $buildDir 'CMakeCache.txt')
+    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF')) {
+        if ($cache -notcontains $expected) { Stop-Release "build\Release-$version\CMakeCache.txt lacks $expected" }
+    }
+    if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'win_configure.log')) -notmatch 'DW4Online server pins: 2 ') { Stop-Release 'the configure did not take two server pins' }
+    Assert-IdleStep 'win_build' @($vcvarsLine, (Join-CmdLine @($vsCmake, '--build', $buildDir, '--parallel', "$Jobs")))
+    Assert-IdleStep 'win_ctest' @($vcvarsLine, (Join-CmdLine @($vsCtest, '--test-dir', $buildDir, '--output-on-failure')))
+    $ctestSummary = (Get-Content -LiteralPath (Join-Path $logDir 'win_ctest.log') | Where-Object { $_ -match 'tests passed' } | Select-Object -Last 1)
+    Write-Log "   ctest: $ctestSummary"
+    $py = $pythonExe.Split('|')
+    $pyLine = { param([string[]]$a) Join-CmdLine (@($py) + $a) }
+    Assert-IdleStep 'win_python' @(
+        "set PYTHONIOENCODING=utf-8",
+        "set PYTHONDONTWRITEBYTECODE=1",
+        "cd /d $(ConvertTo-CmdArgument $repoRoot)",
+        ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')) + ' || exit /b 1'),
+        ((& $pyLine @('tests\cli_tests.py', (Join-Path $buildDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
+        ((& $pyLine @('tests\catalog_cli_tests.py', (Join-Path $buildDir 'dw4_catalog.exe'))) + ' || exit /b 1'),
+        ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'))
+    $packageDir = Join-Path $buildDir 'package'
+    if (Test-Path -LiteralPath $packageDir) { Remove-Item -LiteralPath $packageDir -Recurse -Force }
+    Assert-IdleStep 'win_install' @($vcvarsLine, (Join-CmdLine @($vsCmake, '--install', $buildDir, '--prefix', $packageDir)))
+    $packageFiles = Get-RelativeFiles $packageDir
+    Test-PackageFiles $packageFiles 'the Windows package'
+    foreach ($required in @('DW4_PC.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt', 'lang/de/language.ini', 'lang/de/textures.tsv')) {
+        if ($packageFiles -notcontains $required) { Stop-Release "the Windows package lacks $required" }
+    }
+    $exeBytes = [System.IO.File]::ReadAllBytes((Join-Path $packageDir 'DW4_PC.exe'))
+    foreach ($text in @($commit, $pins[0], $pins[1])) {
+        if (-not (Test-BinaryContains $exeBytes $text)) { Stop-Release "DW4_PC.exe does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
+    }
+    $zipPath = Join-Path $staging $zipName
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zipStream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::CreateNew)
+    $archive = New-Object System.IO.Compression.ZipArchive($zipStream, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($relative in $packageFiles) {
+            $source = Join-Path $packageDir $relative.Replace('/', '\')
+            $entry = $archive.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime = (Get-Item -LiteralPath $source).LastWriteTime
+            $target = $entry.Open(); $input = [System.IO.File]::OpenRead($source)
+            try { $input.CopyTo($target) } finally { $input.Dispose(); $target.Dispose() }
+        }
+    } finally { $archive.Dispose(); $zipStream.Dispose() }
+    $zipFiles = Get-ZipEntryNames $zipPath
+    Test-PackageFiles $zipFiles $zipName
+    Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB"
+
+    # -----------------------------------------------------------------------------------------------------------
+    Write-Step 'Android: assembleRelease, signing, checks'
+    $apkUnsigned = Join-Path $repoRoot 'android\app\build\outputs\apk\release\app-release-unsigned.apk'
+    if (-not $ReuseBuild) {
+        foreach ($stale in @('android\app\.cxx\RelWithDebInfo', 'android\app\build\intermediates\cxx\RelWithDebInfo', 'android\app\build\outputs\apk\release')) {
+            $path = Join-Path $repoRoot $stale
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+        }
+    }
+    Assert-IdleStep 'android_gradle' @(
+        "set ""JAVA_HOME=$javaHome""",
+        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs -Pdw4.abis=arm64-v8a -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
+    if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')) -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
+    if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
+    $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkUnsigned)
+    if ($r.ExitCode -ne 0) { Stop-Release "the unsigned APK is not aligned: $($r.Out)$($r.Err)" }
+    $apkPath = Join-Path $staging $apkName
+    $signArguments = @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--out', $apkPath)
+    $signEnvironment = @{ PATH = "$javaHome\bin;$env:PATH" }
+    if ($TestSign) {
+        $signArguments += @('--ks-pass', 'pass:android', '--key-pass', 'pass:android')
+    } else {
+        # The password goes to apksigner's environment only (never a command line, a file or this process's environment).
+        $password = if ($KeystorePasswordEnv) { [Environment]::GetEnvironmentVariable($KeystorePasswordEnv) } else {
+            $secure = Read-Host -AsSecureString "Password of the release keystore $Keystore"
+            [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+        }
+        $signEnvironment['DW4_SIGNING_PASSWORD'] = $password
+        $signArguments += @('--ks-pass', 'env:DW4_SIGNING_PASSWORD', '--key-pass', 'env:DW4_SIGNING_PASSWORD')
+    }
+    $r = Invoke-Capture $apksigner ($signArguments + @($apkUnsigned)) $signEnvironment
+    $signEnvironment.Remove('DW4_SIGNING_PASSWORD'); $password = $null
+    if ($r.ExitCode -ne 0) { Stop-Release "apksigner sign failed: $($r.Err.Trim())" }
+    $r = Invoke-Capture $apksigner @('verify', '--verbose', '--print-certs', $apkPath) @{ PATH = "$javaHome\bin;$env:PATH" }
+    Set-Content -LiteralPath (Join-Path $logDir 'apksigner_verify.log') -Value ($r.Out + $r.Err) -Encoding utf8
+    if ($r.ExitCode -ne 0 -or $r.Out -notmatch '(?m)^Verifies') { Stop-Release "apksigner verify failed: $($r.Out)$($r.Err)" }
+    $signers = @([regex]::Matches($r.Out, 'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})') | ForEach-Object { $_.Groups[1].Value })
+    $apkCertSubject = if ($r.Out -match 'Signer #1 certificate DN: (.+)') { $Matches[1].Trim() } else { '' }
+    if ($signers.Count -ne 1) { Stop-Release "the APK has $($signers.Count) signers (one expected)" }
+    $apkCert = $signers[0]
+    $schemes = @([regex]::Matches($r.Out, 'Verified using (v\S+) scheme \([^)]*\): true') | ForEach-Object { $_.Groups[1].Value })
+    if ($TestSign) {
+        if ($apkCert -ne $debugCert) { Stop-Release "TEST: the APK's certificate $apkCert is not the debug key's $debugCert" }
+    } else {
+        if ($refusedCerts.ContainsKey($apkCert)) { Stop-Release "the APK is signed with a refused certificate: $($refusedCerts[$apkCert])" }
+        if ($apkCertSubject -match 'CN=Android Debug') { Stop-Release 'the APK is signed with a debug key' }
+        if ($apkCert -ne $releaseCert) { Stop-Release "the APK's certificate $apkCert is not the release key's $releaseCert (android\release_certificate.txt)" }
+    }
+    Write-Log "   signed: certificate $apkCert ($apkCertSubject), schemes $($schemes -join ', ')"
+    $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkPath)
+    if ($r.ExitCode -ne 0) { Stop-Release 'the signed APK is not aligned' }
+    $r = Invoke-Capture $aapt2 @('dump', 'badging', $apkPath)
+    Set-Content -LiteralPath (Join-Path $logDir 'aapt2_badging.log') -Value $r.Out -Encoding utf8
+    $badging = $r.Out
+    if ($badging -notmatch "package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'") { Stop-Release 'aapt2 dump badging: no package line' }
+    if ($Matches[1] -ne $ApplicationId -or [int]$Matches[2] -ne $versionCode -or $Matches[3] -ne $version) {
+        Stop-Release "aapt2: package $($Matches[1]) versionCode $($Matches[2]) versionName $($Matches[3]); expected $ApplicationId $versionCode $version"
+    }
+    if ($badging -notmatch "(?m)^sdkVersion:'$minSdk'" -or $badging -notmatch "(?m)^targetSdkVersion:'$targetSdk'") { Stop-Release "aapt2: minSdk / targetSdk are not $minSdk / $targetSdk" }
+    $permissions = @([regex]::Matches($badging, "(?m)^uses-permission: name='([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+    if (($permissions -join ',') -ne (($ExpectedPermissions | Sort-Object) -join ',')) { Stop-Release "aapt2: permissions $($permissions -join ', '); expected $($ExpectedPermissions -join ', ')" }
+    if ($badging -match '(?m)^application-debuggable') { Stop-Release 'aapt2: the APK is debuggable' }
+    if ($badging -notmatch "(?m)^native-code: 'arm64-v8a'\s*$") { Stop-Release 'aapt2: native code other than arm64-v8a only' }
+    $apkFiles = Get-ZipEntryNames $apkPath
+    Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
+    $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
+    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|[^/]+\.po)$' })
+    if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
+    foreach ($required in @('lib/arm64-v8a/libmain.so', 'lib/arm64-v8a/libSDL3.so')) { if ($apkFiles -notcontains $required) { Stop-Release "the APK lacks $required" } }
+    $otherAbis = @($apkFiles | Where-Object { $_ -like 'lib/*' -and $_ -notlike 'lib/arm64-v8a/*' })
+    if ($otherAbis.Count -gt 0) { Stop-Release "the APK carries other ABIs: $($otherAbis -join ', ')" }
+    $libBytes = Get-ZipEntryBytes $apkPath 'lib/arm64-v8a/libmain.so'
+    foreach ($text in @($commit, $pins[0], $pins[1])) {
+        if (-not (Test-BinaryContains $libBytes $text)) { Stop-Release "libmain.so does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
+    }
+    $libBytes = $null
+    Write-Log "   $apkName`: versionCode $versionCode, $($apkFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $apkPath).Length / 1MB, 1)) MB, assets $($assets -join ', ')"
+
+    # -----------------------------------------------------------------------------------------------------------
+    Write-Step 'det gates'
+    $detResults = [ordered]@{}
+    $identities = @()
+    $detCopy = Join-Path $buildDir 'det\dw4_game_det.exe'
+    New-Item -ItemType Directory -Force -Path (Split-Path $detCopy) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $buildDir 'dw4_game.exe') -Destination $detCopy -Force
+    $detDir = Split-Path $detSh
+    foreach ($round in 1, 2) {
+        $name = "release_$($version.Replace('.', '_'))_$($shortCommit)_$round"
+        Assert-IdleStep "det_pc_$round" @("set DW4_NO_ERROR_BOX=1", (Join-CmdLine @($bash, $detSh.Replace('\', '/'), $detCopy.Replace('\', '/'), $name)))
+        $runs = Read-DetLines (Join-Path $logDir "det_pc_$round.log") "PC round $round"
+        foreach ($i in 1, 2) {
+            $identity = Get-RunIdentity (Join-Path $detDir "det\det_$name\run$i.log")
+            Assert-Identity $identity "PC round $round run$i"
+            $identities += [pscustomobject]@{ Platform = 'windows-x64'; DataHash = $identity.DataHash }
+        }
+        $detResults["windows-x64 round $round"] = "$($runs[0].Fingerprints) / $($runs[0].Audio) (both runs)"
+    }
+
+    # dw4_det for an ABI: the game target as the headless executable of the det runs (cmake/android.cmake).
+    function Build-Det([string]$Abi) {
+        $dir = Join-Path $buildDir "det-$Abi"
+        $toolchain = (Join-Path $ndkDir 'build\cmake\android.toolchain.cmake').Replace('\', '/')
+        $configure = @($sdkCmake, '-S', $repoRoot, '-B', $dir, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($sdkNinja.Replace('\', '/'))",
+            "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DANDROID_ABI=$Abi", "-DANDROID_PLATFORM=android-$minSdk", '-DANDROID_STL=c++_static',
+            '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DDW4_ANDROID_DET=ON') + $releaseDefinitions + $fetchContent
+        Assert-IdleStep "det_build_$Abi" @((Join-CmdLine $configure) + ' || exit /b 1', (Join-CmdLine @($sdkNinja, '-C', $dir, "-j$Jobs", 'dw4_game')) + ' || exit /b 1',
+            (Join-CmdLine @((Join-Path $ndkDir 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'), '-o', (Join-Path $dir 'dw4_det_s'), (Join-Path $dir 'dw4_det'))))
+        return (Join-Path $dir 'dw4_det_s')
+    }
+    function Invoke-DetAndroid([string]$Serial, [string]$Abi, [string]$Label) {
+        $state = (Invoke-Adb $Serial @('shell', "ls -l $DetDiscOnDevice")).Out
+        if ($state -notmatch '1459978240') { Stop-Release "det gate ${Label}: no disc copy at $DetDiscOnDevice on $Serial (the app's first start imports it once)" }
+        $exe = Build-Det $Abi
+        $out = Join-Path $buildDir "det\det_android_$Label"
+        $name = "release_$($shortCommit)_$Label"
+        Assert-IdleStep "det_$Label" @("set SERIAL=$Serial", "set ""ADB=$($adb.Replace('\', '/'))""", "set ""OUT=$($out.Replace('\', '/'))""",
+            "set ""SCRIPT=$($detScript.Replace('\', '/'))""", 'set MSYS_NO_PATHCONV=1',
+            (Join-CmdLine @($bash, $detAndroid.Replace('\', '/'), $exe.Replace('\', '/'), $name)))
+        [void](Invoke-Adb $Serial @('shell', 'rm -rf /data/local/tmp/dw4c'))
+        $runs = Read-DetLines (Join-Path $logDir "det_$Label.log") $Label
+        foreach ($i in 1, 2) {
+            $identity = Get-RunIdentity (Join-Path $out "run$i.lf.log")
+            Assert-Identity $identity "$Label run$i"
+            $script:identities += [pscustomobject]@{ Platform = $Label; DataHash = $identity.DataHash }
+        }
+        $detResults[$Label] = "$($runs[0].Fingerprints) / $($runs[0].Audio) (both runs, $Serial)"
+    }
+    if (-not $Emulator) { $startedEmulator = Start-Emulator }
+    $emulatorAbi = (Invoke-Adb $emulatorSerial @('shell', 'getprop', 'ro.product.cpu.abi')).Out.Trim()
+    if ($emulatorAbi -ne 'x86_64') { Stop-Release "$emulatorSerial is $emulatorAbi, not x86_64" }
+    Invoke-DetAndroid $emulatorSerial 'x86_64' 'android-x86_64-emulator'
+    if ($Device) {
+        $deviceAbi = (Invoke-Adb $Device @('shell', 'getprop', 'ro.product.cpu.abi')).Out.Trim()
+        Invoke-DetAndroid $Device $deviceAbi "android-$deviceAbi-device"
+    }
+    $dataHashes = @($identities | ForEach-Object { $_.DataHash } | Sort-Object -Unique)
+    if ($dataHashes.Count -ne 1) { Stop-Release "the platforms report different data_hash values: $(($identities | ForEach-Object { "$($_.Platform) $($_.DataHash)" }) -join ', ')" }
+    $dataHash = $dataHashes[0]
+    Write-Log "   data_hash $dataHash on every platform; version $version, commit $commit, protocol $protocol in every run"
+
+    # -----------------------------------------------------------------------------------------------------------
+    $serverInfo = $null
+    if ($serverPackage) {
+        Write-Step "server package DW4Online $serverVersion (the protocol changed: $previousProtocolValue -> $protocol)"
+        Assert-IdleStep 'server_publish' @('set DW4ONLINE_TEST_MYSQL=', "set DOTNET_PROCESSOR_COUNT=$Jobs", 'set DOTNET_CLI_TELEMETRY_OPTOUT=1',
+            (Join-CmdLine @('powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $serverRoot 'deploy\publish.ps1'))))
+        if (-not (Test-Path -LiteralPath $serverZipInDist)) { Stop-Release "publish.ps1 made no $serverZipInDist" }
+        Copy-Item -LiteralPath $serverZipInDist -Destination $staging
+        $serverInfo = [ordered]@{ file = "DW4Online-$serverVersion.zip"; sha256 = Get-Sha256 $serverZipInDist; size = (Get-Item -LiteralPath $serverZipInDist).Length }
+    }
+
+    # -----------------------------------------------------------------------------------------------------------
+    $updateResult = $null
+    if ($UpdateTest) {
+        $target = if ($UpdateSerial) { $UpdateSerial } else { $emulatorSerial }
+        Write-Step "update install on $target"
+        function Get-PackageState([string]$Serial) {
+            $dump = (Invoke-Adb $Serial @('shell', "dumpsys package $ApplicationId")).Out
+            $state = [ordered]@{ VersionCode = 0; FirstInstall = ''; LastUpdate = '' }
+            if ($dump -match 'versionCode=(\d+)') { $state.VersionCode = [int]$Matches[1] }
+            if ($dump -match 'firstInstallTime=([^\r\n]+)') { $state.FirstInstall = $Matches[1].Trim() }
+            if ($dump -match 'lastUpdateTime=([^\r\n]+)') { $state.LastUpdate = $Matches[1].Trim() }
+            return [pscustomobject]$state
+        }
+        $filesDir = "/storage/emulated/0/Android/data/$ApplicationId/files"
+        function Get-AppFiles([string]$Serial) {
+            return (Invoke-Adb $Serial @('shell', "cd $filesDir && find . -type f -exec md5sum {} + | sort -k 2") 900).Out.Trim()
+        }
+        $before = Get-PackageState $target
+        if ($before.VersionCode -eq 0) { Stop-Release "$ApplicationId is not installed on ${target}: nothing to update" }
+        if ($versionCode -le $before.VersionCode) { Stop-Release "update test: the APK's versionCode $versionCode is not higher than the installed $($before.VersionCode)" }
+        $abis = (Invoke-Adb $target @('shell', 'getprop', 'ro.product.cpu.abilist')).Out.Trim()
+        if ($abis -notmatch 'arm64-v8a') { Stop-Release "update test: $target cannot run arm64-v8a ($abis)" }
+        $installedPath = ((Invoke-Adb $target @('shell', "pm path $ApplicationId")).Out -split "`r?`n" | Where-Object { $_ -like 'package:*base.apk' } | Select-Object -First 1)
+        $installedCopy = Join-Path $buildDir 'update\installed.apk'
+        New-Item -ItemType Directory -Force -Path (Split-Path $installedCopy) | Out-Null
+        $r = Invoke-Adb $target @('pull', $installedPath.Substring(8).Trim(), $installedCopy)
+        if ($r.ExitCode -ne 0) { Stop-Release "update test: cannot pull the installed APK: $($r.Err)" }
+        $r = Invoke-Capture $apksigner @('verify', '--print-certs', $installedCopy) @{ PATH = "$javaHome\bin;$env:PATH" }
+        $installedCert = if ($r.Out -match 'Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})') { $Matches[1] } else { '' }
+        if ($installedCert -ne $apkCert) { Stop-Release "update test: the installed app is signed with $installedCert, this APK with $apkCert (an update needs the same key; never uninstall: the app's storage holds the player's disc copy and saves)" }
+        $filesBefore = Get-AppFiles $target
+        Set-Content -LiteralPath (Join-Path $logDir 'update_files_before.txt') -Value $filesBefore -Encoding utf8
+        $r = Invoke-Adb $target @('install', '-r', $apkPath) 900
+        Set-Content -LiteralPath (Join-Path $logDir 'update_install.log') -Value ($r.Out + $r.Err) -Encoding utf8
+        if ($r.ExitCode -ne 0 -or $r.Out -notmatch 'Success') { Stop-Release "update test: adb install -r failed: $($r.Out)$($r.Err)" }
+        $after = Get-PackageState $target
+        $filesAfter = Get-AppFiles $target
+        Set-Content -LiteralPath (Join-Path $logDir 'update_files_after.txt') -Value $filesAfter -Encoding utf8
+        if ($after.VersionCode -ne $versionCode) { Stop-Release "update test: installed versionCode $($after.VersionCode) after the update" }
+        if ($after.FirstInstall -ne $before.FirstInstall) { Stop-Release 'update test: firstInstallTime changed (the app was installed anew, not updated)' }
+        if ($filesAfter -ne $filesBefore) { Stop-Release 'update test: the app''s files changed (update_files_before.txt / update_files_after.txt)' }
+        $fileCount = @($filesAfter -split "`n" | Where-Object { $_ }).Count
+        Write-Log "   $target`: versionCode $($before.VersionCode) -> $($after.VersionCode), same certificate, firstInstallTime $($after.FirstInstall) kept, $fileCount files of the app unchanged"
+        $updateResult = [ordered]@{ serial = $target; from_versionCode = $before.VersionCode; to_versionCode = $after.VersionCode; files_unchanged = $fileCount }
+    }
+
+    # -----------------------------------------------------------------------------------------------------------
+    Write-Step 'output'
+    $after = Invoke-Git @('status', '--porcelain', '--untracked-files=normal')
+    if ($after) { Stop-Release "the run changed the working tree: $after" }
+    if ((Invoke-Git @('rev-parse', 'HEAD')) -ne $commit) { Stop-Release 'HEAD moved during the run' }
+    $compare = $CompareWith
+    if (-not $compare -and $previous -and $PreviousManifest) {
+        $candidate = Join-Path (Split-Path $PreviousManifest) $previous.windows.file
+        if (Test-Path -LiteralPath $candidate) { $compare = $candidate }
+    }
+    $comparison = $null
+    if ($compare) {
+        $old = if ((Get-Item -LiteralPath $compare).PSIsContainer) { Get-RelativeFiles $compare } else { Get-ZipEntryNames $compare }
+        $onlyNew = @($zipFiles | Where-Object { $old -notcontains $_ })
+        $onlyOld = @($old | Where-Object { $zipFiles -notcontains $_ })
+        Write-Log "   compared with $compare (read only): $($zipFiles.Count - $onlyNew.Count) in both, $($onlyNew.Count) only in the new zip, $($onlyOld.Count) only in the old"
+        foreach ($f in $onlyNew | Select-Object -First 40) { Write-Log "     + $f" }
+        foreach ($f in $onlyOld | Select-Object -First 40) { Write-Log "     - $f" }
+        $comparison = [ordered]@{ with = $compare; both = $zipFiles.Count - $onlyNew.Count; only_new = $onlyNew; only_old = $onlyOld }
+    }
+
+    $zipSha = Get-Sha256 $zipPath
+    $apkSha = Get-Sha256 $apkPath
+    $date = Get-Date
+    $notes = if ($hasChangelog) { (Get-Content -Raw -LiteralPath $changelogSource).TrimEnd() } else {
+        $log = @()
+        if ($previous -and $previous.commit) {
+            $r = Invoke-Capture 'git' @('-C', $repoRoot, 'log', '--no-merges', '--format=  - %s', "$($previous.commit)..$commit")
+            $log = @($r.Out -split "`r?`n" | Where-Object { $_ } | Select-Object -First 60)
+        }
+        (@("Changelog ($($date.ToString('dd.MM.yyyy'))) - DW4_PC $version", "* DRAFT: docs/changelog/$version.txt is missing in this commit") +
+            $(if ($log) { @('* Commits since the previous release:') + $log } else { @() })) -join "`r`n"
+    }
+    $footer = @('', 'Files',
+        "* Windows: $zipName (SHA-256 $zipSha): extract it into your game folder (settings.ini and saves stay); start DW4_PC.exe",
+        "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
+        "* Online protocol $protocol, LAN protocol $lanProtocol; both built from commit $commit")
+    if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
+    if ($TestSign) { $footer = @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') + $footer }
+    $changelogName = "CHANGELOG_$version.txt"
+    Set-Content -LiteralPath (Join-Path $staging $changelogName) -Value (($notes -split "`r?`n") + $footer) -Encoding utf8
+
+    $manifest = [ordered]@{
+        format = 'dw4pc-release/1'
+        version = $version
+        test_signed = [bool]$TestSign
+        date = $date.ToString('yyyy-MM-ddTHH:mm:sszzz')
+        commit = $commit
+        branch = $branch
+        protocol = [ordered]@{ online = $protocol; lan = $lanProtocol; previous_online = $previousProtocolValue; changed = $protocolChanged }
+        online_play = $(if ($simMathAwaitsBump) { 'off in this build (kSimMathAwaitsProtocolBump)' } else { 'on' })
+        data_hash = $dataHash
+        windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageDir 'DW4_PC.exe')) }
+        android = [ordered]@{ file = $apkName; sha256 = $apkSha; size = (Get-Item -LiteralPath $apkPath).Length; applicationId = $ApplicationId
+            versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = @('arm64-v8a')
+            permissions = $ExpectedPermissions; debuggable = $false; signature_schemes = $schemes
+            certificate_sha256 = $apkCert; certificate_subject = $apkCertSubject; signing = $(if ($TestSign) { "TEST: the SDK's debug key" } else { 'the DW4_PC release key' }) }
+        det = [ordered]@{ reference = "$DetFingerprints / $DetAudio"; route = 'newgame_dng101b1, 6000 frames'; results = $detResults }
+        server = [ordered]@{ version = $serverVersion; world_protocol = $serverProtocol; package = $serverInfo
+            'Play:CurrentClientVersion' = $play['Play:CurrentClientVersion']; 'Play:MinimumClientVersion' = $play['Play:MinimumClientVersion']
+            'Play:CurrentProtocol' = $play['Play:CurrentProtocol']; 'Play:MinimumProtocol' = $play['Play:MinimumProtocol'] }
+        update_test = $updateResult
+        compared_with = $comparison
+        previous_release = $(if ($previous) { [ordered]@{ version = $previous.version; versionCode = $previous.android.versionCode; commit = $previous.commit } } else { $null })
+        tools = [ordered]@{ msvc = $vsVersion; ndk = $ndkVersion; cmake_android = $cmakeVersion; build_tools = $buildToolsVersion; compile_sdk = [int]$compileSdk
+            jdk = $javaVersion; gradle = $gradleVersion; agp = $agpVersion }
+    }
+    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $staging 'manifest.json') -Encoding utf8
+    $sums = @("$zipSha  $zipName", "$apkSha  $apkName")
+    if ($serverInfo) { $sums += "$($serverInfo.sha256)  $($serverInfo.file)" }
+    Set-Content -LiteralPath (Join-Path $staging 'SHA256SUMS.txt') -Value $sums -Encoding ascii
+
+    if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $releaseBase | Out-Null
+    Move-Item -LiteralPath $staging -Destination $outDir
+    Write-Log ''
+    Write-Log "Release $version$(if ($TestSign) { ' (TEST)' }) in $outDir"
+    Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { Write-Log ("  {0,-52} {1,12:N0} bytes" -f $_.Name, $_.Length) }
+    Write-Log "  server values: $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
+} finally {
+    if ($startedEmulator) { Stop-Emulator }
+}
