@@ -5,7 +5,8 @@
 
 A small interpreter for the PowerPC (Gekko) integer and floating point
 instructions the MSL math library of Digimon World 4 (GDJEB2, main.dol from
-the player's own disc) uses. Every floating point instruction rounds its exact
+the player's own disc) uses, __kernel_rem_pio2's table reduction of the
+largest arguments included (stmw / lmw, CTR loops, integer division). Every floating point instruction rounds its exact
 result once (fmadd and friends through math.fma, Python 3.13), as the Gekko
 does in double precision and as Dolphin models it. The vectors it prints are
 results of the original code, so `src/msl_math.cpp` (a transcription) can be
@@ -163,6 +164,7 @@ class Cpu:
         self.f = [0.0] * 32
         self.cr = [0] * 8
         self.ca = 0
+        self.ctr = 0
         self.r[1] = STACK_TOP
         self.r[2] = R2
         self.r[13] = R13
@@ -412,6 +414,52 @@ class Cpu:
                 return self.lr
         elif base == "nop":
             pass
+        # (__kernel_rem_pio2's: register saves, loops, integer division.)
+        elif base == "stmw":
+            ea = self.mem_op(ops[1])
+            for i in range(self.reg(ops[0]), 32):
+                m.put32(ea, r[i])
+                ea += 4
+        elif base == "lmw":
+            ea = self.mem_op(ops[1])
+            for i in range(self.reg(ops[0]), 32):
+                r[i] = m.u32(ea)
+                ea += 4
+        elif base == "lwzu":
+            ea = self.mem_op(ops[1])
+            r[self.reg(ops[0])] = m.u32(ea)
+            r[self.reg(ops[1][ops[1].index("(") + 1:-1])] = ea
+        elif base == "lfdu":
+            ea = self.mem_op(ops[1])
+            f[self.reg(ops[0])] = m.f64(ea)
+            r[self.reg(ops[1][ops[1].index("(") + 1:-1])] = ea
+        elif base == "stfdu":
+            ea = self.mem_op(ops[1])
+            m.put64(ea, F(0))
+            r[self.reg(ops[1][ops[1].index("(") + 1:-1])] = ea
+        elif base == "divw":
+            a, b = s32(R(1)), s32(R(2))
+            setr(0 if b == 0 else int(a / b))
+        elif base == "divwu":
+            a, b = R(1) & 0xFFFFFFFF, R(2) & 0xFFFFFFFF
+            setr(0 if b == 0 else a // b)
+        elif base == "mulhw":
+            setr((s32(R(1)) * s32(R(2))) >> 32)
+        elif base == "mulhwu":
+            setr(((R(1) & 0xFFFFFFFF) * (R(2) & 0xFFFFFFFF)) >> 32)
+        elif base == "mulli":
+            setr(s32(R(1)) * self.imm(ops[2]))
+        elif base == "cntlzw":
+            v = R(1) & 0xFFFFFFFF
+            setr(32 - v.bit_length())
+        elif base == "mtctr":
+            self.ctr = R(0) & 0xFFFFFFFF
+        elif base == "mfctr":
+            r[self.reg(ops[0])] = self.ctr
+        elif base in ("bdnz", "bdz"):
+            self.ctr = (self.ctr - 1) & 0xFFFFFFFF
+            if (self.ctr != 0) == (base == "bdnz"):
+                return self.imm(ops[-1])
         else:
             raise RuntimeError("unhandled %s %s at %08x" % (mn, ops, pc))
         return nxt
