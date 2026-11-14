@@ -27,7 +27,9 @@ main** (the MSL math only with its own online protocol bump after the I1b
 release): "Phase C status" below. Phase F, the common release pipeline
 (`scripts/release.ps1`: the Windows zip and the APK from one commit, the det
 gates, the release key), is on `feat-android-f` ("Phase F: the release
-pipeline" below, [RELEASE.md](RELEASE.md)).
+pipeline" below, [RELEASE.md](RELEASE.md)): tested end to end with the
+debug key on the PC and the emulator; a real release waits for the owner's
+release key.
 
 ## Decisions this port follows
 
@@ -1766,6 +1768,23 @@ Android side:
 - `DW4_PC_COMMIT` (CMake cache, empty outside a release) is compiled into
   `dw4_game` on every platform; the game prints it at start (logcat `I/DW4`
   on Android) and the pipeline finds it in `DW4_PC.exe` and `libmain.so`.
+- The AOSP x86_64 emulator image has no ARM translation
+  (`ro.product.cpu.abilist` is `x86_64`): an arm64-v8a-only APK does not
+  install there, so the update test on the emulator uses `-TestAbis
+  arm64-v8a,x86_64` (test runs only). apksigner signs a minSdk 33 APK with
+  scheme v3 only.
+
+Checked (14.11.2026, RELEASE.md section 6): three test runs with the debug key;
+both packages from one commit with the same version, commit, protocol and
+data_hash (1c693d45198dd6c1); det 4004f056 / 396cb219 on the PC (four runs) and
+the x86_64 emulator (two runs) each time; ctest 80 of 80, the Python tests, the
+save state suite 17 of 17; the server package when the protocol counted as
+changed (477 unit tests); the update install on the emulator 460000 -> 460001
+-> 460002 without a changed file of the app (the disc copy included). The Thor
+was not touched (its gate is `-Device`, on the owner's word). Left: the
+release key (the owner's), `docs/changelog/<version>.txt` and
+`kSimMathAwaitsProtocolBump` false for a real release; the Thor's det gate and
+an update on the Thor.
 
 ## Compile status (NDK clang 21, phase A)
 

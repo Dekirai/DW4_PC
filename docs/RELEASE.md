@@ -19,9 +19,7 @@ DW4-Online`, read only):
   copied by hand into `Desktop/DW4-Online/PC/`. That folder holds
   `dw4_game.exe` and what the game itself made next to it (`settings.ini`,
   `saves/` with `online/`, `online.log`, `profile.dat`, `overflow.dat`,
-  `savedata.dat`): the player's data, never part of a package. For two days in
-  November `libusb-1.0.dll` lay beside the exe (removed again with the Switch 2
-  reader).
+  `savedata.dat`): the player's data, never part of a package.
 - **The server's release zips** come from `server/DW4Online/deploy/
   publish.ps1`: a folder `dist/DW4Online-<version>` zipped as
   `dist/DW4Online-<version>.zip` with the files at the zip's root (no top
@@ -258,3 +256,55 @@ certificate, so a test-signed APK can never come out as a release.
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |
 | `-Python` | Another Python 3 |
+
+## 6. The pipeline's test runs (14.11.2026)
+
+On `feat-android-f`, the PC at idle priority with at most 4 compile jobs, the
+x86_64 emulator `dw4cux33` (AOSP `android-33;default;x86_64`, headless) with
+the app's disc copy, every APK signed with the debug key (`-TestSign`); the
+logs in `build/phf/` and `build/Release-0.46.0/logs/` of that worktree.
+
+| | Run 1 (8e70271f) | Run 2 (4997d049) | Run 3 (49df6180) |
+| --- | --- | --- | --- |
+| Call | `-TestSign -Build 1 -UpdateTest -Emulator emulator-5594` | `-TestSign -Build 1 -TestAbis arm64-v8a,x86_64 -UpdateTest -Emulator emulator-5594` | `-TestSign -Build 2 -TestAbis arm64-v8a,x86_64 -UpdateTest -Avd dw4cux33 -EmulatorPort 5594 -ReuseBuild -CompareWith <the hand-filled folder>` |
+| Preflight | every check ok (the bump's warning) | the same | the same; previous release: run 2's manifest |
+| Windows | from nothing: configure 36 s, build 384 s, ctest 80 of 80 (39 s), Python 31 tests (6 + 8 + 5 + 12); the zip 263 files, 6.3 MB | from nothing: build 285 s, ctest 80 of 80, the same zip | the build reused (56 s for the new commit), ctest 80 of 80, the same 263 files |
+| Android | assembleRelease (arm64-v8a) 320 s, no download, aligned, signed (scheme v3), badging ok; 10.7 MB, 13 files | assembleRelease (both ABIs) 633 s; 22.4 MB, 15 files | 648 s; versionCode 460002 |
+| det, PC | 4004f056 / 396cb219 in all four runs (20 fingerprint lines each) | the same | the same |
+| det, emulator | `dw4_det` x86_64 (501 s to build): 4004f056 / 396cb219 in both runs | the same | the AVD started by the run (booted in 31 s) and stopped by it; the same |
+| Identity | `DW4_PC 0.46.0, commit 8e70271f..., online protocol 49`, `math self-test: passed` in every run; data_hash 1c693d45198dd6c1 on the PC and the emulator | the same with 4997d049...; 1c693d45198dd6c1 | the same with 49df6180...; 1c693d45198dd6c1 |
+| Server | the protocol counted as changed (no previous release): `publish.ps1`, 477 unit tests passed, `DW4Online-0.1.9.zip` (41 s) | the same (36 s) | no package: protocol 49, as the previous release |
+| Update test | stopped: the image runs `x86_64` only (no ARM translation), an arm64-v8a-only APK cannot install there; hence `-TestAbis` | 460000 (the emulator's debug APK, the same debug key) -> 460001: the same certificate, `firstInstallTime` kept, the app's 15 files (the disc copy, settings.ini, saves, the language packs) unchanged | 460001 -> 460002 (a release over the previous one): the same |
+| Output | none (stopped before it) | `dist/release/0.46.0-b1-TEST/`: zip, APK, changelog, manifest.json, SHA256SUMS.txt, the server zip | `dist/release/0.46.0-b2-TEST/` without a server zip; `sha256sum -c SHA256SUMS.txt` OK; the changelog's draft lists the commits since run 2 |
+
+Afterwards the emulator got its own debug APK back (`adb install -r -d` of
+the pulled `base.apk`, 460002 -> 460000: the image is debuggable): DEBUGGABLE
+again, `firstInstallTime` kept, the 15 files unchanged. Besides: the save state
+suite (a private copy of `work/dref/checks/st`) on run 1's `dw4_game.exe` 17 of
+17 identical after loading; the zip read by Python's `zipfile`: 263 entries,
+forward slashes only, every CRC right; `git merge-tree` of the branch with
+main 12f6a1a8, int-i1b, feat-android-cux 2b8fd054 (its profile build type and
+the same `dw4.abis` block), feat-android-cdet, feat-remaster and feat-l10n: no
+conflict.
+
+**The zip against the hand-filled folder** (`Desktop/DW4-Online/PC`, read
+only, run 3's `-CompareWith`): no file in common. The folder holds
+`dw4_game.exe` and the player's data (`settings.ini` and 19 files in
+`saves/`: the online login, the online card and achievements per account,
+`profile.dat`, `overflow.dat`, `savedata.dat`, `online.log`); the zip holds
+`DW4_PC.exe`, `dw4_inspect.exe`, `dw4_catalog.exe`, `README.md`, `LICENSE`,
+`THIRD_PARTY_NOTICES.md`, `licenses/` (6), `lang/de/` (2), `tools/
+verify_game.py` and `docs/` (248). The zip of run 2 and run 3 have the same
+263 files. A comparison's lists stay in the build's `logs/compare.txt`; the
+manifest keeps only the counts (a player's folder names their accounts).
+
+What the test runs found in the script (fixed on the branch): `start /b /wait`
+does not pass a step's exit code on (a wrapper writes it into a file); a tool
+waited on the run's stdin (closed now); PowerShell's comma binds tighter than
+`+` (the det build's step lines); an emulator started from the run inherited
+its output pipe and kept the run waiting (it starts through ShellExecute now);
+a stopped run's zip in the staging folder; Windows PowerShell's byte order
+mark in manifest.json and CR line ends in SHA256SUMS.txt; apksigner's v4
+`.idsig` next to the APK. The last two changes (the comparison's lists out of
+the manifest, the changelog's final line end) came after run 3 and were run on
+their own against run 2's zip and the folder.
