@@ -70,6 +70,148 @@ double kernel_sin(double x, double y, int iy) {
     return x - t;
 }
 
+// __kernel_rem_pio2 800A10F0 (fdlibm 5.3's k_rem_pio2.c with prec 2, as
+// __ieee754_rem_pio2 calls it): x[0..nx-1], 24-bit pieces of |x| scaled by
+// 2^-e0, times 2/pi from the 24-bit digits of two_over_pi, reduced modulo 8;
+// the remainder times pi/2 as y[0] + y[1]. Returns n & 7. The fused
+// multiply-adds are CodeWarrior's (the products' sums, the 24-bit splits,
+// the trim to below 8); the tables are fdlibm's (the DOL's equal them:
+// 80413BC8, 80413D50, 80413D60).
+int kernel_rem_pio2(const double* x, double* y, int e0, int nx) {
+    static constexpr std::int32_t ipio2[66] = {
+        0xA2F983, 0x6E4E44, 0x1529FC, 0x2757D1, 0xF534DD, 0xC0DB62, 0x95993C, 0x439041, 0xFE5163, 0xABDEBB, 0xC561B7,
+        0x246E3A, 0x424DD2, 0xE00649, 0x2EEA09, 0xD1921C, 0xFE1DEB, 0x1CB129, 0xA73EE8, 0x8235F5, 0x2EBB44, 0x84E99C,
+        0x7026B4, 0x5F7E41, 0x3991D6, 0x398353, 0x39F49C, 0x845F8B, 0xBDF928, 0x3B1FF8, 0x97FFDE, 0x05980F, 0xEF2F11,
+        0x8B5A0A, 0x6D1F6D, 0x367ECF, 0x27CB09, 0xB74F46, 0x3F669E, 0x5FEA2D, 0x7527BA, 0xC7EBE5, 0xF17B3D, 0x0739F7,
+        0x8A5292, 0xEA6BFB, 0x5FB11F, 0x8D5D08, 0x560330, 0x46FC7B, 0x6BABF0, 0xCFBC20, 0x9AF436, 0x1DA9E3, 0x91615E,
+        0xE61B08, 0x659985, 0x5F14A0, 0x68408D, 0xFFD880, 0x4D7327, 0x310606, 0x1556CA, 0x73A8C9, 0x60E27B, 0xC08C6B,
+    };
+    static constexpr double PIo2[8] = {
+        1.57079625129699707031e+00, 7.54978941586159635335e-08, 5.39030252995776476554e-15, 3.28200341580791294123e-22,
+        1.27065575308067607349e-29, 1.22933308981111328932e-36, 2.73370053816464559624e-44, 2.16741683877804819444e-51,
+    };
+    constexpr double two24 = 1.67772160000000000000e+07, twon24 = 5.96046447753906250000e-08;
+    constexpr int jk = 4; // init_jk[2]
+    constexpr int jp = jk;
+    std::int32_t iq[20]{};
+    double f[20]{}, fq[20]{}, q[20]{};
+    const int jx = nx - 1;
+    int jv = (e0 - 3) / 24;
+    if (jv < 0) jv = 0;
+    int q0 = e0 - 24 * (jv + 1);
+    // f[0..jx+jk] = ipio2[jv-jx .. jv+jk] (0 before the table).
+    for (int i = 0, j = jv - jx; i <= jx + jk; ++i, ++j) f[i] = j < 0 ? 0.0 : double(ipio2[j]);
+    for (int i = 0; i <= jk; ++i) {
+        double fw = 0.0;
+        for (int j = 0; j <= jx; ++j) fw = fmadd(x[j], f[jx + i - j], fw);
+        q[i] = fw;
+    }
+    int jz = jk, n = 0, ih = 0;
+    double z = 0.0;
+    for (;;) {
+        // q[] distilled into iq[], reversingly.
+        z = q[jz];
+        for (int i = 0, j = jz; j > 0; ++i, --j) {
+            const double fw = double(fctiwz(twon24 * z));
+            iq[i] = fctiwz(fnmsub(two24, fw, z));
+            z = q[j - 1] + fw;
+        }
+        z = std::ldexp(z, q0);                            // scalbn 800A2824 (exact here)
+        z = fnmsub(8.0, std::floor(z * 0.125), z);        // the integer part below 8 (floor 800A2650)
+        n = fctiwz(z);
+        z -= double(n);
+        ih = 0;
+        if (q0 > 0) { // iq[jz-1] decides n
+            const std::int32_t i = iq[jz - 1] >> (24 - q0);
+            n += i;
+            iq[jz - 1] -= i << (24 - q0);
+            ih = iq[jz - 1] >> (23 - q0);
+        } else if (q0 == 0) {
+            ih = iq[jz - 1] >> 23;
+        } else if (z >= 0.5) {
+            ih = 2;
+        }
+        if (ih > 0) { // q > 0.5: 1 - q
+            n += 1;
+            int carry = 0;
+            for (int i = 0; i < jz; ++i) {
+                const std::int32_t j = iq[i];
+                if (carry == 0) {
+                    if (j != 0) {
+                        carry = 1;
+                        iq[i] = 0x1000000 - j;
+                    }
+                } else {
+                    iq[i] = 0xffffff - j;
+                }
+            }
+            if (q0 == 1) iq[jz - 1] &= 0x7fffff;
+            else if (q0 == 2) iq[jz - 1] &= 0x3fffff;
+            if (ih == 2) {
+                z = 1.0 - z;
+                if (carry != 0) z -= std::ldexp(1.0, q0);
+            }
+        }
+        // More of 2/pi's digits when the result so far is 0.
+        if (z == 0.0) {
+            std::int32_t j = 0;
+            for (int i = jz - 1; i >= jk; --i) j |= iq[i];
+            if (j == 0) {
+                int k = 1;
+                while (iq[jk - k] == 0) ++k;
+                for (int i = jz + 1; i <= jz + k; ++i) {
+                    f[jx + i] = double(ipio2[jv + i]);
+                    double fw = 0.0;
+                    for (int jj = 0; jj <= jx; ++jj) fw = fmadd(x[jj], f[jx + i - jj], fw);
+                    q[i] = fw;
+                }
+                jz += k;
+                continue;
+            }
+        }
+        break;
+    }
+    // The zero terms chopped off, or z broken into 24-bit pieces.
+    if (z == 0.0) {
+        jz -= 1;
+        q0 -= 24;
+        while (iq[jz] == 0) {
+            --jz;
+            q0 -= 24;
+        }
+    } else {
+        z = std::ldexp(z, -q0);
+        if (z >= two24) {
+            const double fw = double(fctiwz(twon24 * z));
+            iq[jz] = fctiwz(fnmsub(two24, fw, z));
+            jz += 1;
+            q0 += 24;
+            iq[jz] = fctiwz(fw);
+        } else {
+            iq[jz] = fctiwz(z);
+        }
+    }
+    // The 24-bit pieces as doubles, times pi/2 in pieces.
+    double fw = std::ldexp(1.0, q0);
+    for (int i = jz; i >= 0; --i) {
+        q[i] = fw * double(iq[i]);
+        fw *= twon24;
+    }
+    for (int i = jz; i >= 0; --i) {
+        fw = 0.0;
+        for (int k = 0; k <= jp && k <= jz - i; ++k) fw = fmadd(PIo2[k], q[i + k], fw);
+        fq[jz - i] = fw;
+    }
+    // prec 2: y[0] + y[1].
+    fw = 0.0;
+    for (int i = jz; i >= 0; --i) fw += fq[i];
+    y[0] = ih == 0 ? fw : -fw;
+    fw = fq[0] - fw;
+    for (int i = 1; i <= jz; ++i) fw += fq[i];
+    y[1] = ih == 0 ? fw : -fw;
+    return n & 7;
+}
+
 // __ieee754_rem_pio2 800A0C5C: x - n pi/2 as y[0] + y[1], returns n.
 int rem_pio2(double x, double& y0, double& y1) {
     constexpr double pio2_1 = 1.57079632673412561417e+00, pio2_1t = 6.07710050650619224932e-11;
@@ -152,11 +294,28 @@ int rem_pio2(double x, double& y0, double& y1) {
         y0 = y1 = x - x;
         return 0;
     }
-    // __kernel_rem_pio2 800A10F0 (not transcribed): the host's reduction.
-    const double q = std::nearbyint(x / 1.57079632679489661923);
-    y0 = std::remainder(x, 1.57079632679489661923);
-    y1 = 0.0;
-    return int(std::fmod(q, 4.0));
+    // |x| beyond 2^20 pi/2: z = |x| scaled to [2^23, 2^24), cut into three
+    // 24-bit pieces (the last ones 0 dropped), reduced by __kernel_rem_pio2.
+    const std::int32_t e0 = (ix >> 20) - 1046; // ilogb(z) - 23
+    double z = with_words(std::uint32_t(ix - (e0 << 20)), low_word(x));
+    double tx[3];
+    for (int i = 0; i < 2; ++i) {
+        tx[i] = double(fctiwz(z));
+        z = (z - tx[i]) * 1.67772160000000000000e+07;
+    }
+    tx[2] = z;
+    int nx = 3;
+    while (tx[nx - 1] == 0.0) --nx;
+    double y[2];
+    const int n = kernel_rem_pio2(tx, y, e0, nx);
+    if (hx < 0) {
+        y0 = -y[0];
+        y1 = -y[1];
+        return -n;
+    }
+    y0 = y[0];
+    y1 = y[1];
+    return n;
 }
 } // namespace
 
