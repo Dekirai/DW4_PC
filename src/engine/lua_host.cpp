@@ -1,5 +1,6 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
+#include "dw4/sim_format.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/overflow.hpp"
 
@@ -335,7 +336,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             } else if (std::strchr("xXou", conversion)) {
                 std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), static_cast<unsigned>(sim::to_i64(to_number(value))));
             } else if (std::strchr("eEfgG", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), to_number(value));
+                // (The digits from std::to_chars, the same on every platform: dw4/sim_format.hpp.)
+                std::snprintf(buffer, sizeof(buffer), "%s", sim::format_number(spec, conversion, to_number(value)).c_str());
             } else if (conversion == 's' || conversion == 'q') {
                 std::string text = value.type() == Lua4Type::Number ? value.describe() : std::string(value.as_string());
                 if (conversion == 'q') text = "\"" + text + "\"";
@@ -566,7 +568,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             if (method == "MDLgetPosStr") {
                 // 80128DC8 per column: b*row1, + a*row0, + c*row2 (fused),
                 // then the translation.
-                auto column = [&](int j) { return m(3, j) + std::fma(m(2, j), c, std::fma(m(0, j), a, m(1, j) * b)); };
+                auto column = [&](int j) { return m(3, j) + sim::fma(m(2, j), c, sim::fma(m(0, j), a, m(1, j) * b)); };
                 value = {column(0), column(1), column(2)};
             } else {
                 constexpr float to_degrees = 57.29577951308232f; // 80424B38 (0x42652EE1)

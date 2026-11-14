@@ -3237,7 +3237,7 @@ bool ActionManager::execute(Engine& engine, ActionRam& ram, const Command& c) {
                 random_wait_min_ = c.first;
                 return true;
             }
-            const auto span = std::uint32_t(std::int32_t(std::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
+            const auto span = std::uint32_t(std::int32_t(sim::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
             const auto roll = span ? fight::random() % span : fight::random();
             const float frames = random_wait_min_ + float(roll) / 100.0f;
             auto& timer = ram.timers["WAIT"];
@@ -3605,8 +3605,8 @@ void ActionManager::update(Engine& engine) {
                 const float frames = timer_frames(found->second, now);
                 if (frames != 0 && ram.color) {
                     Vec4f color = *ram.color;
-                    const float value = ram.fade_state == 1 ? std::fma(frames, ram.fade_add, ram.fade_value)
-                                                            : std::max(std::fma(-frames, ram.fade_add, ram.fade_value), 0.0f);
+                    const float value = ram.fade_state == 1 ? sim::fma(frames, ram.fade_add, ram.fade_value)
+                                                            : std::max(sim::fma(-frames, ram.fade_add, ram.fade_value), 0.0f);
                     color.w = std::clamp(value, 0.0f, 1.0f);
                     ram.color = color;
                     ram.fade_value = value;

@@ -80,7 +80,14 @@ const char* compute() {
     if (gekko::sqrt_newton(1234.5f) != std::sqrt(1234.5f)) return "gekko sqrt_newton";
     // No contraction in the simulation's code.
     if (sim_contraction_probe() != 0.0) return "contraction (a * b + c was fused)";
-    // And std::fma itself (correctly rounded on every path).
+    // The float fused multiply-add on a double tie: (256 + 2^-15)(256 - 2^-15)
+    // = 2^16 - 2^-30 onto 2^40 + 2^17 (one float ulp above 2^40) is just
+    // below half an ulp; the double sum rounds onto the tie, which a second
+    // rounding would take up to 2^40 + 2^18 (Bionic's x86_64 fmaf did).
+    volatile float ta = 256.0f + 0x1p-15f, tb = 256.0f - 0x1p-15f, tc = 0x1p40f + 0x1p17f;
+    if (bits(sim::fma(float(ta), float(tb), float(tc))) != bits(0x1p40f + 0x1p17f)) return "sim::fma on a double tie";
+    // And the double std::fma (correctly rounded on every path but the sign
+    // of a zero when a * b underflows completely, never in the game's range).
     volatile double a = 1.0 + 0x1p-27, b = 1.0 - 0x1p-27, c = -1.0;
     if (std::fma(a, b, c) != -0x1p-54) return "std::fma";
     return nullptr;
