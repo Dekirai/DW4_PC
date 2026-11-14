@@ -144,7 +144,10 @@ and both pins.
 `-Pdw4.abis=arm64-v8a`, `-Pdw4.build`, `-Pdw4.commit`, `-Pdw4.pinsFile`,
 `-Pdw4.requirePins=true` and `-Pdw4.depsDir` (the Windows build's values; its
 native release build is `RelWithDebInfo`, stripped in the APK, and is rebuilt
-from nothing); no download; the unsigned APK must be zip-aligned (4-byte, .so
+from nothing: `android/app/.cxx/RelWithDebInfo` and
+`android/app/build/intermediates/cxx/RelWithDebInfo` are removed first, which
+another RelWithDebInfo build of the same checkout, e.g. a profile build, then
+makes again); no download; the unsigned APK must be zip-aligned (4-byte, .so
 on pages); `apksigner sign` with the release key; `apksigner verify
 --print-certs`: one signer whose certificate is the one in
 `android/release_certificate.txt` and none of the refused ones (EmuSaveSync's,
