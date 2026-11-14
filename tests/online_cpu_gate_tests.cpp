@@ -3,6 +3,7 @@
 // machine the same value the static CRT holds (diagnostics now); the gate
 // itself is the math self-test (dw4::sim, docs/ANDROID.md).
 #include "online/cpu_gate.hpp"
+#include "online/server_config.hpp"
 
 #include "dw4/engine/sim_selftest.hpp"
 
@@ -59,9 +60,28 @@ void this_machine() {
 #ifdef __ANDROID__
     check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android stays refused (phase D)");
 #else
-    check((failure == nullptr) == !online_cpu_refusal().has_value(), "the gate wants the self-test");
-    if (failure) check(online_cpu_refusal()->rfind(kSelfTestRefusal, 0) == 0, "refusal text");
+    if (kSimMathAwaitsProtocolBump && !server_endpoint().development) {
+        // (A build of this branch never meets main's builds or the live server.)
+        check(online_cpu_refusal() == std::string(kProtocolBumpRefusal), "online refused until the protocol bump");
+    } else {
+        check((failure == nullptr) == !online_cpu_refusal().has_value(), "the gate wants the self-test");
+        if (failure) check(online_cpu_refusal()->rfind(kSelfTestRefusal, 0) == 0, "refusal text");
+    }
 #endif
+}
+
+// The LAN side of the protocol bump's gate: loopback peers always, others
+// only in a DW4_ONLINE_DEV build.
+void lan_gate() {
+    check(!lan_refusal(true).has_value(), "a LAN peer on this machine passes");
+#ifdef DW4_ONLINE_DEV
+    check(!lan_refusal(false).has_value(), "a development build may meet another machine");
+#else
+    check(lan_refusal(false) == std::string(kProtocolBumpRefusal) || !kSimMathAwaitsProtocolBump,
+          "another machine is refused until the protocol bump");
+#endif
+    check(ipv4_loopback(0x7f000001u) && ipv4_loopback(0x7f0a0b0cu), "127.0.0.1 and 127.10.11.12 are loopback");
+    check(!ipv4_loopback(0xc0a80105u) && !ipv4_loopback(0x0a000001u) && !ipv4_loopback(0u), "192.168.1.5, 10.0.0.1 and 0.0.0.0 are not");
 }
 } // namespace
 
@@ -69,6 +89,7 @@ int main() {
     try {
         computed_values();
         this_machine();
+        lan_gate();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

@@ -1,6 +1,7 @@
 #include "cpu_gate.hpp"
 
 #include "dw4/engine/sim_selftest.hpp"
+#include "server_config.hpp"
 
 #include <cmath>
 
@@ -61,11 +62,25 @@ std::optional<std::string> online_cpu_refusal() {
 #ifdef __ANDROID__
     return std::string(kAndroidRefusal); // (phase D)
 #else
+    // Until the protocol bump: a development build's loopback server only
+    // (server_endpoint().development needs DW4_ONLINE_DEV and a loopback
+    // DW4_ONLINE_SERVER).
+    if (kSimMathAwaitsProtocolBump && !server_endpoint().development) return std::string(kProtocolBumpRefusal);
     // The simulation no longer calls the CRT's math routines (dw4::sim): the
     // self-test is the condition, not crt_math_path() == 3.
     if (const char* failure = dw4::engine::sim_self_test_failure()) return std::string(kSelfTestRefusal) + failure + ").";
     return std::nullopt;
 #endif
+}
+
+std::optional<std::string> lan_refusal(bool peer_is_loopback) {
+#ifdef DW4_ONLINE_DEV
+    const bool development = true;
+#else
+    const bool development = false;
+#endif
+    if (kSimMathAwaitsProtocolBump && !peer_is_loopback && !development) return std::string(kProtocolBumpRefusal);
+    return std::nullopt;
 }
 
 } // namespace dw4::game::online
