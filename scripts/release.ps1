@@ -223,6 +223,9 @@ function Assert-IdleStep([string]$Name, [string[]]$Lines) {
 }
 function Join-CmdLine([string[]]$Parts) { return (($Parts | ForEach-Object { ConvertTo-CmdArgument $_ }) -join ' ') }
 
+# UTF-8 without a byte order mark (Windows PowerShell's Set-Content -Encoding utf8 writes one, which JSON readers refuse).
+function Write-TextFile([string]$Path, [string]$Text) { [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false))) }
+
 function Get-Sha256([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 # Does the file contain this ASCII text (a string literal compiled into a program)?
@@ -740,7 +743,8 @@ try {
     $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkUnsigned)
     if ($r.ExitCode -ne 0) { Stop-Release "the unsigned APK is not aligned: $($r.Out)$($r.Err)" }
     $apkPath = Join-Path $staging $apkName
-    $signArguments = @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--out', $apkPath)
+    # (No v4 signature: its .idsig file only serves adb's incremental install.)
+    $signArguments = @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--v4-signing-enabled', 'false', '--out', $apkPath)
     $signEnvironment = @{ PATH = "$javaHome\bin;$env:PATH" }
     if ($TestSign) {
         $signArguments += @('--ks-pass', 'pass:android', '--key-pass', 'pass:android')
@@ -977,9 +981,9 @@ try {
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* Online protocol $protocol, LAN protocol $lanProtocol; both built from commit $commit")
     if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
-    if ($TestSign) { $footer = @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') + $footer }
+    $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$version.txt"
-    Set-Content -LiteralPath (Join-Path $staging $changelogName) -Value (($notes -split "`r?`n") + $footer) -Encoding utf8
+    Write-TextFile (Join-Path $staging $changelogName) (($header + ($notes -split "`r?`n") + $footer) -join "`r`n")
 
     $manifest = [ordered]@{
         format = 'dw4pc-release/1'
@@ -988,14 +992,14 @@ try {
         date = $date.ToString('yyyy-MM-ddTHH:mm:sszzz')
         commit = $commit
         branch = $branch
-        protocol = [ordered]@{ online = $protocol; lan = $lanProtocol; previous_online = $previousProtocolValue; changed = $protocolChanged }
+        protocol = [ordered]@{ online = $protocol; lan = $lanProtocol; previous_online = $(if ($previousProtocolValue -gt 0) { $previousProtocolValue } else { $null }); changed = $protocolChanged }
         online_play = $(if ($simMathAwaitsBump) { 'off in this build (kSimMathAwaitsProtocolBump)' } else { 'on' })
         data_hash = $dataHash
         windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageDir 'DW4_PC.exe')) }
         android = [ordered]@{ file = $apkName; sha256 = $apkSha; size = (Get-Item -LiteralPath $apkPath).Length; applicationId = $ApplicationId
             versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = $apkAbis
             permissions = $ExpectedPermissions; debuggable = $false; signature_schemes = $schemes
-            certificate_sha256 = $apkCert; certificate_subject = $apkCertSubject; signing = $(if ($TestSign) { "TEST: the SDK's debug key" } else { 'the DW4_PC release key' }) }
+            certificate_sha256 = $apkCert; certificate_subject = $apkCertSubject; signing = $(if ($TestSign) { 'TEST: the debug key of the Android SDK' } else { 'the DW4_PC release key' }) }
         det = [ordered]@{ reference = "$DetFingerprints / $DetAudio"; route = 'newgame_dng101b1, 6000 frames'; results = $detResults }
         server = [ordered]@{ version = $serverVersion; world_protocol = $serverProtocol; package = $serverInfo
             'Play:CurrentClientVersion' = $play['Play:CurrentClientVersion']; 'Play:MinimumClientVersion' = $play['Play:MinimumClientVersion']
@@ -1006,10 +1010,11 @@ try {
         tools = [ordered]@{ msvc = $vsVersion; ndk = $ndkVersion; cmake_android = $cmakeVersion; build_tools = $buildToolsVersion; compile_sdk = [int]$compileSdk
             jdk = $javaVersion; gradle = $gradleVersion; agp = $agpVersion }
     }
-    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $staging 'manifest.json') -Encoding utf8
+    Write-TextFile (Join-Path $staging 'manifest.json') (($manifest | ConvertTo-Json -Depth 8) + "`n")
     $sums = @("$zipSha  $zipName", "$apkSha  $apkName")
     if ($serverInfo) { $sums += "$($serverInfo.sha256)  $($serverInfo.file)" }
-    Set-Content -LiteralPath (Join-Path $staging 'SHA256SUMS.txt') -Value $sums -Encoding ascii
+    # (LF line ends: sha256sum -c reads a CR as part of the file name.)
+    Write-TextFile (Join-Path $staging 'SHA256SUMS.txt') (($sums -join "`n") + "`n")
 
     if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $releaseBase | Out-Null
