@@ -262,6 +262,9 @@ void fma_rules() {
         std::snprintf(text, sizeof text, "sim::fma(%08x, %08x, %08x) = %08x, exactly %08x", unsigned(v.a), unsigned(v.b), unsigned(v.c),
                       unsigned(std::bit_cast<std::uint32_t>(r)), unsigned(v.r));
         check(std::bit_cast<std::uint32_t>(r) == v.r, text);
+        check(std::bit_cast<std::uint32_t>(dw4::sim::detail::fma_float(std::bit_cast<float>(v.a), std::bit_cast<float>(v.b),
+                                                                       std::bit_cast<float>(v.c))) == v.r,
+              std::string("the software path: ") + text);
         check(std::bit_cast<std::uint32_t>(dw4::engine::gekko::madds(std::bit_cast<float>(v.a), std::bit_cast<float>(v.b),
                                                                      std::bit_cast<float>(v.c))) == v.r,
               std::string("gekko::madds: ") + text);
@@ -292,10 +295,11 @@ void fma_rules() {
             c = std::ldexp(float(int(rng.next() % 2000001) - 1000000) * 1e-6f, int(rng.next() % 40) - 20);
         }
         volatile float va = a, vb = b, vc = c;
-        if (std::bit_cast<std::uint32_t>(dw4::sim::fma(a, b, c)) != std::bit_cast<std::uint32_t>(std::fma(float(va), float(vb), float(vc))))
-            ++differs;
+        const auto host = std::bit_cast<std::uint32_t>(std::fma(float(va), float(vb), float(vc)));
+        if (std::bit_cast<std::uint32_t>(dw4::sim::fma(a, b, c)) != host) ++differs;
+        if (std::bit_cast<std::uint32_t>(dw4::sim::detail::fma_float(a, b, c)) != host) ++differs;
     }
-    check(differs == 0, "sim::fma = UCRT's fmaf over 2,000,000 operands (" + std::to_string(differs) + " differ)");
+    check(differs == 0, "sim::fma and its software path = UCRT's fmaf over 2,000,000 operands (" + std::to_string(differs) + " differ)");
 #endif
 }
 
@@ -469,8 +473,10 @@ int vectors(int argc, char** argv) {
                 const float fa = fl(xs), fb = fl(bs), fc = fl(cs);
                 const auto want = std::uint32_t(std::stoul(rs, nullptr, 16));
                 const auto got = std::bit_cast<std::uint32_t>(dw4::sim::fma(fa, fb, fc));
+                const auto soft = std::bit_cast<std::uint32_t>(dw4::sim::detail::fma_float(fa, fb, fc));
                 ++lines;
                 if (got != want && ++failures <= 20) std::printf("MISMATCH %s\n  got %08x\n", line.c_str(), unsigned(got));
+                if (soft != want && ++failures <= 20) std::printf("MISMATCH (software path) %s\n  got %08x\n", line.c_str(), unsigned(soft));
                 volatile float va = fa, vb = fb, vc = fc; // (the host's fmaf, counted only)
                 if (std::bit_cast<std::uint32_t>(std::fma(float(va), float(vb), float(vc))) != want) ++host_fmaf_misses;
                 continue;
