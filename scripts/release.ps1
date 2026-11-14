@@ -702,8 +702,8 @@ try {
             $source = Join-Path $packageDir $relative.Replace('/', '\')
             $entry = $archive.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = (Get-Item -LiteralPath $source).LastWriteTime
-            $target = $entry.Open(); $input = [System.IO.File]::OpenRead($source)
-            try { $input.CopyTo($target) } finally { $input.Dispose(); $target.Dispose() }
+            $target = $entry.Open(); $sourceStream = [System.IO.File]::OpenRead($source)
+            try { $sourceStream.CopyTo($target) } finally { $sourceStream.Dispose(); $target.Dispose() }
         }
     } finally { $archive.Dispose(); $zipStream.Dispose() }
     $zipFiles = Get-ZipEntryNames $zipPath
@@ -815,7 +815,10 @@ try {
         $configure = @($sdkCmake, '-S', $repoRoot, '-B', $dir, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($sdkNinja.Replace('\', '/'))",
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DANDROID_ABI=$Abi", "-DANDROID_PLATFORM=android-$minSdk", '-DANDROID_STL=c++_static',
             '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DDW4_ANDROID_DET=ON') + $releaseDefinitions + $fetchContent
-        Assert-IdleStep "det_build_$Abi" @((Join-CmdLine $configure) + ' || exit /b 1', (Join-CmdLine @($sdkNinja, '-C', $dir, "-j$Jobs", 'dw4_game')) + ' || exit /b 1',
+        # (Each line in its own parentheses: PowerShell's comma binds tighter than +.)
+        Assert-IdleStep "det_build_$Abi" @(
+            ((Join-CmdLine $configure) + ' || exit /b 1'),
+            ((Join-CmdLine @($sdkNinja, '-C', $dir, "-j$Jobs", 'dw4_game')) + ' || exit /b 1'),
             (Join-CmdLine @((Join-Path $ndkDir 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe'), '-o', (Join-Path $dir 'dw4_det_s'), (Join-Path $dir 'dw4_det'))))
         return (Join-Path $dir 'dw4_det_s')
     }
