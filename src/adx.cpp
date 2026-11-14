@@ -1,4 +1,5 @@
 #include "dw4/adx.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +39,7 @@ Header read_header(std::span<const std::uint8_t> data) {
     if (data[19] != 0) fail("encrypted streams are not supported");
     // Predictor: c = (a - sqrt((a + b)(a - b))) / b with a = sqrt(2) - cos(2 pi
     // cutoff / rate), b = sqrt(2) - 1; coefficients in 4.12 fixed point.
-    const double z = std::cos(2.0 * 3.14159265358979323846 * double(cutoff) / double(h.sample_rate));
+    const double z = dw4::sim::cos(2.0 * 3.14159265358979323846 * double(cutoff) / double(h.sample_rate));
     const double a = std::sqrt(2.0) - z;
     const double b = std::sqrt(2.0) - 1.0;
     const double c = (a - std::sqrt((a + b) * (a - b))) / b;

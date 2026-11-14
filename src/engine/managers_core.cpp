@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/animation_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
@@ -1410,7 +1411,7 @@ std::int64_t cri_ticks(std::int64_t ns) { return ns / 1000 * 486 + ns % 1000 * 4
 // -90.4 dB on).
 float out_gain(int volume) {
     volume = std::clamp(volume, -999, 0);
-    return volume <= -904 ? 0.0f : std::pow(10.0f, float(volume) / 200.0f);
+    return volume <= -904 ? 0.0f : dw4::sim::pow(10.0f, float(volume) / 200.0f);
 }
 
 using sndf::mix_level;
@@ -3517,7 +3518,7 @@ bool ParticleCtrlManager::command(Engine& engine, Ram& base, std::string_view co
             auto rotate = [&](int axis, float angle) {
                 if (angle == 0.0f) return;
                 Mat4 q;
-                const float c = std::cos(angle), s = std::sin(angle);
+                const float c = dw4::sim::cos(angle), s = dw4::sim::sin(angle);
                 if (axis == 0) { q(1, 1) = c; q(1, 2) = s; q(2, 1) = -s; q(2, 2) = c; }
                 else if (axis == 1) { q(0, 0) = c; q(0, 2) = -s; q(2, 0) = s; q(2, 2) = c; }
                 else { q(0, 0) = c; q(0, 1) = s; q(1, 0) = -s; q(1, 1) = c; }

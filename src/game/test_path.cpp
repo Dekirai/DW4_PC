@@ -1,4 +1,5 @@
 #include "test_path.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -83,7 +84,7 @@ std::vector<engine::Vec3f> find_walk_path(const engine::CollisionWorld& world, c
     std::vector<int> parent(std::size_t(w) * std::size_t(h), -1);
     using Entry = std::pair<float, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-    auto heuristic = [&](int x, int z) { return std::hypot(float(x - gx), float(z - gz)); };
+    auto heuristic = [&](int x, int z) { return dw4::sim::hypot(float(x - gx), float(z - gz)); };
     cost[std::size_t(grid.index(sx, sz))] = 0.0f;
     open.push({heuristic(sx, sz), grid.index(sx, sz)});
     int reached = -1, best = grid.index(sx, sz);
@@ -198,7 +199,7 @@ WalkMap::WalkMap(const engine::CollisionWorld& world, const engine::Vec3f& from,
     // A wall across the way from one cell centre to the next at height y.
     auto wall_between = [&](int ax, int az, int bx, int bz, float y) {
         const auto a = centre(ax, az), b = centre(bx, bz);
-        const float length = std::hypot(b.x - a.x, b.z - a.z);
+        const float length = dw4::sim::hypot(b.x - a.x, b.z - a.z);
         const engine::Vec3f direction{(b.x - a.x) / length, 0.0f, (b.z - a.z) / length};
         const engine::Vec3f middle{(a.x + b.x) * 0.5f, y, (a.z + b.z) * 0.5f};
         const auto wall = world.check_wall(middle, direction, width, 4.0f, wall_flags, false);
@@ -323,7 +324,7 @@ WalkMap::WalkMap(const engine::CollisionWorld& world, const engine::Vec3f& from,
                 const int d = ((angle + 1) / 3) % 8; // nearest of the eight directions
                 if (!(pits_left & (1u << d))) continue;
                 const float radians = float(angle) * 0.2617994f;
-                const float ux = std::cos(radians), uz = std::sin(radians);
+                const float ux = dw4::sim::cos(radians), uz = dw4::sim::sin(radians);
                 bool runup = true;
                 for (const float back : {5.0f, 10.0f}) {
                     const int behind = cell_at(a.x - ux * back, a.z - uz * back);
@@ -450,7 +451,7 @@ int WalkMap::nearest_reached(const engine::Vec3f& p, float tolerance) const {
             for (int x = std::max(0, cx - radius); x <= std::min(w_ - 1, cx + radius); ++x) {
                 if (parent_[std::size_t(z * w_ + x)] == -2 || (pass == 0 && support_[std::size_t(z * w_ + x)] >= 0)) continue;
                 const auto q = point(z * w_ + x);
-                const float distance = std::hypot(q.x - p.x, q.z - p.z);
+                const float distance = dw4::sim::hypot(q.x - p.x, q.z - p.z);
                 if (distance <= best_distance) {
                     best_distance = distance;
                     best = z * w_ + x;
@@ -479,7 +480,7 @@ std::optional<engine::Vec3f> WalkMap::reached_inside(float min_x, float min_z, f
             for (int x = x0; x <= x1; ++x) {
                 if (parent_[std::size_t(z * w_ + x)] == -2 || (pass == 0 && support_[std::size_t(z * w_ + x)] >= 0)) continue;
                 const auto q = point(z * w_ + x);
-                const float distance = std::hypot(q.x - middle.x, q.z - middle.z);
+                const float distance = dw4::sim::hypot(q.x - middle.x, q.z - middle.z);
                 if (distance < best_distance) {
                     best_distance = distance;
                     best = q;
@@ -505,7 +506,7 @@ std::vector<WalkMap::Waypoint> WalkMap::route_to(const engine::Vec3f& p) const {
         if (parent_[std::size_t(cell)] == -2) continue;
         const auto q = point(cell);
         // (A moving platform's path counts 10 units further.)
-        const float distance = std::hypot(q.x - p.x, q.z - p.z) + (support_[std::size_t(cell)] >= 0 ? 10.0f : 0.0f);
+        const float distance = dw4::sim::hypot(q.x - p.x, q.z - p.z) + (support_[std::size_t(cell)] >= 0 ? 10.0f : 0.0f);
         if (distance < best) {
             best = distance;
             end = cell;
@@ -538,7 +539,7 @@ std::vector<WalkMap::Waypoint> WalkMap::route_to(const engine::Vec3f& p, float t
                 const int cell = z * w_ + x;
                 if (parent_[std::size_t(cell)] == -2 || (pass == 0 && support_[std::size_t(cell)] >= 0)) continue;
                 const auto q = point(cell);
-                if (std::hypot(q.x - p.x, q.z - p.z) > tolerance) continue;
+                if (dw4::sim::hypot(q.x - p.x, q.z - p.z) > tolerance) continue;
                 if (best < 0 || cost_[std::size_t(cell)] < cost_[std::size_t(best)]) best = cell;
             }
     return best < 0 ? route_to(p) : route_to(point(best));
@@ -553,7 +554,7 @@ std::vector<engine::Vec3f> WalkMap::samples() const {
 }
 
 namespace {
-float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return std::hypot(a.x - b.x, a.z - b.z); }
+float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return dw4::sim::hypot(a.x - b.x, a.z - b.z); }
 std::pair<int, int> coarse(float x, float z) { return {int(std::floor(x / 20.0f)), int(std::floor(z / 20.0f))}; }
 std::string mat_key(std::string_view name) { return std::string(name.rfind("mat", 0) == 0 ? name.substr(3) : name); }
 engine::Vec3f position_of(const engine::ModelCtrlManager::ModelRam& ram) {
@@ -575,7 +576,7 @@ bool switched_on(const engine::ModelCtrlManager::ModelRam& ram) {
 float body_gap(const engine::ModelCtrlManager::ModelRam& e, const engine::Vec3f& p) {
     if (!e.node) return std::numeric_limits<float>::infinity();
     const auto& m = e.node->matrix;
-    if (!e.hit || e.hit->boxes.empty()) return std::hypot(p.x - m(3, 0), p.z - m(3, 2));
+    if (!e.hit || e.hit->boxes.empty()) return dw4::sim::hypot(p.x - m(3, 0), p.z - m(3, 2));
     float gap = std::numeric_limits<float>::infinity();
     for (const auto& [lo, hi] : e.hit->boxes) {
         const engine::Vec3f c{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
@@ -583,7 +584,7 @@ float body_gap(const engine::ModelCtrlManager::ModelRam& e, const engine::Vec3f&
         const float wz = c.x * m(0, 2) + c.y * m(1, 2) + c.z * m(2, 2) + m(3, 2);
         const float dx = std::max(0.0f, std::abs(p.x - wx) - (hi.x - lo.x) * 0.5f);
         const float dz = std::max(0.0f, std::abs(p.z - wz) - (hi.z - lo.z) * 0.5f);
-        gap = std::min(gap, std::hypot(dx, dz));
+        gap = std::min(gap, dw4::sim::hypot(dx, dz));
     }
     return gap;
 }
@@ -608,7 +609,7 @@ float box_reach(const engine::ModelCtrlManager::ModelRam& e) {
         const engine::Vec3f c{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
         const float ox = c.x * m(0, 0) + c.y * m(1, 0) + c.z * m(2, 0);
         const float oz = c.x * m(0, 2) + c.y * m(1, 2) + c.z * m(2, 2);
-        reach = std::max(reach, std::hypot(std::abs(ox) + (hi.x - lo.x) * 0.5f, std::abs(oz) + (hi.z - lo.z) * 0.5f));
+        reach = std::max(reach, dw4::sim::hypot(std::abs(ox) + (hi.x - lo.x) * 0.5f, std::abs(oz) + (hi.z - lo.z) * 0.5f));
     }
     return reach;
 }
@@ -803,7 +804,7 @@ const std::vector<ExploreBot::Beam>& ExploreBot::beams(engine::Engine& engine, i
             if (at.x < box.min.x || at.x > box.max.x || at.z < box.min.z || at.z > box.max.z) continue;
             if (!engine.script_mentions(script, e->info_name)) continue;
             const auto& m = e->node->matrix;
-            const float length = std::hypot(m(2, 0), m(2, 2));
+            const float length = dw4::sim::hypot(m(2, 0), m(2, 2));
             if (length < 1e-4f) continue;
             beams_.push_back({at, {m(2, 0) / length, 0.0f, m(2, 2) / length}, box.min, box.max});
             armed = true;
@@ -941,7 +942,7 @@ engine::Vec3f ExploreBot::predict(const Platform& p, int k, bool* known) const {
         return c + top;
     }
     const engine::Vec3f v = c - t[n - 2];
-    if (std::hypot(v.x, v.z) < 0.02f) return c + top; // standing (it may set off any time)
+    if (dw4::sim::hypot(v.x, v.z) < 0.02f) return c + top; // standing (it may set off any time)
     // The latest earlier step at the same place moving the same way: the
     // path from there on is the path from now on.
     if (n >= std::size_t(k) + 3)
@@ -1486,7 +1487,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
         float clear = std::numeric_limits<float>::infinity();
         for (const auto& a : pits) {
             const float dx = std::max({a.min_x - q.x, 0.0f, q.x - a.max_x}), dz = std::max({a.min_z - q.z, 0.0f, q.z - a.max_z});
-            clear = std::min(clear, std::hypot(dx, dz));
+            clear = std::min(clear, dw4::sim::hypot(dx, dz));
         }
         return clear;
     };
@@ -1531,7 +1532,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
     // cheapest to walk to; the previous one is kept while it serves.
     auto find_perch = [&](const engine::ModelCtrlManager::ModelRam& e, bool turret) -> std::optional<engine::Vec3f> {
         const auto at = position_of(e);
-        const float axis = std::atan2(e.node->matrix(2, 0), e.node->matrix(2, 2));
+        const float axis = dw4::sim::atan2(e.node->matrix(2, 0), e.node->matrix(2, 2));
         const float bx = std::round(at.x / Grid::step) * Grid::step, bz = std::round(at.z / Grid::step) * Grid::step;
         std::optional<engine::Vec3f> best;
         float best_cost = std::numeric_limits<float>::infinity();
@@ -1540,7 +1541,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                 if (dx * dx + dz * dz > 1600.0f) continue;
                 const auto q = map.nearest(engine::Vec3f{bx + dx, at.y, bz + dz}, 1.0f);
                 if (!q || !swing_meets(q->y, e)) continue;
-                const float off = std::abs(std::remainder(std::atan2(q->x - at.x, q->z - at.z) - axis, 6.2831853f));
+                const float off = std::abs(std::remainder(dw4::sim::atan2(q->x - at.x, q->z - at.z) - axis, 6.2831853f));
                 if (turret && (body_gap(e, *q) < 3.0f || body_gap(e, *q) > 11.0f)) continue;
                 if (const auto skip = perch_skip_.find({int(std::lround(q->x / Grid::step)), int(std::lround(q->z / Grid::step))});
                     skip != perch_skip_.end() && frame < skip->second)
@@ -1989,14 +1990,14 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                 float reach = 4.0f;
                 if (best->hit)
                     for (const auto& [lo, hi] : best->hit->boxes) reach = std::max({reach, (hi.x - lo.x) * 0.5f, (hi.z - lo.z) * 0.5f});
-                const float axis = std::atan2(m(2, 0), m(2, 2));
+                const float axis = dw4::sim::atan2(m(2, 0), m(2, 2));
                 std::optional<engine::Vec3f> flank;
                 float flank_cost = std::numeric_limits<float>::infinity();
                 for (int step = 0; step < 24; ++step) {
                     const float angle = float(step) * 0.2617994f;
                     float off = std::remainder(angle - axis, 6.2831853f);
                     if (std::abs(off) < 0.5235988f) continue;
-                    const engine::Vec3f p{at.x + std::sin(angle) * (reach + 8.0f), at.y, at.z + std::cos(angle) * (reach + 8.0f)};
+                    const engine::Vec3f p{at.x + dw4::sim::sin(angle) * (reach + 8.0f), at.y, at.z + dw4::sim::cos(angle) * (reach + 8.0f)};
                     const float cost = map.cost_to(p, 3.0f);
                     if (cost < flank_cost) {
                         flank_cost = cost;
@@ -2033,7 +2034,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                     float stand_cost = std::numeric_limits<float>::infinity();
                     for (int step = 0; step < 24; ++step) {
                         const float angle = float(step) * 0.2617994f;
-                        const engine::Vec3f p{centre.x + std::sin(angle) * (half + 6.0f), bottom, centre.z + std::cos(angle) * (half + 6.0f)};
+                        const engine::Vec3f p{centre.x + dw4::sim::sin(angle) * (half + 6.0f), bottom, centre.z + dw4::sim::cos(angle) * (half + 6.0f)};
                         const auto floor = map.nearest(p, 3.0f);
                         if (!floor || floor->y < bottom - 7.0f || floor->y > top) continue;
                         const float cost = map.cost_to(p, 3.0f);
@@ -3029,7 +3030,7 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
         struck_at_[target_] = frame;
         progress_at_ = frame;
     }
-    stalled_ = std::hypot(me.x - last_.x, me.z - last_.z) < 0.1f && !held_by_hit(player) ? stalled_ + 1 : 0;
+    stalled_ = dw4::sim::hypot(me.x - last_.x, me.z - last_.z) < 0.1f && !held_by_hit(player) ? stalled_ + 1 : 0;
     last_ = me;
     // In the air after a jump: keep steering at the landing (on_ground stays
     // set while a jump rises, the sequence tells).
@@ -3373,8 +3374,8 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
             return false;
         const float length = flat(landing, *perch_);
         if (length < 5.0f || length > 40.0f) return false;
-        const float jump_dir = std::atan2(landing.x - takeoff.x, landing.z - takeoff.z);
-        const float post_dir = std::atan2(perch_->x - takeoff.x, perch_->z - takeoff.z);
+        const float jump_dir = dw4::sim::atan2(landing.x - takeoff.x, landing.z - takeoff.z);
+        const float post_dir = dw4::sim::atan2(perch_->x - takeoff.x, perch_->z - takeoff.z);
         if (std::abs(std::remainder(post_dir - jump_dir, 6.2831853f)) > 0.7853982f) return false;
         auto* hitland = engine.get<engine::HitLandManager>();
         if (!hitland) return false;
@@ -3502,7 +3503,7 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
                     const auto last = model_last_.find(e.get());
                     if (last == model_last_.end()) continue;
                     const float vx = at.x - last->second.x, vz = at.z - last->second.z;
-                    if (std::hypot(vx, vz) < 0.05f || std::hypot(vx, vz) > 5.0f) continue;
+                    if (dw4::sim::hypot(vx, vz) < 0.05f || dw4::sim::hypot(vx, vz) > 5.0f) continue;
                     const engine::Vec3f probe{landing.x - vx * 24.0f, landing.y + 5.0f, landing.z - vz * 24.0f};
                     const auto land = hitland->world().check_land(probe, 1.0f, 400.0f, 1.0f);
                     ready = land.found && std::abs(land.position.y - landing.y) < 4.0f;
@@ -3613,7 +3614,7 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
                 // A turret recovers from a hit (SQ_SDMG) in about the attack
                 // delay and fires at once: every swing as soon as it may.
                 decision.fast_attack = target->info_name.rfind("g_", 0) == 0;
-                const float want = std::atan2(enemy_at.x - me.x, enemy_at.z - me.z);
+                const float want = dw4::sim::atan2(enemy_at.x - me.x, enemy_at.z - me.z);
                 if (std::abs(std::remainder(want - player.applied[1], 6.2831853f)) > 0.5f && frame % 20 >= 16) {
                     decision.x = enemy_at.x;
                     decision.z = enemy_at.z;
@@ -3673,7 +3674,7 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
         const float stand = half + 8.0f;
         const engine::Vec3f post{along_x ? centre.x + (dx >= 0 ? stand : -stand) : centre.x, me.y,
                                  along_x ? centre.z : centre.z + (dz >= 0 ? stand : -stand)};
-        if (std::hypot(dx, dz) > stand + 40.0f) {
+        if (dw4::sim::hypot(dx, dz) > stand + 40.0f) {
             // Still on the way: follow the route.
         } else if (across > 5.0f || along > stand + 12.0f) {
             decision.x = post.x; // back onto the axis first
@@ -3843,11 +3844,11 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
     // speed (about 0.3 of 0.75 units a frame).
     if (player.ride && player.ride->kind == engine::ModelCtrlManager::ModelRam::Ride::Kind::quicksand && player.control_enabled) {
         const auto& centre = player.ride->point;
-        const float to_x = decision.x - me.x, to_z = decision.z - me.z, to = std::hypot(to_x, to_z);
+        const float to_x = decision.x - me.x, to_z = decision.z - me.z, to = dw4::sim::hypot(to_x, to_z);
         const float out = flat(me, centre);
         if (to > 0.01f && out > 0.01f) {
             const float dx = to_x / to + (me.x - centre.x) / out * 0.4f, dz = to_z / to + (me.z - centre.z) / out * 0.4f;
-            const float d = std::max(0.01f, std::hypot(dx, dz));
+            const float d = std::max(0.01f, dw4::sim::hypot(dx, dz));
             const float ahead = std::max(to, 2.0f);
             decision.x = me.x + dx / d * ahead;
             decision.z = me.z + dz / d * ahead;
@@ -3864,9 +3865,9 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
     }
     if (frame < escape_until_) {
         constexpr float turns[3] = {1.5708f, -1.5708f, 3.1416f};
-        const float heading = std::atan2(decision.x - me.x, decision.z - me.z) + turns[escape_turn_];
-        decision.x = me.x + std::sin(heading) * 10.0f;
-        decision.z = me.z + std::cos(heading) * 10.0f;
+        const float heading = dw4::sim::atan2(decision.x - me.x, decision.z - me.z) + turns[escape_turn_];
+        decision.x = me.x + dw4::sim::sin(heading) * 10.0f;
+        decision.z = me.z + dw4::sim::cos(heading) * 10.0f;
         decision.reach = 4.0f;
     }
     return decision;

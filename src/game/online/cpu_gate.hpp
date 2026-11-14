@@ -1,7 +1,19 @@
 #pragma once
 
-// Online play needs every member's machine to run the same libm routines as
-// the reference machine (docs/SEAMLESS.md 6.12). The static CRT (/MT, the
+// The online gate of the machine's math (docs/SEAMLESS.md 6.12,
+// docs/ANDROID.md "Determinism across platforms").
+//
+// Today (feat-android-cdet): the simulation computes every transcendental
+// function with the original's MSL routines (dw4::sim), never the host's
+// libm, so the CRT's FMA3 choice below no longer decides anything: the gate
+// is the start-up self-test (dw4::engine::sim_self_test_failure, golden
+// vectors of the MSL routines and the Gekko arithmetic, no contraction).
+// Android stays refused until phase D. This change goes to main with its
+// own protocol bump after the I1b release (a client that still runs the
+// host libm must never meet one that runs MSL).
+//
+// Before: online play needed every member's machine to run the same libm
+// routines as the reference machine. The static CRT (/MT, the
 // Windows 10.0.26100 UCRT) picks its math routines once at start-up
 // (__acrt_initialize_fma3 in fma3_available.obj, disassembled in round 52)
 // and keeps the choice in __use_fma3_lib:
@@ -15,8 +27,9 @@
 //   3  as 1 plus AVX2 (CPUID.(EAX=7,ECX=0):EBX bit 5, leaf 7 present): every
 //      routine takes its FMA3 path (the C routines test (value & 3) == 3).
 //
-// Only 3 matches the reference machine, so the gate wants exactly 3 (and the
-// switch still on: nothing may have called _set_FMA3_enable(0)).
+// Only 3 matched the reference machine, so the gate wanted exactly 3 (and
+// the switch still on: nothing may have called _set_FMA3_enable(0)). The
+// functions below stay for the diagnostics (online.log) and their tests.
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -44,10 +57,13 @@ CpuFeatureWords read_cpu_features() noexcept;
 int crt_math_path() noexcept;
 
 // The refusal text for the online session start, or nothing when this
-// machine may play online.
+// machine may play online: the math self-test must pass (Android: not yet).
 std::optional<std::string> online_cpu_refusal();
 
-// The text the gate shows (also used by the tests).
+// The texts the gate shows (also used by the tests).
 inline constexpr const char* kCpuRefusal = "Online play needs a CPU with FMA3 (Intel 2013 / AMD 2015 or later).";
+inline constexpr const char* kSelfTestRefusal =
+    "Online play is not possible on this computer: its math does not compute the game's results exactly (self-test: ";
+inline constexpr const char* kAndroidRefusal = "Online play is not available on Android yet.";
 
 } // namespace dw4::game::online

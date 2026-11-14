@@ -2473,6 +2473,17 @@ on, the owner's place stays reserved, the story follows the owner-away setting,
     offline det reference stays. The switch is process-wide and set at the
     online session start. Then the FMA3 gate goes; S4 re-measures cost and
     catch-up on that path and gives the user a two-machine test kit.
+  - **Changed by the Android decision of 14.11.2026 (question 6 (a) of the
+    Android plan, docs/ANDROID.md "Determinism across platforms"): MSL
+    always, no switch.** Branch `feat-android-cdet` routes every simulation
+    and audio math call through `dw4::sim` offline and online (tan, exp,
+    log, log10 and pow transcribed from the DOL; golden vectors from the
+    DOL's own instructions), hashes NaN canonically, converts out-of-range
+    numbers by fctiwz's rule, checks the floating-point flags at configure
+    time and replaces the FMA3 gate with a start-up self-test. The det pair
+    stays 4004f056 / 396cb219 and is the same on the PC, the x86_64
+    emulator and the Thor (arm64). It reaches main only with its own
+    protocol bump after the I1b release.
 - **Floating point environment.** Nothing pins MXCSR today (no `_controlfp`,
   `_mm_setcsr` or `fesetround` in `src` or `include`), and the simulation runs
   on the main thread between GL calls, SwapBuffers and the hooks of injected
@@ -7527,6 +7538,23 @@ the final path is measured and `Instances:MaxCatchUpSeconds` follows it; the
 libm routing changes no offline fingerprint; the checks of section 15 hold.
 
 Depends on: S1-S3.
+
+Status of the determinism lane (14.11.2026, branch `feat-android-cdet`, not
+merged): the `dw4::sim` routing is done for every simulation and audio call
+(always, not only online: the Android decision of 14.11.2026, 6.12), with
+the MSL tan, exp, log, log10 and pow from the DOL, canonical NaN in the
+hashes, fctiwz conversions, the configure check of the floating-point flags
+and the start-up self-test as the online gate in place of the FMA3 gate.
+"The libm routing changes no offline fingerprint" holds on the det route
+(4004f056 / 396cb219 before and after) and on a three-stage walking route;
+r25c moves (1,748,011 -> 1,725,856 frames: one bot segment takes another
+course). The PC, the x86_64 emulator and the Thor give the same
+fingerprints on these routes, r25c's ten bot-driven segments included once
+the test bots' math went through dw4::sim as well (docs/ANDROID.md,
+"Determinism across platforms"). Open: the protocol bump
+that must come with the merge (after the I1b release), the two-machine
+test kit, the cost re-measurement on this path, mod contents in the data
+hash, the version gate.
 
 ### Round S5 (r56): presence, comfort, release readiness
 

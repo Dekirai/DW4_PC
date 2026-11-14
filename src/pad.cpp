@@ -1,4 +1,5 @@
 #include "dw4/pad.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +23,7 @@ std::uint32_t directions(PadStick stick) {
     if (std::sqrt(squared_length) < 0.4f) return 0;
 
     // The guest calls double atan2(y,x), then rounds its result to float.
-    const float angle = static_cast<float>(std::atan2(
+    const float angle = static_cast<float>(dw4::sim::atan2(
         static_cast<double>(stick.y), static_cast<double>(stick.x)));
     constexpr float quarter_pi = 0x1.921fb6p-1f; // 80426BC8, 0x3F490FDB.
     constexpr float three_quarter_pi = 0x1.2d97c8p+1f; // 80426BD8.

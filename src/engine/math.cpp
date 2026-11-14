@@ -1,4 +1,5 @@
 #include "dw4/engine/math.hpp"
+#include "dw4/sim_math.hpp"
 
 namespace dw4::engine {
 
@@ -48,7 +49,7 @@ Mat4 quaternion_matrix(float x, float y, float z, float w) {
 
 Mat4 perspective(float fov_y, float aspect, float n, float f) {
     Mat4 r;
-    const float t = 1.0f / std::tan(fov_y * 0.5f);
+    const float t = 1.0f / dw4::sim::tan(fov_y * 0.5f);
     r.m = {};
     r(0, 0) = t / aspect;
     r(1, 1) = t;
@@ -59,7 +60,7 @@ Mat4 perspective(float fov_y, float aspect, float n, float f) {
 }
 
 Mat4 perspective_horizontal(float fov_x, float aspect, float n, float f) {
-    return perspective(2.0f * std::atan(std::tan(fov_x * 0.5f) / aspect), aspect, n, f);
+    return perspective(2.0f * dw4::sim::atan(dw4::sim::tan(fov_x * 0.5f) / aspect), aspect, n, f);
 }
 
 Mat4 look_at(const Vec3f& eye, const Vec3f& target, const Vec3f& up) {

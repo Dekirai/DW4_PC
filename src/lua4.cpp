@@ -1,4 +1,5 @@
 #include "dw4/lua4.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <cstring>
 
@@ -959,7 +960,7 @@ struct Lua4Vm::Impl {
                 check_stack(top + 2, c_reserve);
                 // math_pow reads argument 2 before argument 1, then pow (800A2D14).
                 const auto exponent = pow_argument(right, 2), value = pow_argument(left, 1);
-                stack.resize(stack.size() - 2); push(Lua4Value::number(std::pow(value, exponent))); break;
+                stack.resize(stack.size() - 2); push(Lua4Value::number(dw4::sim::pow(value, exponent))); break;
             }
             case 29: {
                 need(u); if (u < 2) fail("CONCAT requires at least two operands");

@@ -39,6 +39,8 @@
 #include "online/title_driver.hpp"
 #include "online_achievements.hpp"
 #include "online/cpu_gate.hpp"
+#include "dw4/engine/sim_selftest.hpp"
+#include "dw4/sim_math.hpp"
 #include "online/env_check.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -53,7 +55,16 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+// The headless det executable (docs/ANDROID.md, "The det runs on Android"):
+// a plain program for adb shell, main is its own.
+#define SDL_MAIN_HANDLED 1
+#include <SDL3/SDL_main.h>
+// Without SDLActivity, SDL's Android event pump waits for lifecycle events
+// that never come (Android_WaitLifecycleEvent on a semaphore Java makes): a
+// det run reads no events.
+#define SDL_PollEvent(event) (static_cast<void>(event), false)
+#elif defined(SDL_PLATFORM_ANDROID)
 // (SDLActivity calls SDL_main in libmain.so: main below is renamed to it.)
 #include <SDL3/SDL_main.h>
 #endif
@@ -1009,6 +1020,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // disc (image or extraction, with the same mods) gives the same value on
     // the PC and on Android.
     std::printf("data: %s, data_hash %016llx\n", reinterpret_cast<const char*>(options.data.u8string().c_str()), static_cast<unsigned long long>(data_hash(engine.resources())));
+    // The simulation's math (dw4::sim: the MSL routines, the Gekko
+    // arithmetic, no contraction) checked once at start-up; online play
+    // depends on it (online_cpu_refusal).
+    if (const char* failure = dw4::engine::sim_self_test_failure())
+        std::printf("math self-test: FAILED (%s): this build or machine does not compute the game's results exactly\n", failure);
+    else
+        std::printf("math self-test: passed\n");
     // Fast loading (settings.ini [gameplay] loading; --loading; test runs:
     // DW4_FAST_LOADING=1). A stage load latches it (Engine::fast_loading).
     // A choice in the F1 menu replaces the command line's.
@@ -1663,7 +1681,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         {
             std::filesystem::path lang_root = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "lang";
             if (const char* folder = std::getenv("DW4_LANG_DIR"); folder && *folder && options.smoke_frames) lang_root = std::filesystem::u8path(folder);
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
             // (Android: the APK's packs into lang/ of the app's folder first,
             // as the PC build copies them next to the program.)
             else
@@ -2982,9 +3000,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, facts.own_slot);
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3006,9 +3025,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3117,7 +3137,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             const dw4::engine::Vec3f me{p->node->matrix(3, 0), p->node->matrix(3, 1), p->node->matrix(3, 2)};
                             const dw4::engine::Vec3f goal{tx, me.y, tz};
                             auto flat = [](const dw4::engine::Vec3f& a, const dw4::engine::Vec3f& b) {
-                                return std::hypot(a.x - b.x, a.z - b.z);
+                                return dw4::sim::hypot(a.x - b.x, a.z - b.z);
                             };
                             // Routes lead to mats; enemies and pickups are walked at
                             // directly (a boss body is not a place to route to).
@@ -3134,7 +3154,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                                       std::to_string(int(route.back().z)) + ")").c_str());
                                 if (std::getenv("DW4_TRACE_ROUTE") && !route.empty())
                                     for (const auto& m : models->rams())
-                                        if (m->generated && m->node && std::hypot(m->node->matrix(3, 0) - route.back().x,
+                                        if (m->generated && m->node && dw4::sim::hypot(m->node->matrix(3, 0) - route.back().x,
                                                                                   m->node->matrix(3, 2) - route.back().z) < 60.0f)
                                             std::printf("      near the end: %s#%d %s %s (%.0f,%.0f,%.0f)\n", m->info_name.c_str(), m->index,
                                                         m->category.c_str(), m->seq_name.c_str(), m->node->matrix(3, 0),
@@ -3159,10 +3179,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float heading = std::atan2(inverse(2, 0), inverse(2, 2));
-                                const float relative = std::atan2(dx, dz) - heading;
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim,
+                                // so a bot run is the same on every platform.)
+                                const float heading = dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                const float relative = dw4::sim::atan2(dx, dz) - heading;
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3461,10 +3483,44 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
                     // With the system generator's state (not in the netplay
                     // fingerprint): a draw more or less shows up here first.
+                    // The generator's text through FNV-1a 64 (the value MSVC's
+                    // std::hash<std::string> gives on x64; libc++'s std::hash
+                    // differs, and the line must be the same on every platform).
                     std::ostringstream random;
                     random << dw4::engine::fight::generator();
-                    std::printf("[%d] fingerprint %016llx random %016zx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
-                                std::hash<std::string>{}(random.str()));
+                    std::uint64_t random_hash = 0xcbf29ce484222325ull;
+                    for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
+                    std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
+                                static_cast<unsigned long long>(random_hash));
+                    // DW4_TRACE_FINGERPRINT_PARTS=FROM-TO: the fingerprint's
+                    // parts in those frames (each generated model's hp,
+                    // sequence, position and rotation bits, the players'
+                    // values), to
+                    // find what two platforms or builds compute differently.
+                    static const auto parts = [] {
+                        std::pair<int, int> range{1, 0};
+                        if (const char* text = std::getenv("DW4_TRACE_FINGERPRINT_PARTS"))
+                            if (std::sscanf(text, "%d-%d", &range.first, &range.second) != 2) range = {1, 0};
+                        return range;
+                    }();
+                    if (frame >= parts.first && frame <= parts.second) {
+                        if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                            for (std::size_t p = 0; p < sys->players.size(); ++p) {
+                                const auto& player = sys->players[p];
+                                std::printf("[%d] part player%zu joined %d hp %d mp %d bits %d level %d exp %d\n", frame, p, int(player.joined),
+                                            int(player.hp), int(player.mp), int(player.bits), int(player.stats.level), int(player.stats.exp));
+                            }
+                        if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                            for (const auto& ram : models->rams()) {
+                                if (!ram->generated) continue;
+                                std::printf("[%d] part %s#%d hp %d seq %s", frame, ram->info_name.c_str(), int(ram->index), int(ram->hp),
+                                            ram->seq_name.c_str());
+                                if (ram->node)
+                                    for (int r = 3; r >= 0; --r) // (the position first, then the rotation rows the net fingerprint takes)
+                                        for (int i = 0; i < 3; ++i) std::printf(" %08x", std::bit_cast<std::uint32_t>(ram->node->matrix(r, i)));
+                                std::printf("\n");
+                            }
+                    }
                     // DW4_TRACE_NET=1 (Data Overflow's isolation check, SURVIVAL.md
                     // T3): the net fingerprint (the generator, the models' turns, the
                     // sound's random value, ...) and the running stage's canonical
@@ -5288,7 +5344,12 @@ int save_command(const Options& options, dw4::game::Settings& settings) {
 } // namespace
 
 int main(int argc, char** argv) {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+    // (No SDLActivity: the output stays on stdout / stderr. SDL_Init's log
+    // of the app's name would ask Java for the package name without it.)
+    SDL_SetMainReady();
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "dw4_det");
+#elif defined(SDL_PLATFORM_ANDROID)
     dw4::game::route_output_to_logcat();
 #endif
     // Test runs and the converter never open dialogs (they run unattended).
@@ -5299,7 +5360,7 @@ int main(int argc, char** argv) {
             std::string_view(argv[i]) == "--export-presence-art")
             interactive = false;
     try {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
         if (const std::string problem = dw4::game::app_root_problem(); !problem.empty()) throw std::runtime_error(problem);
 #endif
         Options options;

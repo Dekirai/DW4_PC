@@ -4,6 +4,7 @@
 // DW4_PC replaces guest pointers and incremental seek state with bounded
 // little-endian cursors and an immutable, fully decoded sample sequence.
 #include "dw4/enbaya.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/animation_math.hpp"
 
 #include <algorithm>
@@ -141,11 +142,11 @@ std::array<float, 4> interpolate_rotation(
         return result;
     }
     product = std::min(product, 1.0f);
-    const auto theta = std::acos(product);
+    const auto theta = dw4::sim::acos(product);
     if (theta == 0) return a;
-    const auto reciprocal_sine = 1.0f / std::sin(theta);
-    const auto weight_a = std::sin((1.0f - blend) * theta) * reciprocal_sine;
-    const auto weight_b = std::sin(theta * blend) * reciprocal_sine;
+    const auto reciprocal_sine = 1.0f / dw4::sim::sin(theta);
+    const auto weight_a = dw4::sim::sin((1.0f - blend) * theta) * reciprocal_sine;
+    const auto weight_b = dw4::sim::sin(theta * blend) * reciprocal_sine;
     for (std::size_t i = 0; i < result.size(); ++i)
         result[i] = weight_a * a[i] + weight_b * b[i];
     return normalize(result);

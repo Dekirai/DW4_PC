@@ -1,4 +1,5 @@
 #include "dw4/skinning.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/igb_document.hpp"
 
 #include <algorithm>
@@ -313,9 +314,9 @@ SkinMatrix rotation_matrix(Vec3 degrees) {
         fail("manual rotations must be finite and within -360..360 degrees");
     const double scale = std::numbers::pi / 180;
     auto x = identity(), y = identity(), z = identity();
-    const double sx = std::sin(degrees.x * scale), cx = std::cos(degrees.x * scale);
-    const double sy = std::sin(degrees.y * scale), cy = std::cos(degrees.y * scale);
-    const double sz = std::sin(degrees.z * scale), cz = std::cos(degrees.z * scale);
+    const double sx = dw4::sim::sin(degrees.x * scale), cx = dw4::sim::cos(degrees.x * scale);
+    const double sy = dw4::sim::sin(degrees.y * scale), cy = dw4::sim::cos(degrees.y * scale);
+    const double sz = dw4::sim::sin(degrees.z * scale), cz = dw4::sim::cos(degrees.z * scale);
     x[5] = x[10] = cx; x[6] = sx; x[9] = -sx;
     y[0] = y[10] = cy; y[2] = -sy; y[8] = sy;
     z[0] = z[5] = cz; z[1] = sz; z[4] = -sz;
