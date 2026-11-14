@@ -73,7 +73,7 @@ disc) and nothing game-derived is ever in the zip.
 | File | Contents |
 | --- | --- |
 | `DW4_PC-<version>-windows-x64.zip` | The Windows package (section 1) |
-| `DW4_PC-<version>-android-arm64.apk` | The APK: `org.dw4pc.game`, arm64-v8a only, minSdk 33, signed with the release key (v2 + v3 signature schemes) |
+| `DW4_PC-<version>-android-arm64.apk` | The APK: `org.dw4pc.game`, arm64-v8a only, minSdk 33, signed with the release key (APK Signature Scheme v3: apksigner signs a minSdk 33 APK with v3 only) |
 | `CHANGELOG_<version>.txt` | The notes of `docs/changelog/<version>.txt` and a list of the files with their SHA-256, the protocols and the commit |
 | `manifest.json` | Version, versionCode, both protocols, commit, data_hash, both files' SHA-256 and sizes, the APK's certificate, SDK levels, permissions, the det results, the update test, the server's values, the tools' versions |
 | `SHA256SUMS.txt` | `sha256sum -c` lines for the packages |
@@ -182,7 +182,8 @@ every platform (`manifest.json` keeps it).
 **The update test** (`-UpdateTest`, on the emulator or `-UpdateSerial`): the
 app must be installed there, signed with the same certificate as the new APK
 (checked on the pulled `base.apk`), with a lower versionCode; the device must
-run arm64-v8a code (the x86_64 emulator image translates it); every file of the
+run one of the APK's ABIs (the AOSP x86_64 emulator image has no ARM
+translation: a test run adds x86_64 with `-TestAbis`); every file of the
 app's folder (`Android/data/org.dw4pc.game/files`, the disc copy included) is
 hashed before and after `adb install -r`; afterwards the versionCode is the
 new one, `firstInstallTime` unchanged (an update, not a new install) and every
@@ -251,6 +252,7 @@ certificate, so a test-signed APK can never come out as a release.
 | `-Avd`, `-EmulatorPort`, `-Emulator`, `-EmulatorWaitMinutes` | The emulator of the det gate (default: the run starts AVD `dw4thor33` on port 5580; `-Emulator` names one started apart from the run) |
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
+| `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
 | `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2) |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |

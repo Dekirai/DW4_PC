@@ -1754,9 +1754,10 @@ Android side:
   stripped in the APK. The APK (11 MB) carries `lib/arm64-v8a/libmain.so`,
   `libSDL3.so` and the language packs' `lang/de/language.ini` and
   `textures.tsv` only.
-- Signing outside Gradle (apksigner, v2 + v3 schemes for minSdk 33), the
-  certificate compared with `android/release_certificate.txt`; the SDK's debug
-  key and EmuSaveSync's key are refused.
+- Signing outside Gradle (apksigner; APK Signature Scheme v3 only, its
+  choice for minSdk 33), the certificate compared with
+  `android/release_certificate.txt`; the SDK's debug key and EmuSaveSync's
+  key are refused.
 - The det gate on Android uses `dw4_det` of the same commit (the release
   APK is not debuggable, so it takes no `dw4args`): RelWithDebInfo as the
   APK's native code, the same flags, pins and commit; the start-up line
