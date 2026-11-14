@@ -48,6 +48,9 @@ param(
     # A test of the pipeline: the APK is signed with the SDK's debug key, every output is marked TEST and goes to
     # dist\release\<version>[-b<N>]-TEST. Never a release (a real run refuses the debug key's certificate).
     [switch]$TestSign,
+    # (-TestSign only) The APK's ABIs instead of arm64-v8a alone, e.g. arm64-v8a,x86_64 for the update test on an
+    # x86_64 emulator image without ARM translation (the default AOSP image has none).
+    [string]$TestAbis = '',
     # The release keystore (PKCS12 or JKS), outside the repository. Default: $env:DW4_RELEASE_KEYSTORE, else
     # %USERPROFILE%\.dw4-signing\dw4pc-release.p12.
     [string]$Keystore = '',
@@ -474,6 +477,13 @@ if ($TestSign) {
     if ($KeystorePasswordEnv -and -not [Environment]::GetEnvironmentVariable($KeystorePasswordEnv)) { $problems += "the environment variable $KeystorePasswordEnv is empty" }
     Add-Check 'signing' ($problems.Count -eq 0) $(if ($problems) { $problems -join '; ' } else { "$Keystore, alias $KeyAlias, certificate $releaseCert" })
 }
+# The APK's ABIs: arm64-v8a only (the AYN Thor); a test run may add x86_64.
+$apkAbis = @('arm64-v8a')
+if ($TestAbis) {
+    $apkAbis = @($TestAbis.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $abisOk = $TestSign -and ($apkAbis -contains 'arm64-v8a') -and (@($apkAbis | Where-Object { @('arm64-v8a', 'x86_64') -notcontains $_ }).Count -eq 0)
+    Add-Check 'ABIs (TEST)' $abisOk "$($apkAbis -join ', ')$(if (-not $TestSign) { ': -TestAbis is for -TestSign runs only (a release is arm64-v8a only)' } elseif (-not $abisOk) { ': arm64-v8a and optionally x86_64' })"
+}
 # No key or signing file anywhere in the checkout (build output and work\ aside).
 $keyFiles = @(Get-ChildItem -LiteralPath $repoRoot -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(build.*|work|dist|\.git)$' } | ForEach-Object {
     if ($_.PSIsContainer) {
@@ -547,7 +557,7 @@ if (-not $TestSign) { Add-Check 'changelog' $hasChangelog "docs\changelog\$versi
 $buildDir = Join-Path $repoRoot "build\Release-$version"
 $logDir = Join-Path $buildDir 'logs'
 $zipName = "DW4_PC-$version-windows-x64.zip"
-$apkName = "DW4_PC-$version" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
+$apkName = "DW4_PC-$version" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($apkAbis -contains 'x86_64') { '-x86_64' } else { '' }) + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
 $play = [ordered]@{
     'Play:CurrentClientVersion' = $version
     'Play:MinimumClientVersion' = $MinimumClientVersion
@@ -563,7 +573,7 @@ Write-Host "  protocols         online $protocol, LAN $lanProtocol; previous rel
 Write-Host "  protocol changed  $(if ($protocolChanged) { 'yes' } else { 'no' }) -> server package: $(if ($serverPackage) { "DW4Online $serverVersion (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($protocolChanged) { 'skipped (-SkipServer)' } else { 'none' })"
 Write-Host "  server values     $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
 Write-Host "  Windows           $buildDir (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON) -> $zipName"
-Write-Host "  Android           assembleRelease arm64-v8a, minSdk $minSdk, targetSdk $targetSdk -> $apkName"
+Write-Host "  Android           assembleRelease $($apkAbis -join ', '), minSdk $minSdk, targetSdk $targetSdk -> $apkName"
 Write-Host "  signing           $(if ($TestSign) { "TEST: $debugKeystore" } else { "$Keystore (alias $KeyAlias), expected certificate $releaseCert" })"
 Write-Host "  det gates         PC (det.sh twice) $DetFingerprints / $DetAudio; emulator $emulatorSerial$(if (-not $Emulator) { " (AVD $Avd, started and stopped by this run)" })$(if ($Device) { "; device $Device" } else { '; no device (-Device)' })"
 Write-Host "  update test       $(if ($UpdateTest) { if ($UpdateSerial) { $UpdateSerial } else { $emulatorSerial } } else { 'no (-UpdateTest)' })"
@@ -724,7 +734,7 @@ try {
     }
     Assert-IdleStep 'android_gradle' @(
         "set ""JAVA_HOME=$javaHome""",
-        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs -Pdw4.abis=arm64-v8a -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
+        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
     if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')) -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
     if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
     $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkUnsigned)
@@ -775,20 +785,23 @@ try {
     $permissions = @([regex]::Matches($badging, "(?m)^uses-permission: name='([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($permissions -join ',') -ne (($ExpectedPermissions | Sort-Object) -join ',')) { Stop-Release "aapt2: permissions $($permissions -join ', '); expected $($ExpectedPermissions -join ', ')" }
     if ($badging -match '(?m)^application-debuggable') { Stop-Release 'aapt2: the APK is debuggable' }
-    if ($badging -notmatch "(?m)^native-code: 'arm64-v8a'\s*$") { Stop-Release 'aapt2: native code other than arm64-v8a only' }
+    $nativeCode = "native-code: " + (($apkAbis | Sort-Object | ForEach-Object { "'$_'" }) -join ' ')
+    if ($badging -notmatch "(?m)^$([regex]::Escape($nativeCode))\s*$") { Stop-Release "aapt2: not '$nativeCode'" }
     $apkFiles = Get-ZipEntryNames $apkPath
     Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
     $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|[^/]+\.po)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
-    foreach ($required in @('lib/arm64-v8a/libmain.so', 'lib/arm64-v8a/libSDL3.so')) { if ($apkFiles -notcontains $required) { Stop-Release "the APK lacks $required" } }
-    $otherAbis = @($apkFiles | Where-Object { $_ -like 'lib/*' -and $_ -notlike 'lib/arm64-v8a/*' })
-    if ($otherAbis.Count -gt 0) { Stop-Release "the APK carries other ABIs: $($otherAbis -join ', ')" }
-    $libBytes = Get-ZipEntryBytes $apkPath 'lib/arm64-v8a/libmain.so'
-    foreach ($text in @($commit, $pins[0], $pins[1])) {
-        if (-not (Test-BinaryContains $libBytes $text)) { Stop-Release "libmain.so does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
+    foreach ($abi in $apkAbis) {
+        foreach ($required in @("lib/$abi/libmain.so", "lib/$abi/libSDL3.so")) { if ($apkFiles -notcontains $required) { Stop-Release "the APK lacks $required" } }
+        $libBytes = Get-ZipEntryBytes $apkPath "lib/$abi/libmain.so"
+        foreach ($text in @($commit, $pins[0], $pins[1])) {
+            if (-not (Test-BinaryContains $libBytes $text)) { Stop-Release "lib/$abi/libmain.so does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
+        }
+        $libBytes = $null
     }
-    $libBytes = $null
+    $otherAbis = @($apkFiles | Where-Object { $_ -like 'lib/*' -and $apkAbis -notcontains ($_.Split('/')[1]) })
+    if ($otherAbis.Count -gt 0) { Stop-Release "the APK carries other ABIs: $($otherAbis -join ', ')" }
     Write-Log "   $apkName`: versionCode $versionCode, $($apkFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $apkPath).Length / 1MB, 1)) MB, assets $($assets -join ', ')"
 
     # -----------------------------------------------------------------------------------------------------------
@@ -901,7 +914,7 @@ try {
         if ($before.VersionCode -eq 0) { Stop-Release "$ApplicationId is not installed on ${target}: nothing to update" }
         if ($versionCode -le $before.VersionCode) { Stop-Release "update test: the APK's versionCode $versionCode is not higher than the installed $($before.VersionCode)" }
         $abis = (Invoke-Adb $target @('shell', 'getprop', 'ro.product.cpu.abilist')).Out.Trim()
-        if ($abis -notmatch 'arm64-v8a') { Stop-Release "update test: $target cannot run arm64-v8a ($abis)" }
+        if (@($apkAbis | Where-Object { ($abis -split ',') -contains $_ }).Count -eq 0) { Stop-Release "update test: $target runs $abis, the APK carries $($apkAbis -join ', ')" }
         $installedPath = ((Invoke-Adb $target @('shell', "pm path $ApplicationId")).Out -split "`r?`n" | Where-Object { $_ -like 'package:*base.apk' } | Select-Object -First 1)
         $installedCopy = Join-Path $buildDir 'update\installed.apk'
         New-Item -ItemType Directory -Force -Path (Split-Path $installedCopy) | Out-Null
@@ -980,7 +993,7 @@ try {
         data_hash = $dataHash
         windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageDir 'DW4_PC.exe')) }
         android = [ordered]@{ file = $apkName; sha256 = $apkSha; size = (Get-Item -LiteralPath $apkPath).Length; applicationId = $ApplicationId
-            versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = @('arm64-v8a')
+            versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = $apkAbis
             permissions = $ExpectedPermissions; debuggable = $false; signature_schemes = $schemes
             certificate_sha256 = $apkCert; certificate_subject = $apkCertSubject; signing = $(if ($TestSign) { "TEST: the SDK's debug key" } else { 'the DW4_PC release key' }) }
         det = [ordered]@{ reference = "$DetFingerprints / $DetAudio"; route = 'newgame_dng101b1, 6000 frames'; results = $detResults }
