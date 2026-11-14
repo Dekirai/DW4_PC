@@ -1,4 +1,5 @@
 #include "online_script.hpp"
+#include "dw4/sim_math.hpp"
 
 #include "test_path.hpp"
 
@@ -49,7 +50,7 @@ std::uint32_t parse_buttons(const std::string& text, std::uint32_t& push) {
     return bits;
 }
 
-float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return std::hypot(a.x - b.x, a.z - b.z); }
+float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return dw4::sim::hypot(a.x - b.x, a.z - b.z); }
 
 engine::Vec3f position(const engine::ModelCtrlManager::ModelRam& m) {
     return {m.node->matrix(3, 0), m.node->matrix(3, 1), m.node->matrix(3, 2)};
@@ -377,7 +378,7 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         for (const auto& e : models->rams()) {
             if (!e->generated || !e->node || e->category != "ENEMY" || e->hp <= 0) continue;
             const auto at = position(*e);
-            if (r > 0 && std::hypot(at.x - cx, at.z - cz) > r) continue;
+            if (r > 0 && dw4::sim::hypot(at.x - cx, at.z - cz) > r) continue;
             const float d = flat(at, position(*me));
             if (d < best_d) best_d = d, best = e.get();
         }
@@ -495,12 +496,12 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
             talk_from_set_ = true;
         }
         const auto& pm = me->node->matrix;
-        const float fx = pm(2, 0), fz = pm(2, 2), fl = std::hypot(fx, fz);
+        const float fx = pm(2, 0), fz = pm(2, 2), fl = dw4::sim::hypot(fx, fz);
         const float d = flat(at, here);
         const float toward = fl > 0.0f && d > 0.0f ? (fx * (at.x - here.x) + fz * (at.z - here.z)) / (fl * d) : -1.0f;
         if (d < 2.0f || (toward < 0.0f && d < 9.0f)) {
-            float ax = talk_from_.x - at.x, az = talk_from_.z - at.z, al = std::hypot(ax, az);
-            if (al < 4.0f) ax = here.x - at.x, az = here.z - at.z, al = std::hypot(ax, az);
+            float ax = talk_from_.x - at.x, az = talk_from_.z - at.z, al = dw4::sim::hypot(ax, az);
+            if (al < 4.0f) ax = here.x - at.x, az = here.z - at.z, al = dw4::sim::hypot(ax, az);
             if (al < 0.5f) ax = fl > 0.0f ? -fx : 1.0f, az = fl > 0.0f ? -fz : 0.0f, al = fl > 0.0f ? fl : 1.0f;
             walk_to(engine, *me, at.x + ax / al * 10.0f, at.z + az / al * 10.0f, 1.0f, frame, out, true);
         } else if (toward > 0.87f && d <= 7.0f) {
@@ -654,7 +655,7 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         if (wander && control) {
             // Eight points round the centre, one after the other.
             const float angle = float(wander_index_ % 8) * 0.785398f;
-            const float tx = cx + r * std::sin(angle), tz = cz + r * std::cos(angle);
+            const float tx = cx + r * dw4::sim::sin(angle), tz = cz + r * dw4::sim::cos(angle);
             if (walk_to(engine, *me, tx, tz, 6.0f, frame, out) || step_frames_ % 900 == 899) ++wander_index_;
         } else if (control && r > 0) {
             walk_to(engine, *me, cx, cz, 6.0f, frame, out);
