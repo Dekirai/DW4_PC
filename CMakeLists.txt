@@ -44,7 +44,7 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp
-  src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
+  src/engine/tick_state.cpp src/engine/tick_state_managers.cpp src/engine/sim_selftest.cpp)
 # Data Overflow, the survival mode's run engine rules (docs/SURVIVAL.md 13.4):
 # the hooks' values and the native run scripts; inert without OverflowRules.
 target_sources(dw4_engine PRIVATE src/engine/overflow/rules.cpp src/engine/overflow/player_hit.cpp
@@ -185,7 +185,9 @@ if(BUILD_TESTING)
   # (pad: the PADINPUT redirect of Engine::pads too; online_cameras: the
   # seamless co-op cameras and exits, docs/SEAMLESS.md 4 and 5.2; i18n: the
   # translation catalog, language packs and font additions, docs/L10N.md)
-  foreach(suite gekko_math messenger pad online_cameras i18n)
+  # (msl_math: the MSL routines against the DOL's results, dw4::sim's rules and
+  # the start-up self-test, docs/ANDROID.md "Determinism across platforms")
+  foreach(suite gekko_math msl_math messenger pad online_cameras i18n)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
