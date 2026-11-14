@@ -40,6 +40,7 @@
 #include "online_achievements.hpp"
 #include "online/cpu_gate.hpp"
 #include "dw4/engine/sim_selftest.hpp"
+#include "dw4/sim_math.hpp"
 #include "online/env_check.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -2999,9 +3000,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, facts.own_slot);
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3023,9 +3025,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3176,10 +3179,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float heading = std::atan2(inverse(2, 0), inverse(2, 2));
-                                const float relative = std::atan2(dx, dz) - heading;
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim,
+                                // so a bot run is the same on every platform.)
+                                const float heading = dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                const float relative = dw4::sim::atan2(dx, dz) - heading;
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3487,6 +3492,35 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
                     std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
                                 static_cast<unsigned long long>(random_hash));
+                    // DW4_TRACE_FINGERPRINT_PARTS=FROM-TO: the fingerprint's
+                    // parts in those frames (each generated model's hp,
+                    // sequence, position and rotation bits, the players'
+                    // values), to
+                    // find what two platforms or builds compute differently.
+                    static const auto parts = [] {
+                        std::pair<int, int> range{1, 0};
+                        if (const char* text = std::getenv("DW4_TRACE_FINGERPRINT_PARTS"))
+                            if (std::sscanf(text, "%d-%d", &range.first, &range.second) != 2) range = {1, 0};
+                        return range;
+                    }();
+                    if (frame >= parts.first && frame <= parts.second) {
+                        if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                            for (std::size_t p = 0; p < sys->players.size(); ++p) {
+                                const auto& player = sys->players[p];
+                                std::printf("[%d] part player%zu joined %d hp %d mp %d bits %d level %d exp %d\n", frame, p, int(player.joined),
+                                            int(player.hp), int(player.mp), int(player.bits), int(player.stats.level), int(player.stats.exp));
+                            }
+                        if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                            for (const auto& ram : models->rams()) {
+                                if (!ram->generated) continue;
+                                std::printf("[%d] part %s#%d hp %d seq %s", frame, ram->info_name.c_str(), int(ram->index), int(ram->hp),
+                                            ram->seq_name.c_str());
+                                if (ram->node)
+                                    for (int r = 3; r >= 0; --r) // (the position first, then the rotation rows the net fingerprint takes)
+                                        for (int i = 0; i < 3; ++i) std::printf(" %08x", std::bit_cast<std::uint32_t>(ram->node->matrix(r, i)));
+                                std::printf("\n");
+                            }
+                    }
                     // DW4_TRACE_NET=1 (Data Overflow's isolation check, SURVIVAL.md
                     // T3): the net fingerprint (the generator, the models' turns, the
                     // sound's random value, ...) and the running stage's canonical
