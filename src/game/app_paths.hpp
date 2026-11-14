@@ -4,6 +4,7 @@
 // instead of SDL_GetBasePath at every caller (on Android it is "./").
 #include <SDL3/SDL.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -24,7 +25,12 @@ inline std::filesystem::path utf8_path(const char* text) {
 // saves and disc copy (main stops with a message when the external folder
 // cannot be written, app_root_problem). Empty when unknown.
 inline std::filesystem::path app_root() {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+    // The det executable (no app, no Java side): DW4_APP_ROOT or the
+    // current folder.
+    if (const char* root = std::getenv("DW4_APP_ROOT"); root && *root) return detail::utf8_path(root);
+    return std::filesystem::current_path();
+#elif defined(SDL_PLATFORM_ANDROID)
     return detail::utf8_path(SDL_GetAndroidExternalStoragePath());
 #else
     return detail::utf8_path(SDL_GetBasePath());
@@ -46,7 +52,7 @@ inline std::string app_root_problem() {
 // internal files folder (/data/data/org.dw4pc.game/files). The PC: the same
 // as app_root().
 inline std::filesystem::path private_root() {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
     return detail::utf8_path(SDL_GetAndroidInternalStoragePath());
 #else
     return app_root();

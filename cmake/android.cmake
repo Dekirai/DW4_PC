@@ -27,6 +27,10 @@ endforeach()
 # OFF: only the portable libraries, no SDL (android/ndk-core-check.cmd).
 option(DW4_ANDROID_APP "Build the Android app's native library main with SDL3" ON)
 option(DW4_ANDROID_PROBE "Build phase A's device probe as libmain.so instead of the game" OFF)
+# ON: the game as the plain executable dw4_det for adb shell instead of
+# libmain.so (the det runs, docs/ANDROID.md "The det runs on Android"; a
+# direct NDK CMake build, never Gradle's).
+option(DW4_ANDROID_DET "Build the game as the headless executable dw4_det (det runs by adb shell)" OFF)
 # The root CMakeLists.txt's tests stay off here.
 set(BUILD_TESTING OFF)
 if(NOT DW4_ANDROID_APP)
@@ -67,7 +71,9 @@ endif()
 # (branches that add a game source change only that line): here it makes the
 # shared library SDLActivity loads instead. Every other target is unchanged.
 macro(add_executable name)
-  if("${name}" STREQUAL "dw4_game")
+  if("${name}" STREQUAL "dw4_game" AND DW4_ANDROID_DET)
+    _add_executable(${name} ${ARGN})
+  elseif("${name}" STREQUAL "dw4_game")
     add_library(${name} SHARED ${ARGN})
   else()
     _add_executable(${name} ${ARGN})
@@ -77,7 +83,14 @@ endmacro()
 # After the root CMakeLists.txt made dw4_game: the name SDLActivity loads,
 # the Android parts, the floating-point flags.
 function(dw4_android_game)
-  set_target_properties(dw4_game PROPERTIES OUTPUT_NAME main)
+  if(DW4_ANDROID_DET)
+    # dw4_det: SDL's library next to it (LD_LIBRARY_PATH), no Java side, the
+    # game's folder from DW4_APP_ROOT or the current folder (app_paths.hpp).
+    set_target_properties(dw4_game PROPERTIES OUTPUT_NAME dw4_det)
+    target_compile_definitions(dw4_game PRIVATE DW4_ANDROID_DET=1)
+  else()
+    set_target_properties(dw4_game PROPERTIES OUTPUT_NAME main)
+  endif()
   target_sources(dw4_game PRIVATE ${PROJECT_SOURCE_DIR}/src/game/platform_android.cpp)
   # (The NDK makes -Wformat-security an error; the F1 menu's wrapped text
   # helpers pass their literal formats through a variadic lambda.)
