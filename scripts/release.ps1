@@ -653,7 +653,9 @@ function Start-Emulator {
     Write-Log "   starting AVD $Avd headless as $emulatorSerial (idle priority)"
     $emuLog = Join-Path $logDir 'emulator.log'
     $line = (Join-CmdLine @($emulatorExe, '-avd', $Avd, '-no-window', '-no-audio', '-gpu', 'swiftshader_indirect', '-no-snapshot', '-no-boot-anim', '-port', "$EmulatorPort")) + " < nul > ""$emuLog"" 2>&1"
-    $null = & $env:ComSpec /d /c "start """" /low /b $line"
+    # Through ShellExecute (Start-Process -WindowStyle Hidden): the emulator inherits no handle of this process (a
+    # pipe it held open would keep this run, or whoever reads its output, waiting until the emulator ends).
+    Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', "start """" /low /b $line") -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(900)
     do {
         Start-Sleep -Seconds 5
