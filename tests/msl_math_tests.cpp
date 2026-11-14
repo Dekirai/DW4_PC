@@ -6,15 +6,21 @@
 //   dw4_msl_math_tests --vectors F...  every "name x [y] result" line of the
 //                                      files (tools/msl_golden.py's output:
 //                                      the DOL's own instructions) against
-//                                      the transcription; prints the count
-//   dw4_msl_math_tests --sweep         per routine: the hash of the MSL
+//                                      the transcription, and every "fmaf a
+//                                      b c result" line (float bits, exact
+//                                      rational arithmetic) against
+//                                      dw4::sim::fma; prints the count and
+//                                      how many the host's fmaf misses
+//   dw4_msl_math_tests --sweep        per routine: the hash of the MSL
 //                                      results over a fixed sweep of
 //                                      arguments, and how many of them the
 //                                      host's libm computes differently
 //                                      (the same hashes on every platform;
 //                                      the counts are the host's gap)
+#include "dw4/engine/gekko_math.hpp"
 #include "dw4/engine/sim_selftest.hpp"
 #include "dw4/msl_math.hpp"
+#include "dw4/sim_format.hpp"
 #include "dw4/sim_math.hpp"
 
 #include <bit>
@@ -23,7 +29,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -138,6 +146,11 @@ void golden() {
     check(dw4::msl::exp(0.0) == 1.0 && dw4::msl::log(1.0) == 0.0 && dw4::msl::log10(1000.0) == 3.0 && dw4::msl::tan(0.0) == 0.0,
           "exp(0), log(1), log10(1000), tan(0)");
     check(std::isinf(dw4::msl::exp(800.0)) && dw4::msl::exp(-800.0) == 0.0, "exp overflow / underflow");
+    // |y| > 2^31 with x < 0 and y an odd integer: the DOL's over- and
+    // underflow are unsigned (fdlibm 5.3; tests/msl_edge_vectors.txt).
+    check(b(dw4::msl::pow(-2.0, 0x1p33 + 1)) == 0x7ff0000000000000ull && b(dw4::msl::pow(-2.0, 1e10 + 1)) == 0x7ff0000000000000ull,
+          "pow(-2, 2^33 + 1) = +inf as the DOL");
+    check(b(dw4::msl::pow(-0.5, 0x1p33 + 1)) == 0 && b(dw4::msl::pow(-0.5, 1e10 + 1)) == 0, "pow(-0.5, 2^33 + 1) = +0 as the DOL");
     check(std::isinf(dw4::msl::log(0.0)) && dw4::msl::log(0.0) < 0, "log(0) = -inf");
 }
 
@@ -183,6 +196,134 @@ struct Sweep {
     }
     double uniform(double lo, double hi) { return lo + (hi - lo) * double(next() >> 11) * 0x1p-53; }
 };
+
+// dw4::sim::fma: the float fused multiply-add rounded once without the
+// host's fmaf (Bionic's x86_64 fmaf rounds these ties twice).
+void fma_rules() {
+    struct V {
+        std::uint32_t a, b, c, r;
+    };
+    // (From the same exact arithmetic as tests/fmaf_vectors.txt.)
+    constexpr V kTies[] = {
+        {0x43800001u, 0x437ffffeu, 0x53800001u, 0x53800001u}, // the self-test's: (256 + 2^-15)(256 - 2^-15) + 2^40 + 2^17
+        {0x46800008u, 0x0d7ffff0u, 0x208364f5u, 0x208364f5u}, // just below half an ulp of c
+        {0x42800004u, 0xc57ffff8u, 0xd4e96083u, 0xd4e96083u}, // negative
+        {0x3f800000u, 0x00000001u, 0x00000000u, 0x00000001u}, // the smallest subnormal
+        {0x7f7fffffu, 0x40000000u, 0xff7fffffu, 0x7f7fffffu}, // FLT_MAX * 2 - FLT_MAX: exact
+    };
+    for (const auto& v : kTies) {
+        const float r = dw4::sim::fma(std::bit_cast<float>(v.a), std::bit_cast<float>(v.b), std::bit_cast<float>(v.c));
+        char text[120];
+        std::snprintf(text, sizeof text, "sim::fma(%08x, %08x, %08x) = %08x, exactly %08x", unsigned(v.a), unsigned(v.b), unsigned(v.c),
+                      unsigned(std::bit_cast<std::uint32_t>(r)), unsigned(v.r));
+        check(std::bit_cast<std::uint32_t>(r) == v.r, text);
+        check(std::bit_cast<std::uint32_t>(dw4::engine::gekko::madds(std::bit_cast<float>(v.a), std::bit_cast<float>(v.b),
+                                                                     std::bit_cast<float>(v.c))) == v.r,
+              std::string("gekko::madds: ") + text);
+    }
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    check(std::isnan(dw4::sim::fma(0.0f, inf, 1.0f)), "0 * inf + 1 is NaN");
+    check(dw4::sim::fma(inf, 2.0f, 1.0f) == inf, "inf * 2 + 1");
+    check(std::signbit(dw4::sim::fma(-0.0f, 1.0f, -0.0f)) && !std::signbit(dw4::sim::fma(-0.0f, 1.0f, 0.0f)), "signed zeros");
+    check(dw4::sim::fma(1.5, 2.0, 0.25) == 3.25, "the double fma");
+#ifdef _MSC_VER
+    // UCRT's fmaf is correctly rounded (with and without FMA3; checked against
+    // exact arithmetic): the same bits over game-like and tie-making operands.
+    Sweep rng{20261114};
+    long long differs = 0;
+    for (int i = 0; i < 2000000; ++i) {
+        float a, b, c;
+        if (i & 1) { // c with an odd last bit, a * b near half its ulp
+            const int e = int(rng.next() % 200) - 100;
+            c = std::bit_cast<float>(std::bit_cast<std::uint32_t>(std::ldexp(1.0f + float(rng.next() & 0x7fffff) * 0x1p-23f, e)) | 1u);
+            const int k = int(rng.next() % 41) - 20, j = int(rng.next() % 23) + 1;
+            a = std::ldexp(1.0f + std::ldexp(1.0f, -j), k);
+            b = std::ldexp(1.0f - std::ldexp(1.0f, -j), e - 25 - k);
+            if (rng.next() & 1) b = -b;
+            if (rng.next() & 1) c = -c;
+        } else {
+            a = std::ldexp(float(int(rng.next() % 2000001) - 1000000) * 1e-6f, int(rng.next() % 40) - 20);
+            b = std::ldexp(float(int(rng.next() % 2000001) - 1000000) * 1e-6f, int(rng.next() % 40) - 20);
+            c = std::ldexp(float(int(rng.next() % 2000001) - 1000000) * 1e-6f, int(rng.next() % 40) - 20);
+        }
+        volatile float va = a, vb = b, vc = c;
+        if (std::bit_cast<std::uint32_t>(dw4::sim::fma(a, b, c)) != std::bit_cast<std::uint32_t>(std::fma(float(va), float(vb), float(vc))))
+            ++differs;
+    }
+    check(differs == 0, "sim::fma = UCRT's fmaf over 2,000,000 operands (" + std::to_string(differs) + " differ)");
+#endif
+}
+
+// dw4::sim::format_number: printf's e / E / f / g / G with the same text on
+// every platform (Lua's string.format).
+void format_rules() {
+    using dw4::sim::format_number;
+    struct F {
+        const char* spec;
+        char conversion;
+        double value;
+        const char* text;
+    };
+    const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
+    const F cases[] = {
+        {"%.14", 'g', 923259740348605.0, "9.232597403486e+14"}, // (Bionic's printf: "9.2325974034860e+14")
+        {"%", 'g', 0.0001, "0.0001"},
+        {"%", 'g', 100000.0, "100000"},
+        {"%", 'g', 1000000.0, "1e+06"},
+        {"%", 'g', 0.5, "0.5"},
+        {"%.0", 'g', 2.5, "2"},
+        {"%", 'G', 1e-10, "1E-10"},
+        {"%5.1", 'f', -2.25, " -2.2"},
+        {"%.0", 'f', 0.5, "0"},
+        {"%.0", 'f', 1.5, "2"},
+        {"%+.3", 'e', 12345.678, "+1.235e+04"},
+        {"%08.2", 'f', -3.14159, "-0003.14"},
+        {"%-8", 'g', 1.5, "1.5     "},
+        {"% ", 'f', 1.0, " 1.000000"},
+        {"%", 'f', 1.0 / 3.0, "0.333333"},
+        {"%", 'g', -0.0, "-0"},
+        {"%", 'g', nan, "nan"},
+        {"%", 'g', -nan, "nan"}, // (canonical: x86's default NaN prints the same)
+        {"%", 'f', inf, "inf"},
+        {"%", 'E', -inf, "-INF"},
+        {"%06", 'f', inf, "   inf"},
+    };
+    for (const auto& c : cases) {
+        const std::string got = format_number(c.spec, c.conversion, c.value);
+        check(got == c.text, std::string("format ") + c.spec + c.conversion + ": \"" + got + "\", wanted \"" + c.text + "\"");
+    }
+#ifdef _MSC_VER
+    // UCRT's printf follows the C standard here: the same text for finite
+    // values over a sweep of values and conversions.
+    Sweep rng{77};
+    const char* specs[] = {"%", "%.0", "%.1", "%.3", "%.6", "%.14", "%.16", "%.17", "%10.4", "%-12.5", "%+", "% .2", "%012.3", "%+09.1"};
+    long long differs = 0, total = 0;
+    for (int i = 0; i < 40000; ++i) {
+        double v;
+        switch (i % 4) {
+        case 0: v = std::ldexp(double(rng.next() >> 11) * 0x1p-53, int(rng.next() % 120) - 60); break;
+        case 1: v = double(std::int64_t(rng.next() % 2000000000000000ull) - 1000000000000000ll); break; // integers (exact ties)
+        case 2: v = double(std::int64_t(rng.next() % 2000001) - 1000000) / 128.0; break;              // 1/128 steps (V<%f>'s ties)
+        default:
+            v = std::bit_cast<double>(rng.next());
+            if (!std::isfinite(v)) v = 1.0;
+            break;
+        }
+        if (rng.next() & 1) v = -v;
+        for (const char* spec : specs)
+            for (const char conversion : {'e', 'E', 'f', 'g', 'G'}) {
+                if (conversion == 'f' && std::fabs(v) > 1e60) continue;
+                char buffer[512];
+                std::snprintf(buffer, sizeof buffer, (std::string(spec) + conversion).c_str(), v);
+                ++total;
+                const std::string got = format_number(spec, conversion, v);
+                if (got != buffer && ++differs <= 5)
+                    std::printf("format %s%c of %a: \"%s\" against printf's \"%s\"\n", spec, conversion, v, got.c_str(), buffer);
+            }
+    }
+    check(differs == 0, "format_number = UCRT's printf over " + std::to_string(total) + " conversions (" + std::to_string(differs) + " differ)");
+#endif
+}
 
 void arguments(const std::string& name, Sweep& s, int i, double& x, double& y) {
     const int k = i & 3;
@@ -267,7 +408,7 @@ void sweeps() {
 }
 
 int vectors(int argc, char** argv) {
-    long long lines = 0, failures = 0;
+    long long lines = 0, failures = 0, host_fmaf_misses = 0;
     for (int a = 2; a < argc; ++a) {
         std::ifstream in(argv[a]);
         if (!in) throw std::runtime_error(std::string("cannot read ") + argv[a]);
@@ -276,6 +417,19 @@ int vectors(int argc, char** argv) {
             std::istringstream fields(line);
             std::string name, xs, ys, rs;
             if (!(fields >> name >> xs) || name[0] == '#') continue;
+            if (name == "fmaf") {
+                std::string bs, cs;
+                fields >> bs >> cs >> rs;
+                const auto fl = [](const std::string& t) { return std::bit_cast<float>(std::uint32_t(std::stoul(t, nullptr, 16))); };
+                const float fa = fl(xs), fb = fl(bs), fc = fl(cs);
+                const auto want = std::uint32_t(std::stoul(rs, nullptr, 16));
+                const auto got = std::bit_cast<std::uint32_t>(dw4::sim::fma(fa, fb, fc));
+                ++lines;
+                if (got != want && ++failures <= 20) std::printf("MISMATCH %s\n  got %08x\n", line.c_str(), unsigned(got));
+                volatile float va = fa, vb = fb, vc = fc; // (the host's fmaf, counted only)
+                if (std::bit_cast<std::uint32_t>(std::fma(float(va), float(vb), float(vc))) != want) ++host_fmaf_misses;
+                continue;
+            }
             if (two_arguments(name)) fields >> ys;
             fields >> rs;
             const double x = d(std::stoull(xs, nullptr, 16)), y = ys.empty() ? 0.0 : d(std::stoull(ys, nullptr, 16));
@@ -287,7 +441,7 @@ int vectors(int argc, char** argv) {
             }
         }
     }
-    std::printf("%lld vectors, %lld mismatches\n", lines, failures);
+    std::printf("%lld vectors, %lld mismatches (the host's fmaf misses %lld of the fmaf lines)\n", lines, failures, host_fmaf_misses);
     return failures ? 1 : 0;
 }
 
@@ -310,6 +464,8 @@ int main(int argc, char** argv) {
         if (argc > 1 && std::strcmp(argv[1], "--sweep") == 0) return print_sweeps();
         golden();
         sim_rules();
+        fma_rules();
+        format_rules();
         self_test();
         sweeps();
     } catch (const std::exception& error) {

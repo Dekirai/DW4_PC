@@ -112,7 +112,7 @@ int rem_pio2(double x, double& y0, double& y1) {
         }
         return -1;
     }
-    if (ix <= 0x413921fb) { // |x| <= 2^19 pi/2: medium size
+    if (ix <= 0x413921fb) { // |x| <= 2^20 pi/2: medium size
         const double t = std::fabs(x);
         const int n = fctiwz(fmadd(invpio2, t, 0.5));
         const double fn = double(n);
@@ -690,8 +690,10 @@ double pow(double x, double y) {
             if (ix <= 0x3fefffff) return hy < 0 ? inf : 0.0; // huge * huge, tiny * tiny
             if (ix >= 0x3ff00000) return hy > 0 ? inf : 0.0;
         }
-        if (ix < 0x3fefffff) return hy < 0 ? s * inf : s * 0.0;
-        if (ix > 0x3ff00000) return hy > 0 ? s * inf : s * 0.0;
+        // (fdlibm 5.3 and the DOL: unsigned, also for a negative x and an
+        // odd integer y; 800A0784 loads the constant and returns.)
+        if (ix < 0x3fefffff) return hy < 0 ? inf : 0.0;
+        if (ix > 0x3ff00000) return hy > 0 ? inf : 0.0;
         // |1 - x| <= 2^-20: log(x) by x - x^2 / 2 + x^3 / 3 - x^4 / 4 (MSL's fdlibm takes x - 1 here where
         // fdlibm 5.3 has |x| - 1).
         const double t = x - 1.0;

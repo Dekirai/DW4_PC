@@ -356,7 +356,7 @@ Vec3f translation_of(const Mat4& m) { return {m(3, 0), m(3, 1), m(3, 2)}; }
 // nine rotation entries; the translation stays).
 void blend_transform(Mat4& live, const Mat4& saved, const Mat4& goal, float t) {
     const Vec3f a = translation_of(saved), b = translation_of(goal);
-    set_translation(live, {std::fma(t, b.x - a.x, a.x), std::fma(t, b.y - a.y, a.y), std::fma(t, b.z - a.z, a.z)});
+    set_translation(live, {sim::fma(t, b.x - a.x, a.x), sim::fma(t, b.y - a.y, a.y), sim::fma(t, b.z - a.z, a.z)});
     try {
         const auto q = dw4::original_quaternion_nlerp(dw4::original_matrix_rotation(saved.m),
                                                       dw4::original_matrix_rotation(goal.m), t);
@@ -458,7 +458,7 @@ void CameraManager::update_player_box(Engine& engine, CameraRam& ram, int slot, 
             blend_transform(pb.target, pb.saved_target, box.targets[k]->matrix, t);
             if (!pb.hokan) timer_start(pb.hokan.emplace(), engine.time());
             const float frames = timer_frames(*pb.hokan, engine.time());
-            pb.blend = pb.centre_moved ? pb.blend + frames : std::fma(1.5f, frames, pb.blend);
+            pb.blend = pb.centre_moved ? pb.blend + frames : sim::fma(1.5f, frames, pb.blend);
         }
     }
     if (ram.shake) {
@@ -566,7 +566,7 @@ void CameraManager::update_box(Engine& engine, CameraRam& ram) {
             blend_transform(target->matrix, saved_target_, box.targets[k]->matrix, t);
             if (!ram.hokan) timer_start(ram.hokan.emplace(), engine.time());
             const float frames = timer_frames(*ram.hokan, engine.time());
-            blend_ = centre_moved_ ? blend_ + frames : std::fma(1.5f, frames, blend_); // fadds / fmadds
+            blend_ = centre_moved_ ? blend_ + frames : sim::fma(1.5f, frames, blend_); // fadds / fmadds
         }
     }
     // DW4_TRACE_CAMERA: blend, boxes, moved flag, the players' centre and
@@ -857,7 +857,11 @@ std::uint64_t CameraManager::player_box_hash() const {
         }
     };
     auto mix_value = [&](auto value) { mix(&value, sizeof value); };
-    auto mix_matrix = [&](const Mat4& m) { mix(m.m.data(), sizeof(float) * m.m.size()); };
+    // (A float's NaN canonical, as every hash: x86 and AArch64 make different NaNs.)
+    auto mix_float = [&](float value) { mix_value(sim::canonical(value)); };
+    auto mix_matrix = [&](const Mat4& m) {
+        for (const float v : m.m) mix_float(v);
+    };
     mix_value(viewer_events_);
     mix_value(demo_event_);
     for (const auto& pb : player_box_) {
@@ -865,7 +869,7 @@ std::uint64_t CameraManager::player_box_hash() const {
         if (!pb.started) continue;
         for (float v : {pb.centre.x, pb.centre.y, pb.centre.z, pb.blend, pb.shake_eye.x, pb.shake_eye.y, pb.shake_eye.z,
                         pb.shake_target.x, pb.shake_target.y, pb.shake_target.z})
-            mix_value(v);
+            mix_float(v);
         mix_value(pb.centre_moved);
         mix_value(pb.box);
         mix_value(pb.previous_box);
@@ -873,11 +877,11 @@ std::uint64_t CameraManager::player_box_hash() const {
         for (const Mat4* m : {&pb.saved_eye, &pb.saved_target, &pb.pivot, &pb.eye, &pb.target}) mix_matrix(*m);
         mix_value(pb.hokan.has_value());
         if (pb.hokan) {
-            mix_value(pb.hokan->scale);
+            mix_float(pb.hokan->scale);
             mix_value(pb.hokan->bias);
             mix_value(pb.hokan->end);
             mix_value(pb.hokan->saved_world);
-            mix_value(pb.hokan->cached_frames);
+            mix_float(pb.hokan->cached_frames);
             mix_value(pb.hokan->previous);
         }
     }
@@ -3375,7 +3379,7 @@ bool HitLandManager::deliver(Engine& engine, DelivRam& ram, std::string_view com
                 // now and then, which a wall slide carries on (Dolphin
                 // CHECKWALL log, stag0204).
                 Vec3f direction{current.x - ram.previous.x, 0.0f, current.z - ram.previous.z};
-                const float length = gekko::sqrt_newton(std::fma(direction.z, direction.z, std::fma(direction.x, direction.x, 0.0f)));
+                const float length = gekko::sqrt_newton(sim::fma(direction.z, direction.z, sim::fma(direction.x, direction.x, 0.0f)));
                 direction = direction * (1.0f / length);
                 answer.vectors.push_back(direction);
             }

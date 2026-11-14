@@ -899,17 +899,42 @@ changed on this branch).
   coefficients (`pow`), the AX mix's dB table (`pow`) and resampler (`sin`),
   SNDF's mix levels (`pow`) and aux send (`log10`). The Gekko arithmetic
   (`dw4::engine::gekko`) already used the MSL trigonometry. Square roots,
-  `fabs`, `floor`, `fmod`, `std::fma` and the four operations are correctly
-  rounded or exact in IEEE 754 and need no wrapper.
+  `fabs`, `floor`, `fmod` and the four operations are correctly rounded or
+  exact in IEEE 754 and need no wrapper.
+- **The fused multiply-add** is `dw4::sim::fma` (the Gekko's `fmadds`
+  through `gekko::madds` and its kin, and every direct float fma of the
+  simulation: collision, the frustum cull, animation_math, motion,
+  managers_core, model_ctrl, scene_graph, actor, lua_host, the GX colour),
+  never the host's `fmaf`: Bionic's x86_64 `fmaf` (the emulator's) rounds
+  twice when the double sum of `a * b` and a much larger `c` lands exactly
+  on a float tie (constructed ties: 19,864 of 19,864 wrong; random movement
+  operands 2 in 3 * 10^9; in the game's own 1.65 * 10^10 calls of r25c's p5
+  and k7 none, so the gap was latent). The float case computes `a * b`
+  exactly in double, the sum rounded once and its rounding error exactly
+  (TwoSum); a sum exactly on a float tie with an error moves one double ulp
+  toward the error before the rounding to float (ties at bit 29 of the
+  double's fraction, in the float's subnormal range at the odd multiples of
+  2^-150). AArch64 uses its `fmadd` instruction (correctly rounded itself).
+  Mixed argument types do not compile (a deleted overload: they would
+  quietly take the double operation and round twice). The double `std::fma`
+  is correctly rounded everywhere except the sign of a zero when `a * b`
+  underflows completely (UCRT without FMA3, Bionic x86_64: +0 instead of -0;
+  never in the game's range). Checked: `tests/fmaf_vectors.txt` (353 ties
+  and cases from exact rational arithmetic, 220 of them ties a double
+  rounding gets wrong) and 2,000,000 tie-making and game-like operands
+  against UCRT's correctly rounded `fmaf` on the PC.
 - **The MSL routines** (`src/msl_math.cpp`): sin, cos, asin, acos, atan and
   atan2 were transcribed before; tan (800A2BBC with `__kernel_tan`
   800A1FE4), exp (`__ieee754_exp` 8009FB40), log (800A00A0), log10
   (800A031C) and pow (800A042C) are new, with the fused multiply-adds where
   CodeWarrior made them (MSL's pow takes `x - 1` in its `|y| > 2^31` branch
-  where fdlibm 5.3 has `|x| - 1`). The table reduction beyond `2^19 pi / 2`
-  (`__kernel_rem_pio2`) is not transcribed; an exact IEEE remainder takes its
-  place (the same on every platform, not the original's; the game's angles
-  never get there).
+  where fdlibm 5.3 has `|x| - 1`; over- and underflow in that branch are
+  unsigned as in fdlibm 5.3, also for a negative `x` and an odd integer `y`:
+  `pow(-2, 2^33 + 1)` is +inf, `pow(-0.5, 2^33 + 1)` +0). The table
+  reduction beyond `2^20 pi / 2` (`ix > 0x413921fb`: `__kernel_rem_pio2`)
+  is not transcribed; an exact IEEE remainder takes its place (the same on
+  every platform, hash c610a3ce3880bd0d on the PC, the emulator and the
+  Thor, not the original's; the game's angles never get there).
 - **Golden vectors from the DOL itself**: `tools/msl_golden.py` is a small
   PowerPC interpreter that runs the DOL's own instructions of these routines
   (the player's `main.dol`; every floating point instruction rounded once,
@@ -917,14 +942,34 @@ changed on this branch).
   the Dolphin-logged vectors of `tests/gekko_math_tests.cpp`, and 66,000 of
   its vectors (6,000 per routine over the ranges the routines' branches
   split, the game's dB levels for pow) match the C++ transcription bit for
-  bit (`dw4_msl_math_tests --vectors FILE...`). No disassembly is kept in
-  the repository; the tests keep result bit patterns only.
+  bit (`dw4_msl_math_tests --vectors FILE...`). Their edges are a test of
+  their own (ctest `msl_math_vectors`: `tests/msl_edge_vectors.txt`, 1,151
+  results of the DOL's instructions for +-0, subnormals, inf, NaN, the
+  branch thresholds 0x3FE59428 / 0x3FEF3333 / 7/16 ... 39/16, multiples of
+  pi/2 up to 524,287 pi/2, the medium reduction's limit, exp's subnormal
+  results and pow's scalbn and `|y| > 2^31` paths). No disassembly is kept
+  in the repository; the tests keep result bit patterns only.
 - **NaN**: x86 makes the default NaN 0xFFF8... (0xFFC00000 as a float),
   AArch64 0x7FF8.... dw4::sim's results are canonical (the Gekko's default
   NaN, `std::numeric_limits<double>::quiet_NaN()`), and every hash writes a
   NaN canonically: `Engine::fingerprint`, online.cpp's `Fnv` (the net
-  fingerprint, the session context hash) and the canonical forms of the
-  StateArchive (`encode_snapshot(canonical)`, the canonical TickArchive).
+  fingerprint, the session context hash), the PlayerBox cameras' hash
+  (`CameraManager::player_box_hash`, part of the net fingerprint: every
+  float and matrix element through `sim::canonical`) and the canonical
+  forms of the StateArchive (`encode_snapshot(canonical)`, the canonical
+  TickArchive).
+- **Text from numbers**: Lua 4's `string.format` makes `%e %E %f %g %G`
+  with `dw4::sim::format_number` (`include/dw4/sim_format.hpp`): the digits
+  from `std::to_chars` with a precision (printf's conversion by the C++
+  standard, the same exact algorithm in MSVC's STL and libc++), never the
+  host's printf. Bionic's `%g` keeps a trailing zero after an exact tie
+  (923259740348605 as `%.14g`: "9.2325974034860e+14" against UCRT's and the
+  C standard's "9.232597403486e+14"; 8 of 200,000 random values); a NaN
+  prints as the canonical "nan". The flags, width and precision behave as
+  printf's (the `#` flag goes to snprintf: it keeps the zeros, so the
+  libraries agree). The same text as UCRT's printf for 2.8 million finite
+  conversions (ctest msl_math). `%d %x` and `%s` of a number
+  (`Lua4Value::describe`, `to_chars`) were the same everywhere already.
 - **Float to integer out of range**: x86 gives INT_MIN, AArch64 saturates
   (and makes 0 of a NaN), C++ calls it undefined. `dw4::sim::to_i32` /
   `to_i64` follow the Gekko's `fctiwz` (truncation, saturation, NaN gives
@@ -939,24 +984,42 @@ changed on this branch).
   AArch64 makes plain `char` unsigned), Android's `dw4_game` too; MSVC keeps
   `/fp:precise` (no contraction on x64) and the hand-made Gekko and MSL files
   `/fp:strict`. A configure check stops the configure when a simulation
-  target (or `dw4_game`) misses a flag, or gets fast math or contraction
-  (`CMAKE_CXX_FLAGS=-ffp-contract=fast` fails: checked), or MSVC gets
-  `/fp:fast` or `/fp:contract`. A grep of the simulation's plain `char`
-  arithmetic found only ASCII comparisons; `-fsigned-char` covers the rest.
+  target (or `dw4_game`) misses a flag, or gets fast math, contraction or
+  unsigned `char` anywhere a compile line takes it from: `CMAKE_CXX_FLAGS`
+  of any configuration, the target's `COMPILE_OPTIONS` (a later
+  `target_compile_options` wins on the command line) or a source's
+  `COMPILE_OPTIONS` / `COMPILE_FLAGS`, also inside a generator expression;
+  MSVC: `/fp:fast` or `/fp:contract` there. A grep of the simulation's plain
+  `char` arithmetic found only ASCII comparisons; `-fsigned-char` covers the
+  rest.
 - **The start-up self-test** (`src/engine/sim_selftest.cpp`,
   `dw4::engine::sim_self_test_failure`): golden vectors of every MSL routine
   (results of the DOL's instructions), the float path, the NaN and
   conversion rules, the Gekko arithmetic (`fmadds` rounded once, `fmuls`,
   `frsqrte`, the Newton square root) and a contraction-sensitive `a * b + c`
   (`a = 1 + 2^-27`, `b = 1 - 2^-27`, `c = -1` through volatile objects: 0
-  rounded, -2^-54 fused). Every start logs `math self-test: passed` (or
-  FAILED and the check's name).
+  rounded, -2^-54 fused), and `sim::fma` on a double tie: `(256 + 2^-15)(256
+  - 2^-15) + (2^40 + 2^17)` must stay 2^40 + 2^17 (a second rounding makes
+  2^40 + 2^18; the madds vector `(1 + 2^-13)(1 - 2^-13) - 1` before it is
+  exact in double and could not see that). Every start logs `math self-test:
+  passed` (or FAILED and the check's name).
 - **The online gate**: `online_cpu_refusal()` asks the self-test instead of
   the static CRT's FMA3 choice (the simulation no longer calls the CRT's
   math; `crt_math_path()` stays for diagnostics). Android is refused with
   its own text ("Online play is not available on Android yet.") until phase
   D. With the protocol bump this opens online play to CPUs without FMA3 or
   AVX2 (Piledriver, older Intel).
+- **Until the protocol bump** (`kSimMathAwaitsProtocolBump` in
+  `src/game/online/cpu_gate.hpp`): this branch keeps main's protocol
+  numbers (online 49, LAN 43), so its PC build could meet main's builds and
+  the live server, and a longer mixed session would part (r25c's p5 leaves
+  main's course at frame 38,540). Online play is refused ("Online and LAN
+  play are off in this build: its simulation math waits for its protocol
+  bump.") except against a `DW4_ONLINE_DEV` build's loopback test server;
+  a LAN session only between programs on this machine (`--host` binds
+  127.0.0.1, `--join` only a loopback address) or in a `DW4_ONLINE_DEV`
+  build (the two-machine test kit). The bump sets the constant false.
+  ctest `online_cpu_gate` checks the refusals.
 - **The test bots** decide the pads a test run feeds the simulation, so
   their math is `dw4::sim` too: the stick of the GOTO / SEEK steering, the
   campaign driver and the online scenario bots (`game_main.cpp`), and every
@@ -1007,7 +1070,13 @@ side by side with `DW4_TRACE_FINGERPRINT=300`, `DW4_AUDIO_DUMP`,
 copy (`files/data/dw4.iso`, read only: the shell user is in the app folder's
 group `ext_data_rw`), pulls the logs and WAVs and reduces them with det.sh's
 pipeline (`grep fingerprint | md5sum | cut -c1-8`). `SERIAL`, `DATA`,
-`SCRIPT`, `FRAMES` and `OUT` choose the device, disc, script and length.
+`SCRIPT`, `FRAMES` and `OUT` choose the device, disc, script and length;
+`ADB` names adb (default: `adb` on the PATH, else `platform-tools` of
+`ANDROID_SDK_ROOT`, `ANDROID_HOME` or the SDK's default folder
+`%LOCALAPPDATA%\Android\Sdk`), and the script defaults to
+`work/dref/scripts/newgame_dng101b1.txt` next to the copy in
+`work/dref/checks`, else of the checkout, else of the repository's main
+worktree (`git worktree list`): no path of one machine in the script.
 The det input on the PC reads the Dolphin extraction; the ISO gives the same
 pair (checked: 4004f056 / 396cb219 with either).
 
@@ -1125,7 +1194,7 @@ dng102b1; newgame_lobby is work/dref's new game into the lobby.
   (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit and
   the cost of the MSL path re-measured (not measured here).
 - Data Overflow (paused) still calls the host libm in 30 places.
-- `__kernel_rem_pio2` (arguments beyond `2^19 pi / 2`) is not transcribed.
+- `__kernel_rem_pio2` (arguments beyond `2^20 pi / 2`) is not transcribed.
 - Float-to-integer conversions outside the Lua bridge were not audited one
   by one (UBSan found none out of range on the routes above).
 - In-game parity on the Thor (C3), the lower screen (E) and online on
