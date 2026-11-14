@@ -124,6 +124,11 @@ This configures `build\Release`, builds everything and runs the tests.
 DLLs), the tools, licenses and docs, ready to copy anywhere. Builds never start
 the game.
 
+A release (the Windows zip and the Android APK from one clean commit, with the
+det gates, the package checks and the signed APK) is
+`powershell -ExecutionPolicy Bypass -File scriptselease.ps1` (`-DryRun` first);
+the procedure and the release key: [RELEASE.md](docs/RELEASE.md).
+
 ## Run with your own game data
 
 The runtime reads the USA disc (GDJEB2, revision 0) straight from an
