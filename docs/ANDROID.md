@@ -1520,7 +1520,11 @@ lane's `dw4_det` builds and runs with them (checked below).
   S4): a client whose simulation calls the host libm must never meet one
   that calls MSL. With it the PC's references are: the det pair 4004f056 /
   396cb219 (unchanged), r25c 1,725,856 frames (p5 156,739; checkpoint set
-  r25c itself unchanged), ctest 79.
+  r25c itself unchanged), ctest 80. Until that bump a build of this part
+  refuses online play (but a `DW4_ONLINE_DEV` build's loopback test server)
+  and LAN sessions with another machine (but in a `DW4_ONLINE_DEV` build):
+  `kSimMathAwaitsProtocolBump` ("Determinism across platforms"); the bump
+  sets it false.
 - **The player's side** (`feat-android-cux`) changes no simulation result:
   its simulation-side additions are a test switch (`DW4_CAMPAIGN_SAVE_NOW`)
   and the L2 / R2 keys of a real pad folded into its trigger axes (input,
@@ -1529,8 +1533,12 @@ lane's `dw4_det` builds and runs with them (checked below).
   which it starts from), after the usual review and the owner's look at it
   on the Thor in the game.
 - feat-android as a whole therefore goes to main only with the determinism
-  part. If `feat-android-cux` went first, merging the rest later meets the
-  `online_presentation_env` conflict once more: keep both lines.
+  part. If `feat-android-cux` went first, merge feat-android afterwards
+  (it carries the resolution of abc45a3c), not `feat-android-cdet`: cdet
+  alone conflicts in `src/engine/online.cpp` and `docs/ANDROID.md` (checked
+  with `git merge-tree` on 14.11.2026: main + cux, then feat-android: no
+  conflict, also with int-i1b merged in between; main + cux, then cdet: those
+  two conflicts).
 
 ### Done (the phase plan's items)
 
