@@ -178,6 +178,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the Android det executable's folder (app_paths.hpp, DW4_ANDROID_DET builds only, docs/ANDROID.md: where
         // the program reads and writes its files; never online, and that build has no online at all)
         "DW4_APP_ROOT",
+        // the menus' size in a test run, the touch menu button shown on the PC, and the frame statistics' lines
+        // (host_view.hpp: ImGui's sizes, a picture over the game, a log line; presentation only)
+        "DW4_UI_SCALE", "DW4_TOUCH_UI", "DW4_FRAME_STATS",
         // a test run's controller prompt family (button_prompts.hpp: which pictures are drawn, nothing else)
         "DW4_PROMPTS",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
