@@ -1011,9 +1011,12 @@ pipeline (`grep fingerprint | md5sum | cut -c1-8`). `SERIAL`, `DATA`,
 The det input on the PC reads the Dolphin extraction; the ISO gives the same
 pair (checked: 4004f056 / 396cb219 with either).
 
-The debug APK's `dw4args` path (`--smoke-test ... --env
-DW4_TRACE_FINGERPRINT=300 --env DW4_AUDIO_DUMP=...`, the lines from logcat)
-gives the same lines on the emulator, but needs an unlocked screen.
+The debug APK's `dw4args` path (`--mute --smoke-test 6000 ... --env
+DW4_TRACE_FINGERPRINT=300 --env DW4_AUDIO_DUMP=...`, the lines from logcat
+with `logcat -v raw -s DW4`) gives the same: the APK of this branch's head
+(unoptimized Debug native code) on the emulator logs `math self-test:
+passed` and 4004f056 / 396cb219. It needs an unlocked screen (SDLActivity
+starts the game only in front), so the Thor's runs use dw4_det.
 
 ### Results (14.11.2026)
 
