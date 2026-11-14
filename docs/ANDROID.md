@@ -1464,7 +1464,9 @@ lane's `dw4_det` builds and runs with them (checked below).
 - **The PC** (`build/Clean` from scratch, MSVC, idle priority, 6 jobs):
   `ctest` 79 of 79; `det.sh` twice on an exe copy, 4004f056 / 396cb219 in
   both runs both times (`math self-test: passed`); the save state suite 17
-  of 17; hidden UI runs of the Thor's look (1920 x 1080,
+  of 17; r25c 10 of 10 segments, 1,725,856 frames (p5 156,739: the
+  determinism lane's reference, so the UX lane's campaign switch changes
+  nothing); hidden UI runs of the Thor's look (1920 x 1080,
   `DW4_UI_SCALE=231`, `DW4_PROMPTS=thor`, `DW4_TOUCH_UI=1`: the Controls
   tab, the name entry) byte for byte the UX lane's pictures, 0 GL errors.
 - **Gradle** `assembleDebug --offline` (idle priority, `--max-workers=1`,
