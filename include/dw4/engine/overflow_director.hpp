@@ -149,9 +149,10 @@ struct Tuning {
     // lowered the late shots: after 10:00 skill decides, docs/OVERFLOW_DIRECTOR.md 11.)
     // (Round O1b lane E measured 1.1 / 2.4 / 3.6 / 3.8 from 5:00 for the gear: Agumon's human bot
     // 22:16, every other form's 9-11 minutes; kept O1a's knots, docs/ROUND_O1B_E_NOTES.md 5.)
-    // (D4 of round DO balance: the late knots 2.2 / 2.4 -> 2.5 / 2.9 and the shots 0.4 / 0.3 ->
-    // 0.5 / 0.45; 14.3's limit, the worst bare Corrupted hit at 25:00 under 35 %.)
-    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.5f, 2.9f};
+    // (D4 of round DO balance: the late knots 2.2 / 2.4 -> 2.5 / 2.7 and the shots 0.4 / 0.3 ->
+    // 0.5 / 0.45. 14.3's limit, the worst bare Corrupted hit at 25:00 under 35 %: with 2.9 at
+    // 20:00 Guilmon took 39.0 % from a Corrupted Megadramon, with 2.7 the worst is 32.9 %.)
+    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.5f, 2.7f};
     std::array<float, 5> shot_at{0.8f, 0.7f, 0.5f, 0.5f, 0.45f};
     int status_cap = 6;                          // frames of a normal enemy's stun / sleep / bind (4.8 had 30)
     double level_heal = 0.05;                    // a level-up adds this share of MaxHP (4.5: 3 %, at most 5 %)
