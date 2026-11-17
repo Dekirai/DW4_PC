@@ -2477,6 +2477,9 @@ public:
     // 8036F808 / 8036FB80 for a kept species: MHP, MMP, STR, DEF, WIS, SPI and
     // SPD at its BASE_LEVEL with its BASE_UPCNT.
     std::array<int, 7> form_stats(Engine& engine, int slot, int species) const;
+    // The same for any shinka row at `level` with `upcnt` (Data Overflow's late
+    // soft defence: the run form's own values with its Plug Lab points).
+    static std::array<int, 7> grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& upcnt);
     // WEAPONEQUIPSTRONG (8036E3B8): only the strongest usable weapon stays socketed.
     void equip_strongest_weapon(Engine& engine, int slot);
     // RECALCPLAYER (8036FDE8): status from level, UPCNT, buffs and equipment,

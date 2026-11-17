@@ -223,8 +223,50 @@ public:
                 config.tuning.pwr_up_late_from = int(std::lround(from * 60.0));
             }
         }
-        real("guardian_hp", config.tuning.guardian_hp);
+        // (guardian_hp=X: the three phase Guardians' factor; guardian_stage_hp=A,B,C one each.)
+        if (const auto text = option(request_, "guardian_hp"); !text.empty()) config.tuning.guardian_stage_hp.fill(std::strtof(text.c_str(), nullptr));
+        if (const auto text = option(request_, "guardian_stage_hp"); !text.empty()) {
+            auto& hp = config.tuning.guardian_stage_hp;
+            std::sscanf(text.c_str(), "%f,%f,%f", &hp[0], &hp[1], &hp[2]);
+        }
         real("finale_hp", config.tuning.finale_hp);
+        // The late run (round DO balance, Tuning's last block):
+        // soft=BETA[,FROM_SECONDS,FULL_SECONDS] (0: off), hp_extra=GROWTH[,LATE[,FROM_MINUTES]]
+        // (hp_extra=0: off), guardian_alive=S1,S2,S3,S4 (A(t)'s share while a Guardian
+        // lives), third_phase=RAMP_SECONDS,INTRO,INTRO_SECONDS (0: the general values),
+        // awaken_level=N (0: none), encircle_counts=N1,N2,N3.
+        if (const auto text = option(request_, "soft"); !text.empty()) {
+            double beta = 0, from = -1, full = -1;
+            std::sscanf(text.c_str(), "%lf,%lf,%lf", &beta, &from, &full);
+            config.tuning.soft_beta = float(beta);
+            if (from >= 0) config.tuning.soft_from = int(std::lround(from * 60.0));
+            if (full >= 0) config.tuning.soft_full = int(std::lround(full * 60.0));
+        }
+        if (const auto text = option(request_, "hp_extra"); !text.empty()) {
+            float growth = 0, late = -1, from = -1;
+            std::sscanf(text.c_str(), "%f,%f,%f", &growth, &late, &from);
+            config.tuning.hp_extra_growth = growth;
+            if (late >= 0) config.tuning.hp_extra_growth_late = late;
+            else if (growth <= 0) config.tuning.hp_extra_growth_late = 0; // (hp_extra=0: both off)
+            if (from >= 0) config.tuning.hp_extra_from = from;
+        }
+        if (const auto text = option(request_, "guardian_alive"); !text.empty()) {
+            auto& share = config.tuning.guardian_alive_share;
+            std::sscanf(text.c_str(), "%f,%f,%f,%f", &share[0], &share[1], &share[2], &share[3]);
+        }
+        if (const auto text = option(request_, "third_phase"); !text.empty()) {
+            double ramp = 0, intro_time = 0;
+            float intro = 0;
+            std::sscanf(text.c_str(), "%lf,%f,%lf", &ramp, &intro, &intro_time);
+            config.tuning.third_ramp_steps = int(std::lround(ramp * 60.0));
+            config.tuning.third_intro = intro;
+            config.tuning.third_intro_steps = int(std::lround(intro_time * 60.0));
+        }
+        if (const auto level = option(request_, "awaken_level"); !level.empty()) config.tuning.awaken_level = std::atoi(level.c_str());
+        if (const auto text = option(request_, "encircle_counts"); !text.empty()) {
+            auto& counts = config.tuning.encircle_counts;
+            std::sscanf(text.c_str(), "%d,%d,%d", &counts[0], &counts[1], &counts[2]);
+        }
         auto list = [](const std::string& text) {
             std::vector<std::string> out;
             for (std::size_t begin = 0; begin < text.size();) {
@@ -650,6 +692,8 @@ private:
         if (!sys) return;
         auto& player = sys->players[0];
         for (std::size_t i = 0; i < points.size(); ++i) player.upcnt[i] += points[i];
+        // (The late soft defence counts them in its references: they are the form's own.)
+        director_->set_lab_points(points);
         sys->recalc_player(run, 0);
         player.hp = player.max_hp;
         player.mp = player.max_mp;

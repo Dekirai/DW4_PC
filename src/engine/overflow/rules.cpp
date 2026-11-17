@@ -195,6 +195,24 @@ RunPoison OverflowRules::poison(const ModelScriptContext& context, int max_hp, i
     return run_poison(tick, ticks, max_hp, factor, player_hit.poison_ticks, player_hit.poison_share);
 }
 
+const GameSystem::Stats& OverflowRules::soften(const ModelScriptContext& context, const GameSystem::Stats& stats) {
+    const double beta = double(damage.soft);
+    if (!(beta > 0.0) || enemy_class(context.shooter_name, context.shooter) == EnemyClass::guardian) return stats;
+    soft_stats_ = stats;
+    // A value r times its reference counts as reference x r^(1 - beta).
+    auto pull = [beta](int value, int reference) {
+        if (reference <= 0 || value <= reference) return value;
+        return std::max(1, int(std::lround(std::pow(double(value), 1.0 - beta) * std::pow(double(reference), beta))));
+    };
+    soft_stats_.mamori = pull(stats.mamori, damage.soft_def);
+    soft_stats_.seishin = pull(stats.seishin, damage.soft_spi);
+    // (fight::enemy_hits divides by subayasa x (kaihiritsu + 100) / 100.)
+    const double evasion = double(stats.subayasa) * double(stats.kaihiritsu + 100) / 100.0;
+    if (damage.soft_dex > 0 && evasion > double(damage.soft_dex))
+        soft_stats_.subayasa = std::max(1, int(std::lround(double(stats.subayasa) * std::pow(double(damage.soft_dex) / evasion, beta))));
+    return soft_stats_;
+}
+
 int OverflowRules::next_exp(int level) const {
     if (!levels.run_curve) return (level + 140) * level * level + level * 200;
     return run_next_exp(level, levels.curve_base, levels.curve_linear, levels.curve_square);

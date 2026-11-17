@@ -37,6 +37,7 @@
 // Everything here is deterministic: no host clock, no draw of its own (the
 // engine's hit, crit and damage rolls still use the system generator).
 
+#include "dw4/engine/managers.hpp"
 #include "dw4/engine/math.hpp"
 
 #include <array>
@@ -212,6 +213,12 @@ public:
         // weigh their own factors; the poison a hit leaves goes with it
         // (the balance round of 05.11: the director sets them by the time).
         float near_factor = 1.0f, far_factor = 1.0f, near_distance = 15.0f;
+        // The late soft defence (SURVIVAL.md 4.8, round DO balance): a
+        // non-Guardian hit sees the player's DEF, SPI and evasion pulled
+        // towards the run form's own values by `soft` (beta, 0: off; the
+        // director sets it and the references every second). soften().
+        float soft = 0.0f;
+        int soft_def = 0, soft_spi = 0, soft_dex = 0; // M0, S0, X0 (the form's DEF, SPI, DEX x 101 / 100)
     } damage;
     struct Levels {
         bool run_curve = true;                      // NEXTEXP of run_next_exp instead of DW4's
@@ -283,6 +290,19 @@ public:
     // damage-taken rule's factors of the hit's shooter); a Guardian's stays
     // DW4's {tick, ticks}.
     RunPoison poison(const ModelScriptContext& context, int max_hp, int tick, int ticks) const;
+    // The late soft defence (SURVIVAL.md 4.8): the stats an enemy hit on the
+    // player is checked and computed against (lua_host's BLPisHitCheck and
+    // BLPgetDamageValue, before fight::enemy_hits / enemy_damage). The
+    // original `stats` (the same object) while damage.soft <= 0 or for a
+    // Guardian's hit (the finale's too); else a copy in which a value above
+    // its reference r times the form's own counts as reference x r^(1-beta):
+    //   mamori' = max(1, lround(mamori^(1-beta) x M0^beta))   (mamori > M0 > 0)
+    //   seishin' alike with S0
+    //   subayasa' = max(1, lround(subayasa x (X0 / D)^beta)),  D = subayasa x (kaihiritsu + 100) / 100 > X0 > 0
+    // so a hit grows by r^beta and an evasion's hit chance by r^beta; a
+    // value at or under its reference stays. Type 2 damage, BOUGYORITSU,
+    // the resistances and poison stay as they are.
+    const GameSystem::Stats& soften(const ModelScriptContext& context, const GameSystem::Stats& stats);
     int next_exp(int level) const;
     int exp_gain(int exp) const;
     // apply_level_ups after the levels: the run's HP / MP instead of the refill.
@@ -351,6 +371,7 @@ public:
     } last_taken;
 
 private:
+    GameSystem::Stats soft_stats_; // soften()'s copy
     std::map<std::pair<std::string, int>, EnemyClass, std::less<>> classes_;
     std::optional<RunEnd> ended_;
     std::string allowed_stage_;
