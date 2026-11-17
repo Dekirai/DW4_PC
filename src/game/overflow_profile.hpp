@@ -48,6 +48,12 @@ struct RunRequest; // overflow_run.hpp
 // The file's version (the header "DW4OVERFLOW <n>"). A file of a later
 // version is read as far as this one understands it; its unknown lines stay.
 inline constexpr int kProfileVersion = 1;
+// The economy a file's Sim Bits were earned under (its line "economy <n>";
+// a file without it: 1, main a304d6c9 and before, 5 % of the defeats at
+// DW4's level band). Every write of this build says 2 (the economy below).
+// Nothing acts on it (docs/ROUND_DO_BALANCE_NOTES.md option A: a file keeps
+// its Sim Bits and Plug Lab steps); a later recount (options B, C) would.
+inline constexpr int kEconomyVersion = 2;
 
 // ---------------------------------------------------------------------------
 // The Plug Lab (8.2)
@@ -90,6 +96,7 @@ struct Loadout {
 
 struct OverflowProfile {
     int version = kProfileVersion; // the version the file was written with
+    int economy = kEconomyVersion; // the economy its Sim Bits were earned under (a file without the line: 1)
     bool seen_intro = false;
     std::int64_t sim_bits = 0;     // the balance (the Plug Lab spends it)
     std::int64_t earned_total = 0; // every Sim Bit ever earned (the Banker record)
@@ -193,7 +200,7 @@ struct RunReport {
     int level = 1;
     int defeats = 0;
     std::string outcome = "retired"; // cleared, defeated, retired, time_up, window_closed
-    std::int64_t bits = 0;   // the run player's BIT at the end (the BIT Board raised it already)
+    std::int64_t bits = 0;   // the run's bits (its minutes, defeats, Guardians and pickups; the BIT Board raised them already)
     std::vector<std::string> guardians; // Guardian families defeated ("e_blosso", ...)
     bool awakened = false;   // a signature weapon awakened
     int casts = 0;           // techniques cast
@@ -207,20 +214,44 @@ struct RunReward {
     std::vector<std::string> new_records; // keys, in record_table order
 };
 
-// The run's bits of a defeat (4.7: 5 % of the defeats leave bits worth the
-// original's band for player 1's level, 10-55 up to level 18 ... 566-1160,
-// x (100 + BITRITSU) / 100). Until the run drops g_000bit itself (O2) the
-// driver credits them at the defeat, with its own generator (`random`, a
-// splitmix64 state seeded from the run's seed), so the run's engine and the
-// director's draws stay as they are.
-inline constexpr int kDefeatBitsPercent = 5;
-int defeat_bits(int level, int bit_rate, std::uint64_t& random);
+// ---------------------------------------------------------------------------
+// The economy (4.7, 4.9, 8.1; round DO balance, docs/ROUND_DO_BALANCE_NOTES.md)
+// ---------------------------------------------------------------------------
+// What a run pays, all of it x the tier's factor (1 / 1.5 / 2):
+//   - kMinuteBits for every full minute of the run clock (it stops in the
+//     level-up windows and after the end; Normal's 25:00 pays 1,000);
+//   - kDefeatBitsPercent of the defeats (the Guardians' and LordKnightmon's
+//     too) leave kDefeatBitsLow .. kDefeatBitsHigh - 1 bits x (100 + BITRITSU)
+//     / 100 (0.095 a defeat);
+//   - kGuardianBits by the Guardian's stage (1-3; the finale pays the clear);
+//   - kClearBits for the clear.
+// Defeat, TIME UP and Retire keep everything (4.9). A Normal run pays about
+// 1,100-2,600 (the most about 2,615): a Plug Lab stat (5,500) is about three
+// good runs, a form (38,500) about twenty. (Main a304d6c9 paid 5 % of the
+// defeats at DW4's level band, 10-55 up to level 18 ... 566-1160: 13,000-
+// 23,000 a run, three full stats after one run.) The time is the base, so a
+// harder late run does not pay less and short runs are no farm.
+// The tuning lever (the ladder of the notes): the drop band only.
+inline constexpr int kMinuteBits = 40;
+inline constexpr int kDefeatBitsPercent = 1;
+inline constexpr int kDefeatBitsLow = 5, kDefeatBitsHigh = 15;
+inline constexpr std::array<int, 3> kGuardianBits{100, 150, 200};
+inline constexpr int kClearBits = 500;
+// The bits of a defeat. Until the run drops g_000bit itself (O2) the driver
+// credits them at the defeat, with its own generator (`random`, a splitmix64
+// state seeded from the run's seed), so the run's engine and the director's
+// draws stay as they are.
+int defeat_bits(int bit_rate, std::uint64_t& random);
 std::uint64_t bits_seed(std::uint32_t run_seed);
+// The bits of the run's full minutes (kMinuteBits x floor(seconds / 60)).
+std::int64_t minute_bits(double run_seconds);
+// A Guardian's bits by its stage (1-3; 0 for any other).
+int guardian_bits(int stage);
 
 // The tier's Sim Bits factor (4.3: 1, 1.5, 2).
 double tier_factor(int tier);
-// Sim Bits of a run (4.9): its bits x the tier's factor, +500 x the factor
-// for a clear.
+// Sim Bits of a run (4.9): its bits x the tier's factor, +kClearBits x the
+// factor for a clear.
 std::int64_t run_sim_bits(const RunReport& report);
 // Adds a run to a profile: the Sim Bits, the form's line, the totals and the
 // records it meets (dated `date`, yyyymmdd). Pure; MetaStore::record_run
