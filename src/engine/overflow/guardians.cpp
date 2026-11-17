@@ -44,7 +44,8 @@ namespace {
 // 5:00, Blossomon 8-17 %, Anomalocarimon 5-15 % and SkullGreymon 5 % at
 // 10:00, TonosamaGekomon 8 % and Diaboromon 4-45 % at 15:00, LordKnightmon
 // 33-70 % at 20:00 (427 % with a special): about 15-20 % now, and every
-// Guardian's hit at most Tuning::guardian_clamp (30 %).
+// Guardian's hit at most Tuning::guardian_clamp (30 %; round DO balance: the
+// phase Guardians' Tuning::stage_guardian_clamp, 20 %).
 const std::vector<GuardianRow> kGuardians = {
     {"e_blosso", "Blossomon", 76, "dng101b2", 1, "e_ogre", 1.0f},
     {"e_mammos", "Mammothmon", 97, "dng102b3", 1, "e_ogre", 0.15f}, // (0.25 in the measurements: Guilmon fell to it at 5-6 minutes)
@@ -135,7 +136,12 @@ bool OverflowDirector::spawn_guardian(Engine& engine, int stage) {
     generate.ints = {record, max_hp};
     port_send(engine, "MODELCTRL", family, ram, "GENERATE", generate);
     port_send(engine, "MODELCTRL", family, ram, "ONCTRL");
-    if (rules_) rules_->set_enemy_class(family, ram, EnemyClass::guardian);
+    if (rules_) {
+        rules_->set_enemy_class(family, ram, EnemyClass::guardian);
+        // Its hit clamp (one Guardian lives at a time): the phase Guardians'
+        // stage_guardian_clamp (round DO balance), the finale's guardian_clamp.
+        rules_->damage.guardian_clamp = stage == kFinale ? t.guardian_clamp : t.stage_guardian_clamp;
+    }
     // The camera shakes at its entry (4.4): the original's own shake of a
     // big mid-boss's stomp (Mammothmon, dng102b3 wht_e_mammos.lua: pattern
     // 37, 0.3 units, a step every 3 frames, 60 frames).

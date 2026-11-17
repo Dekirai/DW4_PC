@@ -188,14 +188,13 @@ struct Tuning {
     bool guardians = true;
     // x the row's HPMAX x (1 + 0.10 a minute) (4.4: x 6, the finale x 8; round O1b: the finale x 14,
     // with x 8 the kite bot cleared 11 of 12 runs, LordKnightmon falling after 96-198 s); the phase
-    // Guardians' factors by stage: guardian_stage_hp below.
-    float finale_hp = 14.0f;
+    // Guardians' factors by stage and the finale's: guardian_stage_hp and finale_hp below.
     float elite_hp = 12.0f;                      // the elite fallback (4.4)
     float guardian_distance = 40.0f;             // it enters this far in front of the player
     int guardian_half_steps = 120 * 60;          // A(t) shrinks while a Guardian lives (guardian_alive_share), at most this long
     int guardian_first = 0;                      // (tests, spikes: the first Guardian at this run step; 0: 5:00)
     int finale_hurry = 60 * 60;                  // QS_HURRY in the timer's last minute
-    float guardian_clamp = 0.30f;                // a Guardian's hit takes at most this share of MaxHP (round O1b)
+    float guardian_clamp = 0.30f;                // the finale's hit takes at most this share of MaxHP (round O1b; the phase Guardians: stage_guardian_clamp)
     // Pwr Up's cooldown from pwr_up_late_from on (0: its 15 s throughout; a
     // balance pass's key pwr_up_late=SECONDS,FROM). Round O1b lane E's finish
     // measured 60 s from the start (newcomers' runs ended at the phase 2
@@ -213,39 +212,50 @@ struct Tuning {
     int gate_wait = 120;
     int gate_bot_steps = 60 * 60;
 
-    // ---- The late run (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md;
-    // SURVIVAL.md 4.3, 4.4, 4.8, 6.5). Main a304d6c9 got easier from about
-    // 10:00: gear, buffs and evasion had grown to 3-9 times the form's own
-    // values, the Awakening came at about 11:00, the 10:00 Guardian fell in
-    // 12-48 s, phase 3's families came in softly over two minutes. Every
-    // value here has a request key (overflow_driver.cpp); the S0 keys
+    // ---- The late run's balance table (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md
+    // 1.3 and 3.3; SURVIVAL.md 4.3, 4.4, 4.8, 6.5). Main a304d6c9 got easier
+    // from about 10:00: gear, buffs and evasion had grown to 3-9 times the
+    // form's own values, the Awakening came at about 11:00, the 10:00 Guardian
+    // fell in 12-48 s, phase 3's families came in softly over two minutes.
+    // Revision 2 (the user's addition: a new player's first runs are no sure
+    // win, the Plug Lab makes a form win most runs) tuned it with the bots.
+    // Every value here has a request key (overflow_driver.cpp); the S0 keys
     // "soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
     // third_phase=0 awaken_level=0 encircle_counts=16,16,16
-    // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3" give main's run.
+    // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3 guardian_stage_clamp=0.3
+    // finale_hp=14" give main's run.
     // (D4, the late contact and shot knots, are contact_at / shot_at above.)
     // D1+D2, the late soft defence (OverflowRules::soften, 4.8): beta(t) =
     // soft_beta x clamp((t - soft_from) / (soft_full - soft_from), 0, 1) (run
-    // steps); against the run form's own DEF, SPI and DEX at the run level
-    // with the Plug Lab's points (the run's gear, buffs and plugs count less,
-    // the Plug Lab fully). 0: off.
-    float soft_beta = 0.5f;
-    int soft_from = 540 * 60, soft_full = 660 * 60;
+    // steps; 9:00 0, 10:00 0.08, 12:00 0.24, 14:00 0.4); against the run form's
+    // own DEF, SPI and DEX at the run level with the Plug Lab's values (the
+    // run's gear, buffs and plugs count less, the Plug Lab fully). 0: off.
+    // (Revision 1: 0.5 full at 11:00, a wall at 12-14 minutes for Dorumon.)
+    float soft_beta = 0.4f;
+    int soft_from = 540 * 60, soft_full = 840 * 60;
     // D3: enemy HP from hp_extra_from minutes on x e^(hp_extra_growth x
     // (min(m, hp_late_minutes) - hp_extra_from) + hp_extra_growth_late x
     // (m - hp_late_minutes)), each part from 0 (hp_factor; Corrupted with it,
     // the Guardians keep their linear growth).
     float hp_extra_from = 9.0f, hp_extra_growth = 0.08f, hp_extra_growth_late = 0.03f;
-    // D5: the phase Guardians' HP factor by stage 1-3, and the share of A(t)
-    // while a Guardian lives (stages 1-3, the finale; at most guardian_half_steps).
-    std::array<float, 3> guardian_stage_hp{6.0f, 15.0f, 6.0f};
-    std::array<float, 4> guardian_alive_share{0.5f, 0.75f, 0.75f, 0.5f};
+    // D5: the phase Guardians' HP factor by stage 1-3 (SkullGreymon 20,000 HP
+    // at 10:00, Anomalocarimon 22,011; revision 1's x 15 killed weak forms
+    // while it lived), the finale's (LordKnightmon 105,600 at 20:00), the
+    // share of A(t) while a Guardian lives (stages 1-3, the finale; at most
+    // guardian_half_steps) and the phase Guardians' hit clamp (the finale:
+    // guardian_clamp above; Guardian 2 took 4-6 hits to kill at 30 %).
+    std::array<float, 3> guardian_stage_hp{6.0f, 10.0f, 6.0f};
+    float finale_hp = 16.0f;
+    std::array<float, 4> guardian_alive_share{0.5f, 0.65f, 0.65f, 0.5f};
+    float stage_guardian_clamp = 0.20f;
     // D6: phase 3's families over their own times, as last_* for phase 4
     // (0: phase_ramp_steps, phase_intro, phase_intro_steps).
     int third_ramp_steps = 60 * 60;
     float third_intro = 0.5f;
     int third_intro_steps = 60 * 60;
-    // D7: the Awakening (6.5) waits for this run level too (0: none).
-    int awaken_level = 30;
+    // D7: the Awakening (6.5) waits for this run level too (0: none; about
+    // 14:00, within a new player's reach).
+    int awaken_level = 28;
     // D8: how many the encirclements at encircle_at bring.
     std::array<int, 3> encircle_counts{16, 20, 24};
 };
