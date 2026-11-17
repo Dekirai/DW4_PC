@@ -398,8 +398,24 @@ void draw_plug_lab(SimUi& ui, const LobbyMenu& menu, const LobbyMeta& meta) {
         ui.text(450, y, steps >= 10 ? std::string(text(Text::plug_full)) : std::to_string(100 * (steps + 1)), on ? ui_colors::white : ui_colors::grey,
                 18.0f, 1, 100);
     }
-    const int steps = found != meta.plugs.end() ? found->second[std::size_t(menu.cursor())] : 0;
-    if (steps < 10) ui.text(80, 370, format(Text::plug_next, 100 * (steps + 1)), ui_colors::white, 16.0f);
+    // The stat under the cursor: its factor now and after the next step (round
+    // DO balance: a step is a share of the form's own stat, Strength's of the
+    // damage; "x1.15", the game font has no percent sign).
+    const std::size_t row = std::size_t(std::clamp(menu.cursor(), 0, 6));
+    const int steps = found != meta.plugs.end() ? found->second[row] : 0;
+    const int percent = meta.plug_percent[row], now = 100 + steps * percent, next = now + percent;
+    const auto factor = [](int hundredths) {
+        char text[16];
+        std::snprintf(text, sizeof text, "%d.%02d", hundredths / 100, hundredths % 100);
+        return std::string(text);
+    };
+    const bool damage = row == 0;
+    if (steps < 10)
+        ui.text(80, 370,
+                format(damage ? Text::plug_effect_damage : Text::plug_effect, factor(now).c_str(), factor(next).c_str(), 100 * (steps + 1)),
+                ui_colors::white, 16.0f);
+    else
+        ui.text(80, 370, format(damage ? Text::plug_effect_damage_full : Text::plug_effect_full, factor(now).c_str()), ui_colors::white, 16.0f);
     // The answer to the last purchase (lane F's BuyResult), about 2 s.
     if (const auto answer = menu.answer(); !answer.empty()) ui.text(80, 370, answer, menu.answer_good() ? ui_colors::green : ui_colors::orange, 16.0f, 1, 480);
     ui.text(80, 404, text(Text::plug_help), ui_colors::grey, 14.0f);

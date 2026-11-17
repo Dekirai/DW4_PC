@@ -50,6 +50,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/overflow.hpp"
 #include "dw4/engine/overflow_director.hpp"
+#include "../src/game/overflow_profile.hpp" // (the host's Plug Lab, give_plug_lab)
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +60,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1083,6 +1085,50 @@ void finale(const std::filesystem::path& data) {
 // Round O1b lane E: the gear in a run (SURVIVAL.md 7): the loadout lands in
 // its slots and raises the stats; the window offers gear; a core steps by
 // its offers and opens the core pocket at beta.
+// The Plug Lab in percent (round DO balance, SURVIVAL.md 8.2; the driver's
+// give_plug_lab at the start and at a level-up): UPCNT = the form's own
+// value at the run level x 5 % x the steps, Strength none (the damage
+// factor), the HP up by the MaxHP's delta, the soft defence's references
+// with the Plug Lab's values.
+void plug_lab(TestRun& run) {
+    namespace game = dw4::game::overflow;
+    auto& engine = *run.engine;
+    auto* sys = engine.get<GameSystem>();
+    auto& player = sys->players[0];
+    const std::array<int, 7> steps{3, 1, 10, 10, 0, 2, 4}; // by UPCNT index: MHP, MMP, STR, DEF, WIS, SPI, SPD
+    std::array<int, 11> given{};
+    const auto up = player.upcnt;
+    const int level = player.stats.level;
+    const auto own = GameSystem::grown_stats(engine, player.stats.species, level, std::array<int, 11>{});
+    game::give_plug_lab(engine, steps, given, true);
+    for (std::size_t i = 0; i < 7; ++i) {
+        const int want = i == 2 ? 0 : own[i] * steps[i] * game::kPlugLabStatPercent / 100;
+        check(given[i] == want && player.upcnt[i] == up[i] + want,
+              "Lv " + std::to_string(level) + " UPCNT " + std::to_string(i) + ": own " + std::to_string(own[i]) + " x 5 % x " + std::to_string(steps[i]) +
+                  " = " + std::to_string(want) + " (given " + std::to_string(given[i]) + ")");
+    }
+    check(player.hp == player.max_hp && player.mp == player.max_mp, "the start: full HP and MP");
+    // A level-up (+4 levels): topped up to the new level's own values; the HP grows by the MaxHP's delta.
+    player.stats.level = level + 4;
+    sys->recalc_player(engine, 0);
+    player.hp = player.max_hp / 2;
+    const int hp = player.hp, max_hp = player.max_hp;
+    const auto own2 = GameSystem::grown_stats(engine, player.stats.species, level + 4, std::array<int, 11>{});
+    game::give_plug_lab(engine, steps, given, false);
+    check(given[0] == own2[0] * 3 * 5 / 100 && player.upcnt[0] == up[0] + given[0] && given[0] > own[0] * 3 * 5 / 100,
+          "a level-up tops MaxHP's UPCNT up (" + std::to_string(given[0]) + ")");
+    check(given[3] == own2[3] * 50 / 100 && player.upcnt[3] == up[3] + given[3], "... and Def.'s");
+    check(player.hp == hp + (player.max_hp - max_hp) && player.max_hp - max_hp == own2[0] * 3 * 5 / 100 - own[0] * 3 * 5 / 100,
+          "the HP grow by the MaxHP's delta (" + std::to_string(hp) + " -> " + std::to_string(player.hp) + ")");
+    // The soft defence's references count them (own_stats: the form at the run level with the Plug Lab's points).
+    run.director->set_lab_points(given);
+    const auto refs = run.director->own_stats(engine);
+    check(refs[3] == own2[3] + given[3] && refs[5] == own2[5] + given[5] && refs[6] == own2[6] + given[6] && refs[2] == own2[2],
+          "own_stats: DEF " + std::to_string(refs[3]) + " = " + std::to_string(own2[3]) + " + " + std::to_string(given[3]));
+    std::cout << "  plug lab: Lv " << level << " -> " << level + 4 << ", MaxHP UPCNT " << own[0] * 3 * 5 / 100 << " -> " << given[0] << ", DEF "
+              << given[3] << ", damage x " << game::plug_lab_damage(steps[2]) << '\n';
+}
+
 void gear(const std::filesystem::path& data) {
     RunConfig plain;
     plain.form = "p_girumon";
@@ -1111,7 +1157,14 @@ void gear(const std::filesystem::path& data) {
     const std::string log = run.director->log_text();
     check(log.find("\nloadout brave_core wisdom_chip\n") != std::string::npos, "the run log's header names the loadout");
     check(log.find("\nmeta plug_lab 0 0 0 0 0 0 0 0 0 0 0 gear_open -\n") != std::string::npos, "the run log's header names the meta state");
-    check(log.find("\nguardians 1 guardian_set - - - elite - guardian_hp 6,6,6 finale_hp 14\n") != std::string::npos, "the run log's header names the Guardian keys");
+    {
+        // (The Guardian keys at Tuning's values: the stage factors, the finale's.)
+        const Tuning t;
+        std::ostringstream keys;
+        keys << "\nguardians 1 guardian_set - - - elite - guardian_hp " << t.guardian_stage_hp[0] << ',' << t.guardian_stage_hp[1] << ','
+             << t.guardian_stage_hp[2] << " finale_hp " << t.finale_hp << '\n';
+        check(log.find(keys.str()) != std::string::npos, "the run log's header names the Guardian keys");
+    }
     check(log.find("loadout none") == std::string::npos, "no fixed 'loadout none' in the header");
     std::cout << "  gear: DEF " << before.mamori << " -> " << player.stats.mamori << ", INT " << before.kashikosa << " -> " << player.stats.kashikosa << '\n';
     // Gear names in the offers: the core's next grade waits for run level 22.
@@ -1141,6 +1194,7 @@ void gear(const std::filesystem::path& data) {
     rules.drain_second[0] = -1; // (a new second)
     check(rules.drain(engine, 0, drain_cap) == drain_cap, "a new second gives the cap again");
     std::cout << "  gear: Drain Ram cap " << drain_cap << " HP a second (MaxHP " << player.max_hp << ")\n";
+    plug_lab(base);
 }
 
 // Round DO balance (SURVIVAL.md 4.8, docs/ROUND_DO_BALANCE_NOTES.md): the

@@ -58,11 +58,39 @@ inline constexpr int kEconomyVersion = 2;
 // ---------------------------------------------------------------------------
 // The Plug Lab (8.2)
 // ---------------------------------------------------------------------------
-// Seven stats per form, 10 steps of +5 UPCNT each; step n costs 100 x n Sim
-// Bits; no refund.
+// Seven stats per form, 10 steps each; step n costs 100 x n Sim Bits (a stat
+// 5,500, a form 38,500); no refund. What a step does (round DO balance,
+// docs/ROUND_DO_BALANCE_NOTES.md 3.2; main a304d6c9 gave a flat +5 UPCNT,
+// which a single run Plug matched from level 20 on):
+//   - MaxHP, MaxMP, Def., Wisdom, Spirit, Speed: +kPlugLabStatPercent % of
+//     the form's own value at the run level (the shinka row's GROW and INI,
+//     no UPCNT), given as UPCNT at the start and again at every level-up;
+//     full +50 %;
+//   - Strength: +kPlugLabDamagePercent % on all damage the player deals
+//     (OverflowRules::Damage::lab_factor; the form's own STR is a small
+//     part of the late STR next to the weapon's); full +40 %.
+// kPlugLabPoints stays the unit of the request key plug_lab= (5 x steps by
+// UPCNT index) and of the file's steps.
 inline constexpr int kPlugLabSteps = 10;
 inline constexpr int kPlugLabPoints = 5;
 inline constexpr int kPlugLabPrice = 100;
+inline constexpr int kPlugLabStatPercent = 5;
+inline constexpr int kPlugLabDamagePercent = 4;
+// A stat's UPCNT for `steps` steps on the form's own value (own x steps x
+// kPlugLabStatPercent / 100, rounded down; 0 for no steps).
+int plug_lab_bonus(int steps, int own_value);
+// The damage factor of `steps` Strength steps (1 + steps x kPlugLabDamagePercent / 100).
+double plug_lab_damage(int steps);
+// The effect of `steps` steps of a stat (UPCNT index) in percent (Strength: of the damage).
+int plug_lab_percent(int upcnt, int steps);
+// The Plug Lab's stats on a run's player 0 at its run level (the driver at
+// the run's start and at every level-up): `given` (UPCNT by index, the
+// Plug Lab's so far) is topped up to plug_lab_bonus(steps, own) for MaxHP,
+// MaxMP, Def., Wisdom, Spirit and Speed (`own`: the form's values at the
+// level without UPCNT, GameSystem::grown_stats; Strength stays 0, it is the
+// damage factor), then RECALCPLAYER and the species' store. `first`: full
+// HP and MP; else a living player's HP and MP grow by the maxima's delta.
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first);
 // The Plug Lab's stats as UPCNT indices (GameSystem's player.upcnt: 0 MHP,
 // 1 MMP, 2 STR, 3 DEF, 4 WIS, 5 SPI, 6 SPD) in the screen's order: Strength,
 // Def., MaxHP, MaxMP, Wisdom, Spirit, Speed.
@@ -268,9 +296,11 @@ std::vector<std::string> check_records(OverflowProfile& profile, std::int64_t da
 struct PlugLabRow {
     int upcnt{};
     const char* name{};
-    int steps{};      // 0-10
-    int points{};     // 5 x steps (UPCNT)
-    int next_price{}; // 0 when full
+    int steps{};        // 0-10
+    int points{};       // 5 x steps (the request key's unit)
+    int next_price{};   // 0 when full
+    int percent{};      // the effect now: % of the stat (Strength: of the damage dealt)
+    int next_percent{}; // ... after the next step (full: percent)
 };
 std::array<PlugLabRow, 7> plug_lab_rows(const OverflowProfile& profile, std::string_view model);
 enum class BuyResult { bought, not_enough, maxed, bad_stat };
@@ -379,6 +409,9 @@ void fill_lobby_meta(const OverflowProfile& profile, LobbyMeta& meta, std::uint3
         for (std::size_t i = 0; i < 7; ++i) row[i] = profile.plug_steps(entry.first, kPlugLabStats[i]);
         meta.plugs[entry.first] = row;
     }
+    // (A step's effect by row: Strength's on the damage, the others' on the stat.)
+    if constexpr (requires { meta.plug_percent; })
+        for (std::size_t i = 0; i < 7; ++i) meta.plug_percent[i] = plug_lab_percent(kPlugLabStats[i], 1);
     meta.armors.assign(1, std::string());
     meta.chips.assign(1, std::string());
     for (auto& key : opened_gear(profile)) {

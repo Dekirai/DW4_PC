@@ -88,6 +88,9 @@ struct LobbyMeta {
     int earned_total = 0;
     std::map<std::string, FormRecord, std::less<>> forms; // by model (p_agumon)
     std::map<std::string, std::array<int, 7>, std::less<>> plugs; // Plug Lab steps per form (Strength .. Speed)
+    // A Plug Lab step's effect in percent by row (Strength: of the damage dealt;
+    // the others: of the form's own stat; lane F's plug_lab_percent).
+    std::array<int, 7> plug_percent{4, 5, 5, 5, 5, 5, 5};
     std::vector<std::string> armors{"", "brave_core", "armor_board", "fire_board", "ice_board", "bolt_board", "dark_board"};
     std::vector<std::string> chips{"", "wisdom_chip", "spirit_chip", "speed_chip", "pwr_medal"};
     std::map<std::string, std::pair<std::string, std::string>, std::less<>> loadouts; // per form: {armour, chip} last chosen (8.3)

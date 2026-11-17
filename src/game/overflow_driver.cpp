@@ -62,9 +62,9 @@ std::string option(const RunRequest& request, std::string_view key, std::string 
 // The meta's options in the director's RunConfig (lane E's fields of round
 // O1b: the loadout and the gear the records opened). A build without a
 // field copies nothing for it; an absent option keeps what the config has
-// (lane E's test key loadout=). The Plug Lab's points are the host's
-// (give_plug_lab): RunConfig::plug_lab stays at zeros, so they are given
-// once whatever the director does with that field.
+// (lane E's test key loadout=). The Plug Lab is the host's (keep_plug_lab):
+// RunConfig::plug_lab stays at zeros, so it is given once whatever the
+// director does with that field.
 template <typename Config>
 void copy_meta(Config& config, const RunRequest& request) {
     if constexpr (requires { config.loadout_armor; })
@@ -407,7 +407,7 @@ public:
             std::sort(slowest_.begin(), slowest_.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             if (slowest_.size() > 5) slowest_.pop_back();
         }
-        give_plug_lab(run);
+        keep_plug_lab(run);
         count_bits(run);
         // The results open: the meta file learns the run (8.5).
         if (director_->screen() == ov::Screen::results) record_meta(run);
@@ -581,6 +581,14 @@ private:
             out << "bits_sources minutes " << bits_minutes_ << " defeats " << bits_defeats_ << " guardians " << bits_guardians_ << " pickups "
                 << (sys ? sys->players[0].bits : 0) << '\n';
             for (std::size_t m = 0; m < bits_by_minute_.size(); ++m) out << "bits_minute " << m + 1 << ' ' << bits_by_minute_[m] << '\n';
+            // The Plug Lab's steps by UPCNT index and Strength's damage factor,
+            // the MaxHP it gave by run minute (round DO balance; log only).
+            if (lab_on_) {
+                out << "lab steps";
+                for (const int s : lab_steps_) out << ' ' << s;
+                out << " damage " << plug_lab_damage(lab_steps_[2]) << '\n';
+                for (std::size_t m = 0; m < lab_hp_by_minute_.size(); ++m) out << "lab_hp " << m + 1 << ' ' << lab_hp_by_minute_[m] << '\n';
+            }
         }
         if (const auto path = option(request_, "log"); !path.empty()) {
             std::ofstream out(path, std::ios::binary);
@@ -691,6 +699,7 @@ private:
             bits_minutes_ += kMinuteBits;
             credited_bits_ += kMinuteBits;
             bits_by_minute_.push_back(credited_bits_ + sys->players[0].bits); // (the run's bits at this minute's end: the summary)
+            if (lab_on_) lab_hp_by_minute_.push_back(lab_given_[0]);
         }
     }
 
@@ -703,24 +712,34 @@ public:
     }
 
 private:
-    // The Plug Lab's points (8.2) on the run player once the run has started
-    // (the host owns them; RunConfig::plug_lab stays at zeros): UPCNT,
-    // RECALCPLAYER, full HP and MP, the species' store.
-    void give_plug_lab(engine::Engine& run) {
-        if (plug_given_ || director_->run_steps() == 0) return;
-        plug_given_ = true;
-        const auto points = parse_plug_lab(option(request_, "plug_lab"));
-        if (std::all_of(points.begin(), points.end(), [](int p) { return p == 0; })) return;
-        auto* sys = run.get<engine::GameSystem>();
-        if (!sys) return;
-        auto& player = sys->players[0];
-        for (std::size_t i = 0; i < points.size(); ++i) player.upcnt[i] += points[i];
+    // The Plug Lab (8.2; round DO balance, overflow_profile.hpp) on the run
+    // player once the run has started (the host owns it; RunConfig::plug_lab
+    // stays at zeros). The steps come from the request's plug_lab= (points by
+    // UPCNT index, kPlugLabPoints a step). Strength sets the rules' damage
+    // factor once; every other stat is kPlugLabStatPercent % a step of the
+    // form's own value at the run level, given as UPCNT at the start (full HP
+    // and MP then) and topped up at every level-up (the HP and MP grow by the
+    // maxima's delta). Without steps nothing is done (p0 runs stay as they were).
+    void keep_plug_lab(engine::Engine& run) {
+        if (director_->run_steps() == 0) return;
+        if (!lab_read_) {
+            lab_read_ = true;
+            const auto points = parse_plug_lab(option(request_, "plug_lab"));
+            for (std::size_t i = 0; i < lab_steps_.size(); ++i) {
+                lab_steps_[i] = std::clamp(points[i] / kPlugLabPoints, 0, kPlugLabSteps);
+                if (lab_steps_[i] > 0) lab_on_ = true;
+            }
+            if (!lab_on_) return;
+            if (rules_) rules_->damage.lab_factor = float(plug_lab_damage(lab_steps_[2]));
+        }
+        if (!lab_on_) return;
+        const auto* sys = run.get<engine::GameSystem>();
+        if (!sys || !sys->players[0].stats.ready || sys->players[0].stats.level == lab_level_) return;
+        const bool first = lab_level_ == 0;
+        lab_level_ = sys->players[0].stats.level;
+        give_plug_lab(run, lab_steps_, lab_given_, first);
         // (The late soft defence counts them in its references: they are the form's own.)
-        director_->set_lab_points(points);
-        sys->recalc_player(run, 0);
-        player.hp = player.max_hp;
-        player.mp = player.max_mp;
-        sys->store_species(0);
+        director_->set_lab_points(lab_given_);
     }
 
     std::string timing_text() const {
@@ -821,7 +840,14 @@ private:
     std::shared_ptr<ov::OverflowRules> rules_;
     std::optional<RunEnd> end_, asked_;
     bool test_ = false, finished_ = false, timing_ = false;
-    bool recorded_ = false, plug_given_ = false;
+    bool recorded_ = false;
+    // The Plug Lab (keep_plug_lab): the steps by UPCNT index, the UPCNT given
+    // so far, the run level it was given for (0: not yet).
+    bool lab_read_ = false, lab_on_ = false;
+    std::array<int, 7> lab_steps_{};
+    std::array<int, 11> lab_given_{};
+    int lab_level_ = 0;
+    std::vector<int> lab_hp_by_minute_; // the MaxHP it gave at each full minute's end (the summary's lab_hp)
     int tier_ = 0;
     RunReward reward_;
     std::uint64_t bits_random_ = 0;

@@ -416,6 +416,26 @@ void plug_lab() {
     check(points[2] == 50 && points[0] == 0 && points[7] == 0, "points by UPCNT index");
     check(ov::plug_lab_points(p, "p_vmon") == std::array<int, 11>{}, "per form");
     check(std::string(ov::buy_result_text(ov::BuyResult::not_enough)) == "Not enough Sim Bits.", "texts");
+    // Round DO balance (8.2): a stat step is 5 % of the form's own value
+    // (rounded down), Strength 4 % of the damage dealt.
+    check(ov::kPlugLabStatPercent == 5 && ov::kPlugLabDamagePercent == 4, "5 % a stat step, 4 % damage a Strength step");
+    check(ov::plug_lab_bonus(10, 874) == 437 && ov::plug_lab_bonus(3, 258) == 38 && ov::plug_lab_bonus(0, 874) == 0 && ov::plug_lab_bonus(0, 0) == 0 &&
+              ov::plug_lab_bonus(5, 0) == 0 && ov::plug_lab_bonus(1, 19) == 0,
+          "plug_lab_bonus: own x steps x 5 / 100, rounded down");
+    check(ov::plug_lab_damage(0) == 1.0 && std::abs(ov::plug_lab_damage(10) - 1.4) < 1e-12 && std::abs(ov::plug_lab_damage(5) - 1.2) < 1e-12,
+          "plug_lab_damage: 1 + 4 % a step (full x 1.4)");
+    check(rows[0].percent == 0 && rows[0].next_percent == 4 && rows[2].percent == 0 && rows[2].next_percent == 5, "a new row's effect: 0 now, the next step's");
+    check(rows2[0].percent == 40 && rows2[0].next_percent == 40, "a full Strength row: +40 % damage");
+    ov::OverflowProfile q;
+    q.sim_bits = 600;
+    for (int n = 1; n <= 3; ++n) check(ov::buy_plug(q, "p_dorumon", 0) == ov::BuyResult::bought, "MaxHP step " + std::to_string(n));
+    const auto rows3 = ov::plug_lab_rows(q, "p_dorumon");
+    check(rows3[2].upcnt == 0 && rows3[2].steps == 3 && rows3[2].percent == 15 && rows3[2].next_percent == 20 && rows3[2].next_price == 400,
+          "three MaxHP steps: +15 % now, +20 % for 400");
+    // The prices stay: a stat 5,500, a form 38,500.
+    int stat = 0;
+    for (int step = 0; step < ov::kPlugLabSteps; ++step) stat += ov::plug_lab_price(step);
+    check(stat == 5500 && 7 * stat == 38500, "a stat 5,500, a form 38,500");
 }
 
 void defeat_bits() {
@@ -729,6 +749,7 @@ struct LobbyMeta {
     int earned_total = 0;
     std::map<std::string, FormRecord, std::less<>> forms;
     std::map<std::string, std::array<int, 7>, std::less<>> plugs;
+    std::array<int, 7> plug_percent{};
     std::vector<std::string> armors{"", "brave_core", "armor_board", "fire_board", "ice_board", "bolt_board", "dark_board"};
     std::vector<std::string> chips{"", "wisdom_chip", "spirit_chip", "speed_chip", "pwr_medal"};
     std::map<std::string, std::pair<std::string, std::string>, std::less<>> loadouts; // per form: {armour, chip} last chosen (8.3)
@@ -775,6 +796,7 @@ void lobby() {
           "the select starts at the form's last loadout (8.3, 8.5)");
     check(meta.seen_intro && meta.sim_bits == 3000 && meta.earned_total == 7000, "the head");
     check(meta.plugs.at("p_vmon") == std::array<int, 7>{3, 4, 1, 2, 5, 6, 7}, "the Plug Lab rows: Strength, Def., MaxHP, MaxMP, Wisdom, Spirit, Speed");
+    check(meta.plug_percent == std::array<int, 7>{4, 5, 5, 5, 5, 5, 5}, "a step's effect by row: Strength 4 % damage, the others 5 % of the stat");
     check(meta.forms.at("p_vmon").runs == 4 && meta.forms.at("p_vmon").clears == 2 && meta.forms.at("p_vmon").best_seconds == 700, "a form");
     check(meta.records == std::vector<std::string>{"gate_keeper", "blossom_data", "shogun_data"}, "done records");
     check(meta.armors == stand_in.armors && meta.chips.size() == stand_in.chips.size() + 1 && meta.chips.back() == "drain_ram" && meta.chips[0].empty(),

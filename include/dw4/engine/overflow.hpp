@@ -199,6 +199,9 @@ public:
         std::map<std::int32_t, float> tag_factor;   // per port hitbox tag, on top of art_factor
         std::map<std::int32_t, float> technique_factor; // per pcTech family (bullet kind % 1000)
         std::array<float, 4> element_factor{1, 1, 1, 1}; // fire, ice, thunder, dark (the form's element: 1.15)
+        // The Plug Lab's Strength (SURVIVAL.md 8.2, round DO balance): on every
+        // hit the player deals (the host sets it: 1 + 4 % a step; 1: none).
+        float lab_factor = 1.0f;
         float other_factor = 1.0f;                  // every other player hit (the classic A combo)
         bool arts_always_hit = true;                // BLTisHitCheck for port boxes
         // Taken (enemy to player, BLPgetDamageValue).
