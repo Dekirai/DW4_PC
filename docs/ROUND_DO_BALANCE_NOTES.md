@@ -171,3 +171,131 @@ copies through `DW4_OVERFLOW_PROFILE`).
 - S2 (acceptance): the best variant on the full set (H0A seeds 1-20 and 101-120; H0D, H0V, H0G, HU 101-120;
   HUSER 101-110; K0A/D/V/G 1-20; K7L Agumon and Dorumon 101-110; KUSER 101-110; H7 Agumon and Dorumon 101-110).
 - S3: the economy targets from S2's summaries. S4 (information): K0A Hard and Very Hard, 10 seeds each.
+
+## 3. Revision 2 (the user's addition)
+
+The user's addition of 17.11.2026: the first runs should not be a sure win; as in the genre of incremental
+survival games the player should grow stronger run by run and unlock more (weapons, passives, evolutions, stages,
+Digimon). Only the genre is the reference: names, items and texts stay Digimon World 4's own. This round builds no
+unlock system (a separate design round plans it); it makes the balance fit one:
+
+1. A new player (Plug Lab 0, the basic loadout) does not clear Normal reliably: the human bot's clear rate at p0
+   10-30 %, while most runs reach the second half (12:30); partial upgrades raise the clear rate; a fully upgraded
+   form clears most runs.
+2. The economy stays one simple, tunable income table (time, Guardians, the clear, small drops) that a later
+   unlock shop can price against; the Plug Lab is one sink among future ones.
+3. Every run buys something or gets close.
+
+### 3.1 What S1 showed (revision 1 on this branch)
+
+- The flat Plug Lab (+5 UPCNT a step) does almost nothing late: human Dorumon with all seven stats full (38,500 Sim
+  Bits) ended at 15:06 instead of 13:43 (0 clears); kite Agumon cleared as often with as without it. Revision 1's
+  targets "the Plug Lab helps, it does not decide" (T-D3's H7 <= H0 + 3:00, K7L <= 8 of 10) contradict the
+  addition and are dropped, as is T-D6's Art hits a kill (measured 1.07-1.25: the Art kills with a surplus).
+- The economy of 8f6a43fd met its windows (death 10-15 min 985, 15-20 1,496, from 20:00 or TIME UP 1,675, clear
+  2,233, the most 2,399, human p0 median 1,022) and stays.
+- Weak forms died at 10-12 minutes while Guardian 2 lived (Anomalocarimon 33,017 HP: six hits = 0.89 MaxHP in
+  40 s at the 30 % clamp); human Dorumon hit a wall at 12-14 minutes without a Guardian (beta rose to 0.5 by 11:00);
+  kite Agumon p0 still cleared 9 of 10.
+
+### 3.2 The Plug Lab in percent (SURVIVAL 8.2)
+
+- MaxHP, MaxMP, Def., Wisdom, Spirit, Speed: each step gives `kPlugLabStatPercent` (5) % of the form's own value
+  at the current run level (`GameSystem::grown_stats(engine, species, level, {})`: the level row x GROW + INI,
+  without UPCNT); full +50 %. Given as UPCNT at the run's start and again at every level-up (the HP and MP grow by
+  the delta of their maxima).
+- Strength: each step gives `kPlugLabDamagePercent` (4) % on all damage dealt (`OverflowRules::Damage::lab_factor`
+  in `OverflowRules::dealt`: Arts, techniques, other hits, Guardians and the finale too); full +40 %. (The form's
+  own STR is only 10-20 % of the late STR, the weapon's TSUYOSA dominates: +50 % on it would be about +5 % damage.)
+- Prices, steps, the file format and the request key `plug_lab=` (5 x steps by UPCNT index) stay; the steps are
+  points / `kPlugLabPoints`. The late soft defence counts the Plug Lab's values in its references: bought DEF,
+  SPI and Speed count fully. Without Plug Lab steps nothing changes (no extra call, the same run hash).
+- The Plug Lab screen's line for the stat under the cursor: "+N % now, +M % for P Sim Bits" (Strength: "+N %
+  damage now, ..."; full: "+N % (full)").
+
+### 3.3 Start values 2 (against ed94975e)
+
+| Field (key) | ed94975e | new | why |
+| --- | --- | --- | --- |
+| `soft_beta` (`soft=`) | 0.5 | 0.4 | Dorumon's wall at 12-14 min |
+| `soft_full` (`soft_full=SECONDS`, new key) | 11:00 | 14:00 | beta rises steadily 9:00-14:00 (10:00 0.08, 12:00 0.24, 14:00 0.40) |
+| `guardian_stage_hp` | {6, 15, 6} | {6, 10, 6} | Anomalocarimon 22,011 instead of 33,017; falls after 40-120 s |
+| `guardian_alive_share` | {0.5, 0.75, 0.75, 0.5} | {0.5, 0.65, 0.65, 0.5} | fewer enemies beside Guardians 2 and 3 |
+| `stage_guardian_clamp` (`guardian_stage_clamp=`, new) | 0.30 | 0.20 (stages 1-3; the finale keeps 0.30) | Guardian 2 killed weak forms with 4-6 hits |
+| `awaken_level` | 30 | 28 | the Awakening at about 14:00, reachable for a new player |
+| `finale_hp` | 14 | 16 | p0 clear 10-30 %; Strength's +40 % makes up for upgraded forms |
+
+The S0 keys (main's run hash): `soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
+third_phase=0 awaken_level=0 encircle_counts=16,16,16 contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3
+guardian_stage_clamp=0.3 finale_hp=14`.
+
+The ladder (only these levers, in this order, each step measured here):
+
+1. Weak forms die at 10-12 min while Guardian 2 lives: `guardian_stage_hp[1]` 10 -> 8, then
+   `stage_guardian_clamp` 0.20 -> 0.15.
+2. A wall at 12-14 min without a Guardian: `soft_full` 14:00 -> 15:00, then `soft_beta` 0.4 -> 0.35.
+3. The new player's clear outside 10-30 %: over 30 % `finale_hp` 16 -> 18; under 10 % with A2 met -> 14.
+4. A kite Agumon cell over 50 % or form medians more than 6:00 apart: `pwr_up_late=60,600`.
+5. Threat (C1/C3) missed with A met: `soft_beta` -> 0.5, then `hp_extra_growth` 0.08 -> 0.10, then the 20:00
+   contact knot within 14.3's limit.
+6. The climb (B) missed: too weak (H7 under 60 %) `kPlugLabStatPercent` 5 -> 6 and `kPlugLabDamagePercent` 4 -> 5;
+   too strong (H1 >= 50 % or H3 >= 85 %) 5 -> 4 and 4 -> 3.
+7. The Awakening too rare: `awaken_level` 28 -> 27, never under 26.
+8. Last resort, one form still missing A3 after 1-7: a per-form taken-damage factor `form_taken` (SURVIVAL 4.8).
+
+The economy's levers: first the drop band (`kDefeatBitsLow` / `High`); `kMinuteBits` in steps of 5 only when D5
+misses by more than 20 %.
+
+### 3.4 Targets of revision 2 (replacing 1.5)
+
+Normal, stagbs02, `--smoke-test 100000 --mute`, each run with its own card folder and profile copy; offers:
+human -> newcomer, kite -> priority. Configurations: H0 human p0 empty loadout (A D V G, seeds 101-120); H0L human
+p0 with the start gear Armor Board + PWR Medal (A D V G, 101-120); H1 human MaxHP / Str / Def 5 of 10 (4,500
+Sim Bits; A D V G, 101-110); H3 human the three full (16,500); H7 human all seven full (38,500); H7L H7 + start gear
+(A D); K0 kite p0 (A D V G, seeds 1-20); K0L kite p0 + start gear (D, 101-110); K7L kite all seven + start gear
+(A D V G, 101-110); HUSER / KUSER with a copy of the user's profile (D, 101-110). NP ("new player") = H0 + H0L,
+160 runs.
+
+- A (new player): A1 NP clear rate 10-30 % pooled, every cell (form x loadout) <= 50 %, H0L <= 40 %; A2 NP reach
+  5:00 >= 95 %, 10:00 >= 85 %, 12:30 >= 65 %, 15:00 >= 45 %, 20:00 20-60 %; A3 per form (40 runs) median end
+  13:30-21:30, 12:30 reached >= 55 %, form medians at most 6:00 apart; A4 no defeat before 3:00 anywhere, at most 2
+  of 160 NP runs end before 9:00, the first level-up within 18 s, p0 minute lines 1-8 as main's; A5 per cell at
+  most 9 of 20 defeats in a two-minute window, at most 25 % of the NP defeats in 10:00-12:00, at most 40 % of a
+  cell's defeats within 60 s of 5:00 / 10:00 / 15:00 / 20:00.
+- B (the climb): B1 clear rate H1 >= H0, H3 >= H0 + 20 points, H7 >= H3; B2 H7 >= 60 % pooled, every form >= 40 %,
+  H7L >= 75 %; B3 per form the H3 median end >= H0 + 2:00 or H3 >= 50 % clears; B4 K0 pooled 20-55 % (every form
+  <= 70 %), K0L <= 60 %, K7L pooled >= 85 %, every form >= 70 %.
+- C (from 10:00 not easy): C1 median damage a run minute 10-20 in MaxHP: H0 >= 0.8, H0L >= 0.6, K0 >= 0.35, K0L
+  >= 0.4, H7 >= 0.35, HUSER >= 0.35; C2 per p0 configuration median(10-15) >= 0.9 x median(5-10) and median(15-20)
+  >= median(10-15); C3 run minutes 10-20 under 50 % HP: H0 and H0L >= 15 %, K0 >= 8 %, H7 >= 5 %; C4 Guardian 2
+  falls after 40-120 s median, its hits at most 20 % MaxHP, >= 75 % of the NP runs alive at 10:00 defeat it,
+  Guardian 3 after 60-180 s; C5 the Awakening median 13:00-16:30, never under level 28, in >= 80 % of the kite runs
+  and >= 50 % of the NP runs reaching 15:00; C6 the highest non-Guardian hit <= 35 %, 0 clamps, frames without
+  control <= 5 %, median kills a minute >= 150 in minutes 12-20 (Guardian minutes left out).
+- D (economy): D1 Sim Bits by outcome (median, windows of >= 5 runs): death 5-10 min 200-650, 10-15 550-1,150,
+  15-20 950-1,700, from 20:00 or TIME UP 1,450-2,250, clear 1,950-2,750; no Normal run over 2,900; D2 bits_minute
+  3 >= 120, 5 >= 200, 10 >= 550; D3 NP median >= 1,000, >= 90 % of the NP runs >= 600; D4 5,500 / NP median in
+  [3.5, 6.0] runs; D5 the career model (buy the cheapest open step of MaxHP, Def., Strength until full, then of
+  Spirit, Speed, Wisdom, MaxMP; income and clear rate per run linear in the invested Sim Bits between the pooled
+  medians of H0 (0), H1 (4,500), H3 (16,500), H7 (38,500)): 16,500 invested after 9-16 runs, 38,500 after
+  18-32, the expected clear rate in run 10 >= 20 %, in run 20 >= 45 %, Banker in run 3-6, every run buys at least
+  one step; D6 a Retire at 5:00 pays per played minute (+0.75 min of lobby) at most 0.75 x the median of the runs
+  ending after 20:00, every five-minute window 10-30 % of a full run; D7 the tier exactly x 1.5 / x 2.
+- E (determinism): det.sh 4004f056 / 396cb219 after every commit touching src/engine; a run twice gives the same
+  run hash and meta_bits (p0 and Plug Lab); the S0 keys give 52e34d6ed1cbaebd (kite Agumon seed 1) and
+  c47b55c29e20d031 (kite Dorumon seed 1); the Plug Lab commit alone keeps every p0 run hash (K0A seed 1, H0D seed
+  101).
+- F: ctest all green.
+
+Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hits a kill.
+
+### 3.5 The user's decisions (the default is built)
+
+1. Plug Lab steps already bought (the user's Dorumon: MaxHP, MaxMP, Str, Def 10 each): A, everything stays, no
+   migration (with the new rule his Dorumon is clearly stronger than a new one). B (a one-time recount from
+   `economy 1`, steps back to 0, a backup `overflow.dat.economy1`) and C (he renames the file) only on his wish.
+2. The Plug Lab's strength: +5 % of the stat a step, Strength +4 % damage.
+3. The pace: a stat in about 4-5 new-player runs, a form in about 22-25 runs.
+4. The start gear Armor Board + PWR Medal stays free from run 1 (H0L counts as a new player).
+5. Forms may differ within A3 (Veemon the hardest); a per-form factor only as the last ladder step.
+6. Fully upgraded, Normal is easy (K7L >= 85 %); Hard and Very Hard are the challenge after it (O4).
