@@ -44,7 +44,8 @@
 //                       defence (OverflowRules::soften), beta by the run
 //                       time, hp_factor as main's until 9:00
 // balance also checks the soft defence's floor: a geared form's worst hit
-// under the full soft defence is at least 0.3 x the bare form's.
+// under the full soft defence is at least 10^-(1 - beta) x the bare form's (a form geared to ten times
+// its own DEF; beta 0.4: 0.25).
 // `report` prints the balance table without failing (the tuning pass).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -757,7 +758,8 @@ void balance(const std::filesystem::path& data, bool report) {
         // expected geared form at kLevelAt 24 / 31 / 38 (Brave Core beta from
         // Lv 22, gamma from 37; Armor Board +450, +930 from Lv 31; Pwr Up by
         // rank for Agumon and Guilmon) under the full soft defence takes at
-        // least 0.3 x the bare form's worst hit (physical: DEF, magic: SPI).
+        // least 10^-(1 - beta) x the bare form's worst hit (physical: DEF, magic: SPI): the hit of
+        // a form at ten times its own DEF (revision 2, beta 0.4: 0.25; revision 1, 0.5: 0.3).
         {
             const Tuning tuning;
             auto& player = sys->players[0];
@@ -808,9 +810,10 @@ void balance(const std::filesystem::path& data, bool report) {
                 std::printf("  soft %s L%d: DEF bare %d geared %d soft %d (the hit x %.2f of the bare form's, x %.2f without the soft "
                             "defence), SPI %d / %d\n",
                             form, level, bare.mamori, geared.mamori, soft.mamori, physical, plain, bare.seishin, soft.seishin);
-                if (std::min(physical, magic) < 0.3) {
+                const double soft_floor = std::pow(10.0, -(1.0 - double(tuning.soft_beta)));
+                if (std::min(physical, magic) < soft_floor) {
                     failed = true;
-                    if (first_failure.empty()) first_failure = std::string(form) + ": a geared form's hit under the soft defence is below 0.3 x the bare form's";
+                    if (first_failure.empty()) first_failure = std::string(form) + ": a geared form's hit under the soft defence is below 10^-(1 - beta) x the bare form's";
                 }
                 rules.damage.soft = 0.0f;
             }
@@ -908,7 +911,8 @@ void finale(const std::filesystem::path& data) {
         const auto& t = director.config().tuning;
         const int full = std::min(t.alive_cap, int(OverflowDirector::knots(t.alive_at, director.run_seconds() / 60.0)));
         check(director.alive_target() == full / 2, "A(t) halves while a Guardian lives (" + std::to_string(director.alive_target()) + " of " + std::to_string(full) + ")");
-        // Its clamp: a hit of three MaxHP takes guardian_clamp (30 %), counted apart.
+        // Its clamp: a hit of three MaxHP takes the phase Guardians' stage_guardian_clamp (20 %;
+        // the finale's guardian_clamp, 30 %: below), counted apart.
         auto* sys = engine.get<GameSystem>();
         const int max_hp = sys->players[0].max_hp;
         ModelScriptContext hit;
@@ -918,7 +922,8 @@ void finale(const std::filesystem::path& data) {
         hit.shooter = guardian_ram;
         const int clamps = rules.tally.clamps, guardian_clamps = rules.tally.guardian_clamps;
         const int taken = rules.taken(engine, hit, 0, max_hp, max_hp * 3);
-        check(taken == int(std::lround(double(max_hp) * double(t.guardian_clamp))), "a Guardian's hit takes at most 30 % of MaxHP (" + std::to_string(taken) + ")");
+        check(taken == int(std::lround(double(max_hp) * double(t.stage_guardian_clamp))),
+              "a phase Guardian's hit takes at most 20 % of MaxHP (" + std::to_string(taken) + ")");
         check(rules.last_taken.guardian_clamped && !rules.last_taken.clamped, "... as the Guardian clamp, not 14.2's");
         check(rules.tally.guardian_clamps == guardian_clamps + 1 && rules.tally.clamps == clamps, "guardian_clamps counts it, clamps does not");
         check(director.summary_text(engine).find("\nguardian_clamps " + std::to_string(rules.tally.guardian_clamps) + "\n") != std::string::npos,
@@ -971,6 +976,9 @@ void finale(const std::filesystem::path& data) {
                   "A(t) x the stage 1 share while Mammothmon lives (" + std::to_string(director.alive_target()) + " of " + std::to_string(full) + ")");
             const double hp = double(db->number("enemy", 97, "HPMAX").value_or(0)) * 2.0 * (1.0 + double(t.hp_per_minute) * 300.0 / 3600.0 * 1001.0 / 1000.0);
             check(first && std::abs(double(first->max_hp) - hp) <= 0.01 * hp + 2.0, "its HP: the stage 1 factor (" + std::to_string(first ? first->max_hp : 0) + ")");
+            // (Round DO balance: a phase Guardian's hit clamp is stage_guardian_clamp, 20 %.)
+            check(std::abs(t.stage_guardian_clamp - 0.20f) < 1e-6f && run.rules->damage.guardian_clamp == t.stage_guardian_clamp,
+                  "a phase Guardian's clamp: 20 % of MaxHP");
         }
         while (director.run_steps() < 1210) run_step(run, false);
         const auto bar = director.guardian_bar(engine);
@@ -980,6 +988,25 @@ void finale(const std::filesystem::path& data) {
             check(director.alive_target() == full, "A(t) x the finale's share (1 here)");
             const double hp = double(db->number("enemy", 348, "HPMAX").value_or(0)) * double(t.finale_hp) * (1.0 + double(t.hp_per_minute) * 1200.0 / 3600.0 * 1001.0 / 1000.0);
             check(bar && std::abs(double(bar->max_hp) - hp) <= 0.01 * hp + 2.0, "LordKnightmon's HP: finale_hp");
+            check(std::abs(t.guardian_clamp - 0.30f) < 1e-6f && run.rules->damage.guardian_clamp == t.guardian_clamp, "the finale's clamp: 30 % of MaxHP");
+        }
+        // The defaults of revision 2 at their run times (4.4): SkullGreymon at
+        // 10:00 20,000 HP (x 10), Anomalocarimon 22,011, LordKnightmon at 20:00
+        // 105,600 (x 16).
+        {
+            const Tuning d;
+            const auto at = [&](const char* family, double factor, double seconds) {
+                const auto* row = guardian_row(family);
+                return double(db->number("enemy", row ? row->record : 0, "HPMAX").value_or(0)) * factor *
+                       (1.0 + double(d.hp_per_minute) * seconds / 60.0 * 1001.0 / 1000.0);
+            };
+            const double skull = at("e_skulgrey", d.guardian_stage_hp[1], 600), anomalo = at("e_anomalo", d.guardian_stage_hp[1], 600),
+                         lord = at("e_ldknight", d.finale_hp, 1200);
+            std::cout << "  finale: SkullGreymon at 10:00 " << skull << " HP, Anomalocarimon " << anomalo << ", LordKnightmon at 20:00 " << lord << '\n';
+            check(d.guardian_stage_hp == std::array<float, 3>{6.0f, 10.0f, 6.0f} && d.finale_hp == 16.0f, "the stage factors 6 / 10 / 6, the finale x 16");
+            check(std::abs(skull - 20000.0) < 0.01 * 20000.0 && std::abs(anomalo - 22011.0) < 0.01 * 22011.0 && std::abs(lord - 105600.0) < 0.01 * 105600.0,
+                  "SkullGreymon 20,000 HP at 10:00, Anomalocarimon 22,011, LordKnightmon 105,600 at 20:00");
+            check(d.guardian_alive_share == std::array<float, 4>{0.5f, 0.65f, 0.65f, 0.5f}, "A(t)'s share 0.5 / 0.65 / 0.65 / 0.5 while a Guardian lives");
         }
         check(has_event(director, "guardian e_mammos left"), "the phase Guardian still alive leaves for it");
         check(director.finale_left_steps() == int(1500 - director.run_steps()), "the quest timer counts to the run's end");
@@ -1014,11 +1041,15 @@ void finale(const std::filesystem::path& data) {
         auto& player = sys->players[0];
         check(player.stats.hp_drain > 0, "the Drain Ram in the weapon pocket gives HPDRAIN");
         const int skill = db->number("weapon", 0, "SKILL").value_or(0);
-        // (Round DO balance, 6.5: never under Tuning::awaken_level, 30.)
+        // (Round DO balance, 6.5: never under Tuning::awaken_level, 28; revision 1: 30.)
+        check(director.config().tuning.awaken_level == 28, "the Awakening's run level 28");
         player.stats.skill[std::size_t(skill)] = 2500;
         director.skill_changed(engine, 0, skill, 1, 2500);
         check(!director.awakened() && player.stats.level < director.config().tuning.awaken_level,
               "no Awakening under run level " + std::to_string(director.config().tuning.awaken_level) + " (level " + std::to_string(player.stats.level) + ")");
+        set_level(engine, director.config().tuning.awaken_level - 1);
+        director.level_up(engine, 0, director.config().tuning.awaken_level - 1);
+        check(!director.awakened(), "none at run level 27 either");
         const int panels = rules.tally.panels + rules.tally.panels_skipped;
         set_level(engine, director.config().tuning.awaken_level);
         director.level_up(engine, 0, director.config().tuning.awaken_level); // (the level-up's notification: the skill is at its signature)
@@ -1242,17 +1273,20 @@ void late_run() {
     check(&rules.soften(hit, stats) == &stats, "a Guardian's hit is never softened");
     rules.set_enemy_class("e_ogre", 3, EnemyClass::corrupted);
     check(rules.soften(hit, stats).mamori == 300, "a Corrupted enemy's hit is");
-    // Beta by the run time: 0 until 9:00, linear to soft_beta at 11:00.
+    // Beta by the run time: 0 until 9:00, linear to soft_beta (0.4) at 14:00
+    // (revision 2: 10:00 0.08, 12:00 0.24; revision 1 had 0.5 at 11:00).
     OverflowDirector director(RunConfig{});
     const auto& t = director.config().tuning;
+    check(std::abs(double(t.soft_beta) - 0.4) < 1e-6 && t.soft_from == 540 * 60 && t.soft_full == 840 * 60, "beta 0.4, rising 9:00-14:00");
     check(director.soft_beta(0) == 0.0 && director.soft_beta(std::uint64_t(t.soft_from)) == 0.0, "beta 0 until 9:00");
-    check(std::abs(director.soft_beta(600 * 60) - 0.5 * double(t.soft_beta)) < 1e-9, "half at 10:00");
+    check(std::abs(director.soft_beta(600 * 60) - 0.2 * double(t.soft_beta)) < 1e-9 && std::abs(director.soft_beta(720 * 60) - 0.6 * double(t.soft_beta)) < 1e-9,
+          "a fifth at 10:00, three fifths at 12:00");
     check(director.soft_beta(std::uint64_t(t.soft_full)) == double(t.soft_beta) && director.soft_beta(1500 * 60) == double(t.soft_beta),
-          "full from 11:00");
-    // ... so a hit with r = 9 grows by 9^beta: x 1 before 9:00, x 3 from 11:00 (beta 0.5), x 9^0.25 at 10:00.
+          "full from 14:00");
+    // ... so a hit with r = 9 grows by 9^beta: x 1 before 9:00, x 9^0.4 from 14:00, x 9^0.08 at 10:00.
     rules.set_enemy_class("e_ogre", 3, EnemyClass::normal);
     for (const auto& [step, factor] : std::vector<std::pair<std::uint64_t, double>>{
-             {500 * 60, 1.0}, {600 * 60, std::pow(9.0, 0.5 * double(t.soft_beta))}, {700 * 60, std::pow(9.0, double(t.soft_beta))}}) {
+             {500 * 60, 1.0}, {600 * 60, std::pow(9.0, 0.2 * double(t.soft_beta))}, {900 * 60, std::pow(9.0, double(t.soft_beta))}}) {
         rules.damage.soft = float(director.soft_beta(step));
         const auto& s = rules.soften(hit, stats);
         check(std::abs(900.0 / double(s.mamori) - factor) < 0.01 * factor, "the hit factor at run step " + std::to_string(step));

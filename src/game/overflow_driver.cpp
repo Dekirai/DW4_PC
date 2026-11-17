@@ -230,11 +230,14 @@ public:
             std::sscanf(text.c_str(), "%f,%f,%f", &hp[0], &hp[1], &hp[2]);
         }
         real("finale_hp", config.tuning.finale_hp);
-        // The late run (round DO balance, Tuning's last block):
-        // soft=BETA[,FROM_SECONDS,FULL_SECONDS] (0: off), hp_extra=GROWTH[,LATE[,FROM_MINUTES]]
-        // (hp_extra=0: off), guardian_alive=S1,S2,S3,S4 (A(t)'s share while a Guardian
-        // lives), third_phase=RAMP_SECONDS,INTRO,INTRO_SECONDS (0: the general values),
-        // awaken_level=N (0: none), encircle_counts=N1,N2,N3.
+        // The late run (round DO balance, Tuning's balance table):
+        // soft=BETA[,FROM_SECONDS,FULL_SECONDS] (0: off), soft_full=SECONDS (beta's full
+        // value from then), hp_extra=GROWTH[,LATE[,FROM_MINUTES]] (hp_extra=0: off),
+        // guardian_alive=S1,S2,S3,S4 (A(t)'s share while a Guardian lives),
+        // guardian_stage_clamp=X (the phase Guardians' hit clamp), third_phase=RAMP_SECONDS,
+        // INTRO,INTRO_SECONDS (0: the general values), awaken_level=N (0: none),
+        // encircle_counts=N1,N2,N3.
+        real("guardian_stage_clamp", config.tuning.stage_guardian_clamp);
         if (const auto text = option(request_, "soft"); !text.empty()) {
             double beta = 0, from = -1, full = -1;
             std::sscanf(text.c_str(), "%lf,%lf,%lf", &beta, &from, &full);
@@ -242,6 +245,7 @@ public:
             if (from >= 0) config.tuning.soft_from = int(std::lround(from * 60.0));
             if (full >= 0) config.tuning.soft_full = int(std::lround(full * 60.0));
         }
+        seconds("soft_full", config.tuning.soft_full);
         if (const auto text = option(request_, "hp_extra"); !text.empty()) {
             float growth = 0, late = -1, from = -1;
             std::sscanf(text.c_str(), "%f,%f,%f", &growth, &late, &from);
