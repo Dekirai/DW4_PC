@@ -149,8 +149,10 @@ struct Tuning {
     // lowered the late shots: after 10:00 skill decides, docs/OVERFLOW_DIRECTOR.md 11.)
     // (Round O1b lane E measured 1.1 / 2.4 / 3.6 / 3.8 from 5:00 for the gear: Agumon's human bot
     // 22:16, every other form's 9-11 minutes; kept O1a's knots, docs/ROUND_O1B_E_NOTES.md 5.)
-    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.2f, 2.4f};
-    std::array<float, 5> shot_at{0.8f, 0.7f, 0.5f, 0.4f, 0.3f};
+    // (D4 of round DO balance: the late knots 2.2 / 2.4 -> 2.5 / 2.9 and the shots 0.4 / 0.3 ->
+    // 0.5 / 0.45; 14.3's limit, the worst bare Corrupted hit at 25:00 under 35 %.)
+    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.5f, 2.9f};
+    std::array<float, 5> shot_at{0.8f, 0.7f, 0.5f, 0.5f, 0.45f};
     int status_cap = 6;                          // frames of a normal enemy's stun / sleep / bind (4.8 had 30)
     double level_heal = 0.05;                    // a level-up adds this share of MaxHP (4.5: 3 %, at most 5 %)
     float exp_factor = 1.35f;                    // the EXP of a defeat (Normal; fewer enemies, the same level pace: Heal Lt at Lv 15)
@@ -225,26 +227,26 @@ struct Tuning {
     // steps); against the run form's own DEF, SPI and DEX at the run level
     // with the Plug Lab's points (the run's gear, buffs and plugs count less,
     // the Plug Lab fully). 0: off.
-    float soft_beta = 0.0f;
+    float soft_beta = 0.5f;
     int soft_from = 540 * 60, soft_full = 660 * 60;
     // D3: enemy HP from hp_extra_from minutes on x e^(hp_extra_growth x
     // (min(m, hp_late_minutes) - hp_extra_from) + hp_extra_growth_late x
     // (m - hp_late_minutes)), each part from 0 (hp_factor; Corrupted with it,
     // the Guardians keep their linear growth).
-    float hp_extra_from = 9.0f, hp_extra_growth = 0.0f, hp_extra_growth_late = 0.0f;
+    float hp_extra_from = 9.0f, hp_extra_growth = 0.08f, hp_extra_growth_late = 0.03f;
     // D5: the phase Guardians' HP factor by stage 1-3, and the share of A(t)
     // while a Guardian lives (stages 1-3, the finale; at most guardian_half_steps).
-    std::array<float, 3> guardian_stage_hp{6.0f, 6.0f, 6.0f};
-    std::array<float, 4> guardian_alive_share{0.5f, 0.5f, 0.5f, 0.5f};
+    std::array<float, 3> guardian_stage_hp{6.0f, 15.0f, 6.0f};
+    std::array<float, 4> guardian_alive_share{0.5f, 0.75f, 0.75f, 0.5f};
     // D6: phase 3's families over their own times, as last_* for phase 4
     // (0: phase_ramp_steps, phase_intro, phase_intro_steps).
-    int third_ramp_steps = 0;
-    float third_intro = 0.0f;
-    int third_intro_steps = 0;
+    int third_ramp_steps = 60 * 60;
+    float third_intro = 0.5f;
+    int third_intro_steps = 60 * 60;
     // D7: the Awakening (6.5) waits for this run level too (0: none).
-    int awaken_level = 0;
+    int awaken_level = 30;
     // D8: how many the encirclements at encircle_at bring.
-    std::array<int, 3> encircle_counts{16, 16, 16};
+    std::array<int, 3> encircle_counts{16, 20, 24};
 };
 
 // ---------------------------------------------------------------------------
