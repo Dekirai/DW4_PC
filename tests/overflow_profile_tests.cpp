@@ -495,6 +495,39 @@ void records_and_bits() {
     r.bits = -5;
     r.tier = 0;
     check(ov::run_sim_bits(r) == 500, "no negative bits");
+    // The same run on every tier (E7 of round DO balance): exactly x 1.5 and x 2, the clear's 500 with it.
+    for (const auto& [bits, cleared] : std::vector<std::pair<std::int64_t, bool>>{{1937, false}, {1937, true}, {2615, true}, {271, false}}) {
+        ov::RunReport run;
+        run.bits = bits;
+        run.outcome = cleared ? "cleared" : "time_up";
+        const std::int64_t base = bits + (cleared ? ov::kClearBits : 0);
+        run.tier = 0;
+        check(ov::run_sim_bits(run) == base, "Normal: the run's bits");
+        run.tier = 1;
+        check(ov::run_sim_bits(run) == std::llround(double(base) * 1.5), "Hard: exactly x 1.5");
+        run.tier = 2;
+        check(ov::run_sim_bits(run) == 2 * base, "Very Hard: exactly x 2");
+    }
+    // A file of the old economy (no economy line, full Plug Lab rows): loads as it is
+    // and keeps its balance and steps after a run (option A, no recount).
+    {
+        bool whole = false;
+        auto old = ov::OverflowProfile::parse("DW4OVERFLOW 1\nseen_intro 1\nsim_bits 561\nearned_total 22561\nlast p_dorumon normal\n"
+                                              "plug p_dorumon mhp 10 mmp 10 str 10 def 10\nloadout p_dorumon armor armor_board chip pwr_medal\n"
+                                              "form p_dorumon runs 2 best_time 25:01.5 best_level 40 best_defeats 6342\nrecord banker 20261107\n"
+                                              "total runs 2\nend\n",
+                                              &whole);
+        check(old && whole && old->economy == 1 && old->sim_bits == 561 && old->earned_total == 22561, "an old economy's file loads as it is");
+        ov::RunReport run;
+        run.form = "p_dorumon";
+        run.seconds = 1501.5;
+        run.bits = 1925;
+        run.outcome = "time_up";
+        const auto reward = ov::add_run(*old, run, 20261117);
+        check(reward.sim_bits == 1925 && old->sim_bits == 561 + 1925 && old->earned_total == 22561 + 1925, "a run adds to its balance");
+        for (const int stat : {0, 1, 2, 3}) check(old->plug_steps("p_dorumon", stat) == 10, "its Plug Lab steps stay");
+        check(old->plug_steps("p_dorumon", 5) == 0 && old->serialize().find("\neconomy 2\n") != std::string::npos, "and it is written as economy 2");
+    }
 
     ov::OverflowProfile p;
     // A run that meets nothing.
