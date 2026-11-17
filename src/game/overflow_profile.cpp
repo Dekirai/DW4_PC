@@ -315,6 +315,7 @@ std::string OverflowProfile::serialize() const {
     out << "seen_intro " << (seen_intro ? 1 : 0) << '\n';
     out << "sim_bits " << sim_bits << '\n';
     out << "earned_total " << earned_total << '\n';
+    out << "economy " << kEconomyVersion << '\n'; // (every write of this build: its economy)
     out << "last " << last_form << ' ' << last_tier << '\n';
     for (const auto& [model, steps] : plugs) {
         std::string line;
@@ -348,6 +349,7 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
     if (complete) *complete = false;
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3); // a BOM (an editor's)
     OverflowProfile profile;
+    profile.economy = 1; // (a file without the line: main a304d6c9's economy)
     bool header = false, ended = false;
     // A line this version should read but cannot (a bad value, a wrong
     // shape, damaged bytes): the file is damaged, not complete, so the
@@ -398,6 +400,8 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
             if (const auto v = number(f[1])) profile.sim_bits = clamp_count(*v), good = true;
         } else if (kind == "earned_total" && f.size() == 2) {
             if (const auto v = number(f[1])) profile.earned_total = clamp_count(*v), good = true;
+        } else if (kind == "economy" && f.size() == 2) {
+            if (const auto v = number(f[1]); v && *v >= 1) profile.economy = int(std::min<std::int64_t>(*v, 1'000'000)), good = true;
         } else if (kind == "last" && f.size() == 3) {
             if (plain_key(f[1]) && plain_key(f[2])) profile.last_form = f[1], profile.last_tier = f[2], good = true;
         } else if (kind == "plug" && f.size() >= 2 && f.size() % 2 == 0) {
@@ -454,7 +458,7 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
         } else if (kind == "total" && f.size() == 3) {
             if (plain_key(f[1]))
                 if (const auto v = number(f[2])) profile.totals[std::string(f[1])] = clamp_count(*v), good = true;
-        } else if (kind == "seen_intro" || kind == "sim_bits" || kind == "earned_total" || kind == "last" || kind == "plug" ||
+        } else if (kind == "seen_intro" || kind == "sim_bits" || kind == "earned_total" || kind == "economy" || kind == "last" || kind == "plug" ||
                    kind == "loadout" || kind == "form" || kind == "record" || kind == "total") {
             good = false; // a known line with the wrong shape: damaged, dropped
         } else {
@@ -617,7 +621,7 @@ std::string form_unlock_text(std::string_view model) {
 // ---------------------------------------------------------------------------
 // A run's end
 // ---------------------------------------------------------------------------
-int defeat_bits(int level, int bit_rate, std::uint64_t& random) {
+int defeat_bits(int bit_rate, std::uint64_t& random) {
     auto next = [&random] {
         // splitmix64 (the randomizer's and the director's pattern)
         std::uint64_t z = (random += 0x9E3779B97F4A7C15ull);
@@ -626,19 +630,18 @@ int defeat_bits(int level, int bit_rate, std::uint64_t& random) {
         return z ^ (z >> 31);
     };
     if (int(next() % 100) >= kDefeatBitsPercent) return 0;
-    // The original's bands (items.cpp, 803B13F8): up to level, low, high.
-    static constexpr int kBands[][3] = {{18, 10, 55},   {38, 55, 100},  {59, 87, 195},  {93, 162, 350},
-                                        {107, 232, 520}, {143, 340, 700}, {202, 446, 860}, {9999, 566, 1160}};
-    int lo = 566, hi = 1160;
-    for (const auto& band : kBands)
-        if (level <= band[0]) {
-            lo = band[1];
-            hi = band[2];
-            break;
-        }
-    const int amount = lo + int(next() % std::uint64_t(hi - lo));
+    // (No level band any more: main's DW4 bands, items.cpp 803B13F8, paid
+    // 55-100 from run level 19 and made a run worth three Plug Lab stats.)
+    const int amount = kDefeatBitsLow + int(next() % std::uint64_t(kDefeatBitsHigh - kDefeatBitsLow));
     return std::max(0, amount * (std::max(-100, bit_rate) + 100) / 100);
 }
+
+std::int64_t minute_bits(double run_seconds) {
+    if (!(run_seconds > 0.0)) return 0;
+    return std::int64_t(kMinuteBits) * std::int64_t(std::floor(run_seconds / 60.0));
+}
+
+int guardian_bits(int stage) { return stage >= 1 && stage <= 3 ? kGuardianBits[std::size_t(stage - 1)] : 0; }
 
 std::uint64_t bits_seed(std::uint32_t run_seed) { return 0xB17B175EED000000ull ^ (std::uint64_t(run_seed) * 0x9E3779B97F4A7C15ull); }
 
@@ -646,7 +649,7 @@ double tier_factor(int tier) { return tier >= 2 ? 2.0 : tier == 1 ? 1.5 : 1.0; }
 
 std::int64_t run_sim_bits(const RunReport& report) {
     const double factor = tier_factor(report.tier);
-    const double bits = double(std::max<std::int64_t>(0, report.bits)) * factor + (report.cleared() ? 500.0 * factor : 0.0);
+    const double bits = double(std::max<std::int64_t>(0, report.bits)) * factor + (report.cleared() ? double(kClearBits) * factor : 0.0);
     return clamp_count(std::llround(bits));
 }
 

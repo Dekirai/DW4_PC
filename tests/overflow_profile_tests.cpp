@@ -181,6 +181,17 @@ void format() {
     check(ov::parse_time("21:12.4") && std::abs(*ov::parse_time("21:12.4") - 1272.4) < 1e-9 && ov::parse_time("1:05") == 65.0 &&
               !ov::parse_time("1:75.0") && !ov::parse_time(":12.0") && !ov::parse_time("1:12.45") && !ov::parse_time("x"),
           "time parse");
+    // The economy line (round DO balance): a file without it is economy 1 (main's);
+    // every write says economy 2; a later economy's number reads.
+    check(p.economy == 1 && text.find("\neconomy 2\n") != std::string::npos && again->economy == 2, "economy: none read as 1, written as 2");
+    {
+        const auto two = ov::OverflowProfile::parse("DW4OVERFLOW 1\nsim_bits 9\neconomy 2\nnew_thing 1\nend\n", &complete);
+        check(two && complete && two->economy == 2 && two->sim_bits == 9 && two->unknown.size() == 1 && two->unknown[0] == "new_thing 1" &&
+                  two->serialize().find("\nnew_thing 1\n") != std::string::npos,
+              "an economy 2 file reads and keeps its unknown lines");
+        const auto bad = ov::OverflowProfile::parse("DW4OVERFLOW 1\neconomy x\nend\n", &complete);
+        check(bad && !complete && bad->economy == 1, "a bad economy line is damage");
+    }
     // A new profile writes the minimum and reads back.
     const ov::OverflowProfile fresh;
     const auto fresh_back = ov::OverflowProfile::parse(fresh.serialize(), &complete);
@@ -408,38 +419,71 @@ void plug_lab() {
 }
 
 void defeat_bits() {
-    // 4.7: 5 % of the defeats, the original's band for the level, x (100 + BITRITSU) / 100.
+    // 4.7 (round DO balance): 1 % of the defeats leave 5-14 bits, x (100 + BITRITSU) / 100; no level band.
     std::uint64_t random = ov::bits_seed(1);
     int drops = 0, low = 1 << 30, high = 0;
-    long long sum = 0;
-    for (int i = 0; i < 20000; ++i) {
-        const int bits = ov::defeat_bits(10, 0, random);
+    for (int i = 0; i < 200000; ++i) {
+        const int bits = ov::defeat_bits(0, random);
         if (!bits) continue;
         ++drops;
-        sum += bits;
         low = std::min(low, bits);
         high = std::max(high, bits);
     }
-    check(drops > 800 && drops < 1200, "about 5 % of the defeats leave bits (" + std::to_string(drops) + ")");
-    check(low >= 10 && high < 55, "level 10: the band 10-55");
-    std::uint64_t a = ov::bits_seed(7), b = ov::bits_seed(7);
-    for (int i = 0; i < 500; ++i) check(ov::defeat_bits(40, 10, a) == ov::defeat_bits(40, 10, b), "deterministic");
-    check(ov::bits_seed(1) != ov::bits_seed(2), "seeds differ");
-    // The band at level 60 and the BIT Board's +10 %.
-    std::uint64_t c = ov::bits_seed(3);
+    check(drops >= 1800 && drops <= 2200, "about 1 % of the defeats leave bits (" + std::to_string(drops) + " of 200,000)");
+    check(low == ov::kDefeatBitsLow && high == ov::kDefeatBitsHigh - 1 && low == 5 && high == 14, "the amount 5-14");
+    // The BIT Board's +10 %: the same draws, int(a x 110 / 100).
+    std::uint64_t plain = ov::bits_seed(3), board = ov::bits_seed(3);
     int seen = 0;
-    for (int i = 0; i < 5000 && seen < 50; ++i) {
-        const int bits = ov::defeat_bits(60, 10, c);
-        if (!bits) continue;
-        ++seen;
-        check(bits >= 162 * 110 / 100 && bits < 350 * 110 / 100, "level 60, BITRITSU 10");
+    for (int i = 0; i < 20000; ++i) {
+        const int a = ov::defeat_bits(0, plain), b = ov::defeat_bits(10, board);
+        check(b == a * 110 / 100, "BITRITSU 10: x 110 / 100 of the same draw");
+        seen += a > 0 ? 1 : 0;
     }
-    check(seen == 50, "drops at level 60");
-    (void)sum;
+    check(seen > 100, "drops with BITRITSU");
+    std::uint64_t a = ov::bits_seed(7), b = ov::bits_seed(7), c = ov::bits_seed(8);
+    bool differs = false;
+    for (int i = 0; i < 5000; ++i) {
+        const int x = ov::defeat_bits(0, a);
+        check(x == ov::defeat_bits(0, b), "deterministic: one seed, one sequence");
+        differs = differs || x != ov::defeat_bits(0, c);
+    }
+    check(differs && ov::bits_seed(1) != ov::bits_seed(2), "another seed, another sequence");
+    // The minutes and the Guardians.
+    check(ov::minute_bits(0) == 0 && ov::minute_bits(59.9) == 0 && ov::minute_bits(60) == 40 && ov::minute_bits(300) == 200 &&
+              ov::minute_bits(1501.5) == 1000 && ov::minute_bits(3600) == 2400 && ov::minute_bits(-5) == 0,
+          "40 Sim Bits a full run minute (25:01.5: 1,000)");
+    check(ov::guardian_bits(1) == 100 && ov::guardian_bits(2) == 150 && ov::guardian_bits(3) == 200 && ov::guardian_bits(0) == 0 &&
+              ov::guardian_bits(4) == 0,
+          "the Guardians by stage: 100 / 150 / 200, the finale nothing");
+}
+
+// The economy's pace (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md): the
+// model E = minute bits + the expected drops + the Guardians + the clear.
+void economy_pacing() {
+    const double per_defeat = double(ov::kDefeatBitsPercent) / 100.0 * double(ov::kDefeatBitsLow + ov::kDefeatBitsHigh - 1) / 2.0;
+    check(std::abs(per_defeat - 0.095) < 1e-9, "0.095 bits a defeat");
+    const auto model = [&](double seconds, int defeats, int guardians, bool clear) {
+        double bits = double(ov::minute_bits(seconds)) + per_defeat * double(defeats);
+        for (int stage = 1; stage <= guardians; ++stage) bits += ov::guardian_bits(stage);
+        return bits + (clear ? double(ov::kClearBits) : 0.0);
+    };
+    const double time_up = model(1501.5, 5000, 3, false), clear = model(1380, 4900, 3, true);
+    std::cout << "  economy: TIME UP " << time_up << ", clear " << clear << ", 3:00 " << model(180, 330, 0, false) << ", most "
+              << model(1501.5, 7000, 3, true) << '\n';
+    check(time_up >= 1700 && time_up <= 2200, "a TIME UP run pays 1,700-2,200");
+    check(clear >= 2000 && clear <= 2700, "a clear pays 2,000-2,700");
+    int stat = 0;
+    for (int step = 0; step < ov::kPlugLabSteps; ++step) stat += ov::plug_lab_price(step);
+    check(stat == 5500 && 7 * stat == 38500, "the Plug Lab: a stat 5,500, a form 38,500");
+    check(stat / time_up >= 2.3 && stat / time_up <= 3.6, "a stat is 2.3-3.6 TIME UP runs");
+    check(7 * stat / time_up >= 16 && 7 * stat / time_up <= 25, "a form is 16-25 TIME UP runs");
+    check(model(180, 330, 0, false) >= 120, "3:00 pays the first step (100) and more");
+    check(model(1501.5, 7000, 3, true) <= 2800, "no Normal run over 2,800");
 }
 
 void records_and_bits() {
-    // Sim Bits (4.9): bits x the tier's factor, +500 x the factor on a clear.
+    // Sim Bits (4.9): bits x the tier's factor, +kClearBits (500) x the factor on a clear.
+    check(ov::kClearBits == 500, "the clear's 500");
     ov::RunReport r;
     r.bits = 1000;
     check(ov::run_sim_bits(r) == 1000, "Normal: x 1");
@@ -876,6 +920,7 @@ int main() {
         locked_file();
         plug_lab();
         defeat_bits();
+        economy_pacing();
         records_and_bits();
         loadouts();
         forms();

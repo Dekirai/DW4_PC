@@ -576,6 +576,11 @@ private:
             // The meta state the run used (13.5) and what it earned.
             out << "meta_used" << (meta_used().empty() ? std::string(" none") : meta_used()) << '\n';
             out << "meta_bits " << reward_.sim_bits << " sim_bits " << meta().profile().sim_bits << " new_records " << reward_.new_records.size() << '\n';
+            // The run's bits by source and by run minute (round DO balance; log only).
+            const auto* sys = run.get<engine::GameSystem>();
+            out << "bits_sources minutes " << bits_minutes_ << " defeats " << bits_defeats_ << " guardians " << bits_guardians_ << " pickups "
+                << (sys ? sys->players[0].bits : 0) << '\n';
+            for (std::size_t m = 0; m < bits_by_minute_.size(); ++m) out << "bits_minute " << m + 1 << ' ' << bits_by_minute_[m] << '\n';
         }
         if (const auto path = option(request_, "log"); !path.empty()) {
             std::ofstream out(path, std::ios::binary);
@@ -606,6 +611,7 @@ private:
         if (end_ == RunEnd::window_closed) report.outcome = "retired";
         report.bits = run_bits(run);
         recorded_bits_ = report.bits;
+        recorded_sources_ = {bits_minutes_, bits_guardians_, report.bits - bits_minutes_ - bits_guardians_};
         reward_ = meta().record_run(report);
         if (test_ || timing_)
             std::printf("overflow: meta %s bits %lld -> Sim Bits +%lld (balance %lld), %zu new records%s%s; used%s\n", report.outcome.c_str(),
@@ -645,8 +651,10 @@ private:
     std::vector<std::string> meta_lines() const {
         std::vector<std::string> lines;
         if (!recorded_) return lines;
-        // (The run's bits as recorded: the pickups and the credited defeats, 4.7.)
-        lines.push_back("Bits " + std::to_string(recorded_bits_));
+        // (The run's bits as recorded: its time, its Guardians, the drops of
+        // the defeats and the pickups; 4.7, 4.9.)
+        lines.push_back("Bits " + std::to_string(recorded_bits_) + " (time " + std::to_string(recorded_sources_[0]) + ", Guardians " +
+                        std::to_string(recorded_sources_[1]) + ", drops " + std::to_string(recorded_sources_[2]) + ")");
         lines.push_back("Sim Bits +" + std::to_string(reward_.sim_bits) + "   (" + std::to_string(meta().profile().sim_bits) + ")");
         // (Only an unlock this build has is named: the records page marks the
         // others "coming later", O2-O4.)
@@ -659,15 +667,30 @@ private:
         return lines;
     }
 
-    // The bits of the run's defeats (4.7, defeat_bits): credited at the
-    // defeat, the run's engine untouched.
+    // The run's bits (4.7, 4.9; the economy of overflow_profile.hpp),
+    // credited as they come, the run's engine untouched: the defeats'
+    // drops (defeat_bits), the Guardians by stage, the full minutes.
     void count_bits(engine::Engine& run) {
         const auto* sys = run.get<engine::GameSystem>();
         if (!sys) return;
         const auto& stats = sys->players[0].stats;
         while (counted_defeats_ < director_->defeats()) {
             ++counted_defeats_;
-            credited_bits_ += defeat_bits(stats.level, stats.bit_rate, bits_random_);
+            bits_defeats_ += defeat_bits(stats.bit_rate, bits_random_);
+        }
+        const auto& guardians = director_->guardians_defeated();
+        while (paid_guardians_ < guardians.size()) {
+            const auto* row = ov::guardian_row(guardians[paid_guardians_]);
+            bits_guardians_ += guardian_bits(row ? row->phase : 0);
+            ++paid_guardians_;
+        }
+        credited_bits_ = bits_minutes_ + bits_defeats_ + bits_guardians_;
+        const std::int64_t minutes = minute_bits(director_->run_seconds()) / kMinuteBits;
+        while (paid_minutes_ < minutes) {
+            ++paid_minutes_;
+            bits_minutes_ += kMinuteBits;
+            credited_bits_ += kMinuteBits;
+            bits_by_minute_.push_back(credited_bits_ + sys->players[0].bits); // (the run's bits at this minute's end: the summary)
         }
     }
 
@@ -803,8 +826,13 @@ private:
     RunReward reward_;
     std::uint64_t bits_random_ = 0;
     int counted_defeats_ = 0;
-    std::int64_t credited_bits_ = 0;
+    std::int64_t credited_bits_ = 0; // minutes + defeats + Guardians
+    std::int64_t paid_minutes_ = 0;
+    std::size_t paid_guardians_ = 0;
+    std::int64_t bits_minutes_ = 0, bits_defeats_ = 0, bits_guardians_ = 0;
+    std::vector<std::int64_t> bits_by_minute_; // the run's bits at the end of each full minute (the summary's bits_minute)
     std::int64_t recorded_bits_ = 0; // the run bits the meta file was given (the results' Bits line)
+    std::array<std::int64_t, 3> recorded_sources_{}; // ... by time, Guardians, drops (defeats and pickups)
     std::uint32_t last_buttons_ = 0;
     int last_stick_ = 0, last_stick_x_ = 0;
     std::uint64_t circle_ = 0;
