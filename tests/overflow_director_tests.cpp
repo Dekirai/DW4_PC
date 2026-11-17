@@ -1012,7 +1012,7 @@ void gear(const std::filesystem::path& data) {
     const std::string log = run.director->log_text();
     check(log.find("\nloadout brave_core wisdom_chip\n") != std::string::npos, "the run log's header names the loadout");
     check(log.find("\nmeta plug_lab 0 0 0 0 0 0 0 0 0 0 0 gear_open -\n") != std::string::npos, "the run log's header names the meta state");
-    check(log.find("\nguardians 1 guardian_set - - - elite - guardian_hp 6 finale_hp 14\n") != std::string::npos, "the run log's header names the Guardian keys");
+    check(log.find("\nguardians 1 guardian_set - - - elite - guardian_hp 6,6,6 finale_hp 14\n") != std::string::npos, "the run log's header names the Guardian keys");
     check(log.find("loadout none") == std::string::npos, "no fixed 'loadout none' in the header");
     std::cout << "  gear: DEF " << before.mamori << " -> " << player.stats.mamori << ", INT " << before.kashikosa << " -> " << player.stats.kashikosa << '\n';
     // Gear names in the offers: the core's next grade waits for run level 22.

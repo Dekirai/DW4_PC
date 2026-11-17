@@ -89,8 +89,7 @@ struct Tuning {
     // run"). The encirclements keep their ring.
     int keep_gap_until = 600 * 60;               // (phases 1 and 2)
     float gap_radius = 40.0f;
-    std::array<int, 3> encircle_at{450 * 60, 750 * 60, 1050 * 60}; // 7:30, 12:30, 17:30 (run steps)
-    int encircle_count = 16;
+    std::array<int, 3> encircle_at{450 * 60, 750 * 60, 1050 * 60}; // 7:30, 12:30, 17:30 (run steps; how many: encircle_counts)
     float encircle_ring = 45.0f;
     float ring_min = 32.0f, ring_max = 46.0f;    // S1 proposed 40-60; T6 wants them closer (14.2: within 30 in 8 s)
     float slow_min = 26.0f, slow_max = 36.0f;    // slow walkers (S1: under 0.1 units a frame from 50)
@@ -185,11 +184,12 @@ struct Tuning {
     // guardians=false: O1a's run (the clear at end_steps, no Guardian).
     bool guardians = true;
     // x the row's HPMAX x (1 + 0.10 a minute) (4.4: x 6, the finale x 8; round O1b: the finale x 14,
-    // with x 8 the kite bot cleared 11 of 12 runs, LordKnightmon falling after 96-198 s)
-    float guardian_hp = 6.0f, finale_hp = 14.0f;
+    // with x 8 the kite bot cleared 11 of 12 runs, LordKnightmon falling after 96-198 s); the phase
+    // Guardians' factors by stage: guardian_stage_hp below.
+    float finale_hp = 14.0f;
     float elite_hp = 12.0f;                      // the elite fallback (4.4)
     float guardian_distance = 40.0f;             // it enters this far in front of the player
-    int guardian_half_steps = 120 * 60;          // A(t) halves while a Guardian lives, at most this long
+    int guardian_half_steps = 120 * 60;          // A(t) shrinks while a Guardian lives (guardian_alive_share), at most this long
     int guardian_first = 0;                      // (tests, spikes: the first Guardian at this run step; 0: 5:00)
     int finale_hurry = 60 * 60;                  // QS_HURRY in the timer's last minute
     float guardian_clamp = 0.30f;                // a Guardian's hit takes at most this share of MaxHP (round O1b)
@@ -209,6 +209,42 @@ struct Tuning {
     bool return_gate = true;
     int gate_wait = 120;
     int gate_bot_steps = 60 * 60;
+
+    // ---- The late run (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md;
+    // SURVIVAL.md 4.3, 4.4, 4.8, 6.5). Main a304d6c9 got easier from about
+    // 10:00: gear, buffs and evasion had grown to 3-9 times the form's own
+    // values, the Awakening came at about 11:00, the 10:00 Guardian fell in
+    // 12-48 s, phase 3's families came in softly over two minutes. Every
+    // value here has a request key (overflow_driver.cpp); the S0 keys
+    // "soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
+    // third_phase=0 awaken_level=0 encircle_counts=16,16,16
+    // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3" give main's run.
+    // (D4, the late contact and shot knots, are contact_at / shot_at above.)
+    // D1+D2, the late soft defence (OverflowRules::soften, 4.8): beta(t) =
+    // soft_beta x clamp((t - soft_from) / (soft_full - soft_from), 0, 1) (run
+    // steps); against the run form's own DEF, SPI and DEX at the run level
+    // with the Plug Lab's points (the run's gear, buffs and plugs count less,
+    // the Plug Lab fully). 0: off.
+    float soft_beta = 0.0f;
+    int soft_from = 540 * 60, soft_full = 660 * 60;
+    // D3: enemy HP from hp_extra_from minutes on x e^(hp_extra_growth x
+    // (min(m, hp_late_minutes) - hp_extra_from) + hp_extra_growth_late x
+    // (m - hp_late_minutes)), each part from 0 (hp_factor; Corrupted with it,
+    // the Guardians keep their linear growth).
+    float hp_extra_from = 9.0f, hp_extra_growth = 0.0f, hp_extra_growth_late = 0.0f;
+    // D5: the phase Guardians' HP factor by stage 1-3, and the share of A(t)
+    // while a Guardian lives (stages 1-3, the finale; at most guardian_half_steps).
+    std::array<float, 3> guardian_stage_hp{6.0f, 6.0f, 6.0f};
+    std::array<float, 4> guardian_alive_share{0.5f, 0.5f, 0.5f, 0.5f};
+    // D6: phase 3's families over their own times, as last_* for phase 4
+    // (0: phase_ramp_steps, phase_intro, phase_intro_steps).
+    int third_ramp_steps = 0;
+    float third_intro = 0.0f;
+    int third_intro_steps = 0;
+    // D7: the Awakening (6.5) waits for this run level too (0: none).
+    int awaken_level = 0;
+    // D8: how many the encirclements at encircle_at bring.
+    std::array<int, 3> encircle_counts{16, 16, 16};
 };
 
 // ---------------------------------------------------------------------------
@@ -391,6 +427,12 @@ struct MinuteLog {
     // share of its steps the player was trapped: no 90-degree way out
     // between the enemies within 20 units (the user: "no gap to run").
     double near15{}, near30{}, trapped{};
+    // Log-only (round DO balance; never read by the run): the lowest HP share
+    // of the minute, the non-Corrupted defeats, the Art-only defeats and
+    // their Art hits, the enemies' HP factor, the hits that missed, the soft
+    // defence's beta and the player's DEF and evasion over their references.
+    double min_hp = 1.0, hp_factor{}, soft{}, def_ratio{}, spd_ratio{};
+    int kills_normal{}, art_only_kills{}, art_only_hits{}, misses{};
 };
 
 class OverflowDirector final : public Director {
@@ -489,6 +531,11 @@ public:
     static float knots(const std::array<float, 5>& at, double minutes);
     int alive_target() const; // A(t) now: the knots, a surge, halved while a Guardian lives (4.4)
     float art_factor() const { return config_.art_class > 0 ? config_.art_class : art_class_factor(config_.form); }
+    // The Plug Lab's points of the run by UPCNT index (the host gives them to
+    // the player; the late soft defence counts them in the references).
+    void set_lab_points(const std::array<int, 11>& points) { lab_points_ = points; }
+    // The soft defence's beta at a run step (Tuning::soft_beta, soft_from, soft_full).
+    double soft_beta(std::uint64_t run_step) const;
     double hp_factor(double minutes) const;   // an enemy's HPMAX factor at a run time
     // Guardians and the finale (4.4; the HUD of lane D, the records of lane F).
     bool finale() const { return finale_; }                  // LordKnightmon is in, the quest timer runs
@@ -528,6 +575,7 @@ private:
     void step_ending(Engine& engine);
     void step_running(Engine& engine);
     void update_factors(Engine& engine);
+    std::array<int, 7> own_stats(Engine& engine) const; // the soft defence's references (the form at the run level, the Plug Lab)
     void build_walkable(Engine& engine);
     bool spawn_point(Engine& engine, const Vec3f& centre, float lo, float hi, bool ahead, Vec3f& out, float visible_min = 0.0f);
     // The sectors round the player with a living enemy within gap_radius
@@ -737,6 +785,12 @@ private:
     double minute_contact_ = 0, minute_shot_ = 0, minute_poison_ = 0;
     double minute_near15_ = 0, minute_near30_ = 0;
     int minute_art_kills_ = 0, minute_tech_kills_ = 0;
+    // (Log-only, MinuteLog's late-run fields.)
+    double minute_min_hp_ = 1.0;
+    int minute_kills_normal_ = 0, minute_art_only_ = 0, minute_art_only_hits_ = 0, minute_misses_ = 0;
+    std::uint64_t awakened_at_ = 0;
+    int awakened_level_ = 0;
+    std::array<int, 11> lab_points_{}; // the Plug Lab's points (set_lab_points)
     std::uint64_t minute_trapped_ = 0, minute_steps_ = 0;
     std::string end_reason_ = "-";   // what ended the run (RunEnd's reason, retire, clear)
     std::string last_hit_family_;    // the last damaging hit's shooter (defeated_by)

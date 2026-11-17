@@ -118,7 +118,8 @@ bool OverflowDirector::spawn_guardian(Engine& engine, int stage) {
     if (!spawn_point(engine, me, t.guardian_distance - 6.0f, t.guardian_distance + 6.0f, true, point, 0.0f) &&
         !spawn_point(engine, me, 20.0f, t.guardian_distance + 20.0f, false, point, 0.0f))
         return false;
-    const float factor = elite ? t.elite_hp : stage == kFinale ? t.finale_hp : t.guardian_hp;
+    // (The phase Guardians by stage, round DO balance: the 10:00 one holds 1-2.5 minutes.)
+    const float factor = elite ? t.elite_hp : stage == kFinale ? t.finale_hp : t.guardian_stage_hp[std::size_t(std::clamp(stage, 1, 3) - 1)];
     // (The time's linear growth only, 1 + 0.10 a minute: with the crowd's
     // e^(0.08 x minutes) on top TonosamaGekomon had 75,878 HP at 15:00 and
     // LordKnightmon 203,930 at 20:00, and neither fell in five minutes of

@@ -768,6 +768,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
     };
     if (method == "BLPisHitCheck") {
         const auto* stats = target_stats();
+        // Data Overflow (H4, SURVIVAL.md 4.8): the late soft defence.
+        if (overflow_run_ && context && stats) stats = &overflow_->soften(*context, *stats);
         return number(!stats || fight::enemy_hits(*this, *stats, shooter_record(), bullet_kind) ? 1 : 0);
     }
     if (method == "BLPcalcKoukaMagic") {
@@ -782,6 +784,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         if (!stats || !model || !context) return number(0);
         auto* models = get<ModelCtrlManager>();
         auto* shooter = models && context ? models->find(context->shooter_name, context->shooter) : nullptr;
+        // Data Overflow (H4, SURVIVAL.md 4.8): the late soft defence.
+        if (overflow_run_) stats = &overflow_->soften(*context, *stats);
         auto result = fight::enemy_damage(*this, *stats, model->max_hp, shooter_record(), bullet_kind, down_of(shooter, 4),
                                           down_of(shooter, 1));
         if (cheats().damage_taken != 100 && result.damage > 0)
