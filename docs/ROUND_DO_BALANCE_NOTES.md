@@ -299,3 +299,17 @@ Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hi
 4. The start gear Armor Board + PWR Medal stays free from run 1 (H0L counts as a new player).
 5. Forms may differ within A3 (Veemon the hardest); a per-form factor only as the last ladder step.
 6. Fully upgraded, Normal is easy (K7L >= 85 %); Hard and Very Hard are the challenge after it (O4).
+
+### 3.6 Structure checks (M0)
+
+- The Plug Lab commit (fd0b3197) against ed94975e (an exported build of it), defaults: kite Agumon seed 1
+  c5a49886641b30fc both, human Dorumon seed 101 78060968fdc29feb both (E4). The same Plug Lab run twice (human
+  Dorumon seed 101, seven stats full): 490a917d2f528df5 both (E2); it lived to 21:06 (revision 1's flat Plug Lab:
+  15:06).
+- Start values 2 (d8ef8f99): the S0 keys give 52e34d6ed1cbaebd (kite Agumon seed 1) and c47b55c29e20d031 (kite
+  Dorumon seed 1) (E3); human Dorumon seed 101 twice 6aa006f8f3c1cc88 with 1,068 Sim Bits, human Veemon seed 101
+  with seven stats full twice e2518e026f84ff02 (cleared) with 2,319 (E2).
+- det.sh twice 4004f056 / 396cb219 on both commits (E1).
+- ctest: the overflow suites green on both commits (the gear test's Guardian keys now follow Tuning; it expected
+  6,6,6 on ed94975e and failed there).
+- The Plug Lab line of the lobby: the game font has no percent sign (T9 failed on "+5 %"), so it shows factors.
