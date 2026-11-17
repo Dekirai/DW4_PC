@@ -220,12 +220,50 @@ const char* plug_lab_key(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugKeys
 const char* plug_lab_name(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugNames[upcnt] : "?"; }
 int plug_lab_price(int steps) { return steps >= kPlugLabSteps ? 0 : kPlugLabPrice * (std::max(0, steps) + 1); }
 
+int plug_lab_bonus(int steps, int own_value) {
+    if (steps <= 0 || own_value <= 0) return 0;
+    return int(std::int64_t(own_value) * std::int64_t(steps) * kPlugLabStatPercent / 100);
+}
+
+double plug_lab_damage(int steps) { return 1.0 + double(std::max(0, steps) * kPlugLabDamagePercent) / 100.0; }
+
+int plug_lab_percent(int upcnt, int steps) { return std::max(0, steps) * (upcnt == 2 ? kPlugLabDamagePercent : kPlugLabStatPercent); }
+
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first) {
+    auto* sys = run.get<engine::GameSystem>();
+    if (!sys) return;
+    auto& player = sys->players[0];
+    const auto own = engine::GameSystem::grown_stats(run, player.stats.species, player.stats.level, std::array<int, 11>{});
+    const int old_max_hp = player.max_hp, old_max_mp = player.max_mp;
+    for (const int index : {0, 1, 3, 4, 5, 6}) { // (2, Strength: the damage factor)
+        const auto i = std::size_t(index);
+        const int target = plug_lab_bonus(steps[i], own[i]);
+        player.upcnt[i] += target - given[i];
+        given[i] = target;
+    }
+    sys->recalc_player(run, 0);
+    if (first) {
+        player.hp = player.max_hp;
+        player.mp = player.max_mp;
+    } else if (player.hp > 0) {
+        player.hp = std::min(player.max_hp, player.hp + std::max(0, player.max_hp - old_max_hp));
+        player.mp = std::min(player.max_mp, player.mp + std::max(0, player.max_mp - old_max_mp));
+    }
+    sys->store_species(0);
+}
+
 std::array<PlugLabRow, 7> plug_lab_rows(const OverflowProfile& profile, std::string_view model) {
     std::array<PlugLabRow, 7> rows{};
     for (std::size_t i = 0; i < 7; ++i) {
         const int upcnt = kPlugLabStats[i];
         const int steps = profile.plug_steps(model, upcnt);
-        rows[i] = {upcnt, plug_lab_name(upcnt), steps, steps * kPlugLabPoints, plug_lab_price(steps)};
+        rows[i] = {upcnt,
+                   plug_lab_name(upcnt),
+                   steps,
+                   steps * kPlugLabPoints,
+                   plug_lab_price(steps),
+                   plug_lab_percent(upcnt, steps),
+                   plug_lab_percent(upcnt, std::min(steps + 1, kPlugLabSteps))};
     }
     return rows;
 }

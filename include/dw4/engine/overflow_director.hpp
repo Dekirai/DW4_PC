@@ -537,6 +537,9 @@ public:
     // The Plug Lab's points of the run by UPCNT index (the host gives them to
     // the player; the late soft defence counts them in the references).
     void set_lab_points(const std::array<int, 11>& points) { lab_points_ = points; }
+    // The soft defence's references: the run form's own MHP, MMP, STR, DEF,
+    // WIS, SPI and SPD at the run level with the Plug Lab's points as UPCNT.
+    std::array<int, 7> own_stats(Engine& engine) const;
     // The soft defence's beta at a run step (Tuning::soft_beta, soft_from, soft_full).
     double soft_beta(std::uint64_t run_step) const;
     double hp_factor(double minutes) const;   // an enemy's HPMAX factor at a run time
@@ -578,7 +581,6 @@ private:
     void step_ending(Engine& engine);
     void step_running(Engine& engine);
     void update_factors(Engine& engine);
-    std::array<int, 7> own_stats(Engine& engine) const; // the soft defence's references (the form at the run level, the Plug Lab)
     void build_walkable(Engine& engine);
     bool spawn_point(Engine& engine, const Vec3f& centre, float lo, float hi, bool ahead, Vec3f& out, float visible_min = 0.0f);
     // The sectors round the player with a living enemy within gap_radius

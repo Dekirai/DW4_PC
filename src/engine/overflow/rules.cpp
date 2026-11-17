@@ -133,6 +133,7 @@ int OverflowRules::dealt(Engine& engine, const ModelScriptContext& context, int 
         source = -context.bullet_kind;
     }
     if (attribute >= 0 && attribute < 4) factor *= damage.element_factor[std::size_t(attribute)];
+    factor *= double(damage.lab_factor); // (the Plug Lab's Strength, every source; 1 without it)
     const int out = std::clamp(int(double(value) * factor), 1, 99999);
     tally.dealt_by[source] += out;
     if (director) director->damage_dealt(engine, context.name, context.index, source, out);
