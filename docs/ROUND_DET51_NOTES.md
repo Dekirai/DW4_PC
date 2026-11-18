@@ -68,3 +68,13 @@ Code of the merge commit 79f99a51.
   both exes as `dw4_game.exe` in the same folder beside the committed `lang/de`): det51's `rel` (f6cd9be9) against a
   copy of int-021's `build/r021/rel` of the fix stage (7039ab62, the code of a3f683b3 = 2f44debd): 20 of 20 pictures
   bytewise identical (`f1cmp.log`).
+- **APKs** (`apk.sh`: `android/gradlew-dw4.sh --offline --no-daemon -Pdw4.nativeJobs=6 --max-workers=1` at idle
+  priority in DW4_PC's own Gradle user home, no download): `assembleProfile -Pdw4.abis=arm64-v8a` (the Thor; 15 min 48 s,
+  `apk_profile_arm64-v8a.log`, 11.9 MB, md5 399dc6e8) and `assembleDebug -Pdw4.abis=x86_64` (the emulator; 5 min 4 s,
+  `apk_debug_x86_64.log`, 25.8 MB, md5 e54dea80); each with `libmain.so`, `libSDL3.so` and the committed
+  `lang/de` (`language.ini`, `textures.tsv`; no game.tsv). Copies in `build/m51/apk/`. No device used in this stage.
+- **Scenarios** (`marathon.sh`, `logs/marathon.log`: run.py under `python -I`, `--parallel 1`, BelowNormal, the load
+  gate `gate.ps1` before every batch (7 cores at normal priority); own mysqld on 3770 from this worktree's
+  `tools/online_test/.work`, test ports 61000-61099, loopback only; the client `scen/dw4_det51_dev.exe`, a copy of
+  `dev`, md5 28dfae56): `m_smoke` (W1 W4c W10 W31 S22b RGJ1) 6 of 6 passed on the first run (`scen_m_smoke.log`,
+  `run_20261118_160745`; every fingerprint tick reported by two or more clients equal).
