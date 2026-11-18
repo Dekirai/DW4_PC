@@ -886,12 +886,24 @@ shows the factor now and after the next step. A stat with all ten steps costs
 count less and less (diminishing returns, full from 15:00); what the Plug Lab
 bought always counts fully. LordKnightmon at 20:00 is the real test: its crowd
 stays at half for the whole finale, and it falls in two to three minutes to a
-Digimon that hits hard enough.
+Digimon that hits hard enough. The BIT Board's "bits +10 %" counts on the
+whole run's pay.
+
+**Progress from before 18.11.2026.** Earlier builds paid far more Sim Bits
+(one run could fill three Plug Lab stats). Gekomon notices such a progress
+file once, after its talk, and offers to recount the Plug Lab: *Recount the
+Plug Lab* sets every step back to 0 and gives the Sim Bits your runs would
+have earned now (records and bests stay; the old file is kept as
+`saves/overflow.dat.economy1`); *Keep my steps* keeps everything as it is. B
+leaves the question for the next talk.
 
 Nothing of a run reaches the story: the story engine waits and goes on bit for
 bit. The progress file is `saves/overflow.dat` (a `.bak` beside it). F1 >
 Gameplay *Show the simulator NPC* (settings.ini `[overflow] npc`) hides
-Gekomon, and F1 > Gameplay *Data Overflow (test)* starts a run directly.
+Gekomon, and F1 > Gameplay *Data Overflow (test)* starts a run directly. A run
+started from the command line with test keys (a bot, balance keys, another
+tier) is a practice run: its results say "not saved" and the progress file
+stays as it was.
 
 ## Content mods
 
