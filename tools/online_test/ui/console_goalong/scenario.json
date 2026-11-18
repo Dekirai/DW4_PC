@@ -1,0 +1,18 @@
+{
+  "desc": "round det51: Go along on the console F1 menu's Online page (ui/goalong in console style with Android's rules for b and c): a hosts Dry Land, b and c join it in stag0201 through the gate form; a walks into dng204b1 alone; b opens the menu with View, c with the menu, once the notice is up, and each presses A once: the offer's row has the focus and goes along; both arrive in dng204b1",
+  "timeout": 1500,
+  "clients": [
+    {"name": "a", "script": "a.txt", "registered": true, "card": "k10", "seed_story": true, "online_script": "a.script",
+     "env": {"DW4_PROMPTS": "xbox_one"}},
+    {"name": "b", "script": "b.txt", "registered": true, "card": "k10", "seed_story": true, "online_script": "b.script", "start": 3,
+     "env": {"DW4_PROMPTS": "dualsense", "DW4_ONLINE_AUTOCHOICE": "cursor", "DW4_ONLINE_AUTOCHOICE_DELAY_MS": "8000",
+             "DW4_MENU_STYLE": "console", "DW4_MENU_PLATFORM": "android", "DW4_MENU_TRACE": "1"},
+     "log_expect": ["^online: go along [(]offer [0-9]+[)] at frame", "^online-script: step .* log: b went along into dng204b1",
+                    "^menu: focus online#online\.go\.[0-9]+"]},
+    {"name": "c", "script": "c.txt", "registered": true, "card": "k10", "seed_story": true, "online_script": "c.script", "start": 6,
+     "env": {"DW4_PROMPTS": "switch_pro", "DW4_ONLINE_AUTOCHOICE": "cursor", "DW4_ONLINE_AUTOCHOICE_DELAY_MS": "8000",
+             "DW4_MENU_STYLE": "console", "DW4_MENU_PLATFORM": "android", "DW4_MENU_TRACE": "1"},
+     "log_expect": ["^online: go along [(]offer [0-9]+[)] at frame", "^online-script: step .* log: c went along into dng204b1",
+                    "^menu: focus online#online\.go\.[0-9]+"]}
+  ]
+}

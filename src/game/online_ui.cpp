@@ -801,6 +801,13 @@ void keyboard_popup(OnlineUiState::Keyboard& k) {
 
 } // namespace
 
+std::string online_play_time(std::int64_t seconds) { return play_time(seconds); }
+std::string online_clears_text(int clears) { return clears_text(clears); }
+const char* online_difficulty_name(int difficulty) { return kDifficulties[std::clamp(difficulty, 0, 2)]; }
+const char* online_visibility_name(int visibility) { return kVisibilities[std::clamp(visibility, 0, 2)]; }
+const char* online_enemy_mode_name(int mode) { return kEnemyModes[std::clamp(mode, 0, 2)]; }
+const char* online_zone_mode_name(int mode) { return kZoneModes[std::clamp(mode, 0, 1)]; }
+
 bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& value) {
     const auto number = [&](int& out, int lo, int hi) {
         char* end = nullptr;

@@ -23,6 +23,9 @@ struct Cheats;
 namespace dw4::save {
 class CardStore;
 }
+namespace dw4::game::online {
+class OnlineLobby;
+}
 
 namespace dw4::game {
 
@@ -30,6 +33,8 @@ class AchievementTracker;
 class CloudBackupPanel;
 class Languages;
 struct ModInfo;
+struct OnlineUiState;
+struct RoomLive;
 struct TexturePackPanel;
 
 // A line of text a page shows as it is, in a tone.
@@ -102,6 +107,15 @@ struct F1Actions {
     std::function<std::vector<InfoLine>()> session_lines;          // the Online tab's lines of the running branch
     std::function<std::vector<InfoLine>()> connection_lines;       // a room's connection (round 62)
     std::function<void()> end_session, net_close, leave_room, copy_log_path;
+    // The account and world screens (online_ui.hpp; the PC's F1 Online tab
+    // draws them, the console menu's Online page shows the same screens): the
+    // lobby (nullptr: this run has none), the screens' form fields and the
+    // requests game_main carries out (go along, the player card's Remove and
+    // Report, the visibility, Leave instance, Play's close), the world
+    // session's facts of this frame (nullptr: none).
+    std::function<online::OnlineLobby*()> online_lobby;
+    OnlineUiState* online_ui = nullptr;
+    std::function<const RoomLive*()> room_live;
     // ---- Developer
     std::function<std::string()> stage_info;
     std::function<bool()> game_paused;                             // F1 pauses the game now (the classic menu's pause uses it too)

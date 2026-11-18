@@ -3191,6 +3191,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.copy_log_path = [&] {
             if (online && online->log().is_open()) ImGui::SetClipboardText(online->log().path().string().c_str());
         };
+        // (The console menu's Online page: the same lobby, form fields and
+        // requests as the PC's F1 Online tab; the requests are carried out
+        // below the menus for both.)
+        f1.online_lobby = [&] { return lobby.get(); };
+        f1.online_ui = &online_ui;
+        f1.room_live = [&]() -> const dw4::game::RoomLive* { return online ? &last_room_live : nullptr; };
         f1.stage_info = [&] {
             return "Stage: " + engine.stage_name() + "  (" + engine.loader_state() + ")  frame " +
                    std::to_string((unsigned long long)(dw4::game::menu_still() ? 0 : engine.frame()));
@@ -4832,6 +4838,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const int key : ui_keys_down) ImGui::GetIO().AddKeyEvent(ImGuiKey(key), false);
                 ui_keys_down.clear();
                 for (const int key : ui_keys) ImGui::GetIO().AddKeyEvent(ImGuiKey(key), true);
+                // (... and the console menu's: it reads the keyboard's keys itself, as SDL's.)
+                if (console_shows)
+                    for (const int key : ui_keys)
+                        if (const SDL_Keycode code = dw4::game::console_key_of(key); code != SDLK_UNKNOWN && view.console_keys.size() < 64)
+                            view.console_keys.push_back(code);
                 ui_keys_down.swap(ui_keys);
                 // (A UI test run's controller keys count as a controller's.)
                 dw4::game::new_ui_frame(ui_script.loaded());
@@ -4932,6 +4943,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     dw4::game::ConsoleInput console_input{dw4::game::player1_menu_keys(view), view.console_keys, steady_seconds()};
                     view.console_keys.clear();
                     console.update(view, console_input);
+                    // (Its Online page shows the lobby: its refreshes run, as for the PC's tab.)
+                    if (console.page_path().rfind("online", 0) == 0) online_tab_now = true;
                     if (console.classic_requested()) {
                         // (Developer > Classic menu: the PC's F1 menu until it closes.)
                         console.closed(view);

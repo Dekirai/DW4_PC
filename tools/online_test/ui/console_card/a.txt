@@ -1,0 +1,42 @@
+# Round det51: the player card in the console F1 menu (ui/card in console style with Android's rules). a hosts in stag0101
+# (its pad script), b joins; a opens the menu on Online and b's card (the script's "card": the card's page, the focus on
+# Report), then works it with the console's keys: A on Report opens the reasons, A on Griefing sends it (the toast "Report
+# sent. Thank you."); the card again, Down to Remove, A shows the question (the focus on Cancel), Left, A removes b.
+open
+login $UI_A_NAME $UI_A_PASSWORD
+play
+wait-session
+wait-members 2 420
+sleep 3
+menu online
+wait 20
+shot c1_instance
+card $UI_B_NAME
+wait 20
+shot c2_card
+key pad-a
+wait 20
+shot c3_reasons
+key pad-a
+sleep 3
+wait 10
+shot c4_reported
+card $UI_B_NAME
+wait 20
+key pad-down
+wait 10
+key pad-a
+sleep 1
+wait 10
+shot c5_question
+key pad-left
+sleep 1
+key pad-a
+wait-members <=1 60
+sleep 2
+wait 10
+shot c6_removed
+menu close
+leave
+wait-left 60
+end
