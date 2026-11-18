@@ -78,4 +78,43 @@ Code of the merge commit 79f99a51.
   `tools/online_test/.work`, test ports 61000-61099, loopback only; the client `scen/dw4_det51_dev.exe`, a copy of
   `dev`, md5 28dfae56): `m_smoke` (W1 W4c W10 W31 S22b RGJ1) 6 of 6 passed on the first run (`scen_m_smoke.log`,
   `run_20261118_160745`; 703 fingerprint ticks reported by two or more clients, none differ); `m_w4` (W4 W4b W4d-W4i)
-  8 of 8 passed on the first run (`scen_m_w4.log`, `run_20261118_164106`; 202 fingerprint ticks compared, none differ).
+  8 of 8 passed on the first run (`scen_m_w4.log`, `run_20261118_164106`; 202 fingerprint ticks compared, none differ); `m_w7`
+  (W7 W7b-W7g) 7 of 7 passed on the first run (`scen_m_w7.log`, `run_20261118_170813`; 974 fingerprint ticks compared,
+  none differ). So 21 of 21, no repeat needed; the gate opened at 2.9-5.3 cores each time. Every mysqld of the runs
+  logged "Shutdown complete"; no process of this stage is left.
+
+**The merge's result**: every check green on the merge's code (79f99a51; the later commits notes only): builds, ctest
+83/83 twice, det 4004f056 / 396cb219 four times, st 17/17 in both languages, the menu scripts d1-d8 (d1 on its repeat),
+the PC's F1 20 of 20 identical with int-021's, both APKs, 21 of 21 scenarios. No fix commit was needed.
+
+### Left after the merge
+
+- int-021 moved on after the merge: 52ab8240 (notes only, `docs/ROUND_021_NOTES.md`) at the end of this stage; its fix
+  stage ships 0.2.1. The next merge takes its newer head (or main once 0.2.1 is there).
+- The protocol bump (51) is the next stage: `kSimMathAwaitsProtocolBump` false (or gone) and the protocol numbers
+  raised (online 50 -> 51, LAN `kProtocol` 43 with it, the relay's accepted range); Android's refusals of online, LAN with
+  another machine and the cloud backup and the LAN hello's own tag go with it (`cpu_gate.hpp`); the README's and
+  PLAYER_GUIDE's "a CPU with AVX2 and FMA3" requirement for online play no longer holds (the self-test is the gate).
+- Android has no HTTPS transport (`HttpWorker`: WinHTTP on Windows only, `online/http.hpp` `kHttpsTransport`): online
+  play, the online forms and the cloud backup on the Thor need one (by the platform's own API through JNI, with the
+  server pins), as the UX line's notes say: the FMA3 gate was only the reason the screens named.
+- The console F1's Online page does not know main's I1b features (Go along, the arrival prompt, the player card); needed
+  once Android may go online (docs/CONSOLE_MENU.md).
+- `--env DW4_NO_ERROR_BOX=1` through `dw4args`: int-021's R6 moved the pre-scan in `main()` before everything and it
+  reads `--env` wherever it stands, on every platform (Android's arguments are the dw4args); not checked on a device in
+  this stage (no device use).
+- The menu scripts' batch of three shares one exe folder and its `settings.ini` (d1's first run here): give each run its
+  own folder (harness only).
+
+### How to run (det51)
+
+Scripts in `build/m51/` (gitignored), copies adapted from int-021's `build/r021/`: `bld.cmd DIR TESTING [dev|nodev]`
+(Release, Ninja, -j6; the main checkout's FetchContent sources) through `builds.sh dev rel plain` (BelowNormal,
+`logs/bld_NAME_N.log`); `ctest.cmd DIR`; `checks.sh det st_en st_de` (det.sh twice on `off/dw4_det51_off.exe`, the save
+state suite `build/m51/st` on `off/dw4_det51_st.exe`, German with `build/m51/lang`: the committed `data/lang/de` plus the
+main checkout's git-ignored `local/lang/de/game.tsv`); `menu.sh [d1 ... d8]` (`tools/menu/run.sh d` on `menu/exe`);
+`f1cmp.sh shots NAME EXE` / `f1cmp.sh compare A B` (int-021's exe copied to `ref/`); `apk.sh` (both APKs); `scen.sh LOG
+ARGS...` (run.py, mysqld 3770, ports 61000-61099) and `marathon.sh [BATCH...]` (`m_smoke`, `m_w4`, `m_w7`, also
+`m_new021`; the gate `gate.ps1` before every batch, one repeat of a batch's failures, two infrastructure retries; `touch
+build/m51/marathon_stop` stops before the next batch). `android/local.properties` names the SDK and the main checkout's
+`build/Release/_deps` (gitignored).
