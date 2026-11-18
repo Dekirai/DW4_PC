@@ -1026,6 +1026,10 @@ void finale(const std::filesystem::path& data) {
                   "SkullGreymon 16,000 HP at 10:00, Anomalocarimon 17,609, LordKnightmon 92,400 at 20:00");
             check(d.guardian_alive_share == std::array<float, 4>{0.5f, 0.65f, 0.65f, 0.5f}, "A(t)'s share 0.5 / 0.65 / 0.65 / 0.5 while a Guardian lives");
             check(d.finale_half_steps == 300 * 60 && d.guardian_half_steps == 120 * 60, "the finale's share holds its five minutes, a phase Guardian's two");
+            // (Round DO balance's ladder step 4 and Diaboromon at 15:00: Pwr Up every 60 s from 10:00, its damage factor 0.30.)
+            const auto* diaboro = guardian_row("e_diabolo");
+            check(d.pwr_up_late_cooldown == 60 * 60 && d.pwr_up_late_from == 600 * 60, "Pwr Up's cooldown 60 s from 10:00");
+            check(diaboro && std::abs(diaboro->damage - 0.30f) < 1e-6f, "Diaboromon's damage factor 0.30");
         }
         check(has_event(director, "guardian e_mammos left"), "the phase Guardian still alive leaves for it");
         check(director.finale_left_steps() == int(1500 - director.run_steps()), "the quest timer counts to the run's end");

@@ -47,14 +47,16 @@ namespace {
 // Guardian's hit at most Tuning::guardian_clamp (30 %; round DO balance: the
 // phase Guardians' Tuning::stage_guardian_clamp, 15 %, the finale's 20 %).
 // Round DO balance: LordKnightmon's 0.4 is main's; a run takes the late
-// run's Tuning::finale_damage (0.25) instead.
+// run's Tuning::finale_damage (0.25) instead. Diaboromon 0.30 (main 0.45:
+// the kite Veemon fell to it 14-41 s after its entry at 15:00 in 5 of 12
+// runs, the 15 % clamp too).
 const std::vector<GuardianRow> kGuardians = {
     {"e_blosso", "Blossomon", 76, "dng101b2", 1, "e_ogre", 1.0f},
     {"e_mammos", "Mammothmon", 97, "dng102b3", 1, "e_ogre", 0.15f}, // (0.25 in the measurements: Guilmon fell to it at 5-6 minutes)
     {"e_skulgrey", "SkullGreymon", 187, "stag0202/separate/e_skulgrey.igb", 2, "e_tyrano", 1.0f},
     {"e_anomalo", "Anomalocarimon", 196, "dng205b3", 2, "e_tyrano", 1.0f},
     {"e_tonogeko", "TonosamaGekomon", 280, "stag0302/separate/e_tonogeko.igb", 3, "e_torta", 1.0f},
-    {"e_diabolo", "Diaboromon", 289, "dng309b4", 3, "e_torta", 0.45f},
+    {"e_diabolo", "Diaboromon", 289, "dng309b4", 3, "e_torta", 0.30f},
     {"e_ldknight", "LordKnightmon", 348, "dng412b4", 4, "e_megadra", 0.4f},
 };
 constexpr int kFinale = 4;

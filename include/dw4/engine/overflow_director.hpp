@@ -204,8 +204,12 @@ struct Tuning {
     // start), 60 s from 10:00 (still on: Giga to infinity last 42-54 s plus
     // INT) and 120 s from 10:00 (the human Agumon 1.5 minutes shorter, but
     // late hits over 35 % of MaxHP, the clamp, in 2 of 20 kite runs):
-    // docs/ROUND_O1B_E_NOTES.md 12.1.
-    int pwr_up_late_from = 600 * 60, pwr_up_late_cooldown = 0;
+    // docs/ROUND_O1B_E_NOTES.md 12.1. Round DO balance (ladder step 4 of its
+    // notes, the late run's table): 60 s from 10:00. Agumon's newcomer runs
+    // cleared 13 of 24 and ended past 21:30 in half of them with Pwr Up on
+    // for good; with 60 s from 10:00, 3 of 12 (Pwr Up is almost only
+    // Agumon's; 0 restores main's).
+    int pwr_up_late_from = 600 * 60, pwr_up_late_cooldown = 60 * 60;
     // The Violet Ring's return gate after the clear (4.4): g_dreturngate comes
     // gate_wait steps after LordKnightmon's fall (the enemies leave first) and
     // walking into its mat (matz01) ends the run; elsewhere, or with
@@ -226,8 +230,10 @@ struct Tuning {
     // "soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
     // third_phase=0 awaken_level=0 encircle_counts=16,16,16
     // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3 guardian_stage_clamp=0.3
-    // finale_hp=14 finale_clamp=0.3 finale_damage=0.4 finale_half=120" give
-    // main's run.
+    // finale_hp=14 finale_clamp=0.3 finale_damage=0.4 finale_half=120
+    // pwr_up_late=0,600 family_damage=e_diabolo:0.45" give main's run (Pwr
+    // Up's late cooldown above and Diaboromon's row in guardians.cpp are
+    // part of it too).
     // (D4, the late contact and shot knots, are contact_at / shot_at above.)
     // D1+D2, the late soft defence (OverflowRules::soften, 4.8): beta(t) =
     // soft_beta x clamp((t - soft_from) / (soft_full - soft_from), 0, 1) (run
