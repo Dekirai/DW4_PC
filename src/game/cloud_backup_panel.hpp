@@ -98,6 +98,7 @@ private:
     // The test run's report (stdout, DW4_MENU_CLOUD runs only): the login's
     // outcome once, the action's answer once (test_report).
     int test_stage_ = 0; // 0 none, 1 logging in, 2 login reported, 3 action sent, 4 action reported
+    std::string test_message_; // the action's answer (a later refresh clears the panel's line)
     void test_report();
 };
 
