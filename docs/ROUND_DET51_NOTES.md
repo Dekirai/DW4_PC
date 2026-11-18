@@ -161,3 +161,16 @@ transport" (`online_refusal_for(https_transport, development_server, self_test_f
   gate's refusal and "Log in, register and play from the title menu's Online.".
 - Tests: `tests/online_transport_tests.cpp` (new ctest `online_transport`), `tests/online_cpu_gate_tests.cpp` for the
   new rules.
+
+### Checks (as they ran)
+
+- PC builds `dev` / `rel` / `plain` in `build/t51` (Release, Ninja, -j6, BelowNormal): no error, `rel` 139 warnings as
+  before; ctest 84/84 in `dev` and `plain` (the new `online_transport`: 41 checks).
+- The emulator (`dw4cux33`, `-read-only`, the x86_64 debug APK with `-Pdw4.onlineDev=true`, md5 5b21b291, the stack of
+  `build/t51/t51_server.py` on mysqld 3778 and HTTPS 61150 / relay 61151 through `adb reverse`): the account forms
+  (register with the recovery code, log out, a wrong password, log in with Remember me), Play to the world's home
+  through the relay and back, the remembered login in a new process (the Keystore token, format 2), the cloud backup's
+  upload (revision 1, the server's SHA-256 the GCI's) and download into an empty card folder (byte-identical), a wrong
+  pin (refused in the handshake, nothing sent, the key the TrustManager computed = run.py's openssl pin), a silent
+  server (the 15 s timeout), HOME during a hanging request (cancelled at once), `--env DW4_NO_ERROR_BOX=1` through
+  dw4args (no box). Details in docs/ANDROID.md "The online transport", "Checks (18.11.2026)".
