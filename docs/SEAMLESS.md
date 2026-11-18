@@ -212,7 +212,7 @@ The room defaults below give way to 19.1's once round I1 lands.
 | Story while the owner is away: server setting, *drop* until the user decides, refused progress removed at the next barrier (question 2) | 8.6 |
 | The online character is uploaded when the save room writes and also automatically at stage changes and when leaving the room (question 3, answered) | 9 |
 | Difficulty, camera mode, light mode, randomizer and fast loading are room settings | 3.1, 10 |
-| Online needs a CPU with FMA3 until round S4 | 6.12 |
+| Online needs a CPU with FMA3 until round S4 (done by the determinism line: dw4::sim's MSL routines, the math self-test the gate since protocol 51, docs/ANDROID.md) | 6.12 |
 | The relay stays plain TCP with one-time HMAC tickets; UDP only if the S1 loss matrix demands it | 6.2, 6.4 |
 | The server's achievement catalogue adopts the client's 72 ids | 11 |
 | The direct `--host` / `--join` sessions stay as a LAN and test tool; F1 Online shows only rooms | 10 |
@@ -11389,7 +11389,7 @@ a hundred requests are one toast, not two hundred seconds of them).
 | A modified host client writes into guests' stories through the mirror | the mirror copies only what the guest's own STORY of the same visit also reported (19.8.6) |
 | A removed guest's modified client keeps sending STORY | its owner switches at the removal, its stage group is detached (19.6.6) |
 | Cheated characters among strangers | the Cheats tab fix before round I1 (19.25); round D's server character later; *Report player* from round I1b |
-| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b), 410 on `/rooms*` (19.18) |
+| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md), 410 on `/rooms*` (19.18) |
 | Free text | none anywhere; quick chat (I6) uses fixed phrases; reports pick a reason from a fixed list |
 
 ### 19.17 Server
