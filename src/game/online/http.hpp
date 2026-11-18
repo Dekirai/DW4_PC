@@ -9,8 +9,8 @@
 //
 // Pinning (the IP phase): the server's certificate is self-signed, so the
 // system's root store does not vouch for it. Each request ignores an unknown
-// CA and a name mismatch (never an expired certificate; WinHTTP also never a
-// revoked one), and after the TLS handshake, before any byte of the request
+// CA and a name mismatch (never an expired certificate), and after the TLS
+// handshake, before any byte of the request
 // (token, password) leaves the machine, the SHA-256 of the leaf certificate's
 // SubjectPublicKeyInfo is compared with the pins (WinHTTP: the SENDING_REQUEST
 // callback, which closes the request on a mismatch, WinHTTP error 12017 for
