@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
@@ -81,6 +82,12 @@ final class OnlineHttps {
     private static final Object sLock = new Object();
     private static boolean sBackground;
     private static final Set<HttpURLConnection> sActive = new HashSet<>();
+    /**
+     * The pinned path's name check: the pin replaces it (as WinHTTP's ignored
+     * CN). One instance, so the connection pool can reuse a connection (it
+     * compares the verifiers).
+     */
+    private static final HostnameVerifier PIN_NAMES = (host, session) -> true;
     /** One socket factory (one SSLContext, one TLS session cache) per pin list. */
     private static final Map<String, SSLSocketFactory> sPinnedFactories = new HashMap<>();
     private static SSLSocketFactory sChainFactory;
@@ -131,8 +138,7 @@ final class OnlineHttps {
             connection = https;
             if (pinned) {
                 https.setSSLSocketFactory(pinnedFactory(pins));
-                // (The pin replaces the name check, as WinHTTP's ignored CN.)
-                https.setHostnameVerifier((host, session) -> true);
+                https.setHostnameVerifier(PIN_NAMES);
             } else {
                 https.setSSLSocketFactory(chainFactory());
             }
@@ -179,6 +185,8 @@ final class OnlineHttps {
             if (Boolean.TRUE.equals(sMismatch.get())) {
                 result.pinMismatch = true;
                 result.error = utf8(MISMATCH_TEXT);
+                // (The key is a public value; the request's contents never left the device.)
+                Log.w(TAG, "online: the server's certificate key " + sSeenPin.get() + " is not pinned: the request was not sent");
             } else {
                 result.error = utf8(describe(e));
             }

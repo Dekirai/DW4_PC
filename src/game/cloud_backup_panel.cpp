@@ -48,6 +48,20 @@ void CloudBackupPanel::set_test(const std::string& account, const std::string& p
     remember_ = false;
     test_login_ = true;
     test_action_ = action;
+    test_stage_ = 1;
+}
+
+void CloudBackupPanel::test_report() {
+    if (test_stage_ == 1 && login_id_ == 0 && (logged_in_ || !login_message_.empty())) {
+        std::printf("cloud backup test: %s\n", logged_in_ ? ("logged in as " + account_name_).c_str() : ("not logged in: " + login_message_).c_str());
+        std::fflush(stdout);
+        test_stage_ = 2;
+    }
+    if (test_stage_ == 3 && cloud_ && cloud_->busy() == online::cloud::CloudBackup::Busy::none) {
+        std::printf("cloud backup test: %s: %s\n", cloud_->message_is_error() ? "failed" : "answer", cloud_->message().c_str());
+        std::fflush(stdout);
+        test_stage_ = 4;
+    }
 }
 
 void CloudBackupPanel::ensure_worker() {
@@ -195,10 +209,12 @@ void CloudBackupPanel::test_step(const save::CardStore& store) {
     if (!refusal_.empty()) return;
     poll();
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     if (test_action_.empty() || !cloud_ || !cloud_->known() || cloud_->busy() != online::cloud::CloudBackup::Busy::none) return;
     const auto action = std::exchange(test_action_, std::string());
     std::printf("cloud backup test: %s\n", action.c_str());
     std::fflush(stdout);
+    test_stage_ = 3;
     if (action == "upload") {
         if (const auto local = store.read(0)) cloud_->upload(*local);
     } else if (action == "download" && cloud_->overview()) {
@@ -218,6 +234,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         return;
     }
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     ImGui::PushTextWrapPos(0.0f);
     if (!logged_in_) {
         ImGui::TextDisabled("One backup of your local save per online account, plus its five earlier revisions.");
@@ -319,6 +336,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         const auto action = std::exchange(test_action_, std::string());
         std::printf("cloud backup test: %s\n", action.c_str());
         std::fflush(stdout);
+        test_stage_ = 3;
         if (action == "upload" && local) cloud.upload(*local);
         else if (action == "download" && overview) cloud.download(0, store, save::backup_folder(store));
     }
