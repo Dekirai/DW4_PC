@@ -118,3 +118,46 @@ ARGS...` (run.py, mysqld 3770, ports 61000-61099) and `marathon.sh [BATCH...]` (
 `m_new021`; the gate `gate.ps1` before every batch, one repeat of a batch's failures, two infrastructure retries; `touch
 build/m51/marathon_stop` stops before the next batch). `android/local.properties` names the SDK and the main checkout's
 `build/Release/_deps` (gitignored).
+
+## Lane det51-transport: the Android online transport (18.11.2026)
+
+Branch `det51-transport` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-transport`; scripts, builds and
+logs in `build/t51/` (gitignored); own resources: mysqld 3778-3779, loopback ports 61150-61199, the emulator AVD
+`dw4cux33` only (headless), no Thor. The lane `det51-gate` (protocol 51, the gate, the LAN tag, the console F1's Online
+parity) runs beside it; both touch `online/cpu_gate.hpp`: this lane's rule is "refused only without an HTTPS
+transport" (`online_refusal_for(https_transport, development_server, self_test_failure)`, `cloud_refusal_for
+(https_transport)`), the bump's gate (`kSimMathAwaitsProtocolBump`) and the LAN rules are left as they were for
+`det51-gate` to change.
+
+### The map (what the PC client uses)
+
+- REST: `HttpWorker` (`online/http.cpp`), one worker thread per user (the lobby, the cloud panel, the achievement queue,
+  the world run), WinHTTP: TLS 1.2/1.3, automatic proxy, timeouts 5/5/15/15 s, an answer cut at 8 MB, the pinned path
+  (unknown CA and CN ignored, the SPKI pin compared in the `SENDING_REQUEST` callback before any request byte).
+- The relay: plain TCP to the API's host on the port of `GET /status` (`online/transport.cpp`, POSIX already for
+  Android), a one-time HMAC ticket from the REST side; no TLS on the relay.
+- Pins: a CMake step into `dw4_online` (`DW4_ONLINE_PINS` / `local/online_pins.txt`), the development override
+  `DW4_ONLINE_SERVER` / `DW4_ONLINE_PIN` in `DW4_ONLINE_DEV` builds (loopback only).
+- The token: DPAPI (`online/token_store.cpp`), `saves/online/<account>.token` (Android: `private_root()`).
+
+### The change
+
+- `online/http.hpp`: `HttpsExchange`, `set_https_backend`, `https_transport()`, `request_url`, the limits as constants
+  both transports use; `HttpWorker::perform` keeps the shared rules (no pins: fail closed before the backend; a pin
+  mismatch is no answer; an empty error gets one; the body limit) and calls the backend, else the platform's own
+  (`perform_platform`: WinHTTP, unchanged apart from the constants).
+- `online/token_store.hpp`: `TokenProtector` (format, protect, unprotect), `platform_token_protector()` (DPAPI, format
+  1), `set_token_protector`, `tokens_remembered()`; the file header written little endian explicitly (the same bytes
+  as before on both platforms); a file of another format is not read.
+- Android: `OnlineHttps.java` (HttpsURLConnection, a pin TrustManager, TLS 1.2/1.3 only, the timeouts, the system
+  proxy, cancel on `onStop`), `OnlineTokens.java` (Android Keystore AES-256-GCM, server and account as associated
+  data, format 2), `platform_android.cpp` (`android_register_online_transport`: the classes through the app's class
+  loader, global references, the backend and the protector; called first in `main()`), `DW4Activity` (`onStop` /
+  `onStart`), `-Pdw4.onlineDev=true` in `android/app/build.gradle`.
+- Gates and texts: `online_refusal_for(https_transport, ...)`, `cloud_refusal_for(https_transport)`,
+  `kNoTransportRefusal`; `kAndroidRefusal` and `kAndroidCloudRefusal` gone; `online_refusal_first()` = no transport;
+  *Remember me* only where `tokens_remembered()` (the online screens, both cloud panels), "on this device" on
+  Android; "This PC cannot play online" / "This device ..." (`kThisMachineStart`); the console F1's Online page: the
+  gate's refusal and "Log in, register and play from the title menu's Online.".
+- Tests: `tests/online_transport_tests.cpp` (new ctest `online_transport`), `tests/online_cpu_gate_tests.cpp` for the
+  new rules.

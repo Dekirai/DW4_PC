@@ -40,7 +40,9 @@ import java.io.File;
  * (immersive, kept after the menu, HOME and back and a controller coming
  * again), the game's frame rate asked of the display, and memory warnings
  * passed on only when memory is short. Phase E: the second screen's panels
- * on the AYN Thor's lower screen (LowerScreen).
+ * on the AYN Thor's lower screen (LowerScreen). Phase D: the online
+ * client's HTTPS requests (OnlineHttps) stop with the game (onStop) and go
+ * out again with it (onStart).
  */
 public class DW4Activity extends SDLActivity {
     private static final String TAG = "DW4probe";
@@ -300,6 +302,7 @@ public class DW4Activity extends SDLActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        OnlineHttps.setBackground(false);
         if (mLowerScreen != null) {
             mLowerScreen.start();
         }
@@ -308,10 +311,13 @@ public class DW4Activity extends SDLActivity {
     /**
      * SDL pauses the game in onStop (Android 7+); the second screen's
      * surface goes before that (LowerScreen.stop: its end waits for a frame
-     * drawing into it), so the game's thread never meets it released.
+     * drawing into it), so the game's thread never meets it released. The
+     * online client's running HTTPS requests are cancelled with the game's
+     * pause (OnlineHttps.setBackground).
      */
     @Override
     protected void onStop() {
+        OnlineHttps.setBackground(true);
         if (mLowerScreen != null) {
             mLowerScreen.stop();
         }

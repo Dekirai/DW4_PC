@@ -1,6 +1,10 @@
 // Android only (docs/ANDROID.md): stdout and stderr into logcat, the
-// language packs from the APK's assets.
+// language packs from the APK's assets, the online client's transport
+// (OnlineHttps.java / OnlineTokens.java through JNI).
 #include "app_paths.hpp"
+
+#include "online/http.hpp"
+#include "online/token_store.hpp"
 
 #include <android/log.h>
 #include <jni.h>
@@ -10,6 +14,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <optional>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -183,6 +188,231 @@ std::atomic<bool> g_game_paused{false};
 } // namespace
 
 void android_note_game_paused(bool paused) { g_game_paused.store(paused); }
+
+// ---------------------------------------------------------------------------
+// The online transport (docs/ANDROID.md, "The online transport")
+// ---------------------------------------------------------------------------
+namespace {
+// The Java side, looked up once on SDL's thread through the app's class
+// loader (FindClass on another thread, the HTTP workers', would ask the
+// system's loader) and kept as global references: classes, methods and the
+// result's fields.
+struct OnlineJava {
+    jclass https = nullptr, tokens = nullptr, result = nullptr;
+    jmethodID request = nullptr, protect = nullptr, unprotect = nullptr;
+    jfieldID status = nullptr, body = nullptr, error = nullptr, pin_mismatch = nullptr, server_pin = nullptr;
+};
+OnlineJava g_online;
+
+JNIEnv* jni() { return static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv()); }
+
+bool clear_exception(JNIEnv* env) {
+    if (!env->ExceptionCheck()) return false;
+    env->ExceptionClear();
+    return true;
+}
+
+jclass app_class(JNIEnv* env, jobject loader, jmethodID load_class, const char* name) {
+    jstring text = env->NewStringUTF(name);
+    auto* found = static_cast<jclass>(env->CallObjectMethod(loader, load_class, text));
+    env->DeleteLocalRef(text);
+    if (clear_exception(env) || !found) return nullptr;
+    auto* global = static_cast<jclass>(env->NewGlobalRef(found));
+    env->DeleteLocalRef(found);
+    return global;
+}
+
+jbyteArray byte_array(JNIEnv* env, const void* data, std::size_t size) {
+    jbyteArray array = env->NewByteArray(jsize(size));
+    if (!array) return nullptr;
+    if (size) env->SetByteArrayRegion(array, 0, jsize(size), static_cast<const jbyte*>(data));
+    return array;
+}
+
+std::string array_bytes(JNIEnv* env, jbyteArray array) {
+    if (!array) return {};
+    const jsize size = env->GetArrayLength(array);
+    std::string out(std::size_t(size), '\0');
+    if (size) env->GetByteArrayRegion(array, 0, size, reinterpret_cast<jbyte*>(out.data()));
+    return out;
+}
+
+// Overwrites a Java array that held a secret (the token, the fields) before
+// it goes to the garbage collector.
+void wipe_array(JNIEnv* env, jbyteArray array) {
+    if (!array) return;
+    const jsize size = env->GetArrayLength(array);
+    if (size <= 0) return;
+    const std::vector<jbyte> zeros(std::size_t(size), 0);
+    env->SetByteArrayRegion(array, 0, size, zeros.data());
+}
+
+void wipe(std::string& secret) {
+    std::fill(secret.begin(), secret.end(), '\0');
+    secret.clear();
+}
+
+// HttpWorker's backend (online/http.hpp): runs on the worker's thread, which
+// SDL_GetAndroidJNIEnv attaches to the VM (SDL detaches it when it ends).
+online::HttpResponse java_https(const online::HttpsExchange& exchange) {
+    online::HttpResponse out;
+    JNIEnv* env = jni();
+    if (!env || !g_online.request) {
+        out.error = "no HTTPS transport (Java is not reachable)";
+        return out;
+    }
+    const auto& request = *exchange.request;
+    const auto& endpoint = *exchange.endpoint;
+    // The fields OnlineHttps.request takes, each NUL-terminated (a NUL inside
+    // one would shift the rest; HTTP headers have none).
+    std::vector<std::string> fields{request.method, exchange.url, exchange.user_agent, exchange.token, endpoint.pinned ? "1" : "0", ""};
+    for (std::size_t i = 0; i < endpoint.pins.size(); ++i) fields[5] += (i ? "," : "") + endpoint.pins[i];
+    for (const auto& [name, value] : request.headers) {
+        fields.push_back(name);
+        fields.push_back(value);
+    }
+    if (!request.content_type.empty()) {
+        fields.emplace_back("Content-Type");
+        fields.push_back(request.content_type);
+    }
+    std::string packed;
+    bool nul = false;
+    for (auto& field : fields) {
+        nul = nul || field.find('\0') != std::string::npos;
+        packed += field;
+        packed.push_back('\0');
+        wipe(field);
+    }
+    if (nul) {
+        wipe(packed);
+        out.error = "a request field holds a NUL byte";
+        return out;
+    }
+    if (env->PushLocalFrame(16) != 0) {
+        clear_exception(env);
+        wipe(packed);
+        out.error = "no memory for the request";
+        return out;
+    }
+    jbyteArray jfields = byte_array(env, packed.data(), packed.size());
+    wipe(packed);
+    jbyteArray jbody = byte_array(env, request.body.data(), request.body.size());
+    jobject result = nullptr;
+    if (jfields && jbody)
+        result = env->CallStaticObjectMethod(g_online.https, g_online.request, jfields, jbody, jint(online::kHttpConnectTimeoutMs),
+                                             jint(online::kHttpTransferTimeoutMs), jint(online::kHttpBodyLimit));
+    if (clear_exception(env) || !result) {
+        out.error = "the HTTPS request failed in Java";
+    } else {
+        out.status = int(env->GetIntField(result, g_online.status));
+        out.body = array_bytes(env, static_cast<jbyteArray>(env->GetObjectField(result, g_online.body)));
+        out.error = array_bytes(env, static_cast<jbyteArray>(env->GetObjectField(result, g_online.error)));
+        out.pin_mismatch = env->GetBooleanField(result, g_online.pin_mismatch) == JNI_TRUE;
+        out.server_pin = array_bytes(env, static_cast<jbyteArray>(env->GetObjectField(result, g_online.server_pin)));
+        clear_exception(env);
+    }
+    wipe_array(env, jfields);
+    env->PopLocalFrame(nullptr);
+    return out;
+}
+
+// The remembered logins' protection (online/token_store.hpp, format 2).
+std::optional<std::vector<unsigned char>> java_protect(const std::string& secret, const std::string& entropy) {
+    JNIEnv* env = jni();
+    if (!env || !g_online.protect) return std::nullopt;
+    if (env->PushLocalFrame(8) != 0) {
+        clear_exception(env);
+        return std::nullopt;
+    }
+    jbyteArray jsecret = byte_array(env, secret.data(), secret.size());
+    jbyteArray jentropy = byte_array(env, entropy.data(), entropy.size());
+    jobject sealed = jsecret && jentropy ? env->CallStaticObjectMethod(g_online.tokens, g_online.protect, jsecret, jentropy) : nullptr;
+    std::optional<std::vector<unsigned char>> out;
+    if (!clear_exception(env) && sealed) {
+        const std::string bytes = array_bytes(env, static_cast<jbyteArray>(sealed));
+        if (!bytes.empty()) out.emplace(bytes.begin(), bytes.end());
+    }
+    wipe_array(env, jsecret);
+    env->PopLocalFrame(nullptr);
+    return out;
+}
+
+std::optional<std::string> java_unprotect(const std::vector<unsigned char>& blob, const std::string& entropy) {
+    JNIEnv* env = jni();
+    if (!env || !g_online.unprotect) return std::nullopt;
+    if (env->PushLocalFrame(8) != 0) {
+        clear_exception(env);
+        return std::nullopt;
+    }
+    jbyteArray jblob = byte_array(env, blob.data(), blob.size());
+    jbyteArray jentropy = byte_array(env, entropy.data(), entropy.size());
+    auto* opened = jblob && jentropy ? static_cast<jbyteArray>(env->CallStaticObjectMethod(g_online.tokens, g_online.unprotect, jblob, jentropy))
+                                     : nullptr;
+    std::optional<std::string> out;
+    if (!clear_exception(env) && opened) {
+        out = array_bytes(env, opened);
+        wipe_array(env, opened);
+    }
+    env->PopLocalFrame(nullptr);
+    return out;
+}
+} // namespace
+
+bool android_register_online_transport() {
+    JNIEnv* env = jni();
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) {
+        std::fprintf(stderr, "online: no Java activity: the online client has no HTTPS transport\n");
+        return false;
+    }
+    bool ok = false;
+    if (env->PushLocalFrame(16) == 0) {
+        jclass activity_class = env->GetObjectClass(activity);
+        jclass class_class = env->FindClass("java/lang/Class");
+        jclass loader_class = env->FindClass("java/lang/ClassLoader");
+        jmethodID get_loader = class_class ? env->GetMethodID(class_class, "getClassLoader", "()Ljava/lang/ClassLoader;") : nullptr;
+        jmethodID load_class = loader_class ? env->GetMethodID(loader_class, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;") : nullptr;
+        jobject loader = get_loader && activity_class ? env->CallObjectMethod(activity_class, get_loader) : nullptr;
+        if (!clear_exception(env) && loader && load_class) {
+            g_online.https = app_class(env, loader, load_class, "org.dw4pc.game.OnlineHttps");
+            g_online.result = app_class(env, loader, load_class, "org.dw4pc.game.OnlineHttps$Result");
+            g_online.tokens = app_class(env, loader, load_class, "org.dw4pc.game.OnlineTokens");
+        }
+        if (g_online.https && g_online.result && g_online.tokens) {
+            g_online.request = env->GetStaticMethodID(g_online.https, "request", "([B[BIII)Lorg/dw4pc/game/OnlineHttps$Result;");
+            if (!clear_exception(env)) g_online.protect = env->GetStaticMethodID(g_online.tokens, "protect", "([B[B)[B");
+            if (!clear_exception(env)) g_online.unprotect = env->GetStaticMethodID(g_online.tokens, "unprotect", "([B[B)[B");
+            if (!clear_exception(env)) g_online.status = env->GetFieldID(g_online.result, "status", "I");
+            if (!clear_exception(env)) g_online.body = env->GetFieldID(g_online.result, "body", "[B");
+            if (!clear_exception(env)) g_online.error = env->GetFieldID(g_online.result, "error", "[B");
+            if (!clear_exception(env)) g_online.pin_mismatch = env->GetFieldID(g_online.result, "pinMismatch", "Z");
+            if (!clear_exception(env)) g_online.server_pin = env->GetFieldID(g_online.result, "serverPin", "[B");
+            ok = !clear_exception(env) && g_online.request && g_online.protect && g_online.unprotect && g_online.status && g_online.body &&
+                 g_online.error && g_online.pin_mismatch && g_online.server_pin;
+        }
+        clear_exception(env);
+        env->PopLocalFrame(nullptr);
+    } else {
+        clear_exception(env);
+    }
+    env->DeleteLocalRef(activity);
+    if (!ok) {
+        for (jclass held : {g_online.https, g_online.result, g_online.tokens})
+            if (held) env->DeleteGlobalRef(held);
+        g_online = OnlineJava{};
+        std::fprintf(stderr, "online: OnlineHttps / OnlineTokens not usable: the online client has no HTTPS transport\n");
+        return false;
+    }
+    online::set_https_backend(java_https);
+    online::TokenProtector protector;
+    protector.format = online::kTokenFormatAndroidKeystore;
+    protector.protect = java_protect;
+    protector.unprotect = java_unprotect;
+    online::set_token_protector(protector);
+    std::printf("online: HTTPS transport: the platform's javax.net.ssl through JNI (TLS 1.2/1.3, pinned); logins kept with the Android "
+                "Keystore\n");
+    return true;
+}
 
 } // namespace dw4::game
 

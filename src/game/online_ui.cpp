@@ -1,5 +1,8 @@
 #include "online_ui.hpp"
 
+#include "app_paths.hpp"
+#include "online/token_store.hpp"
+
 #include "button_prompts.hpp"
 
 #include "presence_data.hpp"
@@ -132,9 +135,9 @@ std::string lower(std::string text) {
     return text;
 }
 
-// The banner over every screen: the gate, a newer version, this PC's refusal.
-// (online_refusal_first: Android's refusal before anything else, as the
-// second screen's Online panel says it.)
+// The banner over every screen: the gate, a newer version, this machine's
+// refusal. (online_refusal_first: a build without a transport says its
+// refusal before anything else, as the second screen's Online panel says it.)
 void banner(online::OnlineLobby& lobby) {
     using online::Gate;
     if (online_refusal_first() && !lobby.refusal().empty()) {
@@ -152,7 +155,8 @@ void banner(online::OnlineLobby& lobby) {
     }
     if (gate == Gate::open && lobby.newer_version())
         wrapped_colored(kAccent, "A newer version of the game is available. This one still works with the server.");
-    if (!lobby.refusal().empty() && lobby.logged_in()) wrapped_colored(kWarn, "This PC cannot play online: " + lobby.refusal());
+    if (!lobby.refusal().empty() && lobby.logged_in())
+        wrapped_colored(kWarn, std::string(kThisMachineStart) + " cannot play online: " + lobby.refusal());
 }
 
 // The busy line and the message lines under the screen.
@@ -164,6 +168,16 @@ void footer(online::OnlineLobby& lobby) {
     if (!lobby.error().empty()) wrapped_colored(kError, lobby.error());
     if (!lobby.info().empty()) wrapped_colored(kGood, lobby.info());
 }
+
+// "Remember me on this PC" (this device on Android), and
+// what it keeps where (online/token_store.hpp: DPAPI, the Android Keystore).
+std::string remember_label() { return std::string("Remember me on ") + kThisMachine; }
+#ifdef SDL_PLATFORM_ANDROID
+constexpr const char* kRememberNote =
+    "Remember me keeps the login protected by this device's Android Keystore, for this app only; no password is stored.";
+#else
+constexpr const char* kRememberNote = "Remember me keeps the login protected for your Windows account in saves/online; no password is stored.";
+#endif
 
 void welcome(online::OnlineLobby& lobby) {
     wrapped("Play Digimon World 4 together over the DW4Online server: one online world, where up to four players share an "
@@ -185,16 +199,15 @@ void login(online::OnlineLobby& lobby, OnlineUiState& s) {
     bool submit = field("User name", "##login_name", s.login_name);
     submit |= secret("Password", "##login_password", s.login_password);
     label_cell("");
-    ImGui::Checkbox("Remember me on this PC", &s.login_remember);
+    if (online::tokens_remembered()) ImGui::Checkbox(remember_label().c_str(), &s.login_remember);
     ImGui::Spacing();
     if (button("Log in", !lobby.busy(), true) || (submit && !lobby.busy())) {
-        lobby.login(s.login_name, s.login_password, s.login_remember);
+        lobby.login(s.login_name, s.login_password, s.login_remember && online::tokens_remembered());
         wipe(s.login_password);
     }
     ImGui::SameLine();
     if (button("Back", !lobby.busy())) lobby.back();
-    if (s.login_remember)
-        wrapped_disabled("Remember me keeps the login protected for your Windows account in saves/online; no password is stored.");
+    if (s.login_remember && online::tokens_remembered()) wrapped_disabled(kRememberNote);
 }
 
 void register_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
@@ -204,14 +217,14 @@ void register_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
     submit |= secret("Password again", "##reg_again", s.reg_again);
     submit |= field("E-mail (optional)", "##reg_email", s.reg_email);
     label_cell("");
-    ImGui::Checkbox("Remember me on this PC", &s.reg_remember);
+    if (online::tokens_remembered()) ImGui::Checkbox(remember_label().c_str(), &s.reg_remember);
     // (0.2.1: true with and without e-mail on the server; the server sends none by default.)
     wrapped_disabled("User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is "
                      "optional and never shown to other players (the server's staff can see it); a server that sends e-mail uses it "
                      "only for password resets. The recovery code resets a forgotten password either way.");
     ImGui::Spacing();
     if (button("Register", !lobby.busy(), true) || (submit && !lobby.busy())) {
-        lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, s.reg_remember);
+        lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, s.reg_remember && online::tokens_remembered());
         if (lobby.busy()) {
             wipe(s.reg_password);
             wipe(s.reg_again);
@@ -878,9 +891,9 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         if (here) state.focus_pending = false;
     }
     banner(lobby);
-    // Android's refusal (online_refusal_first) is the whole screen: the
-    // device has no HTTPS transport (online/http.hpp), so no form below it
-    // could ever reach the server, and the server's state would only mislead.
+    // A build without a transport (online_refusal_first): its refusal is the
+    // whole screen, no form below it could ever reach the server
+    // (online/http.hpp), and the server's state would only mislead.
     if (online_refusal_first() && !lobby.refusal().empty() && !lobby.in_world()) {
         wrapped_disabled("Offline play is not affected.");
         return;
