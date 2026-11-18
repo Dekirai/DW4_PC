@@ -987,7 +987,9 @@ and a run paid 5 % of its 4,300-6,300 defeats at DW4's level band: 13,000-23,000
 
 All values are in `Tuning`'s "late run's balance table" (overflow_director.hpp), each with a request key; the S0
 keys of the notes give main's run hash again (52e34d6ed1cbaebd, kite Agumon seed 1; c47b55c29e20d031, kite
-Dorumon seed 1). Nothing changes before 9:00 (the p0 minute lines 1-8 are main's).
+Dorumon seed 1; since the review of revision 2 also `form_finale=none form_taken=none`). Nothing changes before
+9:00 (the p0 minute lines 1-8 are main's with the defaults too: the 5:00 Guardian keeps main's 30 % clamp; only an
+Awakening before 9:00 would wait for level 28, which no measured main run had).
 
 | Lever | Value | Key |
 | --- | --- | --- |
@@ -996,14 +998,15 @@ Dorumon seed 1). Nothing changes before 9:00 (the p0 minute lines 1-8 are main's
 | contact / shot knots at 0:00-20:00 | contact 0.7 / 1.0 / 1.3 / 2.5 / 2.7, shots 0.8 / 0.7 / 0.5 / 0.5 / 0.45 (14.3: the worst bare Corrupted hit at 25:00 under 35 %) | `contact=`, `shot=` |
 | phase 3's families | over 60 s, from half their damage | `third_phase=` |
 | encirclements 7:30 / 12:30 / 17:30 | 16 / 20 / 24 enemies | `encircle_counts=` |
-| the phase Guardians | HP x 6 / 8 / 6 (SkullGreymon 16,000 at 10:00), a hit at most 15 % of MaxHP, A(t) x 0.5 / 0.65 / 0.65 for at most two minutes; Diaboromon's damage factor 0.30 | `guardian_stage_hp=`, `guardian_stage_clamp=`, `guardian_alive=` |
+| the phase Guardians | HP x 6 / 8 / 6 (SkullGreymon 16,000 at 10:00), a hit of the 10:00 and 15:00 ones at most 15 % of MaxHP (the 5:00 one main's 30 %), A(t) x 0.5 / 0.65 / 0.65 for at most two minutes; Diaboromon's damage factor 0.30 | `guardian_stage_hp=`, `guardian_stage_clamp=`, `guardian_first_clamp=`, `guardian_alive=` |
 | the finale | LordKnightmon x 14 (92,400 HP at 20:00), its damage factor 0.25, a hit at most 20 %, A(t) x 0.5 for all five minutes | `finale_hp=`, `finale_damage=`, `finale_clamp=`, `finale_half=` |
 | the Awakening | from run level 28 too (about 13:15) | `awaken_level=` |
 | Pwr Up | every 60 s from 10:00 (15 s before; in practice Agumon's) | `pwr_up_late=` |
-| a form's own damage taken | none (the ladder's last lever) | `form_taken=` |
+| the forms' late factors (the ladder's last lever; the review of revision 2) | the damage taken from 9:00: Veemon x 0.85; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.6, Veemon x 1.6 (SURVIVAL.md 4.8) | `form_taken=`, `form_finale=` |
 
 The economy (SURVIVAL.md 8.1, one table in overflow_profile.hpp): 40 Sim Bits a full run minute, 1 % of the defeats
-leave 4-9 bits, the Guardians 100 / 150 / 200, the clear 500, all x the tier. The Plug Lab (8.2): a stat step +5 %
+leave 4-9 bits, the Guardians 100 / 150 / 200, the clear 500, all x the tier and x (100 + BITRITSU) / 100 (the BIT
+Board's +10 %, kept in hundredths). The Plug Lab (8.2): a stat step +5 %
 of the form's own value at the run level (Strength: +4 % on all damage dealt), prices unchanged (100 x n).
 
 The measurement (Normal, the Violet Ring, the human bot as a newcomer and the kite bot; notes 3.7): see the notes'

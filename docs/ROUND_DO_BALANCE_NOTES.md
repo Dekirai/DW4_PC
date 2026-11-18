@@ -462,3 +462,46 @@ Strength, Def. 10 steps each: +50 % / +50 % / x 1.4 damage / +50 %), its records
 Bits to the balance and to earned_total (561 + 2,209 = 2,770; 22,561 + 2,209 = 24,770) and writes `economy 2`
 with a `.bak` beside it. His Dorumon cleared 6 of 10 human runs and 10 of 10 kite runs, the damage taken 10-20
 0.35 (human) and 0.23 (kite) MaxHP a minute.
+
+## 4. The review of revision 2 (18.11.2026)
+
+A review of c28e0c59 (its own bot runs on seeds 121-130 and a per-form reading of M2) found eleven points. Each
+was checked against the code and the run summaries; all eleven hold. What was done:
+
+| # | Finding | Verdict | Fix |
+| --- | --- | --- | --- |
+| 1 | The user's own file under option A: his four full stats are +50 % MaxHP / MaxMP / Def. and x 1.4 damage under the percent rule; HUSER 6 of 10 clears, KUSER 10 of 10 (main: TIME UP), the damage taken 10-20 0.35 / 0.23: the complaint stays for him | holds | Gekomon asks an economy 1 file once (option B as the player's choice, 4.2); the default still changes nothing without his answer |
+| 2 | Every write said `economy 2`: the marker option B needs vanished at the first run or purchase, a later build's 3 was lowered | holds | a write keeps the file's own number; a new profile is 2 |
+| 3 | A fully upgraded Veemon clears too rarely (M2 4 of 10, the review 0 of 6; it dies in the finale with LordKnightmon at 28-76 % of its HP) | holds | the forms' late factors (4.3) |
+| 4 | A1 and D5 only pooled: Dorumon (the user's form) and Veemon as new players clear 0-1 of 40, the career model per form gives Dorumon 14 % / 57 % and Veemon 10 % / 23 % in runs 10 / 20 (target 20 % / 45 %) | holds | the forms' late factors (4.3); the evaluation prints the clears and the career per form |
+| 5 | The human Guilmon on seeds 121-130 weaker than in M2 (median end 13:19, a wall at 11-15 minutes) | holds as scatter | measured again in 4.4 (seeds 101-112) |
+| 6 | The BIT Board's +10 % paid nothing: int(a x 110 / 100) of 4-9 is a, and the minutes and Guardians never had it | holds | `BitTally`: BITRITSU on the minutes, the drops and the Guardians, in hundredths |
+| 7 | Mammothmon (62 % of the runs' first Guardian) lives 123 s median, up to 387 s, and moves the 10:00 Guardian; D2's runs under 550 at 10:00 | holds | not changed: the 5:00 Guardian is main's (guideline 1); D2 stays a documented miss |
+| 8 | Very Hard pays x 2 for only x 1.4 damage (4.3's HP and spawn factors are not built); `--overflow-run` without `--smoke-test` took every balance key and tier into `saves/overflow.dat` | holds | practice runs (`practice_key`): only a run the lobby could start counts in the player's file; the tiers' factors are O4's (SURVIVAL 15.5) |
+| 9 | "Nothing changes before 9:00" was not true: the 15 % clamp reached the 5:00 Guardian; the Awakening's level 28 could delay one before 9:00 | holds | the 5:00 Guardian keeps main's 30 % (`first_guardian_clamp`); the Awakening is documented (no main run awakened before 9:49) |
+| 10 | Revision 2 built finale levers beyond the ladder (`finale_damage` 0.25, `finale_clamp` 0.20, `finale_half` 300 s, Diaboromon 0.30, `family_damage=` on Guardians, `form_taken=`) without the user's approval; they ease the finale for everyone | holds | kept (without them the finale was a wall: M1, 3.7) and listed for the user's approval with this round's own new lever (4.3) |
+| 11 | The Normal maximum given three ways (SURVIVAL 2,400, overflow_profile.hpp 2,550, the model 2,405, measured 2,295) | holds | one statement: about 2,300 measured, the model's 2,405 |
+
+### 4.1 Structure (8a9bca21)
+
+- `OverflowProfile::serialize` writes the profile's own `economy` (tests: an old file is written back as 1, a new
+  one as 2, a 3 stays 3).
+- `BitTally` (overflow_profile.hpp): the driver credits time, Guardians and drops with the player's BITRITSU of the
+  moment, x (100 + BITRITSU) in hundredths; the summary's `bits_sources` line gains `bitritsu` (the board's part).
+  Without the board every sum is the old one (the same run hash and `meta_bits` for every bot configuration).
+- `practice_key` / `MetaStore::record_run(..., practice)`: a run with a bot, a balance key, `plug_lab=`, a tier
+  other than Normal, an unopened loadout or form is a practice run when the store is the player's own file (no
+  `DW4_OVERFLOW_PROFILE`): the results say "Practice run (KEY): not saved.", nothing is kept.
+- `Tuning::first_guardian_clamp` 0.30 (key `guardian_first_clamp=`): the 5:00 Guardian's clamp, main's.
+- The forms' late factors: `RunConfig::form_taken` from `Tuning::form_taken_from` (9:00) on, `RunConfig::form_finale`
+  on the form's hits on the finale's Guardian (`OverflowRules::Damage::guardian_dealt`). Keys `form_taken=`,
+  `form_finale=` replace the maps (`none`: empty). The S0 keys gain `form_finale=none form_taken=none`.
+
+### 4.2 The recount as the player's choice (a3b935af)
+
+Option A stays the default in the sense that nothing changes without the player: an economy 1 file with anything
+earned is asked once, after Gekomon's talk (two pages, "Recount the Plug Lab" / "Keep my steps", B asks again at
+the next talk). A recount sets every Plug Lab step to 0 and the balance and earned_total to what the file's totals
+pay in economy 2 (40 a full minute of total seconds, 0.065 a defeat, the Guardians by stage, 500 a clear), keeps
+records, totals, bests and loadouts, and first copies the file to `overflow.dat.economy1`. Either answer writes
+`economy 2`. The user's file: 40 steps, 1,000 + 414 + 450 = 1,864 Sim Bits.

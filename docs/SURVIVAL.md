@@ -416,7 +416,10 @@ simulation:
   finale 0.5 for all its five minutes); from 9:00 the late soft defence
   (4.8); from 10:00 Pwr Up comes every 60 s instead of 15 s (in practice
   Agumon's: its newcomer runs cleared half of the time with Pwr Up on for
-  good). Nothing changes before 9:00.
+  good). Nothing changes before 9:00: the 5:00 Guardian keeps main's 30 %
+  clamp (4.4; the review of revision 2 found it at 15 %), and only an
+  Awakening before 9:00 would wait for level 28 (6.5; no measured run with
+  main's values awakened before 9:49).
 
 ### 4.4 Corrupted enemies, Guardians, the finale
 
@@ -501,9 +504,12 @@ simulation:
 - **Round DO balance** (17.11.2026): the phase Guardians' HP factor by stage
   is 6 / 8 / 6 (`Tuning::guardian_stage_hp`; SkullGreymon 16,000 HP at
   10:00, Anomalocarimon 17,609; the 10:00 Guardian fell in 12-48 s on main,
-  with x 15 and x 10 it killed weak forms while it lived); a phase
-  Guardian's hit takes at most 15 % of MaxHP (`stage_guardian_clamp`; with
-  30 % Guardian 2 killed with 4-6 hits); Diaboromon's damage factor 0.30
+  with x 15 and x 10 it killed weak forms while it lived); a hit of the
+  10:00 or the 15:00 Guardian takes at most 15 % of MaxHP
+  (`stage_guardian_clamp`, key `guardian_stage_clamp=`; with 30 % Guardian 2
+  killed with 4-6 hits), the 5:00 Guardian's keeps main's 30 %
+  (`first_guardian_clamp`, key `guardian_first_clamp=`: nothing before 9:00
+  differs from main); Diaboromon's damage factor 0.30
   (0.45: it killed the kite Veemon 14-41 s after 15:00). **The finale** had
   become a wall (with x 16, LordKnightmon's own damage factor 0.4, the 30 %
   clamp and the half crowd for two minutes no configuration lived long in
@@ -581,7 +587,7 @@ kind lie on the floor; a drop that finds no RAM is credited at once instead).
 
 | Pickup | Model | From | Effect in the run |
 | --- | --- | --- | --- |
-| Bits | g_000bit (record 0) | 1 % of defeats (BIT Board's BITRITSU adds), crates | 4-9 bits x (100 + BITRITSU) / 100 (round DO balance: no level band; main paid DW4's band, 55-100 from level 19, and a run was worth three Plug Lab stats); until the run drops g_000bit itself the host credits them at the defeat (4.9) |
+| Bits | g_000bit (record 0) | 1 % of defeats (BIT Board's BITRITSU adds), crates | 4-9 bits, the BIT Board's BITRITSU on the run's whole income (8.1) (round DO balance: no level band; main paid DW4's band, 55-100 from level 19, and a run was worth three Plug Lab stats); until the run drops g_000bit itself the host credits them at the defeat (4.9) |
 | ¶ Data UP 5 / 20 / 100 | g_000xdata1 (records 1-3) | crates 5 % (5), Corrupted (20), Guardians (100) | fuel for chip power-ups (7.5) |
 | Plug | g_000xdata2 (records 4-25) | Corrupted, crates 20 % | +UPCNT of that stat for the run, as the Plug offer (Strength, Def., MaxHP, MaxMP, Wisdom, Spirit, Speed, ⊂⊃∪∩) |
 | Disks | g_000item (conItem) | Corrupted (HP Disk α 20 %), crates 15 %, Guardians (Recovery) | taken with A (the name label, as in the original) into the run's disk folder; used from the L item panel: HP Disk α/β/γ, MP Disk α/β/γ, Recovery |
@@ -615,9 +621,28 @@ returns). beta rises from 0 at 9:00 to 0.4 at 15:00 (`Tuning::soft_beta`,
 `soft_from`, `soft_full`; keys `soft=`, `soft_full=`). Guardians' hits (the
 finale's too), type 2 damage, BOUGYORITSU, the resistances and poison stay
 as they are; the story's combat is untouched (only lua_host's two Overflow
-branches call `OverflowRules::soften`). A per-form factor on the damage
-taken (`form_taken=FORM:F`, a request key) is the last lever of the notes'
-ladder; no form has one by default.
+branches call `OverflowRules::soften`).
+
+**The forms' late factors** (the last lever of the notes' ladder; the
+review of revision 2, 18.11.2026). The four Rookies came apart from 15:00
+on: LordKnightmon lost 0.47-0.71 % of its HP a second to Agumon and
+0.53-0.78 % to Guilmon, whose single-target Arts (the Cleaver's lines, the
+thrust's pierce) find its big body, but 0.26-0.39 % to Dorumon and
+0.20-0.41 % to Veemon, whose arcs aim at the nearest target or the densest
+group (the crowd around it); Veemon also took the most from 12:00 on. A new
+Dorumon or Veemon cleared 0-1 of 40 runs, a fully upgraded Veemon 4 of 16.
+So, from 9:00 only (the early game stays main's):
+
+| Form | Damage taken from 9:00 (`form_taken`) | Hits on the finale's Guardian (`form_finale`) |
+| --- | --- | --- |
+| Agumon | x 1 | x 0.85 |
+| Veemon | x 0.85 | x 1.6 |
+| Guilmon | x 1 | x 1 |
+| Dorumon | x 1 | x 1.6 |
+
+(`RunConfig::form_taken` from `Tuning::form_taken_from`, `RunConfig::
+form_finale` through `OverflowRules::Damage::guardian_dealt`; keys
+`form_taken=FORM:F,...`, `form_finale=FORM:F,...`, `none` for all 1.)
 
 **Hits keep the control (the run's player hit rule).** In DW4 every enemy
 hit sets SQ_SDMG, SQ_MDMG, SQ_LDMG or SQ_DDMG on the player by damage rank,
@@ -691,13 +716,20 @@ In every case:
   family), damage per ability, the highest hit, the build (the weapon
   reached, core, board, chips), Sim Bits earned and the new Data Records.
 - **Sim Bits** = the run's bits x the tier's factor, +500 for a clear (x
-  tier). The BIT Board already raised the bits in the run. Since round DO
-  balance the run's bits are its time, its Guardians and small drops (the
-  income table of 8.1); the results show "Bits N (time T, Guardians G,
-  drops D)".
+  tier). The BIT Board already raised the bits in the run (+10 % on all of
+  them, 8.1). Since round DO balance the run's bits are its time, its
+  Guardians and small drops (the income table of 8.1); the results show
+  "Bits N (time T, Guardians G, drops D)".
 - **Retire** keeps everything earned so far. Defeat and TIME UP keep it too:
   the simulator pays for the data either way.
 - The meta file is written once, when the results open (8.5).
+- **Practice runs** (the review of round DO balance revision 2): only a run
+  the lobby could start counts in the player's file (a Rookie or an opened
+  form, Normal, an opened loadout). A `--overflow-run` with any other key (a
+  bot, a balance key, `plug_lab=`, `tier=hard` / `veryhard` before O4 opens
+  the tiers) shows what it would pay and says "Practice run (KEY): not
+  saved."; the file stays as it was (`practice_key`). A test's own copy
+  (`DW4_OVERFLOW_PROFILE`) is written as before.
 
 ## 5. Digimon
 
@@ -1114,12 +1146,19 @@ it x the tier's factor (1 / 1.5 / 2):
 | Source | Sim Bits | Constant |
 | --- | --- | --- |
 | a full minute of the run clock (it stops in level-up windows and after the end) | 40 (Normal's 25:00: 1,000) | `kMinuteBits` |
-| a defeat (Guardians and LordKnightmon too) | 1 % chance of 4-9, x (100 + BITRITSU) / 100: 0.065 a defeat | `kDefeatBitsPercent`, `kDefeatBitsLow` / `High` |
+| a defeat (Guardians and LordKnightmon too) | 1 % chance of 4-9: 0.065 a defeat | `kDefeatBitsPercent`, `kDefeatBitsLow` / `High` |
 | a Guardian of stage 1 / 2 / 3 (5:00 / 10:00 / 15:00) | 100 / 150 / 200 | `kGuardianBits` |
 | the clear | 500 | `kClearBits` |
+| BITRITSU (the BIT Board's +10 %) | x (100 + BITRITSU) / 100 on the minutes, the drops and the Guardians, kept in hundredths (`BitTally`; pickups have it from DW4's own rule) | the gear's BITRITSU |
 
-Defeat, TIME UP and Retire keep everything; there is no hidden cap (the
-Normal maximum is about 2,400). Measured with the bots (notes 3.7; the drop
+(The review of revision 2: the board's +10 % was applied to each 4-9 bit
+drop with an integer division and paid nothing; now it reaches the whole
+income: a 25-minute run's 1,000 time bits become 1,100.)
+
+Defeat, TIME UP and Retire keep everything; there is no hidden cap (a
+Normal run pays at most about 2,300: the bots' most 2,295; the model of 25
+minutes, 7,000 defeats, three Guardians and the clear 2,405; the BIT Board
+adds 10 %). Measured with the bots (notes 3.7; the drop
 band was 5-14 until the finale could be won, then a new player's median
 was 1,660-1,730): a run that ends at 10-15 minutes pays about 870, at 15-20
 about 1,370, past 20:00 or TIME UP about 1,560, a clear about 2,150; a new
@@ -1218,6 +1257,23 @@ never to the real file. It is written when a run's results open, after a
 Plug Lab purchase, after a loadout change and after the first meeting. It
 is not part of the cloud backup or the online character.
 
+**The economy line and the recount** (round DO balance). `economy <n>` says
+which economy the file's Sim Bits were earned under: a file without it is
+1 (main a304d6c9 and before, where one run paid three full Plug Lab
+stats), a new profile is 2. A write keeps the file's own number (an old
+file stays 1 until its player answers the recount; a later build's 3 is
+never lowered). An economy 1 file with anything earned is asked once,
+after Gekomon's talk: "The simulator was recalibrated! ..." and "I can
+recount your Plug Lab: its N steps back to 0 for M Sim Bits. Records
+stay. Recount?" with "Recount the Plug Lab" / "Keep my steps" (B: asked
+again at the next talk). M is what the file's totals pay in economy 2 (40
+a full minute of its seconds, 0.065 a defeat, the Guardians by stage, 500
+a clear); a recount sets every Plug Lab step to 0 and the balance and the
+earned total to M, keeps the records, totals, bests and loadouts, and
+first copies the file to `overflow.dat.economy1` (the way back); either
+answer writes `economy 2`. The user's file of 07.11.2026 (four stats full
+from one run): 40 steps, M = 1,864.
+
 ```
 DW4OVERFLOW 1
 seen_intro 1
@@ -1271,8 +1327,9 @@ file (or the `.bak` of a damaged file) that is there but cannot be read
 the session is read only: it never writes (the results and the state
 message say "Not saved"), so the file and its `.bak` are never replaced by
 a new profile. Until the run drops g_000bit (4.7, O2) the run
-driver credits each defeat's bits itself (5 %, the original's band x
-BITRITSU, its own seeded generator), so the run's engine is not touched.
+driver credits each defeat's bits itself (round DO balance: 1 % of 4-9
+bits, its own seeded generator; BITRITSU on the whole income, 8.1), so the
+run's engine is not touched.
 
 ## 9. Screens
 
@@ -1941,7 +1998,12 @@ Since round DO balance: a fully upgraded form wins most Normal runs (14.2
 B), so Hard and Very Hard are the challenge for upgraded forms (their HP,
 damage and spawn factors of 4.3 stack on the late run's table; the tier's
 Sim Bits factor pays the extra risk). Endless must cap or lower the minute
-pay of 8.1 (40 a minute without end would make it the farm). A later unlock
+pay of 8.1 (40 a minute without end would make it the farm). Before O4
+opens the tiers in the lobby, both of 4.3's other factors must be built:
+the review of revision 2 measured Very Hard as it is (the damage x 1.4
+only, no HP or spawn factor) with a fully upgraded kite Guilmon: 3 of 3
+clears, 4,086-4,436 Sim Bits a run (x 2), a form in about nine runs. Until
+then a tier reaches the file only as a practice run (4.9: not saved). A later unlock
 shop (Digimon, stages, weapons, passives; a separate design round) prices
 against the income table of 8.1; every new offer or stage widens the pools,
 so 14.2's targets are measured again after it.
