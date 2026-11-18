@@ -50,9 +50,10 @@ struct RunRequest; // overflow_run.hpp
 inline constexpr int kProfileVersion = 1;
 // The economy a file's Sim Bits were earned under (its line "economy <n>";
 // a file without it: 1, main a304d6c9 and before, 5 % of the defeats at
-// DW4's level band). Every write of this build says 2 (the economy below).
-// Nothing acts on it (docs/ROUND_DO_BALANCE_NOTES.md option A: a file keeps
-// its Sim Bits and Plug Lab steps); a later recount (options B, C) would.
+// DW4's level band). A new profile is 2 (the economy below); a write keeps
+// the number the file had (an old file stays 1 until the player answers the
+// recount, a later build's number stays), so the recount's question
+// (recount_bits, docs/ROUND_DO_BALANCE_NOTES.md option B) still sees it.
 inline constexpr int kEconomyVersion = 2;
 
 // ---------------------------------------------------------------------------
@@ -251,12 +252,14 @@ struct RunReward {
 //   - kMinuteBits for every full minute of the run clock (it stops in the
 //     level-up windows and after the end; Normal's 25:00 pays 1,000);
 //   - kDefeatBitsPercent of the defeats (the Guardians' and LordKnightmon's
-//     too) leave kDefeatBitsLow .. kDefeatBitsHigh - 1 bits x (100 + BITRITSU)
-//     / 100 (0.065 a defeat);
+//     too) leave kDefeatBitsLow .. kDefeatBitsHigh - 1 bits (0.065 a defeat);
 //   - kGuardianBits by the Guardian's stage (1-3; the finale pays the clear);
-//   - kClearBits for the clear.
+//   - kClearBits for the clear;
+//   - the run's bits of these sources x (100 + BITRITSU) / 100 (the BIT
+//     Board's +10 %, BitTally; pickups have it from DW4's own rule).
 // Defeat, TIME UP and Retire keep everything (4.9). A Normal run pays about
-// 1,000-2,500 (the most about 2,550): a Plug Lab stat (5,500) is about four
+// 1,000-2,300 (the bots' most 2,295; the model of 25 minutes, 7,000 defeats,
+// three Guardians and the clear 2,405): a Plug Lab stat (5,500) is about four
 // new-player runs, a form (38,500) about twenty. (Main a304d6c9 paid 5 % of
 // the defeats at DW4's level band, 10-55 up to level 18 ... 566-1160: 13,000-
 // 23,000 a run, three full stats after one run.) The time is the base, so a
@@ -270,11 +273,24 @@ inline constexpr int kDefeatBitsPercent = 1;
 inline constexpr int kDefeatBitsLow = 4, kDefeatBitsHigh = 10;
 inline constexpr std::array<int, 3> kGuardianBits{100, 150, 200};
 inline constexpr int kClearBits = 500;
-// The bits of a defeat. Until the run drops g_000bit itself (O2) the driver
-// credits them at the defeat, with its own generator (`random`, a splitmix64
-// state seeded from the run's seed), so the run's engine and the director's
-// draws stay as they are.
-int defeat_bits(int bit_rate, std::uint64_t& random);
+// The bits of a defeat (before BITRITSU). Until the run drops g_000bit itself
+// (O2) the driver credits them at the defeat, with its own generator
+// (`random`, a splitmix64 state seeded from the run's seed), so the run's
+// engine and the director's draws stay as they are.
+int defeat_bits(std::uint64_t& random);
+// The run's bits by source as the driver credits them, each x (100 +
+// BITRITSU) / 100 kept in hundredths: the BIT Board's +10 % (SURVIVAL.md 7)
+// counts on the whole income, also on the drops' 4-9 bits (an integer x 110
+// / 100 of each would drop it). A run without BITRITSU: the plain sums.
+struct BitTally {
+    enum Source { time, guardians, drops };
+    std::array<std::int64_t, 3> raw{};   // the bits without BITRITSU
+    std::array<std::int64_t, 3> rated{}; // x (100 + BITRITSU), in hundredths
+    void add(Source source, int amount, int bit_rate);
+    std::int64_t part(Source source) const { return rated[std::size_t(source)] / 100; }
+    std::int64_t total() const { return (rated[0] + rated[1] + rated[2]) / 100; }
+    std::int64_t raw_total() const { return raw[0] + raw[1] + raw[2]; }
+};
 std::uint64_t bits_seed(std::uint32_t run_seed);
 // The bits of the run's full minutes (kMinuteBits x floor(seconds / 60)).
 std::int64_t minute_bits(double run_seconds);
@@ -323,6 +339,16 @@ std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_
 void apply_meta(const OverflowProfile& profile, RunRequest& request);
 // plug_lab=... back into points (absent or malformed: none).
 std::array<int, 11> parse_plug_lab(std::string_view text);
+// A run counts in the player's file only as the lobby could start it: a
+// Rookie or an opened form, tier=normal, an armor= / chip= this profile has
+// opened, nothing else. Any other key (bot=, a balance key, plug_lab=, a tier
+// before O4 opens them) makes a practice run (the review of round DO balance:
+// `--overflow-run tier=veryhard plug_lab=...` without --smoke-test paid x 2
+// into saves/overflow.dat): its results show what it would pay and the file
+// stays as it was (the driver; a test's own copy, DW4_OVERFLOW_PROFILE, is
+// written as before). The first such key; "" for a lobby's run. Call it
+// before apply_meta (which adds plug_lab= and gear_open= itself).
+std::string practice_key(const OverflowProfile& profile, const RunRequest& request);
 
 // ---------------------------------------------------------------------------
 // The store: the profile, its file and the writes of 8.5
@@ -361,8 +387,9 @@ public:
     BuyResult buy_plug(std::string_view model, int upcnt);
     bool set_last(std::string_view model, std::string_view tier);
     // A run's results opened: Sim Bits, records, bests (`date` yyyymmdd; 0:
-    // today). Saves.
-    RunReward record_run(const RunReport& report, std::int64_t date = 0);
+    // today). Saves. `practice` (practice_key): what the run would pay and
+    // meet, the profile and the file untouched.
+    RunReward record_run(const RunReport& report, std::int64_t date = 0, bool practice = false);
     const std::optional<RunReport>& last_report() const { return last_report_; }
     const RunReward& last_reward() const { return last_reward_; }
 

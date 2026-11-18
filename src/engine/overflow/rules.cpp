@@ -134,6 +134,9 @@ int OverflowRules::dealt(Engine& engine, const ModelScriptContext& context, int 
     }
     if (attribute >= 0 && attribute < 4) factor *= damage.element_factor[std::size_t(attribute)];
     factor *= double(damage.lab_factor); // (the Plug Lab's Strength, every source; 1 without it)
+    // (The run form's factor on the finale's Guardian, RunConfig::form_finale; 1 otherwise.)
+    if (damage.guardian_dealt != 1.0f && enemy_class(context.name, context.index) == EnemyClass::guardian)
+        factor *= double(damage.guardian_dealt);
     const int out = std::clamp(int(double(value) * factor), 1, 99999);
     tally.dealt_by[source] += out;
     if (director) director->damage_dealt(engine, context.name, context.index, source, out);

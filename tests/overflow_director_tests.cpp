@@ -911,8 +911,9 @@ void finale(const std::filesystem::path& data) {
         const auto& t = director.config().tuning;
         const int full = std::min(t.alive_cap, int(OverflowDirector::knots(t.alive_at, director.run_seconds() / 60.0)));
         check(director.alive_target() == full / 2, "A(t) halves while a Guardian lives (" + std::to_string(director.alive_target()) + " of " + std::to_string(full) + ")");
-        // Its clamp: a hit of three MaxHP takes the phase Guardians' stage_guardian_clamp (15 %;
-        // the finale's guardian_clamp, 20 %: below), counted apart.
+        // Its clamp: a hit of three MaxHP takes the 5:00 Guardian's first_guardian_clamp (main's
+        // 30 %; the 10:00 / 15:00 ones' stage_guardian_clamp 15 %, the finale's guardian_clamp 20 %:
+        // below), counted apart.
         auto* sys = engine.get<GameSystem>();
         const int max_hp = sys->players[0].max_hp;
         ModelScriptContext hit;
@@ -922,8 +923,8 @@ void finale(const std::filesystem::path& data) {
         hit.shooter = guardian_ram;
         const int clamps = rules.tally.clamps, guardian_clamps = rules.tally.guardian_clamps;
         const int taken = rules.taken(engine, hit, 0, max_hp, max_hp * 3);
-        check(taken == int(std::lround(double(max_hp) * double(t.stage_guardian_clamp))),
-              "a phase Guardian's hit takes at most 15 % of MaxHP (" + std::to_string(taken) + ")");
+        check(std::abs(t.first_guardian_clamp - 0.30f) < 1e-6f && taken == int(std::lround(double(max_hp) * double(t.first_guardian_clamp))),
+              "the 5:00 Guardian's hit takes at most 30 % of MaxHP, main's (" + std::to_string(taken) + ")");
         check(rules.last_taken.guardian_clamped && !rules.last_taken.clamped, "... as the Guardian clamp, not 14.2's");
         check(rules.tally.guardian_clamps == guardian_clamps + 1 && rules.tally.clamps == clamps, "guardian_clamps counts it, clamps does not");
         check(director.summary_text(engine).find("\nguardian_clamps " + std::to_string(rules.tally.guardian_clamps) + "\n") != std::string::npos,
@@ -965,6 +966,9 @@ void finale(const std::filesystem::path& data) {
         config.tuning.guardian_stage_hp = {2.0f, 15.0f, 6.0f};
         config.tuning.guardian_half_steps = 100;
         config.tuning.finale_half_steps = 250;
+        // (The late per-form taken factor, RunConfig::form_taken, from form_taken_from on: 700 here.)
+        config.form_taken = {{"p_agumon", 0.5f}};
+        config.tuning.form_taken_from = 700;
         auto run = start_run(data, config, true);
         until_started(run);
         auto& engine = *run.engine;
@@ -979,10 +983,19 @@ void finale(const std::filesystem::path& data) {
                   "A(t) x the stage 1 share while Mammothmon lives (" + std::to_string(director.alive_target()) + " of " + std::to_string(full) + ")");
             const double hp = double(db->number("enemy", 97, "HPMAX").value_or(0)) * 2.0 * (1.0 + double(t.hp_per_minute) * 300.0 / 3600.0 * 1001.0 / 1000.0);
             check(first && std::abs(double(first->max_hp) - hp) <= 0.01 * hp + 2.0, "its HP: the stage 1 factor (" + std::to_string(first ? first->max_hp : 0) + ")");
-            // (Round DO balance: a phase Guardian's hit clamp is stage_guardian_clamp, 15 %.)
-            check(std::abs(t.stage_guardian_clamp - 0.15f) < 1e-6f && run.rules->damage.guardian_clamp == t.stage_guardian_clamp,
-                  "a phase Guardian's clamp: 15 % of MaxHP");
+            // (Round DO balance: the 5:00 Guardian keeps main's clamp, 30 %; the 10:00 and 15:00
+            // ones stage_guardian_clamp, 15 %: the run of (3); no form factor before the finale.)
+            check(std::abs(t.stage_guardian_clamp - 0.15f) < 1e-6f && run.rules->damage.guardian_clamp == t.first_guardian_clamp,
+                  "the 5:00 Guardian's clamp: 30 % of MaxHP");
+            check(run.rules->damage.guardian_dealt == 1.0f, "no form factor on a phase Guardian");
         }
+        // form_taken: the time factor alone before form_taken_from, x 0.5 after it.
+        while (director.run_steps() < 690) run_step(run, false);
+        const double before_late = run.rules->damage.taken_factor / director.damage_factor(director.run_seconds() / 60.0);
+        while (director.run_steps() < 790) run_step(run, false);
+        const double after_late = run.rules->damage.taken_factor / director.damage_factor(director.run_seconds() / 60.0);
+        check(std::abs(before_late - 1.0) < 0.02 && std::abs(after_late - 0.5) < 0.02,
+              "form_taken only from form_taken_from on (" + std::to_string(before_late) + ", " + std::to_string(after_late) + ")");
         while (director.run_steps() < 1210) run_step(run, false);
         const auto bar = director.guardian_bar(engine);
         check(director.finale() && bar && bar->name == "LordKnightmon", "LordKnightmon comes at 4 phases (the finale)");
@@ -996,6 +1009,10 @@ void finale(const std::filesystem::path& data) {
             const auto lord = run.rules->damage.family_factor.find("e_ldknight");
             check(lord != run.rules->damage.family_factor.end() && std::abs(lord->second - 0.25f) < 1e-6f && t.finale_damage == lord->second,
                   "LordKnightmon's damage factor: finale_damage 0.25");
+            // The run form's factor on its hits on the finale (RunConfig::form_finale: Agumon's 0.85).
+            check(config.form == "p_agumon" && std::abs(run.rules->damage.guardian_dealt - 0.85f) < 1e-6f &&
+                      std::abs(run.rules->damage.guardian_dealt - director.config().form_finale.at("p_agumon")) < 1e-6f,
+                  "the finale's form factor: Agumon 0.85");
         }
         // The finale's share outlasts the phase Guardians' guardian_half_steps (100 here) to finale_half_steps (250).
         while (director.run_steps() < 1380) run_step(run, false);

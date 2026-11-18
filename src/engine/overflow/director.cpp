@@ -408,8 +408,10 @@ std::array<int, 7> OverflowDirector::own_stats(Engine& engine) const {
 void OverflowDirector::update_factors(Engine& engine) {
     if (!rules_ || !config_.tuning.time_scaling) return;
     rules_->damage.taken_factor = damage_factor(run_seconds() / 60.0);
-    if (const auto found = config_.form_taken.find(config_.form); found != config_.form_taken.end())
-        rules_->damage.taken_factor *= found->second; // (form_taken=, the last lever; empty by default)
+    // (RunConfig::form_taken from Tuning::form_taken_from on, the late per-form lever.)
+    if (const auto found = config_.form_taken.find(config_.form);
+        found != config_.form_taken.end() && clock_ >= std::uint64_t(std::max(0, config_.tuning.form_taken_from)))
+        rules_->damage.taken_factor *= found->second;
     rules_->damage.near_factor = knots(config_.tuning.contact_at, run_seconds() / 60.0);
     rules_->damage.far_factor = knots(config_.tuning.shot_at, run_seconds() / 60.0);
     // A new phase's families also come in softly: their damage rises from

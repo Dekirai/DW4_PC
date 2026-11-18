@@ -111,6 +111,23 @@ void damage_rules() {
               "Strength full: x 1.4 on an Art, a technique and any other hit (" + std::to_string(art_lab) + ", " + std::to_string(technique_lab) + ", " +
                   std::to_string(other_lab) + ")");
     }
+    // The run form's factor on the finale's Guardian (round DO balance, RunConfig::form_finale):
+    // guardian_dealt on every hit on a Guardian, nothing on the crowd.
+    {
+        OverflowRules boss;
+        boss.set_enemy_class("e_ldknight", 4, EnemyClass::guardian);
+        ModelScriptContext on_lord = art, on_crowd = art;
+        on_lord.name = "e_ldknight";
+        on_lord.index = 4;
+        on_crowd.name = "e_goburi";
+        on_crowd.index = 2;
+        check(boss.dealt(engine, on_lord, 1000, -1) == 2500 && boss.dealt(engine, on_crowd, 1000, -1) == 2500, "guardian_dealt 1: as before");
+        boss.damage.guardian_dealt = 1.6f;
+        boss.damage.lab_factor = 1.4f;
+        const int lord = boss.dealt(engine, on_lord, 1000, -1), crowd = boss.dealt(engine, on_crowd, 1000, -1);
+        check(std::abs(lord - 5600) <= 1 && std::abs(crowd - 3500) <= 1,
+              "guardian_dealt 1.6 on the Guardian only, with the Plug Lab's factor (" + std::to_string(lord) + ", " + std::to_string(crowd) + ")");
+    }
 
     ModelScriptContext enemy;
     enemy.bullet_kind = 70001;

@@ -256,9 +256,15 @@ struct Tuning {
     // Guardian lives (stages 1-3, the finale; at most guardian_half_steps) and
     // the phase Guardians' hit clamp (15 %; Guardian 2 took 4-6 hits to kill
     // at 30 %, Diaboromon killed the kite Veemon in 15-35 s at 20 %).
+    // (The clamp is the 10:00 and 15:00 Guardians'; the 5:00 one keeps main's
+    // 30 %, first_guardian_clamp, so nothing before 9:00 differs from main.)
     std::array<float, 3> guardian_stage_hp{6.0f, 8.0f, 6.0f};
     std::array<float, 4> guardian_alive_share{0.5f, 0.65f, 0.65f, 0.5f};
     float stage_guardian_clamp = 0.15f;
+    float first_guardian_clamp = 0.30f;
+    // When RunConfig::form_taken starts (9:00, with the soft defence: a
+    // form's early game stays main's).
+    int form_taken_from = 540 * 60;
     // The finale (revision 2's bots: with x 16, LordKnightmon's own damage
     // factor 0.4, the 30 % clamp and the half crowd for two minutes no
     // configuration lived long in it: the median defeat came 80-130 s after
@@ -389,9 +395,20 @@ struct RunConfig {
     Tuning tuning;
     std::map<std::string, float> family_damage; // a balance pass's own family damage factors (tables.inc otherwise; Guardians too)
     std::map<std::string, int> family_ring;     // ... and spawn rings (0-2, FamilyRow::ring)
-    // A balance pass's factor on the damage the run form takes (form_taken=FORM:F,...;
-    // round DO balance's last lever, SURVIVAL.md 4.8; empty: 1).
-    std::map<std::string, float> form_taken;
+    // The forms' late factors (round DO balance's last lever, SURVIVAL.md 4.8;
+    // a form not named: 1). The review of revision 2 measured the forms far
+    // apart from 15:00 on: LordKnightmon lost 0.47-0.71 % of its HP a second
+    // to Agumon and 0.53-0.78 % to Guilmon (single-target Arts: the Cleaver's
+    // lines and the thrust's pierce find its big body), but 0.26-0.39 % to
+    // Dorumon and 0.20-0.41 % to Veemon (arcs on the nearest target or the
+    // densest group, the crowd around it), and Veemon took the most from
+    // 12:00 on (the kite bot's median end 16:28, none of 20 reached the clear).
+    //   - form_taken: on the damage the form takes from Tuning::form_taken_from
+    //     (9:00) on; key form_taken=FORM:F,... (replaces the map; "none": all 1).
+    //   - form_finale: on every hit the form deals to the finale's Guardian
+    //     (LordKnightmon, or its elite fallback); key form_finale=FORM:F,... (alike).
+    std::map<std::string, float> form_taken{{"p_vmon", 0.85f}};
+    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.6f}, {"p_vmon", 1.6f}};
     // A test policy takes no Forge before this run step (the forge round's
     // measurement of a form without its early Forge): it takes the next line.
     int forge_from = 0;

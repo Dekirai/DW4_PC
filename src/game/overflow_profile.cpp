@@ -353,7 +353,7 @@ std::string OverflowProfile::serialize() const {
     out << "seen_intro " << (seen_intro ? 1 : 0) << '\n';
     out << "sim_bits " << sim_bits << '\n';
     out << "earned_total " << earned_total << '\n';
-    out << "economy " << kEconomyVersion << '\n'; // (every write of this build: its economy)
+    out << "economy " << std::max(1, economy) << '\n'; // (the file's own: an old file stays 1 until the recount's answer)
     out << "last " << last_form << ' ' << last_tier << '\n';
     for (const auto& [model, steps] : plugs) {
         std::string line;
@@ -659,7 +659,7 @@ std::string form_unlock_text(std::string_view model) {
 // ---------------------------------------------------------------------------
 // A run's end
 // ---------------------------------------------------------------------------
-int defeat_bits(int bit_rate, std::uint64_t& random) {
+int defeat_bits(std::uint64_t& random) {
     auto next = [&random] {
         // splitmix64 (the randomizer's and the director's pattern)
         std::uint64_t z = (random += 0x9E3779B97F4A7C15ull);
@@ -670,8 +670,14 @@ int defeat_bits(int bit_rate, std::uint64_t& random) {
     if (int(next() % 100) >= kDefeatBitsPercent) return 0;
     // (No level band any more: main's DW4 bands, items.cpp 803B13F8, paid
     // 55-100 from run level 19 and made a run worth three Plug Lab stats.)
-    const int amount = kDefeatBitsLow + int(next() % std::uint64_t(kDefeatBitsHigh - kDefeatBitsLow));
-    return std::max(0, amount * (std::max(-100, bit_rate) + 100) / 100);
+    return kDefeatBitsLow + int(next() % std::uint64_t(kDefeatBitsHigh - kDefeatBitsLow));
+}
+
+void BitTally::add(Source source, int amount, int bit_rate) {
+    if (amount <= 0) return;
+    const auto i = std::size_t(source);
+    raw[i] += amount;
+    rated[i] += std::int64_t(amount) * std::int64_t(std::max(-100, bit_rate) + 100);
 }
 
 std::int64_t minute_bits(double run_seconds) {
@@ -765,6 +771,24 @@ void apply_meta(const OverflowProfile& profile, RunRequest& request) {
         request.options.try_emplace("plug_lab", text);
     }
     if (const auto open = gear_open(profile); !open.empty()) request.options.try_emplace("gear_open", join(open));
+}
+
+std::string practice_key(const OverflowProfile& profile, const RunRequest& request) {
+    if (!request.bot.empty()) return "bot";
+    if (!rookie_form(request.form) && !form_unlocked(profile, request.form)) return "form";
+    Loadout loadout;
+    for (const auto& [key, value] : request.options) {
+        if (key == "tier") {
+            if (!value.empty() && value != "normal") return "tier"; // (the lobby has Normal only until O4)
+        } else if (key == "armor") {
+            loadout.armor = value;
+        } else if (key == "chip") {
+            loadout.chip = value;
+        } else {
+            return key;
+        }
+    }
+    return loadout_allowed(profile, loadout) ? std::string() : "loadout";
 }
 
 // ---------------------------------------------------------------------------
@@ -904,8 +928,13 @@ bool MetaStore::set_last(std::string_view model, std::string_view tier) {
     return save();
 }
 
-RunReward MetaStore::record_run(const RunReport& report, std::int64_t date) {
+RunReward MetaStore::record_run(const RunReport& report, std::int64_t date, bool practice) {
     last_report_ = report;
+    if (practice) {
+        OverflowProfile copy = profile_; // (what it would pay and meet; nothing kept)
+        last_reward_ = add_run(copy, report, date > 0 ? date : today());
+        return last_reward_;
+    }
     last_reward_ = add_run(profile_, report, date > 0 ? date : today());
     save();
     return last_reward_;
