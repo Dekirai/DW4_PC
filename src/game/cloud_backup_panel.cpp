@@ -57,8 +57,10 @@ void CloudBackupPanel::test_report() {
         std::fflush(stdout);
         test_stage_ = 2;
     }
+    if (test_stage_ == 3 && cloud_ && !cloud_->message().empty())
+        test_message_ = (cloud_->message_is_error() ? "failed: " : "answer: ") + cloud_->message();
     if (test_stage_ == 3 && cloud_ && cloud_->busy() == online::cloud::CloudBackup::Busy::none) {
-        std::printf("cloud backup test: %s: %s\n", cloud_->message_is_error() ? "failed" : "answer", cloud_->message().c_str());
+        std::printf("cloud backup test: %s\n", test_message_.empty() ? "answer: (none)" : test_message_.c_str());
         std::fflush(stdout);
         test_stage_ = 4;
     }
