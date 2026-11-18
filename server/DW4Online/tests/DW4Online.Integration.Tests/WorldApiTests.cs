@@ -37,7 +37,7 @@ public class WorldApiTests
         var body = await entered.Json();
         var ticket = body.GetProperty("relayTicket").GetString()!;
         Assert.Equal(ticket, body.GetProperty("ticket").GetString());
-        Assert.Equal(50, body.GetProperty("protocol").GetInt32());
+        Assert.Equal(51, body.GetProperty("protocol").GetInt32()); // (the world's protocol, 51 since round det51)
         Assert.Equal("player", body.GetProperty("role").GetString());
         Assert.Equal("member", body.GetProperty("relayRole").GetString());
         Assert.Equal(1, body.GetProperty("box").GetInt32());
