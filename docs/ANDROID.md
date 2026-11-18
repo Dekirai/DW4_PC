@@ -2791,6 +2791,54 @@ contents (tokens, passwords, saves).
   `kAndroidCloudRefusal`). The LAN texts stay with the LAN rules until the
   bump (`det51-gate`).
 
+### Checks (18.11.2026)
+
+Logs in the worktree's `build/t51/logs` (not committed).
+
+- **The PC**: the Release builds `dev` (`DW4_ONLINE_DEV` on, tests), `rel`
+  (off, no tests: the Windows program, 139 compiler warnings as before) and
+  `plain` (off, tests): ctest 84 of 84 in `dev` and `plain` (int-021's 81,
+  the determinism line's 2, the new `online_transport` with 41 checks;
+  `online_cpu_gate` 40 checks, `online_api` 90 with the DPAPI token file).
+- **The emulator** (`dw4cux33`, headless, `-read-only`, SwiftShader; the
+  x86_64 debug APK built with `-Pdw4.onlineDev=true`; the loopback stack of
+  `build/t51/t51_server.py`: this worktree's DW4Online server with run.py's
+  throw-away certificate and its own mysqld, HTTPS and relay reached through
+  `adb reverse`; the UI scripts of `tools/online_test/ui` in `dw4args` with
+  `--env DW4_RENDER=1`, the screens are drawn only in a run that draws):
+  1. The account forms over the title: the gate *open* over the pinned
+     HTTPS; *Register* with *Remember me* (the recovery code screen; logcat
+     "a key for remembered logins was made in the Android Keystore", the
+     token file `DW4TOKEN`, format 2, 75 bytes of blob); *Log out*; a wrong
+     password answered by the server ("User name or password is wrong.");
+     *Log in* with *Remember me*; *Play*: the relay's WELCOME (member 1), the
+     world's home instance (`wait-instance home`; the server: "Relay: account
+     2 entered the world as member 1"); *Leave*: "You went offline.".
+  2. A new start of the app with the same login folder: the remembered login
+     (the Keystore's token) logs in by itself, *Play* reaches the world again
+     (WELCOME, member 2).
+  3. The cloud backup from the console F1 (`DW4_OPEN_MENU=1`,
+     `DW4_MENU_PAGE=saves/cloud`, `DW4_MENU_CLOUD=account:password:upload`)
+     with a test checkpoint's GCI in slot A: "logged in", the upload made
+     revision 1 (90176 bytes, format gci, the server's SHA-256 the file's,
+     f6a4b6e9..., its box read: level 7).
+  4. `...:download` into an empty card folder: "Cloud backup revision 1 is
+     now your local save (slot A)."; the file byte for byte the uploaded one
+     (SHA-256 f6a4b6e9...).
+  5. A wrong `DW4_ONLINE_PIN`: the handshake is refused, logcat "the
+     server's certificate key A4YV... is not pinned: the request was not
+     sent" (the key the TrustManager computed is the pin run.py computed with
+     openssl from the same certificate), the gate *unreachable*.
+  6. A loopback server that accepts and never answers: the status request
+     ends after the read timeout (*checking* to *unreachable* in 14.9 s).
+  7. HOME while that request hangs: "the app went to the background: HTTPS
+     requests are cancelled until it is back (1 running)", back in front
+     "HTTPS requests go out again", the gate *unreachable* before the 15 s
+     timeout could have ended it.
+  8. `--env DW4_NO_ERROR_BOX=1` in `dw4args` (the leftover of
+     android-sync-020): a run with an unknown option ended at once without a
+     message box (int-021's pre-scan reads `--env` wherever it stands).
+
 ## The Thor
 
 Nothing is installed on the Thor without the owner's approval. The first
