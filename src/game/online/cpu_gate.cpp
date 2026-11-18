@@ -2,7 +2,6 @@
 
 #include "dw4/engine/sim_selftest.hpp"
 #include "http.hpp"
-#include "server_config.hpp"
 
 #include <cmath>
 
@@ -59,47 +58,60 @@ int crt_math_path() noexcept {
 #endif
 }
 
-std::optional<std::string> online_refusal_for(bool android, bool development_server, const char* self_test_failure) {
-    if (android) return std::string(kAndroidRefusal);
-    // Until the protocol bump: a development build's loopback server only
-    // (server_endpoint().development needs DW4_ONLINE_DEV and a loopback
-    // DW4_ONLINE_SERVER).
-    if (kSimMathAwaitsProtocolBump && !development_server) return std::string(kProtocolBumpRefusal);
-    // The simulation no longer calls the CRT's math routines (dw4::sim): the
-    // self-test is the condition, not crt_math_path() == 3.
-    if (self_test_failure) return std::string(kSelfTestRefusal) + self_test_failure + ").";
+std::string self_test_refusal(const char* what, bool android, const char* self_test_failure) {
+    return std::string(what) + " is not possible on this " + (android ? "device" : "computer") +
+           ": its math does not give the game's exact results, so a session with other players would part (math self-test: " +
+           (self_test_failure ? self_test_failure : "?") + "). Offline play is not affected.";
+}
+
+std::optional<std::string> online_refusal_for(bool https_transport, bool android, const char* self_test_failure) {
+    // (Nothing that needs the server works without a transport: online/http.hpp.)
+    if (!https_transport) return std::string(android ? kAndroidRefusal : kNoTransportRefusal);
+    // The simulation no longer calls the host's math routines (dw4::sim): the
+    // self-test is the condition, on every platform, not crt_math_path() == 3.
+    if (self_test_failure) return self_test_refusal("Online play", android, self_test_failure);
     return std::nullopt;
 }
 
 std::optional<std::string> online_cpu_refusal() {
-    if (kAndroidBuild) return online_refusal_for(true, false, nullptr);
     // (The self-test runs once at start-up, game_main.cpp; this reads its result.)
-    return online_refusal_for(false, server_endpoint().development, dw4::engine::sim_self_test_failure());
+    return online_refusal_for(kHttpsTransport, kAndroidBuild, dw4::engine::sim_self_test_failure());
 }
 
-std::optional<std::string> lan_refusal_for(bool android, bool peer_is_loopback) {
-    if (android && !peer_is_loopback) return std::string(kAndroidLanRefusal);
+std::optional<std::string> lan_refusal_for(bool android, const char* self_test_failure) {
+    if (self_test_failure) return self_test_refusal("LAN play", android, self_test_failure);
     return std::nullopt;
 }
 
-std::optional<std::string> lan_refusal(bool peer_is_loopback) {
-    if (auto refusal = lan_refusal_for(kAndroidBuild, peer_is_loopback)) return refusal;
-#ifdef DW4_ONLINE_DEV
-    const bool development = true;
-#else
-    const bool development = false;
-#endif
-    if (kSimMathAwaitsProtocolBump && !peer_is_loopback && !development) return std::string(kProtocolBumpRefusal);
-    return std::nullopt;
-}
+std::optional<std::string> lan_refusal() { return lan_refusal_for(kAndroidBuild, dw4::engine::sim_self_test_failure()); }
 
-std::optional<std::string> lan_game_problem_for(bool android, const std::string& guest_game) {
-    if (guest_game == lan_game_for(android)) return std::nullopt;
-    if (guest_game == lan_game_for(!android)) return std::string(android ? kAndroidLanRefusal : kPcLanAndroidRefusal);
+std::optional<std::string> lan_game_problem(const std::string& guest_game) {
+    if (guest_game == kLanGame) return std::nullopt;
     return std::string("Another game.");
 }
 
-std::optional<std::string> lan_game_problem(const std::string& guest_game) { return lan_game_problem_for(kAndroidBuild, guest_game); }
+std::optional<std::string> lan_hello_problem(std::uint32_t guest_protocol, std::uint32_t host_protocol, const std::string& guest_game,
+                                             std::uint64_t guest_hash, std::uint64_t host_hash) {
+    const std::string versions = " (LAN version " + std::to_string(guest_protocol) + ", the host's " + std::to_string(host_protocol) + ").";
+    if (guest_protocol < host_protocol) return "Your game is older than the host's: update it to play together" + versions;
+    if (guest_protocol > host_protocol) return "The host's game is older than yours: the host needs an update to play together" + versions;
+    if (auto problem = lan_game_problem(guest_game)) return problem;
+    if (guest_hash != host_hash) return std::string("Different game data.");
+    return std::nullopt;
+}
+
+std::string lan_rejection_text(const std::string& host_text) {
+    // (A host of LAN protocol 44 or newer names the versions itself.)
+    if (host_text == kOldHostRejection) return "The host's game is older than yours: the host needs an update to play together.";
+    return host_text;
+}
+
+std::optional<std::string> lan_refused_note(std::uint32_t guest_protocol, std::uint32_t host_protocol) {
+    const std::string versions = " (LAN version " + std::to_string(guest_protocol) + ", yours " + std::to_string(host_protocol) + ").";
+    if (guest_protocol < host_protocol) return "A player with an older game could not join: it needs an update" + versions;
+    if (guest_protocol > host_protocol) return "A player with a newer game could not join: update this game to play together" + versions;
+    return std::nullopt;
+}
 
 std::optional<std::string> cloud_refusal_for(bool android, bool https_transport) {
     if (android) return std::string(kAndroidCloudRefusal);

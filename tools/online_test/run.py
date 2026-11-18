@@ -114,7 +114,7 @@ BELOW_NORMAL = 0x00004000
 NO_WINDOW = 0x08000000
 NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: the server's own group (the harness never shares its console signals)
 PROTOCOL, DATA_HASH = 43, 1
-WORLD_PROTOCOL = 50  # the world's protocol (SEAMLESS.md 19.18; 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
+WORLD_PROTOCOL = 51  # the world's protocol (SEAMLESS.md 19.18; 51 since round det51, 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
 
 # The stand-in engine's timing for every client of a scenario (simulation: all must agree).
 ENTRY, DEPART = 120, 120
