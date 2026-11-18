@@ -577,6 +577,50 @@ void records_and_bits() {
         check(old->plug_steps("p_dorumon", 5) == 0 && old->serialize().find("\neconomy 1\n") != std::string::npos,
               "and it stays economy 1 (the recount's marker)");
     }
+    // The recount (option B, the player's answer in Gekomon's talk): a file like the
+    // user's (25:28 played, 6,373 defeats, Guardians of stages 1-3, no clear).
+    {
+        const char* file = "DW4OVERFLOW 1\nseen_intro 1\nsim_bits 561\nearned_total 22561\nlast p_dorumon normal\n"
+                           "plug p_dorumon mhp 10 mmp 10 str 10 def 10\nloadout p_dorumon armor armor_board chip pwr_medal\n"
+                           "form p_dorumon runs 2 best_time 25:01.5 best_level 40 best_defeats 6342\nrecord banker 20261107\n"
+                           "total defeat_e_anomalo 1\ntotal defeat_e_blosso 1\ntotal defeat_e_diabolo 1\ntotal defeats 6373\n"
+                           "total guardians 3\ntotal runs 2\ntotal seconds 1528\nend\n";
+        bool whole = false;
+        const auto old = ov::OverflowProfile::parse(file, &whole);
+        check(old && whole && ov::recount_offered(*old) && ov::plug_steps_total(*old) == 40, "an economy 1 file with steps is asked");
+        // 25 full minutes 1,000 + 6,373 x 0.065 = 414 + 100 + 150 + 200.
+        check(ov::recount_bits(*old) == 1000 + 414 + 450, "its recount: " + std::to_string(ov::recount_bits(*old)));
+        auto yes = *old, no = *old;
+        ov::answer_recount(yes, true);
+        check(yes.plugs.empty() && yes.sim_bits == 1864 && yes.earned_total == 1864 && yes.economy == ov::kEconomyVersion &&
+                  yes.record("banker") && yes.total("defeats") == 6373 && yes.form("p_dorumon")->best_level == 40 &&
+                  yes.loadout("p_dorumon") == ov::Loadout{"armor_board", "pwr_medal"} && !ov::recount_offered(yes),
+              "Recount: the steps to 0, the balance 1,864; records, totals, bests and the loadout stay; asked once");
+        ov::answer_recount(no, false);
+        check(no.plug_steps("p_dorumon", 0) == 10 && no.sim_bits == 561 && no.economy == ov::kEconomyVersion && !ov::recount_offered(no),
+              "Keep: everything stays, asked once");
+        check(!ov::recount_offered(ov::OverflowProfile{}), "a new profile is never asked");
+        ov::OverflowProfile clears;
+        clears.economy = 1;
+        clears.earned_total = 5;
+        clears.totals["clears"] = 2;
+        clears.totals["defeat_e_ldknight"] = 2;
+        check(ov::recount_bits(clears) == 1000, "a clear pays 500, LordKnightmon nothing of its own");
+        // MetaStore: the recount keeps the economy 1 file as <file>.economy1 (once).
+        const fs::path dir = fs::temp_directory_path() / "dw4_overflow_recount_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        { std::ofstream(dir / "overflow.dat", std::ios::binary) << file; }
+        ov::MetaStore store;
+        store.open(dir / "overflow.dat");
+        check(store.answer_recount(true) && store.profile().sim_bits == 1864 && store.profile().plugs.empty(), "the store recounts and saves");
+        check(read(dir / "overflow.dat.economy1") == file, "the old file is kept as overflow.dat.economy1");
+        ov::MetaStore again_store;
+        again_store.open(dir / "overflow.dat");
+        check(again_store.profile().economy == 2 && again_store.profile().sim_bits == 1864 && !again_store.answer_recount(true),
+              "it reads back as economy 2 and is not asked again");
+        fs::remove_all(dir);
+    }
 
     ov::OverflowProfile p;
     // A run that meets nothing.

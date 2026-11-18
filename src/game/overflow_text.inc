@@ -27,6 +27,13 @@ DW4_OVERFLOW_TEXT(back_time, "Welcome back! You lasted %s.|Not bad at all!")
 DW4_OVERFLOW_TEXT(back_clear, "Welcome back! Simulation|complete! You beat the whole|thing!")
 DW4_OVERFLOW_TEXT(back_gekomon, "Welcome back! Beaten by a|Gekomon? I will pretend I did|not see that.")
 DW4_OVERFLOW_TEXT(back_time_up, "Welcome back! Time ran out on|LordKnightmon, but you got that|far. Not bad at all!")
+// The recount of an old economy's file (round DO balance option B), asked once after the talk.
+DW4_OVERFLOW_TEXT(recount_1, "The simulator was recalibrated!|Sim Bits now come with the time,|the Guardians and the clear.")
+DW4_OVERFLOW_TEXT(recount_2, "I can recount your Plug Lab: its|%d steps back to 0 for %d Sim|Bits. Records stay. Recount?")
+DW4_OVERFLOW_TEXT(recount_yes, "Recount the Plug Lab")
+DW4_OVERFLOW_TEXT(recount_no, "Keep my steps")
+DW4_OVERFLOW_TEXT(recount_done, "Done! Your Plug Lab starts over|with %d Sim Bits. Your records|and bests stay.")
+DW4_OVERFLOW_TEXT(recount_kept, "Your steps stay as they are. I|will not ask again.")
 
 // How does it work? (3.4: four pages: controls, the weapon ladder,
 // techniques, gear).

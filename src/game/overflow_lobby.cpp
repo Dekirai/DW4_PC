@@ -101,6 +101,7 @@ void LobbyMenu::open(bool crowd, const LobbyMeta& meta, const std::optional<RunS
     intro_ = false;
     frames_ = 0;
     screen_ = LobbyScreen::talk;
+    recount_next_ = false;
     if (crowd) {
         pages_.push_back(std::string(text(Text::crowd)));
         closing_ = true;
@@ -112,7 +113,21 @@ void LobbyMenu::open(bool crowd, const LobbyMeta& meta, const std::optional<RunS
     } else if (back) {
         pages_.push_back(welcome_back(*back));
     }
-    if (pages_.empty()) to_choice();
+    recount_next_ = meta.recount_offer;
+    if (pages_.empty()) after_talk(meta);
+}
+
+void LobbyMenu::after_talk(const LobbyMeta& meta) {
+    if (!recount_next_) {
+        to_choice();
+        return;
+    }
+    // (Round DO balance option B: an old economy's file; Recount or Keep, B asks again next time.)
+    recount_next_ = false;
+    screen_ = LobbyScreen::recount;
+    pages_ = {std::string(text(Text::recount_1)), format(Text::recount_2, meta.recount_steps, meta.recount_bits)};
+    page_ = 0;
+    cursor_ = 0;
 }
 
 void LobbyMenu::enter_select(const LobbyMeta& meta) {
@@ -186,8 +201,29 @@ LobbyAction LobbyMenu::input(const MenuKeys& keys, const LobbyMeta& meta) {
                     intro_ = false;
                     action.kind = LobbyAction::Kind::intro_seen;
                 }
-                to_choice();
+                after_talk(meta);
             }
+        }
+        break;
+    case LobbyScreen::recount:
+        // Two pages, the second with "Recount the Plug Lab" / "Keep my steps"; B leaves
+        // the question for the next talk.
+        if (keys.b) {
+            to_choice();
+            break;
+        }
+        if (page_ + 1 < int(pages_.size())) {
+            if (keys.a) ++page_;
+            break;
+        }
+        if (keys.up || keys.down) cursor_ = 1 - cursor_;
+        if (keys.a) {
+            action.kind = LobbyAction::Kind::recount;
+            action.stat = cursor_ == 0 ? 1 : 0;
+            screen_ = LobbyScreen::talk;
+            pages_ = {cursor_ == 0 ? format(Text::recount_done, meta.recount_bits) : std::string(text(Text::recount_kept))};
+            page_ = 0;
+            closing_ = false;
         }
         break;
     case LobbyScreen::choice:
@@ -517,6 +553,15 @@ void draw_lobby_menu(SimUi& ui, const LobbyMenu& menu, const LobbyMeta& meta, st
                                                std::string(text(Text::choice_records)), std::string(text(Text::choice_help)),
                                                std::string(text(Text::choice_leave))};
         list_window(ui, 360, 170, 240, choices, menu.cursor());
+        break;
+    }
+    case LobbyScreen::recount: {
+        // (Round DO balance option B: the question's last page carries the two answers.)
+        if (menu.pages().empty()) break;
+        const bool asking = menu.page() + 1 >= int(menu.pages().size());
+        talk_window(ui, menu.pages()[std::size_t(menu.page())], !asking, frame, open, face);
+        if (asking)
+            list_window(ui, 340, 230, 260, {std::string(text(Text::recount_yes)), std::string(text(Text::recount_no))}, menu.cursor());
         break;
     }
     case LobbyScreen::select: draw_select(ui, menu, meta); break;
