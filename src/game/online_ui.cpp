@@ -180,9 +180,9 @@ constexpr const char* kRememberNote = "Remember me keeps the login protected for
 #endif
 
 void welcome(online::OnlineLobby& lobby) {
-    wrapped("Play Digimon World 4 together over the DW4Online server: one online world, where up to four players share an "
-            "instance. Everyone plays an online character that starts from zero and is saved on the server; your own save on this "
-            "PC is not used online.");
+    wrapped((std::string("Play Digimon World 4 together over the DW4Online server: one online world, where up to four players share an "
+                        "instance. Everyone plays an online character that starts from zero and is saved on the server; your own save on ") +
+            (std::string(kThisMachine) + " is not used online.")).c_str());
     ImGui::Spacing();
     const bool open = lobby.gate() == online::Gate::open;
     if (button("Log in", open && !lobby.busy(), true)) lobby.go(Screen::login);
@@ -292,7 +292,7 @@ void account(online::OnlineLobby& lobby) {
             ImGui::TextUnformatted(info->created_at.substr(0, 10).c_str());
         }
     }
-    label_cell("This PC");
+    label_cell(kThisMachineStart);
     ImGui::TextUnformatted(lobby.remembered() ? "remembers the login" : "forgets the login when the game ends");
     ImGui::SeparatorText("Online character");
     if (const auto& c = lobby.character()) {
@@ -688,7 +688,9 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                               "saved online.")
                                  .c_str());
         else
-            wrapped_disabled("Your online character starts new: Play takes you to Create Digimon (your save on this PC is not used).");
+            wrapped_disabled((std::string("Your online character starts new: Play takes you to Create Digimon (your save on ") + kThisMachine +
+                              " is not used).")
+                                 .c_str());
     }
     if (const auto& counts = lobby.world_counts())
         ImGui::TextDisabled("Online now: %d %s, %d %s", counts->players, counts->players == 1 ? "player" : "players", counts->instances,

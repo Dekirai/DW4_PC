@@ -95,6 +95,10 @@ private:
     int confirm_revision_ = 0;
     bool test_login_ = false;
     std::string test_action_;
+    // The test run's report (stdout, DW4_MENU_CLOUD runs only): the login's
+    // outcome once, the action's answer once (test_report).
+    int test_stage_ = 0; // 0 none, 1 logging in, 2 login reported, 3 action sent, 4 action reported
+    void test_report();
 };
 
 } // namespace dw4::game
