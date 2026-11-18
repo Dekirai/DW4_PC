@@ -12,16 +12,23 @@
 #include "menu_choices.hpp"
 #include "mods.hpp"
 #include "online/cpu_gate.hpp"
+#include "online/lobby.hpp"
+#include "online_ui.hpp"
 #include "screen2.hpp"
 #include "texture_pack.hpp"
 
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/randomizer.hpp"
 #include "dw4/save_import.hpp"
+
+#include <imgui.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 namespace dw4::game::console {
 
@@ -995,7 +1002,621 @@ void achievements_category(Builder& b, int category) {
     }
 }
 
-// ---------------------------------------------------------------- Online (v1)
+// ---------------------------------------------------------------- Online
+
+// The account and world screens of the lobby, as the PC's F1 Online tab has
+// them (online_ui.cpp draw_online_screens): the same model
+// (online::OnlineLobby), the same form fields and requests (OnlineUiState:
+// game_main carries out the go-along choice, the player card's Remove and
+// Report, the host's visibility, Leave instance and Play's close for both
+// menus), one console page for the lobby's current screen. B goes back a
+// screen there as on the PC (draw_title_online's rule); the player card is a
+// sub-page of the Instance page (online/card.<member>, its reasons
+// online/card.<member>/report).
+
+using online::Gate;
+using online::Screen;
+
+template <std::size_t N> void put_text(char (&buffer)[N], const std::string& text) { std::snprintf(buffer, N, "%s", text.c_str()); }
+template <std::size_t N> void wipe_text(char (&buffer)[N]) { std::memset(buffer, 0, N); }
+
+// A form field over one of OnlineUiState's buffers (the system keyboard; a
+// password's text never shows).
+template <std::size_t N> Row& form_text(Builder& b, const std::string& id, const std::string& label, char (&buffer)[N], bool plain) {
+    Row& r = b.add(RowKind::text, id, label);
+    r.text = buffer;
+    r.max_length = N - 1;
+    r.plain = plain;
+    char* at = buffer;
+    r.commit = [at](const std::string& text) { std::snprintf(at, N, "%s", text.c_str()); };
+    return r;
+}
+template <std::size_t N> Row& form_secret(Builder& b, const std::string& id, const std::string& label, char (&buffer)[N]) {
+    Row& r = b.add(RowKind::password, id, label);
+    r.text = buffer[0] ? "****" : "";
+    r.max_length = N - 1;
+    char* at = buffer;
+    r.commit = [at](const std::string& text) { std::snprintf(at, N, "%s", text.c_str()); };
+    return r;
+}
+
+std::string busy_lock(const online::OnlineLobby& lobby) { return lobby.busy() ? "Wait for the request." : ""; }
+
+std::string capitalized(std::string text) {
+    if (!text.empty() && text[0] >= 'a' && text[0] <= 'z') text[0] = char(text[0] - 'a' + 'A');
+    return text;
+}
+
+const RoomLive* room_live_of(const F1Actions& a) { return a.room_live ? a.room_live() : nullptr; }
+
+void world_counts(Builder& b, const online::OnlineLobby& lobby) {
+    if (const auto& counts = lobby.world_counts())
+        b.info("Online now: " + std::to_string(counts->players) + (counts->players == 1 ? " player, " : " players, ") +
+               std::to_string(counts->instances) + (counts->instances == 1 ? " instance" : " instances"));
+}
+
+void lobby_welcome(Builder& b, online::OnlineLobby& lobby) {
+    b.info(std::string("Play Digimon World 4 together over the DW4Online server: one online world, where up to four players share an "
+                       "instance. Everyone plays an online character that starts from zero and is saved on the server; your own save on ") +
+               kThisMachine + " is not used online.",
+           InfoTone::normal);
+    const std::string wait = busy_lock(lobby);
+    const bool registration = lobby.status().registration_open;
+    b.action("online.welcome.login", "Log in", [&lobby] { lobby.go(Screen::login); }).locked = wait;
+    b.action("online.welcome.register", "Register", [&lobby] { lobby.go(Screen::register_account); }).locked =
+        !wait.empty() ? wait : registration ? std::string() : std::string("Registration is closed on this server.");
+    b.action("online.welcome.recover", "Forgot the password?", [&lobby] { lobby.go(Screen::recover); }).locked = wait;
+    if (!registration) b.info("Registration is closed on this server.");
+}
+
+void lobby_login(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, bool remembers) {
+    b.section("Log in");
+    if (!lobby.recover_name().empty() && !s.login_name[0]) put_text(s.login_name, lobby.recover_name());
+    form_text(b, "online.login.name", "User name", s.login_name, true);
+    form_secret(b, "online.login.password", "Password", s.login_password).next_focus = "online.login.submit";
+    if (remembers)
+        b.toggle("online.login.remember", "Remember me on " + std::string(kThisMachine), s.login_remember, [&s](bool on) { s.login_remember = on; });
+    b.action("online.login.submit", "Log in", [&lobby, &s, remembers] {
+         lobby.login(s.login_name, s.login_password, remembers && s.login_remember);
+         wipe_text(s.login_password);
+     }).locked = busy_lock(lobby);
+    if (remembers && s.login_remember) b.info("Remember me keeps the login protected for your Windows account in saves/online; no password is stored.");
+}
+
+void lobby_register(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, bool remembers) {
+    b.section("Register");
+    form_text(b, "online.register.name", "User name", s.reg_name, true);
+    form_secret(b, "online.register.password", "Password", s.reg_password);
+    form_secret(b, "online.register.again", "Password again", s.reg_again);
+    form_text(b, "online.register.email", "E-mail (optional)", s.reg_email, true);
+    if (remembers)
+        b.toggle("online.register.remember", "Remember me on " + std::string(kThisMachine), s.reg_remember, [&s](bool on) { s.reg_remember = on; });
+    b.info("User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is optional and never "
+           "shown to other players (the server's staff can see it); a server that sends e-mail uses it only for password resets. The "
+           "recovery code resets a forgotten password either way.");
+    b.action("online.register.submit", "Register", [&lobby, &s, remembers] {
+         lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, remembers && s.reg_remember);
+         if (lobby.busy()) {
+             wipe_text(s.reg_password);
+             wipe_text(s.reg_again);
+         }
+     }).locked = busy_lock(lobby);
+}
+
+void lobby_code(Builder& b, online::OnlineLobby& lobby, bool registered) {
+    b.section(registered ? "Account created" : "New password set");
+    b.info(registered ? "Your account is ready. This is its recovery code:"
+                      : "Your password is changed. This is your new recovery code (the old one no longer works):",
+           InfoTone::normal);
+    b.info(lobby.recovery_code(), InfoTone::ok);
+    b.action("online.code.copy", "Copy", [&lobby] { ImGui::SetClipboardText(lobby.recovery_code().c_str()); });
+    b.info("Write it down or keep it somewhere safe. It is the only way back into the account if you forget the password, and it is shown "
+           "only now.",
+           InfoTone::warn);
+    b.action("online.code.saved", "I saved it", [&lobby] {
+        // (Not left behind in the clipboard after Copy.)
+        if (const char* clip = ImGui::GetClipboardText(); clip && !lobby.recovery_code().empty() && lobby.recovery_code() == clip)
+            ImGui::SetClipboardText("");
+        lobby.acknowledge_code();
+    });
+}
+
+void lobby_recover(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    b.section("Forgot the password");
+    b.info("With the recovery code you got at registration you set a new password (and get a new code).");
+    form_text(b, "online.recover.name", "User name", s.rec_name, true);
+    form_text(b, "online.recover.code", "Recovery code", s.rec_code, true);
+    form_secret(b, "online.recover.password", "New password", s.rec_password);
+    form_secret(b, "online.recover.again", "Password again", s.rec_again);
+    b.action("online.recover.submit", "Set the new password", [&lobby, &s] {
+         lobby.recover(s.rec_name, s.rec_code, s.rec_password, s.rec_again);
+         if (lobby.busy()) {
+             wipe_text(s.rec_password);
+             wipe_text(s.rec_again);
+             wipe_text(s.rec_code);
+         }
+     }).locked = busy_lock(lobby);
+}
+
+void lobby_account(Builder& b, online::OnlineLobby& lobby) {
+    const std::string wait = busy_lock(lobby);
+    b.section("Account");
+    b.info("User name: " + lobby.account(), InfoTone::normal);
+    if (const auto& info = lobby.account_info()) {
+        b.info("E-mail: " + (info->email.empty() ? std::string("none") : info->email));
+        if (!info->created_at.empty()) b.info("Since: " + info->created_at.substr(0, 10));
+    }
+    b.info(capitalized(kThisMachine) + ": " + (lobby.remembered() ? "remembers the login" : "forgets the login when the game ends"));
+    b.section("Online character");
+    const auto& c = lobby.character();
+    if (c) {
+        if (c->exists) {
+            b.info("Character: " + (c->name.empty() ? std::string("(no name)") : c->name) + ", " + c->digimon + ", level " + std::to_string(c->level),
+                   InfoTone::normal);
+            b.info("Played: " + online_play_time(c->play_seconds));
+            b.info("Story clears: " + online_clears_text(c->clears));
+        } else {
+            b.info("No online character yet: your first online game starts a new one at level 1 (your local save stays as it is).");
+        }
+        b.info(std::string("Difficulty: up to ") + online_difficulty_name(lobby.max_difficulty()) + " (chosen at the Game Start)");
+    } else {
+        b.info("Loading...");
+    }
+    const std::string offline = lobby.in_world() ? "Go offline to log out." : "";
+    b.action("online.account.password", "Change password", [&lobby] { lobby.go(Screen::change_password); }).locked = wait;
+    Row& reset = b.action("online.account.reset", "Reset online character", [&lobby] { lobby.go(Screen::reset_character); });
+    reset.destructive = true;
+    reset.locked = !wait.empty()            ? wait
+                   : lobby.in_world()       ? std::string("Go offline first.")
+                   : !(c && c->exists)      ? std::string("There is no online character yet.")
+                                            : std::string();
+    b.action("online.account.logout", "Log out", [&lobby] { lobby.logout(); }).locked = !wait.empty() ? wait : offline;
+    b.action("online.account.logout_all", "Log out everywhere", [&lobby] { lobby.logout_everywhere(); }).locked = !wait.empty() ? wait : offline;
+}
+
+void lobby_change_password(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    b.section("Change password");
+    form_secret(b, "online.password.current", "Current password", s.pw_current);
+    form_secret(b, "online.password.next", "New password", s.pw_next);
+    form_secret(b, "online.password.again", "Password again", s.pw_again).next_focus = "online.password.submit";
+    b.info("Your other devices are logged out; this one stays logged in.");
+    b.action("online.password.submit", "Change", [&lobby, &s] {
+         lobby.change_password(s.pw_current, s.pw_next, s.pw_again);
+         if (lobby.busy()) {
+             wipe_text(s.pw_current);
+             wipe_text(s.pw_next);
+             wipe_text(s.pw_again);
+         }
+     }).locked = busy_lock(lobby);
+}
+
+void lobby_reset_character(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    b.section("Reset online character");
+    if (const auto& c = lobby.character(); c && c->exists)
+        b.info("Your online character " + (c->name.empty() ? std::string("(no name)") : c->name) + " (" + c->digimon + ", level " +
+                   std::to_string(c->level) + ") ends, and so does its online story: your lobby and the instances you host start a new "
+                   "story, and only Normal is open again. Your next online game starts a new character at level 1. An instance you host ends.",
+               InfoTone::warn);
+    b.info("Your local save is not touched. The server keeps the old character for 30 days, so the staff can undo a reset made by mistake.");
+    form_secret(b, "online.reset.password", "Password", s.reset_password).next_focus = "online.reset.submit";
+    Row& reset = b.action("online.reset.submit", "Reset", [&lobby, &s] {
+        lobby.reset_character(s.reset_password);
+        if (lobby.busy()) wipe_text(s.reset_password);
+    });
+    reset.destructive = true;
+    reset.locked = busy_lock(lobby);
+}
+
+void lobby_home(Builder& b, online::OnlineLobby& lobby) {
+    const std::string wait = busy_lock(lobby);
+    b.info("Logged in as " + lobby.account(), InfoTone::normal);
+    b.section("Online");
+    std::string play_lock = wait;
+    if (!lobby.can_play())
+        play_lock = !lobby.refusal().empty() ? lobby.refusal() : lobby.gate() != Gate::open ? lobby.gate_text() : std::string("Log in first.");
+    Row& play = b.action("online.home.play", lobby.play_label(), [&lobby] { lobby.play(); });
+    play.locked = play_lock;
+    play.ok_hint = "Play";
+    b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
+    b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
+    b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
+    world_counts(b, lobby);
+    b.info("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts you into an "
+           "instance of that area: a running one you may join, or a new one you host.");
+}
+
+void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    const std::string wait = busy_lock(lobby);
+    b.section("Online settings");
+    if (!s.settings_filled) {
+        if (const auto& prefs = lobby.prefs()) {
+            s.set_visibility = online::api::visibility_index(prefs->default_visibility);
+            s.set_camera = prefs->settings.camera_mode;
+            s.set_light = prefs->settings.light_mode;
+            s.set_fast = prefs->settings.fast_loading;
+            s.rand_seed = int(prefs->settings.rand_seed);
+            s.rand_enemies = prefs->settings.rand_enemies;
+            s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
+            s.rand_drops = prefs->settings.rand_drops;
+            s.settings_filled = true;
+        } else {
+            b.info("Loading...");
+        }
+    }
+    b.choice("online.settings.visibility", "New instance", {online_visibility_name(0), online_visibility_name(1), online_visibility_name(2)},
+             std::clamp(s.set_visibility, 0, 2), [&s](int i) { s.set_visibility = i; });
+    b.choice("online.settings.camera", "Camera", {camera_mode_name(0), camera_mode_name(1)}, std::clamp(s.set_camera, 0, 1),
+             [&s](int i) { s.set_camera = i; });
+    b.choice("online.settings.light", "Light", {light_mode_name(0), light_mode_name(1)}, std::clamp(s.set_light, 0, 1), [&s](int i) { s.set_light = i; });
+    b.toggle("online.settings.fast", "Fast loading", s.set_fast, [&s](bool on) { s.set_fast = on; });
+    b.section("Randomizer (in the instances you host)");
+    Row& seed = b.add(RowKind::number, "online.settings.seed", "Seed (0: off)");
+    seed.text = std::to_string(std::max(0, s.rand_seed));
+    seed.min = 0;
+    seed.max = 2147483647.0;
+    seed.max_length = 10;
+    seed.commit = [&s](const std::string& text) { s.rand_seed = int(std::clamp(std::strtoll(text.c_str(), nullptr, 10), 0LL, 2147483647LL)); };
+    b.choice("online.settings.enemies", "Enemies", {online_enemy_mode_name(0), online_enemy_mode_name(1), online_enemy_mode_name(2)},
+             std::clamp(s.rand_enemies, 0, 2), [&s](int i) { s.rand_enemies = i; });
+    b.choice("online.settings.zones", "Loading zones", {online_zone_mode_name(0), online_zone_mode_name(1)}, std::clamp(s.rand_zones, 0, 1),
+             [&s](int i) { s.rand_zones = i; });
+    b.toggle("online.settings.drops", "Item drops", s.rand_drops, [&s](bool on) { s.rand_drops = on; });
+    b.info("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty is your "
+           "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing.");
+    b.action("online.settings.save", "Save", [&lobby, &s] {
+         online::api::OnlinePrefs prefs;
+         prefs.default_visibility = online::api::visibility_key(s.set_visibility);
+         prefs.settings.camera_mode = s.set_camera;
+         prefs.settings.light_mode = s.set_light;
+         prefs.settings.fast_loading = s.set_fast;
+         prefs.settings.rand_seed = std::uint32_t(std::max(0, s.rand_seed));
+         prefs.settings.rand_enemies = s.rand_enemies;
+         prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;
+         prefs.settings.rand_drops = s.rand_drops;
+         lobby.save_settings(prefs);
+         s.settings_filled = false;
+     }).locked = !wait.empty() ? wait : !s.settings_filled ? std::string("Wait for the settings to load.") : std::string();
+}
+
+void lobby_confirm(Builder& b, online::OnlineLobby& lobby) {
+    const std::string wait = busy_lock(lobby);
+    b.section("Start online?");
+    b.info("The game you are playing now ends: progress since your last save is lost.", InfoTone::warn);
+    b.info("Online you play your online character, saved on the server in the save room, at every stage change and when you go offline. "
+           "Your local save stays as it is.");
+    b.action("online.confirm.start", "Start online", [&lobby] { lobby.confirm_start(); }).locked = wait;
+    b.action("online.confirm.cancel", "Cancel", [&lobby] { lobby.cancel_start(); }).locked = wait;
+}
+
+void lobby_starting(Builder& b, online::OnlineLobby& lobby) {
+    b.section("Starting");
+    if (!lobby.busy()) b.info("Starting the online game...");
+    b.action("online.starting.back", "Back", [&lobby] { lobby.back(); }).locked = busy_lock(lobby);
+}
+
+// The playing screen: the PC's Instance page (19.5.4) with round I1b's go
+// along box (19.30.6) first and the members' player cards, then the own
+// character, *Play* and *Go offline*. The host's one-shot focus requests
+// (OnlineUiState focus_go / focus_below_go / focus_visibility, set when F1
+// opens on Online) put the console's focus where the PC puts its cursor.
+void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live) {
+    State& st = b.st;
+    const std::string wait = busy_lock(lobby);
+    std::string focus;
+    if (live && live->active && !live->go_rows.empty()) {
+        b.section("Go along");
+        std::string first;
+        bool named = false;
+        for (const auto& row : live->go_rows) {
+            const std::string id = "online.go." + std::to_string(row.id);
+            if (first.empty()) first = id;
+            if (s.focus_go && s.focus_go_id != 0 && row.id == s.focus_go_id) named = true;
+            Row& r = b.add(RowKind::entry, id, row.own && !live->go_line.empty() ? live->go_line : row.text);
+            const std::uint16_t offer = row.id;
+            if (row.closing) {
+                r.locked = "This offer has closed.";
+            } else if (row.own) {
+                // (The own waiting request: A withdraws it; stamped or going: nothing to cancel.)
+                if (row.cancellable) {
+                    r.right = "Cancel";
+                    r.ok_hint = "Cancel";
+                    r.run = [&s] { s.go_cancel_requested = true; };
+                } else {
+                    r.locked = "Your request is on its way: nothing to cancel now.";
+                }
+            } else if (!row.grey.empty()) {
+                r.right = row.grey;
+                r.locked = "You can't go along now " + row.grey + ".";
+            } else {
+                r.right = "Go along";
+                r.right_tone = InfoTone::ok;
+                r.ok_hint = "Go along";
+                r.run = [&s, offer] { s.go_requested = offer; };
+            }
+            // (B in the box: no more notices for this offer, and the menu closes, as on the PC.)
+            r.on_back = [&s, offer] {
+                s.go_closed = offer;
+                s.close_requested = true;
+            };
+            r.back_hint = "Close";
+        }
+        if (s.focus_go) focus = named ? "online.go." + std::to_string(s.focus_go_id) : first;
+    }
+    s.focus_go = false;
+    b.section("Instance");
+    std::string below; // (the first row below the box: a reflexive A there does nothing)
+    if (!live || !live->active) {
+        b.info("Entering the server...");
+    } else if (live->wid == 0) {
+        b.info("You're at home: your own lobby, your own story.", InfoTone::normal);
+        b.info("Leave your lobby for a field to join a running instance of that area, or to start one you host.");
+    } else {
+        Row& host = b.add(RowKind::entry, "online.instance.host", "Host");
+        host.right = live->is_host ? std::string("you") : live->host_name;
+        host.right_tone = live->is_host ? InfoTone::ok : InfoTone::normal;
+        below = "online.instance.host";
+        const int vis = std::clamp(live->visibility, 0, 2);
+        if (live->is_host) {
+            b.choice("online.instance.visibility", "Visibility", {online_visibility_name(0), online_visibility_name(1), online_visibility_name(2)}, vis,
+                     [&s](int i) { s.visibility_requested = i; })
+                .locked = wait;
+            // (F1 opened from the status window's "{MENU} change": the visibility focused.)
+            if (s.focus_visibility && focus.empty()) focus = "online.instance.visibility";
+        } else {
+            Row& v = b.add(RowKind::entry, "online.instance.visibility", "Visibility");
+            v.right = online_visibility_name(vis);
+        }
+        s.focus_visibility = false;
+        for (const auto& m : live->members) {
+            const bool you = m.member == live->member;
+            const std::string tags = you && m.owner ? " (you, host)" : you ? " (you)" : m.owner ? " (host)" : "";
+            Row& r = b.add(RowKind::entry, "online.member." + std::to_string(m.member), m.name + tags);
+            r.desc = area_line(m.stage) + (m.level > 0 ? "   Lv " + std::to_string(m.level) : std::string());
+            r.right = !m.connected ? "reconnecting" : m.lagging ? "lagging" : "online";
+            r.right_tone = !m.connected || m.lagging ? InfoTone::warn : InfoTone::ok;
+            if (!you) {
+                // (A on another member's row: its player card, round I1b.)
+                const std::string page = "card." + std::to_string(m.member);
+                r.ok_hint = "Player card";
+                r.run = [&st, page] {
+                    st.nav.open_page(page);
+                    st.buttons.latch();
+                    menu_log("menu: page " + st.nav.path());
+                };
+            }
+        }
+        Row& leave = b.action("online.instance.leave", "Leave instance", {});
+        leave.locked = wait;
+        if (live->is_host) {
+            leave.destructive = true;
+            leave.confirm = confirm("End the instance for everyone?", "Your guests return to their lobbies.", {"End it", "Cancel"},
+                                    {[&s] { s.leave_instance_requested = true; }, {}}, 1, 0);
+        } else {
+            leave.confirm = confirm("Leave " + live->host_name + "'s instance?", "You return to your lobby.", {"Leave", "Cancel"},
+                                    {[&s] { s.leave_instance_requested = true; }, {}}, 1);
+        }
+    }
+    b.section("You");
+    if (live && live->active) {
+        if (live->in_game) {
+            if (!live->character.empty()) b.info(live->character);
+            if (!live->story.empty()) b.info(live->story);
+        } else if (const auto& c = lobby.character(); c && c->exists) {
+            b.info("You play " + (c->name.empty() ? std::string("your online character") : c->name) + " (" + c->digimon + ", level " +
+                   std::to_string(c->level) + "): Play loads it into your lobby. A character made with Create Digimon is not saved online.");
+        } else {
+            b.info(std::string("Your online character starts new: Play takes you to Create Digimon (your save on ") + kThisMachine + " is not used).");
+        }
+    }
+    world_counts(b, lobby);
+    if (live && live->leave_prompt) {
+        // (B + X + START held in the game: the host's question, answered here too.)
+        b.info("Go offline? (you held B + X + START)", InfoTone::warn);
+        b.action("online.leave_prompt.offline", "Go offline", [&lobby] { lobby.request_leave(); }).locked = wait;
+        b.action("online.leave_prompt.stay", "Stay", [&s] { s.stay_requested = true; });
+        if (!st.online_leave_prompt && focus.empty()) focus = "online.leave_prompt.offline";
+    } else {
+        if (live && live->active) b.action("online.play", "Play", [&s] { s.close_requested = true; }).desc = "Back to the game.";
+        Row& off = b.action("online.go_offline", "Go offline", {});
+        off.locked = wait;
+        off.confirm = confirm("Go offline?", "The online game ends and you return to the title; your online character is saved first.", {"Go offline", "Stay"},
+                              {[&lobby] { lobby.request_leave(); }, {}}, 1);
+    }
+    st.online_leave_prompt = live && live->leave_prompt;
+    if (!focus.empty()) {
+        st.nav.request_focus("online", focus, true);
+        st.reveal = true;
+    } else if (s.focus_below_go && !below.empty()) {
+        st.nav.request_focus("online", below, true);
+        st.reveal = true;
+    }
+    s.focus_below_go = false;
+}
+
+void lobby_footer(Builder& b, const online::OnlineLobby& lobby) {
+    if (lobby.busy()) {
+        Row& p = b.add(RowKind::progress, "online.busy", lobby.busy_text().empty() ? std::string("Working...") : lobby.busy_text());
+        p.progress = -1;
+    }
+    if (!lobby.error().empty()) b.info(lobby.error(), InfoTone::error);
+    if (!lobby.info().empty()) b.info(lobby.info(), InfoTone::ok);
+}
+
+void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live) {
+    State& st = b.st;
+    if (!lobby.opened()) lobby.open();
+    // (Android keeps no login: the token store is Windows' DPAPI, token_store.cpp.)
+    const bool remembers = st.platform != MenuPlatform::android;
+    const std::size_t first_row = b.page.rows.size();
+    // The banner (online_ui.cpp banner()): a device that cannot play online at
+    // all says so first, and only that; elsewhere the gate, a newer version,
+    // the machine's refusal once logged in.
+    const Gate gate = lobby.gate();
+    if (online_refusal_first() && !lobby.refusal().empty()) {
+        b.info(lobby.refusal(), InfoTone::warn);
+        if (!lobby.in_world()) {
+            b.info("Offline play is not affected.");
+            return;
+        }
+    } else {
+        if (gate != Gate::open && gate != Gate::unknown) {
+            b.info(lobby.gate_text(), gate == Gate::checking ? InfoTone::dim : InfoTone::warn);
+            if (gate == Gate::unreachable || gate == Gate::maintenance) b.action("online.retry", "Try again", [&lobby] { lobby.open(); }).locked = busy_lock(lobby);
+        }
+        if (gate == Gate::open && lobby.newer_version()) b.info("A newer version of the game is available. This one still works with the server.", InfoTone::ok);
+        if (!lobby.refusal().empty() && lobby.logged_in()) b.info(capitalized(kThisMachine) + " cannot play online: " + lobby.refusal(), InfoTone::warn);
+    }
+    if (!lobby.in_world() && gate != Gate::open) {
+        if (gate == Gate::unknown) b.info("Connecting to the server...");
+        else if (gate == Gate::outdated)
+            b.info("Install the newest version of DW4_PC to play online (your saves and settings stay). Offline play is not affected.");
+        else if (gate == Gate::not_set_up) b.info("Offline play and local co-op are not affected.");
+        else if (gate == Gate::unreachable || gate == Gate::maintenance) b.info("Online play needs the DW4Online server. Offline play is not affected.");
+        return;
+    }
+    // (The playing screen also while the server cannot be reached: the session runs on.)
+    const Screen screen = lobby.in_world() && !lobby.logged_in() ? Screen::playing : lobby.screen();
+    switch (screen) {
+    case Screen::welcome: lobby_welcome(b, lobby); break;
+    case Screen::login: lobby_login(b, lobby, s, remembers); break;
+    case Screen::register_account: lobby_register(b, lobby, s, remembers); break;
+    case Screen::registered: lobby_code(b, lobby, true); break;
+    case Screen::recover: lobby_recover(b, lobby, s); break;
+    case Screen::recovered: lobby_code(b, lobby, false); break;
+    case Screen::account: lobby_account(b, lobby); break;
+    case Screen::change_password: lobby_change_password(b, lobby, s); break;
+    case Screen::reset_character: lobby_reset_character(b, lobby, s); break;
+    case Screen::home: lobby_home(b, lobby); break;
+    case Screen::settings: lobby_settings(b, lobby, s); break;
+    case Screen::confirm: lobby_confirm(b, lobby); break;
+    case Screen::starting: lobby_starting(b, lobby); break;
+    case Screen::playing: lobby_playing(b, lobby, s, live); break;
+    }
+    lobby_footer(b, lobby);
+    // B goes back a screen (draw_title_online's rule; not while a request
+    // runs; the recovery code waits for "I saved it"; the first screen's B is
+    // the sidebar's, as on every root page).
+    std::function<void()> back;
+    if (screen == Screen::confirm) {
+        back = [&lobby] {
+            if (!lobby.busy()) lobby.cancel_start();
+        };
+    } else if (screen == Screen::settings) {
+        back = [&lobby, &s] {
+            if (lobby.busy()) return;
+            s.settings_filled = false;
+            lobby.back();
+        };
+    } else if (screen != Screen::registered && screen != Screen::recovered && screen != Screen::playing && lobby.can_back()) {
+        back = [&lobby] {
+            if (!lobby.busy()) lobby.back();
+        };
+    }
+    if (back)
+        for (std::size_t i = first_row; i < b.page.rows.size(); ++i) {
+            Row& r = b.page.rows[i];
+            if (r.on_back) continue;
+            r.on_back = back;
+            r.back_hint = "Back";
+        }
+    // A new screen: the focus on its first row, as the PC's screens put the
+    // controller's cursor there.
+    if (st.online_screen != int(screen)) {
+        st.online_screen = int(screen);
+        for (std::size_t i = first_row; i < b.page.rows.size(); ++i)
+            if (b.page.rows[i].nav().focusable) {
+                st.nav.focus_id = b.page.rows[i].id;
+                st.nav.focus = -1;
+                st.reveal = true;
+                break;
+            }
+    }
+}
+
+// The player card (round I1b, 19.5.2 / 19.5.4 / 19.16) of an instance
+// member: *Report* with the fixed list of reasons (no free text, its own
+// sub-page) and, for the host and staff playing in the instance, *Remove*
+// with its question (19.5.6). What is chosen goes into OnlineUiState as on
+// the PC (game_main sends INSTANCE_OP remove / REPORT; the relay's answers
+// come as toasts); the card closes and the focus goes back to the member's
+// row. The page goes when the member leaves the instance.
+void online_card(Builder& b, std::uint32_t member, bool reasons) {
+    auto& a = b.a;
+    State& st = b.st;
+    OnlineUiState* ui = a.online_ui;
+    const RoomLive* live = room_live_of(a);
+    const RoomLive::Member* who = nullptr;
+    if (live && live->active && live->wid != 0)
+        for (const auto& m : live->members)
+            if (m.member == member && m.member != live->member) who = &m;
+    if (!ui || !who) {
+        if (ui) ui->card_member = 0;
+        b.page.valid = false;
+        return;
+    }
+    ui->card_member = member;
+    const online::OnlineLobby* lobby = a.online_lobby ? a.online_lobby() : nullptr;
+    const std::string wait = lobby && lobby->busy() ? "Wait for the request." : "";
+    const auto back_to_row = [&st, member] {
+        st.nav.request_focus("online", "online.member." + std::to_string(member), true);
+        menu_log("menu: page " + st.nav.path() + " (the player card closed)");
+    };
+    b.section(who->name);
+    if (who->level > 0) b.info("Lv " + std::to_string(who->level) + "   " + area_line(who->stage), InfoTone::normal);
+    if (reasons) {
+        b.info("Report " + who->name + " for:", InfoTone::normal);
+        static constexpr const char* kReasons[] = {"Griefing", "Cheating", "Name", "Other"};
+        for (int r = 0; r < 4; ++r) {
+            std::string id = std::string("online.card.reason.") + kReasons[r];
+            for (auto& c : id)
+                if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+            b.action(id, kReasons[r], [ui, member, r, back_to_row] {
+                 ui->report_requested = member;
+                 ui->report_reason_requested = r + 1;
+                 ui->card_member = 0;
+                 back_to_row();
+             }).locked = wait;
+        }
+        return;
+    }
+    b.link("online.card.report", "Report", "report", "Griefing, cheating, the name or something else").locked = wait;
+    if (live->may_remove && !who->owner) {
+        Row& remove = b.action("online.card.remove", "Remove", {});
+        remove.destructive = true;
+        remove.locked = wait;
+        remove.desc = "From your instance; they can't rejoin it for a while.";
+        remove.confirm = confirm("Remove " + who->name + " from your instance?", "They can't rejoin it for a while.", {"Remove", "Cancel"},
+                                 {[ui, member, back_to_row] {
+                                      ui->remove_requested = member;
+                                      ui->card_member = 0;
+                                      back_to_row();
+                                  },
+                                  {}},
+                                 1, 0);
+    }
+}
+
+// A UI test run's "card NAME" (online_ui_script.cpp; on the PC the card opens
+// below the members' table): the console opens that member's card page with
+// the focus on its first row. On the Online page itself no card is open.
+bool online_card_request(Builder& b) {
+    OnlineUiState* ui = b.a.online_ui;
+    if (!ui) return false;
+    if (ui->card_member != 0 && ui->card_focus) {
+        ui->card_focus = ui->card_cursor = false;
+        const RoomLive* live = room_live_of(b.a);
+        bool member = false;
+        if (live && live->wid != 0)
+            for (const auto& m : live->members) member = member || (m.member == ui->card_member && m.member != live->member);
+        if (member) {
+            b.st.nav.request_focus("online/card." + std::to_string(ui->card_member), "online.card.report", true);
+            menu_log("menu: page " + b.st.nav.path() + " (the player card)");
+            return true;
+        }
+    }
+    ui->card_member = 0;
+    return false;
+}
 
 void online_root(Builder& b) {
     auto& a = b.a;
@@ -1005,7 +1626,9 @@ void online_root(Builder& b) {
     const bool net = a.net_active && a.net_active();
     const bool in_lobby = a.net_in_lobby && a.net_in_lobby();
     const bool room = a.online_room && a.online_room();
+    online::OnlineLobby* lobby = a.online_lobby ? a.online_lobby() : nullptr;
     if (net) {
+        // (A direct --host / --join session of the command line: LAN and tests.)
         if (a.session_lines) b.infos_of(a.session_lines());
         Row& leave = b.action("online.leave_session", "Leave the session", {});
         leave.destructive = true;
@@ -1013,12 +1636,13 @@ void online_root(Builder& b) {
     } else if (in_lobby) {
         if (a.session_lines) b.infos_of(a.session_lines());
         b.action("online.cancel", "Cancel", [&a] { a.net_close(); });
+    } else if (lobby && a.online_ui) {
+        online_lobby_page(b, *lobby, *a.online_ui, room_live_of(a));
     } else if (room) {
+        // (A world session of the command line without the online screens: a test run.)
         if (a.session_lines) b.infos_of(a.session_lines());
         Row& off = b.action("online.go_offline", "Go offline", {});
         off.confirm = confirm("Go offline?", "You leave the world session.", {"Go offline", "Stay"}, {[&a] { a.leave_room(); }, {}}, 1);
-    } else if (a.has_lobby && a.has_lobby()) {
-        b.info(online::kAndroidRefusal, InfoTone::warn);
     } else {
         b.info("This run has no online screens.");
     }
@@ -1065,6 +1689,8 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (const char* t = sub_title(id)) return t;
     if (id.rfind("player.", 0) == 0) return "Player " + id.substr(7);
     if (root == "achievements" && id.rfind("cat.", 0) == 0) return achievement_category_name(AchievementCategory(std::atoi(id.c_str() + 4)));
+    if (root == "online" && id.rfind("card.", 0) == 0) return "Player card";
+    if (root == "online" && id == "report") return "Report";
     return id;
 }
 
@@ -1175,8 +1801,15 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub.rfind("cat.", 0) == 0) achievements_category(b, std::atoi(sub.c_str() + 4));
         else page.valid = false;
     } else if (root == "online") {
+        // (A UI test run's "card NAME": the member's card page, built now.)
+        if (sub.empty() && online_card_request(b)) {
+            build_page(st, view, page);
+            return;
+        }
         if (sub.empty()) online_root(b);
         else if (sub == "connection") online_connection(b);
+        else if (sub.rfind("card.", 0) == 0 && (sub2.empty() || sub2 == "report"))
+            online_card(b, std::uint32_t(std::strtoul(sub.c_str() + 5, nullptr, 10)), sub2 == "report");
         else page.valid = false;
     } else if (root == "developer") {
         developer_root(b);

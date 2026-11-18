@@ -97,6 +97,10 @@ private:
 
 // The menus' platform rules (Android, or a PC test run's DW4_MENU_PLATFORM).
 MenuPlatform menu_platform(const HostView& view);
+// A UI test run's key (online_ui_script.hpp "key": an ImGuiKey, the
+// keyboard's or the controller's) as the keyboard key the console menu reads
+// (arrows, Enter for A, Escape for B, Delete for X); SDLK_UNKNOWN for others.
+SDL_Keycode console_key_of(int imgui_key);
 // Whether the controller's View / Back button toggles F1: not on Android
 // with the AYN Thor's controller (its Back key does; SELECT stays a game
 // button), everywhere else as before.

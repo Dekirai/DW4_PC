@@ -156,6 +156,17 @@ inline constexpr bool online_refusal_first() {
 // The names of the title options as the room settings use them.
 const char* camera_mode_name(int mode);
 const char* light_mode_name(int mode);
+// The screens' words, shared with the console menu's Online page
+// (console_pages.cpp): "3 h 05 min", the story clears ("Normal, Hard" /
+// "none yet"), the difficulty (0 Normal, 1 Hard, 2 Very Hard), the
+// visibility (0 Public, 1 Friends, 2 Private), the randomizer's enemy and
+// loading zone modes.
+std::string online_play_time(std::int64_t seconds);
+std::string online_clears_text(int clears);
+const char* online_difficulty_name(int difficulty);
+const char* online_visibility_name(int visibility);
+const char* online_enemy_mode_name(int mode);
+const char* online_zone_mode_name(int mode);
 
 // The screens of the lobby (the body of the F1 Online tab and of the title's
 // online screens). `live`: the running world session (nullptr when none).
