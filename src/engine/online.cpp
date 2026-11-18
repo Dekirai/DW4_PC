@@ -178,8 +178,24 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the Android det executable's folder (app_paths.hpp, DW4_ANDROID_DET builds only, docs/ANDROID.md: where
         // the program reads and writes its files; never online, and that build has no online at all)
         "DW4_APP_ROOT",
+        // the menus' size in a test run, the touch menu button shown on the PC, and the frame statistics' lines
+        // (host_view.hpp: ImGui's sizes, a picture over the game, a log line; presentation only)
+        "DW4_UI_SCALE", "DW4_TOUCH_UI", "DW4_FRAME_STATS",
         // a test run's controller prompt family (button_prompts.hpp: which pictures are drawn, nothing else)
         "DW4_PROMPTS",
+        // the F1 menu's picture proofs and the console menu's test switches (docs/CONSOLE_MENU.md: the PC menu's
+        // headers open, its live values fixed, its scroll; the console menu's style, platform rules, start page,
+        // dialog, input mode, virtual pad, the lower screen's form on the PC, the Developer category, its trace
+        // and layout lines, and the menu script, whose virtual pad is a controller like a real one; presentation
+        // and the menus' input only, the cheats stay off online as always)
+        "DW4_MENU_EXPAND", "DW4_MENU_STILL", "DW4_MENU_SCROLL", "DW4_MENU_STYLE", "DW4_MENU_PLATFORM", "DW4_MENU_PAGE",
+        "DW4_MENU_DIALOG", "DW4_MENU_INPUT", "DW4_MENU_PAD", "DW4_MENU_LOWER", "DW4_MENU_DEVELOPER", "DW4_MENU_TRACE",
+        "DW4_MENU_LAYOUT_LOG", "DW4_MENU_SCRIPT",
+        // the second screen's panels in a test run (screen2.hpp: the overlay window, its tab, the F1 menu there;
+        // presentation only) and a provoked loss of the OpenGL context (game_main.cpp, context_loss_test: at given
+        // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
+        // only)
+        "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
         // controllers, and a look at Windows' device list; a test run's pads are its script's)
         "DW4_CONTROLLER_LOG", "DW4_TEST_SWITCH2",
@@ -218,6 +234,20 @@ const std::vector<std::string_view>& online_presentation_env() {
         // round I1a's integration: W7e's link cut at the barrier (DW4_ONLINE_DEV builds only, online_run.cpp: the
         // relay decides the barrier without the lost member, the simulation is the same)
         "DW4_ONLINE_TEST_CUT_AT_PARK",
+        // round I1b's integration: W7f's link cut as the barrier's answer comes, the answer lost with it (DW4_ONLINE_DEV builds
+        // only, online_run.cpp, session.cpp: the relay decides the barrier with the member, which never hears it; the
+        // simulation is the same)
+        "DW4_ONLINE_TEST_CUT_AT_ANSWER",
+        // round I1b's W10c: a removed member's client that never answers JOIN_REQ home (DW4_ONLINE_DEV builds only,
+        // session.cpp: the relay detaches its stage group; the point of the test)
+        "DW4_ONLINE_TEST_IGNORE_HOME",
+        // round I1b: the arrival prompt's automatic answer delayed (a picture of it) and the gate form switched off (W11b's
+        // loading-screen form); DW4_ONLINE_DEV builds only, online_run.cpp: the answer is the player's, the simulation is the same
+        "DW4_ONLINE_AUTOCHOICE_DELAY_MS", "DW4_ONLINE_TEST_GATE_FORM",
+        // 0.2.1's W4bs / W4bsx: a stall of the client at a held barrier with the relay's holds of those seconds dropped,
+        // and the part of a long pass that counts as the relay's silence (DW4_ONLINE_DEV builds only, online_run.cpp,
+        // session.cpp: when the client gives up waiting for the relay; the relay decides, the simulation is the same)
+        "DW4_ONLINE_TEST_BARRIER_STALL", "DW4_ONLINE_TEST_BARRIER_LIMIT",
         // round S1 test tools (game_main.cpp)
         "DW4_SNAPSHOT_DUMP", "DW4_PAD_LOG", "DW4_EXTRA_RENDERS", "DW4_EXTRA_WIDEN", "DW4_EXTRA_PREVIOUS",
         "DW4_CAM_CHECK",
@@ -352,6 +382,8 @@ bool Engine::membership_safe() const {
     if (demo_.running_unscoped() != 0) return false;
     if (const auto* windows = get<SubWindowManager>(); windows && windows->shared_window_open()) return false;
     if (pending_fork_) return false;
+    // (Round I1b's busy test hook, development scenarios only: 0 otherwise.)
+    if (online_test_busy_ > 0) return false;
     return true;
 }
 
@@ -468,6 +500,7 @@ void Engine::finish_online_step(const std::array<PadSample, 4>& samples) {
     }
     // (The leash ring that loads with the stage goes in every step's
     // apply_leash_rule.)
+    if (online_test_busy_ > 0) --online_test_busy_;
 }
 
 std::optional<SplitResult> Engine::take_split() {
@@ -666,10 +699,11 @@ bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
     // The recorded side: named by the continuing side or by the side that
     // leaves the instance id (the relay's fork lists).
     const std::uint8_t child = kept == leavers ? stayers : leavers;
-    // ForkSide::frame is the frame after the fork tick's step; a give-up and
-    // a HOME fork between two steps (online_intent / online_home before the
-    // step), one frame earlier than a fork inside the step.
-    const std::uint64_t at = kind == ForkKind::give_up || kind == ForkKind::home ? frame_ + 1 : frame_;
+    // ForkSide::frame is the frame after the fork tick's step; a give-up, a
+    // HOME and a GO fork between two steps (online_intent / online_home /
+    // online_go before the step), one frame earlier than a fork inside the
+    // step.
+    const std::uint64_t at = kind == ForkKind::give_up || kind == ForkKind::home || kind == ForkKind::go ? frame_ + 1 : frame_;
     for (const auto& side : fork_sides_)
         if (side.frame == at && (side.leavers == leavers || side.leavers == child)) {
             take = side.leavers == leavers ? side.take_leavers : !side.take_leavers;

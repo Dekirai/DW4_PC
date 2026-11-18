@@ -166,8 +166,10 @@ public:
     void render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
                 const engine::Vec4f& clear_color, const Viewport& screen, const Viewport& wide, int window_width,
                 int window_height);
-    // A movie picture (RGBA rows, top first) over the whole 4:3 screen.
-    void draw_movie(const std::uint8_t* rgba, int width, int height, const Viewport& screen, int window_width,
+    // A movie picture (RGBA rows, top first) over the whole 4:3 screen;
+    // `picture` its number (MovieDecoder::picture_id: uploaded once; 0:
+    // uploaded every time).
+    void draw_movie(const std::uint8_t* rgba, int width, int height, std::uint64_t picture, const Viewport& screen, int window_width,
                     int window_height);
     // The picture drawn so far this frame, kept for frames that present
     // nothing new (a stage switch), and that picture drawn again (false when
@@ -182,6 +184,15 @@ public:
     // the depth cannot be read. It waits for the picture to be drawn (the
     // overhead name tags' occlusion reads a few pixels per frame).
     std::optional<float> read_depth(int x, int y, int window_width, int window_height);
+    // The same for several pixels, in their order (the name tags' probes of
+    // a frame in one go). OpenGL ES 3.0 has no depth read (its glReadPixels
+    // takes no GL_DEPTH_COMPONENT): there the window's depth around the
+    // pixels is blitted into a depth texture, one pass of points fetches it
+    // at the pixels and one glReadPixels of a small integer row takes the
+    // values back (the same bits a depth read gives); the PC reads each
+    // pixel with glReadPixels. A context whose depth cannot be read this way
+    // (no depth buffer, a failed step: logged once) gives nullopt.
+    std::vector<std::optional<float>> read_depths(const std::vector<std::array<int, 2>>& pixels, int window_width, int window_height);
     // The projected shadow drawn with the next render (null: none).
     void set_shadow(const engine::ShadowFrame* shadow) { shadow_ = shadow; }
     // Drop the stage's GPU resources (call when the engine changed stage):
@@ -189,6 +200,14 @@ public:
     // their pixel hash (the pack's and the game's own, when a pack streams)
     // stay until the memory budget evicts them.
     void clear_cache();
+    // Android's low memory (SDL_EVENT_LOW_MEMORY): the textures known by
+    // hash (a texture pack's, and the game's own while a pack streams) that
+    // no picture drew in the last two frames go at once, as the memory
+    // budget lets them go when it is full; they come again when drawn.
+    struct Trimmed {
+        std::size_t textures{}, bytes{};
+    };
+    Trimmed trim_textures();
     // The context was lost and a new one is current (Android's
     // SDL_EVENT_RENDER_DEVICE_RESET): every object is made again, the old
     // names are forgotten without deleting them.
@@ -204,6 +223,8 @@ public:
 
 private:
     void create_objects();
+    // check_gl_errors' counting and logging of an error already taken.
+    void note_gl_error(unsigned error, const char* where);
     struct Mesh {
         unsigned vao{}, vbo{}, ibo{};
         int index_count{};
@@ -297,6 +318,9 @@ private:
     void configure_streamer();
     bool streaming() const;
     void delete_texture(GpuTexture& texture);
+    // The textures known by hash, least recently drawn first, until they fit
+    // `shared_budget` (never one drawn in the last two frames).
+    Trimmed evict_hashed(std::size_t shared_budget);
     void note_bytes();
     void sharpen(const Viewport& area);
     // A text line's quads split for the prompts (prompt_layout.hpp): the
@@ -349,7 +373,10 @@ private:
     int sharpen_width_{}, sharpen_height_{};
     unsigned white_texture_{};
     const engine::ShadowFrame* shadow_{};
-    unsigned movie_program_{}, movie_texture_{}, movie_vao_{};
+    unsigned movie_program_{}, movie_vao_{};
+    std::array<unsigned, 3> movie_textures_{};       // a ring: the pictures' uploads (draw_movie)
+    std::array<std::uint64_t, 3> movie_pictures_{};  // the picture each one holds
+    std::size_t movie_slot_{};                       // the last one uploaded
     int movie_width_{}, movie_height_{};
     unsigned kept_program_{}, kept_texture_{};
     int kept_width_{}, kept_height_{};

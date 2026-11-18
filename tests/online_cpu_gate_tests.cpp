@@ -1,8 +1,12 @@
 // The online CPU gate: the CRT's FMA3 choice computed from CPUID words, step
 // for step as __acrt_initialize_fma3 (docs/SEAMLESS.md 6.12), and on this
 // machine the same value the static CRT holds (diagnostics now); the gate
-// itself is the math self-test (dw4::sim, docs/ANDROID.md).
+// itself is the math self-test (dw4::sim, docs/ANDROID.md) behind the
+// protocol bump's gate (kSimMathAwaitsProtocolBump). Android's refusal of
+// online and LAN play with another machine (the loopback rule and the LAN
+// hello's game tag) and of the cloud backup (no HTTPS transport there).
 #include "online/cpu_gate.hpp"
+#include "online/http.hpp"
 #include "online/server_config.hpp"
 
 #include "dw4/engine/sim_selftest.hpp"
@@ -58,7 +62,7 @@ void this_machine() {
     const char* failure = dw4::engine::sim_self_test_failure();
     std::cout << "the math self-test: " << (failure ? failure : "passed") << '\n';
 #ifdef __ANDROID__
-    check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android stays refused (phase D)");
+    check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android is refused whatever its CPU");
 #else
     if (kSimMathAwaitsProtocolBump && !server_endpoint().development) {
         // (A build of this branch never meets main's builds or the live server.)
@@ -70,11 +74,34 @@ void this_machine() {
 #endif
 }
 
-// The LAN side of the protocol bump's gate: loopback peers always, others
-// only in a DW4_ONLINE_DEV build.
-void lan_gate() {
+// The online rule, checked on every platform through its arguments: Android
+// always refused; elsewhere the protocol bump's gate (a development build's
+// loopback server only), then the self-test; the CRT's path counts no more.
+void online_rules() {
+    for (const bool development : {false, true})
+        for (const char* failure : {static_cast<const char*>(nullptr), "sin"})
+            check(online_refusal_for(true, development, failure) == std::string(kAndroidRefusal), "Android: online refused");
+    if (kSimMathAwaitsProtocolBump) {
+        check(online_refusal_for(false, false, nullptr) == std::string(kProtocolBumpRefusal), "until the bump: no ordinary server");
+        check(online_refusal_for(false, false, "sin") == std::string(kProtocolBumpRefusal), "the bump's refusal first");
+    } else {
+        check(!online_refusal_for(false, false, nullptr).has_value(), "after the bump: any server");
+    }
+    check(!online_refusal_for(false, true, nullptr).has_value(), "a development server with a passed self-test");
+    check(online_refusal_for(false, true, "sin") == std::string(kSelfTestRefusal) + "sin).", "a failed self-test: its text");
+}
+
+// The LAN side: Android only on the device itself (main's platform rule, with
+// the LAN hello's own tag); the protocol bump's gate on top: loopback peers
+// always, others only in a DW4_ONLINE_DEV build.
+void lan_rules() {
+    check(lan_refusal_for(true, false) == std::string(kAndroidLanRefusal), "Android: a LAN peer on another machine is refused");
+    check(!lan_refusal_for(true, true).has_value(), "Android: a LAN peer on the device itself passes (test runs)");
+    check(!lan_refusal_for(false, false).has_value() && !lan_refusal_for(false, true).has_value(), "the PC's platform rule: LAN as before");
     check(!lan_refusal(true).has_value(), "a LAN peer on this machine passes");
-#ifdef DW4_ONLINE_DEV
+#ifdef __ANDROID__
+    check(lan_refusal(false) == std::string(kAndroidLanRefusal), "Android: another machine refused by the platform rule");
+#elif defined(DW4_ONLINE_DEV)
     check(!lan_refusal(false).has_value(), "a development build may meet another machine");
 #else
     check(lan_refusal(false) == std::string(kProtocolBumpRefusal) || !kSimMathAwaitsProtocolBump,
@@ -82,6 +109,30 @@ void lan_gate() {
 #endif
     check(ipv4_loopback(0x7f000001u) && ipv4_loopback(0x7f0a0b0cu), "127.0.0.1 and 127.10.11.12 are loopback");
     check(!ipv4_loopback(0xc0a80105u) && !ipv4_loopback(0x0a000001u) && !ipv4_loopback(0u), "192.168.1.5, 10.0.0.1 and 0.0.0.0 are not");
+    // The LAN hello's game tag: a loopback tunnel (adb reverse / forward) to
+    // the other platform is refused by the host, whichever side hosts.
+    check(std::string(lan_game_for(false)) == "GDJEB2", "the PC's tag stays the one of every earlier release");
+    check(std::string(lan_game_for(true)) != lan_game_for(false), "Android sends its own tag");
+    check(std::string(kLanGameHere) == lan_game_for(kAndroidBuild), "this platform's tag");
+    check(!lan_game_problem_for(false, lan_game_for(false)).has_value() && !lan_game_problem_for(true, lan_game_for(true)).has_value(),
+          "a host takes a guest of its own platform");
+    check(lan_game_problem_for(false, lan_game_for(true)) == std::string(kPcLanAndroidRefusal), "a PC host refuses an Android guest");
+    check(lan_game_problem_for(true, lan_game_for(false)) == std::string(kAndroidLanRefusal), "an Android host refuses a PC guest");
+    check(lan_game_problem_for(false, "GZLE01") == std::string("Another game.") && lan_game_problem_for(true, "") == std::string("Another game."),
+          "another tag: \"Another game.\" as before");
+    check(lan_game_problem("GDJEB2/x") == lan_game_problem_for(kAndroidBuild, "GDJEB2/x"), "lan_game_problem is this platform's rule");
+}
+
+// The cloud backup: never offered where HttpWorker has no transport.
+void cloud_rules() {
+    check(cloud_refusal_for(true, true) == std::string(kAndroidCloudRefusal) && cloud_refusal_for(true, false) == std::string(kAndroidCloudRefusal),
+          "Android: the cloud backup is refused");
+    check(!cloud_refusal_for(false, true).has_value(), "the PC with its transport: the cloud backup as before");
+    check(cloud_refusal_for(false, false) == std::string(kNoTransportCloudRefusal), "a build without a transport: refused");
+    check(cloud_refusal() == cloud_refusal_for(kAndroidBuild, kHttpsTransport), "cloud_refusal is this platform's rule");
+#ifdef _WIN32
+    check(kHttpsTransport && !cloud_refusal().has_value(), "Windows has the WinHTTP transport and the cloud backup");
+#endif
 }
 } // namespace
 
@@ -89,7 +140,9 @@ int main() {
     try {
         computed_values();
         this_machine();
-        lan_gate();
+        online_rules();
+        lan_rules();
+        cloud_rules();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

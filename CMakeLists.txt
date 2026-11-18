@@ -4,6 +4,11 @@ project(DW4_PC VERSION 0.46.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# No path of the build machine in the binaries: __FILE__ of every target from
+# here on, the fetched dependencies' included, is relative
+# (cmake/trim_build_paths.cmake).
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/trim_build_paths.cmake)
+dw4_trim_build_paths()
 option(DW4_BUILD_APP "Build the native game runtime (SDL3/OpenGL/ImGui)" ${WIN32})
 # One self-contained EXE: the C++ runtime linked in, so a clean Windows needs
 # no Visual C++ redistributable (applies to the dependencies built here too).
@@ -44,6 +49,7 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp
+  src/engine/online_departure.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # Data Overflow, the survival mode's run engine rules (docs/SURVIVAL.md 13.4):
 # the hooks' values and the native run scripts; inert without OverflowRules.
@@ -74,8 +80,9 @@ add_library(dw4_online STATIC
   src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/wire.cpp
   src/game/online/pacing.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/transport.cpp
-  src/game/online/session.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
-  src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp)
+  src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
+  src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
+  src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp)
 target_include_directories(dw4_online PUBLIC src/game)
 target_link_libraries(dw4_online PUBLIC dw4_engine)
 if(DW4_ONLINE_DEV)
@@ -343,6 +350,7 @@ if(DW4_BUILD_APP)
   # found elsewhere on the build machine either.
   set(SDL_HIDAPI_LIBUSB OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(SDL3 imgui_src pl_mpeg_src stb_src zstd_src)
+  dw4_check_trimmed_paths(SDL3 imgui_src pl_mpeg_src stb_src zstd_src)
   set(ZSTD_LIB ${zstd_src_SOURCE_DIR}/lib)
   add_library(zstd_decoder STATIC
     ${ZSTD_LIB}/common/debug.c ${ZSTD_LIB}/common/entropy_common.c ${ZSTD_LIB}/common/error_private.c
@@ -378,7 +386,8 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/overflow_run.cpp src/game/overflow_host.cpp src/game/overflow_driver.cpp
-    src/game/overflow_text.cpp src/game/sim_ui.cpp src/game/presentation_actor.cpp src/game/overflow_lobby.cpp src/game/overflow_screens.cpp)
+    src/game/overflow_text.cpp src/game/sim_ui.cpp src/game/presentation_actor.cpp src/game/overflow_lobby.cpp src/game/overflow_screens.cpp
+    src/game/online_prompt_ui.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
@@ -393,8 +402,31 @@ if(DW4_BUILD_APP)
   endif()
   # F1 Saves > Cloud backup (the online character's lane, docs/SEAMLESS.md 9).
   target_sources(dw4_game PRIVATE src/game/cloud_backup_panel.cpp)
+  # The release game is a Windows program: a double click opens no console
+  # window; its lines go to the starter's pipe or console, else to
+  # saves/game.log (src/game/program_output.hpp). Development builds
+  # (DW4_ONLINE_DEV) keep the console unless DW4_GAME_CONSOLE says otherwise.
+  option(DW4_GAME_CONSOLE "dw4_game as a console program (a console window opens with it)" ${DW4_ONLINE_DEV})
+  target_sources(dw4_game PRIVATE src/game/program_output.cpp)
+  if(WIN32 AND NOT DW4_GAME_CONSOLE)
+    set_target_properties(dw4_game PROPERTIES WIN32_EXECUTABLE ON)
+    target_compile_definitions(dw4_game PRIVATE DW4_GAME_WINDOWED=1)
+    if(MSVC)
+      # (main() stays the entry point of the Windows program.)
+      target_link_options(dw4_game PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+  endif()
   # Data Overflow's meta file saves/overflow.dat (round O1b lane F, docs/SURVIVAL.md 8).
   target_sources(dw4_game PRIVATE src/game/overflow_profile.cpp)
+  # The second screen's panels (docs/ANDROID.md phase E): the PC's overlay,
+  # Android's lower screen (cmake/android.cmake adds its own frame).
+  target_sources(dw4_game PRIVATE src/game/screen2.cpp)
+  # The F1 menu's one apply layer and option tables (docs/CONSOLE_MENU.md).
+  target_sources(dw4_game PRIVATE src/game/menu_choices.cpp src/game/menu_ops.cpp)
+  # Android's console F1 menu (docs/CONSOLE_MENU.md; on the PC only in test runs).
+  target_sources(dw4_game PRIVATE src/game/console_nav.cpp src/game/console_menu.cpp src/game/console_pages.cpp src/game/console_glyphs.cpp)
+  # The menu script and its virtual pad (test runs: PC, emulator, AYN Thor).
+  target_sources(dw4_game PRIVATE src/game/menu_script.cpp src/game/menu_script_parse.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp)
@@ -419,6 +451,27 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The F1 menu's apply layer: every op against the direct assignment the
+    # PC's menu made (settings.ini bytes, side effects), the option tables,
+    # the choice and stepper arithmetic (docs/CONSOLE_MENU.md).
+    add_executable(dw4_menu_ops_tests tests/menu_ops_tests.cpp src/game/menu_ops.cpp src/game/menu_choices.cpp src/game/settings.cpp
+      src/game/graphics_options.cpp src/game/controls.cpp src/game/pad_family.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+    target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
+    target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
+    add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
+    # The console F1 menu's navigation model (focus, pages, buttons, touch).
+    add_executable(dw4_console_nav_tests tests/console_nav_tests.cpp src/game/console_nav.cpp)
+    add_test(NAME console_nav COMMAND dw4_console_nav_tests)
+    # The console menu's button pictures (every family, both menu_buttons
+    # modes, both platforms), the Back / Select rule, the menu script's parser.
+    add_executable(dw4_console_glyph_tests tests/console_glyph_tests.cpp src/game/console_glyphs.cpp src/game/menu_script_parse.cpp
+      src/game/pad_family.cpp src/game/button_art.cpp src/game/prompt_layout.cpp src/game/controls.cpp src/game/settings.cpp
+      src/game/graphics_options.cpp src/game/gc_adapter.cpp)
+    target_link_libraries(dw4_console_glyph_tests PRIVATE dw4_engine dw4_core imgui SDL3::SDL3 OpenGL::GL)
+    if(WIN32)
+      target_link_libraries(dw4_console_glyph_tests PRIVATE setupapi winusb)
+    endif()
+    add_test(NAME console_glyphs COMMAND dw4_console_glyph_tests)
     # Controller families: classification, binding spaces, prompt pictures,
     # the prompts in the game's text lines (laid out by the engine's
     # layout_text), settings migration (no device), and detection through
@@ -488,20 +541,32 @@ if(DW4_BUILD_APP)
     target_link_libraries(dw4_save_store_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME save_store COMMAND dw4_save_store_tests)
   endif()
-  # The release's single entry point is DW4_PC.exe (dw4_game in the build).
-  if(NOT ANDROID)
+endif()
+# The release zip's layout, exactly (docs/DEVELOPMENT.md "Release packages";
+# scripts/package_windows.ps1 builds, installs, checks and zips it): the game
+# as DW4_PC.exe (dw4_game in the build), dw4_catalog (the mod authors' path
+# finder of the player guide), the player docs only (README, docs/PLAYER_GUIDE.md; the
+# developer docs stay on GitHub), the licenses, tools/verify_game.py and of
+# every committed language pack its language.ini and textures.tsv (never a
+# game.tsv: game-derived text, docs/L10N.md 2). No dw4_inspect, no PDB.
+# (Android's game is the app's libmain.so in the APK, android/: no DW4_PC.)
+if(DW4_BUILD_APP AND NOT ANDROID)
   install(PROGRAMS $<TARGET_FILE:dw4_game> DESTINATION . RENAME DW4_PC${CMAKE_EXECUTABLE_SUFFIX})
-  endif()
+endif()
+install(TARGETS dw4_catalog RUNTIME DESTINATION .)
+install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
+if(DW4_BUILD_APP)
   install(FILES ${SDL3_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME SDL.txt)
   install(FILES ${imgui_src_SOURCE_DIR}/LICENSE.txt DESTINATION licenses RENAME imgui.txt)
   install(FILES ${stb_src_SOURCE_DIR}/LICENSE DESTINATION licenses RENAME stb.txt)
   install(FILES ${zstd_src_SOURCE_DIR}/LICENSE DESTINATION licenses RENAME zstd.txt)
 endif()
-install(TARGETS dw4_inspect dw4_catalog RUNTIME DESTINATION .)
-install(FILES README.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES licenses/enbrip-MIT.txt DESTINATION licenses)
 if(DW4_BUILD_APP)
   install(FILES licenses/pl_mpeg-MIT.txt DESTINATION licenses)
 endif()
-install(DIRECTORY docs DESTINATION . FILES_MATCHING PATTERN "*.md")
+install(FILES docs/PLAYER_GUIDE.md DESTINATION docs)
 install(FILES tools/verify_game.py DESTINATION tools)
+if(DW4_BUILD_APP)
+  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv")
+endif()
