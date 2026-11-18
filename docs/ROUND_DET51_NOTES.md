@@ -77,4 +77,5 @@ Code of the merge commit 79f99a51.
   gate `gate.ps1` before every batch (7 cores at normal priority); own mysqld on 3770 from this worktree's
   `tools/online_test/.work`, test ports 61000-61099, loopback only; the client `scen/dw4_det51_dev.exe`, a copy of
   `dev`, md5 28dfae56): `m_smoke` (W1 W4c W10 W31 S22b RGJ1) 6 of 6 passed on the first run (`scen_m_smoke.log`,
-  `run_20261118_160745`; every fingerprint tick reported by two or more clients equal).
+  `run_20261118_160745`; 703 fingerprint ticks reported by two or more clients, none differ); `m_w4` (W4 W4b W4d-W4i)
+  8 of 8 passed on the first run (`scen_m_w4.log`, `run_20261118_164106`; 202 fingerprint ticks compared, none differ).
