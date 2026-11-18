@@ -45,7 +45,8 @@ namespace {
 // 10:00, TonosamaGekomon 8 % and Diaboromon 4-45 % at 15:00, LordKnightmon
 // 33-70 % at 20:00 (427 % with a special): about 15-20 % now, and every
 // Guardian's hit at most Tuning::guardian_clamp (30 %; round DO balance: the
-// phase Guardians' Tuning::stage_guardian_clamp, 15 %, the finale's 20 %).
+// 10:00 and 15:00 Guardians' Tuning::stage_guardian_clamp, 15 %, the finale's
+// 20 %, the 5:00 one's first_guardian_clamp, main's 30 %).
 // Round DO balance: LordKnightmon's 0.4 is main's; a run takes the late
 // run's Tuning::finale_damage (0.25) instead. Diaboromon 0.30 (main 0.45:
 // the kite Veemon fell to it 14-41 s after its entry at 15:00 in 5 of 12
@@ -142,9 +143,13 @@ bool OverflowDirector::spawn_guardian(Engine& engine, int stage) {
     port_send(engine, "MODELCTRL", family, ram, "ONCTRL");
     if (rules_) {
         rules_->set_enemy_class(family, ram, EnemyClass::guardian);
-        // Its hit clamp (one Guardian lives at a time): the phase Guardians'
-        // stage_guardian_clamp (round DO balance), the finale's guardian_clamp.
-        rules_->damage.guardian_clamp = stage == kFinale ? t.guardian_clamp : t.stage_guardian_clamp;
+        // Its hit clamp (one Guardian lives at a time): the 5:00 one main's
+        // first_guardian_clamp, the 10:00 and 15:00 ones stage_guardian_clamp
+        // (round DO balance), the finale's guardian_clamp; and the run form's
+        // factor on its hits on the finale (RunConfig::form_finale).
+        rules_->damage.guardian_clamp = stage == kFinale ? t.guardian_clamp : stage >= 2 ? t.stage_guardian_clamp : t.first_guardian_clamp;
+        const auto finale = config_.form_finale.find(config_.form);
+        rules_->damage.guardian_dealt = stage == kFinale && finale != config_.form_finale.end() ? finale->second : 1.0f;
     }
     // The camera shakes at its entry (4.4): the original's own shake of a
     // big mid-boss's stomp (Mammothmon, dng102b3 wht_e_mammos.lua: pattern

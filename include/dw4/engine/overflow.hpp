@@ -202,6 +202,9 @@ public:
         // The Plug Lab's Strength (SURVIVAL.md 8.2, round DO balance): on every
         // hit the player deals (the host sets it: 1 + 4 % a step; 1: none).
         float lab_factor = 1.0f;
+        // On every player hit on a Guardian (the director sets it at each
+        // Guardian's entry: the run form's form_finale for the finale, else 1).
+        float guardian_dealt = 1.0f;
         float other_factor = 1.0f;                  // every other player hit (the classic A combo)
         bool arts_always_hit = true;                // BLTisHitCheck for port boxes
         // Taken (enemy to player, BLPgetDamageValue).
