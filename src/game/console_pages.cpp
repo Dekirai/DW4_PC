@@ -1426,9 +1426,11 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
     if (!focus.empty()) {
         st.nav.request_focus("online", focus, true);
         st.reveal = true;
+        st.online_focus_set = true;
     } else if (s.focus_below_go && !below.empty()) {
         st.nav.request_focus("online", below, true);
         st.reveal = true;
+        st.online_focus_set = true;
     }
     s.focus_below_go = false;
 }
@@ -1448,6 +1450,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     // (Android keeps no login: the token store is Windows' DPAPI, token_store.cpp.)
     const bool remembers = st.platform != MenuPlatform::android;
     const std::size_t first_row = b.page.rows.size();
+    st.online_focus_set = false;
     // The banner (online_ui.cpp banner()): a device that cannot play online at
     // all says so first, and only that; elsewhere the gate, a newer version,
     // the machine's refusal once logged in.
@@ -1521,9 +1524,11 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
         }
     // A new screen: the focus on its first row, as the PC's screens put the
     // controller's cursor there.
+    // (Not over a row the screen asked for itself: the go-along box's focus
+    // rules, the status line's visibility.)
     if (st.online_screen != int(screen)) {
         st.online_screen = int(screen);
-        for (std::size_t i = first_row; i < b.page.rows.size(); ++i)
+        for (std::size_t i = first_row; i < b.page.rows.size() && !st.online_focus_set; ++i)
             if (b.page.rows[i].nav().focusable) {
                 st.nav.focus_id = b.page.rows[i].id;
                 st.nav.focus = -1;

@@ -227,6 +227,7 @@ struct State {
     // focus on its first row, as the PC's screens do)
     int online_screen = -1;
     bool online_leave_prompt = false; // the B + X + START question showed last pass (its Go offline row takes the focus once)
+    bool online_focus_set = false;    // this build's screen put the focus on a row of its own (the go-along box, the visibility)
     // live texts (2 Hz)
     double live_at = -1;
     std::string live_fps, live_memory;
