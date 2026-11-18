@@ -103,7 +103,6 @@ struct F1Actions {
     std::filesystem::path mods_root;
     // ---- Online
     std::function<bool()> net_in_lobby;
-    std::function<bool()> has_lobby;
     std::function<std::vector<InfoLine>()> session_lines;          // the Online tab's lines of the running branch
     std::function<std::vector<InfoLine>()> connection_lines;       // a room's connection (round 62)
     std::function<void()> end_session, net_close, leave_room, copy_log_path;
