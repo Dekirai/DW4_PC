@@ -42,3 +42,29 @@ forms, `fma` / `fmaf`) and for float-to-integer casts: the only libm call is `co
 (`std::exp`, the console menu's scrolling: presentation, never the simulation); the casts are UI and log lines
 (`console_menu.cpp`, `console_pages.cpp`, `host_view.cpp`, `screen2_android.cpp`) and the menu script's virtual stick
 (`menu_script.cpp`: a value clamped to [-1, 1] times 32767, in range).
+
+### Checks of the merge
+
+Logs in `build/m51/logs/`; scripts in `build/m51/` (copies adapted from int-021's `build/r021/`, "How to run" below).
+Code of the merge commit 79f99a51.
+
+- **Builds** (Release, Ninja, -j6, BelowNormal; the FetchContent sources of the main checkout): `dev` (DEV=ON, tests;
+  `bld_dev_1.log`, `dw4_game.exe` md5 28dfae56, PE subsystem 3), `rel` (the release game: DEV=OFF, no tests;
+  `bld_rel_1.log`, md5 f6cd9be9, PE subsystem 2, 139 compiler warnings as int-021's), `plain` (DEV=OFF with tests;
+  `bld_plain_1.log`). No error.
+- **ctest** 83/83 in `dev` (`ctest_dev_1.log`) and 83/83 in `plain` (`ctest_plain_1.log`): int-021's 81 plus the
+  determinism line's `msl_math` and `msl_math_vectors`. `online_cpu_gate` 38 checks in both (the self-test passed; the
+  development build's and the plain build's branches of the bump gate).
+- **det.sh** (the main checkout's) twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219 (`det.log`).
+- **Save state suite** (`build/m51/st`, a copy of int-021's) on a copy of `rel`: 17/17 English (`st_en.log`), 17/17
+  German (`st_de.log`; every case "game.tsv 4515 texts, 0 rejected").
+- **The console menu's scripts** (`menu.sh`: `tools/menu/run.sh d` on a copy of `rel` beside the committed `lang/de`):
+  d2-d8 0 failed expects at the first run (`menu_d_1.log`); d1 failed 23 expects there (from line 13 on: one row off
+  after General > Preset, every later expect shifted; `menu/d/d1_run1.log`) and passed alone with 0 (`menu_d1_2.log`).
+  The three runs of a batch share the exe's folder and its `settings.ini` (d2 and d3 change settings while d1 starts
+  from a folder without one): a harness race, not the merge (int-021's fix stage saw d3 race the same way under load).
+- **The PC's F1 against int-021** (`f1cmp.sh`: CONSOLE_MENU.md's P0 set, the 8 tabs plus Settings at Graphics and at
+  Second screen, 100 % 1280x960 with Xbox prompts and 231 % 1920x1080 with the Thor's, `DW4_MENU_STILL`, frame 240,
+  both exes as `dw4_game.exe` in the same folder beside the committed `lang/de`): det51's `rel` (f6cd9be9) against a
+  copy of int-021's `build/r021/rel` of the fix stage (7039ab62, the code of a3f683b3 = 2f44debd): 20 of 20 pictures
+  bytewise identical (`f1cmp.log`).
