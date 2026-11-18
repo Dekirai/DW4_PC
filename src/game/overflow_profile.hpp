@@ -252,19 +252,22 @@ struct RunReward {
 //     level-up windows and after the end; Normal's 25:00 pays 1,000);
 //   - kDefeatBitsPercent of the defeats (the Guardians' and LordKnightmon's
 //     too) leave kDefeatBitsLow .. kDefeatBitsHigh - 1 bits x (100 + BITRITSU)
-//     / 100 (0.095 a defeat);
+//     / 100 (0.065 a defeat);
 //   - kGuardianBits by the Guardian's stage (1-3; the finale pays the clear);
 //   - kClearBits for the clear.
 // Defeat, TIME UP and Retire keep everything (4.9). A Normal run pays about
-// 1,100-2,600 (the most about 2,615): a Plug Lab stat (5,500) is about three
-// good runs, a form (38,500) about twenty. (Main a304d6c9 paid 5 % of the
-// defeats at DW4's level band, 10-55 up to level 18 ... 566-1160: 13,000-
+// 1,000-2,500 (the most about 2,550): a Plug Lab stat (5,500) is about four
+// new-player runs, a form (38,500) about twenty. (Main a304d6c9 paid 5 % of
+// the defeats at DW4's level band, 10-55 up to level 18 ... 566-1160: 13,000-
 // 23,000 a run, three full stats after one run.) The time is the base, so a
 // harder late run does not pay less and short runs are no farm.
-// The tuning lever (the ladder of the notes): the drop band only.
+// The tuning lever (the ladder of the notes): the drop band first (revision
+// 2's bots: 5-14 gave a new player's median 1,660-1,730 once the finale could
+// be won, 5,500 in 3.2-3.3 runs; 4-9 brings it into 3.5-6), kMinuteBits only
+// when the career model misses by more than 20 %.
 inline constexpr int kMinuteBits = 40;
 inline constexpr int kDefeatBitsPercent = 1;
-inline constexpr int kDefeatBitsLow = 5, kDefeatBitsHigh = 15;
+inline constexpr int kDefeatBitsLow = 4, kDefeatBitsHigh = 10;
 inline constexpr std::array<int, 3> kGuardianBits{100, 150, 200};
 inline constexpr int kClearBits = 500;
 // The bits of a defeat. Until the run drops g_000bit itself (O2) the driver

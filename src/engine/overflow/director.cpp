@@ -99,8 +99,13 @@ void OverflowDirector::attach(Engine& engine, OverflowRules& rules) {
     rules.levels.curve_square = config_.tuning.curve[2];
     // The Guardians' own damage factors (round O1b, guardians.cpp) and their clamp.
     rules.damage.guardian_clamp = config_.tuning.guardian_clamp;
-    for (const auto& row : guardian_table())
-        if (row.damage != 1.0f) rules.damage.family_factor[row.family] = row.damage;
+    for (const auto& row : guardian_table()) {
+        // (LordKnightmon: the late run's Tuning::finale_damage, round DO balance; a
+        // balance pass's family_damage= overrides every Guardian.)
+        const auto found = config_.family_damage.find(row.family);
+        const float factor = found != config_.family_damage.end() ? found->second : row.phase == 4 ? config_.tuning.finale_damage : row.damage;
+        if (factor != 1.0f) rules.damage.family_factor[row.family] = factor;
+    }
     // The families' own damage factors (14.3).
     for (const auto& row : family_table())
         if (family_damage(row) != 1.0f) rules.damage.family_factor[row.family] = family_damage(row);
@@ -403,6 +408,8 @@ std::array<int, 7> OverflowDirector::own_stats(Engine& engine) const {
 void OverflowDirector::update_factors(Engine& engine) {
     if (!rules_ || !config_.tuning.time_scaling) return;
     rules_->damage.taken_factor = damage_factor(run_seconds() / 60.0);
+    if (const auto found = config_.form_taken.find(config_.form); found != config_.form_taken.end())
+        rules_->damage.taken_factor *= found->second; // (form_taken=, the last lever; empty by default)
     rules_->damage.near_factor = knots(config_.tuning.contact_at, run_seconds() / 60.0);
     rules_->damage.far_factor = knots(config_.tuning.shot_at, run_seconds() / 60.0);
     // A new phase's families also come in softly: their damage rises from
@@ -908,6 +915,12 @@ void OverflowDirector::begin_end(Engine& engine, Outcome outcome) {
     ending_phase_ = 0;
     static const char* names[] = {"none", "retired", "defeated", "cleared", "time_up"};
     if (end_reason_ == "-") end_reason_ = names[int(outcome)];
+    // (The summary only: a living Guardian's HP at a defeat, round DO balance's measurements.)
+    if (guardian_ && outcome == Outcome::defeated)
+        if (auto* models = engine.get<ModelCtrlManager>())
+            if (const auto* ram = models->find(guardian_->family, guardian_->ram))
+                event_log_.push_back({clock_, "guardian " + guardian_->family + " hp_left " + std::to_string(std::max(0, ram->hp)) + " of " +
+                                                  std::to_string(ram->max_hp)});
     event_log_.push_back({clock_, std::string("end ") + names[int(outcome)] + " (" + end_reason_ + ")"});
     log_minute(engine);
     if (outcome == Outcome::retired) {

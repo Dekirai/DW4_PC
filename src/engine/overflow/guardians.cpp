@@ -45,7 +45,9 @@ namespace {
 // 10:00, TonosamaGekomon 8 % and Diaboromon 4-45 % at 15:00, LordKnightmon
 // 33-70 % at 20:00 (427 % with a special): about 15-20 % now, and every
 // Guardian's hit at most Tuning::guardian_clamp (30 %; round DO balance: the
-// phase Guardians' Tuning::stage_guardian_clamp, 20 %).
+// phase Guardians' Tuning::stage_guardian_clamp, 15 %, the finale's 20 %).
+// Round DO balance: LordKnightmon's 0.4 is main's; a run takes the late
+// run's Tuning::finale_damage (0.25) instead.
 const std::vector<GuardianRow> kGuardians = {
     {"e_blosso", "Blossomon", 76, "dng101b2", 1, "e_ogre", 1.0f},
     {"e_mammos", "Mammothmon", 97, "dng102b3", 1, "e_ogre", 0.15f}, // (0.25 in the measurements: Guilmon fell to it at 5-6 minutes)

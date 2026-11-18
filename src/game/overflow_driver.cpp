@@ -193,8 +193,15 @@ public:
         real("bot_flee", config.tuning.bot_flee);
         if (const auto gap = option(request_, "window_gap"); !gap.empty()) config.tuning.level_window_gap = std::atoi(gap.c_str());
         if (const auto muteki = option(request_, "muteki"); !muteki.empty()) config.tuning.muteki = std::atoi(muteki.c_str());
-        // (family_damage=FAMILY:F,...: a family's own damage factor.)
+        // (family_damage=FAMILY:F,...: a family's own damage factor, a Guardian's too.)
         for (const auto& [key, value] : pairs(option(request_, "family_damage"))) config.family_damage[key] = value;
+        // (form_taken=FORM:F,...: a factor on the damage the run form takes, the last lever of round DO balance.)
+        for (const auto& [key, value] : pairs(option(request_, "form_taken"))) config.form_taken[key] = value;
+        // (The finale, round DO balance: finale_clamp=X its hit clamp, finale_damage=X
+        // LordKnightmon's own damage factor, finale_half=SECONDS how long its share of A(t) holds.)
+        real("finale_clamp", config.tuning.guardian_clamp);
+        real("finale_damage", config.tuning.finale_damage);
+        seconds("finale_half", config.tuning.finale_half_steps);
         // (technique_cooldown=ROW:STEPS,...: a technique's own cooldown by its pcTech base row; 0: never cast.)
         for (const auto& [key, value] : pairs(option(request_, "technique_cooldown"))) config.technique_cooldown[std::atoi(key.c_str())] = int(value);
         // (family_ring=FAMILY:R,...: a family's own spawn ring, 0-2.)

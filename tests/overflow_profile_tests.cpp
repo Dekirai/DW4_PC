@@ -439,7 +439,8 @@ void plug_lab() {
 }
 
 void defeat_bits() {
-    // 4.7 (round DO balance): 1 % of the defeats leave 5-14 bits, x (100 + BITRITSU) / 100; no level band.
+    // 4.7 (round DO balance): 1 % of the defeats leave 4-9 bits, x (100 + BITRITSU) / 100; no level band
+    // (revision 1: 5-14).
     std::uint64_t random = ov::bits_seed(1);
     int drops = 0, low = 1 << 30, high = 0;
     for (int i = 0; i < 200000; ++i) {
@@ -450,7 +451,7 @@ void defeat_bits() {
         high = std::max(high, bits);
     }
     check(drops >= 1800 && drops <= 2200, "about 1 % of the defeats leave bits (" + std::to_string(drops) + " of 200,000)");
-    check(low == ov::kDefeatBitsLow && high == ov::kDefeatBitsHigh - 1 && low == 5 && high == 14, "the amount 5-14");
+    check(low == ov::kDefeatBitsLow && high == ov::kDefeatBitsHigh - 1 && low == 4 && high == 9, "the amount 4-9");
     // The BIT Board's +10 %: the same draws, int(a x 110 / 100).
     std::uint64_t plain = ov::bits_seed(3), board = ov::bits_seed(3);
     int seen = 0;
@@ -481,7 +482,7 @@ void defeat_bits() {
 // model E = minute bits + the expected drops + the Guardians + the clear.
 void economy_pacing() {
     const double per_defeat = double(ov::kDefeatBitsPercent) / 100.0 * double(ov::kDefeatBitsLow + ov::kDefeatBitsHigh - 1) / 2.0;
-    check(std::abs(per_defeat - 0.095) < 1e-9, "0.095 bits a defeat");
+    check(std::abs(per_defeat - 0.065) < 1e-9, "0.065 bits a defeat");
     const auto model = [&](double seconds, int defeats, int guardians, bool clear) {
         double bits = double(ov::minute_bits(seconds)) + per_defeat * double(defeats);
         for (int stage = 1; stage <= guardians; ++stage) bits += ov::guardian_bits(stage);

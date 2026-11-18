@@ -292,7 +292,7 @@ int OverflowDirector::alive_target() const {
     if (clock_ >= std::uint64_t(t.surge_first) &&
         ((clock_ - std::uint64_t(t.surge_first)) % std::uint64_t(t.surge_every)) < std::uint64_t(t.surge_length))
         target += t.surge_extra;
-    if (guardian_ && clock_ < guardian_->at + std::uint64_t(std::max(0, t.guardian_half_steps)))
+    if (guardian_ && clock_ < guardian_->at + std::uint64_t(std::max(0, guardian_->stage == 4 ? t.finale_half_steps : t.guardian_half_steps)))
         target = int(double(target) * double(t.guardian_alive_share[std::size_t(std::clamp(guardian_->stage, 1, 4) - 1)]));
     return target;
 }

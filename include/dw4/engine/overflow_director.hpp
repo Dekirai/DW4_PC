@@ -194,7 +194,10 @@ struct Tuning {
     int guardian_half_steps = 120 * 60;          // A(t) shrinks while a Guardian lives (guardian_alive_share), at most this long
     int guardian_first = 0;                      // (tests, spikes: the first Guardian at this run step; 0: 5:00)
     int finale_hurry = 60 * 60;                  // QS_HURRY in the timer's last minute
-    float guardian_clamp = 0.30f;                // the finale's hit takes at most this share of MaxHP (round O1b; the phase Guardians: stage_guardian_clamp)
+    // The finale's hit takes at most this share of MaxHP (round O1b 0.30; round
+    // DO balance 0.20, the late run's table below; the phase Guardians:
+    // stage_guardian_clamp; key finale_clamp=).
+    float guardian_clamp = 0.20f;
     // Pwr Up's cooldown from pwr_up_late_from on (0: its 15 s throughout; a
     // balance pass's key pwr_up_late=SECONDS,FROM). Round O1b lane E's finish
     // measured 60 s from the start (newcomers' runs ended at the phase 2
@@ -223,7 +226,8 @@ struct Tuning {
     // "soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
     // third_phase=0 awaken_level=0 encircle_counts=16,16,16
     // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3 guardian_stage_clamp=0.3
-    // finale_hp=14" give main's run.
+    // finale_hp=14 finale_clamp=0.3 finale_damage=0.4 finale_half=120" give
+    // main's run.
     // (D4, the late contact and shot knots, are contact_at / shot_at above.)
     // D1+D2, the late soft defence (OverflowRules::soften, 4.8): beta(t) =
     // soft_beta x clamp((t - soft_from) / (soft_full - soft_from), 0, 1) (run
@@ -231,23 +235,36 @@ struct Tuning {
     // own DEF, SPI and DEX at the run level with the Plug Lab's values (the
     // run's gear, buffs and plugs count less, the Plug Lab fully). 0: off.
     // (Revision 1: 0.5 full at 11:00, a wall at 12-14 minutes for Dorumon.)
+    // (Revision 2's bots: full at 14:00 left a wall at 12-14 minutes for
+    // Guilmon; full at 15:00.)
     float soft_beta = 0.4f;
-    int soft_from = 540 * 60, soft_full = 840 * 60;
+    int soft_from = 540 * 60, soft_full = 900 * 60;
     // D3: enemy HP from hp_extra_from minutes on x e^(hp_extra_growth x
     // (min(m, hp_late_minutes) - hp_extra_from) + hp_extra_growth_late x
     // (m - hp_late_minutes)), each part from 0 (hp_factor; Corrupted with it,
     // the Guardians keep their linear growth).
     float hp_extra_from = 9.0f, hp_extra_growth = 0.08f, hp_extra_growth_late = 0.03f;
-    // D5: the phase Guardians' HP factor by stage 1-3 (SkullGreymon 20,000 HP
-    // at 10:00, Anomalocarimon 22,011; revision 1's x 15 killed weak forms
-    // while it lived), the finale's (LordKnightmon 105,600 at 20:00), the
-    // share of A(t) while a Guardian lives (stages 1-3, the finale; at most
-    // guardian_half_steps) and the phase Guardians' hit clamp (the finale:
-    // guardian_clamp above; Guardian 2 took 4-6 hits to kill at 30 %).
-    std::array<float, 3> guardian_stage_hp{6.0f, 10.0f, 6.0f};
-    float finale_hp = 16.0f;
+    // D5: the phase Guardians' HP factor by stage 1-3 (SkullGreymon 16,000 HP
+    // at 10:00, Anomalocarimon 17,609; revision 1's x 15 and revision 2's
+    // first x 10 killed weak forms while it lived), the share of A(t) while a
+    // Guardian lives (stages 1-3, the finale; at most guardian_half_steps) and
+    // the phase Guardians' hit clamp (15 %; Guardian 2 took 4-6 hits to kill
+    // at 30 %, Diaboromon killed the kite Veemon in 15-35 s at 20 %).
+    std::array<float, 3> guardian_stage_hp{6.0f, 8.0f, 6.0f};
     std::array<float, 4> guardian_alive_share{0.5f, 0.65f, 0.65f, 0.5f};
-    float stage_guardian_clamp = 0.20f;
+    float stage_guardian_clamp = 0.15f;
+    // The finale (revision 2's bots: with x 16, LordKnightmon's own damage
+    // factor 0.4, the 30 % clamp and the half crowd for two minutes no
+    // configuration lived long in it: the median defeat came 80-130 s after
+    // 20:00, a fully upgraded form cleared 15 %, a new player 5 %):
+    // LordKnightmon's HP factor (92,400 HP at 20:00), its own damage factor
+    // (guardians.cpp's row 0.4; key finale_damage=), its hit clamp is
+    // guardian_clamp above (0.20), and the finale's share of A(t) holds this
+    // long (the phase Guardians': guardian_half_steps; key finale_half=SECONDS):
+    // its whole five minutes.
+    float finale_hp = 14.0f;
+    float finale_damage = 0.25f;
+    int finale_half_steps = 300 * 60;
     // D6: phase 3's families over their own times, as last_* for phase 4
     // (0: phase_ramp_steps, phase_intro, phase_intro_steps).
     int third_ramp_steps = 60 * 60;
@@ -364,8 +381,11 @@ struct RunConfig {
     std::string offers;      // "priority" / "random": a test policy takes the offers; empty: the player
     int results_hold = 0;    // test runs: the results close after this many steps (0: they wait for A)
     Tuning tuning;
-    std::map<std::string, float> family_damage; // a balance pass's own family damage factors (tables.inc otherwise)
+    std::map<std::string, float> family_damage; // a balance pass's own family damage factors (tables.inc otherwise; Guardians too)
     std::map<std::string, int> family_ring;     // ... and spawn rings (0-2, FamilyRow::ring)
+    // A balance pass's factor on the damage the run form takes (form_taken=FORM:F,...;
+    // round DO balance's last lever, SURVIVAL.md 4.8; empty: 1).
+    std::map<std::string, float> form_taken;
     // A test policy takes no Forge before this run step (the forge round's
     // measurement of a form without its early Forge): it takes the next line.
     int forge_from = 0;
