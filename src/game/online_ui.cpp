@@ -133,8 +133,15 @@ std::string lower(std::string text) {
 }
 
 // The banner over every screen: the gate, a newer version, this PC's refusal.
+// (online_refusal_first: Android's refusal before anything else, as the
+// second screen's Online panel says it.)
 void banner(online::OnlineLobby& lobby) {
     using online::Gate;
+    if (online_refusal_first() && !lobby.refusal().empty()) {
+        wrapped_colored(kWarn, lobby.refusal());
+        ImGui::Spacing();
+        return;
+    }
     const auto gate = lobby.gate();
     if (gate != Gate::open && gate != Gate::unknown) {
         wrapped_colored(gate == Gate::checking ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : kWarn, lobby.gate_text());
@@ -198,8 +205,10 @@ void register_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
     submit |= field("E-mail (optional)", "##reg_email", s.reg_email);
     label_cell("");
     ImGui::Checkbox("Remember me on this PC", &s.reg_remember);
+    // (0.2.1: true with and without e-mail on the server; the server sends none by default.)
     wrapped_disabled("User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is "
-                     "only for password resets and never shown to others.");
+                     "optional and never shown to other players (the server's staff can see it); a server that sends e-mail uses it "
+                     "only for password resets. The recovery code resets a forgotten password either way.");
     ImGui::Spacing();
     if (button("Register", !lobby.busy(), true) || (submit && !lobby.busy())) {
         lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, s.reg_remember);
@@ -455,10 +464,134 @@ void starting(online::OnlineLobby& lobby) {
     if (button("Back", !lobby.busy())) lobby.back();
 }
 
+// The player card (round I1b, 19.5.2 / 19.5.4 / 19.16) of the member chosen
+// on the Instance page: *Report* with the fixed list of reasons (no free
+// text) and, for the host and staff playing in the instance, *Remove* with
+// its question (19.5.6; the bar's length is the server's
+// World:RemovedBarMinutes, so the question names none). The host sends
+// what was confirmed (INSTANCE_OP remove, REPORT); the relay's answers
+// come as toasts.
+void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& live) {
+    if (s.card_member == 0) return;
+    const RoomLive::Member* who = nullptr;
+    for (const auto& m : live.members)
+        if (m.member == s.card_member && m.member != live.member) who = &m;
+    if (!who) {
+        // (The member left the instance: the card closes; a question with it.)
+        s.card_member = 0;
+        s.card_remove_asked = s.card_report_open = false;
+        return;
+    }
+    ImGui::SeparatorText(who->name.c_str());
+    if (who->level > 0) ImGui::TextDisabled("Lv %d   %s", who->level, area_line(who->stage).c_str());
+    const auto focus = [&] {
+        if (s.card_focus && !ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+            // (A pad's A on the row had the cursor shown already, a click
+            // hides it; a UI script's card opens it as the pad does.)
+            if (s.card_cursor) ImGui::SetNavCursorVisible(true);
+            s.card_focus = s.card_cursor = false;
+        }
+    };
+    if (s.card_remove_asked) {
+        wrapped(("Remove " + who->name + " from your instance? They can't rejoin it for a while.").c_str());
+        focus();
+        if (button("Remove##confirm", !lobby.busy(), true)) {
+            s.remove_requested = who->member;
+            s.card_member = 0;
+            s.card_remove_asked = false;
+        }
+        ImGui::SameLine();
+        if (button("Cancel##remove", !lobby.busy())) s.card_remove_asked = false;
+        return;
+    }
+    if (s.card_report_open) {
+        wrapped(("Report " + who->name + " for:").c_str());
+        static constexpr const char* kReasons[] = {"Griefing", "Cheating", "Name", "Other"};
+        for (int r = 0; r < 4; ++r) {
+            if (r > 0) ImGui::SameLine();
+            if (r == 0) focus();
+            if (button((std::string(kReasons[r]) + "##reason").c_str(), !lobby.busy())) {
+                s.report_requested = who->member;
+                s.report_reason_requested = r + 1;
+                s.card_member = 0;
+                s.card_report_open = false;
+            }
+        }
+        if (button("Cancel##report", !lobby.busy())) s.card_report_open = false;
+        return;
+    }
+    focus();
+    if (button("Report", !lobby.busy())) {
+        s.card_report_open = true;
+        s.card_focus = true;
+    }
+    if (live.may_remove && !who->owner) {
+        ImGui::SameLine();
+        if (button("Remove", !lobby.busy())) {
+            s.card_remove_asked = true;
+            s.card_focus = true;
+        }
+    }
+    ImGui::SameLine();
+    if (button("Close##card", !lobby.busy())) s.card_member = 0;
+}
+
 // The playing screen: the F1 Online tab's *Instance* page (19.5.4): the own
 // instance's host, visibility (the host cycles it), members and *Leave
 // instance*; at home the own lobby. Then the character and *Go offline*.
 void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live) {
+    // Round I1b (19.30.6): the *Go along* box first: A goes along (on the own
+    // waiting row A cancels), B closes the menu and that offer's notices.
+    if (live && live->active && !live->go_rows.empty()) {
+        ImGui::SeparatorText("Go along");
+        bool first = true;
+        for (const auto& row : live->go_rows) {
+            const bool usable = !row.closing && (row.own ? row.cancellable : row.grey.empty());
+            const std::string label = (row.own && !live->go_line.empty() ? live->go_line : row.text) + "##go" + std::to_string(row.id);
+            if (s.focus_go && (s.focus_go_id == 0 ? first : row.id == s.focus_go_id) && !ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+                // (The menu opened by a button, View or F1: the cursor shows
+                // on the row, so the first A goes along or cancels. ImGui
+                // activates only with a visible cursor, and the focus request
+                // leaves it hidden: the first A only showed it; round I1b's
+                // integration review.)
+                ImGui::SetNavCursorVisible(true);
+                s.focus_go = false;
+                s.focus_pending = false;
+            }
+            if (button(label.c_str(), usable)) {
+                if (row.own) s.go_cancel_requested = row.cancellable;
+                else s.go_requested = row.id;
+            }
+            const bool focused = ImGui::IsItemFocused();
+            ImGui::SameLine();
+            if (row.closing) ImGui::TextDisabled(" ");
+            // (The F1 menu's buttons as the controller's pictures, as the page's other hints: round I1b's integration.)
+            else if (row.own) prompt_text_disabled(row.cancellable ? "{OK} Cancel" : " "); // (stamped or going: nothing to cancel)
+            else if (!row.grey.empty()) ImGui::TextDisabled("%s", row.grey.c_str());
+            else prompt_text_disabled("{OK} Go along");
+            if (focused && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+                s.go_closed = row.id;
+                s.close_requested = true;
+            }
+            first = false;
+        }
+        prompt_text_disabled("{BACK} Close");
+        // (The row to focus is gone: the first row then.)
+        if (s.focus_go && !ImGui::IsWindowAppearing()) s.focus_go_id = 0;
+        // (A View press within a notice's first half second: the cursor goes
+        // to the page's first item below the box, hidden, so a reflexive A
+        // goes nowhere: it only shows the cursor.)
+        if (s.focus_below_go && !ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+            s.focus_below_go = false;
+            s.focus_pending = false;
+        }
+    } else {
+        s.focus_go = false;
+        s.focus_below_go = false;
+    }
     ImGui::SeparatorText("Instance");
     if (!live || !live->active) {
         ImGui::TextDisabled("Entering the server...");
@@ -477,6 +610,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
             // request would find no item.)
             if (s.focus_visibility && !ImGui::IsWindowAppearing()) {
                 ImGui::SetKeyboardFocusHere();
+                ImGui::SetNavCursorVisible(true); // (the first A changes it, as on the Go along row)
                 s.focus_visibility = false;
                 s.focus_pending = false;
             }
@@ -499,7 +633,12 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                 const bool you = m.member == live->member;
                 const std::string tags = you && m.owner ? " (you, host)" : you ? " (you)" : m.owner ? " (host)" : "";
                 if (you) wrapped_colored(kAccent, m.name + tags);
-                else wrapped((m.name + tags).c_str());
+                else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
+                    // (A on another member's row: its player card below the table, round I1b.)
+                    s.card_member = s.card_member == m.member ? 0 : m.member;
+                    s.card_remove_asked = s.card_report_open = false;
+                    s.card_focus = s.card_member != 0;
+                }
                 ImGui::TableNextColumn();
                 wrapped(area_line(m.stage).c_str());
                 ImGui::TableNextColumn();
@@ -512,6 +651,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
             }
             ImGui::EndTable();
         }
+        player_card(lobby, s, *live);
         if (!s.leave_instance_asked) {
             if (button("Leave instance", !lobby.busy())) s.leave_instance_asked = true;
         } else {
@@ -738,6 +878,13 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         if (here) state.focus_pending = false;
     }
     banner(lobby);
+    // Android's refusal (online_refusal_first) is the whole screen: the
+    // device has no HTTPS transport (online/http.hpp), so no form below it
+    // could ever reach the server, and the server's state would only mislead.
+    if (online_refusal_first() && !lobby.refusal().empty() && !lobby.in_world()) {
+        wrapped_disabled("Offline play is not affected.");
+        return;
+    }
     using online::Gate;
     const Gate gate = lobby.gate();
     // A closed gate shows only its banner (and what to do), except while the
@@ -783,6 +930,9 @@ void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOn
     // round 50 / 54 screenshots' window), on the 4:3 picture.
     const float scale = std::max(0.6f, io.DisplaySize.y / 1009.0f);
     const float text = std::round(22.0f * scale), title = std::round(34.0f * scale);
+    // (These screens size themselves by the window like the game's own text;
+    // PushFont's sizes are taken before the menus' scale, update_ui_scale.)
+    const float font_scale = ImGui::GetStyle().FontScaleDpi > 0 ? ImGui::GetStyle().FontScaleDpi : 1.0f;
     const float picture_width = std::min(io.DisplaySize.x, io.DisplaySize.y * 4.0f / 3.0f);
     const float width = std::min(picture_width * 0.86f, 1000.0f * scale);
 
@@ -832,7 +982,7 @@ void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOn
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(6.0f * scale, 4.0f * scale));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
     constexpr int kVars = 10;
-    ImGui::PushFont(body, text);
+    ImGui::PushFont(body, text / font_scale);
 
     // The title behind them steps back (as under the game's own windows).
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 120));
@@ -857,7 +1007,7 @@ void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOn
         draw->AddRectFilled(ImVec2(at.x, at.y + size.y - gap - line), ImVec2(at.x + size.x, at.y + size.y - gap), color);
     }
     // The heading in the title menu's manner.
-    ImGui::PushFont(heading, title);
+    ImGui::PushFont(heading, title / font_scale);
     const char* name = "Online";
     ImGui::SetCursorPosX((ImGui::GetWindowSize().x - ImGui::CalcTextSize(name).x) * 0.5f);
     ImGui::TextUnformatted(name);

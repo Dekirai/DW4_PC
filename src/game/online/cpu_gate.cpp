@@ -1,6 +1,7 @@
 #include "cpu_gate.hpp"
 
 #include "dw4/engine/sim_selftest.hpp"
+#include "http.hpp"
 #include "server_config.hpp"
 
 #include <cmath>
@@ -58,22 +59,31 @@ int crt_math_path() noexcept {
 #endif
 }
 
-std::optional<std::string> online_cpu_refusal() {
-#ifdef __ANDROID__
-    return std::string(kAndroidRefusal); // (phase D)
-#else
+std::optional<std::string> online_refusal_for(bool android, bool development_server, const char* self_test_failure) {
+    if (android) return std::string(kAndroidRefusal);
     // Until the protocol bump: a development build's loopback server only
     // (server_endpoint().development needs DW4_ONLINE_DEV and a loopback
     // DW4_ONLINE_SERVER).
-    if (kSimMathAwaitsProtocolBump && !server_endpoint().development) return std::string(kProtocolBumpRefusal);
+    if (kSimMathAwaitsProtocolBump && !development_server) return std::string(kProtocolBumpRefusal);
     // The simulation no longer calls the CRT's math routines (dw4::sim): the
     // self-test is the condition, not crt_math_path() == 3.
-    if (const char* failure = dw4::engine::sim_self_test_failure()) return std::string(kSelfTestRefusal) + failure + ").";
+    if (self_test_failure) return std::string(kSelfTestRefusal) + self_test_failure + ").";
     return std::nullopt;
-#endif
+}
+
+std::optional<std::string> online_cpu_refusal() {
+    if (kAndroidBuild) return online_refusal_for(true, false, nullptr);
+    // (The self-test runs once at start-up, game_main.cpp; this reads its result.)
+    return online_refusal_for(false, server_endpoint().development, dw4::engine::sim_self_test_failure());
+}
+
+std::optional<std::string> lan_refusal_for(bool android, bool peer_is_loopback) {
+    if (android && !peer_is_loopback) return std::string(kAndroidLanRefusal);
+    return std::nullopt;
 }
 
 std::optional<std::string> lan_refusal(bool peer_is_loopback) {
+    if (auto refusal = lan_refusal_for(kAndroidBuild, peer_is_loopback)) return refusal;
 #ifdef DW4_ONLINE_DEV
     const bool development = true;
 #else
@@ -82,5 +92,21 @@ std::optional<std::string> lan_refusal(bool peer_is_loopback) {
     if (kSimMathAwaitsProtocolBump && !peer_is_loopback && !development) return std::string(kProtocolBumpRefusal);
     return std::nullopt;
 }
+
+std::optional<std::string> lan_game_problem_for(bool android, const std::string& guest_game) {
+    if (guest_game == lan_game_for(android)) return std::nullopt;
+    if (guest_game == lan_game_for(!android)) return std::string(android ? kAndroidLanRefusal : kPcLanAndroidRefusal);
+    return std::string("Another game.");
+}
+
+std::optional<std::string> lan_game_problem(const std::string& guest_game) { return lan_game_problem_for(kAndroidBuild, guest_game); }
+
+std::optional<std::string> cloud_refusal_for(bool android, bool https_transport) {
+    if (android) return std::string(kAndroidCloudRefusal);
+    if (!https_transport) return std::string(kNoTransportCloudRefusal);
+    return std::nullopt;
+}
+
+std::optional<std::string> cloud_refusal() { return cloud_refusal_for(kAndroidBuild, kHttpsTransport); }
 
 } // namespace dw4::game::online

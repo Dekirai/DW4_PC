@@ -20,14 +20,27 @@
 //     copy_window_es) and the kept picture's blit (keep_picture), with the
 //     sharpening pass drawn from it;
 //   - the skinning palette (RGBA32F, texelFetch);
-//   - GL_DEPTH_CLAMP_EXT where the extension is there.
+//   - the name tags' depth read-back (read_depths: the window's depth
+//     blitted into a depth texture of its own format, fetched at the
+//     probes into an R32UI row, one glReadPixels), checked against known
+//     depths and timed;
+//   - GL_DEPTH_CLAMP_EXT where the extension is there;
+//   - with a third argument (frames, phase C): the cost of a whole frame of
+//     the window (a scene stand-in of blended full-screen quads, then an
+//     overlay quad as ImGui's) plain, with the Sharpening option's resolve,
+//     copy and pass, with the kept picture's blit in the middle of the frame
+//     (a tiler stores the window and loads it again for the overlay), and
+//     with both: the GPU's own time (GL_EXT_disjoint_timer_query) and the
+//     wall time to glFinish, median and 90th percentile, after warm-up frames
+//     so the GPU's clock rises; the GPU clock is read before and after where
+//     sysfs lets the shell read it.
 //
 // Build (NDK clang, see docs/ANDROID.md):
 //   clang++ --target=aarch64-linux-android33 -std=c++20 -O1 -static-libstdc++ \
 //           tools/android/gles_check.cpp -lEGL -lGLESv3 -o gles_check
 // Run:
 //   adb push gles_check gl_renderer.cpp /data/local/tmp/dw4c/
-//   adb shell /data/local/tmp/dw4c/gles_check /data/local/tmp/dw4c/gl_renderer.cpp [samples]
+//   adb shell /data/local/tmp/dw4c/gles_check /data/local/tmp/dw4c/gl_renderer.cpp [samples] [frames]
 // Exit code 0: every step without a GL error and every program linked.
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -35,6 +48,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -180,15 +194,35 @@ double ms_since(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+// A sysfs value the shell may read (the Adreno's clock), or "-".
+std::string read_line(const char* path) {
+    std::ifstream in(path);
+    std::string line;
+    if (!in || !std::getline(in, line)) return "-";
+    return line;
+}
+
+std::string gpu_clock() {
+    return "gpuclk " + read_line("/sys/class/kgsl/kgsl-3d0/gpuclk") + " Hz, devfreq " +
+           read_line("/sys/class/kgsl/kgsl-3d0/devfreq/cur_freq") + " Hz, busy " + read_line("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage");
+}
+
+double percentile(std::vector<double> values, double p) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    return values[std::size_t(p * double(values.size() - 1) + 0.5)];
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: gles_check <copy of src/game/gl_renderer.cpp> [samples (4)]\n");
+        std::fprintf(stderr, "usage: gles_check <copy of src/game/gl_renderer.cpp> [samples (4)] [frames (0: no frame costs)]\n");
         return 2;
     }
     const auto shaders = read_shaders(argv[1]);
     const int samples = argc > 2 ? std::atoi(argv[2]) : 4;
+    const int bench_frames = argc > 3 ? std::atoi(argv[3]) : 0;
     std::printf("shader sources read: %zu\n", shaders.size());
 
     // EGL: an ES 3 context on a pbuffer the size of the Thor's upper screen
@@ -559,11 +593,294 @@ int main(int argc, char** argv) {
                         kept_ms / rounds);
             check("sharpening and kept picture, 60 rounds");
         }
+        // Whole frames (phase C): what the kept picture and the Sharpening
+        // option cost inside a frame, where a tiler must store the window
+        // before the blit and load it again for what is drawn after it.
+        if (bench_frames > 0 && sharpen && kept) {
+            const bool timer = has_extension("GL_EXT_disjoint_timer_query");
+            constexpr GLenum kTimeElapsed = 0x88BF, kGpuDisjoint = 0x8FBB;
+            GLuint query = 0;
+            if (timer) glGenQueries(1, &query);
+            std::printf("frames: %d per case after %d warm-up frames, timer query %s; %s\n", bench_frames, bench_frames / 2,
+                        timer ? "yes" : "no", gpu_clock().c_str());
+            const auto frame = [&](bool sharpening, bool keep) {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glViewport(0, 0, width, height);
+                glClearColor(0.1f, 0.2f, 0.3f, 1);
+                glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+                // The scene's stand-in: three blended full-screen quads of a
+                // 1920 x 1080 texture over the 4:3 picture.
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                glViewport(x, y, w, h);
+                glUseProgram(kept);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, kept_texture);
+                glUniform1i(glGetUniformLocation(kept, "u_tex"), 0);
+                glBindVertexArray(vao);
+                for (int i = 0; i < 3; ++i) glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glBindVertexArray(0);
+                glDisable(GL_BLEND);
+                if (sharpening) {
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve_fbo);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                    glBlitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, resolve_fbo);
+                    glBindTexture(GL_TEXTURE_2D, sharpen_texture);
+                    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, x, y, w, h);
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    glViewport(x, y, w, h);
+                    glUseProgram(sharpen);
+                    glUniform1i(glGetUniformLocation(sharpen, "u_tex"), 0);
+                    glUniform1f(glGetUniformLocation(sharpen, "u_sharpness"), 1.0f);
+                    glUniform2i(glGetUniformLocation(sharpen, "u_origin"), x, y);
+                    glUniform2i(glGetUniformLocation(sharpen, "u_size"), w, h);
+                    glBindVertexArray(vao);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    glBindVertexArray(0);
+                }
+                if (keep) {
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, kept_fbo);
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                    glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                }
+                // The menus' stand-in after it: one blended quad over a
+                // quarter of the window.
+                glEnable(GL_BLEND);
+                glViewport(width / 4, height / 4, width / 2, height / 2);
+                glUseProgram(kept);
+                glBindTexture(GL_TEXTURE_2D, kept_texture);
+                glBindVertexArray(vao);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glBindVertexArray(0);
+                glDisable(GL_BLEND);
+            };
+            struct Case {
+                const char* name;
+                bool sharpening, keep;
+            };
+            const Case cases[] = {{"plain", false, false}, {"kept picture", false, true}, {"sharpening", true, false}, {"both", true, true}};
+            double plain_gpu = 0, plain_wall = 0;
+            for (const auto& c : cases) {
+                for (int i = 0; i < bench_frames / 2; ++i) frame(c.sharpening, c.keep);
+                glFinish();
+                std::vector<double> gpu, wall;
+                int disjoint_frames = 0;
+                for (int i = 0; i < bench_frames; ++i) {
+                    const auto at = std::chrono::steady_clock::now();
+                    if (timer) glBeginQuery(kTimeElapsed, query);
+                    frame(c.sharpening, c.keep);
+                    if (timer) glEndQuery(kTimeElapsed);
+                    glFinish();
+                    wall.push_back(ms_since(at));
+                    if (timer) {
+                        GLuint ns = 0;
+                        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &ns);
+                        GLint disjoint = 0;
+                        glGetIntegerv(kGpuDisjoint, &disjoint);
+                        if (disjoint) ++disjoint_frames;
+                        else gpu.push_back(double(ns) / 1e6);
+                    }
+                }
+                const double gpu_median = percentile(gpu, 0.5), wall_median = percentile(wall, 0.5);
+                if (!c.sharpening && !c.keep) plain_gpu = gpu_median, plain_wall = wall_median;
+                std::printf("     frame %-13s GPU median %.3f ms p90 %.3f (+%.3f), wall median %.3f ms p90 %.3f (+%.3f)%s\n", c.name,
+                            gpu_median, percentile(gpu, 0.9), gpu_median - plain_gpu, wall_median, percentile(wall, 0.9),
+                            wall_median - plain_wall, disjoint_frames ? " (some timer results disjoint)" : "");
+                char step[64];
+                std::snprintf(step, sizeof step, "frames: %s", c.name);
+                check(step);
+            }
+            std::printf("frames done: %s\n", gpu_clock().c_str());
+            if (timer) glDeleteQueries(1, &query);
+        }
         glDeleteFramebuffers(1, &resolve_fbo);
         glDeleteFramebuffers(1, &kept_fbo);
         glDeleteTextures(1, &resolve_texture);
         glDeleteTextures(1, &sharpen_texture);
         glDeleteTextures(1, &kept_texture);
+    }
+
+    // The name tags' depth read-back (GlRenderer::read_depths on OpenGL ES,
+    // phase C): the window's depth around the probes blitted into a depth
+    // texture of the window's own depth and stencil format (resolving a
+    // multisampled window), the probe points (kDepthProbeVertex /
+    // kDepthProbeFragment) fetching it into an R32UI row, one glReadPixels
+    // of that row. The window's depth is set by scissored clears: 1 (the
+    // clear) everywhere, 0.25 in the left half, 0.75 in the top right
+    // quarter; each probe must read its value.
+    {
+        const GLuint probe = program(shaders, "kDepthProbeVertex", "kDepthProbeFragment");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        GLint depth_type = GL_NONE, stencil_type = GL_NONE, depth_bits = 0, stencil_bits = 0, depth_kind = 0;
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &depth_type);
+        glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &stencil_type);
+        if (depth_type != GL_NONE) {
+            glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE, &depth_bits);
+            glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE, &depth_kind);
+        }
+        if (stencil_type != GL_NONE)
+            glGetFramebufferAttachmentParameteriv(GL_FRAMEBUFFER, GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE, &stencil_bits);
+        check("depth read-back: the window's depth format queried");
+        // (gl_renderer.cpp window_depth_format's table.)
+        GLenum internal = 0, format = 0, type = 0;
+        const bool floating = depth_kind == GL_FLOAT;
+        if (!floating && depth_bits == 16 && stencil_bits == 0) internal = GL_DEPTH_COMPONENT16, format = GL_DEPTH_COMPONENT, type = GL_UNSIGNED_SHORT;
+        if (!floating && depth_bits == 24 && stencil_bits == 0) internal = GL_DEPTH_COMPONENT24, format = GL_DEPTH_COMPONENT, type = GL_UNSIGNED_INT;
+        if (!floating && depth_bits == 24 && stencil_bits == 8) internal = GL_DEPTH24_STENCIL8, format = GL_DEPTH_STENCIL, type = GL_UNSIGNED_INT_24_8;
+        if (floating && depth_bits == 32 && stencil_bits == 0) internal = GL_DEPTH_COMPONENT32F, format = GL_DEPTH_COMPONENT, type = GL_FLOAT;
+        if (floating && depth_bits == 32 && stencil_bits == 8)
+            internal = GL_DEPTH32F_STENCIL8, format = GL_DEPTH_STENCIL, type = GL_FLOAT_32_UNSIGNED_INT_24_8_REV;
+        std::printf("     window depth %d%s, stencil %d: texture format 0x%x\n", depth_bits, floating ? " float" : "", stencil_bits, internal);
+        if (!internal) {
+            std::printf("FAIL depth read-back: no texture format for the window's depth\n");
+            ++g_failures;
+        }
+        if (probe && internal) {
+            glViewport(0, 0, width, height);
+            glDepthMask(GL_TRUE);
+            glClearDepthf(1.0f);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(0, 0, width / 2, height);
+            glClearDepthf(0.25f);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glScissor(width / 2, height / 2, width - width / 2, height - height / 2);
+            glClearDepthf(0.75f);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_SCISSOR_TEST);
+            glClearDepthf(1.0f);
+            check("depth read-back: the window's depth set (0.25 / 0.75 / 1)");
+            GLuint depth_texture = 0, depth_fbo = 0, row_texture = 0, row_fbo = 0, probe_vao = 0, probe_vbo = 0;
+            glGenTextures(1, &depth_texture);
+            glActiveTexture(GL_TEXTURE3);
+            glBindTexture(GL_TEXTURE_2D, depth_texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GLint(internal), width, height, 0, format, type, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+            glGenFramebuffers(1, &depth_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, depth_fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, format == GL_DEPTH_STENCIL ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
+                                   depth_texture, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                std::printf("FAIL depth read-back: the depth texture's framebuffer is incomplete\n");
+                ++g_failures;
+            }
+            glGenTextures(1, &row_texture);
+            glBindTexture(GL_TEXTURE_2D, row_texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R32UI, 32, 1, 0, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+            glGenFramebuffers(1, &row_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, row_fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, row_texture, 0);
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                std::printf("FAIL depth read-back: the probe row's framebuffer is incomplete\n");
+                ++g_failures;
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glGenVertexArrays(1, &probe_vao);
+            glBindVertexArray(probe_vao);
+            glGenBuffers(1, &probe_vbo);
+            glBindBuffer(GL_ARRAY_BUFFER, probe_vbo);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+            glBindVertexArray(0);
+            check("depth read-back: the depth texture, the probe row, the points' buffer");
+            // Four tags of three probes each (a tag's probes side by side),
+            // spread over the window: the bounding rectangle is most of it.
+            struct Probe {
+                int x, y;
+                float expected;
+            };
+            const std::vector<Probe> probes{{100, 100, 0.25f},  {112, 100, 0.25f},  {124, 100, 0.25f},  {700, 1000, 0.25f},
+                                            {712, 1000, 0.25f}, {724, 1000, 0.25f}, {1500, 900, 0.75f}, {1512, 900, 0.75f},
+                                            {1524, 900, 0.75f}, {1500, 100, 1.0f},  {1512, 100, 1.0f},  {1900, 1070, 0.75f}};
+            int x0 = width, y0 = height, x1 = -1, y1 = -1;
+            std::vector<float> points;
+            for (std::size_t k = 0; k < probes.size(); ++k) {
+                x0 = std::min(x0, probes[k].x), y0 = std::min(y0, probes[k].y);
+                x1 = std::max(x1, probes[k].x), y1 = std::max(y1, probes[k].y);
+                points.insert(points.end(), {float(probes[k].x), float(probes[k].y), float(k)});
+            }
+            const int count = int(probes.size());
+            // (One slot more than the probes: the pass never writes it, so it
+            // must keep the clear's marker, a NaN's bits; the renderer tells
+            // an unwritten probe by it.)
+            constexpr GLuint kUnwritten = 0xFFFFFFFFu;
+            std::vector<GLuint> bits(std::size_t(count + 1) * 4);
+            auto read_back = [&] {
+                glDisable(GL_SCISSOR_TEST);
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth_fbo);
+                glBlitFramebuffer(x0, y0, x1 + 1, y1 + 1, x0, y0, x1 + 1, y1 + 1, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+                glBindFramebuffer(GL_FRAMEBUFFER, row_fbo);
+                glViewport(0, 0, count, 1);
+                glDisable(GL_DEPTH_TEST);
+                glDisable(GL_BLEND);
+                const GLuint marker[4]{kUnwritten, 0, 0, 0};
+                glClearBufferuiv(GL_COLOR, 0, marker);
+                glUseProgram(probe);
+                glUniform1f(glGetUniformLocation(probe, "u_slots"), float(count));
+                glUniform1i(glGetUniformLocation(probe, "u_depth"), 3);
+                glActiveTexture(GL_TEXTURE3);
+                glBindTexture(GL_TEXTURE_2D, depth_texture);
+                glBindVertexArray(probe_vao);
+                glBindBuffer(GL_ARRAY_BUFFER, probe_vbo);
+                glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(points.size() * sizeof(float)), points.data(), GL_STREAM_DRAW);
+                glDrawArrays(GL_POINTS, 0, count);
+                glReadPixels(0, 0, count + 1, 1, GL_RGBA_INTEGER, GL_UNSIGNED_INT, bits.data());
+                glBindVertexArray(0);
+                glUseProgram(0);
+                glActiveTexture(GL_TEXTURE0);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glViewport(0, 0, width, height);
+            };
+            read_back();
+            check("depth read-back: blit, probe pass, one glReadPixels");
+            int wrong = 0;
+            for (std::size_t k = 0; k < probes.size(); ++k) {
+                float depth = -1.0f;
+                std::memcpy(&depth, &bits[k * 4], sizeof depth);
+                const bool written = bits[k * 4] != kUnwritten;
+                if (!written || std::fabs(depth - probes[k].expected) >= 1e-5f) {
+                    std::printf("     probe (%d, %d): %s %.7f, expected %.2f\n", probes[k].x, probes[k].y, written ? "read" : "not written",
+                                double(depth), double(probes[k].expected));
+                    ++wrong;
+                }
+            }
+            if (bits[std::size_t(count) * 4] != kUnwritten) {
+                std::printf("     the slot after the probes reads %08x, not the clear's marker\n", unsigned(bits[std::size_t(count) * 4]));
+                ++wrong;
+            }
+            if (wrong) {
+                std::printf("FAIL depth read-back: %d of %d probes wrong\n", wrong, count);
+                ++g_failures;
+            } else {
+                std::printf("ok   depth read-back: %d probes read their depth (0.25, 0.75, 1)\n", count);
+            }
+            // The cost per frame: 60 rounds (the read itself waits for the GPU).
+            std::vector<double> times;
+            for (int i = 0; i < 60; ++i) {
+                const auto started = std::chrono::steady_clock::now();
+                read_back();
+                times.push_back(ms_since(started));
+            }
+            std::printf("     depth read-back of %d probes over %d x %d pixels: median %.3f ms, 90th percentile %.3f ms\n", count,
+                        x1 - x0 + 1, y1 - y0 + 1, percentile(times, 0.5), percentile(times, 0.9));
+            check("depth read-back: 60 rounds");
+            glDeleteVertexArrays(1, &probe_vao);
+            glDeleteBuffers(1, &probe_vbo);
+            glDeleteFramebuffers(1, &depth_fbo);
+            glDeleteFramebuffers(1, &row_fbo);
+            glDeleteTextures(1, &depth_texture);
+            glDeleteTextures(1, &row_texture);
+        }
+        if (probe) glDeleteProgram(probe);
     }
 
     if (depth_clamp) {

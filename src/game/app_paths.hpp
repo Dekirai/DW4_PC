@@ -16,6 +16,15 @@ inline std::filesystem::path utf8_path(const char* text) {
 }
 } // namespace detail
 
+// What the offline menus call the machine the game runs on ("Offline
+// achievements stay on this PC"): a phone or handheld is no PC. (The online
+// screens' wording is phase D's, docs/ANDROID.md.)
+#ifdef SDL_PLATFORM_ANDROID
+inline constexpr const char* kThisMachine = "this device";
+#else
+inline constexpr const char* kThisMachine = "this PC";
+#endif
+
 // The game's own folder: settings.ini, saves/, mods/ and data/ (the disc
 // image the first start copies or converts) live in it. The PC: the
 // program's folder (SDL_GetBasePath). Android: the app's external files
@@ -70,6 +79,24 @@ void route_output_to_logcat();
 // program), each file written only when it differs. Other files there (a
 // game.tsv the player copied in) are left alone (platform_android.cpp).
 void install_bundled_language_packs(const std::filesystem::path& lang_root);
+// A system property (getprop), empty when it is unset or the app may not
+// read it: the AYN Thor's controller style, persist.sys.gamepad.type.
+std::string android_property(const char* name);
+// The rate the game presents at, asked of the display for the game's
+// surface (DW4Activity.setFrameRate: Surface.setFrameRate, fixed source):
+// the Thor's top screen runs 60 or 120 Hz.
+void android_set_frame_rate(float hz);
+// The system keyboard takes the kind of SDL's text input started last
+// (DW4Activity.restartTextInput: InputMethodManager.restartInput).
+void android_restart_text_input();
+// The keyboard that is up takes another field's input type and place
+// (DW4Activity.showTextInputAgain: SDL's show task again, then the restart).
+void android_show_text_input(int input_type, int x, int y, int w, int h);
+// The game's thread reached SDL's pause (true) or comes back (false): the
+// end of the game's surface waits for it (DW4Activity.GameSurface
+// .surfaceDestroyed asks nativeGamePaused), so a long pass (a stage load)
+// never draws into a released surface.
+void android_note_game_paused(bool paused);
 #endif
 
 } // namespace dw4::game
