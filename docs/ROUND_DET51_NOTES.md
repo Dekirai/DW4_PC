@@ -187,3 +187,8 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   menu scripts and F1 pictures ran beside it), second run 4 failures "DW4ONLINE_TEST_PORTS has no free port left"
   (`it_2.log`: 40 ports were too few for the suite), third run with 61100-61149: 155 passed, 3 skipped, 0 failed
   (`it.log`).
+- **APKs** (`apk.sh`: `android/gradlew-dw4.sh --offline --no-daemon -Pdw4.nativeJobs=6 --max-workers=1` at idle
+  priority in DW4_PC's own Gradle user home, no download) at 60ff0c79: `assembleProfile -Pdw4.abis=arm64-v8a` (the
+  Thor; 10 min, 12.1 MB, md5 908913ae) and `assembleDebug -Pdw4.abis=x86_64` (the emulator; 10 min, 26.1 MB, md5
+  df3cfa13); each with `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); `libmain.so` holds the new
+  LAN texts and no "GDJEB2/android", and no path of the build machine's profile. Copies in `build/g51/apk/`. No device.
