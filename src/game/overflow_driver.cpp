@@ -238,6 +238,10 @@ public:
         // INTRO,INTRO_SECONDS (0: the general values), awaken_level=N (0: none),
         // encircle_counts=N1,N2,N3.
         real("guardian_stage_clamp", config.tuning.stage_guardian_clamp);
+        // (lab_stat=PERCENT, lab_damage=PERCENT: a Plug Lab step's effect, overflow_profile.hpp's
+        // kPlugLabStatPercent / kPlugLabDamagePercent by default; a balance pass's key.)
+        if (const auto v = option(request_, "lab_stat"); !v.empty()) lab_stat_percent_ = std::max(0, std::atoi(v.c_str()));
+        if (const auto v = option(request_, "lab_damage"); !v.empty()) lab_damage_percent_ = std::max(0, std::atoi(v.c_str()));
         if (const auto text = option(request_, "soft"); !text.empty()) {
             double beta = 0, from = -1, full = -1;
             std::sscanf(text.c_str(), "%lf,%lf,%lf", &beta, &from, &full);
@@ -590,7 +594,7 @@ private:
             if (lab_on_) {
                 out << "lab steps";
                 for (const int s : lab_steps_) out << ' ' << s;
-                out << " damage " << plug_lab_damage(lab_steps_[2]) << '\n';
+                out << " damage " << plug_lab_damage(lab_steps_[2], lab_damage_percent_) << '\n';
                 for (std::size_t m = 0; m < lab_hp_by_minute_.size(); ++m) out << "lab_hp " << m + 1 << ' ' << lab_hp_by_minute_[m] << '\n';
             }
         }
@@ -734,14 +738,14 @@ private:
                 if (lab_steps_[i] > 0) lab_on_ = true;
             }
             if (!lab_on_) return;
-            if (rules_) rules_->damage.lab_factor = float(plug_lab_damage(lab_steps_[2]));
+            if (rules_) rules_->damage.lab_factor = float(plug_lab_damage(lab_steps_[2], lab_damage_percent_));
         }
         if (!lab_on_) return;
         const auto* sys = run.get<engine::GameSystem>();
         if (!sys || !sys->players[0].stats.ready || sys->players[0].stats.level == lab_level_) return;
         const bool first = lab_level_ == 0;
         lab_level_ = sys->players[0].stats.level;
-        give_plug_lab(run, lab_steps_, lab_given_, first);
+        give_plug_lab(run, lab_steps_, lab_given_, first, lab_stat_percent_);
         // (The late soft defence counts them in its references: they are the form's own.)
         director_->set_lab_points(lab_given_);
     }
@@ -851,6 +855,7 @@ private:
     std::array<int, 7> lab_steps_{};
     std::array<int, 11> lab_given_{};
     int lab_level_ = 0;
+    int lab_stat_percent_ = kPlugLabStatPercent, lab_damage_percent_ = kPlugLabDamagePercent; // (balance keys lab_stat= / lab_damage=)
     std::vector<int> lab_hp_by_minute_; // the MaxHP it gave at each full minute's end (the summary's lab_hp)
     int tier_ = 0;
     RunReward reward_;

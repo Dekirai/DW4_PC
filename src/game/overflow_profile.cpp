@@ -220,16 +220,16 @@ const char* plug_lab_key(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugKeys
 const char* plug_lab_name(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugNames[upcnt] : "?"; }
 int plug_lab_price(int steps) { return steps >= kPlugLabSteps ? 0 : kPlugLabPrice * (std::max(0, steps) + 1); }
 
-int plug_lab_bonus(int steps, int own_value) {
-    if (steps <= 0 || own_value <= 0) return 0;
-    return int(std::int64_t(own_value) * std::int64_t(steps) * kPlugLabStatPercent / 100);
+int plug_lab_bonus(int steps, int own_value, int percent) {
+    if (steps <= 0 || own_value <= 0 || percent <= 0) return 0;
+    return int(std::int64_t(own_value) * std::int64_t(steps) * percent / 100);
 }
 
-double plug_lab_damage(int steps) { return 1.0 + double(std::max(0, steps) * kPlugLabDamagePercent) / 100.0; }
+double plug_lab_damage(int steps, int percent) { return 1.0 + double(std::max(0, steps) * std::max(0, percent)) / 100.0; }
 
 int plug_lab_percent(int upcnt, int steps) { return std::max(0, steps) * (upcnt == 2 ? kPlugLabDamagePercent : kPlugLabStatPercent); }
 
-void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first) {
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first, int percent) {
     auto* sys = run.get<engine::GameSystem>();
     if (!sys) return;
     auto& player = sys->players[0];
@@ -237,7 +237,7 @@ void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::ar
     const int old_max_hp = player.max_hp, old_max_mp = player.max_mp;
     for (const int index : {0, 1, 3, 4, 5, 6}) { // (2, Strength: the damage factor)
         const auto i = std::size_t(index);
-        const int target = plug_lab_bonus(steps[i], own[i]);
+        const int target = plug_lab_bonus(steps[i], own[i], percent);
         player.upcnt[i] += target - given[i];
         given[i] = target;
     }

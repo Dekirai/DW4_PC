@@ -77,10 +77,11 @@ inline constexpr int kPlugLabPrice = 100;
 inline constexpr int kPlugLabStatPercent = 5;
 inline constexpr int kPlugLabDamagePercent = 4;
 // A stat's UPCNT for `steps` steps on the form's own value (own x steps x
-// kPlugLabStatPercent / 100, rounded down; 0 for no steps).
-int plug_lab_bonus(int steps, int own_value);
+// kPlugLabStatPercent / 100, rounded down; 0 for no steps). `percent`: a
+// balance pass's own value (the run keys lab_stat= / lab_damage=).
+int plug_lab_bonus(int steps, int own_value, int percent = kPlugLabStatPercent);
 // The damage factor of `steps` Strength steps (1 + steps x kPlugLabDamagePercent / 100).
-double plug_lab_damage(int steps);
+double plug_lab_damage(int steps, int percent = kPlugLabDamagePercent);
 // The effect of `steps` steps of a stat (UPCNT index) in percent (Strength: of the damage).
 int plug_lab_percent(int upcnt, int steps);
 // The Plug Lab's stats on a run's player 0 at its run level (the driver at
@@ -90,7 +91,8 @@ int plug_lab_percent(int upcnt, int steps);
 // level without UPCNT, GameSystem::grown_stats; Strength stays 0, it is the
 // damage factor), then RECALCPLAYER and the species' store. `first`: full
 // HP and MP; else a living player's HP and MP grow by the maxima's delta.
-void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first);
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first,
+                   int percent = kPlugLabStatPercent);
 // The Plug Lab's stats as UPCNT indices (GameSystem's player.upcnt: 0 MHP,
 // 1 MMP, 2 STR, 3 DEF, 4 WIS, 5 SPI, 6 SPD) in the screen's order: Strength,
 // Def., MaxHP, MaxMP, Wisdom, Spirit, Speed.
