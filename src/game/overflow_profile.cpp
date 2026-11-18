@@ -298,6 +298,40 @@ std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_
 }
 
 // ---------------------------------------------------------------------------
+// The recount of an old file (option B)
+// ---------------------------------------------------------------------------
+bool recount_offered(const OverflowProfile& profile) { return profile.economy == 1 && profile.earned_total > 0; }
+
+std::int64_t recount_bits(const OverflowProfile& profile) {
+    // (The Guardians by stage, 4.4: kGuardians' order is 1, 1, 2, 2, 3, 3, the finale.)
+    static constexpr int kStage[] = {1, 1, 2, 2, 3, 3, 0};
+    double bits = double(minute_bits(double(std::max<std::int64_t>(0, profile.total("seconds")))));
+    bits += double(std::max<std::int64_t>(0, profile.total("defeats"))) * double(kDefeatBitsPercent) / 100.0 *
+            double(kDefeatBitsLow + kDefeatBitsHigh - 1) / 2.0;
+    for (std::size_t i = 0; i < std::size(kGuardians); ++i)
+        bits += double(guardian_bits(kStage[i])) * double(std::max<std::int64_t>(0, profile.total(std::string("defeat_") + kGuardians[i])));
+    bits += double(kClearBits) * double(std::max<std::int64_t>(0, profile.total("clears")));
+    return clamp_count(std::llround(bits));
+}
+
+int plug_steps_total(const OverflowProfile& profile) {
+    int total = 0;
+    for (const auto& [model, steps] : profile.plugs)
+        for (const int s : steps) total += std::clamp(s, 0, kPlugLabSteps);
+    return total;
+}
+
+void answer_recount(OverflowProfile& profile, bool recount) {
+    if (recount) {
+        const std::int64_t bits = recount_bits(profile);
+        profile.plugs.clear();
+        profile.sim_bits = bits;
+        profile.earned_total = bits;
+    }
+    profile.economy = kEconomyVersion;
+}
+
+// ---------------------------------------------------------------------------
 // Profile
 // ---------------------------------------------------------------------------
 const FormStats* OverflowProfile::form(std::string_view model) const {
@@ -938,6 +972,20 @@ RunReward MetaStore::record_run(const RunReport& report, std::int64_t date, bool
     last_reward_ = add_run(profile_, report, date > 0 ? date : today());
     save();
     return last_reward_;
+}
+
+bool MetaStore::answer_recount(bool recount) {
+    if (!recount_offered(profile_)) return false;
+    if (recount && !path_.empty() && !read_only_) {
+        // The way back: the economy 1 file as it was (kept once, never replaced).
+        auto old = path_;
+        old += ".economy1";
+        std::error_code ec;
+        if (!std::filesystem::exists(old, ec) && std::filesystem::is_regular_file(path_, ec))
+            std::filesystem::copy_file(path_, old, std::filesystem::copy_options::none, ec);
+    }
+    overflow::answer_recount(profile_, recount);
+    return save();
 }
 
 bool MetaStore::replace(OverflowProfile profile) {

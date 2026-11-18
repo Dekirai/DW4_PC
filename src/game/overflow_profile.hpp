@@ -331,6 +331,23 @@ BuyResult buy_plug(OverflowProfile& profile, std::string_view model, int upcnt);
 std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_view model);
 
 // ---------------------------------------------------------------------------
+// The recount of an old file (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md
+// option B; the player decides in Gekomon's talk)
+// ---------------------------------------------------------------------------
+// A file earned under economy 1 (main a304d6c9: one run paid three full Plug
+// Lab stats) is asked once whether its Plug Lab is recounted.
+bool recount_offered(const OverflowProfile& profile); // economy 1 and anything earned
+// What its totals pay in this economy: kMinuteBits x the full minutes of
+// total seconds, the drops' expected 0.065 a defeat, the Guardians by stage
+// (kGuardianBits; the finale pays the clear), kClearBits a clear (Normal).
+std::int64_t recount_bits(const OverflowProfile& profile);
+int plug_steps_total(const OverflowProfile& profile); // every form's Plug Lab steps
+// The answer: `recount` sets every Plug Lab step to 0 and the balance and
+// earned_total to recount_bits (records, totals, bests and loadouts stay);
+// either answer makes the file economy kEconomyVersion (asked once).
+void answer_recount(OverflowProfile& profile, bool recount);
+
+// ---------------------------------------------------------------------------
 // The run's request
 // ---------------------------------------------------------------------------
 // The meta of a run in RunRequest::options, for the keys the request does
@@ -392,6 +409,10 @@ public:
     RunReward record_run(const RunReport& report, std::int64_t date = 0, bool practice = false);
     const std::optional<RunReport>& last_report() const { return last_report_; }
     const RunReward& last_reward() const { return last_reward_; }
+    // The recount's answer (answer_recount; only while recount_offered). A
+    // recount first copies the file to <file>.economy1 (once; the way back).
+    // Saves.
+    bool answer_recount(bool recount);
 
     // A whole profile (tests, a reset in the F1 panel): replaces and saves.
     bool replace(OverflowProfile profile);
@@ -444,6 +465,12 @@ void fill_lobby_meta(const OverflowProfile& profile, LobbyMeta& meta, std::uint3
     // (A step's effect by row: Strength's on the damage, the others' on the stat.)
     if constexpr (requires { meta.plug_percent; })
         for (std::size_t i = 0; i < 7; ++i) meta.plug_percent[i] = plug_lab_percent(kPlugLabStats[i], 1);
+    // (An economy 1 file's question: recount its Plug Lab? Gekomon asks once.)
+    if constexpr (requires { meta.recount_offer; }) {
+        meta.recount_offer = recount_offered(profile);
+        meta.recount_bits = int(std::min(recount_bits(profile), kIntMax));
+        meta.recount_steps = plug_steps_total(profile);
+    }
     meta.armors.assign(1, std::string());
     meta.chips.assign(1, std::string());
     for (auto& key : opened_gear(profile)) {
@@ -500,6 +527,9 @@ BuyResult lobby_action(Lobby& lobby, const Action& action, std::uint32_t story =
     if (action.kind == Kind::buy_plug) result = buy_plug_row(action.form, action.stat);
     else if (action.kind == Kind::start_run) remember_start(action.request);
     else if (action.kind == Kind::intro_seen) meta().mark_intro_seen();
+    // (The recount's answer: stat 1 recount, 0 keep the steps.)
+    if constexpr (requires { Kind::recount; })
+        if (action.kind == Kind::recount) meta().answer_recount(action.stat != 0);
     refresh_lobby(lobby, story);
     return result;
 }
