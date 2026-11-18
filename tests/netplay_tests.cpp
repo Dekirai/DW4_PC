@@ -1,0 +1,270 @@
+// The LAN session's hello over loopback (netplay.cpp, docs/ANDROID.md "Online
+// and LAN play since protocol 51"): the way a LAN session through an adb
+// tunnel arrives, where only the hello tells the machines apart. Since
+// protocol 51 (LAN protocol 44) one game tag for the PC and Android; a host
+// refuses a guest of LAN protocol 43 (0.2.1 and earlier PCs, the earlier
+// Android builds with their own tag) with an update text and names it in its
+// own status line; a guest answered by a host of 43 ("Another program
+// version." only) says that the host needs the update; two games of this
+// build meet and start. Raw sockets play the earlier releases' side, byte for
+// byte as their netplay.cpp writes it. Ports: DW4_TEST_LAN_PORT (default
+// 61147), loopback only.
+#include "netplay.hpp"
+#include "online/cpu_gate.hpp"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <winsock2.h>
+#include <ws2tcpip.h>
+using raw_socket = SOCKET;
+constexpr raw_socket kNoSocket = INVALID_SOCKET;
+void close_raw(raw_socket s) { closesocket(s); }
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using raw_socket = int;
+constexpr raw_socket kNoSocket = -1;
+void close_raw(raw_socket s) { close(s); }
+#endif
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+using namespace dw4::game;
+
+int checks{};
+void check(bool condition, const std::string& message) {
+    ++checks;
+    if (!condition) throw std::runtime_error(message);
+}
+
+int port() {
+    const char* text = std::getenv("DW4_TEST_LAN_PORT");
+    return text ? std::atoi(text) : 61147;
+}
+
+constexpr std::uint64_t kHash = 0x1234abcdull;
+constexpr std::uint8_t kHello = 1, kReject = 8;
+
+// A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
+struct Bytes {
+    std::vector<std::uint8_t> out;
+    void u32(std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) out.push_back(std::uint8_t(v >> (8 * i)));
+    }
+    void u64(std::uint64_t v) {
+        for (int i = 0; i < 8; ++i) out.push_back(std::uint8_t(v >> (8 * i)));
+    }
+    void text(const std::string& v) {
+        u32(std::uint32_t(v.size()));
+        out.insert(out.end(), v.begin(), v.end());
+    }
+};
+std::vector<std::uint8_t> frame(std::uint8_t type, const std::vector<std::uint8_t>& payload) {
+    Bytes f;
+    f.out.push_back(type);
+    f.u32(std::uint32_t(payload.size()));
+    f.out.insert(f.out.end(), payload.begin(), payload.end());
+    return f.out;
+}
+// An earlier release's hello: its LAN protocol, its tag, the data hash, no card files.
+std::vector<std::uint8_t> old_hello(std::uint32_t protocol, const std::string& tag) {
+    Bytes p;
+    p.u32(protocol);
+    p.text(tag);
+    p.u64(kHash);
+    p.u32(0);
+    return frame(kHello, p.out);
+}
+
+void send_all(raw_socket s, const std::vector<std::uint8_t>& bytes) {
+    std::size_t at = 0;
+    while (at < bytes.size()) {
+        const int sent = int(send(s, reinterpret_cast<const char*>(bytes.data() + at), int(bytes.size() - at), 0));
+        if (sent <= 0) throw std::runtime_error("send failed");
+        at += std::size_t(sent);
+    }
+}
+// One message (blocking; the socket has a receive timeout).
+bool receive_message(raw_socket s, std::uint8_t& type, std::vector<std::uint8_t>& payload) {
+    std::vector<std::uint8_t> head(5);
+    std::size_t at = 0;
+    const auto fill = [&](std::vector<std::uint8_t>& into) {
+        at = 0;
+        while (at < into.size()) {
+            const int got = int(recv(s, reinterpret_cast<char*>(into.data() + at), int(into.size() - at), 0));
+            if (got <= 0) return false;
+            at += std::size_t(got);
+        }
+        return true;
+    };
+    if (!fill(head)) return false;
+    type = head[0];
+    const std::uint32_t size = std::uint32_t(head[1]) | std::uint32_t(head[2]) << 8 | std::uint32_t(head[3]) << 16 | std::uint32_t(head[4]) << 24;
+    payload.assign(size, 0);
+    return fill(payload);
+}
+std::string text_of(const std::vector<std::uint8_t>& payload) {
+    if (payload.size() < 4) return {};
+    const std::uint32_t n = std::uint32_t(payload[0]) | std::uint32_t(payload[1]) << 8 | std::uint32_t(payload[2]) << 16 | std::uint32_t(payload[3]) << 24;
+    return std::string(payload.begin() + 4, payload.begin() + 4 + std::min<std::size_t>(n, payload.size() - 4));
+}
+void set_timeout(raw_socket s) {
+#ifdef _WIN32
+    DWORD ms = 5000;
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&ms), sizeof ms);
+#else
+    timeval tv{5, 0};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+#endif
+}
+sockaddr_in loopback(int p) {
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_port = htons(std::uint16_t(p));
+    return a;
+}
+raw_socket connect_raw(int p) {
+    const raw_socket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const sockaddr_in a = loopback(p);
+    if (s == kNoSocket || connect(s, reinterpret_cast<const sockaddr*>(&a), sizeof a) != 0) throw std::runtime_error("cannot connect to the host");
+    set_timeout(s);
+    return s;
+}
+
+SessionStart host_start() {
+    SessionStart start;
+    start.stage = "stagis10";
+    return start;
+}
+
+// A host of this build and an earlier release's guest: the update text for
+// the guest, the host's own line.
+void old_guest(std::uint32_t protocol, const std::string& tag, const std::string& who) {
+    NetSession host;
+    std::string error;
+    check(host.host(port(), 2, 3, kHash, error, true), "the host listens on loopback (" + error + ")");
+    const raw_socket guest = connect_raw(port());
+    send_all(guest, old_hello(protocol, tag));
+    // (The host reads the hello within its lobby passes; its reply waits in the guest's socket.)
+    std::string status;
+    for (int i = 0; i < 500 && status.find("could not join") == std::string::npos; ++i) {
+        host.lobby(host_start(), status, error);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    // (The rejection goes out at the host's next passes.)
+    for (int i = 0; i < 10; ++i) {
+        host.lobby(host_start(), status, error);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::uint8_t type = 0;
+    std::vector<std::uint8_t> payload;
+    check(receive_message(guest, type, payload) && type == kReject, who + ": the host rejects the hello");
+    const std::string expected = *online::lan_hello_problem(protocol, 44, tag, kHash, kHash);
+    check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
+    check(expected == "Your game is older than the host's: update it to play together (LAN version 43, the host's 44).",
+          who + ": an update text for the older guest");
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update (LAN version 43, yours 44).",
+          who + ": the host's status names it (\"" + status + "\")");
+    check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
+    close_raw(guest);
+    host.close();
+}
+
+// An earlier release's host (LAN protocol 43: "Another program version." for
+// any other protocol) and a guest of this build.
+void old_host() {
+    const raw_socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    const sockaddr_in a = loopback(port());
+    int one = 1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
+    check(listener != kNoSocket && bind(listener, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0 && listen(listener, 4) == 0,
+          "the old host listens");
+    NetSession guest;
+    std::string error;
+    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects (" + error + ")");
+    const raw_socket peer = accept(listener, nullptr, nullptr);
+    check(peer != kNoSocket, "the old host accepts");
+    set_timeout(peer);
+    std::string status;
+    // (The hello goes out at the guest's next passes.)
+    for (int i = 0; i < 10; ++i) {
+        guest.lobby(host_start(), status, error);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::uint8_t type = 0;
+    std::vector<std::uint8_t> payload;
+    check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
+    check(payload.size() >= 4 && (payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == 44, "LAN protocol 44");
+    const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
+    check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
+    Bytes reject;
+    reject.text(online::kOldHostRejection);
+    send_all(peer, frame(kReject, reject.out));
+    bool refused = false;
+    for (int i = 0; i < 500 && !refused; ++i) {
+        error.clear();
+        guest.lobby(host_start(), status, error);
+        refused = !error.empty();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together.", "the guest's text: \"" + error + "\"");
+    close_raw(peer);
+    close_raw(listener);
+}
+
+// Two games of this build: the hello passes (the same tag on the PC and on
+// Android), the session starts on both.
+void same_build() {
+    NetSession host, guest;
+    std::string error;
+    check(host.host(port(), 2, 3, kHash, error, true), "the host listens (" + error + ")");
+    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects (" + error + ")");
+    bool host_started = false, guest_started = false;
+    std::string status;
+    for (int i = 0; i < 500 && !(host_started && guest_started); ++i) {
+        std::string e1, e2;
+        if (!host_started) host_started = host.lobby(host_start(), status, e1);
+        if (!guest_started) guest_started = guest.lobby(host_start(), status, e2);
+        check(e1.empty() && e2.empty(), "no rejection: " + e1 + e2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(host_started && guest_started, "the session starts on both");
+    check(host.local_slot() == 0 && guest.local_slot() == 1 && guest.start().stage == "stagis10", "the guest plays slot 2 from the host's start");
+    host.close();
+    guest.close();
+}
+} // namespace
+
+int main() {
+#ifdef _WIN32
+    WSADATA data;
+    WSAStartup(MAKEWORD(2, 2), &data);
+#endif
+    try {
+        if (online::lan_refusal()) {
+            std::cout << "this machine refuses LAN play: " << *online::lan_refusal() << '\n';
+            return 1;
+        }
+        old_guest(43, "GDJEB2", "a 0.2.1 PC guest");
+        old_guest(43, "GDJEB2/android", "an earlier Android guest");
+        old_host();
+        same_build();
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL: " << error.what() << '\n';
+        return 1;
+    }
+    std::cout << checks << " checks passed\n";
+    return 0;
+}

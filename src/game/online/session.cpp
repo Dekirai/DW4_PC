@@ -295,7 +295,11 @@ std::size_t Session::read_hello(double now) {
             if (transport_) transport_->close();
             transport_.reset();
             mode_ = Mode::closed;
-            close_reason_ = "The relay refused the connection (" + code + ").";
+            // (ERR protocol: the relay speaks another online protocol than
+            // this client, e.g. a client of a newer release than its server.)
+            close_reason_ = code == "protocol" ? "The server runs another version of the game's online protocol (this game's is " +
+                                                     std::to_string(config_.protocol) + "): the game or the server needs an update."
+                                               : "The relay refused the connection (" + code + ").";
             return inbox_.size();
         }
         hello_done_ = true;

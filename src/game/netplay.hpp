@@ -103,6 +103,7 @@ private:
     std::map<std::uint64_t, std::uint64_t> pending_fingerprints_;
     std::optional<std::uint64_t> desync_;
     std::deque<std::string> messages_;
+    std::string refused_note_; // host: the last guest refused for its LAN protocol (the lobby's status names it)
 };
 
 } // namespace dw4::game
