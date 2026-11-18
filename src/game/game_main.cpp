@@ -3111,7 +3111,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.mods = &mods;
         f1.mods_root = mods_root;
         f1.net_in_lobby = [&] { return net.in_lobby(); };
-        f1.has_lobby = [&] { return lobby != nullptr; };
         f1.session_lines = [&] {
             std::vector<dw4::game::InfoLine> lines;
             if (net.active()) {
