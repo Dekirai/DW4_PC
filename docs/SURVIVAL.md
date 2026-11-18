@@ -402,6 +402,21 @@ simulation:
   3, damage x 1.4, spawn rate x 1.5, EXP and Sim Bits x 2. On every tier no
   hit of a non-Guardian may take more than 35 % of a Rookie's MaxHP (4.8,
   14.3).
+- **The late run (round DO balance, 17.11.2026; docs/ROUND_DO_BALANCE_NOTES.md).**
+  On main a304d6c9 a run got easier from about 10:00 (the user: "from minute
+  10 far too easy"): the damage taken per minute fell after 11:00. Since
+  then, all values in `Tuning`'s balance table, each with a request key:
+  enemy HP grows faster from 9:00 (x e^(0.08 x (min(m, 15) - 9)) x
+  e^(0.03 x (m - 15)) on top of the factors above: x 1.08 at 10:00, x 1.62
+  at 15:00, x 1.88 at 20:00; Corrupted with it, Guardians not); the late
+  contact and shot knots (OVERFLOW_DIRECTOR.md 14); phase 3's families come
+  in over 60 s starting at half their damage; the encirclements bring 16,
+  20 and 24 enemies; while a Guardian lives `A(t)` keeps a share instead of
+  half (0.5 at 5:00, 0.65 at 10:00 and 15:00, at most two minutes; the
+  finale 0.5 for all its five minutes); from 9:00 the late soft defence
+  (4.8); from 10:00 Pwr Up comes every 60 s instead of 15 s (in practice
+  Agumon's: its newcomer runs cleared half of the time with Pwr Up on for
+  good). Nothing changes before 9:00.
 
 ### 4.4 Corrupted enemies, Guardians, the finale
 
@@ -483,6 +498,22 @@ simulation:
   under it). The quest-timer plate sits top left, the original's place
   (V<-290,217>), with the level under it: top centre it hid LordKnightmon's
   boss bar (i_bosshp02 runs across the top from about x 90; review fix).
+- **Round DO balance** (17.11.2026): the phase Guardians' HP factor by stage
+  is 6 / 8 / 6 (`Tuning::guardian_stage_hp`; SkullGreymon 16,000 HP at
+  10:00, Anomalocarimon 17,609; the 10:00 Guardian fell in 12-48 s on main,
+  with x 15 and x 10 it killed weak forms while it lived); a phase
+  Guardian's hit takes at most 15 % of MaxHP (`stage_guardian_clamp`; with
+  30 % Guardian 2 killed with 4-6 hits); Diaboromon's damage factor 0.30
+  (0.45: it killed the kite Veemon 14-41 s after 15:00). **The finale** had
+  become a wall (with x 16, LordKnightmon's own damage factor 0.4, the 30 %
+  clamp and the half crowd for two minutes no configuration lived long in
+  it: a fully upgraded form cleared 15 %, a new player 5 %); now
+  LordKnightmon has x 14 (`finale_hp`; 92,400 HP at 20:00), its own damage
+  factor 0.25 (`finale_damage`), a hit takes at most 20 % of MaxHP
+  (`guardian_clamp`), and the crowd stays at half for all five minutes
+  (`finale_half_steps`). Keys `finale_hp=`, `finale_damage=`,
+  `finale_clamp=`, `finale_half=`. A Guardian pays Sim Bits by its stage
+  (4.9).
 
 ### 4.5 EXP and run levels
 
@@ -550,7 +581,7 @@ kind lie on the floor; a drop that finds no RAM is credited at once instead).
 
 | Pickup | Model | From | Effect in the run |
 | --- | --- | --- | --- |
-| Bits | g_000bit (record 0) | 5 % of defeats (BIT Board's BITRITSU adds), crates | the original bit value (band by level x BITRITSU) into the run player's BIT; at the end it becomes Sim Bits |
+| Bits | g_000bit (record 0) | 1 % of defeats (BIT Board's BITRITSU adds), crates | 4-9 bits x (100 + BITRITSU) / 100 (round DO balance: no level band; main paid DW4's band, 55-100 from level 19, and a run was worth three Plug Lab stats); until the run drops g_000bit itself the host credits them at the defeat (4.9) |
 | ¶ Data UP 5 / 20 / 100 | g_000xdata1 (records 1-3) | crates 5 % (5), Corrupted (20), Guardians (100) | fuel for chip power-ups (7.5) |
 | Plug | g_000xdata2 (records 4-25) | Corrupted, crates 20 % | +UPCNT of that stat for the run, as the Plug offer (Strength, Def., MaxHP, MaxMP, Wisdom, Spirit, Speed, ⊂⊃∪∩) |
 | Disks | g_000item (conItem) | Corrupted (HP Disk α 20 %), crates 15 %, Guardians (Recovery) | taken with A (the name label, as in the original) into the run's disk folder; used from the L item panel: HP Disk α/β/γ, MP Disk α/β/γ, Recovery |
@@ -570,6 +601,23 @@ the crate drops go to Corrupted enemies.
 through the run's damage-taken rule (time factor, tier, Corrupted x 1.5).
 As a safety net the rule clamps a single hit of a non-Guardian at 35 % of
 MaxHP and logs it; on Normal the bot runs must never hit the clamp (14.2).
+
+**The late soft defence** (round DO balance, 17.11.2026). By 10:00 the run's
+gear, buffs, plugs and evasion had grown to 3-9 times the form's own DEF,
+SPI and evasion, and a hit did almost nothing. From 9:00 a non-Guardian hit
+is checked and computed against a copy of the player's stats in which a
+value r times its reference counts as reference x r^(1 - beta) (DEF and
+SPI; the evasion's hit chance alike): a hit grows by r^beta, a value at or
+under its reference stays. The references are the run form's own DEF, SPI
+and DEX at the run level with the Plug Lab's values (8.2): what the Plug
+Lab bought counts fully, what the run adds counts less (diminishing
+returns). beta rises from 0 at 9:00 to 0.4 at 15:00 (`Tuning::soft_beta`,
+`soft_from`, `soft_full`; keys `soft=`, `soft_full=`). Guardians' hits (the
+finale's too), type 2 damage, BOUGYORITSU, the resistances and poison stay
+as they are; the story's combat is untouched (only lua_host's two Overflow
+branches call `OverflowRules::soften`). A per-form factor on the damage
+taken (`form_taken=FORM:F`, a request key) is the last lever of the notes'
+ladder; no form has one by default.
 
 **Hits keep the control (the run's player hit rule).** In DW4 every enemy
 hit sets SQ_SDMG, SQ_MDMG, SQ_LDMG or SQ_DDMG on the player by damage rank,
@@ -643,7 +691,10 @@ In every case:
   family), damage per ability, the highest hit, the build (the weapon
   reached, core, board, chips), Sim Bits earned and the new Data Records.
 - **Sim Bits** = the run's bits x the tier's factor, +500 for a clear (x
-  tier). The BIT Board already raised the bits in the run.
+  tier). The BIT Board already raised the bits in the run. Since round DO
+  balance the run's bits are its time, its Guardians and small drops (the
+  income table of 8.1); the results show "Bits N (time T, Guardians G,
+  drops D)".
 - **Retire** keeps everything earned so far. Defeat and TIME UP keep it too:
   the simulator pays for the data either way.
 - The meta file is written once, when the results open (8.5).
@@ -956,7 +1007,10 @@ the x_100charge01 burst on every hit, and the signature's own stats through
 signatures carry). The weapon model in hand becomes the signature's (w_*06 /
 w_*07), the SQ_TECUP panel, plLVUP01 and an "AWAKENING" line show it. With
 the gain of 6.2 a Rookie reaches it around 14-17 minutes (estimate), a Mega
-start (skill 810) a few minutes earlier.
+start (skill 810) a few minutes earlier. Since round DO balance it also
+waits for run level 28 (`Tuning::awaken_level`, key `awaken_level=`; on main
+the kite bot awakened at about 11:00 and the late run fell apart): a
+skill already at its signature awakens with that level-up.
 
 As built in round O1b (lane E): x_100charge01 is the original's charge
 effect, started only by the player's charge actions of SQ_ATCK1 (KATC?1:
@@ -1051,16 +1105,70 @@ Sim Bits come only from runs (4.9). They never reach the story's BIT and
 the story's BIT never reaches them. The Data Records screen shows the total
 earned; the Plug Lab shows the balance.
 
+**The income table** (round DO balance, 17.11.2026; one block in
+`src/game/overflow_profile.hpp`, "The economy"). On main a304d6c9 a run paid
+5 % of its defeats at DW4's level band: 13,000-23,000 Sim Bits, and the
+user filled four Plug Lab stats after his first run. Now a run pays, all of
+it x the tier's factor (1 / 1.5 / 2):
+
+| Source | Sim Bits | Constant |
+| --- | --- | --- |
+| a full minute of the run clock (it stops in level-up windows and after the end) | 40 (Normal's 25:00: 1,000) | `kMinuteBits` |
+| a defeat (Guardians and LordKnightmon too) | 1 % chance of 4-9, x (100 + BITRITSU) / 100: 0.065 a defeat | `kDefeatBitsPercent`, `kDefeatBitsLow` / `High` |
+| a Guardian of stage 1 / 2 / 3 (5:00 / 10:00 / 15:00) | 100 / 150 / 200 | `kGuardianBits` |
+| the clear | 500 | `kClearBits` |
+
+Defeat, TIME UP and Retire keep everything; there is no hidden cap (the
+Normal maximum is about 2,400). Measured with the bots (notes 3.7; the drop
+band was 5-14 until the finale could be won, then a new player's median
+was 1,660-1,730): a run that ends at 10-15 minutes pays about 870, at 15-20
+about 1,370, past 20:00 or TIME UP about 1,560, a clear about 2,150; a new
+player's median about 1,470 (a Plug Lab stat in about four runs).
+A Retire at 5:00 pays less per played minute than a long run, so short runs
+are no farm. Prices of later sinks (unlocks of Digimon, stages, weapons,
+passives) are best set in "runs of income" against this table. Endless
+(O4) must cap or lower the minute pay.
+
 ### 8.2 The Plug Lab (permanent plugs per form)
 
 DW4 keeps plugs per form (BASE_UPCNT[16][11]) and sells them in the X-Data
 shop. The Plug Lab does the same with Sim Bits, for the run only:
 
 - per form and per stat (Strength, Def., MaxHP, MaxMP, Wisdom, Spirit,
-  Speed): 10 steps of +5 UPCNT;
-- the price of step n is 100 x n Sim Bits (initial); there is no refund;
-- a run uses the Plug Lab points of the form it starts with (on a line they
+  Speed): 10 steps;
+- the price of step n is 100 x n Sim Bits (a stat 5,500, a form 38,500, the
+  four Rookies 154,000); there is no refund;
+- a run uses the Plug Lab steps of the form it starts with (on a line they
   stay with the run after a digivolution).
+
+What a step does (round DO balance, revision 2; `kPlugLabStatPercent`,
+`kPlugLabDamagePercent`; main gave a flat +5 UPCNT, which one run Plug
+matched from level 20 on, and a form with all seven stats full lived only
+about a minute longer):
+
+- **MaxHP, MaxMP, Def., Wisdom, Spirit, Speed:** +5 % of the form's own
+  value at the current run level (the shinka row's growth, without UPCNT) a
+  step, +50 % full. It is given as UPCNT at the run's start and topped up at
+  every level-up (the HP and MP grow by the maxima's delta). Dorumon's
+  MaxHP full: +85 at level 1, +162 at 10, +437 at 20, +877 at 30.
+- **Strength:** +4 % on all damage the player deals (Arts, techniques, every
+  other hit, Guardians and the finale too) a step, +40 % full. (The form's
+  own STR is only 10-20 % of the late STR next to the weapon's: +50 % of it
+  would be about +5 % damage.)
+- The late soft defence (4.8) counts the Plug Lab's values in its
+  references: what the Plug Lab bought is never softened.
+- The screen shows the factor of the stat under the cursor now and after
+  the next step ("x1.15 now, x1.20 for 400 Sim Bits", Strength "Damage
+  x1.12 now, ..."; the game font has no percent sign).
+
+The climb this gives (the bots, notes 3.8): a new player (no steps) clears
+Normal in about 11 % of the runs (without the start gear 4 %, with it
+19 %) and reaches the second half (12:30) in nine runs of ten; MaxHP, Def.
+and Strength at 5 of 10 (4,500) clear about 20 %, the three full (16,500,
+about 12 runs) about 40 %, all seven full (38,500, about 24 runs) about
+70 %, with the start gear all of them. Spirit, Speed, Wisdom and MaxMP
+count: the three full and all seven are 40 % against 70 %. Hard and Very
+Hard (O4) are the challenge after that.
 
 ### 8.3 The starting loadout
 
@@ -1668,6 +1776,38 @@ from it, docs/OVERFLOW_DIRECTOR.md 10.)
 The user also plays O1a himself; his verdict on the first five minutes
 counts more than the numbers.
 
+**Since round DO balance (17.11.2026)** the targets are the climb of an
+incremental survival game (the user: the first runs are no sure win, the
+player grows stronger run by run). They replace the survival-time rows above
+(kite median 20:00-24:00, human 14:00-18:00, Agumon against Veemon); the
+rows on hits, clamps, control, closing in and panels stay. Normal, Violet
+Ring, seeds 101-120 (kite 1-20), human bot = newcomer offers, kite bot =
+priority offers. NP ("a new player") = the human bot without Plug Lab steps,
+with an empty loadout or with Armor Board + PWR Medal.
+
+| Target | Value |
+| --- | --- |
+| A1 NP clears | 10-30 % pooled; each form and loadout at most 50 %, with the start gear at most 40 % |
+| A2 NP reaches | 5:00 ≥ 95 %, 10:00 ≥ 85 %, 12:30 ≥ 65 %, 15:00 ≥ 45 %, 20:00 20-60 % |
+| A3 per form (NP) | median end 13:30-21:30, 12:30 reached ≥ 55 %, the form medians within 6:00 |
+| A4 early | no defeat before 3:00, at most 2 of 160 NP runs end before 9:00, the first level-up ≤ 18 s, the minute lines 1-8 as main's |
+| A5 no wall | per form and bot at most 9 of 20 defeats in a two-minute window; at most 25 % of the NP defeats in 10:00-12:00; at most 40 % of a cell's defeats within 60 s of a phase start |
+| B1-B3 the climb | MaxHP, Str, Def. 5 of 10 (4,500 Sim Bits) clear at least as often as NP; the three full (16,500) +20 points; all seven (38,500) at least that: ≥ 60 % pooled, each form ≥ 40 % (with the start gear ≥ 75 %) |
+| B4 kite | p0 20-55 % clears (each form ≤ 70 %), Dorumon with the start gear ≤ 60 %; all seven + start gear ≥ 85 % (each form ≥ 70 %) |
+| C1-C3 from 10:00 | median damage taken a run minute 10:00-20:00 ≥ 0.8 MaxHP (NP, empty loadout), ≥ 0.6 (start gear), ≥ 0.35 (kite, all seven, the user's file); no relief after 10:00; run minutes under 50 % HP ≥ 15 % (NP), ≥ 8 % (kite), ≥ 5 % (all seven) |
+| C4 Guardians | Guardian 2 falls after 40-120 s (median), ≥ 75 % of the NP runs alive at 10:00 defeat it, its hits ≤ 20 % of MaxHP; Guardian 3 after 60-180 s |
+| C5 Awakening | median 13:00-16:30, never under run level 28, in ≥ 80 % of the kite runs and ≥ 50 % of the NP runs that reach 15:00 |
+| D economy | Sim Bits by outcome: death at 10-15 min 550-1,150, 15-20 950-1,700, from 20:00 or TIME UP 1,450-2,250, a clear 1,950-2,750, no Normal run over 2,900; NP median ≥ 1,000 and a stat (5,500) in 3.5-6 NP runs; the career model (the cheapest step of MaxHP, Def., Strength first) reaches 16,500 in 9-16 runs and 38,500 in 18-32, every run buys a step |
+
+The measurements and the ladder of levers: docs/ROUND_DO_BALANCE_NOTES.md 3.
+Measured on the round's last values (452 bot runs, notes 3.8): A1-A3, B1-B3,
+C1, C3-C5, D1 and D3-D7 met; missed are A4 (7 of 160 new-player runs end
+before 9:00, where the run is main's), A5 (the finale's first two minutes
+and the 15:00 step for the weak human forms), B4 (the kite Agumon clears
+85 %), C2 for the kite Dorumon with the start gear, C6 (one hit at the
+35 % clamp in 452 runs) and D2 (5 runs under 550 at 10:00, 4 of them with
+Guardian 1 still alive).
+
 ### 14.3 Balance unit tests
 
 `overflow_balance_tests` read the DB tables and `tables.inc` and fail the
@@ -1687,6 +1827,26 @@ build when a rule breaks:
 - **Enough RAMs.** For every phase: the RAMs of the pool ≥ the phase's
   highest A(t) + 28.
 - **No family twice.** No Guardian family is a regular family of any phase.
+- **The late soft defence's floor** (round DO balance). The expected geared
+  form at levels 24 / 31 / 38 (Brave Core, Armor Board, Pwr Up by rank)
+  under the full soft defence takes at least 10^-(1 - beta) x the bare
+  form's worst hit (the hit of a form geared to ten times its own DEF; beta
+  0.4: 0.25), and the worst bare Corrupted hit at 25:00 stays under 35 %
+  with the late contact knots (2.7 at 20:00).
+
+Round DO balance's own unit tests (overflow_profile, overflow_rules,
+overflow_gear, overflow_finale, overflow_guardians): the income table (40 a
+minute, 1 % of the defeats at 4-9, the Guardians 100 / 150 / 200, the
+clear 500, the tier exactly x 1.5 / x 2), the Plug Lab's percent rule
+(`plug_lab_bonus(10, 874)` = 437, `plug_lab_damage(10)` = 1.4, the rows'
+effect, the prices 5,500 / 38,500), Strength's factor on every dealt hit,
+the Plug Lab over a level-up (UPCNT = the own value x 5 % x steps, the HP up
+by the MaxHP's delta) and in the soft defence's references, beta by the run
+time (full at 15:00), the clamps by Guardian stage (15 %, the finale 20 %),
+SkullGreymon 16,000 HP at 10:00, LordKnightmon 92,400 at 20:00 with its
+damage factor 0.25 and the half crowd for all five minutes (the phase
+Guardians' for two), Diaboromon's damage factor 0.30, Pwr Up every 60 s
+from 10:00 and no Awakening under run level 28.
 
 ## 15. Round plan
 
@@ -1776,6 +1936,15 @@ off), the README and ROADMAP lines. Optional: a 3D preview of the Digimon
 in the character select (the ghost figure loader can show p_* models).
 Done: the balance targets agreed with the user are met in the bot runs, and
 the user has played it.
+
+Since round DO balance: a fully upgraded form wins most Normal runs (14.2
+B), so Hard and Very Hard are the challenge for upgraded forms (their HP,
+damage and spawn factors of 4.3 stack on the late run's table; the tier's
+Sim Bits factor pays the extra risk). Endless must cap or lower the minute
+pay of 8.1 (40 a minute without end would make it the farm). A later unlock
+shop (Digimon, stages, weapons, passives; a separate design round) prices
+against the income table of 8.1; every new offer or stage widens the pools,
+so 14.2's targets are measured again after it.
 
 ## 16. Risks
 

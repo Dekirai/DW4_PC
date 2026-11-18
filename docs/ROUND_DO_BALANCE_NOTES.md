@@ -227,7 +227,8 @@ unlock system (a separate design round plans it); it makes the balance fit one:
 
 The S0 keys (main's run hash): `soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
 third_phase=0 awaken_level=0 encircle_counts=16,16,16 contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3
-guardian_stage_clamp=0.3 finale_hp=14`.
+guardian_stage_clamp=0.3 finale_hp=14` (from start values 3 on also `finale_clamp=0.3 finale_damage=0.4
+finale_half=120`, from start values 4 `pwr_up_late=0,600 family_damage=e_diabolo:0.45`; 3.7).
 
 The ladder (only these levers, in this order, each step measured here):
 
@@ -313,3 +314,151 @@ Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hi
 - ctest: the overflow suites green on both commits (the gear test's Guardian keys now follow Tuning; it expected
   6,6,6 on ed94975e and failed there).
 - The Plug Lab line of the lobby: the game font has no percent sign (T9 failed on "+5 %"), so it shows factors.
+
+### 3.7 Tuning (M1 and the ladder)
+
+Every measurement: Normal, the Violet Ring, `--smoke-test 100000 --mute`, idle priority, the evaluation of 3.4's
+targets from the run summaries (an evaluation script outside the repository; "NP" = H0 + H0L). A defeat now also
+logs the living Guardian's HP (`guardian_event ... hp_left H of M`, summary only), so the finale shows how far a
+run got.
+
+**M1 on d8ef8f99 (start values 2; 90 runs: H0 A/D/V/G and H0L D/G seeds 101-110, H7 D/V, K0 V seeds 1-10).**
+10 of 17 targets. Met: A2, A4, C1, C3, C6, D1-D4, D6. Missed:
+
+- A1: NP cleared 3 of 60 (5 %). The finale was a wall for everyone: of the runs reaching 20:00 a new player
+  cleared 7-17 %, a form with all seven stats full 15 %; the median defeat came 80-130 s after 20:00, a third of
+  them by LordKnightmon itself (its hits at the 30 % clamp: four of them), the rest by the full crowd beside it
+  (the half crowd held only two minutes).
+- A3: Veemon's median end 12:46 (four of ten defeats at 11:26-11:59 while Guardian 2 lived), Agumon's 21:20.
+- A5 / B4 / C5: the kite Veemon died at 15:17-15:52 in six of ten runs, five while Diaboromon lived (15-35 s
+  after its entry, the 20 % clamp: five hits), never cleared, awakened once.
+- C2: H0's median damage 15-20 (0.95) under 10-15 (0.99).
+
+**The ladder (3.3).**
+
+| Step | Keys | Runs | Result |
+| --- | --- | --- | --- |
+| 1a | `guardian_stage_hp=6,8,6` | H0 V, K0 V seeds 101-110 / 1-10 | Veemon's human median 12:46 -> 13:44, Guardian 2 falls after 78 s; kite Veemon 15:23 -> 15:57, still Diaboromon's: kept |
+| 3 | + `finale_hp=14` | H0, H0L, H7 A/D/V/G, 2-3 seeds | NP 0 of 19 clears, H7 4 of 8: LordKnightmon's HP alone does not open the finale |
+| 2a | + `soft_full=900` | H0, H0L A/D/V/G, 1-2 seeds | Guilmon's defeats at 11:16-14:52 without a Guardian (the 12-14 minute wall) move later; kept |
+| 2b | + `soft=0.35` | as 2a | C1 H0 0.79 (under 0.8): beta stays 0.4 |
+| 6 | `lab_stat=6 lab_damage=5` (H7) | prepared, not measured | the climb did not need it (below) |
+
+**Beyond the ladder: the finale.** None of the ladder's levers reaches the finale's lethality (step 3 only
+shortens it). Two variants on top of steps 1a, 1b (`guardian_stage_clamp=0.15`), 2a and 3, 55 runs each (H0L and
+H7 A/D/V/G seeds 101-105, H0 A/V, K0 V seeds 1-5; identical until 20:00):
+
+| Variant | Keys | Of the runs reaching 20:00 cleared | LordKnightmon falls after | killed by it |
+| --- | --- | --- | --- | --- |
+| f1 | `finale_hp=14 finale_damage=0.25 finale_clamp=0.2 finale_half=300` | H0L 25 %, H7 75 % (A 80, D 60, V 60, G 100) | 109-182 s | 0 |
+| f2 | `finale_hp=12 finale_damage=0.15 finale_clamp=0.15 finale_half=300` | H0L 40 %, H7 75 % | 136-151 s | 1 |
+
+f1 is the milder change and leaves room for the climb: start values 3 (004ce6f8) take it, with Guardian 2 x 8,
+the phase Guardians' clamp 15 %, beta full at 15:00 and the drop band 4-9 (5-14 paid a new player's median of
+1,660-1,730 once the finale could be won: 5,500 in 3.2-3.3 runs, D4 wants 3.5-6). New keys: `finale_clamp=`,
+`finale_damage=`, `finale_half=SECONDS`, `form_taken=FORM:F` (8, the last lever), and `family_damage=` reaches
+the Guardians. The S0 keys gain `finale_clamp=0.3 finale_damage=0.4 finale_half=120`.
+
+**M2 on start values 3 (004ce6f8), stopped after 146 runs** (the NP and K0 cells, seeds 101-113 / 1-13; the S0
+keys gave 52e34d6ed1cbaebd and c47b55c29e20d031, E3): NP cleared 19 of 98 (19 %), reached 20:00 58 %, the median
+damage 10-20 H0 0.93 / H0L 0.75 / K0 0.63 MaxHP a minute, Guardian 2 fell after 58 s (96 % of the runs alive at
+10:00), the Awakening at 13:36 (kite 38 of 45), Sim Bits by outcome 954 / 1,324 / 1,540 / 2,094, the NP median
+1,520 (5,500 in 3.62 runs). What it left:
+
+- Agumon too strong for a new player: 13 of 24 cleared, its median end 22:12 (A3: at most 21:30). Ladder step 4
+  (`pwr_up_late=60,600`, 30 runs beside it, identical until 10:00): the same seeds 101-106 cleared 7 of 12 without
+  it and 3 of 12 with it (Pwr Up is almost only Agumon's: 82-86 casts a run, Guilmon 0-31, the others none).
+- The kite forms far apart in the finale: Agumon and Guilmon cleared 21 of 22 (LordKnightmon falls after 166-190
+  s), Dorumon and Veemon none (Dorumon reaches 20:00 in 91 % and dies with 59 % of LordKnightmon's HP left;
+  Veemon fell to Diaboromon 14-41 s after its entry at 15:00 in 5 of 12 runs, the 15 % clamp too).
+- D2: one run (human Veemon seed 101) reached 10:00 with 504 Sim Bits: Mammothmon lived from 5:00 to 10:00.
+- A4: 3 NP runs of 98 ended before 9:00 (4:53, 6:05, 7:35); nothing before 9:00 differs from main (minute lines
+  1-8 as main's), so this is the bot's early game on main.
+
+Start values 4 (9b9206b7): ladder step 4 and Diaboromon's damage factor 0.45 -> 0.30 (the kite Veemon's 15:00
+wall; A5). The S0 keys gain `pwr_up_late=0,600 family_damage=e_diabolo:0.45`.
+
+### 3.8 M2 on start values 4 (9b9206b7): the acceptance
+
+452 runs, the whole set of 3.4 (seeds 101-120 / 1-20 for NP and K0, 101-110 for the rest) plus the S0 keys;
+Normal, the Violet Ring. Per configuration (median end, clears / TIME UP / defeats, 12:30 and 20:00 reached, the
+median damage taken a run minute 10-20 in MaxHP, run minutes 10-20 under 50 % HP, Sim Bits median):
+
+| Config | A | D | V | G |
+| --- | --- | --- | --- | --- |
+| H0 (20 each) | 20:12, 1/0/19, 85 % / 60 %, 0.91, 1,474 | 15:49, 0/0/20, 95 % / 5 %, 1.01, 1,133 | 13:39, 1/0/19, 60 % / 5 %, 1.16, 930 | 16:40, 1/0/19, 85 % / 25 %, 1.07, 1,104 |
+| H0L (20 each) | 21:52, 8/0/12, 95 % / 95 %, 0.62, 1,616 | 22:02, 0/0/20, 100 % / 75 %, 0.71, 1,570 | 20:29, 0/0/20, 95 % / 55 %, 0.83, 1,478 | 21:19, 7/0/13, 95 % / 85 %, 0.84, 1,561 |
+| H1 (10 each) | 22:13, 4/0/6 | 21:30, 0/0/10 | 19:54, 1/0/9 | 20:28, 3/0/7 |
+| H3 | 22:54, 6/0/4 | 23:23, 2/1/7 | 21:27, 1/0/9 | 22:02, 7/0/3 |
+| H7 | 22:58, 8/0/2, 0.44 | 23:56, 8/0/2, 0.49 | 22:24, 4/0/6, 0.68 | 21:54, 8/0/2, 0.63 |
+| H7L | 21:52, 10/0/0 | 23:49, 10/0/0 | | |
+| K0 (20 each) | 23:12, 17/0/3, 0.40 | 21:45, 0/3/17, 0.71 | 16:28, 0/0/20, 1.08 | 22:13, 13/0/7, 0.67 |
+| K0L | | 24:45, 5/3/2, 0.47 | | |
+| K7L | 21:45, 10/0/0 | 23:30, 9/1/0 | 22:57, 10/0/0 | 21:29, 10/0/0 |
+| HUSER / KUSER | | 23:13, 6/0/4, 0.35 / 23:42, 10/0/0 | | |
+
+The finale (runs reaching 20:00): NP 18 of 81 cleared, H7 28 of 40, K7L 39 of 40; LordKnightmon fell after
+125-205 s (median by configuration); a defeat in it came 40-160 s after 20:00 and left it 50-80 % of its HP.
+
+| Target | Measured | |
+| --- | --- | --- |
+| A1 | NP 18 of 160 (11 %); cells H0 A/D/V/G 1/0/1/1 of 20, H0L A/D/V/G 8/0/0/7 of 20 (at most 40 %); H0L 19 % | met |
+| A2 | 5:00 99 %, 10:00 96 %, 12:30 89 %, 15:00 76 %, 20:00 51 % | met |
+| A3 | medians A 21:00, D 18:32, V 18:46, G 20:25 (spread 2:28); 12:30 reached 78-98 % | met |
+| A4 | no defeat before 3:00; the first level-up at most 16.8 s; minute lines 1-8 as main's (11 of 11 S0 pairs); NP runs ending before 9:00: 7 of 160 (limit 2) | missed (see below) |
+| A5 | 10:00-12:00 8 % of the NP defeats; the most in a two-minute window 11 per 20 (H0L V, the finale's first minutes); within 60 s of a phase start up to 55 % (H0 D: 14:06-15:15) | missed |
+| B1 | H0 4 %, H1 20 %, H3 40 %, H7 70 % | met |
+| B2 | H7 70 % (A 80, D 80, V 40, G 80); H7L 100 % | met |
+| B3 | H3 against H0: A +2:42 (60 % clears), D +7:34, V +7:48, G +5:22 (70 %) | met |
+| B4 | K0 38 % (A 85 %, D 0, V 0, G 65 %); K0L 50 %; K7L 98 % (each form 90-100 %) | missed (kite Agumon) |
+| C1 | H0 1.02, H0L 0.75, K0 0.68, K0L 0.47, H7 0.55, HUSER 0.35 (main: 0.22-0.92) | met |
+| C2 | 5-10 / 10-15 / 15-20: H0 0.54 / 0.97 / 1.08, H0L 0.32 / 0.67 / 0.87, K0 0.56 / 0.62 / 0.76, K0L 0.61 / 0.42 / 0.55 | missed (K0L) |
+| C3 | H0 48 %, H0L 17 %, K0 15 %, H7 5 % | met |
+| C4 | Guardian 2 falls after 60 s (NP median), its hits at most 15.1 %, 141 of 153 NP runs alive at 10:00 (92 %) defeat it; Guardian 3 after 111 s | met |
+| C5 | median 13:13, never under level 28, kite 119 of 130, NP reaching 15:00 119 of 121 | met |
+| C6 | no control 3.0 %, 241 kills a minute 12-20; highest non-Guardian hit 35.0 %: one clamp in 452 runs | missed (one hit) |
+| D1 | death 5-10 282 (6 runs), 10-15 868, 15-20 1,370, from 20:00 / TIME UP 1,551, clear 2,140; the most 2,295 | met |
+| D2 | minute 3 >= 120, minute 5 >= 200; minute 10 under 550 in 5 of 443 runs, 4 of them with Guardian 1 alive at 10:00 (the lowest otherwise 513) | missed (5 runs) |
+| D3 | NP median 1,467, 96 % of the NP runs >= 600 | met |
+| D4 | 5,500 / 1,467 = 3.75 runs | met |
+| D5 | (0, 1,060, 4 %) (4,500, 1,528, 20 %) (16,500, 1,651, 40 %) (38,500, 2,112, 70 %): 16,500 after 12 runs, 38,500 after 24, run 10 34 %, run 20 57 %, Banker in run 5, every run buys | met |
+| D6 | a Retire at 5:00 43 a played minute against 86 (ratio 0.50); the windows 12 / 18 / 21 / 21 / 28 % | met |
+| D7 | the tier exactly x 1.5 / x 2 (overflow_profile tests) | met |
+| E1 | det.sh twice 4004f056 / 396cb219 on 004ce6f8 and 9b9206b7 | met |
+| E2 | human Dorumon 101 twice 375c21330964ac74 / 1,176; human Veemon 101 with seven stats twice 3f624ebd3f002982 / 2,178 | met |
+| E3 | the S0 keys: 52e34d6ed1cbaebd and c47b55c29e20d031 (on both start values) | met |
+| E4 | 3.6 | met |
+| F | ctest 81 of 81 (presence and switch2, wall-clock tests, failed under the measurement's load and passed on the idle machine); overflow_balance green | met |
+
+What is missed and why:
+
+- **A4** (7 of 160 NP runs end before 9:00; the limit is 2): those runs end at 4:53-8:11, where nothing differs
+  from main (the minute lines are main's). Only the early game could change it, which guideline 1 keeps.
+- **A5**: two clusters. The finale's first two minutes (runs that reach 20:00 but cannot kill LordKnightmon die
+  there; H0L V 11 of 20 in one window) and the 15:00 step for the weak human forms (Dorumon, Veemon: beta full,
+  Guardian 3, phase 4's families). A softer start of the finale (part of the crowd leaving when LordKnightmon
+  comes) or a later `soft_full` are the next levers; both make the finale easier for everyone (A1's cells, B4).
+- **B4**: the forms are far apart in the kite finale: Agumon 85 % and Guilmon 65 % clear, Dorumon and Veemon
+  never (Dorumon leaves LordKnightmon 61 % of its HP, Veemon dies before 20:00). Pwr Up's late cooldown halved
+  Agumon's newcomer clears but not its kite clears. Only a per-form lever (`form_taken`, the ladder's last
+  step) separates them, and it would take the new player's clears (A1 at 11 %, carried by Agumon and Guilmon)
+  down with it.
+- **C2** (K0L only: 0.61 / 0.42 / 0.55): the kite Dorumon with the start gear takes less from 10:00 to 15:00
+  while Guardian 2 holds the crowd at 0.65 (it needs 64-140 s for it); K0 and the human configurations rise.
+- **C6**: one hit in 452 runs, kite Agumon seed 13 at 19:05, a Corrupted Mechanorimon for 1,066 of 2,979 HP
+  (35.8 %, clamped to 35 %); the two other runs with a hit over 30 % are kite Agumon at 19-20 minutes too
+  (seeds 5 and 19, 31 % and 32 %); every other run stayed under 24 %, and start values 3's kite Agumon runs
+  (13, without Pwr Up's late cooldown) under 13 %. Pwr Up every 60 s leaves kite Agumon without its DEF buff
+  for seconds at a time just before the finale (round O1b lane E saw the same with 120 s). Candidates: Pwr Up
+  every 45 s from 10:00, or the 20:00 contact knot 2.6 (both move A1, B4 and C3, which sit at their edges, so
+  they need a new M2).
+- **D2**: a run whose Guardian 1 still lives at 10:00 has 400 + its drops; no drop band within D4 lifts it to
+  550 (with 5-14 it would be about 545).
+
+Not measured: M4 (Hard and Very Hard, information for O4).
+
+The user's file (a copy; HUSER / KUSER): it loads as it is (option A), keeps its Plug Lab rows (MaxHP, MaxMP,
+Strength, Def. 10 steps each: +50 % / +50 % / x 1.4 damage / +50 %), its records and totals; a run adds its Sim
+Bits to the balance and to earned_total (561 + 2,209 = 2,770; 22,561 + 2,209 = 24,770) and writes `economy 2`
+with a `.bak` beside it. His Dorumon cleared 6 of 10 human runs and 10 of 10 kite runs, the damage taken 10-20
+0.35 (human) and 0.23 (kite) MaxHP a minute.
