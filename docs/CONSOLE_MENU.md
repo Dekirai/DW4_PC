@@ -58,7 +58,49 @@ menu* shows the PC's F1 menu for one opening.
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), Default controller layout (confirm) |
 | Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
 | Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, one link per category (entries with the date or the progress) |
-| Online | Network indicator, the direct session's or room's lines (*Leave the session*, *Go offline* ask first; a room comes before the lobby's line), "Online play on Android comes with a later update." (the online gate's text, `kAndroidRefusal`) while only the lobby exists, *Connection ›* |
+| Online | Network indicator; a direct `--host` / `--join` session's lines (*Leave the session* asks first) or its lobby (*Cancel*); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): on Android without an HTTPS transport only the online gate's text "Online play on Android comes with a later update." (`kAndroidRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
+
+## The Online page
+
+Since round det51 (protocol 51: Android plays online and LAN with PCs) the
+Online page shows the same screens as the PC's F1 Online tab
+(`online_ui.cpp` `draw_online_screens`): the same model
+(`online::OnlineLobby`, its screen and its calls), the same form fields and
+requests (`OnlineUiState`: game_main carries out the go-along choice, the
+player card's *Remove* and *Report*, the host's visibility, *Leave
+instance* and *Play*'s close for both menus; `F1Actions::online_lobby`,
+`online_ui`, `room_live`). One page shows the lobby's current screen; a new
+screen puts the focus on its first row (the PC puts the controller's cursor
+there); B goes back a screen as on the PC (not while a request runs; the
+recovery code waits for *I saved it*; the first screen's B is the
+sidebar's). The PC's items and the page's rows:
+
+| PC F1 Online | Console Online page |
+|---|---|
+| The banner: the gate's text (connecting, unreachable with *Try again*, maintenance, *Update required*, not set up), "A newer version ...", "This PC cannot play online: ..." | the same lines (info rows; *Try again* a row); a refusal of the device itself first and alone (`online_refusal_first`) |
+| Welcome: the text, *Log in*, *Register* (closed: its note), *Forgot the password?* | the text, three rows (Register locked with "Registration is closed on this server.") |
+| Log in: user name, password, *Remember me on this PC*, *Log in*, *Back* | text rows (the system keyboard: a plain field for the name, a password field), *Remember me* only with the PC's rules (Android keeps no login), *Log in*; Back is B |
+| Register: name, password twice, e-mail, *Remember me*, the rules' note, *Register* | the same rows |
+| The recovery code: the code, *Copy*, the warning, *I saved it* | the same (the code as a line; *Copy*; B waits for *I saved it*) |
+| Forgot the password: name, code, new password twice, *Set the new password* | the same rows |
+| Account: name, e-mail, since, the login's memory, the online character (character, played, clears, difficulty), *Change password*, *Reset online character*, *Log out*, *Log out everywhere* | the same lines and rows (locked with the PC's reasons: "Go offline first.", "Go offline to log out.") |
+| Change password, Reset online character (password, *Reset*) | the same rows (*Reset* red) |
+| Home: "Logged in as", *Play: <form> Lv n (Box 1)*, *Settings*, *Account*, *Log out*, "Online now", the text | the same rows (Play locked with the lobby's reason) |
+| Online settings: new instance's visibility, camera, light, fast loading, randomizer (seed, enemies, loading zones, item drops), the note, *Save* | choices, toggles and the seed on the number keyboard (0 to 2147483647); *Save* |
+| "Start online?" with *Start online* / *Cancel*; Starting | the same rows (B cancels) |
+| Playing: round I1b's *Go along* box (an offer's row: A goes along; the own waiting row: A cancels; greyed with its reason; B: that offer's notices off and the menu closes) | the box first, one row per offer (its state on the right, the hint "Go along" / "Cancel"; B "Close" does what the PC's B does) |
+| ... the box's focus: F1 or View within a notice's first half second: the cursor below the box; later: on the newest offer's row; while the own request waits: on its row | the same rows take the focus (`focus_go`, `focus_below_go`: the Host row, where A does nothing) |
+| Instance: host, visibility (the host's A cycles it; from the status window's "{MENU} change" focused), the members (name, stage, Lv, status), *Leave instance* (its question) | Host, Visibility (the host's choice; focused from the status line), one row per member (stage and Lv below, the status on the right), *Leave instance* (a question: the host's "End the instance for everyone?") |
+| The player card (A on another member's row): *Report* with Griefing / Cheating / Name / Other, *Remove* (host, staff) with its question, *Close* | A on a member's row opens its card page (`online/card.<member>`): *Report ›* (the four reasons, `online/card.<member>/report`) and *Remove* (its question); B closes; a sent report or removal goes back to the member's row; the page goes when the member leaves |
+| You: the character's save state and the story (in a game), else the character's summary; "Online now" | the same lines |
+| *Play* (back to the game), *Go offline* (its question); B + X + START's "Go offline?" with *Go offline* / *Stay* | *Play*, *Go offline* (the same question as a confirm); B + X + START's question as a line with *Go offline* (focused) and *Stay* |
+| The arrival prompt (19.5.3) | not in F1 on either platform: the overlay over the game (`online_prompt_ui.cpp`), the same code on Android, read from the own pad |
+| A direct session, its lobby, a command line world without the screens, *Connection* | as before |
+
+A UI test run's script (`--online-ui`, `online_ui_script.hpp`) drives the
+console page too: its `key` names reach the console as the keyboard's keys
+(`console_key_of`: arrows, Enter for A, Escape for B, Delete for X), `card
+NAME` opens that member's card page, `fill` fills the same fields.
 
 ## Controls
 
@@ -194,6 +236,12 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   that starts on a section title, the Language row's label of a pack
   without its game.tsv ("(pictures only)": run it beside the committed
   `lang/de`, the release's form).
+- The Online page against the loopback test server (`tools/online_test/run.py
+  ui console_screens console_card console_goalong`, DW4_MENU_STYLE=console
+  with Android's rules): the screens by the console's keys (log in, home,
+  Settings and Account and back, Play, the playing screen, Go offline and
+  its question), the player card (Report and a reason, Remove and its
+  question), Go along by View and by the menu with one A.
 - C: pictures of every category and sub-page in pad and touch mode, every
   modal, the lower screen, 100 % / 300 % and Xbox prompts, the Developer
   category, with the layout check of the touch targets.
@@ -227,7 +275,9 @@ are broken after their separators).
   login; on the PC an empty password uses the remembered one, as the
   classic panel does.
 - The PC tabs and the console menu still have their own copies of a few
-  texts (the Saves summary, the Online connection lines); the predicates
+  texts (the Saves summary, the Online connection lines, the Online page's
+  screen texts: the PC's `draw_online_screens` and `console_pages.cpp`'s
+  `lobby_*` say the same, the names are shared through `online_ui.hpp`); the predicates
   (whether F1 pauses, whether the cloud backup is available, the
   randomizer's bond) are shared.
 - Import a GameCube save on Android (`load_import` reads with

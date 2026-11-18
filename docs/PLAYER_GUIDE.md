@@ -800,11 +800,19 @@ shown on the server's website with their rarity.
 
 ### Requirements and messages
 
-- Online needs a CPU with FMA3 and AVX2 (most Intel Core CPUs from 2013, the
-  4th generation, on and AMD CPUs from 2015 on, every Ryzen included; some
-  Pentium, Celeron and Atom models lack it), because every machine must
-  compute alike; without it the game says "This PC cannot play online" after
-  you log in. Offline play has no CPU requirement.
+- Every machine in a session must compute alike. The game computes the
+  original's math itself (the same on every PC and on the Android version),
+  so the CPU no longer matters; it checks that math once at start-up. If the
+  check fails, the game says "This PC cannot play online: its math does not
+  give the game's exact results, so a session with other players would part
+  (math self-test: ...)" after you log in, and refuses LAN sessions the same
+  way. Offline play is not affected.
+- Online play needs the same game release on every machine: a release older
+  than the server's protocol gets "Update required" (since this release the
+  online protocol is 51; release 0.2.1 and earlier play protocol 50 and
+  cannot meet it). The Android version plays online once it has its own
+  connection to the server; until then it says "Online play on Android comes
+  with a later update." (LAN play works there, see below).
 - The game asks the server which versions it accepts. "Update required: the
   server needs a newer version of the game" means: download the newest
   release. "A newer version of the game is available. This one still works
@@ -852,9 +860,14 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 - Every machine starts the same way (the host's stage, cheats, rebalancing and
   loading choice) and each step waits for every player's input, so the
   simulation stays identical; guests report state fingerprints and a desync
-  shows on screen. All machines need the same program version ("Another
-  program version.") and the same game data, mods included ("Different game
-  data.").
+  shows on screen. All machines need the same game release and the same game
+  data, mods included ("Different game data."). A guest with an older release
+  is answered "Your game is older than the host's: update it to play together
+  (LAN version ..., the host's ...)." and the host's waiting line says "A
+  player with an older game could not join: it needs an update"; a host of
+  release 0.2.1 or earlier answers a newer guest "Another program version.",
+  which the newer guest shows as "The host's game is older than yours: the
+  host needs an update to play together.".
 - Each machine's keyboard and first controller play its own player (host 1,
   guests 2-4).
 - The host's save (slot A) and the first guest's save (as slot B) are copied
@@ -865,9 +878,10 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   leaves ends the session for the others (they play on alone).
 - The host needs the port open (router / firewall) for guests outside the
   local network.
-- The Android version cannot play a LAN session with a PC yet (its game math
-  is not the PC's yet): a PC host answers it "LAN play with an Android device
-  comes with a later update.".
+- PCs and the Android version play LAN sessions together, whichever hosts:
+  since this release their game math is the same (LAN version 44). An
+  Android build from before it plays LAN version 43 and is answered with the
+  update text above.
 
 ## Data Overflow (survival mode)
 

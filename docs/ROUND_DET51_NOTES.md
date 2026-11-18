@@ -118,3 +118,47 @@ ARGS...` (run.py, mysqld 3770, ports 61000-61099) and `marathon.sh [BATCH...]` (
 `m_new021`; the gate `gate.ps1` before every batch, one repeat of a batch's failures, two infrastructure retries; `touch
 build/m51/marathon_stop` stops before the next batch). `android/local.properties` names the SDK and the main checkout's
 `build/Release/_deps` (gitignored).
+
+## Stage 2: the protocol bump and the gate (lane gate, 18.11.2026)
+
+Branch `det51-gate` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-gate`; scripts, builds and logs in
+`build/g51/` (gitignored); own mysqld ports 3775-3777, test ports 61100-61149 (scenarios 61100-61139, LAN checks and
+ctest's `netplay` 61140-61149), loopback only. No device and no emulator in this lane. Not merged, not pushed.
+
+What changed (docs/ANDROID.md "Online and LAN play since protocol 51", docs/CONSOLE_MENU.md "The Online page"):
+
+1. **Online protocol 51** on the client (`kOnlineProtocol`), the server (`WorldProtocol.Version` = the relay's floor),
+   the production example (`Play:MinimumProtocol` / `CurrentProtocol` 51), DEPLOY.md 9.4 (no migration; server first),
+   the server's README, SEAMLESS.md 19.16's old-clients line, the test tools (`run.py` `WORLD_PROTOCOL`,
+   `character_test.py`, `relay_spike_test.py`, `dw4online_client.cpp`) and the server's protocol tests (50 is refused
+   now: the version gate, the status, the login, the world entry, the relay handshake). A 50 client gets the normal
+   "Update required"; a 51 client at a relay of 50 closes with a text naming the protocol (`session.cpp`, before: "The
+   relay refused the connection (protocol).").
+2. **The gate**: `online_refusal_for(https_transport, android, self_test_failure)` and `lan_refusal_for(android,
+   self_test_failure)` (`cpu_gate.hpp`): the HTTPS transport (online only), then the math self-test, on every platform.
+   Gone: `kSimMathAwaitsProtocolBump`, `kProtocolBumpRefusal`, `kSelfTestRefusal` (now `self_test_refusal`, naming the
+   computer or the device), `kAndroidLanRefusal`, `kPcLanAndroidRefusal`, `kCpuRefusal`, the loopback rule. Kept until
+   the transport lane: `kAndroidRefusal` (now the transport's text, keyed on `kHttpsTransport`), the cloud refusal.
+3. **LAN protocol 44**, one hello tag `GDJEB2`; `lan_hello_problem`, `lan_rejection_text`, `lan_refused_note` (the
+   update texts in both host directions, the host's waiting line).
+4. **The console F1's Online page**: the lobby's screens as the PC's F1 Online tab has them, through the same lobby,
+   `OnlineUiState` and requests (`F1Actions::online_lobby`, `online_ui`, `room_live`); the player card's pages; the
+   hint bar's `ok_hint` / `back_hint`; a UI test run's keys reach the console (`console_key_of`). The PC's F1 is
+   unchanged (`online_ui.cpp` only exports its words: `online_play_time`, `online_clears_text`, the name tables).
+5. **Tests**: `online_cpu_gate` (48 checks: the rules of both platforms through their arguments, the hello's texts),
+   the new ctest `netplay` (25 checks: the hello over loopback, the way an adb tunnel arrives: a host of this build
+   against a 0.2.1 PC's and an earlier Android build's bytes, a guest of this build against a 0.2.1 host's
+   rejection, two games of this build starting a session), scenario `D51a` (a protocol 50 client at a 51 server: its
+   "Update required"; a 51 client plays), UI scenarios `ui/console_screens`, `ui/console_card`, `ui/console_goalong`
+   (the console page by the console's keys against the loopback server). Docs: ANDROID.md, CONSOLE_MENU.md,
+   PLAYER_GUIDE.md, README.md.
+
+The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online page" (the table).
+
+### Checks of stage 2
+
+(Filled in as they run; logs in `build/g51/logs/`.)
+
+- **dev build** (DEV=ON, tests) at f3581189 / 119fc704's code: ctest 83 of 84 at the first run (`ctest_dev_1.log`):
+  the new `netplay` test's own two waits were too short (the host's rejection and the guest's hello go out at the
+  next pass, not at once); fixed in the test, then `netplay` 25 checks passed, `online_cpu_gate` 48.
