@@ -192,3 +192,12 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   Thor; 10 min, 12.1 MB, md5 908913ae) and `assembleDebug -Pdw4.abis=x86_64` (the emulator; 10 min, 26.1 MB, md5
   df3cfa13); each with `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); `libmain.so` holds the new
   LAN texts and no "GDJEB2/android", and no path of the build machine's profile. Copies in `build/g51/apk/`. No device.
+- **Scenarios** (`marathon.sh`, `logs/marathon.log`: run.py under `python -I`, `--parallel 1`, BelowNormal, the load
+  gate before every batch; own mysqld on 3775 from this worktree's `tools/online_test/.work`, test ports
+  61100-61139, loopback only; the client `scen/dw4_g51_dev.exe`, a copy of `dev`, md5 8fb357d7): `m_smoke` (W1 W4c
+  W10 W31 S22b RGJ1) 5 of 6 at the first run (`scen_m_smoke.log`, `run_20261118_190912`; 565 fingerprint ticks
+  compared, none differ): W1 failed under load, not by the protocol: both clients reached the lobby only after their
+  scripts' start times (`epoch>=@80` / `@100` were past when they got there, the machine was slow), so b arrived
+  while a's instance was still in its entry scene ("The scene did not end in time; you play this stage on your own.")
+  and hosted its own; its repeat waited at the load gate from 19:54 (the user played: about 7 cores at normal
+  priority) and was moved behind the UI batch.
