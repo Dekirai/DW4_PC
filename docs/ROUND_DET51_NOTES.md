@@ -162,3 +162,28 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
 - **dev build** (DEV=ON, tests) at f3581189 / 119fc704's code: ctest 83 of 84 at the first run (`ctest_dev_1.log`):
   the new `netplay` test's own two waits were too short (the host's rejection and the guest's hello go out at the
   next pass, not at once); fixed in the test, then `netplay` 25 checks passed, `online_cpu_gate` 48.
+- **Builds at edcf576c** (Release, Ninja, -j6, BelowNormal): `dev` (DEV=ON, tests; `bld_dev_5.log`, md5 8fb357d7),
+  `rel` (DEV=OFF, no tests; `bld_rel_3.log`, md5 a1da1087, 139 compiler warnings as int-021's and det51's), `plain`
+  (DEV=OFF with tests; `bld_plain_3.log`). No error.
+- **ctest** 84 of 84 in `dev` (`ctest_dev_2.log`) and in `plain` (`ctest_plain_1.log`): det51's 83 plus `netplay`.
+- **det.sh** twice on a copy of `rel` (`det.log`): all four runs 4004f056 / audio 396cb219 (the run folders with their
+  WAVs in the main checkout's work/dref/checks/det removed afterwards).
+- **The PC's F1** (`f1cmp.sh`, CONSOLE_MENU.md's P0 set, 20 pictures): against det51's own pictures of its stage 1
+  (taken in det51's folder) 14 identical, 6 different (Saves, Settings and its Screen2 / Graphics sections: the
+  pictures show the run folder's path, whose worktree name differs); det51's `rel` (f6cd9be9) shot in this
+  worktree's folder against this `rel`: 20 of 20 bytewise identical (`f1cmp_here.log`).
+- **The console menu's scripts d1-d8** (`menu.sh`: each script on its own exe folder beside the committed `lang/de`,
+  three at a time; det51's shared folder raced): 0 failed expects in all eight at the first run (`menu_d.log`).
+- **LAN between two PC games on loopback** (`lan.sh`, hidden 900-frame test runs, ports 61141-61143; the old game:
+  det51's `rel` f6cd9be9, LAN protocol 43 = 0.2.1's hello) (`lan.log`): this build with itself: the session started,
+  both final fingerprints 8124226a5d836cbf; this host, the old guest: the guest stops with "Rejected: Your game is
+  older than the host's: update it to play together (LAN version 43, the host's 44).", the host's line "Waiting for
+  players: 1 of 2. A player with an older game could not join: it needs an update (LAN version 43, yours 44)." until
+  "Nobody joined in time."; the old host, this guest: the guest stops with "Rejected: The host's game is older than
+  yours: the host needs an update to play together.".
+- **The server** (`srv.sh`): the solution's Debug build without error; unit tests 718 of 718 (`unit.log`);
+  integration tests (own mysqld 3776, SQL SHUTDOWN afterwards): first run 156 of 158 with 2 failures (`it_1.log`:
+  the ticket test still read the entry's protocol as 50, fixed in 60ff0c79; one migration lock timeout while the
+  menu scripts and F1 pictures ran beside it), second run 4 failures "DW4ONLINE_TEST_PORTS has no free port left"
+  (`it_2.log`: 40 ports were too few for the suite), third run with 61100-61149: 155 passed, 3 skipped, 0 failed
+  (`it.log`).
