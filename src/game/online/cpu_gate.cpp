@@ -59,8 +59,9 @@ int crt_math_path() noexcept {
 #endif
 }
 
-std::optional<std::string> online_refusal_for(bool android, bool development_server, const char* self_test_failure) {
-    if (android) return std::string(kAndroidRefusal);
+std::optional<std::string> online_refusal_for(bool https_transport, bool development_server, const char* self_test_failure) {
+    // (Nothing could reach the server: http.hpp's https_transport().)
+    if (!https_transport) return std::string(kNoTransportRefusal);
     // Until the protocol bump: a development build's loopback server only
     // (server_endpoint().development needs DW4_ONLINE_DEV and a loopback
     // DW4_ONLINE_SERVER).
@@ -72,9 +73,9 @@ std::optional<std::string> online_refusal_for(bool android, bool development_ser
 }
 
 std::optional<std::string> online_cpu_refusal() {
-    if (kAndroidBuild) return online_refusal_for(true, false, nullptr);
-    // (The self-test runs once at start-up, game_main.cpp; this reads its result.)
-    return online_refusal_for(false, server_endpoint().development, dw4::engine::sim_self_test_failure());
+    // (The self-test runs once at start-up, game_main.cpp; this reads its
+    // result. The transport: the Android app registers it at start.)
+    return online_refusal_for(https_transport(), server_endpoint().development, dw4::engine::sim_self_test_failure());
 }
 
 std::optional<std::string> lan_refusal_for(bool android, bool peer_is_loopback) {
@@ -101,12 +102,11 @@ std::optional<std::string> lan_game_problem_for(bool android, const std::string&
 
 std::optional<std::string> lan_game_problem(const std::string& guest_game) { return lan_game_problem_for(kAndroidBuild, guest_game); }
 
-std::optional<std::string> cloud_refusal_for(bool android, bool https_transport) {
-    if (android) return std::string(kAndroidCloudRefusal);
+std::optional<std::string> cloud_refusal_for(bool https_transport) {
     if (!https_transport) return std::string(kNoTransportCloudRefusal);
     return std::nullopt;
 }
 
-std::optional<std::string> cloud_refusal() { return cloud_refusal_for(kAndroidBuild, kHttpsTransport); }
+std::optional<std::string> cloud_refusal() { return cloud_refusal_for(https_transport()); }
 
 } // namespace dw4::game::online

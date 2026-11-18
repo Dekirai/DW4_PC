@@ -65,9 +65,9 @@ public:
     // The console menu's DW4_MENU_CLOUD: the test login at its first call,
     // the test action once the backup was read (draw() runs the same).
     void test_step(const save::CardStore& store);
-    // Why this build offers no cloud backup (online::cloud_refusal: Android,
-    // whose HttpWorker has no transport yet), or empty: both menus show only
-    // this sentence then, and nothing is ever sent.
+    // Why this build offers no cloud backup (online::cloud_refusal: a build
+    // without an HTTPS transport, online/http.hpp), or empty: both menus show
+    // only this sentence then, and nothing is ever sent.
     const std::string& refusal() const { return refusal_; }
 
 private:

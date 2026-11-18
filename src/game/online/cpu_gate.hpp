@@ -12,8 +12,12 @@
 // with its own protocol bump (51) after the 0.2.0 release (a client that still
 // runs the host libm must never meet one that runs MSL); until then the gate
 // keeps this branch's builds away from main's (kSimMathAwaitsProtocolBump),
-// and Android keeps main's refusals (online, LAN with another machine, the
-// LAN hello's own tag, the cloud backup). The bump's stage removes both.
+// and Android keeps main's LAN refusals (LAN with another machine, the LAN
+// hello's own tag). The bump's stage removes both. Online play and the cloud
+// backup need an HTTPS transport (online/http.hpp https_transport(): WinHTTP
+// on Windows, the app's javax.net.ssl through JNI on Android, branch
+// det51-transport); a build without one (dw4_det) refuses them with
+// kNoTransportRefusal / kNoTransportCloudRefusal.
 //
 // Before: online play needed every member's machine to run the same libm
 // routines as the reference machine. The static CRT (/MT, the
@@ -75,13 +79,15 @@ inline constexpr bool kAndroidBuild = false;
 // two-machine test kit). The bump sets this false.
 inline constexpr bool kSimMathAwaitsProtocolBump = true;
 
-// The online session start's rule for a platform (testable on every
-// platform): Android always refused (main's rule until the bump's stage);
-// elsewhere, until the protocol bump, only a development build's loopback
-// test server (development_server: server_endpoint().development); then the
-// math self-test must pass (self_test_failure: its first failed check, or
-// nullptr). The CRT's math path no longer counts (dw4::sim).
-std::optional<std::string> online_refusal_for(bool android, bool development_server, const char* self_test_failure);
+// The online session start's rule (testable on every platform): a build
+// without an HTTPS transport (https_transport) refused; until the protocol
+// bump only a development build's loopback test server
+// (development_server: server_endpoint().development); then the math
+// self-test must pass (self_test_failure: its first failed check, or
+// nullptr). The CRT's math path no longer counts (dw4::sim), and the platform
+// neither (Android runs the same MSL routines and, since det51-transport,
+// has its transport).
+std::optional<std::string> online_refusal_for(bool https_transport, bool development_server, const char* self_test_failure);
 // The refusal text for the online session start, or nothing when this
 // machine may play online: online_refusal_for with this build's values.
 std::optional<std::string> online_cpu_refusal();
@@ -112,10 +118,9 @@ std::optional<std::string> lan_game_problem_for(bool android, const std::string&
 std::optional<std::string> lan_game_problem(const std::string& guest_game);
 
 // F1 > Saves > Cloud backup's refusal, or nothing: the backup talks to the
-// server over HttpWorker, which has no transport on Android yet (online/
-// http.hpp kHttpsTransport), so a login could never answer there; a build
-// without a transport on another platform likewise.
-std::optional<std::string> cloud_refusal_for(bool android, bool https_transport);
+// server over HttpWorker, so a build without an HTTPS transport (online/
+// http.hpp https_transport(): dw4_det on Android) could never get an answer.
+std::optional<std::string> cloud_refusal_for(bool https_transport);
 std::optional<std::string> cloud_refusal();
 
 // The texts the gate shows (also used by the tests).
@@ -124,10 +129,9 @@ inline constexpr const char* kProtocolBumpRefusal =
     "Online and LAN play are off in this build: its simulation math waits for its protocol bump.";
 inline constexpr const char* kSelfTestRefusal =
     "Online play is not possible on this computer: its math does not compute the game's results exactly (self-test: ";
-inline constexpr const char* kAndroidRefusal = "Online play on Android comes with a later update.";
+inline constexpr const char* kNoTransportRefusal = "Online play is not available in this build (it has no HTTPS transport).";
 inline constexpr const char* kAndroidLanRefusal = "LAN play with another device on Android comes with a later update.";
 inline constexpr const char* kPcLanAndroidRefusal = "LAN play with an Android device comes with a later update.";
-inline constexpr const char* kAndroidCloudRefusal = "Cloud backup on Android comes with a later update.";
 inline constexpr const char* kNoTransportCloudRefusal = "Cloud backup is not available in this build.";
 
 } // namespace dw4::game::online

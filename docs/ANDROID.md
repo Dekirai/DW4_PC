@@ -45,7 +45,11 @@ branch `feat-android-det51` merges int-021 into the determinism line
 Android plays online and LAN together with PCs. Until that bump's stage both
 lines' gates stay: the determinism line's (this branch's builds meet only a
 development build's loopback test server and LAN peers on the same machine)
-and the UX line's Android refusals.
+and the UX line's Android refusals of LAN play. Branch `det51-transport`
+(18.11.2026) gives the app the online client's transport: HTTPS through the
+platform's `javax.net.ssl` with the server's pins and the remembered login in
+the Android Keystore, so the online screens, their forms and the cloud backup
+are no longer refused on Android ("The online transport").
 
 ## Decisions this port follows
 
@@ -2576,7 +2580,9 @@ all. Now (`online/cpu_gate.hpp`):
   `kHttpsTransport`): F1 > Saves > Cloud backup is locked with "Cloud
   backup on Android comes with a later update." in the console menu (its
   pages are not reachable) and the classic panel shows only that line; no
-  login is sent, no worker is made (`CloudBackupPanel::refusal`).
+  login is sent, no worker is made (`CloudBackupPanel::refusal`). (Since
+  `det51-transport` only a build without a transport is refused: "The
+  online transport".)
 - `tests/online_cpu_gate_tests.cpp` checks both platforms' rules through
   the platform flag (`online_refusal_for`, `lan_refusal_for`,
   `lan_game_problem_for`, `cloud_refusal_for`) on the PC.
@@ -2717,6 +2723,73 @@ committed):
 - **Not checked:** the PC's focus pause by hand (Alt+Tab, a minimized
   window). A hidden test run never has the focus and never pauses for it
   (`--smoke-test`), so this needs a played window.
+
+## The online transport (phase D's transport, 18.11.2026)
+
+Branch `det51-transport` (worktree `DW4_PC-wt/det51-transport`, from
+`feat-android-det51` 8dde6cb3; progress notes in docs/ROUND_DET51_NOTES.md).
+Before it, Android had no way to reach the DW4Online server at all: the
+online screens and the cloud backup showed only a refusal ("... comes with a
+later update."). Now the app talks to the server as the PC does, with the
+platform's own APIs and no library of its own.
+
+### What the PC's online client uses
+
+| Part | The PC (Windows) | Android (this branch) |
+| --- | --- | --- |
+| REST requests (`online/http.hpp` `HttpWorker`): the server's status, register / log in / recover, `/me`, the world's entry and tickets, the online character, the cloud backup, achievements, friends | WinHTTP on the worker's own thread; TLS 1.2 / 1.3; the system's proxy (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`); resolve and connect 5 s, send and receive 15 s; an answer cut at 8 MB | `HttpsURLConnection` (`android/.../OnlineHttps.java`) called through JNI on the same worker thread (`platform_android.cpp`, `java_https`); TLS 1.2 / 1.3 (a socket factory that enables only these); the system's proxy (the default `ProxySelector`); connect 5 s, every read 15 s; 8 MB (the same constants, `kHttpConnectTimeoutMs`, `kHttpTransferTimeoutMs`, `kHttpBodyLimit`) |
+| The server's certificate (the IP phase: self-signed) | an unknown CA and a name mismatch ignored, never an expired or revoked certificate; the `SENDING_REQUEST` callback compares the SHA-256 of the leaf's SubjectPublicKeyInfo (base64) with the pins after the handshake and before any request byte; a mismatch closes the request | a `TrustManager` that takes the leaf whatever its issuer and name, never an expired one (`checkValidity`), and only when the same SHA-256 SPKI pin is listed; it runs inside the TLS handshake, so a mismatch fails the handshake and no byte of the request (token, password) leaves the device; the host name check is the pin's (as WinHTTP's ignored CN) |
+| Not pinned (the domain phase, `DW4_ONLINE_USE_DOMAIN`) | the chain and the name checked normally | the system's trust store and host name check |
+| The pins | a build step: `-DDW4_ONLINE_PINS="<in use>,<spare>"` or `local/online_pins.txt` (gitignored) into `dw4_online` only (`server_pins.hpp`); none: every request fails closed | the same CMake step (the APK's native build is the root `CMakeLists.txt`, so `local/online_pins.txt` of the checkout that builds the APK counts the same way); the same fail-closed rule, checked before Java is called (`HttpWorker::perform`) |
+| The development override (`DW4_ONLINE_DEV` builds only) | `DW4_ONLINE_SERVER=127.0.0.1:<port>` (loopback only) and `DW4_ONLINE_PIN` | the same, through a test run's `--env` in `dw4args`; the APK is a development build only with `-Pdw4.onlineDev=true` (default off); the device reaches the PC's loopback test server through `adb reverse` |
+| The relay (the DW4R2 session) | TCP to the API's host on the port `GET /status` announces, a one-time HMAC ticket from the REST side, non-blocking, `TCP_NODELAY` (`online/transport.cpp`) | the same code: POSIX sockets were already there (the manifest has `INTERNET`); nothing new |
+| The remembered login (`online/token_store.hpp`) | DPAPI in user scope, the server and the account as DPAPI's entropy; `saves/online/<account>.token`, format 1 | AES-256-GCM with a key of the Android Keystore that never leaves it and only this app can use (`OnlineTokens.java`), the server and the account as the GCM's associated data; the same file, format 2 (a file of the other platform's format is not read) |
+| The app's lifecycle | (none) | the activity's `onStop` (SDL pauses the game there) cancels the running requests (their connections closed) and refuses new ones until `onStart`; the callers take it as a network error |
+
+The shared contract is `HttpsExchange` / `set_https_backend` in
+`online/http.hpp` (the URL, the token only for an authorized request, the
+user agent, the endpoint with its pins) and `TokenProtector` /
+`set_token_protector` in `online/token_store.hpp`; `main()` registers both
+at its start on Android (`android_register_online_transport`), before the
+first gate question or worker. `https_transport()` is the run-time answer
+"can this build reach a server" (Windows: always; Android: once registered;
+the headless `dw4_det`, which has no Java, never), and `tokens_remembered()`
+whether *Remember me* is offered. The worker keeps the rules every transport
+shares before and after the backend: a pinned endpoint without pins never
+reaches Java, a pin mismatch never counts as an answer (status 0, no body,
+the key the server showed kept for the message), an empty error gets "no
+answer from the server", a body over 8 MB is cut. Java logs no request
+contents (tokens, passwords, saves).
+
+### What changes for the player on Android
+
+- The online screens over the title (the title menu's *Online*) and the
+  lower screen's Online panel show the server's state and the forms as on
+  the PC (log in, register with its recovery code, forgot the password, the
+  account, the world); `online_refusal_first()` is now "no HTTPS transport"
+  (`dw4_det` only), not "Android". *Remember me on this device* keeps the
+  login with the Keystore ("Remember me keeps the login protected by this
+  device's Android Keystore, for this app only; no password is stored.").
+- The online gate (`online/cpu_gate.hpp` `online_refusal_for(https_transport,
+  development_server, self_test_failure)`) no longer asks the platform: a
+  build without a transport is refused ("Online play is not available in
+  this build (it has no HTTPS transport)."), then the protocol bump's gate,
+  then the math self-test. Until the bump (`kSimMathAwaitsProtocolBump`, the
+  lane `det51-gate`) this branch's builds, PC and Android alike, play online
+  only against a development build's loopback test server; logged in, the
+  screens say "This device cannot play online: ..." with the bump's text.
+- F1 > Saves > *Cloud backup* is no longer locked on Android: log in (with
+  *Remember me*), the latest backup and its revisions, *Upload this save*,
+  *Download into my save* as on the PC (`cloud_refusal_for(https_transport)`:
+  "Cloud backup is not available in this build." only without a
+  transport).
+- The console F1's Online page shows the gate's refusal, if any, and "Log
+  in, register and play from the title menu's Online." while only the lobby
+  exists (the I1b parity of that page is the lane `det51-gate`'s).
+- Gone: "Online play on Android comes with a later update." and "Cloud
+  backup on Android comes with a later update." (`kAndroidRefusal`,
+  `kAndroidCloudRefusal`). The LAN texts stay with the LAN rules until the
+  bump (`det51-gate`).
 
 ## The Thor
 

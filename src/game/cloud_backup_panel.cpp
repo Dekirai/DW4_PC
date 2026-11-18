@@ -88,7 +88,7 @@ void CloudBackupPanel::log_in() {
             return;
         }
     if (!*password_) {
-        login_message_ = "Enter the password (this PC has no remembered login for " + account + ").";
+        login_message_ = "Enter the password (" + std::string(kThisMachine) + " has no remembered login for " + account + ").";
         return;
     }
     login_id_ = http_->submit(online::api::login_request(account, password_, version_, protocol_));
@@ -121,7 +121,7 @@ void CloudBackupPanel::poll() {
             }
             if (!login->account.empty()) account_name_ = login->account;
             http_->set_token(login->token);
-            if (remember_ && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
+            if (remember_ && online::tokens_remembered() && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
                 login_message_ = "Logged in (the login could not be remembered).";
             else
                 login_message_.clear();
@@ -227,7 +227,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         ImGui::InputText("Account##cloud", account_, sizeof account_);
         ImGui::SetNextItemWidth(field);
         ImGui::InputText("Password##cloud", password_, sizeof password_, ImGuiInputTextFlags_Password);
-        ImGui::Checkbox("Remember me##cloud", &remember_);
+        if (online::tokens_remembered()) ImGui::Checkbox("Remember me##cloud", &remember_);
         ImGui::BeginDisabled(login_id_ != 0);
         if (ImGui::Button("Log in##cloud")) log_in();
         ImGui::EndDisabled();

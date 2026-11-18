@@ -12,6 +12,7 @@
 #include "menu_choices.hpp"
 #include "mods.hpp"
 #include "online/cpu_gate.hpp"
+#include "online/token_store.hpp"
 #include "screen2.hpp"
 #include "texture_pack.hpp"
 
@@ -177,7 +178,7 @@ void saves_root(Builder& b) {
         b.link("saves.card", "Where the save lives", "card", where);
     }
     {
-        // (Android: only the refusal, online::cloud_refusal; nothing to log in to.)
+        // (A build without an HTTPS transport: only the refusal, online::cloud_refusal; nothing to log in to.)
         const std::string refusal = a.cloud_panel ? a.cloud_panel->refusal() : std::string();
         std::string desc = refusal.empty() ? "Not logged in" : "";
         if (a.cloud_panel && refusal.empty()) {
@@ -265,8 +266,9 @@ void saves_cloud(Builder& b, bool revisions_page) {
         return;
     }
     if (!v.message.empty()) b.info(v.message, v.message_error ? InfoTone::error : InfoTone::ok);
-    // (Android keeps no login: the token store is Windows' DPAPI, token_store.cpp.)
-    const bool remembers = st.platform != MenuPlatform::android;
+    // (A build that cannot keep a login protected keeps none: online/token_store.hpp,
+    // DPAPI on Windows, the Android Keystore on Android.)
+    const bool remembers = online::tokens_remembered();
     if (!v.logged_in) {
         b.info("One backup of your local save per online account, plus its five earlier revisions.");
         Row& account = b.add(RowKind::text, "cloud.account", "Account");
@@ -336,7 +338,7 @@ void saves_cloud(Builder& b, bool revisions_page) {
     forget.destructive = true;
     forget.confirm = confirm("Forget this login?", std::string("The remembered login is removed from ") + kThisMachine + ".", {"Forget", "Cancel"},
                              {[&panel] { panel.request_logout(true); }, {}}, 1, 0);
-    if (!remembers) b.page.rows.pop_back(); // (nothing remembered on Android: Log out is all)
+    if (!remembers) b.page.rows.pop_back(); // (nothing remembered: Log out is all)
 }
 
 // ---------------------------------------------------------------- General
@@ -1018,7 +1020,10 @@ void online_root(Builder& b) {
         Row& off = b.action("online.go_offline", "Go offline", {});
         off.confirm = confirm("Go offline?", "You leave the world session.", {"Go offline", "Stay"}, {[&a] { a.leave_room(); }, {}}, 1);
     } else if (a.has_lobby && a.has_lobby()) {
-        b.info(online::kAndroidRefusal, InfoTone::warn);
+        // (The account and world screens are the title menu's Online, online_ui.cpp;
+        // the gate's refusal, if any, as they show it.)
+        if (const auto refusal = online::online_cpu_refusal()) b.info(*refusal, InfoTone::warn);
+        b.info("Log in, register and play from the title menu's Online.");
     } else {
         b.info("This run has no online screens.");
     }
