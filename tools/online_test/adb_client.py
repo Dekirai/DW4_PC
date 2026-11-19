@@ -18,14 +18,18 @@ What it does, in this order:
   folder (all of it also when the run stops early: nothing of a run stays on the device).
 Exit 0 when the game's main function returned, 1 otherwise.
 
-The app's lifecycle (the spec's "lifecycle", a scenario client's "android_lifecycle"; on an emulator only: a device's HOME
-and power keys are its owner's): a list of steps {"after": REGEX, "do": [ACTION, ...]}, each run once, in order, when a
-line of the client's log after the previous step's matches REGEX. Actions: "home" (KEYCODE_HOME), "front" (am start of
-the app's activity: singleInstance, so the running one comes back), "screen_off" (KEYCODE_SLEEP), "screen_on"
-(KEYCODE_WAKEUP, then the emulator's keyguard dismissed), "switcher" (KEYCODE_APP_SWITCH), "wait SECONDS". Each is
-logged as "adb-client: lifecycle: ACTION", so the expectations can order the app's own lifecycle lines after it.
+The app's lifecycle (the spec's "lifecycle", a scenario client's "android_lifecycle"; on the test emulator only: a
+device's HOME and power keys are its owner's, and so are another emulator's, so the serial must be an emulator's whose
+AVD (`adb emu avd name`) is --lifecycle-avd, default dw4cux33): a list of steps {"after": REGEX, "do": [ACTION, ...]},
+each run once, in order, when a line of the client's log after the previous step's matches REGEX. Actions: "home"
+(KEYCODE_HOME), "front" (am start of the app's activity: singleInstance, so the running one comes back; not sent when
+the app's process of this run is gone: it would start the app anew, and the run ends as for a crash), "screen_off"
+(KEYCODE_SLEEP), "screen_on" (KEYCODE_WAKEUP, then the emulator's keyguard dismissed), "switcher"
+(KEYCODE_APP_SWITCH), "wait SECONDS". Each is logged as "adb-client: lifecycle: ACTION", so the expectations can order
+the app's own lifecycle lines after it. The run's end waits for a step's adb call that is under way and sends no step
+after it (the force-stop comes last).
 
-Usage: adb_client.py --adb ADB --serial SERIAL [--package P] [--device-data PATH] SPEC.json
+Usage: adb_client.py --adb ADB --serial SERIAL [--package P] [--device-data PATH] [--lifecycle-avd NAME] SPEC.json
 """
 import argparse
 import json
@@ -38,6 +42,7 @@ import threading
 import time
 
 DEFAULT_PACKAGE = "org.dw4pc.game"
+DEFAULT_LIFECYCLE_AVD = "dw4cux33"  # (the project's test AVD: never the owner's own emulators)
 LIFECYCLE_KEYS = {"home": "KEYCODE_HOME", "screen_off": "KEYCODE_SLEEP", "screen_on": "KEYCODE_WAKEUP", "switcher": "KEYCODE_APP_SWITCH"}
 
 
@@ -56,6 +61,15 @@ def lifecycle_problem(steps, serial):
             if not words or not (words[0] in LIFECYCLE_KEYS and len(words) == 1 or words == ["front"] or
                                  words[0] == "wait" and len(words) == 2 and re.fullmatch(r"\d+(\.\d+)?", words[1])):
                 return "unknown lifecycle action %r" % (action,)
+    return None
+
+
+def avd_problem(avd_answer, allowed):
+    """Why the lifecycle steps may not go to this emulator (`adb emu avd name`'s answer), None when it is the allowed AVD."""
+    lines = [l.strip() for l in (avd_answer or "").splitlines() if l.strip()]
+    name = lines[0] if lines and lines[0] != "OK" else ""
+    if name != allowed:
+        return "lifecycle steps run on the test emulator %s only, this one is %s" % (allowed, repr(name) if name else "unknown")
     return None
 
 
@@ -100,6 +114,7 @@ def main():
     ap.add_argument("--serial", required=True)
     ap.add_argument("--package", default=DEFAULT_PACKAGE)
     ap.add_argument("--device-data", default="")
+    ap.add_argument("--lifecycle-avd", default=DEFAULT_LIFECYCLE_AVD)
     ap.add_argument("spec")
     a = ap.parse_args()
     spec = json.load(open(a.spec, encoding="utf-8"))
@@ -113,6 +128,10 @@ def main():
     log = sys.stdout
     log_lock = threading.Lock()  # (the logcat reader, the lifecycle steps and the main thread write the client's log)
     lifecycle_stop = threading.Event()
+    # (Held by a lifecycle step from its stop check to its adb call's end, and by the run's end while it sets the stop:
+    # no step's call reaches the device after the force-stop.)
+    lifecycle_lock = threading.Lock()
+    app_pid = [""]  # (this run's app process, from its am start on)
 
     def say(text):
         with log_lock:
@@ -124,6 +143,11 @@ def main():
     if problem:
         say(problem + ": not started")
         return 2
+    if lifecycle:
+        problem = avd_problem(dev.run("emu", "avd", "name", check=False, timeout=30), a.lifecycle_avd)
+        if problem:
+            say(problem + ": not started")
+            return 2
     if dev.shell("pidof %s" % a.package, check=False).strip():
         say("the app runs already (not this run's): not started")
         return 2
@@ -135,6 +159,7 @@ def main():
     ports, reversed_ports = [], []
     cat = None
     app_started = False
+    steps_thread = None
     argv = list(spec["argv"])
     try:
         dev.as_app("rm -rf %s && mkdir -p %s/card/Card\\ A %s/card/Card\\ B %s/src %s/online" % (rel, rel, rel, rel, rel))
@@ -252,29 +277,44 @@ def main():
                             return
                         seen_changed.wait(1)
                 for action in step["do"]:
-                    if finished.is_set() or lifecycle_stop.is_set():
-                        return
                     words = action.split()
-                    say("lifecycle: %s" % action)
                     if words[0] == "wait":
+                        if finished.is_set() or lifecycle_stop.is_set():
+                            return
+                        say("lifecycle: %s" % action)
                         lifecycle_stop.wait(float(words[1]))
-                    elif words[0] == "front":
-                        dev.shell("am start -n %s/.DW4Activity" % a.package, check=False)
-                    else:
-                        dev.shell("input keyevent %s" % LIFECYCLE_KEYS[words[0]], check=False)
-                        if words[0] == "screen_on":
-                            dev.shell("wm dismiss-keyguard", check=False)
+                        continue
+                    with lifecycle_lock:
+                        if finished.is_set() or lifecycle_stop.is_set():
+                            return
+                        if words[0] == "front" and app_pid[0] not in dev.shell("pidof %s" % a.package, check=False).split():
+                            # (am start would launch the app anew, without this run's arguments: the run ends instead.)
+                            say("lifecycle: front not sent: this run's app process %s is gone" % (app_pid[0] or "?"))
+                            return
+                        say("lifecycle: %s" % action)
+                        if words[0] == "front":
+                            dev.shell("am start -n %s/.DW4Activity" % a.package, check=False)
+                        else:
+                            dev.shell("input keyevent %s" % LIFECYCLE_KEYS[words[0]], check=False)
+                            if words[0] == "screen_on":
+                                dev.shell("wm dismiss-keyguard", check=False)
         if lifecycle:
-            threading.Thread(target=lifecycle_steps, daemon=True).start()
+            steps_thread = threading.Thread(target=lifecycle_steps, daemon=True)
+            steps_thread.start()
 
         app_started = True
         r = dev.shell("am start -W -n %s/.DW4Activity --es dw4args '%s'" % (a.package, " ".join(words)), check=False)
         say("am start: %s" % " | ".join(l.strip() for l in r.splitlines() if l.strip())[:300])
+        pids = dev.shell("pidof %s" % a.package, check=False).split()
+        app_pid[0] = pids[0] if pids else ""
         time.sleep(5)
         limit = float(spec.get("timeout", 1200))
         while not finished.is_set():
-            if not dev.shell("pidof %s" % a.package, check=False).strip():
-                say("the app's process ended")
+            pids = dev.shell("pidof %s" % a.package, check=False).split()
+            if not app_pid[0] and pids:
+                app_pid[0] = pids[0]
+            if app_pid[0] not in pids:
+                say("the app's process ended" if not pids else "the app's process ended (another one runs: %s)" % " ".join(pids))
                 break
             if time.time() - started > limit:
                 say("timeout after %d s" % limit)
@@ -284,7 +324,10 @@ def main():
             code = 0
         time.sleep(2)
     finally:
-        lifecycle_stop.set()  # (no lifecycle step after the run: its "front" would start the app again)
+        with lifecycle_lock:  # (a step's adb call under way ends first; none after it: its "front" would start the app again)
+            lifecycle_stop.set()
+        if steps_thread is not None:
+            steps_thread.join(30)
         # (Closed first: no app can hand the activity arguments from here on.)
         dev.as_app("rm -f files/dw4args.allow", check=False)
         if app_started:

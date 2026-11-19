@@ -1,17 +1,18 @@
 # A51b, b (k5, an emulator: the scenario's android_lifecycle steps run at its "log" lines): takes the gate 2 s after a
 # (W4's b), follows a sealed; its app goes to the background three times for 3 s (HOME, the screen, the app switcher) and
-# comes back within the lag rule's 10 s; then HOME for 15 s: taken out of the group, it plays on alone.
+# comes back within the lag rule's 10 s (each phase fails at once when b is alone, present 1: a short absence must not
+# take it out of the group); then HOME for 15 s: taken out of the group, it plays on alone.
 campaign until stage=stagml11,control
 idle until epoch>=@102
 explore mate00 yes until stage=stag0101,control
 log b in stag0101
 follow 40 until present=2,sealed>=600 fail stagechange
 log together
-follow 40 until sealed>=1800 fail stagechange
+follow 40 until sealed>=1800 fail stagechange,present<=1
 log back from home
-follow 40 until sealed>=3000 fail stagechange
+follow 40 until sealed>=3000 fail stagechange,present<=1
 log back from the screen off
-follow 40 until sealed>=4200 fail stagechange
+follow 40 until sealed>=4200 fail stagechange,present<=1
 log back from the switcher
 idle until frames>=1200
 log after the long pause

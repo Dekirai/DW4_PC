@@ -2,7 +2,9 @@
 # three times, b stays in the stage group and catches up (its script's sealed ticks go on; a counts present=2 until the
 # long pause); away 15 s, the relay takes b out (lag_leave) and b plays on alone with the player's notice; the HTTPS
 # requests are held while the app is stopped and go out again when it is back. (adb-client's own lines come before the
-# app's reaction; the Java and the native lines of one transition are not ordered against each other here.)
+# app's reaction; the Java and the native lines of one transition are not ordered against each other here.) The relay's
+# one lag_leave is the long pause's: scenario.json's relay_count asks for exactly one, and b's script fails at once
+# (present 1) if a short absence took b out.
 b: adb-client: lifecycle: home
 b: online: the app went to the background: HTTPS requests are cancelled
 b: adb-client: lifecycle: front

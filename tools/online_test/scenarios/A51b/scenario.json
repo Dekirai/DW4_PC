@@ -6,6 +6,9 @@
   "frames": 30000,
   "timeout": 700,
   "min_shared_ticks": 2400,
+  "relay_count": {
+    "lag_leave": 1
+  },
   "requires": [
     "android_emulator"
   ],

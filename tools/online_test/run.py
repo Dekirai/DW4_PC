@@ -73,7 +73,8 @@ a client's DW4_ONLINE_TEST_DESYNC injects a desync) may differ up to its instanc
 equal for "min_after_resync" ticks (the relay's desync, resync, statehash_mismatch and checkpoint_suspect are allowed
 there); its expected log checks the votes and resyncs. A scenario with "expect_relay" ({"ready_mismatch": 1,
 "checkpoint_suspect": 1}: JS, a READY from a checkpoint the members' fingerprints contradict) needs exactly that count of
-that relay event instead of none. A scenario's "achievements" asks the
+that relay event instead of none; "relay_count" ({"lag_leave": 1}: A51b) needs exactly that count of any other world log
+event (expected.txt's "relay:" lines only ask for one or more). A scenario's "achievements" asks the
 server for each client account's online achievements afterwards (check_achievements). Network traffic stays on loopback. A
 scenario.json with "server": {...} gets its own server with those settings merged over the stack's and its own database
 (S14h / S14a: {"Rooms": {"StoryWhileOwnerAway": "hold"}}); "min_shared_ticks" lowers the 10,000 shared ticks a scenario
@@ -1557,6 +1558,18 @@ def parse_client_log(path):
     return lines, fps, snaps
 
 
+def relay_count_problems(sc, kinds, notes):
+    """scenario.json "relay_count" ({"lag_leave": 1}, A51b: the one long pause takes the client out, none of the short
+    ones did): exactly that many world log events of each kind named; kinds counts the run's world log by event."""
+    problems = []
+    for ev, count in sorted(sc.get("relay_count", {}).items()):
+        if kinds.get(ev, 0) != count:
+            problems.append("relay logged %d x %s, the scenario expects exactly %d (relay_count)" % (kinds.get(ev, 0), ev, count))
+        else:
+            notes.append("relay logged %d x %s as the scenario counts" % (count, ev))
+    return problems
+
+
 def evaluate_real(sc, src, out, code, diag, timed_out, exits):
     problems, notes = [], []
     names = [c["name"] for c in sc["clients"]]
@@ -1665,6 +1678,7 @@ def evaluate_real(sc, src, out, code, diag, timed_out, exits):
             problems.append("relay logged %d x %s, the scenario expects exactly %d" % (kinds.get(ev, 0), ev, count))
         else:
             notes.append("relay logged %d x %s as the scenario expects" % (count, ev))
+    problems += relay_count_problems(sc, kinds, notes)
     for bad in bad_kinds:
         if sc.get("allow_resync") and bad in resync_kinds and bad not in expect_relay:
             continue  # (the resync scenarios inject them; their expected.txt checks how they end)

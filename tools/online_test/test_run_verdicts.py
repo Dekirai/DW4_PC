@@ -29,6 +29,21 @@ W30X_MUST_NOT = "b logged what it must not (online-script: FAIL): online-script:
                 "slot 0, present 1, mode solo, tick 1485)"
 
 
+class RelayCountTests(unittest.TestCase):
+    def test_exactly_the_count(self):
+        sc = scenario("A51b")
+        self.assertEqual({"lag_leave": 1}, sc["relay_count"])
+        notes = []
+        self.assertEqual([], run.relay_count_problems(sc, {"lag_leave": 1, "instance_join": 2}, notes))
+        self.assertEqual(["relay logged 1 x lag_leave as the scenario counts"], notes)
+        for got in ({}, {"lag_leave": 2}):
+            p = run.relay_count_problems(sc, got, [])
+            self.assertEqual(["relay logged %d x lag_leave, the scenario expects exactly 1 (relay_count)" % got.get("lag_leave", 0)], p)
+
+    def test_no_count_no_problem(self):
+        self.assertEqual([], run.relay_count_problems({}, {"lag_leave": 3}, []))
+
+
 class CounterProofTests(unittest.TestCase):
     def test_the_expected_story_check_passes_it(self):
         for name, problems in (("W1x", [W1X_FAIL, W1X_MUST_NOT]), ("W30x", [W30X_FAIL, W30X_MUST_NOT])):
