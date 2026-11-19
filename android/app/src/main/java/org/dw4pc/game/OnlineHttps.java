@@ -239,7 +239,8 @@ final class OnlineHttps {
                 // (The key is a public value; the request's contents never left the device.)
                 Log.w(TAG, "online: the server's certificate key " + sSeenPin.get() + " is not pinned: the request was not sent");
             } else {
-                result.error = utf8(describe(e));
+                // (The watchdog's close in the middle of the handshake breaks it too.)
+                result.error = utf8(timedOut.get() ? "the server did not answer in time" : describe(e));
             }
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             result.status = 0;
