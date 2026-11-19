@@ -407,8 +407,11 @@ struct RunConfig {
     //     (9:00) on; key form_taken=FORM:F,... (replaces the map; "none": all 1).
     //   - form_finale: on every hit the form deals to the finale's Guardian
     //     (LordKnightmon, or its elite fallback); key form_finale=FORM:F,... (alike).
-    std::map<std::string, float> form_taken{{"p_vmon", 0.85f}};
-    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.6f}, {"p_vmon", 1.6f}};
+    // Veemon's 0.85 / 1.6 still left it 0 of 6 newcomer clears with the start
+    // gear and 0 of 2 with three full stats; 0.80 / 1.8 gave 6 of 12 and 4 of
+    // 8, 0.75 / 2.0 4 of 6 and 3 of 4 (the notes' 4.3).
+    std::map<std::string, float> form_taken{{"p_vmon", 0.80f}};
+    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.6f}, {"p_vmon", 1.8f}};
     // A test policy takes no Forge before this run step (the forge round's
     // measurement of a form without its early Forge): it takes the next line.
     int forge_from = 0;

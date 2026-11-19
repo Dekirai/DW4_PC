@@ -636,13 +636,16 @@ So, from 9:00 only (the early game stays main's):
 | Form | Damage taken from 9:00 (`form_taken`) | Hits on the finale's Guardian (`form_finale`) |
 | --- | --- | --- |
 | Agumon | x 1 | x 0.85 |
-| Veemon | x 0.85 | x 1.6 |
+| Veemon | x 0.80 | x 1.8 |
 | Guilmon | x 1 | x 1 |
 | Dorumon | x 1 | x 1.6 |
 
 (`RunConfig::form_taken` from `Tuning::form_taken_from`, `RunConfig::
 form_finale` through `OverflowRules::Damage::guardian_dealt`; keys
-`form_taken=FORM:F,...`, `form_finale=FORM:F,...`, `none` for all 1.)
+`form_taken=FORM:F,...`, `form_finale=FORM:F,...`, `none` for all 1;
+`form_taken_from=SECONDS` moves the start of `form_taken`.) Veemon first had
+x 0.85 / x 1.6 and still cleared 0 of 6 runs as a new player with the start
+gear; x 0.80 / x 1.8 cleared 6 of 12 (notes 4.3).
 
 **Hits keep the control (the run's player hit rule).** In DW4 every enemy
 hit sets SQ_SDMG, SQ_MDMG, SQ_LDMG or SQ_DDMG on the player by damage rank,

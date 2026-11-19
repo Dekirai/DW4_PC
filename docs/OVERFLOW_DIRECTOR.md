@@ -1002,7 +1002,7 @@ Awakening before 9:00 would wait for level 28, which no measured main run had).
 | the finale | LordKnightmon x 14 (92,400 HP at 20:00), its damage factor 0.25, a hit at most 20 %, A(t) x 0.5 for all five minutes | `finale_hp=`, `finale_damage=`, `finale_clamp=`, `finale_half=` |
 | the Awakening | from run level 28 too (about 13:15) | `awaken_level=` |
 | Pwr Up | every 60 s from 10:00 (15 s before; in practice Agumon's) | `pwr_up_late=` |
-| the forms' late factors (the ladder's last lever; the review of revision 2) | the damage taken from 9:00: Veemon x 0.85; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.6, Veemon x 1.6 (SURVIVAL.md 4.8) | `form_taken=`, `form_finale=` |
+| the forms' late factors (the ladder's last lever; the review of revision 2) | the damage taken from 9:00: Veemon x 0.80; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.6, Veemon x 1.8 (SURVIVAL.md 4.8) | `form_taken=`, `form_taken_from=`, `form_finale=` |
 
 The economy (SURVIVAL.md 8.1, one table in overflow_profile.hpp): 40 Sim Bits a full run minute, 1 % of the defeats
 leave 4-9 bits, the Guardians 100 / 150 / 200, the clear 500, all x the tier and x (100 + BITRITSU) / 100 (the BIT
