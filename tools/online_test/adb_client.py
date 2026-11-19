@@ -7,8 +7,8 @@ seconds}) and starts this script in the client's place; its standard output is t
 own lines from logcat (tag DW4, `logcat -v raw`), so the scenario's evaluation reads them as a PC client's.
 
 What it does, in this order:
-- the device folder files/dw4test/RUN in the app's internal storage (run-as: a debuggable APK only): the client's
-  script, its campaign card's files (--online-card) and its empty card folder (--card-dir); --online-folder and
+- the device folder files/dw4test/RUN in the app's internal storage (run-as: a debuggable APK only): the client's script
+  (its epoch conditions moved by the device clock's offset from the PC's), its campaign card's files (--online-card) and its empty card folder (--card-dir); --online-folder and
   DW4_ONLINE_LOG go there too. The disc is the app's own copy (read only), unless --device-data names another.
 - `adb reverse` of the API's and the relay's loopback ports, so the device's 127.0.0.1 reaches the PC's test server;
 - `am start` with the arguments as the dw4args extra (--mute always; every switch as --env NAME=VALUE; no value may
@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import posixpath
+import re
 import subprocess
 import sys
 import threading
@@ -103,7 +104,22 @@ def main():
             mapped += [arg, internal + "/card"]
             i += 2
         elif arg == "--online-script":
-            dev.push_file(value, rel + "/client.script")
+            # The script's epoch conditions (run.py's @N: the scenario's start + N on the PC's clock) on the device's
+            # clock: its offset from the PC's (the sample with the shortest round trip) added.
+            samples = []
+            for _ in range(3):
+                t0 = time.time()
+                device = int(dev.shell("date +%s%N").strip()) / 1e9
+                t1 = time.time()
+                samples.append((t1 - t0, device - (t0 + t1) / 2))
+            rtt, offset = min(samples)
+            text = open(value, encoding="utf-8").read()
+            text = re.sub(r"(epoch\s*(?:>=|<=|>|<|=)\s*)(\d+(?:\.\d+)?)", lambda m: "%s%.1f" % (m.group(1), float(m.group(2)) + offset), text)
+            local = os.path.join(out, name + ".device.script")
+            with open(local, "w", encoding="utf-8") as f:
+                f.write(text)
+            say("the device's clock is %+.2f s off the PC's (round trip %.2f s): the script's epochs moved by it" % (offset, rtt))
+            dev.push_file(local, rel + "/client.script")
             mapped += [arg, internal + "/client.script"]
             i += 2
         elif arg == "--online-folder":
