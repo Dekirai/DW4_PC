@@ -428,7 +428,11 @@ is the snapshot taken when the running stage loaded plus every controller
 input since, replayed on a new engine (a few hundred steps per second of play
 load in well under a second); the game is deterministic, so the loaded state
 matches the saved one exactly. They work after the title screens. Save states
-are off in online sessions.
+are off in online sessions. A state saved with another version of the game
+may replay differently in this one (0.2.2 changed how the game computes its
+math, so states from 0.2.1 and before can end slightly apart): the game then
+says "the replay differs from the saved session" when it loads it, and the
+state plays on from where the replay ended.
 
 **Cloud backup.** F1 > Saves > *Cloud backup (online account)* keeps your
 local save (slot A) on your online account: log in (or use a remembered
@@ -879,15 +883,13 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   leaves ends the session for the others (they play on alone).
 - The host needs the port open (router / firewall) for guests outside the
   local network.
-- PCs and the Android version play LAN sessions together, whichever hosts:
-  since this release their game math is the same (LAN version 44). An
-  Android build from before it plays LAN version 43 and is answered with the
-  update text above.
-- On Android a LAN session cannot be started from the game yet: the app has
-  no command line, and its menus have no Host / Join entry. `--host` and
-  `--join` reach the app only through a developer's adb test run (a
-  debuggable build, see docs/ANDROID.md "dw4args"). A Host / Join entry in
-  the menu comes with a later update; online play works from the menus.
+- The Android version (in development, not released yet) computes the game
+  as the PC does since this release (LAN version 44), so a PC and an Android
+  device can share a LAN session once the app can start one: its menus have
+  no Host / Join entry yet and it has no command line, so `--host` and
+  `--join` reach it only through a developer's adb test run (a debuggable
+  build, see docs/ANDROID.md "dw4args"). A game of LAN version 43 is
+  answered with the update text above.
 
 ## Data Overflow (survival mode)
 
