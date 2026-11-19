@@ -237,8 +237,10 @@ std::string array_bytes(JNIEnv* env, jbyteArray array) {
     return out;
 }
 
-// Overwrites a Java array that held a secret (the token, the fields) before
-// it goes to the garbage collector.
+// Overwrites a Java array that held a secret (the fields with the token, a
+// body with a password) before it goes to the garbage collector. (The
+// Strings OnlineHttps makes of the fields, the token and its Authorization
+// header, cannot be overwritten: they stay until the collector takes them.)
 void wipe_array(JNIEnv* env, jbyteArray array) {
     if (!array) return;
     const jsize size = env->GetArrayLength(array);
@@ -312,6 +314,7 @@ online::HttpResponse java_https(const online::HttpsExchange& exchange) {
         clear_exception(env);
     }
     wipe_array(env, jfields);
+    wipe_array(env, jbody); // (a login's, a registration's or a password change's JSON holds the password)
     env->PopLocalFrame(nullptr);
     return out;
 }
