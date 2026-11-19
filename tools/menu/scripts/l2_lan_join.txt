@@ -36,7 +36,7 @@ wait 2
 expect value lan.address 127.0.0.1:61047
 expect focus lan.join
 key enter
-waitlog 30000 lan: error: Nobody is hosting at 127.0.0.1:61047
+waitlog 30000 lan: error: Nobody is hosting at <address>:61047
 wait 3
 waitms 700
 expect focus lan.join

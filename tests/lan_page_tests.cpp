@@ -30,18 +30,28 @@ void addresses() {
     check(t && t->host == "192.168.1.20" && t->port == kDefaultPort, "an address without a port takes --join's port");
     t = parse_target("  10.0.0.5:61046 ", error);
     check(t && t->host == "10.0.0.5" && t->port == 61046, "address:port, spaces around it ignored");
-    t = parse_target("living-room.local:52041", error);
-    check(t && t->host == "living-room.local" && t->port == 52041, "a host name with a port");
     t = parse_target("127.0.0.1:61042", error);
     check(t && t->host == "127.0.0.1" && t->port == 61042, "loopback (the adb tunnels' way)");
     error.clear();
     check(!parse_target("", error) && error.find("Type the host's address first") == 0, "empty: " + error);
-    for (const char* bad : {"192.168.1.300", "192.168.1", "1.2.3.4.5", "192.168..1", "my pc", "-host", "host.", "fe80::1", "a:b:c", "pc_name"}) {
+    // (No host names: their lookup could stop the game; no leading zeros: the system's parser reads them as octal.)
+    for (const char* bad : {"192.168.1.300", "192.168.1", "1.2.3.4.5", "192.168..1", "my pc", "-host", "host.", "pc_name", "pc", "name.local",
+                            "living-room.local:52041", "192.168.1.2O", "192.168.001.010", "010.0.0.1", "1.2.3.04", "+1.2.3.4"}) {
         error.clear();
         check(!parse_target(bad, error) && error == "\"" + std::string(bad) + "\" is no address: type the host's address, e.g. 192.168.1.20 or "
                                                                                  "192.168.1.20:52040.",
               std::string("no address: ") + bad + " (" + error + ")");
     }
+    for (const char* ipv6 : {"fe80::1", "a:b:c", "[fe80::1]:52040", "::1"}) {
+        error.clear();
+        check(!parse_target(ipv6, error) && error == "LAN games play over IPv4 only: type the host's IPv4 address, e.g. 192.168.1.20 (its LAN page "
+                                                     "shows it).",
+              std::string("IPv6: ") + ipv6 + " (" + error + ")");
+    }
+    t = parse_target("0.0.0.0", error);
+    check(t && t->host == "0.0.0.0", "single zeros are numbers");
+    t = parse_target("10.0.0.255:1024", error);
+    check(t && t->host == "10.0.0.255" && t->port == 1024, "the limits");
     for (const char* bad : {"192.168.1.20:", "192.168.1.20:80", "192.168.1.20:65536", "192.168.1.20:5x", "192.168.1.20:999999"}) {
         error.clear();
         check(!parse_target(bad, error) && error == "The port is a number from 1024 to 65535.", std::string("a bad port: ") + bad + " (" + error + ")");
@@ -166,6 +176,39 @@ void phases() {
     f = Facts{};
     page.clear_error();
     check(page.trace(f) == "lan: idle", "back to idle");
+
+    // Player 3 or 4: no save of their own goes back.
+    f.phase = Phase::playing;
+    f.slot = 2;
+    f.players = 3;
+    check(has_line(page.lines(f), kNoSaveNote, InfoTone::dim), "player 3: no own save");
+    f.slot = 1;
+    check(!has_line(page.lines(f), kNoSaveNote, InfoTone::dim), "player 2: its save goes back");
+}
+
+// Nothing typed is logged: the trace lines name a joined address "<address>"
+// (the port stays), a malformed one too.
+void typed_not_traced() {
+    LanPage page;
+    Facts f;
+    page.address = "192.168.1.300";
+    page.join(f);
+    const std::string malformed = page.trace(f);
+    check(malformed == "lan: error: \"<address>\" is no address: type the host's address, e.g. 192.168.1.20 or 192.168.1.20:52040.",
+          "a malformed address: " + malformed);
+    page.address = "10.0.0.5:61046";
+    page.join(f);
+    check(page.take_request().has_value(), "a join");
+    f.phase = Phase::joining;
+    f.status = "Connecting to 10.0.0.5:61046...";
+    check(page.trace(f) == "lan: joining: Connecting to <address>:61046...", "the connect's trace");
+    f.status = "Connected to 10.0.0.5:61046; waiting for the host's answer...";
+    check(page.trace(f) == "lan: joining: Connected to <address>:61046; waiting for the host's answer...", "the answer's trace");
+    check(has_line(page.lines(f), "Connected to 10.0.0.5:61046;", InfoTone::normal), "the page itself shows the address");
+    f = Facts{};
+    page.failed("Nobody is hosting at 10.0.0.5:61046: check the address and the port, and that the host waits for players.", true);
+    check(page.trace(f) == "lan: error: Nobody is hosting at <address>:61046: check the address and the port, and that the host waits for players.",
+          "the connect's error");
 }
 } // namespace
 
@@ -173,6 +216,7 @@ int main() {
     try {
         addresses();
         locks_and_requests();
+        typed_not_traced();
         phases();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

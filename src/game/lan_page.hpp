@@ -23,7 +23,8 @@ inline constexpr int kDefaultDelay = 3;    // --net-delay's default (input delay
 inline constexpr int kMinPort = 1024, kMaxPort = 65535;
 inline constexpr int kMinPlayers = 2, kMaxPlayers = 4;
 
-// A host to join: "192.168.1.20", "192.168.1.20:52041", "name.local:52041".
+// A host to join: "192.168.1.20", "192.168.1.20:52041" (IPv4 numbers only:
+// a host name's lookup could stop the game for seconds; no leading zeros).
 struct Target {
     std::string host;
     int port = kDefaultPort;
@@ -95,11 +96,13 @@ public:
     // (The last error shows under its button: error(), error_on_join().)
     std::vector<InfoLine> lines(const Facts& facts) const;
     // A "lan: ..." line when the page's state changed since the last call
-    // (logged by game_main; test runs wait for them), else "".
+    // (logged by game_main; test runs wait for them), else "". The address
+    // typed for the last Join shows as "<address>" (nothing typed is logged).
     std::string trace(const Facts& facts);
 
 private:
     std::optional<Request> request_;
+    std::string typed_; // the last Join's typed text as the texts quote it ("HOST:", "\"TEXT\"": trace() leaves it out)
     std::string error_;
     bool error_on_join_ = false;
     std::string traced_;
@@ -112,12 +115,15 @@ inline constexpr const char* kAbout =
     "starts at the title together.";
 inline constexpr const char* kSavesNote =
     "The host's save (slot A) and the first guest's save (as slot B) are copied into the game; what you save there goes back to your own save "
-    "when the game ends.";
+    "when you leave the LAN game. Players 3 and 4 play without a save of their own.";
+inline constexpr const char* kNoSaveNote = "Players 3 and 4 play without a save of their own: nothing of this game goes back to yours.";
 inline constexpr const char* kRouterNote = "Players outside your network need this port forwarded to this machine on your router.";
 inline constexpr const char* kJoinHint = "The host's address, e.g. 192.168.1.20 or 192.168.1.20:52040";
 inline constexpr const char* kRunningNote = "Your game is running: save in the game first. It ends when the LAN game starts.";
 inline constexpr const char* kLeaveTitle = "Leave the LAN game?";
-inline constexpr const char* kLeaveText = "The LAN game ends for this machine; you play on alone. What you saved goes back to your own save.";
+inline constexpr const char* kLeaveText =
+    "The LAN game ends for this machine and your game goes back to the title; the others play on without you. What players 1 and 2 saved in "
+    "it goes back to their own saves.";
 std::string question_title(bool host); // "Host a LAN game?" / "Join a LAN game?"
 std::string question_text();           // the running game's end
 

@@ -271,6 +271,86 @@ void host_cancels() {
     guest.close();
 }
 
+// A guest's Cancel after its hello, then a new join (the LAN page's Cancel
+// and Join again, without a restart): the host frees the slot before the
+// start, the new guest takes it and plays from step 1 on every machine (its
+// inputs arrive at the host and at the other guests; nothing marks the slot
+// as gone). Four players, so another guest is in the lobby when the first
+// one leaves and hears what the host says.
+void guest_rejoins() {
+    NetSession host, first, other, again, last;
+    std::string error;
+    check(host.host(port(), 4, 3, kHash, error, true), "the host waits for three guests (" + error + ")");
+    const auto lobby_until = [&](NetSession& guest, const std::string& prefix) {
+        std::string status;
+        for (int i = 0; i < 300 && status.rfind(prefix, 0) != 0; ++i) {
+            std::string host_status, e1, e2;
+            host.lobby(host_start(), host_status, e1);
+            guest.lobby(host_start(), status, e2);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return status;
+    };
+    check(first.join("127.0.0.1", port(), kHash, {}, error), "the first guest connects (" + error + ")");
+    check(lobby_until(first, "Joined as player 2").rfind("Joined as player 2", 0) == 0, "the first guest joined as player 2");
+    check(other.join("127.0.0.1", port(), kHash, {}, error), "another guest connects (" + error + ")");
+    check(lobby_until(other, "Joined as player 3").rfind("Joined as player 3", 0) == 0, "the other guest joined as player 3");
+    first.close(); // (the first guest's Cancel)
+    std::string host_status;
+    for (int i = 0; i < 300 && host_status != "Waiting for players: 2 of 4"; ++i) {
+        std::string e1, e2, s2;
+        host.lobby(host_start(), host_status, e1);
+        other.lobby(host_start(), s2, e2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(host_status == "Waiting for players: 2 of 4", "the host lost the first guest: \"" + host_status + "\"");
+    check(!host.slot_joined(1), "player 2's slot is free again");
+    check(again.join("127.0.0.1", port(), kHash, {}, error), "the guest joins again (" + error + ")");
+    check(lobby_until(again, "Joined as player 2").rfind("Joined as player 2", 0) == 0, "the guest is player 2 again");
+    check(last.join("127.0.0.1", port(), kHash, {}, error), "the last guest connects (" + error + ")");
+    NetSession* machines[4] = {&host, &again, &other, &last};
+    bool started[4] = {};
+    for (int i = 0; i < 500 && !(started[0] && started[1] && started[2] && started[3]); ++i) {
+        for (int m = 0; m < 4; ++m) {
+            std::string s, e;
+            if (!started[m]) started[m] = machines[m]->lobby(host_start(), s, e);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(started[0] && started[1] && started[2] && started[3], "the session starts on all four");
+    check(again.local_slot() == 1 && other.local_slot() == 2 && last.local_slot() == 3, "the new guest plays player 2, the others 3 and 4");
+    // Steps 1-3 are the input delay's; from step 4 on each machine's own input.
+    const auto sample = [](std::uint32_t buttons) { return dw4::PadSample{true, {}, {}, buttons}; };
+    for (std::uint64_t step = 1; step <= 8; ++step) {
+        if (step > 3)
+            for (int m = 0; m < 4; ++m) machines[m]->submit_local(step, sample(0x100u * std::uint32_t(m + 1) + std::uint32_t(step)));
+        bool all = false;
+        for (int i = 0; i < 500 && !all; ++i) {
+            all = true;
+            for (auto* machine : machines) {
+                machine->poll();
+                all = all && machine->ready(step);
+            }
+            if (!all) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        check(all, "step " + std::to_string(step) + " is ready on every machine");
+        for (int m = 0; m < 4; ++m) {
+            const auto pads = machines[m]->take(step);
+            const std::string where = "step " + std::to_string(step) + " on machine " + std::to_string(m + 1);
+            if (step <= 3) {
+                check(pads[1].connected && pads[1].buttons == 0, where + ": the delay's empty input for player 2");
+                continue;
+            }
+            for (int slot = 0; slot < 4; ++slot)
+                check(pads[std::size_t(slot)].connected && pads[std::size_t(slot)].buttons == 0x100u * std::uint32_t(slot + 1) + step,
+                      where + ": player " + std::to_string(slot + 1) + "'s input" + (slot == 1 ? " (the guest that joined again)" : ""));
+        }
+    }
+    for (auto* machine : machines) check(!machine->desync(), "no desync");
+    for (auto* machine : machines) machine->close();
+    first.close();
+}
+
 // A join where nobody listens (the LAN page's "nobody hosts there"): the
 // connect does not block the game, the lobby says why it ended.
 void nobody_hosting() {
@@ -315,6 +395,13 @@ int main() {
         same_build();
         nobody_hosting();
         host_cancels();
+        guest_rejoins();
+        // The interface names getifaddrs reports (Linux, Android): the local
+        // network's first (Wi-Fi, Ethernet, a hotspot), not mobile data or a VPN.
+        for (const char* name : {"wlan0", "wlan1", "eth0", "enp3s0", "ap0", "swlan0", "br0", "rndis0", "usb0"})
+            check(lan_interface(name), std::string("a LAN interface: ") + name);
+        for (const char* name : {"rmnet_data0", "rmnet0", "ccmni1", "v4-rmnet_data0", "tun0", "ppp0", "ipsec0", "dummy0", ""})
+            check(!lan_interface(name), std::string("not a LAN interface: ") + name);
         // The addresses the LAN page shows while hosting: dotted IPv4, no
         // loopback or link-local, at most four (their values are not logged).
         const auto addresses = local_addresses();

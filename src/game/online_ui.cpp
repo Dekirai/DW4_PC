@@ -727,6 +727,11 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
 // capitals, B, START or Done close it. The mouse clicks the keys too.
 void keyboard_popup(OnlineUiState::Keyboard& k) {
     if (!k.open || !k.target) return;
+    // (Once a frame: F1's Online tab draws the online screens and the LAN
+    // page, each with this call; a second Begin of the same popup would take
+    // every key twice: two characters per A, X deleting two.)
+    if (k.drawn_frame == ImGui::GetFrameCount()) return;
+    k.drawn_frame = ImGui::GetFrameCount();
     if (!ImGui::IsPopupOpen("##keyboard")) ImGui::OpenPopup("##keyboard");
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
@@ -1068,6 +1073,43 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
         copy(state.lan_address, page.address);
         state.lan_filled = true;
     }
+    // A new phase moves the controller's focus to its button (Cancel, Leave;
+    // back from a wait: Join after a join, else Host), as the console menu
+    // does; only when the page was on screen the frame before (a session
+    // that started with F1 closed leaves the focus where it was).
+    const int frame = ImGui::GetFrameCount();
+    if (state.lan_phase != int(facts.phase)) {
+        const int before = state.lan_phase;
+        state.lan_phase = int(facts.phase);
+        if (before >= 0 && state.lan_drawn_frame == frame - 1) {
+            state.lan_focus = facts.phase == lan::Phase::idle ? (before == int(lan::Phase::joining) ? "join" : "host")
+                              : facts.phase == lan::Phase::playing ? "leave"
+                                                                    : "cancel";
+            state.lan_focus_frames = 0;
+        }
+    }
+    state.lan_drawn_frame = frame;
+    // (Asked in two frames: a window's first frame measures itself hidden.
+    // The focus request leaves the cursor as it was: a pad's A showed it, a
+    // click hid it; a UI script's lan-focus shows it, as a pad would.)
+    const auto focus = [&state](const char* name) {
+        if (state.lan_focus != name || ImGui::IsWindowAppearing()) return;
+        ImGui::SetKeyboardFocusHere();
+        if (state.lan_cursor) ImGui::SetNavCursorVisible(true);
+        if (++state.lan_focus_frames >= 2) {
+            state.lan_focus.clear();
+            state.lan_focus_frames = 0;
+            state.lan_cursor = false;
+        }
+    };
+    // (Leave in red, as the console's destructive button.)
+    const auto red_button = [](const char* label) {
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.62f, 0.18f, 0.16f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.75f, 0.24f, 0.2f, 1.0f));
+        const bool pressed = ImGui::Button(label);
+        ImGui::PopStyleColor(2);
+        return pressed;
+    };
     for (const auto& line : page.lines(facts)) {
         switch (line.tone) {
         case InfoTone::normal: wrapped(line.text.c_str()); break;
@@ -1083,17 +1125,21 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
         const bool free = page.lock(facts).empty();
         if (!free) state.lan_asked = 0;
         if (state.lan_asked) {
-            // The question before a running game ends (the console menu asks the same in its dialog).
+            // The question before a running game ends (the console menu asks the
+            // same in its dialog): the focus on Cancel, as there, so a second A
+            // ends nothing (the answer's own ids: the form's Host / Join had the
+            // focus a frame ago).
             const bool host = state.lan_asked == 1;
             ImGui::SeparatorText(lan::question_title(host).c_str());
             wrapped_colored(kWarn, lan::question_text());
-            if (button(host ? "Host" : "Join", true, true)) {
+            if (button(host ? "Host##lan_answer" : "Join##lan_answer")) {
                 state.lan_asked = 0;
                 if (host) page.host(facts);
                 else page.join(facts);
             }
             ImGui::SameLine();
-            if (button("Cancel")) state.lan_asked = 0;
+            focus("question");
+            if (button("Cancel##lan_answer")) state.lan_asked = 0;
             break;
         }
         ImGui::SeparatorText("Host");
@@ -1103,9 +1149,15 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
         label_cell("Players");
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
         ImGui::SliderInt("##lan_players", &page.players, lan::kMinPlayers, lan::kMaxPlayers);
+        focus("host");
         if (button("Host", free, true)) {
-            if (page.asks(facts)) state.lan_asked = 1;
-            else page.host(facts);
+            if (page.asks(facts)) {
+                state.lan_asked = 1;
+                state.lan_focus = "question";
+                state.lan_focus_frames = 0;
+            } else {
+                page.host(facts);
+            }
         }
         if (!page.error().empty() && !page.error_on_join()) wrapped_colored(kError, page.error());
         wrapped_disabled(lan::kRouterNote);
@@ -1113,9 +1165,15 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
         field("Address", "##lan_address", state.lan_address);
         page.address = state.lan_address;
         wrapped_disabled(lan::kJoinHint);
+        focus("join");
         if (button("Join", free)) {
-            if (page.asks(facts)) state.lan_asked = 2;
-            else page.join(facts);
+            if (page.asks(facts)) {
+                state.lan_asked = 2;
+                state.lan_focus = "question";
+                state.lan_focus_frames = 0;
+            } else {
+                page.join(facts);
+            }
         }
         if (!page.error().empty() && page.error_on_join()) wrapped_colored(kError, page.error());
         ImGui::Spacing();
@@ -1124,20 +1182,28 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
     }
     case lan::Phase::hosting:
     case lan::Phase::joining:
+        focus("cancel");
         if (button("Cancel")) page.cancel();
         break;
     case lan::Phase::playing:
         if (!state.lan_leave_asked) {
-            if (button("Leave the LAN game")) state.lan_leave_asked = true;
+            focus("leave");
+            if (red_button("Leave the LAN game")) {
+                state.lan_leave_asked = true;
+                state.lan_focus = "stay";
+                state.lan_focus_frames = 0;
+            }
         } else {
+            // (Its question as the console's: the focus on Stay, Leave in red.)
             ImGui::SeparatorText(lan::kLeaveTitle);
             wrapped(lan::kLeaveText);
-            if (button("Leave", true, true)) {
+            if (red_button("Leave##lan_answer")) {
                 state.lan_leave_asked = false;
                 page.leave();
             }
             ImGui::SameLine();
-            if (button("Stay")) state.lan_leave_asked = false;
+            focus("stay");
+            if (button("Stay##lan_answer")) state.lan_leave_asked = false;
         }
         break;
     }
