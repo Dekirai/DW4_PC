@@ -143,6 +143,10 @@ def main():
     env = dict(spec["env"])
     if "DW4_ONLINE_LOG" in env:
         env["DW4_ONLINE_LOG"] = internal + "/client.online.log"
+    if env.get("DW4_TRACE_TICKSTATE_DUMP"):
+        # (The tick states of the STATEHASH ticks, tools/online/tickstate_diff.py: written on the device, copied back.)
+        env["DW4_TRACE_TICKSTATE_DUMP"] = internal + "/tickstate"
+        dev.as_app("mkdir -p %s/tickstate" % rel)
     words = ["--mute"] + mapped
     for k, v in sorted(env.items()):
         words += ["--env", "%s=%s" % (k, v)]
@@ -202,6 +206,13 @@ def main():
         say("ended after %.0f s (main %s)" % (time.time() - started, "returned" if code == 0 else "did not return"))
         if "DW4_ONLINE_LOG" in spec["env"]:
             dev.pull_file(rel + "/client.online.log", spec["env"]["DW4_ONLINE_LOG"])
+        if spec["env"].get("DW4_TRACE_TICKSTATE_DUMP"):
+            target = spec["env"]["DW4_TRACE_TICKSTATE_DUMP"]
+            os.makedirs(target, exist_ok=True)
+            names = dev.as_app("ls %s/tickstate" % rel, check=False).split()
+            for f in names:
+                dev.pull_file("%s/tickstate/%s" % (rel, f), os.path.join(target, f))
+            say("%d tick states copied back" % len(names))
         # The card folder back where the PC client's would be (the own story checks read it).
         card = next((argv[k + 1] for k in range(len(argv) - 1) if argv[k] == "--card-dir"), None)
         if card:
