@@ -197,6 +197,31 @@ kept outside the repository (never another project's key); `.gitignore`
 excludes `*.jks`, `*.keystore`, `*signing*.properties` and
 `*keystore*.properties` (the usual `keystore.properties`).
 
+### Release signing (phase F) and the players
+
+Until phase F no APK goes to players: no release of the project (0.2.2
+included) carries an Android version. The APKs that exist are test builds:
+`debug` and `profile` (`initWith debug`) are debuggable and signed with the
+SDK's debug key, so anyone with the device and a USB cable reaches the app's
+files (`run-as`) and its Java side (JDWP), and through the app a remembered
+login; `release` has no signing configuration yet. The "player
+APK" of the round notes is the profile build for the owner's own device.
+
+Phase F, before the first APK for players: the project's own release key
+(outside the repository), RELEASE.md and the release script, and the way
+from the debug key to it. Android installs an APK over another only with
+the same key, so that step is an uninstall, and an uninstall removes the
+app's storage (`Android/data/org.dw4pc.game`: the disc copy, the saves,
+`settings.ini`) unless the system's question to keep the data
+(`hasFragileUserData`) is answered with yes: the player keeps a copy of the
+saves first (the cloud backup, or the app's folder copied to a PC over USB).
+A player APK is built with `-Pdw4.requirePins=true`: the
+build stops without the server's pins (`local/online_pins.txt`, DEPLOY.md
+6.1; `DW4_ONLINE_REQUIRE_PINS` in CMake), and the build log
+("DW4Online server pins: N") and the game's start-up line ("online: N server
+pin(s) in this build") name the count either way: an APK without pins plays
+offline and over LAN but refuses every server.
+
 The wrapper: `gradle-wrapper.jar` is Gradle 8.9's own (SHA-256 `49849512...`,
 the same file as `lib/plugins/gradle-wrapper-main-8.9.jar` of the 8.9
 distribution), and `gradle-wrapper.properties` carries the distribution's

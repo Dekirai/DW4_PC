@@ -113,6 +113,12 @@ set(DW4_ONLINE_PINS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/local/online_pins.txt" CAC
 option(DW4_ONLINE_REQUIRE_PINS "Fail the configure step without DW4Online server pins (release packages)" OFF)
 set(DW4_PIN_LIST "")
 set(dw4_pins_source "DW4_ONLINE_PINS")
+# The pins file's presence is a configure input even while it is missing (the
+# review of det51): a build folder configured without it (a worktree, Gradle's
+# .cxx folder) configures again once the file appears or goes, and its content
+# below once it is there. CMake's glob check runs before every build; the path
+# is a glob pattern here, so it must not contain [ ] * or ?.
+file(GLOB dw4_pins_file_seen CONFIGURE_DEPENDS "${DW4_ONLINE_PINS_FILE}")
 if(NOT DW4_ONLINE_PINS STREQUAL "")
   string(REPLACE "," ";" DW4_PIN_LIST "${DW4_ONLINE_PINS}")
 elseif(EXISTS "${DW4_ONLINE_PINS_FILE}")
