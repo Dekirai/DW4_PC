@@ -41,6 +41,7 @@ expect focus lan.host
 pad a
 waitlog 10000 lan: hosting on port 61046: Waiting for players: 1 of 2
 wait 3
+waitms 700
 expect focus lan.cancel
 shot l1_02_hosting
 waitlog 180000 lan: playing as player 1 of 2

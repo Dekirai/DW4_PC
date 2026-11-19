@@ -37,6 +37,7 @@ expect focus lan.join
 pad a
 waitlog 30000 lan: error: Nobody is hosting at 127.0.0.1:61047
 wait 3
+waitms 700
 expect focus lan.join
 shot l2_00_nobody
 pad up
