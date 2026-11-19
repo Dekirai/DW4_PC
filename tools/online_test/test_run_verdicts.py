@@ -104,5 +104,26 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(("30 of 30 scenarios passed, 0 skipped, 0 failed", 0), run.run_summary(30, 0, 0))
 
 
+class StallNoteTests(unittest.TestCase):
+    # (The host lines of det51 stage 3's W1 repeat: a's 12.9 s pass on the PC while the Thor's b ran on.)
+    A_LINES = ["2026-11-19 15:01:09.972 host: 706.67 passes/s, 0.00 pictures/s, longest pass 12 ms, window none",
+               "2026-11-19 15:01:28.946 host: 227.10 passes/s, 0.00 pictures/s, longest pass 12917 ms, window none",
+               "2026-11-19 15:01:28.947 link: solo, stage stag0101, input delay 2 ticks (33 ms), round trip 1 ms",
+               "2026-11-19 15:01:38.947 host: 617.88 passes/s, 0.00 pictures/s, longest pass 1235 ms, window none",
+               "2026-11-19 15:01:48.947 host: 600.00 passes/s, 0.00 pictures/s, longest pass 2000 ms, window none"]
+    B_LINES = ["2026-11-19 15:01:25.322 host: 935.80 passes/s, 0.00 pictures/s, longest pass 15 ms, window none"]
+
+    def test_only_a_client_that_stood_still_is_noted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, lines in (("a", self.A_LINES), ("b", self.B_LINES)):
+                with open(os.path.join(d, name + ".online.log"), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+            notes = run.stall_notes(d, ["a", "b", "c"])  # (c has no online log)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertTrue(notes[0].startswith("a stood still: 2 pass(es) of 2000 ms or longer, the longest 12917 ms "
+                                            "(the 10 s window ending 2026-11-19 15:01:28.946)"), notes[0])
+
+
 if __name__ == "__main__":
     unittest.main()

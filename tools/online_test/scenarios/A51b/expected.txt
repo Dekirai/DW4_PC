@@ -1,0 +1,35 @@
+# A51b (round det51 stage 5, the lifecycle on an emulator): back from the background within Relay:LagLeaveSeconds (10 s)
+# three times, b stays in the stage group and catches up (its script's sealed ticks go on; a counts present=2 until the
+# long pause); away 15 s, the relay takes b out (lag_leave) and b plays on alone with the player's notice; the HTTPS
+# requests are held while the app is stopped and go out again when it is back. (adb-client's own lines come before the
+# app's reaction; the Java and the native lines of one transition are not ordered against each other here.)
+b: adb-client: lifecycle: home
+b: online: the app went to the background: HTTPS requests are cancelled
+b: adb-client: lifecycle: front
+b: online: the app is in front again: HTTPS requests go out again
+b: lifecycle: test: the OpenGL context destroyed in the background
+b: lifecycle: the game goes on
+b: online-script: step .* log: back from home
+b: adb-client: lifecycle: screen_off
+b: lifecycle: in the background
+b: adb-client: lifecycle: screen_on
+b: lifecycle: the game goes on
+b: online-script: step .* log: back from the screen off
+b: adb-client: lifecycle: switcher
+b: adb-client: lifecycle: front
+b: online-script: step .* log: back from the switcher
+b: adb-client: lifecycle: wait 15
+b: lifecycle: the game goes on
+b: online-trace: alone inst=
+b: online: You were taken out of the group; you continue on your own and meet again at the next stage.
+b: online-script: step .* log: after the long pause
+a: online-script: step .* log: together
+a: online-script: step .* log: b left the group
+a: online-script: step .* log: a played on as host
+relay: instance_join .*how=coarrival
+relay: lag_leave
+shared: a b >= 2400
+!a: online-script: FAIL
+!b: online-script: FAIL
+!b: FATAL EXCEPTION
+!b: Fatal signal

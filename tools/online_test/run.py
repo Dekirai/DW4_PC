@@ -39,8 +39,10 @@ world clients that go from the title to the hub stage S and send PRESENCE there,
 shows REGEX, W29; with "friend_of" each befriends that client first (fix-019: a guest's NEW is a friend's without the prompt);
 FakeClient's client mode after the relay lane: world tickets, the world's protocol; their accounts are {id:fp1}, {id:fg1}, ...),
 "frame_times" (notes each client's pictures per second and longest passes), a client's "play_args" (instead of
---online-play: W22's protocol 48 client opens a room the old way) and "refused": true (the client must be turned away
-at its start: its error exit is expected, running its script is a problem).
+--online-play: W22's protocol 48 client opens a room the old way), "refused": true (the client must be turned away
+at its start: its error exit is expected, running its script is a problem) and "android_lifecycle" (an --android-client on
+an emulator: HOME, the screen, the app switcher at lines of its own log, adb_client.py's "lifecycle"; A51b, which
+requires the capability android_emulator).
 
     python run.py [SCENARIO ...] --game-exe EXE --data DATA [--cards DIR] [--parallel N] [--list] [--keep]
                                                            the scenarios with hidden game clients (scenarios/<id>)
@@ -992,6 +994,30 @@ def fake_world_notes(out, names):
     return notes, problems
 
 
+STALL_NOTE_MS = 2000
+
+
+def stall_notes(out, names, limit_ms=STALL_NOTE_MS):
+    """Every scenario: a client whose game stood still for limit_ms or longer in one pass (its online log's host line,
+    every 10 s). A PC client and the server run at idle priority beside the user's programs (DW4_TEST_IDLE=1) and can be
+    left waiting for seconds; a wall-clock rule (the gate's plan wait of 1 s, the lag rule's 10 s) may then fail by the
+    machine, not by the game (det51 stage 5: W1's plan-timeout came with a's 12.9 s pass and a 7.6 s gap in the relay's
+    reading, while the Thor's b ran at 935 passes/s)."""
+    notes = []
+    rx = re.compile(r"^(\S+ \S+) host: [0-9.]+ passes/s, [0-9.]+ pictures/s, longest pass (\d+) ms")
+    for n in names:
+        path = os.path.join(out, n + ".online.log")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            long_ones = [(int(m.group(2)), m.group(1)) for m in (rx.match(l) for l in f) if m and int(m.group(2)) >= limit_ms]
+        if long_ones:
+            worst, at = max(long_ones)
+            notes.append("%s stood still: %d pass(es) of %d ms or longer, the longest %d ms (the 10 s window ending %s): wall-clock "
+                         "rules may have failed by the machine's load" % (n, len(long_ones), limit_ms, worst, at))
+    return notes
+
+
 def frame_notes(out, names):
     """The clients' frame times (W19's "frame time recorded"): the host lines of each client's online log ("host: N
     passes/s, P pictures/s, longest pass L ms"), every 10 s: the pictures per second (a hidden client draws only with
@@ -1023,6 +1049,9 @@ def start_android(stack, c, tag, argv, env, out, https_port, relay_port, timeout
     spec = {"name": c["name"], "run_id": tag + c["name"], "argv": argv[1:], "https": int(https_port), "relay": int(relay_port),
             "timeout": timeout,
             "env": {k: v for k, v in env.items() if k.startswith("DW4_") and k not in ("DW4_TEST_IDLE", "DW4_ONLINE_TEST_CARDS")}}
+    if c.get("android_lifecycle"):
+        # (HOME, the screen, the app switcher at the client's own log lines: adb_client.py, on an emulator only.)
+        spec["lifecycle"] = c["android_lifecycle"]
     path = os.path.join(out, c["name"] + ".android.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(spec, f, indent=1)
@@ -1375,6 +1404,7 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     problems, notes = evaluate_real(sc, src, out, code, diag, timed_out, exits)
     problems += timed_problems + fake_problems
     notes += timed_notes
+    notes += stall_notes(out, [c["name"] for c in sc["clients"]])
     if sc.get("frame_times"):
         notes += frame_notes(out, [c["name"] for c in sc["clients"]])
     if fake_names:

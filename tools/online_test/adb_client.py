@@ -18,6 +18,13 @@ What it does, in this order:
   folder (all of it also when the run stops early: nothing of a run stays on the device).
 Exit 0 when the game's main function returned, 1 otherwise.
 
+The app's lifecycle (the spec's "lifecycle", a scenario client's "android_lifecycle"; on an emulator only: a device's HOME
+and power keys are its owner's): a list of steps {"after": REGEX, "do": [ACTION, ...]}, each run once, in order, when a
+line of the client's log after the previous step's matches REGEX. Actions: "home" (KEYCODE_HOME), "front" (am start of
+the app's activity: singleInstance, so the running one comes back), "screen_off" (KEYCODE_SLEEP), "screen_on"
+(KEYCODE_WAKEUP, then the emulator's keyguard dismissed), "switcher" (KEYCODE_APP_SWITCH), "wait SECONDS". Each is
+logged as "adb-client: lifecycle: ACTION", so the expectations can order the app's own lifecycle lines after it.
+
 Usage: adb_client.py --adb ADB --serial SERIAL [--package P] [--device-data PATH] SPEC.json
 """
 import argparse
@@ -31,6 +38,25 @@ import threading
 import time
 
 DEFAULT_PACKAGE = "org.dw4pc.game"
+LIFECYCLE_KEYS = {"home": "KEYCODE_HOME", "screen_off": "KEYCODE_SLEEP", "screen_on": "KEYCODE_WAKEUP", "switcher": "KEYCODE_APP_SWITCH"}
+
+
+def lifecycle_problem(steps, serial):
+    """Why the spec's lifecycle steps cannot run (None: they can, or there are none)."""
+    if not steps:
+        return None
+    if not serial.startswith("emulator-"):
+        return "lifecycle steps run on an emulator only (a device's HOME and power keys are its owner's)"
+    for step in steps:
+        if not isinstance(step, dict) or not isinstance(step.get("after"), str) or not isinstance(step.get("do"), list):
+            return "a lifecycle step is {\"after\": REGEX, \"do\": [ACTION, ...]}: %r" % (step,)
+        re.compile(step["after"])
+        for action in step["do"]:
+            words = str(action).split()
+            if not words or not (words[0] in LIFECYCLE_KEYS and len(words) == 1 or words == ["front"] or
+                                 words[0] == "wait" and len(words) == 2 and re.fullmatch(r"\d+(\.\d+)?", words[1])):
+                return "unknown lifecycle action %r" % (action,)
+    return None
 
 
 class Device:
@@ -85,8 +111,19 @@ def main():
     internal = "/data/user/0/%s/%s" % (a.package, rel)
     data = a.device_data or "/storage/emulated/0/Android/data/%s/files/data/dw4.iso" % a.package
     log = sys.stdout
-    say = lambda text: (log.write("adb-client: %s\n" % text), log.flush())
+    log_lock = threading.Lock()  # (the logcat reader, the lifecycle steps and the main thread write the client's log)
+    lifecycle_stop = threading.Event()
 
+    def say(text):
+        with log_lock:
+            log.write("adb-client: %s\n" % text)
+            log.flush()
+
+    lifecycle = spec.get("lifecycle") or []
+    problem = lifecycle_problem(lifecycle, a.serial)
+    if problem:
+        say(problem + ": not started")
+        return 2
     if dev.shell("pidof %s" % a.package, check=False).strip():
         say("the app runs already (not this run's): not started")
         return 2
@@ -181,16 +218,54 @@ def main():
         cat = subprocess.Popen(dev.base + ["logcat", "-v", "raw", "-T", since, "DW4:V", "SDL:V", "AndroidRuntime:E", "DEBUG:V", "libc:F", "*:S"],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
+        seen = []  # (the app's lines so far: the lifecycle steps' triggers)
+        seen_changed = threading.Condition()
+
         def reader():
             for raw in cat.stdout:
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if line.startswith("--------- beginning of"):
                     continue
-                log.write(line + "\n")
+                with log_lock:
+                    log.write(line + "\n")
+                with seen_changed:
+                    seen.append(line)
+                    seen_changed.notify_all()
                 if "Finished main function" in line:
                     finished.set()
-            log.flush()
+            with log_lock:
+                log.flush()
         threading.Thread(target=reader, daemon=True).start()
+
+        def lifecycle_steps():
+            # Each step once, in order, at the first line after the previous step's trigger that matches its REGEX.
+            at = 0
+            for step in lifecycle:
+                rx = re.compile(step["after"])
+                with seen_changed:
+                    while True:
+                        hit = next((k for k in range(at, len(seen)) if rx.search(seen[k])), None)
+                        if hit is not None:
+                            at = hit + 1
+                            break
+                        if finished.is_set() or lifecycle_stop.is_set():
+                            return
+                        seen_changed.wait(1)
+                for action in step["do"]:
+                    if finished.is_set() or lifecycle_stop.is_set():
+                        return
+                    words = action.split()
+                    say("lifecycle: %s" % action)
+                    if words[0] == "wait":
+                        lifecycle_stop.wait(float(words[1]))
+                    elif words[0] == "front":
+                        dev.shell("am start -n %s/.DW4Activity" % a.package, check=False)
+                    else:
+                        dev.shell("input keyevent %s" % LIFECYCLE_KEYS[words[0]], check=False)
+                        if words[0] == "screen_on":
+                            dev.shell("wm dismiss-keyguard", check=False)
+        if lifecycle:
+            threading.Thread(target=lifecycle_steps, daemon=True).start()
 
         app_started = True
         r = dev.shell("am start -W -n %s/.DW4Activity --es dw4args '%s'" % (a.package, " ".join(words)), check=False)
@@ -209,6 +284,7 @@ def main():
             code = 0
         time.sleep(2)
     finally:
+        lifecycle_stop.set()  # (no lifecycle step after the run: its "front" would start the app again)
         # (Closed first: no app can hand the activity arguments from here on.)
         dev.as_app("rm -f files/dw4args.allow", check=False)
         if app_started:
