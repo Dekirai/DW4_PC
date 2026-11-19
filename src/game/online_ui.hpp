@@ -155,6 +155,12 @@ inline bool online_refusal_first() { return !online::https_transport(); }
 // Online page.
 const char* remember_note();
 
+// An account's recovery code into the clipboard for the screens' Copy, kept
+// out of the system's clipboard history (secret_clipboard.cpp: Windows'
+// history and cloud clipboard formats; Android: the clip marked sensitive,
+// DW4Activity.copySecretText); elsewhere ImGui's clipboard.
+void copy_secret(const std::string& text);
+
 // The names of the title options as the room settings use them.
 const char* camera_mode_name(int mode);
 const char* light_mode_name(int mode);

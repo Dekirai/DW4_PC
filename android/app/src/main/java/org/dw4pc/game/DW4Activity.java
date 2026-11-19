@@ -1,5 +1,8 @@
 package org.dw4pc.game;
 
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
@@ -12,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -222,6 +226,35 @@ public class DW4Activity extends SDLActivity {
      * shown), then the input's restart (restartTextInput), without the hide
      * of a stop that would leave the keyboard away.
      */
+    /**
+     * A secret (an account's recovery code) into the clipboard, marked
+     * sensitive (ClipDescription.EXTRA_IS_SENSITIVE): the system's copy
+     * preview hides it and keyboards keep it out of their clipboard history.
+     * Called on SDL's thread (the online screens' Copy, platform_android.cpp
+     * android_copy_secret); false when it could not be set.
+     */
+    public static boolean copySecretText(String text) {
+        final Context context = mSingleton;
+        if (context == null || text == null) {
+            return false;
+        }
+        try {
+            final ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                return false;
+            }
+            final ClipData clip = ClipData.newPlainText(null, text);
+            final PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+            clipboard.setPrimaryClip(clip);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(GAME_TAG, "clipboard: the recovery code could not be copied (" + e.getClass().getSimpleName() + ")");
+            return false;
+        }
+    }
+
     public static void showTextInputAgain(int inputType, int x, int y, int w, int h) {
         SDLActivity.showTextInput(inputType, x, y, w, h);
         restartTextInput();

@@ -156,6 +156,25 @@ void android_restart_text_input() {
     env->DeleteLocalRef(activity);
 }
 
+bool android_copy_secret(const std::string& text) {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return false;
+    bool ok = false;
+    jclass type = env->GetObjectClass(activity);
+    jstring jtext = env->NewStringUTF(text.c_str());
+    if (jmethodID method = type && jtext ? env->GetStaticMethodID(type, "copySecretText", "(Ljava/lang/String;)Z") : nullptr)
+        ok = env->CallStaticBooleanMethod(type, method, jtext) == JNI_TRUE;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        ok = false;
+    }
+    if (jtext) env->DeleteLocalRef(jtext);
+    if (type) env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return ok;
+}
+
 void install_bundled_language_packs(const std::filesystem::path& lang_root) {
     if (lang_root.empty()) return;
     int written = 0;
