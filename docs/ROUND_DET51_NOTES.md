@@ -443,3 +443,15 @@ come from that reading as much as from the user's games.)
   form with its *Remember me* row (the script's three Downs to *Log in*: the row is there under Android's rules too
   since the transport; the script was updated), home, Settings and B, Account and B, *Play* (the world at
   home), the playing screen, *Go offline* with its question: "You went offline.", every step as the script expects.
+- **The release game at the head** (`rel` again, BLD_N=2): md5 799e95ff; det.sh twice: all four runs 4004f056 / audio
+  396cb219.
+- **dw4_det for arm64-v8a** (`build/i51/detelf.sh`: the direct NDK build of docs/ANDROID.md "The det runs on
+  Android", 4 jobs, idle): did not compile at first: the UX line's context loss test (`DW4_TEST_CONTEXT_LOSS`,
+  2b8fd054) is in an `SDL_PLATFORM_ANDROID` block of `game_main.cpp` while its EGL headers were only included for the
+  app (58fb35f5 includes them for every Android build). Then: stripped md5 708c6684. **det_android.sh on the Thor**
+  twice: all four runs 4004f056 / audio 396cb219, the PC's pair (`/data/local/tmp/dw4c` removed afterwards).
+- **The emulator** (`build/i51/emu/emu_smoke.sh`, dw4cux33 headless `-read-only`, port 5594; the x86_64 debug APK with
+  the development override, `apk.sh devx86`, md5 94dfe96c): booted in 28 s, `install -r`, the app started with
+  `dw4args --mute`: "math self-test: passed", the intro's stages, the Back key opened the console F1 ("menu: open (the
+  Back key)") and closed it ("menu: closed (the Back key)"), logcat without a fatal line; the emulator stopped by
+  `emu kill`.
