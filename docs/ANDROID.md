@@ -3025,3 +3025,34 @@ On 14.11.2026 the new debug APK (main 12f6a1a8 merged) was installed with
 `adb install -r` (data and settings.ini kept); the lock screen is secure,
 so the game was not started while the owner was away ("The main merge of
 14.11.2026").
+
+## Mixed PC / Android sessions (round det51's integration, 19.11.2026)
+
+The integration of both lanes on `feat-android-det51` (docs/ROUND_DET51_NOTES.md "Stage 3") was checked with the AYN
+Thor and a PC in one session, over `adb reverse` / `adb forward` tunnels to the PC's loopback (the test server, the
+other machine's LAN port), never another host.
+
+- **The harness's Android client** (`tools/online_test/run.py --android-client b --adb ADB --adb-serial SERIAL`,
+  `adb_client.py`): client `b` of a game scenario plays on the device, a debuggable `DW4_ONLINE_DEV` APK's test run
+  through the `dw4args` extra (`files/dw4args.allow`; `--mute`; every test switch as `--env`), its script, campaign
+  card and card folder in `files/dw4test/<run>` of the app's internal storage (`run-as`), the scenario's server
+  through `adb reverse`, the app's logcat lines as the client's log; its online log, card and online folders and
+  (with `DW4_TRACE_TICKSTATE_DUMP`) its tick states copied back. The script's epoch conditions are moved by the
+  device clock's offset from the PC's. A test run reads no `settings.ini` and writes no profile, so the player's
+  files stay as they are.
+- **The Lua collector's count** (`src/lua4.cpp`): the first mixed instance agreed in every net fingerprint but not in
+  a single STATEHASH: only the Lua section of the tick state differed, the heap estimate of the loaded chunks, which
+  counted `sizeof(Proto)` (160 bytes with MSVC x64, 152 with libc++: their `std::string` is 32 and 24 bytes). The
+  count now uses fixed sizes (the MSVC values; a `static_assert` keeps them on that build), so the PC's tick states
+  are unchanged and a device's match them.
+- **What ran** (protocol 51, the arm64 profile APK with the development override): W4 (co-arrival, 4,020 shared
+  ticks), A51g (go along into dng204b1, 6,120 shared ticks), W1 (the arrival prompt, 6,000 shared ticks) and A51L
+  (40,020 shared ticks, 11 minutes) with the Thor as `b`: every net fingerprint both reported equal, no
+  `statehash_mismatch` after the fix; LAN in both host directions (900 frames, both final fingerprints
+  8124226a5d836cbf, the same data hash from the PC's extraction and the device's ISO), and the 0.2.1 PC game
+  refused with "Your game is older than the host's: update it to play together (LAN version 43, the host's 44).";
+  the account forms, *Play* into the world, the cloud backup's upload and download (the file byte for byte) and
+  the console F1's Online page with the PC's screens.
+- **Open**: in one W1 run the Thor's game thread did not run for about 7.6 s right after its gate PLAN, so the
+  1.0 s plan wait ran out and b arrived through the loading form (the fallback; the game agreed). The test runs'
+  heavy output (`DW4_ONLINE_TRACE=1`) through logcat is the first suspect.
