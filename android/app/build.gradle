@@ -95,11 +95,13 @@ def jobPoolArguments = nativeJobs > 0
 def onlineDev = ((project.findProperty('dw4.onlineDev') ?: 'false') as String) == 'true'
 
 // The DW4Online server's certificate pins (root CMakeLists.txt, DEPLOY.md
-// 6.1): local/online_pins.txt of this checkout, named explicitly. Without
-// pins the APK builds but its online client refuses every server (fail
-// closed). -Pdw4.requirePins=true (an APK for players) makes that an error
-// here and in CMake (DW4_ONLINE_REQUIRE_PINS), as package_windows.ps1 does
-// for the PC; the build log names the count either way.
+// 6.1): local/online_pins.txt of this checkout (CMake's default
+// DW4_ONLINE_PINS_FILE). Without pins the APK builds but its online client
+// refuses every server (fail closed). -Pdw4.requirePins=true (an APK for
+// players) makes that an error here and in CMake (DW4_ONLINE_REQUIRE_PINS,
+// passed only then: the native build folder of the other builds stays the
+// same), as package_windows.ps1 does for the PC; the build log names the
+// count either way.
 def requirePins = ((project.findProperty('dw4.requirePins') ?: 'false') as String) == 'true'
 def pinsFile = new File(repoRoot, 'local/online_pins.txt')
 def pinCount = pinsFile.isFile() ? pinsFile.readLines('UTF-8').count { !(it ==~ /^[ \t]*#.*/) && it.trim() } : 0
@@ -108,9 +110,8 @@ if (requirePins && pinCount == 0) {
 }
 logger.lifecycle("DW4Online server pins: ${pinCount} (local/online_pins.txt${requirePins ? ', required' : ''})" +
         (pinCount == 0 ? ': the online client refuses every server' : ''))
-def onlineArguments = ["-DDW4_ONLINE_DEV=${onlineDev ? 'ON' : 'OFF'}".toString(),
-                       "-DDW4_ONLINE_REQUIRE_PINS=${requirePins ? 'ON' : 'OFF'}".toString(),
-                       "-DDW4_ONLINE_PINS_FILE=${forwardSlashes(pinsFile)}".toString()]
+def onlineArguments = ["-DDW4_ONLINE_DEV=${onlineDev ? 'ON' : 'OFF'}".toString()] +
+        (requirePins ? ['-DDW4_ONLINE_REQUIRE_PINS=ON'] : [])
 
 // The ABIs built (-Pdw4.abis=x86_64 for an emulator-only test build, half the
 // native build's time); default both: arm64-v8a for the Thor, x86_64 for the
