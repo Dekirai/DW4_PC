@@ -8,7 +8,7 @@
 # colons). It is public (every installed APK shows it), never a secret.
 #
 # The owner created the key on 19.11.2026 (keytool: PKCS12, RSA 4096, 30 years,
-# CN=DW4_PC, O=DW4_PC); a release run stops at its preflight if this changes.
+# CN=DW4_PC, O=DW4_PC); a release run stops when the signed APK carries another.
 release: 11909cb431d95f732accece68db11d4682835d7fa6d64b4845321bcacda4395e
 #
 # Certificates a DW4_PC release must never carry, whatever the line above says
