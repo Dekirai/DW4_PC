@@ -366,6 +366,9 @@ void NetSession::drop_peer(Peer& peer) {
         leave.u64(from);
         broadcast(kLeave, leave.out);
         messages_.push_back("Player " + std::to_string(peer.slot + 1) + " left the session.");
+    } else if (role_ == Role::guest && !started_) {
+        // (Before the start: the host stopped waiting, or nothing hosts behind a tunnel's port.)
+        messages_.push_back("The host closed the connection before the game started: it stopped waiting for players.");
     } else if (role_ == Role::guest) {
         // Without the host every other player stops where the host was.
         for (int slot = 0; slot < 4; ++slot)
