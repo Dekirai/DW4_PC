@@ -393,3 +393,19 @@ come from that reading as much as from the user's games.)
 - **ctest** in `dev`: 85 of 85 (`logs/ctest_dev_1.log`; int-021's 81, `msl_math`, `msl_math_vectors`, `netplay` 25
   checks, `online_transport` 41; `online_cpu_gate` 49 checks).
 - **det.sh** twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219 (`logs/det.log`).
+- **The Thor** (lock `DW4_PC-wt/thor.lock`; awake, no keyguard, "stay on while plugged in" already set by its owner;
+  the clock 1.7 s ahead of the PC's): md5 of every file of the app's external files and internal folder before the
+  first action (`build/i51/thor/md5_*_before.txt`: the disc copy, `settings.ini`, the saves, the language pack); the
+  arm64 profile APK with `-Pdw4.onlineDev=true` (`apk.sh profdev`, md5 36e0a557, later 3ea52cdc) by `install -r` while
+  the app was not running (the same versionCode 460000 and debug key as the installed one); the files unchanged after
+  the install.
+- **W4 with the Thor as b** (`scen_thor.sh`: run.py `--android-client b`): the co-arrival in stag0101 and 4,020 shared
+  ticks, all 68 net fingerprints equal, but the relay logged 6 `statehash_mismatch` and a `checkpoint_suspect`
+  (every STATEHASH of the shared visit from tick 724 on). The tick states of both (`DW4_TRACE_TICKSTATE_DUMP`, the
+  device's copied back; `tools/online/tickstate_diff.py`): only the Lua section differed, at byte 3677, the collector's
+  heap estimate and threshold (196,280 / 196,000 bytes): a loaded chunk's count used `sizeof(Proto)`, 160 bytes with
+  MSVC x64 and 152 with libc++ (std::string 32 vs 24 bytes), 37 prototypes x 8 bytes. Fixed in 2bfa3f27 (fixed sizes,
+  the MSVC values, a static_assert on that build; `lua4_tests` 511 checks with the new one). Again with the fixed APK
+  (3ea52cdc): **W4 passed**, 68 fingerprint ticks, none differ, no `statehash_mismatch`, 4,020 shared ticks.
+- **A51g** (go along, the Thor as b): **passed** (237 s): the offer, b's notice, its request, stamp and barrier, b
+  joined a at dng204b1's entrance; 104 fingerprint ticks compared, none differ, 6,120 shared ticks.
