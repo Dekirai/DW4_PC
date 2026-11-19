@@ -18,8 +18,10 @@
 // mismatch sends nothing. Without pins in a pinned build every request fails
 // closed. The domain phase (pinned == false) validates the chain and the name
 // normally. Both platforms: TLS 1.2 or 1.3 only, the system's proxy, the
-// timeouts kHttpConnectTimeoutMs / kHttpTransferTimeoutMs, an answer cut at
-// kHttpBodyLimit.
+// timeouts kHttpConnectTimeoutMs / kHttpTransferTimeoutMs (WinHTTP's resolve,
+// connect, send and receive limits; Android's HttpURLConnection has connect
+// and read limits only, so OnlineHttps.java watches the name lookup with the
+// connect and the sending of the body), an answer cut at kHttpBodyLimit.
 #include "server_config.hpp"
 
 #include <condition_variable>
