@@ -409,3 +409,22 @@ come from that reading as much as from the user's games.)
   (3ea52cdc): **W4 passed**, 68 fingerprint ticks, none differ, no `statehash_mismatch`, 4,020 shared ticks.
 - **A51g** (go along, the Thor as b): **passed** (237 s): the offer, b's notice, its request, stamp and barrier, b
   joined a at dng204b1's entrance; 104 fingerprint ticks compared, none differ, 6,120 shared ticks.
+- **W1** (the arrival prompt, the Thor as b): first run: every expected line of the game (the gate form preselecting
+  a's row, b's join at the entrance, b on a's story and home on its own), 101 fingerprint ticks, none differ, 6,000
+  shared ticks; failed only on the harness's "b: no online card file" (the device's online folder was not copied back:
+  f8744f2d). Its repeat: again 101 fingerprint ticks, none differ, 6,000 shared ticks, but b's gate plan timed out
+  (`prompt plan-timeout`, `plan_wait` 1.0 s) and b arrived through the loading form instead of the gate form. The
+  relay logged b's PLAN at 104,099.8 ms and its withdrawal (CHOICE back) at 111,735 ms: the Thor's game thread did not
+  run for about 7.6 s right after its PLAN (the timeout is decided on the wall clock before the waiting OPTIONS is
+  read). Not explained in this stage; a likely suspect is the test runs' heavy output (`DW4_ONLINE_TRACE=1`) through
+  logcat, where a busy logd blocks the stdout pipe (A51L's b also had one 2.1 s step). Left open.
+- **A51L** (the long run, the Thor as b): 40,020 sealed ticks (11 minutes) together, 668 fingerprint ticks compared,
+  none differ, no `statehash_mismatch`; failed only because a's script waited for 40,600 sealed ticks while b left at
+  40,000 (fixed in 9c79c64f, not run again).
+- **LAN PC <-> Thor** (`build/i51/lan_thor.sh`, 900 frames, the Thor's run through `dw4args`, `adb reverse` /
+  `adb forward` to loopback port 61040-61042): the PC hosts, the Thor joins: both "final fingerprint
+  8124226a5d836cbf"; the Thor hosts, the PC joins: both 8124226a5d836cbf (the value of the gate lane's PC <-> PC
+  run); both machines' data hash 1c693d45198dd6c1 (the PC's Dolphin extraction, the Thor's ISO). The Thor hosts, the
+  0.2.1 release game (int-021's `rel`, LAN 43) joins: the PC "Rejected: Your game is older than the host's: update it
+  to play together (LAN version 43, the host's 44)." (exit 1), the Thor's waiting line "A player with an older game
+  could not join: it needs an update (LAN version 43, yours 44)."
