@@ -110,6 +110,13 @@ std::optional<std::vector<MenuCommand>> parse_menu_script(std::string_view text,
             c.kind = MenuCommand::Kind::type;
             c.name = line.substr(std::min(line.size(), from + 1));
             if (c.name.empty()) return bad("type needs text");
+        } else if (cmd == "waitlog") {
+            float ms = 0;
+            if (w.size() < 3 || !number(w[1], ms) || ms < 0) return bad("waitlog MS TEXT");
+            c.kind = MenuCommand::Kind::waitlog;
+            c.count = int(ms);
+            // (The text: everything after the milliseconds.)
+            c.name = line.substr(line.find(w[1], line.find("waitlog") + 7) + w[1].size() + 1);
         } else if (cmd == "shot") {
             if (w.size() != 2) return bad("shot NAME");
             c.kind = MenuCommand::Kind::shot;

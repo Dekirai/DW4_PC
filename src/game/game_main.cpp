@@ -2679,8 +2679,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (renderer) renderer->clear_cache();
             interpolator.reset();
             rendered_stage.clear();
-            state_message = "Online: player " + std::to_string(net.local_slot() + 1) + " of " + std::to_string(started.players);
+            state_message = "LAN: player " + std::to_string(net.local_slot() + 1) + " of " + std::to_string(started.players);
             message_until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+            // (A test run counts its --smoke-test frames from the session's
+            // start, as a command line session does: every machine then plays
+            // the same steps, whenever its menu started the session.)
+            if (options.smoke_frames) frame = 0;
+            std::cout << "online: started as player " << net.local_slot() + 1 << " of " << started.players << ", delay " << started.delay
+                      << " (the LAN page)\n";
         };
         auto end_session = [&] {
             // Only the DW4 save goes back, and only when the session changed it.
@@ -3208,6 +3214,38 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.online_lobby = [&] { return lobby.get(); };
         f1.online_ui = &online_ui;
         f1.room_live = [&]() -> const dw4::game::RoomLive* { return online ? &last_room_live : nullptr; };
+        // The LAN page of both menus (lan_page.hpp): its form from settings.ini
+        // [lan], this pass's facts, its requests carried out in the loop.
+        dw4::game::lan::LanPage lan_page;
+        lan_page.port = settings.lan_port;
+        lan_page.address = settings.lan_address;
+        const auto lan_facts = [&] {
+            dw4::game::lan::Facts facts;
+            if (net.active()) {
+                facts.phase = dw4::game::lan::Phase::playing;
+                facts.slot = net.local_slot();
+                facts.players = net.start().players;
+                facts.delay = net.start().delay;
+                facts.desync = net.desync();
+            } else if (net.in_lobby()) {
+                facts.phase = net.role() == dw4::game::NetSession::Role::host ? dw4::game::lan::Phase::hosting : dw4::game::lan::Phase::joining;
+                facts.status = lobby_status;
+            }
+            facts.host = net.role() == dw4::game::NetSession::Role::host;
+            // (Online play and LAN never together: a world session, or the
+            // online screens starting one.)
+            facts.online = online != nullptr || (lobby && (lobby->in_world() || lobby->screen() == dw4::game::online::Screen::starting));
+            facts.overflow = overflow_switch.busy();
+            const auto* sys = engine.get<dw4::engine::GameSystem>();
+            // (Past the title: a game the session's start ends; the boot,
+            // before its first stage, and the title are none.)
+            const std::string stage = engine.stage_name();
+            facts.game_running = (sys && sys->game_started) || (!stage.empty() && !dw4::game::is_menu_stage(stage));
+            if (const auto refusal = dw4::game::online::lan_refusal()) facts.refusal = *refusal;
+            return facts;
+        };
+        f1.lan = &lan_page;
+        f1.lan_facts = lan_facts;
         f1.stage_info = [&] {
             return "Stage: " + engine.stage_name() + "  (" + engine.loader_state() + ")  frame " +
                    std::to_string((unsigned long long)(dw4::game::menu_still() ? 0 : engine.frame()));
@@ -3531,16 +3569,53 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (Online rooms keep real time in test runs too: the relay seals on its clock.)
             int steps = options.smoke_frames && !dev.presenting() && !online && !ui_script.loaded() ? (net.in_lobby() ? 0 : 1) : 0;
             if (options.smoke_frames && net.in_lobby()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            // DW4_MENU_HOST=port / DW4_MENU_JOIN=port (test runs): a direct LAN
-            // session hosted or joined at frame 100, on loopback (what the old
-            // Online tab's Host / Join did; the command line keeps --host / --join).
+            // DW4_MENU_HOST=port / DW4_MENU_JOIN=port (test runs): the LAN
+            // page's Host / Join at frame 100, on loopback (the command line
+            // keeps --host / --join).
             if (options.smoke_frames && frame == 100 && !net.active() && !net.in_lobby()) {
+                if (const char* port = std::getenv("DW4_MENU_HOST")) {
+                    lan_page.port = std::atoi(port);
+                    lan_page.host(lan_facts());
+                } else if (const char* join_port = std::getenv("DW4_MENU_JOIN")) {
+                    lan_page.address = std::string("127.0.0.1:") + join_port;
+                    lan_page.join(lan_facts());
+                }
+            }
+            // The LAN page's requests (both F1 menus): Host listens (a test
+            // run on loopback only: no firewall prompt, no other machine), Join
+            // connects without blocking the game, Cancel ends the wait, Leave
+            // the session (the own save goes back). The lobby below waits.
+            if (auto request = lan_page.take_request()) {
+                using LanKind = dw4::game::lan::Request::Kind;
                 std::string error;
-                if (const char* port = std::getenv("DW4_MENU_HOST"))
-                    net.host(std::atoi(port), 2, 3, data_hash(engine.resources()), error, true);
-                else if (const char* join_port = std::getenv("DW4_MENU_JOIN"))
-                    net.join("127.0.0.1", std::atoi(join_port), data_hash(engine.resources()), session_card(player_store), error);
-                if (!error.empty()) std::cout << "online: " << error << '\n';
+                if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
+                    const bool loopback = options.smoke_frames != 0;
+                    if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
+                        lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
+                        lobby_status.clear();
+                        if (settings.lan_port != request->port) {
+                            settings.lan_port = request->port;
+                            settings_changed = true;
+                        }
+                    } else {
+                        lan_page.failed(error, false);
+                    }
+                } else if (request->kind == LanKind::join && !net.active() && !net.in_lobby()) {
+                    // (The address is remembered as typed, also when nobody answers there: a typo is fixed in the field.)
+                    if (settings.lan_address != request->address) {
+                        settings.lan_address = request->address;
+                        settings_changed = true;
+                    }
+                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), session_card(player_store), error))
+                        lobby_status.clear();
+                    else
+                        lan_page.failed(error, true);
+                } else if (request->kind == LanKind::cancel && net.in_lobby()) {
+                    net.close();
+                    state_message.clear();
+                } else if (request->kind == LanKind::leave && net.active()) {
+                    end_session();
+                }
             }
             if (net.in_lobby()) {
                 dw4::game::SessionStart start;
@@ -3559,15 +3634,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::string error;
                 if (net.lobby(start, lobby_status, error)) {
                     begin_session();
+                    // (Everyone starts at the title together: the menu closes.)
+                    show_menu = false;
                 } else if (!error.empty()) {
-                    state_message = "Online: " + error;
-                    message_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                    // (The page shows it under its button; over the game, the message.)
+                    if (!show_menu) {
+                        state_message = "LAN: " + error;
+                        message_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                    }
+                    lan_page.failed(error, net.role() == dw4::game::NetSession::Role::guest);
                     net.close();
-                } else {
-                    state_message = "Online: " + lobby_status;
+                } else if (!show_menu) {
+                    state_message = "LAN: " + lobby_status;
                     message_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
                 }
             }
+            // (The LAN page's state changes as "lan: ..." lines: test runs wait for them.)
+            if (const auto line = lan_page.trace(lan_facts()); !line.empty()) dw4::game::menu_log(line);
             // (The online screens over an offline title wait while the title is
             // no menu, so no attract movie starts while the player types; over
             // the menu the title runs on: it waits for the player anyway.)
@@ -3624,6 +3707,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (int i = 0; i < steps; ++i) {
                 // (An online room's barrier, a missing sealed tick or a restore ends the pass.)
                 if (online && !online->session().step_ready()) break;
+                // (A test run's LAN session ends at its last frame exactly: the
+                // machines compare their final fingerprints there.)
+                if (net.active() && options.smoke_frames && frame >= options.smoke_frames) break;
                 if (net.active()) {
                     net_frame = frame_base + engine.frame() + 1;
                     net.poll();
@@ -4628,6 +4714,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     dw4::game::UiScriptHost host{*lobby, online_ui, title_online, show_menu, menu_tab};
                     host.online_active = online != nullptr;
                     host.live = online ? &last_room_live : nullptr;
+                    host.lan = &lan_page;
+                    host.lan_facts = lan_facts;
+                    host.menu_section = &view.menu_section;
                     {
                         const std::string stage = engine.stage_name();
                         const auto* title = engine.get<dw4::engine::Title2Manager>();
@@ -5332,18 +5421,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Online", nullptr, tab_flags("Online"))) {
-                        // The account and room screens (online_ui.hpp); a direct
-                        // --host / --join session of the command line (LAN and
-                        // tests) shows its own state instead.
+                        // The account and room screens (online_ui.hpp); a LAN
+                        // game (the LAN page below, --host / --join) shows the
+                        // LAN page instead: online play and LAN never together.
                         online_tab_now = true;
-                        if (net.active()) {
-                            ImGui::Text("Playing a direct session as player %d of %d (input delay %d steps).", net.local_slot() + 1,
-                                        net.start().players, net.start().delay);
-                            if (net.desync()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Desync at step %llu.", (unsigned long long)*net.desync());
-                            if (ImGui::Button("Leave the session")) end_session();
-                        } else if (net.in_lobby()) {
-                            ImGui::TextUnformatted(lobby_status.c_str());
-                            if (ImGui::Button("Cancel")) net.close();
+                        if (net.active() || net.in_lobby()) {
+                            ImGui::SeparatorText(dw4::game::lan::kTitle);
+                            dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
                         } else if (lobby) {
                             if (!lobby->opened()) lobby->open();
                             dw4::game::draw_online_screens(*lobby, online_ui, online ? &room_live : nullptr);
@@ -5357,6 +5441,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (online->leave_prompt) ImGui::TextColored(ImVec4(1, 0.85f, 0.3f, 1), "Go offline?");
                             if (ImGui::Button("Go offline")) leave_room();
                             if (online->leave_prompt && ImGui::Button("Stay")) online->leave_prompt = false;
+                        }
+                        // The LAN page under the online screens (offline): a
+                        // header, closed until opened (DW4_MENU_EXPAND opens it,
+                        // DW4_MENU_SECTION=LAN opens it and scrolls to it).
+                        if (!net.active() && !net.in_lobby() && !online) {
+                            ImGui::Spacing();
+                            const bool lan_section = view.menu_section == "LAN";
+                            if (lan_section) ImGui::SetNextItemOpen(true);
+                            if (ImGui::CollapsingHeader(dw4::game::lan::kTitle, dw4::game::f1_tree_flags(0))) {
+                                if (lan_section) {
+                                    ImGui::SetScrollHereY(0.0f);
+                                    view.menu_section.clear();
+                                }
+                                dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
+                            }
                         }
                         // The connection of a room session (round 62): what the
                         // indicator shows, with the details to report a lag.

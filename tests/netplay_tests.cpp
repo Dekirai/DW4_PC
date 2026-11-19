@@ -245,6 +245,33 @@ void same_build() {
     host.close();
     guest.close();
 }
+
+// A join where nobody listens (the LAN page's "nobody hosts there"): the
+// connect does not block the game, the lobby says why it ended.
+void nobody_hosting() {
+    NetSession guest;
+    std::string error, status;
+    const int empty_port = port() + 1;
+    const std::string expected =
+        "Nobody is hosting at 127.0.0.1:" + std::to_string(empty_port) + ": check the address and the port, and that the host waits for players.";
+    if (!guest.join("127.0.0.1", empty_port, kHash, {}, error)) {
+        // (A system that refuses a loopback connect at once says so at the join.)
+        check(error == expected, "the join's text: \"" + error + "\"");
+        return;
+    }
+    bool failed = false;
+    std::string waiting;
+    for (int i = 0; i < 1500 && !failed; ++i) {
+        error.clear();
+        failed = !guest.lobby(host_start(), status, error) && !error.empty();
+        if (!failed && waiting.empty()) waiting = status;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(waiting.empty() || waiting == "Connecting to 127.0.0.1:" + std::to_string(empty_port) + "...", "the wait's line: \"" + waiting + "\"");
+    check(failed && error == expected, "the lobby's text: \"" + error + "\"");
+    check(!guest.active() && guest.in_lobby(), "nothing started (the page closes the session)");
+    guest.close();
+}
 } // namespace
 
 int main() {
@@ -261,6 +288,7 @@ int main() {
         old_guest(43, "GDJEB2/android", "an earlier Android guest");
         old_host();
         same_build();
+        nobody_hosting();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

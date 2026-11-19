@@ -1,0 +1,13 @@
+{
+  "desc": "the LAN page in the PC's F1 Online tab (round det51 stage 7, src/game/lan_page.hpp): a hosts on 61045 for two players from its F1, b first tries a malformed address and a port where nobody hosts (the page's errors), then joins a from its F1 on 127.0.0.1; both start at the title together, play the scenario's frames from the session's start and end with the same final fingerprint (no account, the server unused)",
+  "timeout": 300,
+  "lan_fingerprint": true,
+  "clients": [
+    {"name": "a", "script": "a.txt", "frames": 2400,
+     "log_expect": ["^lan: hosting on port 61045: Waiting for players: 1 of 2", "^online: started as player 1 of 2, delay 3 [(]the LAN page[)]",
+                    "^lan: playing as player 1 of 2"]},
+    {"name": "b", "script": "b.txt", "start": 8, "frames": 2400,
+     "log_expect": ["^lan: error: \"192[.]168[.]1[.]300\" is no address", "^lan: error: Nobody is hosting at 127[.]0[.]0[.]1:61044",
+                    "^online: started as player 2 of 2, delay 3 [(]the LAN page[)]", "^lan: playing as player 2 of 2"]}
+  ]
+}

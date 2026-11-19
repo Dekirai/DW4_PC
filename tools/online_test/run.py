@@ -2019,6 +2019,19 @@ def run_ui(stack, sc, connection, servers):
         for pattern in next(c for c in sc["clients"] if c["name"] == name).get("log_expect", []):
             if not any(re.search(pattern, l) for l in lines):
                 problems.append("%s: no log line matches %s" % (name, pattern))
+    if sc.get("lan_fingerprint"):
+        # (A LAN game started from the clients' F1 menus: every client's last "online: final fingerprint" line, the same
+        # value without a desync.)
+        finals = {}
+        for name, _ in procs:
+            lines = open(os.path.join(out, name, "log.txt"), encoding="utf-8", errors="replace").read().splitlines()
+            finals[name] = next((l for l in reversed(lines) if l.startswith("online: final fingerprint ")), None)
+        notes.append("LAN final fingerprints: " + ", ".join("%s %s" % (n, f[len("online: final fingerprint "):] if f else "(none)")
+                                                            for n, f in sorted(finals.items())))
+        if any(f is None for f in finals.values()):
+            problems.append("LAN: a client has no final fingerprint")
+        elif len(set(finals.values())) != 1 or any("desync" in f for f in finals.values()):
+            problems.append("LAN: the final fingerprints differ or a desync was found")
     if sc.get("characters"):
         check_characters(sc, api, env, out, problems, notes)
     return problems, notes

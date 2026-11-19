@@ -8,6 +8,7 @@
 #include "app_paths.hpp"
 #include "cloud_backup_panel.hpp"
 #include "host_view.hpp"
+#include "lan_page.hpp"
 #include "language.hpp"
 #include "menu_choices.hpp"
 #include "mods.hpp"
@@ -1626,6 +1627,100 @@ bool online_card_request(Builder& b) {
     return false;
 }
 
+// The LAN page (lan_page.hpp, the PC's F1 Online tab shows the same): its
+// lines, then by phase the Host and Join forms (the port and the address on
+// the system keyboard; the question while a game runs as a dialog), the
+// wait's Cancel or the session's Leave (its question). Online > LAN game, and
+// the Online page itself while a LAN game waits or runs.
+void online_lan(Builder& b) {
+    auto& a = b.a;
+    State& st = b.st;
+    if (!a.lan || !a.lan_facts) {
+        b.info("This run has no LAN page.");
+        return;
+    }
+    lan::LanPage& page = *a.lan;
+    const lan::Facts facts = a.lan_facts();
+    b.page.live = facts.phase != lan::Phase::idle;
+    const std::size_t first_row = b.page.rows.size();
+    b.infos_of(page.lines(facts));
+    const auto ask = [&a, &page](bool host) {
+        return confirm(lan::question_title(host), lan::question_text(), {host ? "Host" : "Join", "Cancel"},
+                       {[&a, &page, host] {
+                            if (host) page.host(a.lan_facts());
+                            else page.join(a.lan_facts());
+                        },
+                        {}},
+                       1);
+    };
+    switch (facts.phase) {
+    case lan::Phase::idle: {
+        const std::string lock = page.lock(facts);
+        b.section("Host");
+        Row& port = b.add(RowKind::number, "lan.port", "Port");
+        port.text = std::to_string(page.port);
+        port.min = lan::kMinPort;
+        port.max = lan::kMaxPort;
+        port.max_length = 5;
+        port.locked = lock;
+        port.next_focus = "lan.host";
+        port.commit = [&page](const std::string& text) { page.port = std::atoi(text.c_str()); };
+        b.choice("lan.players", "Players", {"2", "3", "4"}, std::clamp(page.players, lan::kMinPlayers, lan::kMaxPlayers) - lan::kMinPlayers,
+                 [&page](int i) { page.players = lan::kMinPlayers + i; })
+            .locked = lock;
+        Row& host = b.action("lan.host", "Host", [&a, &page] { page.host(a.lan_facts()); });
+        host.locked = lock;
+        if (page.asks(facts)) host.confirm = ask(true);
+        // (The last error under the button that met it, where the focus is.)
+        if (!page.error().empty() && !page.error_on_join()) host.extra.push_back({InfoTone::error, page.error()});
+        b.info(lan::kRouterNote);
+        b.section("Join");
+        Row& address = b.add(RowKind::text, "lan.address", "Address");
+        address.text = page.address;
+        address.hint = lan::kJoinHint;
+        address.plain = true;
+        address.max_length = 255;
+        address.locked = lock;
+        address.next_focus = "lan.join";
+        address.commit = [&page](const std::string& text) { page.address = text; };
+        Row& join = b.action("lan.join", "Join", [&a, &page] { page.join(a.lan_facts()); });
+        join.locked = lock;
+        if (page.asks(facts)) join.confirm = ask(false);
+        if (!page.error().empty() && page.error_on_join()) join.extra.push_back({InfoTone::error, page.error()});
+        b.info(lan::kSavesNote);
+        break;
+    }
+    case lan::Phase::hosting:
+    case lan::Phase::joining:
+        b.action("lan.cancel", "Cancel", [&page] { page.cancel(); });
+        break;
+    case lan::Phase::playing: {
+        Row& leave = b.action("lan.leave", "Leave the LAN game", {});
+        leave.destructive = true;
+        leave.confirm = confirm(lan::kLeaveTitle, lan::kLeaveText, {"Leave", "Stay"}, {[&page] { page.leave(); }, {}}, 1, 0);
+        break;
+    }
+    }
+    // A new phase: the focus on its first button (Cancel, Leave; back from a
+    // wait: Host or Join, where the player was), as on the PC.
+    if (st.lan_phase != int(facts.phase)) {
+        const int before = st.lan_phase;
+        st.lan_phase = int(facts.phase);
+        if (before >= 0) {
+            std::string want = facts.phase == lan::Phase::idle ? (before == int(lan::Phase::joining) ? "lan.join" : "lan.host") : "";
+            for (std::size_t i = first_row; i < b.page.rows.size() && want.empty(); ++i)
+                if (b.page.rows[i].nav().focusable) want = b.page.rows[i].id;
+            for (std::size_t i = first_row; i < b.page.rows.size(); ++i)
+                if (b.page.rows[i].id == want) {
+                    st.nav.focus_id = want;
+                    st.nav.focus = -1;
+                    st.reveal = true;
+                    break;
+                }
+        }
+    }
+}
+
 void online_root(Builder& b) {
     auto& a = b.a;
     HostView& view = b.view;
@@ -1635,15 +1730,11 @@ void online_root(Builder& b) {
     const bool in_lobby = a.net_in_lobby && a.net_in_lobby();
     const bool room = a.online_room && a.online_room();
     online::OnlineLobby* lobby = a.online_lobby ? a.online_lobby() : nullptr;
-    if (net) {
-        // (A direct --host / --join session of the command line: LAN and tests.)
-        if (a.session_lines) b.infos_of(a.session_lines());
-        Row& leave = b.action("online.leave_session", "Leave the session", {});
-        leave.destructive = true;
-        leave.confirm = confirm("Leave the session?", "The direct session ends for this machine.", {"Leave", "Cancel"}, {[&a] { a.end_session(); }, {}}, 1, 0);
-    } else if (in_lobby) {
-        if (a.session_lines) b.infos_of(a.session_lines());
-        b.action("online.cancel", "Cancel", [&a] { a.net_close(); });
+    // (Offline: the LAN page one row away; online play and LAN never together.)
+    if (!net && !in_lobby && !room && a.lan) b.link("online.lan", lan::kTitle, "lan", "Host or join a game on your network, without an account.");
+    if (net || in_lobby) {
+        // (A LAN game waits or runs: the LAN page itself, also for --host / --join.)
+        online_lan(b);
     } else if (lobby && a.online_ui) {
         online_lobby_page(b, *lobby, *a.online_ui, room_live_of(a));
     } else if (room) {
@@ -1686,6 +1777,7 @@ const char* sub_title(const std::string& id) {
     if (id == "warnings") return "Pack warnings";
     if (id == "randomizer") return "Randomizer";
     if (id == "connection") return "Connection";
+    if (id == "lan") return lan::kTitle;
     if (id == "bindings.buttons") return "Buttons";
     if (id == "bindings.stick") return "Main stick";
     if (id == "bindings.dpad") return "D-pad";
@@ -1816,6 +1908,7 @@ void build_page(State& st, HostView& view, Page& page) {
         }
         if (sub.empty()) online_root(b);
         else if (sub == "connection") online_connection(b);
+        else if (sub == "lan") online_lan(b);
         else if (sub.rfind("card.", 0) == 0 && (sub2.empty() || sub2 == "report"))
             online_card(b, std::uint32_t(std::strtoul(sub.c_str() + 5, nullptr, 10)), sub2 == "report");
         else page.valid = false;

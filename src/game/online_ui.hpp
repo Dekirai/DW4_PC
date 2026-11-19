@@ -11,6 +11,7 @@
 //
 // Presentation only: nothing here touches the engine. The host (game_main)
 // starts and ends the session the lobby prepares.
+#include "lan_page.hpp"
 #include "online/http.hpp"
 #include "online/lobby.hpp"
 
@@ -131,6 +132,13 @@ struct OnlineUiState {
         bool shift = false, symbols = false;
         bool focus = false;              // the controller's focus goes to the first key
     } keyboard;
+    // The LAN page (lan_page.hpp) in the PC's F1 Online tab: the address
+    // field's text (filled from the page once), the question before a running
+    // game ends (1 Host, 2 Join), Leave's question.
+    char lan_address[256]{};
+    bool lan_filled = false;
+    int lan_asked = 0;
+    bool lan_leave_asked = false;
 };
 
 // Sets a form field by its script name ("login.name", "settings.camera", ...);
@@ -179,6 +187,11 @@ const char* online_zone_mode_name(int mode);
 // The screens of the lobby (the body of the F1 Online tab and of the title's
 // online screens). `live`: the running world session (nullptr when none).
 void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const RoomLive* live);
+
+// The LAN page (lan_page.hpp) in the PC's F1 Online tab: its lines, then by
+// phase the Host and Join forms (with the question while a game runs), the
+// wait's Cancel or the session's Leave (with its question).
+void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& state);
 
 // The online screens over the title (the title menu's third entry opens
 // them): centred on the 4:3 picture, in the game's colours, with `heading`

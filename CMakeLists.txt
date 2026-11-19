@@ -399,7 +399,7 @@ if(DW4_BUILD_APP)
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/overflow_run.cpp src/game/overflow_host.cpp src/game/overflow_driver.cpp
     src/game/overflow_text.cpp src/game/sim_ui.cpp src/game/presentation_actor.cpp src/game/overflow_lobby.cpp src/game/overflow_screens.cpp
-    src/game/online_prompt_ui.cpp)
+    src/game/online_prompt_ui.cpp src/game/lan_page.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
@@ -471,6 +471,13 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
     target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
     add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
+    # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,
+    # the locks, the question before a running game ends, the requests, each
+    # phase's lines and the trace lines test runs wait for.
+    add_executable(dw4_lan_page_tests tests/lan_page_tests.cpp src/game/lan_page.cpp)
+    target_include_directories(dw4_lan_page_tests PRIVATE src/game)
+    target_link_libraries(dw4_lan_page_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME lan_page COMMAND dw4_lan_page_tests)
     # The console F1 menu's navigation model (focus, pages, buttons, touch).
     add_executable(dw4_console_nav_tests tests/console_nav_tests.cpp src/game/console_nav.cpp)
     add_test(NAME console_nav COMMAND dw4_console_nav_tests)

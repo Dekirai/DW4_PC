@@ -1,0 +1,15 @@
+# The LAN page in the PC's F1 Online tab (round det51 stage 7, lan_page.hpp): a hosts on 61045 for two players from its
+# F1 (the calls of its Host button); b joins it (b.txt). The session starts both at the title; F1 closes.
+wait-title
+menu lan
+wait 20
+expect-lan without an account
+shot lan_idle
+lan-host 61045 2
+wait-lan hosting 20
+wait 10
+expect-lan Waiting for players: 1 of 2
+expect-lan Others join with 127.0.0.1:61045.
+shot lan_hosting
+wait-lan playing 120
+expect-lan Playing a LAN game as player 1 of 2

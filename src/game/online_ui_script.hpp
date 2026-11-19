@@ -27,6 +27,12 @@
 //   panel open|close           the online screens over the title, opened without the menu
 //   open                       the lobby without a panel (version gate, remembered login)
 //   menu online|cheats|close   the F1 menu on its Online (or Cheats) tab
+//   menu lan                   the F1 menu on its Online tab, the LAN game header open
+//   lan-host PORT [PLAYERS]    the LAN page's Host (lan_page.hpp; the question's Host while a game runs)
+//   lan-join ADDRESS           its address field filled, Join (likewise)
+//   lan-cancel | lan-leave     the wait's Cancel, the session's Leave (its question's Leave)
+//   wait-lan PHASE [SECONDS]   until the LAN page is idle, hosting, joining or playing (60 s)
+//   expect-lan TEXT...         a line of the LAN page holds TEXT
 //   screen NAME                go to a screen (welcome login register account password home settings playing ...)
 //   back                       the Back button
 //   view                       the controller's View / Back button (opens / closes the F1 menu)
@@ -64,6 +70,7 @@
 #include "online_ui.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -93,6 +100,11 @@ struct UiScriptHost {
     std::uint32_t pad = 0;      // out: game pad buttons to press (dw4::pad_button bits)
     std::vector<int> keys;      // out: ImGui keys to press (the menus' keyboard and controller navigation)
     bool end = false;           // out: the run ends
+    // The LAN page (lan_page.hpp): its model, this pass's facts, the F1
+    // menu's section to open (DW4_MENU_SECTION's "LAN").
+    lan::LanPage* lan = nullptr;
+    std::function<lan::Facts()> lan_facts;
+    std::string* menu_section = nullptr;
 };
 
 class OnlineUiScript {

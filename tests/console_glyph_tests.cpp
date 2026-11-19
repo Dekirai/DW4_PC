@@ -88,7 +88,15 @@ void script_parser() {
     check(c[9].name == "hello world", "type keeps spaces");
     check(c[12].args.size() == 2 && c[12].args[1] == "Save|Load", "expect value ROW TEXT");
     check(c[14].args.size() == 1 && c[14].args[0] == "menu: open (the Back key)", "expect log keeps the text");
-    for (const char* bad : {"pad q\n", "wait\n", "tap 1\n", "drag 1 2 3 4\n", "expect focus\n", "jump 3\n", "pad a hold\n", "key f13\n"}) {
+    {
+        std::string wait_error;
+        const auto waits = parse_menu_script("waitlog 60000 lan: playing as player 2 of 2\n", wait_error);
+        check(waits && waits->size() == 1 && (*waits)[0].kind == MenuCommand::Kind::waitlog && (*waits)[0].count == 60000 &&
+                  (*waits)[0].name == "lan: playing as player 2 of 2",
+              "waitlog MS TEXT keeps the text: " + wait_error);
+    }
+    for (const char* bad : {"pad q\n", "wait\n", "tap 1\n", "drag 1 2 3 4\n", "expect focus\n", "jump 3\n", "pad a hold\n", "key f13\n", "waitlog 5\n",
+                            "waitlog x lan\n"}) {
         error.clear();
         check(!parse_menu_script(bad, error) && error.rfind("line 1: ", 0) == 0, std::string("rejected: ") + bad);
     }
