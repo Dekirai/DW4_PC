@@ -3592,6 +3592,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const bool loopback = options.smoke_frames != 0;
                     if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
                         lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
+                        // (A test run hosts on loopback; it still asks for the machine's addresses and logs how many, not
+                        // which: getifaddrs / GetAdaptersAddresses run on the device too.)
+                        if (loopback) std::cout << "lan: " << dw4::game::local_addresses().size() << " network address(es) besides loopback\n";
                         lobby_status.clear();
                         if (settings.lan_port != request->port) {
                             settings.lan_port = request->port;

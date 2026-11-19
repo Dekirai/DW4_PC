@@ -289,6 +289,26 @@ int main() {
         old_host();
         same_build();
         nobody_hosting();
+        // The addresses the LAN page shows while hosting: dotted IPv4, no
+        // loopback or link-local, at most four (their values are not logged).
+        const auto addresses = local_addresses();
+        check(addresses.size() <= 4, "at most four addresses");
+        for (const auto& a : addresses) {
+            int parts = 0, value = -1;
+            bool ok = !a.empty();
+            for (const char c : a + ".") {
+                if (c == '.') {
+                    ok = ok && value >= 0 && value <= 255;
+                    ++parts;
+                    value = -1;
+                } else {
+                    ok = ok && c >= '0' && c <= '9';
+                    value = (value < 0 ? 0 : value * 10) + (c - '0');
+                }
+            }
+            check(ok && parts == 4 && a.rfind("127.", 0) != 0 && a.rfind("169.254.", 0) != 0, "a local address in dotted form");
+        }
+        std::cout << "local addresses: " << addresses.size() << '\n';
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;
