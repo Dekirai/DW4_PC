@@ -1,0 +1,64 @@
+# L3: host a LAN game from the console F1 while a game runs (round det51 stage 8; the run starts in stag0101 with
+# --stage): the Back key opens F1, Online, LAN game, the port 61048 typed, Host asks first ("Host a LAN game?" as a
+# dialog, Cancel focused): Enter keeps the game, Host again and Left to Host answers yes. Waits for one guest (L4) and
+# the session's start, then plays on alone after L4 leaves, until the run's --smoke-test frames end it. Enter stands
+# for A.
+wait 120
+back
+wait 3
+expect open
+expect page saves
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect page online
+pad right
+expect focus online.net_indicator
+pad down
+expect focus online.lan
+key enter
+wait 2
+expect page online/lan
+expect focus lan.port
+key enter
+wait 3
+expect dialog text
+key backspace
+key backspace
+key backspace
+key backspace
+key backspace
+type 61048
+key enter
+wait 2
+expect value lan.port 61048
+expect focus lan.host
+key enter
+wait 2
+expect dialog confirm
+shot l3_00_question
+waitms 300
+key enter
+wait 2
+expect log 'Host a LAN game?' -> Cancel
+expect focus lan.host
+key enter
+wait 2
+expect dialog confirm
+waitms 300
+pad left
+key enter
+wait 2
+expect log 'Host a LAN game?' -> Host
+waitlog 10000 lan: hosting on port 61048: Waiting for players: 1 of 2
+wait 3
+waitms 700
+expect focus lan.cancel
+waitlog 180000 lan: playing as player 1 of 2
+wait 3
+expect closed
+wait 100000000

@@ -1,6 +1,14 @@
-# b: a malformed address, a port where nobody hosts (the page's errors), then a's game on 127.0.0.1:61045 from its F1
-# (the address field and the Join button's calls).
+# b: the online screens open over the title (they close when the LAN game's wait starts: online play and LAN never
+# together), a malformed address, a port where nobody hosts (the page's errors), then the address field through the
+# on-screen keyboard (A on the field; X deletes one character while the online screens are drawn in the same frame),
+# Join with the controller, Cancel once a's host took b as player 2 (the focus moved to Cancel), Join again (the focus
+# back on Join): b plays player 2 of a's game on 127.0.0.1:61045 from step 1.
+open
+expect-gate open
 wait-title
+panel
+wait-screens 30
+expect-screens open
 menu lan
 wait 20
 lan-join 192.168.1.300
@@ -11,6 +19,30 @@ wait-lan idle 30
 expect-lan Nobody is hosting at 127.0.0.1:61044
 wait 10
 shot lan_nobody
-lan-join 127.0.0.1:61045
+lan-address 127.0.0.1:610455
+lan-focus join
+wait 6
+key pad-up
+wait 4
+key pad-a
+wait 10
+shot lan_keyboard
+key pad-x
+wait 4
+key pad-start
+wait 10
+expect-lan-address 127.0.0.1:61045
+menu lan
+wait 10
+lan-focus join
+wait 6
+key pad-a
+wait-lan joining 180 Joined as player 2
+expect-screens closed
+wait 10
+key pad-a
+wait-lan idle 20
+wait 10
+key pad-a
 wait-lan playing 120
-expect-lan Playing a LAN game as player 2 of 2
+expect-lan Playing a LAN game as player 2 of 3

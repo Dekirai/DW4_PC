@@ -7,10 +7,7 @@
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
-#include <iphlpapi.h>
-#ifdef _MSC_VER
-#pragma comment(lib, "iphlpapi.lib")
-#endif
+#include <iphlpapi.h> // (linked in CMakeLists.txt: dw4_game, dw4_netplay_tests)
 using socket_handle = SOCKET;
 #define DW4_INVALID_SOCKET INVALID_SOCKET
 #else
@@ -357,7 +354,15 @@ void NetSession::drop_peer(Peer& peer) {
     peer.closed = true;
     close_socket(peer.socket);
     peer.socket = -1;
-    if (role_ == Role::host && peer.slot > 0 && peer.hello) {
+    if (role_ == Role::host && peer.slot > 0 && peer.hello && !started_) {
+        // Before the start (a guest's Cancel on the LAN page): the slot is
+        // free again for the next guest, as if it had never joined; nobody
+        // else hears of it (a kLeave would mark the slot gone from step 1 on
+        // every machine, also once another guest took it).
+        joined_[std::size_t(peer.slot)] = false;
+        left_from_[std::size_t(peer.slot)] = 0;
+        messages_.push_back("Player " + std::to_string(peer.slot + 1) + " left before the start.");
+    } else if (role_ == Role::host && peer.slot > 0 && peer.hello) {
         // The slot plays on released from the first step it never sent.
         const std::uint64_t from = peer.last_frame + 1;
         left_from_[std::size_t(peer.slot)] = from;
@@ -493,7 +498,9 @@ void NetSession::handle(Peer& peer, std::uint8_t type, const std::vector<std::ui
         }
         peer.hello = true;
         peer.cards = std::move(cards);
+        // (A slot freed before the start plays from step 1 for its new guest.)
         joined_[std::size_t(peer.slot)] = true;
+        left_from_[std::size_t(peer.slot)] = 0;
         Writer welcome;
         welcome.u8(std::uint8_t(peer.slot));
         send(peer, kWelcome, welcome.out);
@@ -519,7 +526,10 @@ void NetSession::handle(Peer& peer, std::uint8_t type, const std::vector<std::ui
         start_.card_a = r.cards();
         start_.card_b = r.cards();
         const auto mask = r.u8();
+        // (The start's mask says who plays from step 1: a leave heard in the
+        // lobby, from a host of the same LAN protocol before this fix, counts no more.)
         for (int slot = 0; slot < 4; ++slot) joined_[std::size_t(slot)] = (mask >> slot) & 1;
+        left_from_ = {};
         delay_ = start_.delay;
         started_ = true;
         for (std::uint64_t frame = 1; frame <= std::uint64_t(delay_); ++frame)
@@ -730,6 +740,17 @@ std::string NetSession::take_message() {
 
 namespace dw4::game {
 
+bool lan_interface(std::string_view name) {
+    // Linux / Android names: wlan0, wl*, eth0, en* (systemd's), ap0 / swlan0
+    // (a hotspot), br* (a bridge), rndis0 / usb0 (USB tethering's side of the
+    // device). Not: rmnet* / ccmni* / v4-rmnet* (mobile data), tun* / ppp* /
+    // ipsec* (VPNs), dummy*, the rest.
+    static constexpr std::string_view kNames[] = {"wlan", "wl", "eth", "en", "ap", "swlan", "br", "rndis", "usb"};
+    for (const auto prefix : kNames)
+        if (name.substr(0, prefix.size()) == prefix) return true;
+    return false;
+}
+
 std::vector<std::string> local_addresses() {
     // IPv4 only (the sessions are IPv4); no loopback, no link-local 169.254.x.
     // An adapter with a gateway is the network's (a virtual adapter of a VM
@@ -761,12 +782,14 @@ std::vector<std::string> local_addresses() {
                     add(ntohl(reinterpret_cast<const sockaddr_in*>(unicast->Address.lpSockaddr)->sin_addr.s_addr), adapter->FirstGatewayAddress != nullptr);
         }
 #else
-    // (getifaddrs does not tell the gateway: every interface that is up counts.)
+    // (getifaddrs does not tell the gateway: the interface's name does. Wi-Fi,
+    // Ethernet and a hotspot's own network first; mobile data, a VPN's tunnel
+    // and the like only when none of those is up: lan_interface.)
     ifaddrs* list = nullptr;
     if (getifaddrs(&list) == 0) {
         for (const ifaddrs* entry = list; entry; entry = entry->ifa_next)
             if (entry->ifa_addr && entry->ifa_addr->sa_family == AF_INET && (entry->ifa_flags & IFF_UP) && !(entry->ifa_flags & IFF_LOOPBACK))
-                add(ntohl(reinterpret_cast<const sockaddr_in*>(entry->ifa_addr)->sin_addr.s_addr), true);
+                add(ntohl(reinterpret_cast<const sockaddr_in*>(entry->ifa_addr)->sin_addr.s_addr), lan_interface(entry->ifa_name ? entry->ifa_name : ""));
         freeifaddrs(list);
     }
 #endif

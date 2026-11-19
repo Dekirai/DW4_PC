@@ -2021,11 +2021,19 @@ def run_ui(stack, sc, connection, servers):
                 problems.append("%s: no log line matches %s" % (name, pattern))
     if sc.get("lan_fingerprint"):
         # (A LAN game started from the clients' F1 menus: every client's last "online: final fingerprint" line, the same
-        # value without a desync.)
+        # value without a desync. A client with "lan_leaves" left the game from its LAN page: it has none, and its own
+        # leave line instead.)
         finals = {}
         for name, _ in procs:
             lines = open(os.path.join(out, name, "log.txt"), encoding="utf-8", errors="replace").read().splitlines()
-            finals[name] = next((l for l in reversed(lines) if l.startswith("online: final fingerprint ")), None)
+            final = next((l for l in reversed(lines) if l.startswith("online: final fingerprint ")), None)
+            if next(c for c in sc["clients"] if c["name"] == name).get("lan_leaves"):
+                if final is not None:
+                    problems.append("LAN: %s left the game, yet it has a final fingerprint" % name)
+                if not any(l.startswith("lan: left the LAN game") for l in lines):
+                    problems.append("LAN: %s has no leave line" % name)
+                continue
+            finals[name] = final
         notes.append("LAN final fingerprints: " + ", ".join("%s %s" % (n, f[len("online: final fingerprint "):] if f else "(none)")
                                                             for n, f in sorted(finals.items())))
         if any(f is None for f in finals.values()):

@@ -327,6 +327,9 @@ if(BUILD_TESTING)
   # texts in both host directions against the earlier releases' bytes, two games of this build starting a session.
   add_executable(dw4_netplay_tests tests/netplay_tests.cpp src/game/netplay.cpp)
   target_link_libraries(dw4_netplay_tests PRIVATE dw4_online)
+  if(WIN32)
+    target_link_libraries(dw4_netplay_tests PRIVATE ws2_32 iphlpapi)
+  endif()
   add_test(NAME netplay COMMAND dw4_netplay_tests)
   target_compile_definitions(dw4_online_story_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   # The online character and the cloud backup (asset free, no server).
@@ -441,8 +444,9 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/menu_script.cpp src/game/menu_script_parse.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
-    # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp)
-    target_link_libraries(dw4_game PRIVATE ws2_32 setupapi winusb hid cfgmgr32)
+    # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;
+    # iphlpapi: the LAN page's addresses, netplay.cpp local_addresses)
+    target_link_libraries(dw4_game PRIVATE ws2_32 iphlpapi setupapi winusb hid cfgmgr32)
   endif()
   # Texture pack authoring (docs/TEXTURES.md): dw4_texpack export writes every
   # texture of the game data once under the renderer's pack hash, which it

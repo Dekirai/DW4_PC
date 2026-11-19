@@ -55,8 +55,9 @@ merged on `feat-android-det51` (round det51's integration stage,
 19.11.2026): online play, the online forms, the cloud backup and LAN play
 work on Android as on the PC. Since its stage 7 a player starts a LAN game
 on Android too: the console F1's Online > *LAN game* page hosts (the port,
-the players, the addresses to tell the others) and joins (the address on
-the system keyboard), the same page as the PC's F1 Online tab
+the players, the addresses to tell the others: Wi-Fi, Ethernet or the
+hotspot's, mobile data and a VPN only when none of those is up) and joins
+(the address on the system keyboard), the same page as the PC's F1 Online tab
 (docs/CONSOLE_MENU.md "The LAN page"); `--host` / `--join` stay the PC's
 command line.
 

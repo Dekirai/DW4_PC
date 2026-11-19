@@ -116,25 +116,42 @@ and carries out the page's requests (one place for both menus).
 
 | Phase | Lines | Rows (console) / items (PC) |
 |---|---|---|
-| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal, "Leave Data Overflow first."), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; `address` or `address:port`), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
+| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal, "Leave Data Overflow first."), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; an IPv4 address or `address:port`, no host names: their lookup could stop the game), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
 | Hosting | "Waiting for players: n of m" (the lobby's line, with a refused older game's note), "Others join with ADDRESS[:PORT]." (`local_addresses()`: the adapters that are up, those with a gateway first; a test run's loopback host 127.0.0.1), the router note | *Cancel* (the focus moves there) |
 | Joining | "Connecting to ADDRESS:PORT...", "Connected to ...; waiting for the host's answer...", "Joined as player n; waiting for the host to start..." | *Cancel* |
-| Playing | "Playing a LAN game as player n of m (input delay 3 steps).", a desync, who plays on alone after a leave | *Leave the LAN game* (red; "Leave the LAN game?" with *Leave* / *Stay*) |
+| Playing | "Playing a LAN game as player n of m (input delay 3 steps).", a desync, who plays on alone after a leave; players 3 and 4: no save of their own | *Leave the LAN game* (red; "Leave the LAN game?" with *Leave* in red / *Stay* focused) |
 
 - *Host* and *Join* ask first while an offline game runs past the title
   ("Host a LAN game?" / "Join a LAN game?": the game ends when the session
   starts, progress since the last save is lost): the console's dialog with
-  *Cancel* focused, the PC's question in place. On the title and in the boot
-  they do not ask. Waiting pauses the game (as before); the session's start
-  makes a fresh engine at the title with the session's card copies and
-  closes F1.
+  *Cancel* focused, the PC's question in place with *Cancel* focused too (its
+  buttons have their own ids: the form's *Host* had the focus a frame
+  before, so a second A ended the game until stage 8). On the title and in
+  the boot they do not ask. Waiting pauses the game (as before), and no save
+  state loads then; the session's start makes a fresh engine at the title
+  with the session's card copies and closes F1. On both menus a new phase
+  moves the controller's focus to its button (*Cancel*, *Leave the LAN game*;
+  back from a wait to *Join* or *Host*).
+- *Leave* ends the session for this machine and goes back to the title with
+  the own cards (the own save written back first when the session changed
+  it), as after an online session, and closes F1: the session's game is not
+  the machine's own (its pad would steer player 1, an in-game save would
+  write the session's players into the own slots A and B). The others play
+  on without it.
+- A guest that cancels after the host took it frees its slot: the next
+  guest plays it from step 1 (`netplay.cpp` before stage 8: the slot counted
+  as gone from step 1 on every machine, and the session parted at once).
+- The online screens over the title close while a LAN game waits or runs,
+  and their *Play* starts nothing then ("Leave the LAN game first: ...").
 - Errors are the players' texts (`netplay.cpp`): "Nobody is hosting at A:P:
   check the address and the port, and that the host waits for players."
   (refused), "Nobody answered at A:P: ..." (the connect runs without
-  blocking the game, 10 s), "Cannot find "NAME" on the network: ...",
-  "Cannot host on port P: another program may use it. Choose another port.",
-  the parser's ""TEXT" is no address: ..." and "The port is a number from
-  1024 to 65535.", and the hello's update texts ("Rejected: ...").
+  blocking the game, 10 s), "Cannot host on port P: another program may use
+  it. Choose another port.", the parser's ""TEXT" is no address: ..." (also
+  a host name, a leading zero), "LAN games play over IPv4 only: ..." and
+  "The port is a number from 1024 to 65535.", and the hello's update texts
+  ("Rejected: ..."). (`--join NAME` on the command line still looks a name
+  up: "Cannot find "NAME" on the network: ...".)
 - settings.ini `[lan] port` / `address` (written once used) fill the form;
   a test run reads no settings.ini.
 - A test run hosts on loopback only (no firewall prompt, no other machine;
@@ -143,7 +160,11 @@ and carries out the page's requests (one place for both menus).
   started it) and ends there exactly; game_main logs every change of the
   page as a `lan: ...` line (`lan: hosting on port P: Waiting for players: 1
   of 2`, `lan: joining: ...`, `lan: playing as player n of m`, `lan: error:
-  ...`, `lan: idle`), which the menu script's `waitlog MS TEXT` waits for.
+  ...`, `lan: idle`, `lan: left the LAN game: back to the title with your own
+  save`), which the menu script's `waitlog MS TEXT` waits for. Nothing typed
+  is logged: the joined address shows as `<address>` (`lan: joining:
+  Connecting to <address>:61047...`, `lan: error: "<address>" is no
+  address: ...`).
   `DW4_MENU_HOST=port` / `DW4_MENU_JOIN=port` press the page's Host / Join
   at frame 100.
 
@@ -294,9 +315,20 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   `l2_lan_join.txt` (the address typed, a port where nobody hosts and its
   error under Join, then 127.0.0.1:61046) as a pair of test runs, on the PC
   with Android's rules and on a device; both runs end with the same final
-  fingerprint. The PC's F1 Online tab: `run.py ui lan` (a hosts, b tries a
-  malformed address and an empty port, then joins; the scenario compares the
-  final fingerprints).
+  fingerprint. `l3_lan_running.txt` (a game runs in stag0101: *Host* asks,
+  Enter keeps *Cancel*, then Left and *Host*) and `l4_lan_leave.txt` (joins,
+  600 steps, *Leave the LAN game*: Enter keeps *Stay*, then Left and *Leave*:
+  the title) as a second pair. The PC's F1 Online tab: `run.py ui lan` drives
+  the page through ImGui with the controller's keys (the UI script's
+  `lan-form`, `lan-address` and `lan-focus` fill the form and put the focus,
+  `key pad-a` presses): a plays in stag0101 and hosts for three players (the
+  question, A on its focused *Cancel*, then Left and *Host*), b opens the
+  online screens over the title (its join closes them), tries a malformed
+  address and an empty port, edits the address on the on-screen keyboard
+  while the online screens are drawn too (one X deletes one character),
+  joins, cancels once taken as player 2 and joins again, c joins as player 3
+  and leaves (*Stay* focused, then *Leave*); a and b end with the same final
+  fingerprint.
 - C: pictures of every category and sub-page in pad and touch mode, every
   modal, the lower screen, 100 % / 300 % and Xbox prompts, the Developer
   category, with the layout check of the touch targets.

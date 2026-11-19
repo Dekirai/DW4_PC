@@ -2576,6 +2576,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (Loading works on the title too, unlike saving: can_save.)
         auto can_load = [&](std::size_t slot) -> std::string {
             if (net.active() || online) return "Save states are off in online sessions.";
+            // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
+            if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
             return {};
         };
@@ -2644,6 +2646,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Hosting or joining from the F1 menu: the lobby runs while the game
         // waits; once everyone is in, every machine starts at the title.
         std::string lobby_status;
+        // (The host's Card A for the session's start, read once when it starts
+        // hosting: the game is paused while it waits, nothing saves meanwhile.)
+        std::vector<dw4::game::CardFile> lan_host_card;
         auto begin_session = [&] {
             const auto& started = net.start();
             engine_storage.reset();
@@ -3591,6 +3596,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
                     const bool loopback = options.smoke_frames != 0;
                     if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
+                        lan_host_card = session_card(player_store);
                         lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
                         // (A test run hosts on loopback; it still asks for the machine's addresses and logs how many, not
                         // which: getifaddrs / GetAdaptersAddresses run on the device too.)
@@ -3617,7 +3623,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     net.close();
                     state_message.clear();
                 } else if (request->kind == LanKind::leave && net.active()) {
+                    // The session's game is not this machine's own: on alone a
+                    // guest's pad would steer player 1, and an in-game save would
+                    // write the session's players into the own slots A and B. The
+                    // own save goes back (end_session), then the title with the own
+                    // cards, as after an online session.
                     end_session();
+                    offline_title();
+                    show_menu = false;
+                    dw4::game::menu_log("lan: left the LAN game: back to the title with your own save");
                 }
             }
             if (net.in_lobby()) {
@@ -3625,7 +3639,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 start.stage = "stagis10"; // everyone meets at the title
                 start.cheats = std::uint8_t((engine.cheats().god ? 1 : 0) | (engine.cheats().infinite_mp ? 2 : 0) |
                                             (engine.cheats().one_hit ? 4 : 0));
-                start.card_a = session_card(player_store);
+                if (net.role() == dw4::game::NetSession::Role::host) start.card_a = lan_host_card; // (a guest's start is the host's)
                 start.exp_rate = engine.cheats().exp_rate;
                 start.damage_dealt = engine.cheats().damage_dealt;
                 start.damage_taken = engine.cheats().damage_taken;
@@ -3654,6 +3668,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             // (The LAN page's state changes as "lan: ..." lines: test runs wait for them.)
             if (const auto line = lan_page.trace(lan_facts()); !line.empty()) dw4::game::menu_log(line);
+            // (Online play and LAN never together: the online screens over the
+            // title close while a LAN game waits or runs, also when they were
+            // open before F1's Host or Join; their Play would start a world
+            // session beside it, and their pause would stop this machine's
+            // steps for everyone.)
+            if ((net.active() || net.in_lobby()) && title_online.active) {
+                title_online.active = false;
+                std::cout << "lan: the online screens over the title closed (a LAN game waits or runs)\n";
+            }
+            if (!net.active() && !net.in_lobby()) lan_host_card.clear();
             // (The online screens over an offline title wait while the title is
             // no menu, so no attract movie starts while the player types; over
             // the menu the title runs on: it waits for the player anyway.)
@@ -4679,7 +4703,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     online->leave_prompt = false;
                     leave_room();
                 }
-                if (auto ready = lobby->take_ready()) {
+                if (auto ready = lobby->take_ready(); ready && (net.active() || net.in_lobby())) {
+                    // (Online play and LAN never together: nothing starts beside a LAN game.)
+                    lobby->session_failed("Leave the LAN game first: online play and a LAN game do not run at the same time.");
+                } else if (ready) {
                     // Play (19.5.1): the world session, straight into the own lobby.
                     auto room = dw4::game::world_from_entry(ready->entry, ready->account, ready->token, ready->relay_port);
                     auto http = std::make_unique<dw4::game::online::HttpWorker>(dw4::game::online::server_endpoint(),

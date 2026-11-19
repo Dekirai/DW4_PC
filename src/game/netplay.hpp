@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dw4::game {
@@ -112,7 +113,12 @@ private:
 
 // This machine's IPv4 addresses to tell the guests (the LAN page while
 // hosting): the network adapters that are up, without loopback and
-// link-local addresses; on Windows those with a gateway first. At most four.
+// link-local addresses; on Windows only those with a gateway when one has
+// one, elsewhere only the LAN interfaces' (lan_interface) when one is up.
+// At most four.
 std::vector<std::string> local_addresses();
+// An interface name (getifaddrs: Linux, Android) of the local network: Wi-Fi,
+// Ethernet, a hotspot, a bridge, USB tethering; not mobile data or a VPN.
+bool lan_interface(std::string_view name);
 
 } // namespace dw4::game

@@ -863,24 +863,29 @@ top of the Online page).
   then *Host*. The page shows "Waiting for players: 1 of 2" and the
   addresses the others type ("Others join with 192.168.1.20."; with another
   port "192.168.1.20:52041"). *Cancel* stops waiting.
-- **Join**: type the host's address into *Address* (`address` or
-  `address:port`; on Android the system keyboard opens), then *Join*. The
-  game remembers the last address and the host's port in settings.ini
-  (`[lan] address`, `[lan] port`). *Cancel* stops waiting.
+- **Join**: type the host's address into *Address* (its four numbers, e.g.
+  `192.168.1.20`, or `192.168.1.20:52041` with the port; no machine names, and
+  no leading zeros such as `192.168.001.020`; on Android the system keyboard
+  opens), then *Join*. The game remembers the last address and the host's
+  port in settings.ini (`[lan] address`, `[lan] port`). *Cancel* stops
+  waiting; *Join* again joins anew.
 - When everyone is in, every machine starts at the title together and the
   menu closes. If you are playing a game (past the title), *Host* and *Join*
   ask first: the game you are playing ends when the LAN game starts, and
   progress since your last save is lost, so save in the game first. Waiting
   for players pauses your game; *Cancel* lets it go on.
-- *Leave the LAN game* (it asks first) ends it for your machine; you play on
-  alone with your own save.
+- *Leave the LAN game* (it asks first) ends it for your machine: your game
+  goes back to the title with your own save, which holds what you saved in
+  the LAN game (players 1 and 2; players 3 and 4 play without a save of
+  their own). The others play on without you.
 - What the page says when it does not work: "Nobody is hosting at
   192.168.1.20:52040" (nothing listens there: check the address, the port
   and that the host waits for players), "Nobody answered at ..." (no machine
   answered within 10 seconds: check the address, that both are on the same
   network and that the host's firewall lets the game in), "... is no
-  address" (a typing error), "Cannot host on port ..." (another program uses
-  the port), and the update texts below.
+  address" (a typing error), "LAN games play over IPv4 only ..." (an IPv6
+  address), "Cannot host on port ..." (another program uses the port), and
+  the update texts below.
 - Players outside your network need the host's port forwarded to the host
   on the router (TCP); the first time a PC hosts, Windows may ask whether
   the game may use the network.
@@ -911,6 +916,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   to every machine, so both can call their Digimon at the character select;
   only the Digimon World 4 save travels, never other files of a card folder.
   When the session ends each owner gets its save back with what was saved.
+  Players 3 and 4 play without a save of their own.
 - Save states are off; a guest that leaves plays on released, a host that
   leaves ends the session for the others (they play on alone).
 - The Android version (in development, not released yet) computes the game

@@ -131,14 +131,23 @@ struct OnlineUiState {
         bool secret = false;             // a password: shown as dots
         bool shift = false, symbols = false;
         bool focus = false;              // the controller's focus goes to the first key
+        int drawn_frame = -1;            // (drawn once a frame: the F1 Online tab draws the online screens and the LAN page)
     } keyboard;
     // The LAN page (lan_page.hpp) in the PC's F1 Online tab: the address
     // field's text (filled from the page once), the question before a running
-    // game ends (1 Host, 2 Join), Leave's question.
+    // game ends (1 Host, 2 Join), Leave's question; the controller's focus
+    // request ("host", "join", "cancel", "leave", "stay", "question": a new
+    // phase's button, a question's Cancel or Stay; UI scripts' lan-focus) and
+    // whether it shows the cursor; the last phase drawn and when.
     char lan_address[256]{};
     bool lan_filled = false;
     int lan_asked = 0;
     bool lan_leave_asked = false;
+    std::string lan_focus;
+    int lan_focus_frames = 0;
+    bool lan_cursor = false;
+    int lan_phase = -1;
+    int lan_drawn_frame = -1;
 };
 
 // Sets a form field by its script name ("login.name", "settings.camera", ...);

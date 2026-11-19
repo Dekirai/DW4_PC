@@ -14,25 +14,24 @@ std::string_view trimmed(std::string_view text) {
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-// A dotted IPv4 address ("192.168.1.20": four numbers 0-255) or a host name
-// (letters, digits, '-' and '.', not starting or ending with '.' or '-').
+// A dotted IPv4 address ("192.168.1.20": four numbers 0-255). No host
+// names: their lookup (DNS, LLMNR, NetBIOS) could stop the game for seconds
+// (the join runs in the game's loop); no leading zeros ("192.168.001.010"
+// reads as octal in the system's parser: another address than the one meant).
 bool host_ok(std::string_view host) {
-    if (host.empty() || host.size() > 253) return false;
-    const bool numeric = std::all_of(host.begin(), host.end(), [](char c) { return digit(c) || c == '.'; });
-    if (numeric) {
-        int parts = 0;
-        std::size_t at = 0;
-        while (at <= host.size()) {
-            const auto end = std::min(host.find('.', at), host.size());
-            const auto part = host.substr(at, end - at);
-            if (part.empty() || part.size() > 3 || std::stoi(std::string(part)) > 255) return false;
-            ++parts;
-            at = end + 1;
-        }
-        return parts == 4;
+    if (host.empty() || host.size() > 15) return false;
+    int parts = 0;
+    std::size_t at = 0;
+    while (at <= host.size()) {
+        const auto end = std::min(host.find('.', at), host.size());
+        const auto part = host.substr(at, end - at);
+        if (part.empty() || part.size() > 3 || !std::all_of(part.begin(), part.end(), digit) || (part.size() > 1 && part.front() == '0') ||
+            std::stoi(std::string(part)) > 255)
+            return false;
+        ++parts;
+        at = end + 1;
     }
-    if (host.front() == '.' || host.front() == '-' || host.back() == '.' || host.back() == '-') return false;
-    return std::all_of(host.begin(), host.end(), [](char c) { return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '.'; });
+    return parts == 4;
 }
 
 std::string join_text(const std::string& address, int port) { return port == kDefaultPort ? address : address + ":" + std::to_string(port); }
@@ -60,9 +59,9 @@ std::optional<Target> parse_target(std::string_view text, std::string& error) {
     std::string_view host = text;
     const auto colon = text.find(':');
     if (colon != std::string_view::npos) {
-        // (One colon: host:port; IPv6 addresses are not played.)
-        if (text.find(':', colon + 1) != std::string_view::npos) {
-            error = bad;
+        // (One colon: host:port; two or more, or brackets: an IPv6 address.)
+        if (text.find(':', colon + 1) != std::string_view::npos || text.front() == '[') {
+            error = "LAN games play over IPv4 only: type the host's IPv4 address, e.g. 192.168.1.20 (its LAN page shows it).";
             return std::nullopt;
         }
         host = text.substr(0, colon);
@@ -117,6 +116,9 @@ void LanPage::join(const Facts& facts) {
     }
     std::string why;
     const auto target = parse_target(address, why);
+    // (The trace lines leave out what was typed: the host's address before
+    // its port in the connect's texts, the quoted text when it is none.)
+    typed_ = target ? target->host + ":" : "\"" + std::string(trimmed(address)) + "\"";
     if (!target) {
         failed(why, true);
         return;
@@ -177,6 +179,7 @@ std::vector<InfoLine> LanPage::lines(const Facts& facts) const {
                                              " (input delay " + std::to_string(facts.delay) + " steps)."});
         if (facts.desync) out.push_back({InfoTone::error, "Desync at step " + std::to_string(static_cast<unsigned long long>(*facts.desync)) + "."});
         out.push_back({InfoTone::dim, facts.host ? "You host: when you leave, the others play on alone." : "When the host leaves, you play on alone."});
+        if (facts.slot >= 2) out.push_back({InfoTone::dim, kNoSaveNote});
         break;
     }
     return out;
@@ -189,6 +192,11 @@ std::string LanPage::trace(const Facts& facts) {
     case Phase::hosting: line = "lan: hosting on port " + std::to_string(port) + ": " + facts.status; break;
     case Phase::joining: line = "lan: joining: " + facts.status; break;
     case Phase::playing: line = "lan: playing as player " + std::to_string(facts.slot + 1) + " of " + std::to_string(facts.players); break;
+    }
+    // (Nothing typed is logged: "Connecting to <address>:61046...", "\"<address>\" is no address".)
+    if (!typed_.empty()) {
+        const std::string mark = typed_.back() == ':' ? "<address>:" : "\"<address>\"";
+        for (auto at = line.find(typed_); at != std::string::npos; at = line.find(typed_, at + mark.size())) line.replace(at, typed_.size(), mark);
     }
     if (traced_.empty() && line == "lan: idle") traced_ = line; // (the start says nothing)
     if (line == traced_) return {};

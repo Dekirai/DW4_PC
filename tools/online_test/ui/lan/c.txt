@@ -1,0 +1,35 @@
+# c: the third player joins a's game with the page's Join call once b is in again (by time: c starts 50 s after a,
+# b's Cancel and second Join are done by then); player 3 plays without a save of its own. Then c leaves from F1's
+# LAN page with the controller: the question with Stay focused (A stays), Leave again and Left to Leave (red): c goes
+# back to the title, a and b play on.
+wait-title
+menu lan
+wait 20
+sleep 3
+lan-join 127.0.0.1:61045
+wait-lan playing 180
+expect-lan Playing a LAN game as player 3 of 3
+expect-lan Players 3 and 4 play without a save of their own
+sleep 8
+menu lan
+wait 10
+lan-focus leave
+wait 6
+key pad-a
+wait 10
+expect-lan-asked leave
+shot lan_leave
+key pad-a
+wait 10
+expect-lan-asked none
+wait-lan playing 5
+lan-focus leave
+wait 6
+key pad-a
+wait 10
+expect-lan-asked leave
+key pad-left
+wait 4
+key pad-a
+wait-lan idle 20
+wait-title
