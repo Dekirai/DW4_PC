@@ -753,3 +753,107 @@ out with a clear notice and b plays on alone. Fixes of this stage are in the har
 - Not built in this stage: the arm64 debug APK. The scenario run folders of stages 1 to 4 (`tools/online_test/.work`,
   about 300 MB) were left for their owners.
 - The release stage: the server's version (0.2.1 with protocol 51), the player APK's pins.
+
+## Stage 6: the review of stage 5 (19.11.2026)
+
+The review of 9ff10b61 named 13 findings (one blocker, two should_fix, ten minor); each was checked against the code
+first (the four the review had not verified too). Scripts and logs in `build/i51/` (`p9.sh`), the same resources and
+limits as stages 3 to 5. Not merged into main, not pushed.
+
+### Fixed
+
+| Finding | Fix |
+| --- | --- |
+| No way to require the server pins for a Gradle-built APK: one built without `local/online_pins.txt` refuses every server and builds without an error (stage 4's and 5's player APK d79629b3 is one) | 088866ef, 1935b546: `-Pdw4.requirePins=true` stops the build without pins (Gradle's own check, then `DW4_ONLINE_REQUIRE_PINS=ON` for CMake, passed only then so the other builds keep their `.cxx` folder); Gradle logs "DW4Online server pins: N", the game logs "online: N server pin(s) in this build" at start-up on every platform |
+| `CMAKE_CONFIGURE_DEPENDS` on the pins file only while it exists: a build folder configured without it never configured again when it appeared (verified with the SDK's CMake 3.31.6 and Ninja in a scratch project: adding the file left the old value) | 088866ef: `file(GLOB ... CONFIGURE_DEPENDS)` on its path; the same scratch project: adding, editing and removing the file each re-run the configure step, an unchanged file does not |
+| The server's version 0.2.1 with protocol 51; DEPLOY.md 9.4 "the release after 0.2.1" | 6feaf5c4: DW4Online 0.2.2 (`Directory.Build.props`), DEPLOY.md names 0.2.2 (9.4 and the protocol lists) |
+| The game's version 0.46.0 (versionCode 460000) for protocol 50 and 51 alike | 3033f982: 0.47.0 (versionCode 470000). 0.2.0 and 0.2.1 kept 0.46.0 because their protocol was the same; this release changes the online (50 -> 51) and the LAN protocol (43 -> 44), so the exe's `--help`, `controllers.log`, the client version sent to the server (`Play:MinimumClientVersion`) and the APK now tell the builds apart |
+| server README's `/world/enter` row: 426 below 50 | 6feaf5c4: below 51 |
+| The production example's Play comment pointed to DEPLOY.md 9.3 | 6feaf5c4: 9.4 |
+| `adb_client.py`: a "front" could reach the emulator after the run's force-stop (no lock, no join); a crashed app was started anew by "front" and the run ended only at the timeout (verified: the new tests below fail on 9ff10b61's `adb_client.py`) | 2f953b45: a step's stop check and adb call under a lock that the run's end takes to set the stop, the steps' thread joined; "front" only while this run's app process (its pid from `am start` on) runs, else "front not sent: this run's app process N is gone"; the main loop ends the run when that pid is gone (also when another one runs) |
+| `adb_client.py`: the lifecycle steps went to any `emulator-` serial (the owner's emusync33 / dw4thor33 have such serials too) | 2f953b45: only an emulator whose `adb emu avd name` is `--lifecycle-avd` (dw4cux33); anything else stops before a key is sent |
+| A51b: any `lag_leave` satisfied the expectation; an early one (a short absence) was found only through b's stalled script at the timeout | 2f953b45: run.py's scenario key `relay_count` (exactly N world log events of a kind; A51b: one `lag_leave`), and b's three short phases `fail stagechange,present<=1`: b alone after a short absence fails at once |
+| PLAYER_GUIDE: "PCs and the Android version play LAN sessions together, whichever hosts" against the next bullet (no Host / Join on Android) | 4212efda: one bullet: the same math since LAN 44, no Host / Join in the app yet, Android not released |
+| Save states of 0.2.1 may replay inexactly after the math change, no text said so | 4212efda: PLAYER_GUIDE's save states paragraph (another version's state may replay differently; the game says "the replay differs from the saved session"); for the release texts: a line in the 0.2.2 release notes and changelog (below) |
+| DW4Activity: `copySecretText` between `showTextInputAgain`'s Javadoc and its method | 3a90a7cc |
+
+Tests: `test_adb_lifecycle.py` 10 (4 new: the AVD's answer, another emulator touches nothing but `emu avd name`, no
+"front" for a gone process and the run's end within seconds, the end waits for a slow key event and sends no step
+after it; the three new run tests fail on 9ff10b61's `adb_client.py`), `test_run_verdicts.py` the count (`relay_count`
+on A51b's scenario.json); the harness's tests 30 of 30.
+
+### Not changed (left, with the reason)
+
+- **The blocker: the "player APK" is the profile build** (`initWith debug`: debuggable, the SDK's debug key; `release`
+  has no signing configuration; RELEASE.md and the release script are phase F). Not fixable in this stage: phase F
+  needs the project's own release key, which the owner makes and keeps outside the repository. The decision written
+  down instead (docs/ANDROID.md "Release signing (phase F) and the players", the build types' comment): no release
+  carries an Android version before phase F, 0.2.2 included (README already says the Android version is not released);
+  the profile APK is the owner's test build. Phase F has to plan the key change: an uninstall, which removes
+  `Android/data/org.dw4pc.game` (the disc copy, the saves) unless the system's keep-data question
+  (`hasFragileUserData`) is answered yes, so the saves are copied first.
+- **The Thor's APK** stays stage 4's profile APK d79629b3 (the Thor was not needed for a fix of this stage). It has no
+  server pins, so it refuses every server; and as a protocol 51 client it could not play on a server of protocol 50
+  (the live one until 0.2.2's server is installed) anyway. LAN and offline play as usual. A pinned player build is
+  `apk.sh`'s profile with `-Pdw4.requirePins=true` in a checkout that has `local/online_pins.txt`.
+- **The release texts** (written outside the repository at the release, as 0.2.1's): a line that save states made
+  with 0.2.1 or before may replay differently in 0.2.2 (the math change; the game says "the replay differs from the
+  saved session"), the game's version 0.47.0 beside the release number 0.2.2, and that 0.2.2 has no Android version.
+
+### Checks of stage 6 (as they ran)
+
+`p9.sh pc pins apk srv emu` at 1935b546, each step behind `gate2.ps1` (each opened after 61 s; processor time 12-18 %,
+12.5-13 GB free); about 16 minutes in all.
+
+- **PC** (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_9.log`): no error, the configure step's
+  "Re-checking globbed directories" (the pins file's glob) before each build; `dev` md5 af88d0a5, `rel` b5636232;
+  `rel --help`: "Digimon World 4 PC 0.47.0". **ctest** in `dev` 85 of 85 (`logs/ctest_dev_9.log`). **det.sh** twice on
+  a copy of `rel`: all four runs 4004f056 / audio 396cb219.
+- **`-Pdw4.requirePins=true`** in this worktree (no `local/online_pins.txt`): the build stopped in Gradle's
+  configuration after 10 s with "dw4.requirePins: no DW4Online server pins in ...local/online_pins.txt"
+  (`logs/apk_reqpins.log`).
+- **The APKs** (`apk.sh prof devx86`; the native builds incremental in their old `.cxx` folders, 1 min each): both
+  log "DW4Online server pins: 0 (local/online_pins.txt): the online client refuses every server"; versionCode 470000,
+  versionName 0.47.0, debuggable; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no game.tsv. The player's build
+  type arm64-v8a (`prof`, the override off) md5 186584f6, 12,120,747 bytes (built, not installed: the Thor was not
+  needed); the emulator's x86_64 debug APK with the override (`devx86`) md5 28a001e0.
+- **The server's solution** (Debug): 0 warnings, 0 errors; `DW4Online.Server.dll` product version 0.2.2. Its unit
+  and integration tests were not run again (only the version property changed since stage 5's 718 / 155).
+- **The emulator** (`emu/emu_life.sh`, dw4cux33 headless `-read-only`, port 5594, booted in 26 s, `install -r` of
+  28a001e0, stopped by `emu kill`): **A51b passed** with the new harness and scenario: the AVD check let it through
+  (dw4cux33), b's start-up lines "math self-test: passed" and "online: 0 server pin(s) in this build: online play
+  refuses the server until a build with them", the four lifecycle steps in order, b's three short phases sealed
+  (present 3: the slots' mask; the script's condition counts members), "relay logged 1 x lag_leave as the scenario
+  counts", 82 fingerprint ticks compared, none differ, 4,860 shared ticks; after the long pause b solo (present 2: its
+  own slot) and a "b left the group" (present 1).
+- **The harness's own tests**: 30 of 30 (`test_adb_lifecycle.py` 10, `test_run_verdicts.py` 15).
+- Afterwards: no emulator, mysqld, server, client, gate or Gradle daemon of this stage left; this stage's scenario
+  run folder (with its throw-away certificate), the det WAVs and the det exe copy deleted.
+
+### The result of stage 6
+
+Every finding was checked; twelve are fixed at their root, the fixable ones with a test that shows them (the
+lifecycle race, the crashed app's restart and the AVD check fail on 9ff10b61's harness; `relay_count`; the pins glob
+in a scratch CMake project against a control without it; `-Pdw4.requirePins` stopping a build without pins). The
+blocker is a decision instead of a fix: Android stays out of 0.2.2 until phase F, written down in ANDROID.md. The game
+is 0.47.0 and the server 0.2.2; the det pair stays 4004f056 / 396cb219, ctest 85 of 85, A51b passes on the emulator
+with the stricter checks.
+
+### Left after stage 6
+
+- Phase F before any APK for players: the project's release key (the owner's), RELEASE.md and the release script, the
+  key change (an uninstall; the saves kept first), then a player APK with `-Pdw4.requirePins=true` in a checkout with
+  `local/online_pins.txt`. A build of that kind with pins has not run (it needs the pins file and a full native build
+  in a new `.cxx` folder).
+- The Thor keeps d79629b3 (0.46.0, versionCode 460000, no pins: offline and LAN only). Once a 0.47.0 APK of this
+  branch is on it, APKs of main (still 0.46.0) install there only as a downgrade (`install -r -d`, a debuggable build)
+  until main has the branch.
+- From stage 5, unchanged: a Host / Join page for LAN on Android, the input delay after a return from the background
+  on a real device, an HTTPS request in flight at `onStop`, the relay's clock at idle priority, the arm64 debug APK.
+
+### How to run (stage 6)
+
+`build/i51/p9.sh STEP...` (gitignored): `pc` (gate, builds dev + rel with BLD_N=9, the exe copies, `--help`, ctest,
+det.sh), `pins` (Gradle with `-Pdw4.requirePins=true`: must stop without pins), `apk` (`apk.sh prof devx86`), `srv`
+(`srv.sh sln`), `emu` (`emu/emu_life.sh` with the devx86 APK and A51b); `logs/p9.log`. The harness's tests:
+`python -I -m unittest discover -s tools/online_test -p "test_*.py"`.
