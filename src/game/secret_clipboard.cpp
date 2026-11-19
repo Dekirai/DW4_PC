@@ -7,6 +7,7 @@
 
 #include <imgui.h>
 
+#include <cstdio>
 #include <cstring>
 
 #ifdef _WIN32
@@ -70,10 +71,16 @@ bool windows_copy_secret(const std::string& text) {
 } // namespace
 
 void copy_secret(const std::string& text) {
-#if defined(SDL_PLATFORM_ANDROID)
-    if (android_copy_secret(text)) return;
-#elif defined(_WIN32)
-    if (windows_copy_secret(text)) return;
+#if defined(SDL_PLATFORM_ANDROID) || defined(_WIN32)
+#ifdef SDL_PLATFORM_ANDROID
+    const bool kept_out = android_copy_secret(text);
+#else
+    const bool kept_out = windows_copy_secret(text);
+#endif
+    // (The line names the way, never the code.)
+    std::printf("online: the recovery code is in the clipboard (%s)\n", kept_out ? "kept out of the clipboard history" : "plain");
+    std::fflush(stdout);
+    if (kept_out) return;
 #endif
     ImGui::SetClipboardText(text.c_str());
 }
