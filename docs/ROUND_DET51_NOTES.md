@@ -504,3 +504,32 @@ dev, named tests, APKs), `p4.sh STEP...` (rel, prof, profdev, devx86, debug64, d
 (61040-61049), `thor_forms.sh` and `thor_console.sh` (`i51_server.py`: the loopback stack, ports 61060-61099),
 `thor_run.sh` (one test run of the app), `thor_md5.sh TAG`; the emulator: `emu/emu_smoke.sh APK`. Take
 `DW4_PC-wt/thor.lock` first, md5 the app's files, install only with `install -r` while the app is not running.
+
+## Stage 4: the review's findings (19.11.2026)
+
+The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the code first. Scripts and logs in
+`build/i51/` (`p5.sh` and on), the same resources and limits as stage 3.
+
+### Fixed
+
+| Finding | Fix |
+| --- | --- |
+| `adb_client.py` left `files/dw4args.allow` on the device (twice in the review), and an early stop (an argument the extra cannot carry, `--screenshot`, an adb error) left the folder and the tunnels | b2e2f3f4: the file is made right before `am start` and removed first in the `finally`; the folder, the tunnels made and the logcat reader in the same `try`; the app force-stopped only when the run started it |
+| `OnlineHttps`: a request registered before its connection existed was not cancelled by `onStop` (AOSP's `disconnect()` does nothing then) | de481f94: `connect()` explicitly, the background flag read again right after it |
+| `OnlineHttps`: no limit for the name lookup and for sending (HttpURLConnection's write timeout is none) | de481f94: a watchdog closes the connection after 2 x 5 s for lookup and connect and 15 s for the body (WinHTTP's limits); "the server did not answer in time" |
+| `java_https` wiped the fields but not the body (a login's password) | 9d5d8f9d: the body's array wiped too; the comment says what cannot be wiped (the Java Strings) |
+| CharacterSync: a lost answer (status 0, e.g. `onStop`'s cancel) with a newer save waiting sent the newer save on the old revision: 409, "saved on another PC", uploads stopped | 6752dea8: the lost save goes again first (`resend_`; the server's replay rule answers it), the newer one after it; `online_character_tests` `lost_answer_with_a_newer_save_waiting` |
+| The Lua host's `V<x,y,z>` strings from the host's printf, read back by sscanf (a NaN: "-nan(ind)" vs "nan", another heap count) | 0c982675: `dw4::sim::vector_text` / `parse_vector_text` (to_chars / from_chars); `msl_math_tests` `vector_rules` (the NaN text; the parser against UCRT's sscanf over 30,000 texts) |
+| "this PC" / "another PC" in the online character's, the cloud's and the relay's texts on Android; the device name "DW4_PC"; the refusal banner's doubled start | 0fd4e2a5: `online/machine_words.hpp` ("this device" on Android, "another PC or device", the device name "DW4_PC Android"); the banners show the refusal alone |
+| The recovery code's Copy without the sensitive flag | dcfa7057: `copy_secret`: Android `ClipDescription.EXTRA_IS_SENSITIVE` (DW4Activity.copySecretText), Windows the clipboard history / cloud exclusion formats |
+| PLAYER_GUIDE promised LAN "whichever hosts" while a player cannot start LAN on Android | 8f6c629f: PLAYER_GUIDE and ANDROID.md say LAN starts on Android only through a developer's adb run for now (a Host / Join page is left) |
+
+### Not changed (left, with the reason)
+
+- **A Host / Join page for Android** (the review's first finding, should_fix): a feature (an address field, the
+  runtime start of the test runs' `DW4_MENU_HOST` / `DW4_MENU_JOIN` path, its UI test), not a fix of this stage; the
+  docs no longer promise it.
+- **The lifecycle during a world session** (HOME, screen off, the app switcher, a context loss while in an instance;
+  should_fix, not verified): needs a test run that sends the app to the background mid-session (the emulator: the
+  Thor's rules allow no HOME key on the owner's device); the relay's LagLeave (10 s) and idle timeout (60 s) decide
+  what a long pause means. Not run in this stage.
