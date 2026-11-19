@@ -428,3 +428,18 @@ come from that reading as much as from the user's games.)
   0.2.1 release game (int-021's `rel`, LAN 43) joins: the PC "Rejected: Your game is older than the host's: update it
   to play together (LAN version 43, the host's 44)." (exit 1), the Thor's waiting line "A player with an older game
   could not join: it needs an update (LAN version 43, yours 44)."
+- **The forms and the cloud backup on the Thor** (`build/i51/thor_forms.sh`: `i51_server.py`, this worktree's server
+  with run.py's throw-away certificate and its own mysqld on 3770, HTTPS and relay through `adb reverse`; the transport
+  lane's `ui_forms` script): the gate open over the pinned HTTPS; *Register* with *Remember me* (the recovery code
+  screen), *Log out*, a wrong password answered "User name or password is wrong.", *Log in* with *Remember me*, *Play*:
+  the relay's WELCOME (member 1), the home instance, *Leave*: "You went offline.". F1 > Saves > Cloud backup
+  (`DW4_MENU_CLOUD`) with k5's checkpoint in slot A: "Uploaded: cloud backup revision 1."; the download into an empty
+  card folder: "Cloud backup revision 1 is now your local save (slot A)."; the file pulled from the device is the
+  uploaded one (SHA-256 03c6ede2..., 90,176 bytes).
+- **The console F1 on the Thor**: a test run with `DW4_OPEN_MENU=1 DW4_MENU_PAGE=online` opened F1 at Online
+  ("menu: page online (opened)"; a test run without `--online-ui` has no online screens, the page says so), the Back
+  key closed it ("menu: closed (the Back key)") and opened it again ("menu: open (the Back key)"). With the online
+  screens (`--online-ui`, `ui/console_screens` without its pictures, `build/i51/thor_console.sh`): welcome, the login
+  form with its *Remember me* row (the script's three Downs to *Log in*: the row is there under Android's rules too
+  since the transport; the script was updated), home, Settings and B, Account and B, *Play* (the world at
+  home), the playing screen, *Go offline* with its question: "You went offline.", every step as the script expects.
