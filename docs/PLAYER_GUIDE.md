@@ -803,10 +803,11 @@ shown on the server's website with their rarity.
 - Every machine in a session must compute alike. The game computes the
   original's math itself (the same on every PC and on the Android version),
   so the CPU no longer matters; it checks that math once at start-up. If the
-  check fails, the game says "This PC cannot play online: its math does not
-  give the game's exact results, so a session with other players would part
-  (math self-test: ...)" after you log in, and refuses LAN sessions the same
-  way. Offline play is not affected.
+  check fails, the game says "Online play is not possible on this computer
+  (on Android: this device): its math does not give the game's exact
+  results, so a session with other players would part (math self-test:
+  ...)" after you log in, and refuses LAN sessions the same way. Offline
+  play is not affected.
 - Online play needs the same game release on every machine: a release older
   than the server's protocol gets "Update required" (since this release the
   online protocol is 51; release 0.2.1 and earlier play protocol 50 and
@@ -882,6 +883,11 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   since this release their game math is the same (LAN version 44). An
   Android build from before it plays LAN version 43 and is answered with the
   update text above.
+- On Android a LAN session cannot be started from the game yet: the app has
+  no command line, and its menus have no Host / Join entry. `--host` and
+  `--join` reach the app only through a developer's adb test run (a
+  debuggable build, see docs/ANDROID.md "dw4args"). A Host / Join entry in
+  the menu comes with a later update; online play works from the menus.
 
 ## Data Overflow (survival mode)
 

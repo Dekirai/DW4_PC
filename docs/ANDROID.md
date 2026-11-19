@@ -53,7 +53,14 @@ the platform's `javax.net.ssl` with the server's pins and the remembered
 login in the Android Keystore ("The online transport" below). Both are
 merged on `feat-android-det51` (round det51's integration stage,
 19.11.2026): online play, the online forms, the cloud backup and LAN play
-work on Android as on the PC.
+work on Android as on the PC. One gap: a player cannot start a LAN session
+on Android yet. LAN starts from `--host` / `--join` on the command line (the
+PC's menus lost the old Online tab's Host / Join too), and the app takes
+arguments only from a debuggable build's `dw4args` extra with
+`files/dw4args.allow` (adb `run-as`); the console F1 and the title menu
+offer no Host / Join. A Host / Join page (the test runs' `DW4_MENU_HOST` /
+`DW4_MENU_JOIN` path of `game_main.cpp`, with an address field) is left for
+a later stage; PLAYER_GUIDE says so.
 
 ## Decisions this port follows
 
