@@ -110,7 +110,9 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SERVER = os.path.join(REPO, "server", "DW4Online")
 WORK = os.path.join(HERE, ".work")
 MYSQL_BIN = r"C:\xampp\mysql\bin"
-BELOW_NORMAL = 0x00004000
+# The test processes' priority class: BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS with DW4_TEST_IDLE=1 (a run beside the
+# user's own programs: the clients, the server and the relay only take what the machine leaves).
+TEST_PRIORITY = 0x00000040 if os.environ.get("DW4_TEST_IDLE") == "1" else 0x00004000
 NO_WINDOW = 0x08000000
 NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: the server's own group (the harness never shares its console signals)
 PROTOCOL, DATA_HASH = 43, 1
@@ -179,7 +181,7 @@ class Stack:
         self.dir = os.path.join(WORK, time.strftime("run_%Y%m%d_%H%M%S"))
         os.makedirs(self.dir, exist_ok=True)
 
-    def spawn(self, argv, log, env=None, flags=BELOW_NORMAL | NO_WINDOW):
+    def spawn(self, argv, log, env=None, flags=TEST_PRIORITY | NO_WINDOW):
         f = open(log, "w", encoding="utf-8")
         p = subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT, env=env, creationflags=flags)
         self.procs.append((p, f))
@@ -320,7 +322,7 @@ def make_certificate(folder):
 def build():
     for proj in ("src/DW4Online.Server/DW4Online.Server.csproj", "tests/DW4Online.FakeClient/DW4Online.FakeClient.csproj"):
         subprocess.run(["dotnet", "build", os.path.join(SERVER, proj), "-nologo", "-v", "q", "--disable-build-servers"], check=True,
-                       creationflags=BELOW_NORMAL | NO_WINDOW)
+                       creationflags=TEST_PRIORITY | NO_WINDOW)
 
 
 def dll(project, name):
@@ -405,7 +407,7 @@ def start_server(stack, connection, extra=None, name=""):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=1)
     argv, env = ["dotnet", server_dll(), "--settings", path], dict(os.environ, ASPNETCORE_ENVIRONMENT="Production", DOTNET_gcServer="0")
-    proc = stack.spawn(argv, os.path.join(folder, "server.out"), env=env, flags=BELOW_NORMAL | NO_WINDOW | NEW_GROUP)
+    proc = stack.spawn(argv, os.path.join(folder, "server.out"), env=env, flags=TEST_PRIORITY | NO_WINDOW | NEW_GROUP)
     if not wait_port(https, 60) or not wait_port(relay, 30):
         raise RuntimeError("the server did not start (see %s)" % os.path.join(folder, "server.out"))
     base = "https://127.0.0.1:%d" % https
@@ -434,7 +436,7 @@ def restart_server(stack, base, kill=False, down=0.0):
     time.sleep(max(0.0, down))
     srv["starts"] += 1
     srv["proc"] = stack.spawn(srv["argv"], os.path.join(srv["folder"], "server%d.out" % srv["starts"]), env=srv["env"],
-                              flags=BELOW_NORMAL | NO_WINDOW | NEW_GROUP)
+                              flags=TEST_PRIORITY | NO_WINDOW | NEW_GROUP)
     if not wait_port(srv["https"], 60) or not wait_port(srv["relay"], 30):
         raise RuntimeError("the restarted server did not start (see %s)" % srv["folder"])
 
@@ -2161,7 +2163,7 @@ def main():
         os.makedirs(out, exist_ok=True)
         return subprocess.run(["dotnet", dll("tests/DW4Online.FakeClient", "DW4Online.FakeClient.dll"), "matrix", "--ports", a.ports,
                                "--warmup", a.warmup, "--seconds", a.seconds, "--out", os.path.join(out, "matrix.json"), "--md",
-                               os.path.join(out, "matrix.md")], creationflags=BELOW_NORMAL | NO_WINDOW).returncode
+                               os.path.join(out, "matrix.md")], creationflags=TEST_PRIORITY | NO_WINDOW).returncode
     if a.scenarios[:1] == ["ui"]:
         wanted_ui = [sc for sc in ui_scenarios() if len(a.scenarios) == 1 or sc["name"] in a.scenarios[1:]]
         unknown = [n for n in a.scenarios[1:] if n not in {sc["name"] for sc in ui_scenarios()}]
