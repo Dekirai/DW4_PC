@@ -608,3 +608,148 @@ fingerprint. The det pair stays 4004f056 / 396cb219 on the PC.
   APK, det_android.sh on the Thor after the vector texts' change (finite values keep their text; the mixed runs'
   STATEHASHes agree).
 - The release stage: the server's version (0.2.1 with protocol 51), the player APK's pins.
+
+## Stage 5: closing checks (19.11.2026)
+
+The open checks of stages 3 and 4, in this order: det on the Thor at the head, W1's stall and A51L, the PC's checks,
+the lifecycle on the emulator. Scripts and logs in `build/i51/` (`p8.sh`, `emu/emu_life.sh`, `st/`,
+`starve_probe.py`), the same resources and limits as stages 3 and 4. Not merged into main, not pushed.
+
+### W1's stall of stage 3 was the PC
+
+Stage 3's W1 repeat (`run_20261119_145933`, still in `tools/online_test/.work`) read as if the Thor's game thread
+had stood still for 7.6 s after its gate PLAN. The run's own logs say otherwise:
+
+- the relay's world log: b's PLAN at 104,099.8 ms; then b's CHOICE back (the plan-timeout's withdrawal), its HEADING
+  and BARRIER and its CHOICE join (the loading form's answer, the relay's PROMPT_HOLD before it) all between 111,735
+  and 111,739 ms, although b sent them over 6.6 s (its online log: the timeout at 15:01:24.931, the park at 15:01:28.669, the
+  loading form at 15:01:31.577, device clock): b's frames reached the relay late and in one burst, and the OPTIONS
+  for the PLAN did not reach b within the 1.0 s plan wait;
+- b's online log: 935 passes a second, the longest pass 15 ms in the 10 s window of the timeout: its game thread ran;
+- a's online log (the PC client): a window of 19 s instead of 10 with "longest pass 12917 ms" ending at 15:01:28.946,
+  the relay's quiet stretch inside it. Every other long pass of the det51 runs (1.2 to 6.1 s: W10, W4c, W7f on
+  18.11, A51L's a on 19.11) is a PC client's; the Thor's b never had a pass of 1 s.
+
+So the PC's test processes stood still: run.py starts the clients, the server and the relay at idle priority beside
+the owner's programs (`DW4_TEST_IDLE=1`, the hard limits), and the machine left them waiting. The logcat suspect is
+ruled out by size: a whole W1 run writes about 38 KB of the app's lines (A51L's 11 minutes about 130 KB), nowhere
+near a pipe's 64 KB, and liblog's writer socket does not block on a busy logd. Nothing in the game to fix: b's
+fallback (the press goes out, the loading form) is the design. What changed: run.py notes every client that stood
+still for 2 s or longer in one pass (`stall_notes`: "a stood still: N pass(es) of 2000 ms or longer, the longest
+...": wall-clock rules may have failed by the machine's load; `test_run_verdicts.py`), and `starve_probe.py` (an
+idle-class process that logs its own late wake-ups) ran beside this stage's Thor runs. Raising only the server's
+class to below normal (it uses little processor time) would keep the relay's clock steady; not done, the hard limits
+say idle.
+
+### The lifecycle steps of the harness
+
+`adb_client.py` runs a client's `"android_lifecycle"` steps (run.py hands them over as the spec's `"lifecycle"`):
+each `{"after": REGEX, "do": [ACTION, ...]}` once, in order, at the first line of the client's log after the
+previous step's that matches; actions `home`, `front` (am start of the singleInstance activity: the running one comes
+back), `screen_off`, `screen_on` (with the emulator's keyguard dismissed), `switcher`, `wait SECONDS`, each logged
+as `adb-client: lifecycle: ACTION` before it is sent. Only on an `emulator-` serial: with any other serial the run
+stops before it touches the device (a device's HOME and power keys are its owner's). `test_adb_lifecycle.py` (6
+tests, a fake adb): the refusals, and the steps once, in order, at their lines. Scenario `A51b` (`requires`
+`android_emulator`): W4's co-arrival, then b's HOME and back after 3 s, the screen off and on after 3 s, the app
+switcher and back after 3 s while sealed (each return with a lost OpenGL context: `DW4_TEST_CONTEXT_LOSS=background`),
+then HOME for 15 s, longer than `Relay:LagLeaveSeconds` (10 s): the relay's `lag_leave`, b's notice "You were taken
+out of the group; you continue on your own and meet again at the next stage." and b playing on alone; a plays on as
+host.
+
+### Checks of stage 5 (as they ran)
+
+- **The Thor** (lock `DW4_PC-wt/thor.lock`; awake, no keyguard, the app not running; the md5 of the app's files before
+  the first action, `thor/md5_*_s5_before.txt`, the same as stage 4's after; the installed APK was stage 4's player
+  APK d79629b3):
+  - **det at the head** (`p4.sh detelf detthor`): `dw4_det` for arm64-v8a built from e1d04eaa (`detelf.sh`, 4 jobs,
+    idle; stripped md5 7127c89e: the vector texts' change 0c982675 is in it), `det_android.sh` twice: all four runs
+    4004f056 / audio 396cb219, the PC's pair; `/data/local/tmp/dw4c` removed.
+  - the arm64 profile APK with the development override (stage 4's `apk.sh profdev`, b9600871, the head's code: only
+    notes changed since 5dfc4a49) by `install -r` while the app was not running; the files unchanged after it.
+  - **W1** (`tg.sh s5_w1 W1 --no-build`, the Thor as b, with `starve_probe.py` beside it): **passed**: the gate form
+    preselected a's row ("prompt open form=gate ... rows=[1:...:loading:1:stag0101]") and b joined at the entrance; 101
+    fingerprint ticks, none differ, 6,000 shared ticks; the longest pass of either client 153 ms; the probe: no
+    wake-up later than 300 ms.
+  - **A51L** with a's corrected script (`tg.sh s5_a51l A51L --no-build`): **passed**: 40,020 shared ticks (11 minutes),
+    668 fingerprint ticks compared, none differ, no `statehash_mismatch` or `checkpoint_suspect`; the longest pass 25
+    ms; the probe: no late wake-up.
+  - **The end** (`thor_final.sh`): the player's profile APK (the development override off; stage 4's `apk.sh prof`
+    d79629b3, the head's code) by `install -r` while the app was not running; the md5 of every file of the external
+    files (the disc copy, `settings.ini`, the saves, the language pack) and of the internal folder are the ones
+    before (`thor/md5_*_s5_after.txt`); `files/` holds only `saves/`, no `dw4args.allow`, no `dw4test`; no tunnel;
+    `/data/local/tmp` empty; the lock removed.
+- **The emulator** (`p8.sh emu`: `emu/emu_life.sh`, dw4cux33 headless `-read-only`, port 5594, booted in about 30 s;
+  the x86_64 debug APK with the development override, stage 4's `apk.sh devx86` 1ea355dc, the head's code, by
+  `install -r`; run.py `--android-client b --adb-serial emulator-5594`, mysqld 3770, ports 61000-61039; stopped by
+  `emu kill`):
+  - **A51b**, first run: everything as expected but the context loss: a test run without pictures opens no window,
+    so there was no OpenGL context to lose (no "lifecycle: test:" line); the scenario's b got `DW4_RENDER=1` (a test
+    run that draws, hidden on the PC; on the device its own window) and the expectation of "the OpenGL context was
+    recreated".
+  - **A51b**, second run: **passed** (82 fingerprint ticks compared, none differ, 4,860 shared ticks). HOME: "lifecycle:
+    in the background", the Java side's "online: the app went to the background: HTTPS requests are cancelled until
+    it is back (0 running)"; back after 3 s: "HTTPS requests go out again", "lifecycle: test: the OpenGL context
+    destroyed in the background (DW4_TEST_CONTEXT_LOSS)", "the OpenGL context was recreated", "the game goes on", and
+    b stayed in the stage group and caught up (its sealed ticks went on; a counted present=2). The screen off and on:
+    the same. The app switcher: only the focus went (`onWindowFocusChanged(false)`, `onPause` / `onResume` when it
+    came back); SDL pauses in `onStop`, so the game ran on in the switcher, as in a split screen. HOME for 15 s: the
+    relay's `lag_leave` (why `streak`, 10.1 s; the first run's `lag_debt`, 10 s), b's "online-trace: alone", the
+    notice "You were taken out of the group; you continue on your own and meet again at the next stage.", b played on
+    alone, a "b left the group" and "a played on as host". When b left the room its online character went up again
+    over HTTPS (revision 2, the server accepted it). No fatal line, no crash. The relay raised b's input delay after
+    each return (`delay_event`: 2 to 9 ticks without drawing, up to 15 with the emulator's software GL drawing) and
+    lowered it only slowly; b's frame log notes "b stood still" for the times the app was in the background (run.py's
+    new note, expected there).
+- **W22** (`p8.sh w22`, the protocol 48 client `dw4_old48_dev.exe` e527c2cf, the gate lane's copy): **passed**: "online:
+  Update required: the server needs a newer version of the game.", `/api/v1/rooms` 410.
+- **D51a** (int-021's DEV build `build/r021/dev`, 2c34346b, online protocol 50, as the old client): first run a
+  harness error ("seed_story needs a card for the room's creator a": the refused old client is the first client,
+  without a card); with k5 for a (it only seeds its account's story; the client is turned away before it reads it):
+  a's "dw4_021_dev: online: Update required: the server needs a newer version of the game." as expected, but b's
+  script did not finish: the scenario's 1,500 frames end in the title (b reaches home at frame 1,958); 4,000 frames.
+  Again (`p8.sh d51a`): **passed**: a's "Update required", b home on this build.
+- **A 51 client at a 50 relay** (new scenario `D51b`, `requires` `old_server`; run.py `--server-root` int-021's
+  `server/DW4Online`, its Debug build of 18.11 there, relay protocol 50, `--server-has-story`): **passed**: the client
+  stops at its start with "online: The server runs another version of the game's online protocol (this game's is
+  51): the game or the server needs an update." (the 0.2.1 relay's ERR protocol); its script never ran.
+- **The save state suite** (`p8.sh st`: int-021's private copy of the suite in `build/i51/st`, a copy of the head's
+  `rel` 37badd04, three runs at a time at nice 19): English 17 of 17 and German 17 of 17 identical after loading
+  with a loaded state (German: int-021's local language pack, game.tsv b96952d3, 4,515 texts, 0 rejected).
+- **The server** (`p8.sh srv`: `srv.sh sln unit it`, idle; the first run of the server's tests in det51 since the
+  gate lane's of 18.11): the solution's Debug build 0 warnings, 0 errors; unit tests 718 of 718; integration tests
+  (own mysqld 3771 from a fresh `build/i51/it-mysql`, test ports 61050-61099, SQL SHUTDOWN afterwards) 155 passed, 3
+  skipped, 0 failed (58 s).
+- **The harness's own tests**: `python -m unittest discover -s tools/online_test -p "test_*.py"` 24 of 24 (the new
+  `test_adb_lifecycle.py` 6, `test_run_verdicts.py` 13 with the stall note's).
+- Afterwards: no emulator, mysqld, server, client, gate or Gradle of this stage left (Gradle did not run: the APKs of
+  stage 4 are the head's code); the det WAVs, the server tests' artifacts and their mysqld data, the save state runs,
+  the exe copies and this stage's scenario run folders deleted.
+
+### The result of stage 5
+
+Every open check of stages 3 and 4 ran and passed: the det pair 4004f056 / 396cb219 on the Thor with a `dw4_det` of
+the head (the vector texts' change in it); W1 on the Thor (the gate form, 101 fingerprint ticks equal) and A51L with
+a's corrected script (40,020 shared ticks, 668 fingerprint ticks, all equal, no STATEHASH mismatch); D51a, W22 and
+the new D51b (old clients and an old server, each side told what to update); the save state suite 17 of 17 in both
+languages; the server's unit and integration tests. W1's stall of stage 3 was not the Thor and not logcat: the PC's
+idle-priority test processes stood still (a's 12.9 s pass, the relay's quiet 7.6 s), so nothing in the game changed;
+run.py now names such passes. The lifecycle during a world session ran on the emulator for the first time (A51b):
+back from HOME, the screen and the app switcher within the lag rule's 10 s b stays in its stage group, a lost
+OpenGL context comes back, HTTPS requests are held in the background and go out again; away 15 s, the relay takes b
+out with a clear notice and b plays on alone. Fixes of this stage are in the harness only (09c24c03, 7419a4ca,
+8c418596).
+
+### Left after stage 5
+
+- A Host / Join page for LAN on Android (stage 4's; the docs say LAN starts there only through adb for now).
+- After a return from the background the relay raised b's input delay (2 to 9 ticks, up to 15 with the emulator's
+  software drawing) and brought it down only slowly; whether a player on a real device feels that after a short HOME
+  needs a device run (the Thor's rules allow no HOME key; the owner could try it by hand).
+- An HTTPS request in flight at `onStop` was not provoked in A51b (0 running at each stop): the cancel of a running
+  request (stage 4's de481f94) has not run on a device yet; the upload after the long pause went through.
+- The scenario harness starts the server and the relay at idle priority with `DW4_TEST_IDLE=1`; a starved relay
+  breaks wall-clock rules for every client (W1's plan wait). Below normal for the server alone (little processor
+  time) would keep its clock steady; the hard limits say idle, so it is left as it is.
+- Not built in this stage: the arm64 debug APK. The scenario run folders of stages 1 to 4 (`tools/online_test/.work`,
+  about 300 MB) were left for their owners.
+- The release stage: the server's version (0.2.1 with protocol 51), the player APK's pins.
