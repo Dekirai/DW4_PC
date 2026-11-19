@@ -378,3 +378,18 @@ scenario's loopback server through `adb reverse` (the API's and the relay's port
 the client's log, its online log and card folder copied back, the tunnels and the folder removed afterwards. Its
 password has no spaces (the extra is split at white space). New scenarios for a mixed pair: `A51g` (go along: W31's
 first part with two clients) and `A51L` (W4's co-arrival, then 40,000 sealed ticks together: the long run).
+
+### Checks of stage 3 (as they ran)
+
+Load limits of 19.11: one heavy step at a time, idle priority, native builds -j4, Gradle `-Pdw4.nativeJobs=4`, at most
+3 game processes. The load gate is `build/i51/gate2.ps1`: one sample a minute of the machine's processor time
+(`Win32_PerfFormattedData_PerfOS_Processor`, `_Total`) and the free RAM, open after two samples below 40 % with 6 GB
+free, giving up after 20 minutes. (`Win32_Processor.LoadPercentage`, the sample of the lanes' `gate1.ps1`, read 71-76 %
+on this machine while its processor time was 7-17 % and no game ran: the gate lane's two give-ups of 19.11 may have
+come from that reading as much as from the user's games.)
+
+- **Builds** (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_1.log`): no error; `dev` md5 b348d4ea
+  (the scenarios' client), `rel` 103b65ab.
+- **ctest** in `dev`: 85 of 85 (`logs/ctest_dev_1.log`; int-021's 81, `msl_math`, `msl_math_vectors`, `netplay` 25
+  checks, `online_transport` 41; `online_cpu_gate` 49 checks).
+- **det.sh** twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219 (`logs/det.log`).
