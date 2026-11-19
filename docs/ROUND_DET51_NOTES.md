@@ -222,7 +222,7 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
 - **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
 - **Scenarios not run** (`marathon1.sh m_d51 m_ui m_w22 m_w1`, `logs/marathon.log`): the load gate gave up twice
   after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the user played), so no
-  scenario started and the marathon ended (`scen_m_d51_gate.log`, `scen_m_d51_rep...` none). Not run in this lane:
+  scenario started and the marathon ended (`scen_m_d51_gate.log`). Not run in this lane:
   D51a (a 0.2.1 client's "Update required" at a 51 server; the server side of it is in the integration tests: 50 is
   refused by the version gate, the status, the login, the world entry and the relay handshake), the UI scenarios
   `ui console_screens console_card console_goalong` (the console Online page against the loopback server, never run:
