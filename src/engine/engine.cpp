@@ -1,5 +1,6 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
+#include "dw4/sim_format.hpp"
 #include "online_detail.hpp"
 #include "dw4/engine/online_membership.hpp"
 
@@ -54,8 +55,7 @@ void parse_packet_arguments(std::string_view text, Packet& packet) {
             }
             case 'V': {
                 Vec3f v{};
-                std::string copy(piece.substr(1));
-                std::sscanf(copy.c_str(), " < %f , %f , %f > ", &v.x, &v.y, &v.z);
+                dw4::sim::parse_vector_text(piece.substr(1), v.x, v.y, v.z);
                 packet.vectors.push_back(v);
                 break;
             }

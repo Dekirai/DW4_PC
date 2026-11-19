@@ -27,6 +27,7 @@
 #include "dw4/sim_math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -374,6 +375,63 @@ void format_rules() {
 #endif
 }
 
+// dw4::sim::vector_text / parse_vector_text: the engine's "V<x,y,z>" (the Lua
+// host's position strings and their reading), never the host's printf /
+// sscanf.
+void vector_rules() {
+    using dw4::sim::parse_vector_text;
+    using dw4::sim::vector_text;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    check(vector_text(1.5f, -0.0078125f, 0.0f) == "V<1.500000,-0.007812,0.000000>", "vector_text: %f's digits and tie");
+    check(vector_text(nan, -nan, 2.0f) == "V<nan,nan,2.000000>", "vector_text: one NaN text on every platform");
+    const auto read = [](const char* text) {
+        float v[3] = {7, 7, 7};
+        parse_vector_text(text, v[0], v[1], v[2]);
+        return std::array<float, 3>{v[0], v[1], v[2]};
+    };
+    check(read("<1.5,-2,3e2>") == std::array<float, 3>{1.5f, -2.0f, 300.0f}, "parse: plain");
+    check(read(" < +1.5 , 2 ,	3 > ") == std::array<float, 3>{1.5f, 2.0f, 3.0f}, "parse: white space and '+'");
+    check(read("<1,x,3>") == std::array<float, 3>{1.0f, 7.0f, 7.0f}, "parse: stops at the first bad number");
+    check(read("1,2,3") == std::array<float, 3>{7.0f, 7.0f, 7.0f}, "parse: no '<'");
+    const auto nan_read = read("<nan,-nan(ind),1>");
+    check(nan_read[0] != nan_read[0] && nan_read[1] != nan_read[1] && nan_read[2] == 1.0f, "parse: both NaN texts");
+#ifdef _MSC_VER
+    // The same floats as UCRT's sscanf over the texts vector_text makes and a few hand-written forms.
+    Sweep rng{91};
+    long long differs = 0;
+    const char* forms[] = {"<%s,%s,%s>", " < %s , %s , %s > ", "<+%s,%s,%s>", "<%s ,%s, %s>"};
+    for (int i = 0; i < 30000; ++i) {
+        float c[3];
+        for (float& f : c) {
+            switch (rng.next() % 3) {
+            case 0: f = float(std::int64_t(rng.next() % 2000001) - 1000000) / 128.0f; break;
+            case 1: f = float(std::ldexp(double(rng.next() >> 11) * 0x1p-53, int(rng.next() % 40) - 20)); break;
+            default: f = std::bit_cast<float>(std::uint32_t(rng.next()));
+            }
+            if (!std::isfinite(f)) f = 0.25f;
+        }
+        std::string text = vector_text(c[0], c[1], c[2]).substr(1);
+        if (i % 5 == 4) {
+            // (Shorter digit strings in other forms: %.9g of each, which strtof rounds back.)
+            char a[32], b[32], d[32], buffer[160];
+            std::snprintf(a, sizeof a, "%.9g", double(c[0]));
+            std::snprintf(b, sizeof b, "%.5g", double(c[1]));
+            std::snprintf(d, sizeof d, "%.12e", double(c[2]));
+            std::snprintf(buffer, sizeof buffer, forms[rng.next() % 4], a, b, d);
+            text = buffer;
+        }
+        float want[3] = {7, 7, 7};
+        std::sscanf(text.c_str(), " < %f , %f , %f > ", &want[0], &want[1], &want[2]);
+        const auto got = read(text.c_str());
+        for (int k = 0; k < 3; ++k)
+            if (std::bit_cast<std::uint32_t>(got[std::size_t(k)]) != std::bit_cast<std::uint32_t>(want[k]) && ++differs <= 5)
+                std::printf("parse_vector_text(\"%s\") [%d]: %a against sscanf's %a
+", text.c_str(), k, double(got[std::size_t(k)]), double(want[k]));
+    }
+    check(differs == 0, "parse_vector_text = UCRT's sscanf over 30,000 texts (" + std::to_string(differs) + " differ)");
+#endif
+}
+
 void arguments(const std::string& name, Sweep& s, int i, double& x, double& y) {
     const int k = i & 3;
     y = 0;
@@ -517,6 +575,7 @@ int main(int argc, char** argv) {
         sim_rules();
         fma_rules();
         format_rules();
+        vector_rules();
         conversion_sites();
         self_test();
         sweeps();
