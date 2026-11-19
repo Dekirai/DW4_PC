@@ -552,3 +552,22 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
 - **The PC's F1 pictures** (`f1cmp.sh`, 20 pictures, all shot in this worktree's folder): the head's `rel` against
   stage 3's (799e95ff, after the transport's merge) 20 of 20 identical, against the gate lane's (6317b3a7, before it)
   20 of 20 identical.
+- **The Thor** (lock `DW4_PC-wt/thor.lock`; awake, no keyguard; the md5 of the app's files before the first action,
+  `thor/md5_*_s4_before.txt`, the same as stage 3's after): the arm64 profile APK with the development override at
+  5752830f's code (`apk.sh profdev`, md5 b9600871, 3 min) by `install -r` while the app was not running; the files
+  unchanged after the install.
+  - **The forms and the cloud backup** (`thor_forms.sh` without its F1 part; the new HTTPS path: the explicit
+    `connect()`, the watchdog, the device name "DW4_PC Android"): register with Remember me, log out, the wrong
+    password, log in, Play (the world at home), leave: every step as expected; the cloud upload "Uploaded: cloud backup
+    revision 1.", the download "Cloud backup revision 1 is now your local save (slot A)."; the file pulled from the
+    device is the uploaded one (SHA-256 03c6ede2..., 90,176 bytes).
+  - **The recovery code's Copy** (`thor_copy.sh`, `thor_ui_copy.txt`: a new account, the console F1's registered
+    page, A on Copy, Down, A on I saved it): "online: the recovery code is in the clipboard (kept out of the clipboard
+    history)" (DW4Activity.copySecretText returned true), then home and logged in.
+  - **A51g with the Thor as a** (`scen_thor_a.sh`: run.py `--android-client a`; the PC's b joins the Thor's instance
+    by the gate and goes along to the Thor's dng204b1 entrance, so the PC restores the Thor's states): **passed**
+    (265 s on the device), 133 fingerprint ticks compared, none differ, 7,860 shared ticks, no `statehash_mismatch`;
+    the harness's new cleanup left nothing on the device (`files/` held only `saves/` afterwards).
+  - **LAN into a stage** (`lan_thor2.sh`: `--stage stag0101` on the host, the guest starts the host's stage, 3,000
+    frames, the stage started at frame 342 with 2 members): the Thor hosts, the PC joins: both final fingerprint
+    b4a4e2831e936e21; the PC hosts, the Thor joins: both b4a4e2831e936e21; the data hash 1c693d45198dd6c1 on both.
