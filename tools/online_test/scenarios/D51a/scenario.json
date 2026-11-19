@@ -3,7 +3,7 @@
   "world": true,
   "autochoice": "first",
   "seed_story": true,
-  "frames": 1500,
+  "frames": 4000,
   "timeout": 400,
   "min_shared_ticks": 0,
   "requires": [
@@ -22,6 +22,7 @@
       "name": "a",
       "script": "a.script",
       "exe": "{old_exe}",
+      "card": "k5",
       "start": 0,
       "refused": true
     },

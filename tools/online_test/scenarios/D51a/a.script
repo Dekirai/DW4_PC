@@ -1,2 +1,3 @@
-# D51a, a: a client of release 0.2.1 (online protocol 50): turned away at its start by the protocol 51 server.
+# D51a, a: a client of release 0.2.1 (online protocol 50): turned away at its start by the protocol 51 server. (Its card
+# k5 only seeds its account's story: seed_story starts from the first client's card; a never reads it.)
 idle until frames>=1200

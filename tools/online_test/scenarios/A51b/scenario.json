@@ -1,5 +1,5 @@
 {
-  "desc": "the app's lifecycle in a world session (round det51 stage 5: a PC and an Android emulator, --android-client b on an emulator serial): W4's co-arrival in stag0101 (a hosts), then b's app goes to the background while sealed (DW4_TEST_CONTEXT_LOSS=background: each return finds its OpenGL context lost): HOME and back after 3 s, the screen off and on after 3 s, the app switcher and back after 3 s (each back within Relay:LagLeaveSeconds: b stays in the stage group and catches up), then HOME for 15 s (longer than the lag rule's 10 s): the relay takes b out (lag_leave), b plays on alone with the player's notice; nothing crashes, a plays on as host",
+  "desc": "the app's lifecycle in a world session (round det51 stage 5: a PC and an Android emulator, --android-client b on an emulator serial): W4's co-arrival in stag0101 (a hosts), then b's app goes to the background while sealed (DW4_RENDER=1: the test run draws, so it has an OpenGL context; DW4_TEST_CONTEXT_LOSS=background: each return finds it lost): HOME and back after 3 s, the screen off and on after 3 s, the app switcher and back after 3 s (each back within Relay:LagLeaveSeconds: b stays in the stage group and catches up), then HOME for 15 s (longer than the lag rule's 10 s): the relay takes b out (lag_leave), b plays on alone with the player's notice; nothing crashes, a plays on as host",
   "world": true,
   "autochoice": "first",
   "seed_story": true,
@@ -23,6 +23,7 @@
       "start": 3,
       "seed_story": true,
       "env": {
+        "DW4_RENDER": "1",
         "DW4_TEST_CONTEXT_LOSS": "background"
       },
       "android_lifecycle": [

@@ -8,6 +8,7 @@ b: online: the app went to the background: HTTPS requests are cancelled
 b: adb-client: lifecycle: front
 b: online: the app is in front again: HTTPS requests go out again
 b: lifecycle: test: the OpenGL context destroyed in the background
+b: lifecycle: the OpenGL context was recreated
 b: lifecycle: the game goes on
 b: online-script: step .* log: back from home
 b: adb-client: lifecycle: screen_off
