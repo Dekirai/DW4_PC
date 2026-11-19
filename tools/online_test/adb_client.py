@@ -213,6 +213,17 @@ def main():
             for f in names:
                 dev.pull_file("%s/tickstate/%s" % (rel, f), os.path.join(target, f))
             say("%d tick states copied back" % len(names))
+        # The online folder (the online card cache, round G-core's own story checks) back where the PC client's would be.
+        folder = next((argv[k + 1] for k in range(len(argv) - 1) if argv[k] == "--online-folder"), None)
+        if folder:
+            listing = dev.as_app("cd %s/online && find . -type f" % rel, check=False).split()
+            for f in listing:
+                sub = f[2:] if f.startswith("./") else f
+                if not sub or " " in sub:
+                    continue
+                os.makedirs(os.path.dirname(os.path.join(folder, sub)) or folder, exist_ok=True)
+                dev.pull_file("%s/online/%s" % (rel, sub), os.path.join(folder, sub))
+            say("%d files of the online folder copied back" % len(listing))
         # The card folder back where the PC client's would be (the own story checks read it).
         card = next((argv[k + 1] for k in range(len(argv) - 1) if argv[k] == "--card-dir"), None)
         if card:
