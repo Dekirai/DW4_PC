@@ -338,3 +338,43 @@ transport" (`online_refusal_for(https_transport, development_server, self_test_f
 - Pins for a player APK: as on the PC, the APK takes the pins from `local/online_pins.txt` of the checkout that builds
   it (or `-DDW4_ONLINE_PINS`); a worktree without that file builds an APK that refuses every server (fail closed, as
   this lane's APKs). Neither Gradle nor `build.ps1` has a switch for `DW4_ONLINE_REQUIRE_PINS` yet.
+
+## Stage 3: the integration and the device checks (19.11.2026)
+
+Branch `feat-android-det51` (worktree `DW4_PC-wt/det51`); scripts, builds and logs in `build/i51/` (gitignored; the PC
+builds stay in `build/m51/`); own mysqld 3770 (scenarios) and 3771 (the server's integration tests), loopback ports
+61000-61099 (scenarios 61000-61039, LAN 61040-61049). Not merged into main, not pushed.
+
+### The merges
+
+1. **main c67f77d6** (release 0.2.1 as shipped on 18.11: int-021 after 2f44debd is the server's version 0.2.1, run.py's
+   180 s mysqld window and notes; the fix stage's code was in 2f44debd already): `--no-ff`, no conflict (3c5c9394).
+2. **det51-gate 4ddd201d** (protocol 51, the self-test gate on every platform, LAN 44 with one hello tag, the console
+   F1's Online page with the PC's screens, D51a and the console UI scenarios, run.py's `DW4_TEST_IDLE`): no conflict
+   (8f06bf0a).
+3. **det51-transport 18cc9d4d** (the HTTPS transport for Android: `javax.net.ssl` through JNI with the pins, the
+   Keystore login, the online forms and the cloud backup open on Android): seven conflicts (347d55d7):
+
+| File | Resolution |
+| --- | --- |
+| `online/cpu_gate.hpp` / `.cpp` | `online_refusal_for(https_transport, android, self_test_failure)`: the gate's signature (`android` names the machine "device" in the self-test's text) with the transport's rule: no transport, `kNoTransportRefusal` ("Online play is not available in this build (it has no HTTPS transport).") on every platform; `online_cpu_refusal()` asks `https_transport()` (the run-time answer: WinHTTP, the registered Java backend) instead of `kHttpsTransport`. Gone: `kAndroidRefusal`, `kAndroidCloudRefusal`, `kSimMathAwaitsProtocolBump`, `kProtocolBumpRefusal`, `kSelfTestRefusal`, `kCpuRefusal`, the LAN texts of the UX line. `cloud_refusal_for(https_transport)` as both lanes had it |
+| `tests/online_cpu_gate_tests.cpp` | `this_machine`: the build's rule with `https_transport()`; `online_rules`: no transport refused on both platforms, then the self-test's texts (PC, device); no "later update" in the online texts |
+| `src/game/console_pages.cpp` | the gate's Online page (the PC's screens; `F1Actions::has_lobby` is gone); both includes. Its *Remember me* follows `online::tokens_remembered()` (the gate's page had "Android keeps no login") and shows the platform's note (`remember_note()`, now shared with `online_ui.cpp`: the Keystore's text on Android, DPAPI's on the PC) |
+| `docs/ANDROID.md` | the status paragraph names both lanes and the integration; the gate's section without "until the transport comes"; the transport's section with the integrated gate |
+| `docs/CONSOLE_MENU.md` | the gate's Online row and table; the refusal is `kNoTransportRefusal` of a build without a transport, *Remember me* by `tokens_remembered()` |
+| `docs/ROUND_DET51_NOTES.md` | both lanes' sections one after the other |
+
+Also PLAYER_GUIDE's "The Android version plays online once it has its own connection ..." now says it plays online,
+LAN and the cloud backup with the PC's rules.
+
+### The Android client mode of the scenario harness
+
+`tools/online_test/run.py --android-client b --adb ADB --adb-serial SERIAL` plays client `b` of a game scenario on the
+device (`adb_client.py`): the PC client's arguments mapped onto the app's test run (the `dw4args` extra of a
+debuggable `DW4_ONLINE_DEV` APK with `files/dw4args.allow`; `--mute` always; every test switch as `--env`), its script,
+campaign card and card folder in `files/dw4test/<run>` of the app's internal storage (`run-as`; the user's
+`settings.ini`, saves and disc are never written: a `--smoke-test` run reads no settings and writes no profile), the
+scenario's loopback server through `adb reverse` (the API's and the relay's port), the app's logcat lines (tag DW4) as
+the client's log, its online log and card folder copied back, the tunnels and the folder removed afterwards. Its
+password has no spaces (the extra is split at white space). New scenarios for a mixed pair: `A51g` (go along: W31's
+first part with two clients) and `A51L` (W4's co-arrival, then 40,000 sealed ticks together: the long run).
