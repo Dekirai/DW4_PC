@@ -533,3 +533,13 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
   should_fix, not verified): needs a test run that sends the app to the background mid-session (the emulator: the
   Thor's rules allow no HOME key on the owner's device); the relay's LagLeave (10 s) and idle timeout (60 s) decide
   what a long pause means. Not run in this stage.
+
+### Checks of stage 4 (as they ran)
+
+- **The load gate** (`gate2.ps1`) waited 16 minutes at first (the user played: 2 GB free), then opened.
+- **Builds** at 5dfc4a49 (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_5.log`): no error; `dev` md5
+  1278c936, `rel` 37badd04.
+- **ctest** in `dev`: 85 of 85 (`logs/ctest_dev_5.log`; `online_character` 325 checks with the lost answer's,
+  `msl_math` 151 with `vector_rules`: the parser equals UCRT's sscanf over the 30,000 texts).
+- **det.sh** twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219 (the vector texts' change keeps the
+  pair).
