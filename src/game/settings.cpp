@@ -383,6 +383,8 @@ Settings Settings::parse(IniFile document) {
     settings.achievements = ini.get_bool("achievements", "enabled", settings.achievements);
     settings.achievement_popups = ini.get_bool("achievements", "popups", settings.achievement_popups);
     settings.net_indicator = ini.get_bool("online", "net_indicator", settings.net_indicator);
+    if (const int port = ini.get_int("lan", "port", settings.lan_port); port >= 1024 && port <= 65535) settings.lan_port = port;
+    if (const auto address = ini.get("lan", "address"); address && address->size() <= 255) settings.lan_address = *address;
     settings.screen2_mode = ini.get_or("screen2", "mode", "auto") == "off" ? Screen2Mode::off : Screen2Mode::automatic;
     {
         const std::string tab = ini.get_or("screen2", "tab", screen2_tab_id(settings.screen2_tab));
@@ -500,6 +502,8 @@ void Settings::store() {
     ini_.set_bool("achievements", "enabled", achievements);
     ini_.set_bool("achievements", "popups", achievement_popups);
     ini_.set_bool("online", "net_indicator", net_indicator);
+    if (lan_port != 52040 || ini_.get("lan", "port")) ini_.set_int("lan", "port", lan_port);
+    if (!lan_address.empty() || ini_.get("lan", "address")) ini_.set("lan", "address", lan_address);
     if (!data.empty()) ini_.set("data", "path", data.string());
     // Where the saves live, so settings.ini shows it.
     ini_.set("data", "save", save_file.generic_string());

@@ -212,6 +212,42 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
         } else if (host.show_menu) {
             host.menu_tab = "Online";
             if (!lobby.opened()) lobby.open();
+            if (arg(1) == "lan" && host.menu_section) *host.menu_section = "LAN";
+        }
+        return true;
+    }
+    // The LAN page (lan_page.hpp): the calls its buttons make.
+    if (c.rfind("lan-", 0) == 0 || c == "wait-lan" || c == "expect-lan") {
+        if (!host.lan || !host.lan_facts) fail("this run has no LAN page");
+        auto& page = *host.lan;
+        const lan::Facts facts = host.lan_facts();
+        if (c == "lan-host") {
+            page.port = std::atoi(arg(1).c_str());
+            if (w.size() > 2) page.players = std::atoi(arg(2).c_str());
+            page.host(facts);
+        } else if (c == "lan-join") {
+            page.address = arg(1);
+            std::snprintf(host.state.lan_address, sizeof host.state.lan_address, "%s", page.address.c_str());
+            host.state.lan_filled = true;
+            page.join(facts);
+        } else if (c == "lan-cancel") {
+            page.cancel();
+        } else if (c == "lan-leave") {
+            page.leave();
+        } else if (c == "wait-lan") {
+            timed(2, 60);
+            static const char* phases[] = {"idle", "hosting", "joining", "playing"};
+            const auto want = std::find(std::begin(phases), std::end(phases), arg(1));
+            if (want == std::end(phases)) fail("unknown phase " + arg(1));
+            return int(facts.phase) == int(want - std::begin(phases));
+        } else if (c == "expect-lan") {
+            std::string text;
+            for (std::size_t i = 1; i < w.size(); ++i) text += (i > 1 ? " " : "") + w[i];
+            bool found = page.error().find(text) != std::string::npos; // (the error under its button)
+            for (const auto& l : page.lines(facts)) found = found || l.text.find(text) != std::string::npos;
+            if (!found) fail("no LAN page line holds \"" + text + "\"");
+        } else {
+            fail("unknown command");
         }
         return true;
     }

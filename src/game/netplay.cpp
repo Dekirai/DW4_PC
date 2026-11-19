@@ -7,14 +7,22 @@
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "iphlpapi.lib")
+#endif
 using socket_handle = SOCKET;
 #define DW4_INVALID_SOCKET INVALID_SOCKET
 #else
 #include <arpa/inet.h>
+#include <cerrno>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using socket_handle = int;
@@ -22,6 +30,7 @@ using socket_handle = int;
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 
@@ -65,6 +74,51 @@ bool would_block() {
     return errno == EWOULDBLOCK || errno == EAGAIN;
 #endif
 }
+
+// A non-blocking connect that is still under way (connect's own answer).
+bool connect_pending() {
+#ifdef _WIN32
+    return WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+    return errno == EINPROGRESS || errno == EWOULDBLOCK;
+#endif
+}
+
+// Where a non-blocking connect is: 1 connected, 0 still under way, -1 failed
+// (refused, unreachable). Asked without waiting.
+int connect_state(socket_handle s) {
+#ifdef _WIN32
+    // (select, not WSAPoll: WSAPoll did not report a failed connect before Windows 10 2004.)
+    fd_set writable, failed;
+    FD_ZERO(&writable);
+    FD_ZERO(&failed);
+    FD_SET(s, &writable);
+    FD_SET(s, &failed);
+    timeval none{0, 0};
+    const int ready = select(0, nullptr, &writable, &failed, &none);
+    if (ready < 0) return -1;
+    if (ready == 0) return 0;
+    if (FD_ISSET(s, &failed)) return -1;
+#else
+    pollfd entry{s, POLLOUT, 0};
+    const int ready = ::poll(&entry, 1, 0);
+    if (ready < 0) return -1;
+    if (ready == 0) return 0;
+#endif
+    int problem = 0;
+#ifdef _WIN32
+    int size = sizeof problem;
+#else
+    socklen_t size = sizeof problem;
+#endif
+    if (getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&problem), &size) != 0) return -1;
+    return problem == 0 ? 1 : -1;
+}
+
+// How long a guest waits for the host's machine to answer its connect.
+constexpr auto kConnectWait = std::chrono::seconds(10);
+
+std::string where_text(const std::string& host, int port) { return host + ":" + std::to_string(port); }
 
 struct Writer {
     std::vector<std::uint8_t> out;
@@ -173,6 +227,8 @@ struct NetSession::Peer {
     int slot = -1;
     bool hello{};
     bool closed{};
+    bool connecting{}; // a guest's connect to the host is under way (nothing is sent before it is done)
+    std::chrono::steady_clock::time_point connect_until;
     std::vector<CardFile> cards;
     std::uint64_t last_frame{}; // highest input frame received
 };
@@ -211,7 +267,7 @@ bool NetSession::host(int port, int players, int delay, std::uint64_t data_hash,
     address.sin_port = htons(std::uint16_t(port));
     if (bind(s, reinterpret_cast<sockaddr*>(&address), sizeof address) != 0 || listen(s, 4) != 0) {
         close_socket(std::intptr_t(s));
-        error = "cannot listen on port " + std::to_string(port);
+        error = "Cannot host on port " + std::to_string(port) + ": another program may use it. Choose another port.";
         return false;
     }
     make_non_blocking(s);
@@ -229,34 +285,49 @@ bool NetSession::host(int port, int players, int delay, std::uint64_t data_hash,
 
 bool NetSession::join(const std::string& host_name, int port, std::uint64_t data_hash, std::vector<CardFile> card_a,
                       std::string& error) {
+    // (Only a machine whose math self-test passes: online/cpu_gate.hpp.)
+    if (const auto refusal = online::lan_refusal()) {
+        error = *refusal;
+        return false;
+    }
     addrinfo hints{};
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* found = nullptr;
     if (getaddrinfo(host_name.c_str(), std::to_string(port).c_str(), &hints, &found) != 0 || !found) {
-        error = "cannot find host " + host_name;
+        error = "Cannot find \"" + host_name + "\" on the network: check the host's address (its LAN page shows it).";
         return false;
     }
-    // (Only a machine whose math self-test passes: online/cpu_gate.hpp.)
-    if (const auto refusal = online::lan_refusal()) {
-        freeaddrinfo(found);
-        error = *refusal;
-        return false;
-    }
+    // The connect runs without blocking the game: poll() sees it done (then
+    // the hello goes out), refused or unanswered after kConnectWait, and the
+    // lobby says so (connect_error_).
     const socket_handle s = socket(found->ai_family, found->ai_socktype, found->ai_protocol);
-    const bool connected = s != DW4_INVALID_SOCKET && connect(s, found->ai_addr, int(found->ai_addrlen)) == 0;
+    bool pending = false;
+    if (s != DW4_INVALID_SOCKET) {
+        make_non_blocking(s);
+        const bool connected = connect(s, found->ai_addr, int(found->ai_addrlen)) == 0;
+        pending = !connected && connect_pending();
+        if (!connected && !pending) {
+            close_socket(std::intptr_t(s));
+            freeaddrinfo(found);
+            error = "Nobody is hosting at " + where_text(host_name, port) + ": check the address and the port, and that the host waits for players.";
+            return false;
+        }
+    }
     freeaddrinfo(found);
-    if (!connected) {
-        if (s != DW4_INVALID_SOCKET) close_socket(std::intptr_t(s));
-        error = "cannot connect to " + host_name + ":" + std::to_string(port);
+    if (s == DW4_INVALID_SOCKET) {
+        error = "cannot create a socket";
         return false;
     }
-    make_non_blocking(s);
     auto peer = std::make_unique<Peer>();
     peer->socket = std::intptr_t(s);
     peer->slot = 0; // the host
+    peer->connecting = pending;
+    peer->connect_until = std::chrono::steady_clock::now() + kConnectWait;
     peers_.push_back(std::move(peer));
     role_ = Role::guest;
+    target_ = where_text(host_name, port);
+    connect_error_.clear();
     data_hash_ = data_hash;
     card_a_ = std::move(card_a);
     Writer hello;
@@ -336,6 +407,23 @@ void NetSession::poll() {
     for (auto& owned : peers_) {
         auto& peer = *owned;
         if (peer.closed) continue;
+        // A guest's connect under way: nothing goes out or comes in before it is done.
+        if (peer.connecting) {
+            const int state = connect_state(to_socket(peer.socket));
+            if (state == 0 && std::chrono::steady_clock::now() < peer.connect_until) continue;
+            if (state != 1) {
+                connect_error_ = state == 0 ? "Nobody answered at " + target_ +
+                                                  ": check the address, that both machines are on the same network, and that the host's "
+                                                  "firewall lets the game in."
+                                            : "Nobody is hosting at " + target_ +
+                                                  ": check the address and the port, and that the host waits for players.";
+                peer.closed = true;
+                close_socket(peer.socket);
+                peer.socket = -1;
+                continue;
+            }
+            peer.connecting = false;
+        }
         // Send what is queued.
         while (!peer.out.empty()) {
             const int sent = ::send(to_socket(peer.socket), reinterpret_cast<const char*>(peer.out.data()), int(peer.out.size()), 0);
@@ -498,12 +586,16 @@ bool NetSession::lobby(const SessionStart& host_start, std::string& status, std:
         if (peers_.empty() || peers_.front()->closed) {
             error = messages_.empty() ? "The connection to the host closed." : messages_.back();
             // A rejection (another program version, other game data) says
-            // why, not only that the host is gone.
+            // why, not only that the host is gone; a connect that failed
+            // says that nobody hosts or answers there.
             for (const auto& message : messages_)
                 if (message.rfind("Rejected: ", 0) == 0) error = message;
+            if (!connect_error_.empty()) error = connect_error_;
             return false;
         }
-        status = slot_ ? "Joined as player " + std::to_string(slot_ + 1) + "; waiting for the host to start..." : "Connecting...";
+        status = slot_                         ? "Joined as player " + std::to_string(slot_ + 1) + "; waiting for the host to start..."
+                 : peers_.front()->connecting ? "Connecting to " + target_ + "..."
+                                              : "Connected to " + target_ + "; waiting for the host's answer...";
         return false;
     }
     int ready = 1;
@@ -563,6 +655,8 @@ void NetSession::close() {
     pending_fingerprints_.clear();
     desync_.reset();
     refused_note_.clear();
+    target_.clear();
+    connect_error_.clear();
 }
 
 bool NetSession::slot_joined(int slot) const { return slot >= 0 && slot < 4 && joined_[std::size_t(slot)]; }
@@ -627,6 +721,55 @@ std::string NetSession::take_message() {
     auto message = messages_.front();
     messages_.pop_front();
     return message;
+}
+
+} // namespace dw4::game
+
+namespace dw4::game {
+
+std::vector<std::string> local_addresses() {
+    // IPv4 only (the sessions are IPv4); no loopback, no link-local 169.254.x.
+    // An adapter with a gateway is the network's (a virtual adapter of a VM
+    // or WSL has none): those first, the others only when none has one.
+    std::vector<std::string> routed, other;
+    const auto add = [&](std::uint32_t host_order, bool gateway) {
+        if ((host_order >> 24) == 127 || (host_order >> 16) == 0xA9FE || host_order == 0) return;
+        char text[INET_ADDRSTRLEN] = {};
+        in_addr address{};
+        address.s_addr = htonl(host_order);
+        if (!inet_ntop(AF_INET, &address, text, sizeof text)) return;
+        auto& list = gateway ? routed : other;
+        if (std::find(list.begin(), list.end(), text) == list.end()) list.emplace_back(text);
+    };
+#ifdef _WIN32
+    ULONG size = 16 * 1024;
+    std::vector<unsigned char> buffer;
+    ULONG result = ERROR_BUFFER_OVERFLOW;
+    for (int attempt = 0; attempt < 3 && result == ERROR_BUFFER_OVERFLOW; ++attempt) {
+        buffer.assign(size, 0);
+        result = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS,
+                                      nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
+    }
+    if (result == NO_ERROR)
+        for (auto* adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()); adapter; adapter = adapter->Next) {
+            if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            for (auto* unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next)
+                if (unicast->Address.lpSockaddr && unicast->Address.lpSockaddr->sa_family == AF_INET)
+                    add(ntohl(reinterpret_cast<const sockaddr_in*>(unicast->Address.lpSockaddr)->sin_addr.s_addr), adapter->FirstGatewayAddress != nullptr);
+        }
+#else
+    // (getifaddrs does not tell the gateway: every interface that is up counts.)
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) == 0) {
+        for (const ifaddrs* entry = list; entry; entry = entry->ifa_next)
+            if (entry->ifa_addr && entry->ifa_addr->sa_family == AF_INET && (entry->ifa_flags & IFF_UP) && !(entry->ifa_flags & IFF_LOOPBACK))
+                add(ntohl(reinterpret_cast<const sockaddr_in*>(entry->ifa_addr)->sin_addr.s_addr), true);
+        freeifaddrs(list);
+    }
+#endif
+    auto& out = routed.empty() ? other : routed;
+    if (out.size() > 4) out.resize(4);
+    return out;
 }
 
 } // namespace dw4::game

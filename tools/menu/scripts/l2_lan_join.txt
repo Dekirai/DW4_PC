@@ -1,0 +1,57 @@
+# L2: join a LAN game from the console F1 (round det51 stage 7, docs/CONSOLE_MENU.md "The LAN page"): the Back key opens
+# F1, Online, LAN game, the address on the system keyboard (the IME's text: the script types it). First a port where
+# nobody hosts (127.0.0.1:61047: the page's error, the focus back on Join), then the host of L1 (127.0.0.1:61046, on
+# the device through adb reverse); the session's start closes F1, the run's --smoke-test frames end it.
+wait 30
+back
+wait 3
+expect open
+expect page saves
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect page online
+pad right
+pad down
+expect focus online.lan
+pad a
+wait 2
+expect page online/lan
+expect focus lan.port
+pad down
+pad down
+pad down
+expect focus lan.address
+pad a
+wait 3
+expect dialog text
+type 127.0.0.1:61047
+pad a
+wait 2
+expect value lan.address 127.0.0.1:61047
+expect focus lan.join
+pad a
+waitlog 30000 lan: error: Nobody is hosting at 127.0.0.1:61047
+wait 3
+expect focus lan.join
+shot l2_00_nobody
+pad up
+expect focus lan.address
+pad a
+wait 3
+expect dialog text
+key backspace
+type 6
+pad a
+wait 2
+expect value lan.address 127.0.0.1:61046
+expect focus lan.join
+pad a
+waitlog 60000 lan: playing as player 2 of 2
+wait 3
+expect closed
+wait 100000000

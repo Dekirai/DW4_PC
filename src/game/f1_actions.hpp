@@ -26,6 +26,10 @@ class CardStore;
 namespace dw4::game::online {
 class OnlineLobby;
 }
+namespace dw4::game::lan {
+class LanPage;
+struct Facts;
+}
 
 namespace dw4::game {
 
@@ -115,6 +119,10 @@ struct F1Actions {
     std::function<online::OnlineLobby*()> online_lobby;
     OnlineUiState* online_ui = nullptr;
     std::function<const RoomLive*()> room_live;
+    // The LAN page (lan_page.hpp): its form and requests (game_main carries
+    // them out), this pass's facts (the session, the locks, a running game).
+    lan::LanPage* lan = nullptr;
+    std::function<lan::Facts()> lan_facts;
     // ---- Developer
     std::function<std::string()> stage_info;
     std::function<bool()> game_paused;                             // F1 pauses the game now (the classic menu's pause uses it too)

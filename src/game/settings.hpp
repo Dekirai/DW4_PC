@@ -187,6 +187,11 @@ struct Settings {
     // [online] net_indicator: the small ping / input delay box in online
     // sessions (round 62).
     bool net_indicator = true;
+    // [lan] the F1 menus' LAN page (lan_page.hpp): the port it hosts on and
+    // the address it joined last. Written only once they are not the
+    // defaults (a file without a LAN game stays as it was).
+    int lan_port = 52040;
+    std::string lan_address;
     // [screen2] the second screen's panels (screen2.hpp): the lower screen's
     // use (Screen2Mode), its tab, and the same panels as an overlay window
     // over the game (the PC's form, and Android's without a second screen;

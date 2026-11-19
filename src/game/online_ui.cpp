@@ -1056,3 +1056,92 @@ void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOn
 const char* remember_note() { return kRememberNote; }
 
 } // namespace dw4::game
+
+namespace dw4::game {
+
+void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& state) {
+    g_keyboard = &state.keyboard;
+    struct Reset {
+        ~Reset() { g_keyboard = nullptr; }
+    } reset;
+    if (!state.lan_filled) {
+        copy(state.lan_address, page.address);
+        state.lan_filled = true;
+    }
+    for (const auto& line : page.lines(facts)) {
+        switch (line.tone) {
+        case InfoTone::normal: wrapped(line.text.c_str()); break;
+        case InfoTone::dim: wrapped_disabled(line.text.c_str()); break;
+        case InfoTone::warn: wrapped_colored(kWarn, line.text); break;
+        case InfoTone::error: wrapped_colored(kError, line.text); break;
+        case InfoTone::ok: wrapped_colored(kGood, line.text); break;
+        }
+    }
+    if (facts.phase != lan::Phase::playing) state.lan_leave_asked = false;
+    switch (facts.phase) {
+    case lan::Phase::idle: {
+        const bool free = page.lock(facts).empty();
+        if (!free) state.lan_asked = 0;
+        if (state.lan_asked) {
+            // The question before a running game ends (the console menu asks the same in its dialog).
+            const bool host = state.lan_asked == 1;
+            ImGui::SeparatorText(lan::question_title(host).c_str());
+            wrapped_colored(kWarn, lan::question_text());
+            if (button(host ? "Host" : "Join", true, true)) {
+                state.lan_asked = 0;
+                if (host) page.host(facts);
+                else page.join(facts);
+            }
+            ImGui::SameLine();
+            if (button("Cancel")) state.lan_asked = 0;
+            break;
+        }
+        ImGui::SeparatorText("Host");
+        label_cell("Port");
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        ImGui::InputInt("##lan_port", &page.port, 0, 0);
+        label_cell("Players");
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
+        ImGui::SliderInt("##lan_players", &page.players, lan::kMinPlayers, lan::kMaxPlayers);
+        if (button("Host", free, true)) {
+            if (page.asks(facts)) state.lan_asked = 1;
+            else page.host(facts);
+        }
+        if (!page.error().empty() && !page.error_on_join()) wrapped_colored(kError, page.error());
+        wrapped_disabled(lan::kRouterNote);
+        ImGui::SeparatorText("Join");
+        field("Address", "##lan_address", state.lan_address);
+        page.address = state.lan_address;
+        wrapped_disabled(lan::kJoinHint);
+        if (button("Join", free)) {
+            if (page.asks(facts)) state.lan_asked = 2;
+            else page.join(facts);
+        }
+        if (!page.error().empty() && page.error_on_join()) wrapped_colored(kError, page.error());
+        ImGui::Spacing();
+        wrapped_disabled(lan::kSavesNote);
+        break;
+    }
+    case lan::Phase::hosting:
+    case lan::Phase::joining:
+        if (button("Cancel")) page.cancel();
+        break;
+    case lan::Phase::playing:
+        if (!state.lan_leave_asked) {
+            if (button("Leave the LAN game")) state.lan_leave_asked = true;
+        } else {
+            ImGui::SeparatorText(lan::kLeaveTitle);
+            wrapped(lan::kLeaveText);
+            if (button("Leave", true, true)) {
+                state.lan_leave_asked = false;
+                page.leave();
+            }
+            ImGui::SameLine();
+            if (button("Stay")) state.lan_leave_asked = false;
+        }
+        break;
+    }
+    keyboard_popup(state.keyboard);
+}
+
+} // namespace dw4::game
