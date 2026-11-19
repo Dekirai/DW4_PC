@@ -2838,6 +2838,14 @@ Logs in the worktree's `build/t51/logs` (not committed).
   8. `--env DW4_NO_ERROR_BOX=1` in `dw4args` (the leftover of
      android-sync-020): a run with an unknown option ended at once without a
      message box (int-021's pre-scan reads `--env` wherever it stands).
+- **The final code** (19.11.2026, after the lane was stopped and resumed;
+  docs/ROUND_DET51_NOTES.md "The stop and the resume"): ctest 84 of 84 in
+  `dev` and `plain` again; det.sh twice on the release game: all four runs
+  4004f056 / audio 396cb219; the profile arm64-v8a APK with the development
+  override off (the player's build type) and the x86_64 debug APK with it on
+  build (no game.tsv inside). The emulator checks above ran on the APK of
+  the code before 5713e751, which changes only the cloud test run's report
+  line; they were not run again.
 
 ## The Thor
 
