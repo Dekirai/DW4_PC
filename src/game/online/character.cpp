@@ -2,6 +2,7 @@
 
 #include "api.hpp"
 #include "json.hpp"
+#include "machine_words.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -410,8 +411,8 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         }
         if (unsent) {
             if (const auto kept = card.backup())
-                notice("Your online character was saved on another PC since this PC's last save; this PC's unsent save was "
-                       "kept in " + kept->generic_string() + ".");
+                notice(std::string("Your online character was saved on ") + kOtherMachineText + " since " + kThisMachineText +
+                       "'s last save; " + kThisMachineText + "'s unsent save was kept in " + kept->generic_string() + ".");
         }
         const auto gci = card_with_record(cached ? &*cached : nullptr, server->record, 0, false, card_time_now());
         std::string problem;
@@ -520,10 +521,11 @@ void CharacterSync::game_started() {
 void CharacterSync::replaced() {
     if (!entered_ || auth_blocked_) return;
     auth_blocked_ = true;
-    last_problem_ = "this account went online on another PC";
+    last_problem_ = std::string("this account went online on ") + kOtherMachineText;
     trace("replaced by another connection of the account: saves stay pending in the card cache");
-    notice("This account went online on another PC, so this PC stopped saving the online character. Its progress since the last "
-           "save stays on this PC and goes up the next time you play online here if the character was not saved elsewhere meanwhile.");
+    notice(std::string("This account went online on ") + kOtherMachineText + ", so " + kThisMachineText +
+           " stopped saving the online character. Its progress since the last save stays on " + kThisMachineText +
+           " and goes up the next time you play online here if the character was not saved elsewhere meanwhile.");
 }
 
 void CharacterSync::skipped(Why why) {
@@ -582,7 +584,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
     }
     // One upload at a time, and none before a retry is due (a rate limit):
     // the newest save waits and replaces an older waiting one.
-    if (in_flight_ || (retry_at_ >= 0 && now_ < retry_at_)) {
+    if (in_flight_ || resend_ || (retry_at_ >= 0 && now_ < retry_at_)) {
         waiting_ = save;
         return;
     }
@@ -679,19 +681,23 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         // Saved from another PC (or reset) meanwhile: never overwrite it.
         blocked_ = true;
         waiting_.reset();
+        resend_ = false;
         last_problem_ = "the online character changed on the server";
         const auto kept = card.backup();
         blocked_backup_ = kept;
         trace("conflict " + code + " current " + std::to_string(api::current_revision(response).value_or(-1)) + ": reloading");
-        notice("Your online character was saved on another PC meanwhile (or reset). This PC's progress was NOT uploaded" +
+        notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile (or reset). " + kThisMachineTextStart +
+               "'s progress was NOT uploaded" +
                (kept ? " (kept in " + kept->generic_string() + ")" : std::string()) +
                "; the card now holds the server's character. Go offline and press Play again to go on with it.");
         reload();
         return true;
     }
     if (response.status == 429 || response.status == 0 || response.status >= 500) {
-        // Busy or unreachable: the same save again later (a newer one wins).
+        // Busy or unreachable: the same save again later (a newer one wins). Without an answer (0) or after a server
+        // error the server may have written this save: with a newer one waiting, this one goes again first (resend_).
         if (!waiting_) waiting_ = flying_;
+        else if (response.status != 429) resend_ = true;
         retry_at_ = now_ + (response.status == 429 ? 20.0 : 10.0);
         if (last_problem_.empty())
             notice("The online character could not be saved yet (" + text + "); trying again.");
@@ -706,9 +712,10 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         // uploads the newest when the server still has this revision.
         auth_blocked_ = true;
         waiting_.reset();
+        resend_ = false;
         last_problem_ = text;
-        notice("The online character cannot be uploaded now (" + text + "). It is kept on this PC and goes up when you play online "
-               "again.");
+        notice("The online character cannot be uploaded now (" + text + "). It is kept on " + kThisMachineText +
+               " and goes up when you play online again.");
         trace("refused (" + std::to_string(response.status) + " " + code + "): saves stay pending in the card cache");
         return true;
     }
@@ -729,7 +736,14 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
 
 void CharacterSync::tick(double now) {
     now_ = now;
-    if (retry_at_ >= 0 && now >= retry_at_ && in_flight_ == 0 && waiting_ && !blocked_ && !auth_blocked_) {
+    if (retry_at_ >= 0 && now >= retry_at_ && in_flight_ == 0 && (waiting_ || resend_) && !blocked_ && !auth_blocked_) {
+        if (resend_) {
+            // (The save whose answer was lost, on the revision it was based on; waiting_ goes after its answer.)
+            resend_ = false;
+            const Save again = flying_;
+            send(again);
+            return;
+        }
         const Save next = *waiting_;
         waiting_.reset();
         send(next);
@@ -742,8 +756,9 @@ std::string CharacterSync::status_text() const {
     if (foreign_ || skip_told_)
         return "Online character: not saving (this game is another character; load your online character at the title, or reset it in "
                "Online > Account to start a new one)";
-    if (auth_blocked_) return "Online character: kept on this PC, uploaded when you play online again (" + last_problem_ + ")";
-    if (in_flight_ || waiting_) return "Online character: saving...";
+    if (auth_blocked_)
+        return std::string("Online character: kept on ") + kThisMachineText + ", uploaded when you play online again (" + last_problem_ + ")";
+    if (in_flight_ || waiting_ || resend_) return "Online character: saving...";
     if (revision_ == 0) return "Online character: none yet (a new game makes it)";
     return "Online character: saved (revision " + std::to_string(revision_) + ")";
 }
