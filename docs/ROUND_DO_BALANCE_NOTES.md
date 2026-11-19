@@ -541,3 +541,39 @@ Without the forms' factors (`form_finale=none form_taken=none`, the S0 key set) 
 Open from these batches (the round's "left"): the kite Dorumon with the start gear (K0L) clears 10 of 10 with x 1.6 on
 the finale (B4 wants <= 60 %); a taken factor in the finale instead of the damage factor was prepared (batch d8) and
 not run. The human Veemon without the start gear (H0) still clears none.
+
+### 4.4 The closing checks (19.11.2026, on 6548a7ea)
+
+The fix stage was cut twice (the user's PC lagged under 30 parallel bot runs, then a reboot); it closes with the
+checks below and a small confirmation sample instead of a second M2. Limits from then on: at most three game
+processes at idle priority, builds at -j4.
+
+- Release (with the tests) and the dev build (`DW4_ONLINE_DEV`) build; ctest 81 of 81.
+- det.sh twice: 4004f056 / 396cb219 (both runs of each).
+- E2: the same run twice, the same run hash and `meta_bits`: p0 (human Veemon seed 131: 9d7beafdf0dd5756, 379) and
+  all seven stats (H7 Veemon seed 101: 16573b7d33dad3e7, 2,098). E3: the S0 key set gives 52e34d6ed1cbaebd (K0A
+  seed 1) and c47b55c29e20d031 (K0D seed 1) on the same binary.
+- The meta file: a copy of the user's overflow.dat (no economy line = economy 1, 561 Sim Bits, 22,561 earned,
+  Dorumon's MaxHP / MaxMP / Str / Def. full) and one human Dorumon run with its loadout (seed 131): cleared at 21:51,
+  2,158 Sim Bits, the file 2,719 / 24,719, `economy 1` kept (Gekomon still asks for the recount), the steps kept, the
+  old file as `.bak` beside it. The run's damage 10-20 0.31 MaxHP a minute, no minute under 50 % HP: under option
+  A the complaint stays for this file; the recount (4.2) is the player's way back.
+- The confirmation sample: 20 newcomer runs on fresh seeds (H0 131-132 and H0L 131-133 for each form; 16.5 minutes
+  at three processes). Small: one run is 5 points of a form's rate.
+
+| Form | H0 ends | H0L ends | NP clears | NP median end |
+| --- | --- | --- | --- | --- |
+| Agumon | 17:28, 19:10 | 20:22, 20:43, 21:41 | 0/5 | 20:22 |
+| Dorumon | 14:53, 20:35 | 20:09, 21:08, 23:31 C | 1/5 | 20:35 |
+| Guilmon | 12:40, 13:25 | 20:59, 21:26, 22:19 | 0/5 | 20:59 |
+| Veemon | 6:10, 21:57 | 22:02, 22:27 C, 22:34 | 1/5 | 22:02 |
+
+  NP 2 of 20 clears (10 %, A1's lower edge); reached 5:00 20, 10:00 19, 12:30 19, 15:00 16, 20:00 14 of 20 (A2's
+  20:00 share wants 20-60 %: 70 %); one run ended before 9:00 (the human Veemon at 6:10, main's early game, A4). All
+  12 deaths after 20:00 came with LordKnightmon alive (3-93 % of its HP left). C1: H0 0.78 MaxHP a minute
+  10-20 (target 0.8), H0L 0.62 (0.6); C3: H0 33 % of the minutes under 50 % HP, H0L 9 % (target 15 %). Sim Bits:
+  NP median 1,514, 19 of 20 runs >= 600, 5,500 / 1,514 = 3.6 runs (D3, D4 met).
+- The human Guilmon without the start gear (finding 5): seeds 101-106 (8a9bca21, the same for Guilmon) ended 12:48,
+  13:02, 14:06, 19:05, 20:07, 20:21, seeds 131-132 12:40 and 13:25: 5 of 8 between 12:40 and 14:06 with no Guardian
+  alive. The wall the review saw holds for this cell (A5's two-minute window); with the start gear Guilmon reaches
+  20:00 in 3 of 3. Left open (the round's "left").
