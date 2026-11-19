@@ -220,3 +220,21 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
 - **det.sh** twice on `rel` 6317b3a7 (`det.log`; edcf576c's run kept as `det_edcf576c.log`): all four runs 4004f056 /
   audio 396cb219.
 - **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
+- **Scenarios not run** (`marathon1.sh m_d51 m_ui m_w22 m_w1`, `logs/marathon.log`): the load gate gave up twice
+  after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the user played), so no
+  scenario started and the marathon ended (`scen_m_d51_gate.log`, `scen_m_d51_rep...` none). Not run in this lane:
+  D51a (a 0.2.1 client's "Update required" at a 51 server; the server side of it is in the integration tests: 50 is
+  refused by the version gate, the status, the login, the world entry and the relay handshake), the UI scenarios
+  `ui console_screens console_card console_goalong` (the console Online page against the loopback server, never run:
+  the JSON error first, then the gate) and the PC's `ui card goalong`, W22 and W1's repeat.
+- **The x86_64 APK** of c1b4c18f not built again (Gradle beside the user's games: the lag of 18.11 ~21:00 came while
+  the APKs built); the arm64 APK of c1b4c18f compiled the same native sources for Android.
+
+### Left after stage 2
+
+- Run, with the machine free: `build/g51/marathon1.sh m_d51 m_ui m_w22 m_w1` (D51a; the console Online page's three
+  UI scenarios, the first runs of them, so their scripts may still need work; the PC's ui/card and ui/goalong; W22;
+  W1's repeat), then the x86_64 debug APK (`apk.sh`, it builds both).
+- Android online play still waits for the HTTPS transport (`kHttpsTransport`, `kAndroidRefusal`, the cloud refusal):
+  the transport lane; the integrate stage merges both.
+- Not merged, not pushed; no device and no emulator in this lane.
