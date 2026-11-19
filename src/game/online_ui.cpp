@@ -245,7 +245,7 @@ void recovery_code(online::OnlineLobby& lobby, bool registered) {
     ImGui::SetNextItemWidth(-1);
     ImGui::InputText("##recovery_code", code, sizeof code, ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_AutoSelectAll);
     ImGui::PopStyleColor();
-    if (ImGui::Button("Copy")) ImGui::SetClipboardText(lobby.recovery_code().c_str());
+    if (ImGui::Button("Copy")) copy_secret(lobby.recovery_code());
     ImGui::Spacing();
     wrapped_colored(kWarn, "Write it down or keep it somewhere safe. It is the only way back into the account if you forget the "
                            "password, and it is shown only now.");

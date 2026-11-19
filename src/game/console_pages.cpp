@@ -1111,7 +1111,7 @@ void lobby_code(Builder& b, online::OnlineLobby& lobby, bool registered) {
                       : "Your password is changed. This is your new recovery code (the old one no longer works):",
            InfoTone::normal);
     b.info(lobby.recovery_code(), InfoTone::ok);
-    b.action("online.code.copy", "Copy", [&lobby] { ImGui::SetClipboardText(lobby.recovery_code().c_str()); });
+    b.action("online.code.copy", "Copy", [&lobby] { copy_secret(lobby.recovery_code()); });
     b.info("Write it down or keep it somewhere safe. It is the only way back into the account if you forget the password, and it is shown "
            "only now.",
            InfoTone::warn);

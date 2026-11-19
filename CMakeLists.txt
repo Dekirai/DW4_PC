@@ -407,7 +407,7 @@ if(DW4_BUILD_APP)
     VERBATIM)
   endif()
   # F1 Saves > Cloud backup (the online character's lane, docs/SEAMLESS.md 9).
-  target_sources(dw4_game PRIVATE src/game/cloud_backup_panel.cpp)
+  target_sources(dw4_game PRIVATE src/game/cloud_backup_panel.cpp src/game/secret_clipboard.cpp)
   # The release game is a Windows program: a double click opens no console
   # window; its lines go to the starter's pipe or console, else to
   # saves/game.log (src/game/program_output.hpp). Development builds

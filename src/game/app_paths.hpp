@@ -107,6 +107,11 @@ void android_note_game_paused(bool paused);
 // log line) when Java is not reachable, and the online client then stays
 // without a transport (online/cpu_gate.hpp refuses with its texts).
 bool android_register_online_transport();
+// A secret (an account's recovery code) into the clipboard marked sensitive
+// (DW4Activity.copySecretText: ClipDescription.EXTRA_IS_SENSITIVE, so the
+// system's copy preview and the keyboards' clipboard history leave it out);
+// false when Java is not reachable.
+bool android_copy_secret(const std::string& text);
 #endif
 
 } // namespace dw4::game
