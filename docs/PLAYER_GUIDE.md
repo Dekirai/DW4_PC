@@ -810,9 +810,9 @@ shown on the server's website with their rarity.
 - Online play needs the same game release on every machine: a release older
   than the server's protocol gets "Update required" (since this release the
   online protocol is 51; release 0.2.1 and earlier play protocol 50 and
-  cannot meet it). The Android version plays online once it has its own
-  connection to the server; until then it says "Online play on Android comes
-  with a later update." (LAN play works there, see below).
+  cannot meet it). The Android version plays online, LAN and the cloud
+  backup with the same rules and the same server as the PC; its *Remember
+  me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
   server needs a newer version of the game" means: download the newest
   release. "A newer version of the game is available. This one still works

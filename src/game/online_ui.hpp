@@ -11,6 +11,7 @@
 //
 // Presentation only: nothing here touches the engine. The host (game_main)
 // starts and ends the session the lobby prepares.
+#include "online/http.hpp"
 #include "online/lobby.hpp"
 
 struct ImFont;
@@ -143,15 +144,16 @@ std::string area_line(const std::string& stage, bool hub = false);
 
 // Whether the lobby's refusal (online/cpu_gate.hpp) comes before the
 // server's state wherever the online state is told (F1 > Online, the second
-// screen's Online panel): on Android, where the device itself cannot play
-// online yet; on the PC the CPU gate's refusal shows after it, once logged in.
-inline constexpr bool online_refusal_first() {
-#ifdef __ANDROID__
-    return true;
-#else
-    return false;
-#endif
-}
+// screen's Online panel): in a build without an HTTPS transport, where no
+// form could ever reach the server (an Android build without Java, dw4_det);
+// elsewhere, the PC and the Android app alike, the gate's refusal shows
+// after the server's state, once logged in.
+inline bool online_refusal_first() { return !online::https_transport(); }
+
+// The note under "Remember me" (online/token_store.hpp: Windows' DPAPI on the
+// PC, the Android Keystore on Android), shared with the console menu's
+// Online page.
+const char* remember_note();
 
 // The names of the title options as the room settings use them.
 const char* camera_mode_name(int mode);

@@ -3,8 +3,10 @@
 // machine the same value the static CRT holds (diagnostics now). Since
 // protocol 51 the gate is the math self-test (dw4::sim, docs/ANDROID.md) on
 // every platform, online and LAN, plus the build's HTTPS transport for what
-// needs the server (online play, the cloud backup); the LAN hello: one tag
-// for every platform, its protocol first, with the side that has to update.
+// needs the server (online play, the cloud backup: online/http.hpp
+// https_transport(), WinHTTP on Windows, javax.net.ssl on Android); the LAN
+// hello: one tag for every platform, its protocol first, with the side that
+// has to update.
 #include "online/cpu_gate.hpp"
 #include "online/http.hpp"
 
@@ -60,26 +62,27 @@ void this_machine() {
     // The gate is the self-test (and the build's HTTPS transport), whatever the CRT chose.
     const char* failure = dw4::engine::sim_self_test_failure();
     std::cout << "the math self-test: " << (failure ? failure : "passed") << '\n';
-    check(online_cpu_refusal() == online_refusal_for(kHttpsTransport, kAndroidBuild, failure), "online_cpu_refusal is this build's rule");
+    check(online_cpu_refusal() == online_refusal_for(https_transport(), kAndroidBuild, failure), "online_cpu_refusal is this build's rule");
     check(lan_refusal() == lan_refusal_for(kAndroidBuild, failure), "lan_refusal is this build's rule");
+    if (!https_transport()) {
+        check(online_cpu_refusal() == std::string(kNoTransportRefusal), "no transport: refused");
+    } else {
+        check((failure == nullptr) == !online_cpu_refusal().has_value(), "with a transport: the gate wants the self-test only");
+    }
 #ifdef _WIN32
-    check((failure == nullptr) == !online_cpu_refusal().has_value(), "Windows: the gate wants the self-test only");
-#endif
-#ifdef __ANDROID__
-    if (!kHttpsTransport) check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android without a transport: its text");
+    check(https_transport() && (failure == nullptr) == !online_cpu_refusal().has_value(), "Windows: WinHTTP, the gate wants the self-test only");
 #endif
     check((failure == nullptr) == !lan_refusal().has_value(), "LAN: the self-test only, on every platform");
 }
 
 // The online rule, checked for every platform through its arguments: no
-// HTTPS transport, no online play (Android's text there); then the self-test,
-// the same on the PC and on Android (the CPU, the CRT's path and the protocol
-// bump's development gate count no more).
+// HTTPS transport, no online play (the same text on every platform); then
+// the self-test, the same on the PC and on Android (the CPU, the CRT's path
+// and the protocol bump's development gate count no more).
 void online_rules() {
-    for (const char* failure : {static_cast<const char*>(nullptr), "sin"}) {
-        check(online_refusal_for(false, true, failure) == std::string(kAndroidRefusal), "Android without a transport: refused, its own text");
-        check(online_refusal_for(false, false, failure) == std::string(kNoTransportRefusal), "a PC build without a transport: refused");
-    }
+    for (const bool android : {false, true})
+        for (const char* failure : {static_cast<const char*>(nullptr), "sin"})
+            check(online_refusal_for(false, android, failure) == std::string(kNoTransportRefusal), "no transport: online refused");
     check(!online_refusal_for(true, false, nullptr).has_value(), "the PC with a transport and a passed self-test: online");
     check(!online_refusal_for(true, true, nullptr).has_value(), "Android with a transport and a passed self-test: online, as the PC");
     check(online_refusal_for(true, false, "sin") ==
@@ -89,7 +92,8 @@ void online_rules() {
     check(online_refusal_for(true, true, "fmadds") == self_test_refusal("Online play", true, "fmadds") &&
               online_refusal_for(true, true, "fmadds")->find("on this device:") != std::string::npos,
           "a failed self-test on Android: the device's text");
-    check(std::string(kAndroidRefusal).find("later update") != std::string::npos, "the transport's text stays until the transport lands");
+    for (const char* text : {kNoTransportRefusal, kNoTransportCloudRefusal})
+        check(std::string(text).find("later update") == std::string::npos, "no promise of a later update in the online texts");
 }
 
 // The LAN side: only the self-test, on every platform and towards every peer
@@ -137,15 +141,14 @@ void lan_rules() {
     check(!lan_refused_note(kHost, kHost).has_value(), "no note for the same protocol");
 }
 
-// The cloud backup: never offered where HttpWorker has no transport.
+// The cloud backup: never offered where HttpWorker has no transport, on
+// every platform alike (Android's app has one since det51-transport).
 void cloud_rules() {
-    check(cloud_refusal_for(true, true) == std::string(kAndroidCloudRefusal) && cloud_refusal_for(true, false) == std::string(kAndroidCloudRefusal),
-          "Android: the cloud backup is refused");
-    check(!cloud_refusal_for(false, true).has_value(), "the PC with its transport: the cloud backup as before");
-    check(cloud_refusal_for(false, false) == std::string(kNoTransportCloudRefusal), "a build without a transport: refused");
-    check(cloud_refusal() == cloud_refusal_for(kAndroidBuild, kHttpsTransport), "cloud_refusal is this platform's rule");
+    check(!cloud_refusal_for(true).has_value(), "with a transport: the cloud backup as before");
+    check(cloud_refusal_for(false) == std::string(kNoTransportCloudRefusal), "a build without a transport: refused");
+    check(cloud_refusal() == cloud_refusal_for(https_transport()), "cloud_refusal is this build's rule");
 #ifdef _WIN32
-    check(kHttpsTransport && !cloud_refusal().has_value(), "Windows has the WinHTTP transport and the cloud backup");
+    check(kHttpsTransport && https_transport() && !cloud_refusal().has_value(), "Windows has the WinHTTP transport and the cloud backup");
 #endif
 }
 } // namespace

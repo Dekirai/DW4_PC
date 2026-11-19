@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 
 namespace dw4::game::online {
 
@@ -85,7 +86,7 @@ std::string spki_pin_of_certificate(const std::vector<std::uint8_t>& der) {
 HttpWorker::HttpWorker(ServerEndpoint endpoint, std::string user_agent) : endpoint_(std::move(endpoint)), user_agent_(std::move(user_agent)) {
     session_ = WinHttpOpen(widen(user_agent_).c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session_) {
-        WinHttpSetTimeouts(session_, 5000, 5000, 15000, 15000);
+        WinHttpSetTimeouts(session_, kHttpConnectTimeoutMs, kHttpConnectTimeoutMs, kHttpTransferTimeoutMs, kHttpTransferTimeoutMs);
         DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
         WinHttpSetOption(session_, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
         connect_ = WinHttpConnect(session_, widen(endpoint_.host).c_str(), INTERNET_PORT(endpoint_.port), 0);
@@ -104,7 +105,7 @@ HttpWorker::~HttpWorker() {
     if (session_) WinHttpCloseHandle(session_);
 }
 
-HttpResponse HttpWorker::perform(const HttpRequest& request) {
+HttpResponse HttpWorker::perform_platform(const HttpRequest& request) {
     HttpResponse out;
     if (!connect_) {
         out.error = "WinHTTP is not available (" + std::to_string(GetLastError()) + ")";
@@ -160,7 +161,7 @@ HttpResponse HttpWorker::perform(const HttpRequest& request) {
             DWORD read = 0;
             if (!WinHttpReadData(req, chunk.data(), avail, &read)) break;
             out.body.append(chunk, 0, read);
-            if (out.body.size() > (8u << 20)) break; // answers are small; a runaway body stops here
+            if (out.body.size() > kHttpBodyLimit) break; // answers are small; a runaway body stops here
         }
     } else {
         out.error = "WinHTTP error " + std::to_string(GetLastError());
@@ -169,7 +170,7 @@ HttpResponse HttpWorker::perform(const HttpRequest& request) {
     return out;
 }
 
-#else // not Windows: no transport (the game's online client is Windows only for now)
+#else // not Windows: no transport of its own (the Android app registers one, set_https_backend)
 
 std::string spki_pin_of_certificate(const std::vector<std::uint8_t>&) { return {}; }
 HttpWorker::HttpWorker(ServerEndpoint endpoint, std::string user_agent) : endpoint_(std::move(endpoint)), user_agent_(std::move(user_agent)) {
@@ -183,13 +184,55 @@ HttpWorker::~HttpWorker() {
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
 }
-HttpResponse HttpWorker::perform(const HttpRequest&) {
+HttpResponse HttpWorker::perform_platform(const HttpRequest&) {
     HttpResponse out;
     out.error = "no HTTPS transport on this platform";
     return out;
 }
 
 #endif
+
+namespace {
+std::atomic<HttpsBackend> g_backend{nullptr};
+} // namespace
+
+void set_https_backend(HttpsBackend backend) { g_backend.store(backend); }
+
+bool https_transport() { return kHttpsTransport || g_backend.load() != nullptr; }
+
+std::string request_url(const ServerEndpoint& endpoint, const std::string& path) {
+    const bool v6 = endpoint.host.find(':') != std::string::npos;
+    return "https://" + (v6 ? "[" + endpoint.host + "]" : endpoint.host) + ":" + std::to_string(endpoint.port) + endpoint.base_path + path;
+}
+
+HttpResponse HttpWorker::perform(const HttpRequest& request) {
+    const HttpsBackend backend = g_backend.load();
+    if (!backend) return perform_platform(request);
+    HttpResponse out;
+    // (The rules every transport keeps before it opens anything.)
+    if (endpoint_.pinned && endpoint_.pins.empty()) {
+        out.error = "this build has no pin for the server's certificate";
+        return out;
+    }
+    HttpsExchange exchange;
+    exchange.endpoint = &endpoint_;
+    exchange.request = &request;
+    exchange.url = request_url(endpoint_, request.path);
+    exchange.user_agent = user_agent_;
+    if (request.authorized) {
+        std::lock_guard lock(mutex_);
+        exchange.token = token_;
+    }
+    out = backend(exchange);
+    if (out.pin_mismatch) { // nothing was sent, nothing came back that may count
+        out.status = 0;
+        out.body.clear();
+        if (out.error.empty()) out.error = "the server's certificate key is not the pinned one; nothing was sent";
+    }
+    if (out.status == 0 && out.error.empty()) out.error = "no answer from the server";
+    if (out.body.size() > kHttpBodyLimit) out.body.resize(kHttpBodyLimit); // (a runaway body: cut, as the WinHTTP path stops reading)
+    return out;
+}
 
 void HttpWorker::set_token(std::string token) {
     std::lock_guard lock(mutex_);

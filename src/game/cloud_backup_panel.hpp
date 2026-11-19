@@ -65,9 +65,9 @@ public:
     // The console menu's DW4_MENU_CLOUD: the test login at its first call,
     // the test action once the backup was read (draw() runs the same).
     void test_step(const save::CardStore& store);
-    // Why this build offers no cloud backup (online::cloud_refusal: Android,
-    // whose HttpWorker has no transport yet), or empty: both menus show only
-    // this sentence then, and nothing is ever sent.
+    // Why this build offers no cloud backup (online::cloud_refusal: a build
+    // without an HTTPS transport, online/http.hpp), or empty: both menus show
+    // only this sentence then, and nothing is ever sent.
     const std::string& refusal() const { return refusal_; }
 
 private:
@@ -95,6 +95,11 @@ private:
     int confirm_revision_ = 0;
     bool test_login_ = false;
     std::string test_action_;
+    // The test run's report (stdout, DW4_MENU_CLOUD runs only): the login's
+    // outcome once, the action's answer once (test_report).
+    int test_stage_ = 0; // 0 none, 1 logging in, 2 login reported, 3 action sent, 4 action reported
+    std::string test_message_; // the action's answer (a later refresh clears the panel's line)
+    void test_report();
 };
 
 } // namespace dw4::game

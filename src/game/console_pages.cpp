@@ -14,6 +14,7 @@
 #include "online/cpu_gate.hpp"
 #include "online/lobby.hpp"
 #include "online_ui.hpp"
+#include "online/token_store.hpp"
 #include "screen2.hpp"
 #include "texture_pack.hpp"
 
@@ -184,7 +185,7 @@ void saves_root(Builder& b) {
         b.link("saves.card", "Where the save lives", "card", where);
     }
     {
-        // (Android: only the refusal, online::cloud_refusal; nothing to log in to.)
+        // (A build without an HTTPS transport: only the refusal, online::cloud_refusal; nothing to log in to.)
         const std::string refusal = a.cloud_panel ? a.cloud_panel->refusal() : std::string();
         std::string desc = refusal.empty() ? "Not logged in" : "";
         if (a.cloud_panel && refusal.empty()) {
@@ -272,8 +273,9 @@ void saves_cloud(Builder& b, bool revisions_page) {
         return;
     }
     if (!v.message.empty()) b.info(v.message, v.message_error ? InfoTone::error : InfoTone::ok);
-    // (Android keeps no login: the token store is Windows' DPAPI, token_store.cpp.)
-    const bool remembers = st.platform != MenuPlatform::android;
+    // (A build that cannot keep a login protected keeps none: online/token_store.hpp,
+    // DPAPI on Windows, the Android Keystore on Android.)
+    const bool remembers = online::tokens_remembered();
     if (!v.logged_in) {
         b.info("One backup of your local save per online account, plus its five earlier revisions.");
         Row& account = b.add(RowKind::text, "cloud.account", "Account");
@@ -343,7 +345,7 @@ void saves_cloud(Builder& b, bool revisions_page) {
     forget.destructive = true;
     forget.confirm = confirm("Forget this login?", std::string("The remembered login is removed from ") + kThisMachine + ".", {"Forget", "Cancel"},
                              {[&panel] { panel.request_logout(true); }, {}}, 1, 0);
-    if (!remembers) b.page.rows.pop_back(); // (nothing remembered on Android: Log out is all)
+    if (!remembers) b.page.rows.pop_back(); // (nothing remembered: Log out is all)
 }
 
 // ---------------------------------------------------------------- General
@@ -1080,7 +1082,7 @@ void lobby_login(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, bool 
          lobby.login(s.login_name, s.login_password, remembers && s.login_remember);
          wipe_text(s.login_password);
      }).locked = busy_lock(lobby);
-    if (remembers && s.login_remember) b.info("Remember me keeps the login protected for your Windows account in saves/online; no password is stored.");
+    if (remembers && s.login_remember) b.info(remember_note());
 }
 
 void lobby_register(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, bool remembers) {
@@ -1447,8 +1449,9 @@ void lobby_footer(Builder& b, const online::OnlineLobby& lobby) {
 void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live) {
     State& st = b.st;
     if (!lobby.opened()) lobby.open();
-    // (Android keeps no login: the token store is Windows' DPAPI, token_store.cpp.)
-    const bool remembers = st.platform != MenuPlatform::android;
+    // (A build that cannot keep a login protected keeps none: online/token_store.hpp,
+    // DPAPI on Windows, the Android Keystore on Android.)
+    const bool remembers = online::tokens_remembered();
     const std::size_t first_row = b.page.rows.size();
     st.online_focus_set = false;
     // The banner (online_ui.cpp banner()): a device that cannot play online at

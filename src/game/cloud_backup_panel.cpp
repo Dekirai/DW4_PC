@@ -48,6 +48,22 @@ void CloudBackupPanel::set_test(const std::string& account, const std::string& p
     remember_ = false;
     test_login_ = true;
     test_action_ = action;
+    test_stage_ = 1;
+}
+
+void CloudBackupPanel::test_report() {
+    if (test_stage_ == 1 && login_id_ == 0 && (logged_in_ || !login_message_.empty())) {
+        std::printf("cloud backup test: %s\n", logged_in_ ? ("logged in as " + account_name_).c_str() : ("not logged in: " + login_message_).c_str());
+        std::fflush(stdout);
+        test_stage_ = 2;
+    }
+    if (test_stage_ == 3 && cloud_ && !cloud_->message().empty())
+        test_message_ = (cloud_->message_is_error() ? "failed: " : "answer: ") + cloud_->message();
+    if (test_stage_ == 3 && cloud_ && cloud_->busy() == online::cloud::CloudBackup::Busy::none) {
+        std::printf("cloud backup test: %s\n", test_message_.empty() ? "answer: (none)" : test_message_.c_str());
+        std::fflush(stdout);
+        test_stage_ = 4;
+    }
 }
 
 void CloudBackupPanel::ensure_worker() {
@@ -88,7 +104,7 @@ void CloudBackupPanel::log_in() {
             return;
         }
     if (!*password_) {
-        login_message_ = "Enter the password (this PC has no remembered login for " + account + ").";
+        login_message_ = "Enter the password (" + std::string(kThisMachine) + " has no remembered login for " + account + ").";
         return;
     }
     login_id_ = http_->submit(online::api::login_request(account, password_, version_, protocol_));
@@ -121,7 +137,7 @@ void CloudBackupPanel::poll() {
             }
             if (!login->account.empty()) account_name_ = login->account;
             http_->set_token(login->token);
-            if (remember_ && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
+            if (remember_ && online::tokens_remembered() && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
                 login_message_ = "Logged in (the login could not be remembered).";
             else
                 login_message_.clear();
@@ -195,10 +211,12 @@ void CloudBackupPanel::test_step(const save::CardStore& store) {
     if (!refusal_.empty()) return;
     poll();
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     if (test_action_.empty() || !cloud_ || !cloud_->known() || cloud_->busy() != online::cloud::CloudBackup::Busy::none) return;
     const auto action = std::exchange(test_action_, std::string());
     std::printf("cloud backup test: %s\n", action.c_str());
     std::fflush(stdout);
+    test_stage_ = 3;
     if (action == "upload") {
         if (const auto local = store.read(0)) cloud_->upload(*local);
     } else if (action == "download" && cloud_->overview()) {
@@ -218,6 +236,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         return;
     }
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     ImGui::PushTextWrapPos(0.0f);
     if (!logged_in_) {
         ImGui::TextDisabled("One backup of your local save per online account, plus its five earlier revisions.");
@@ -227,7 +246,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         ImGui::InputText("Account##cloud", account_, sizeof account_);
         ImGui::SetNextItemWidth(field);
         ImGui::InputText("Password##cloud", password_, sizeof password_, ImGuiInputTextFlags_Password);
-        ImGui::Checkbox("Remember me##cloud", &remember_);
+        if (online::tokens_remembered()) ImGui::Checkbox("Remember me##cloud", &remember_);
         ImGui::BeginDisabled(login_id_ != 0);
         if (ImGui::Button("Log in##cloud")) log_in();
         ImGui::EndDisabled();
@@ -319,6 +338,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         const auto action = std::exchange(test_action_, std::string());
         std::printf("cloud backup test: %s\n", action.c_str());
         std::fflush(stdout);
+        test_stage_ = 3;
         if (action == "upload" && local) cloud.upload(*local);
         else if (action == "download" && overview) cloud.download(0, store, save::backup_folder(store));
     }

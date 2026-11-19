@@ -238,3 +238,103 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
 - Android online play still waits for the HTTPS transport (`kHttpsTransport`, `kAndroidRefusal`, the cloud refusal):
   the transport lane; the integrate stage merges both.
 - Not merged, not pushed; no device and no emulator in this lane.
+
+## Lane det51-transport: the Android online transport (18.11.2026)
+
+Branch `det51-transport` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-transport`; scripts, builds and
+logs in `build/t51/` (gitignored); own resources: mysqld 3778-3779, loopback ports 61150-61199, the emulator AVD
+`dw4cux33` only (headless), no Thor. The lane `det51-gate` (protocol 51, the gate, the LAN tag, the console F1's Online
+parity) runs beside it; both touch `online/cpu_gate.hpp`: this lane's rule is "refused only without an HTTPS
+transport" (`online_refusal_for(https_transport, development_server, self_test_failure)`, `cloud_refusal_for
+(https_transport)`), the bump's gate (`kSimMathAwaitsProtocolBump`) and the LAN rules are left as they were for
+`det51-gate` to change.
+
+### The map (what the PC client uses)
+
+- REST: `HttpWorker` (`online/http.cpp`), one worker thread per user (the lobby, the cloud panel, the achievement queue,
+  the world run), WinHTTP: TLS 1.2/1.3, automatic proxy, timeouts 5/5/15/15 s, an answer cut at 8 MB, the pinned path
+  (unknown CA and CN ignored, the SPKI pin compared in the `SENDING_REQUEST` callback before any request byte).
+- The relay: plain TCP to the API's host on the port of `GET /status` (`online/transport.cpp`, POSIX already for
+  Android), a one-time HMAC ticket from the REST side; no TLS on the relay.
+- Pins: a CMake step into `dw4_online` (`DW4_ONLINE_PINS` / `local/online_pins.txt`), the development override
+  `DW4_ONLINE_SERVER` / `DW4_ONLINE_PIN` in `DW4_ONLINE_DEV` builds (loopback only).
+- The token: DPAPI (`online/token_store.cpp`), `saves/online/<account>.token` (Android: `private_root()`).
+
+### The change
+
+- `online/http.hpp`: `HttpsExchange`, `set_https_backend`, `https_transport()`, `request_url`, the limits as constants
+  both transports use; `HttpWorker::perform` keeps the shared rules (no pins: fail closed before the backend; a pin
+  mismatch is no answer; an empty error gets one; the body limit) and calls the backend, else the platform's own
+  (`perform_platform`: WinHTTP, unchanged apart from the constants).
+- `online/token_store.hpp`: `TokenProtector` (format, protect, unprotect), `platform_token_protector()` (DPAPI, format
+  1), `set_token_protector`, `tokens_remembered()`; the file header written little endian explicitly (the same bytes
+  as before on both platforms); a file of another format is not read.
+- Android: `OnlineHttps.java` (HttpsURLConnection, a pin TrustManager, TLS 1.2/1.3 only, the timeouts, the system
+  proxy, cancel on `onStop`), `OnlineTokens.java` (Android Keystore AES-256-GCM, server and account as associated
+  data, format 2), `platform_android.cpp` (`android_register_online_transport`: the classes through the app's class
+  loader, global references, the backend and the protector; called first in `main()`), `DW4Activity` (`onStop` /
+  `onStart`), `-Pdw4.onlineDev=true` in `android/app/build.gradle`.
+- Gates and texts: `online_refusal_for(https_transport, ...)`, `cloud_refusal_for(https_transport)`,
+  `kNoTransportRefusal`; `kAndroidRefusal` and `kAndroidCloudRefusal` gone; `online_refusal_first()` = no transport;
+  *Remember me* only where `tokens_remembered()` (the online screens, both cloud panels), "on this device" on
+  Android; "This PC cannot play online" / "This device ..." (`kThisMachineStart`); the console F1's Online page: the
+  gate's refusal and "Log in, register and play from the title menu's Online.".
+- Tests: `tests/online_transport_tests.cpp` (new ctest `online_transport`), `tests/online_cpu_gate_tests.cpp` for the
+  new rules.
+
+### Checks (as they ran)
+
+- PC builds `dev` / `rel` / `plain` in `build/t51` (Release, Ninja, -j6, BelowNormal): no error, `rel` 139 warnings as
+  before; ctest 84/84 in `dev` and `plain` (the new `online_transport`: 41 checks).
+- The emulator (`dw4cux33`, `-read-only`, the x86_64 debug APK with `-Pdw4.onlineDev=true`, md5 5b21b291, the stack of
+  `build/t51/t51_server.py` on mysqld 3778 and HTTPS 61150 / relay 61151 through `adb reverse`): the account forms
+  (register with the recovery code, log out, a wrong password, log in with Remember me), Play to the world's home
+  through the relay and back, the remembered login in a new process (the Keystore token, format 2), the cloud backup's
+  upload (revision 1, the server's SHA-256 the GCI's) and download into an empty card folder (byte-identical), a wrong
+  pin (refused in the handshake, nothing sent, the key the TrustManager computed = run.py's openssl pin), a silent
+  server (the 15 s timeout), HOME during a hanging request (cancelled at once), `--env DW4_NO_ERROR_BOX=1` through
+  dw4args (no box). Details in docs/ANDROID.md "The online transport", "Checks (18.11.2026)".
+
+### The stop and the resume (18. / 19.11.2026)
+
+- 18.11 at about 20:55 the main session stopped this lane (the user's PC lagged under that evening's test load).
+  `pipe2` (the gate, ctest of the second builds, det.sh, the final x86_64 APK) was still waiting in its gate then:
+  none of its steps had run. The emulator had been stopped at 20:13. The PC restarted on 19.11 at 10:08.
+- The resume (19.11): no process of the lane was left (no emulator, mysqld, server, Gradle; with the emulator gone no
+  `adb reverse` tunnel either); the AVD's stale `multiinstance.lock` (18.11 19:15, no emulator running) removed.
+  Nothing redone: the commits up to 088346e9 and the emulator checks above stand.
+- The resume's checks (`build/t51/pipe3.sh`, logs `pipe3.log`; idle priority, one heavy step at a time; the load gate
+  `gate3.ps1` of the hard limits: one sample a minute (the CPU the processes at normal priority used over that minute,
+  the free memory), open below 7 cores with enough free memory, giving up after 20 minutes; native builds -j4, Gradle
+  `-Pdw4.nativeJobs=3` with `-Dorg.gradle.jvmargs=-Xmx1024m`):
+  - the second builds (code 5713e751; the commits after it are docs only) are current: a no-op Ninja build in `dev`,
+    `plain` and `rel` compiled nothing (`bld_*_3.log`);
+  - ctest 84 of 84 in `dev` and `plain` (`ctest_dev_3.log`, `ctest_plain_3.log`; `online_transport`,
+    `online_cpu_gate`, `online_api` passed);
+  - det.sh twice on a copy of `rel` (md5 c0227c72): all four runs 4004f056 / audio 396cb219 (`det.log`);
+  - the APKs (`apk_prof.log`, `apk_devx86.log`; offline, DW4_PC's own Gradle home, no download): profile arm64-v8a
+    with `-Pdw4.onlineDev=false` (the player's build type; the first Android build of the transport with the
+    development override off; 4 min 25 s, 12.0 MB, md5 a32835c5) and debug x86_64 with `-Pdw4.onlineDev=true` (the
+    emulator's; 3 min 16 s, md5 728efaa6; 47.9 MB on disk, its 11 entries 25.8 MB as the earlier one's); each with
+    `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); no compiler warning in a file of this lane.
+    Copies in `build/t51/apk/`.
+- Not re-run: the emulator checks on the final code. They ran on the APK 5b21b291 (code 0c192a01); 5713e751 changes
+  only the cloud test run's report line (`DW4_MENU_CLOUD` runs: the action's answer kept when the refresh after it
+  clears the panel's line; on 18.11 the line came out empty and the server's revision proved the upload). Skipped
+  under the hard limits (the emulator alone takes 2 GB of memory) for a test harness line.
+
+### Left after this lane
+
+- The protocol bump (51) and the LAN rules are the lane `det51-gate`'s: on this branch `kSimMathAwaitsProtocolBump`
+  is still true, so its builds (PC and Android) play online only against a development build's loopback test server;
+  `kAndroidLanRefusal` / `kPcLanAndroidRefusal` ("... comes with a later update.") and PLAYER_GUIDE's LAN line stay
+  until then. Both lanes change `online/cpu_gate.hpp` / `.cpp` and `tests/online_cpu_gate_tests.cpp`: when they meet,
+  this lane's `https_transport` argument replaces the platform argument of `online_refusal_for` and
+  `cloud_refusal_for` (Android has a transport now); the LAN functions keep theirs.
+- The console F1's Online page: only the gate's refusal and the pointer to the title menu's Online; main's I1b
+  features (Go along, the arrival prompt, the player card) there are `det51-gate`'s.
+- The Thor: not used in this lane. A Thor check against a loopback test server (through `adb reverse`) needs an
+  arm64 APK built with `-Pdw4.onlineDev=true` (`apk.sh prof` builds the player's build type with the override off).
+- Pins for a player APK: as on the PC, the APK takes the pins from `local/online_pins.txt` of the checkout that builds
+  it (or `-DDW4_ONLINE_PINS`); a worktree without that file builds an APK that refuses every server (fail closed, as
+  this lane's APKs). Neither Gradle nor `build.ps1` has a switch for `DW4_ONLINE_REQUIRE_PINS` yet.
