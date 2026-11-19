@@ -455,3 +455,50 @@ come from that reading as much as from the user's games.)
   `dw4args --mute`: "math self-test: passed", the intro's stages, the Back key opened the console F1 ("menu: open (the
   Back key)") and closed it ("menu: closed (the Back key)"), logcat without a fatal line; the emulator stopped by
   `emu kill`.
+- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the development override off, built at 071c73b7
+  = the code of 58fb35f5; md5 3c42fe9c, 12,112,283 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no
+  game.tsv) installed on the Thor by `install -r` for the owner's hand check. It has no server pins (this worktree has
+  no `local/online_pins.txt`), so it refuses every server until a pinned build; LAN and offline play as usual.
+- **The Thor's files afterwards**: `files/dw4test` and `files/dw4args.allow` removed, no tunnel left
+  (`adb reverse --list` / `adb forward --list` empty), `/data/local/tmp/dw4c` removed; the md5 of every file of the
+  external files (the disc copy, `settings.ini`, `profile.dat` / `.bak`, `savedata.dat`, the language pack) and of
+  the internal folder are the ones before the first action. The app made its key for remembered logins in the
+  Android Keystore during the forms run (no file; the owner's first *Remember me* uses the same key).
+- Gradle stopped (`--stop`: no daemon), the emulator stopped, no mysqld, server, client or gate of this stage left;
+  the tick state dumps and the det WAVs deleted.
+
+### The result of stage 3
+
+The goal holds on the integration branch: the Thor and a PC play online in one instance (W4, A51g's go along, W1's
+arrival prompt, 11 minutes of A51L) with every net fingerprint equal and, after the Lua count's fix, every STATEHASH
+equal; LAN in both host directions with the same final fingerprint; an older PC game is told to update; the forms,
+*Play*, the cloud backup and the console F1's Online page work on the Thor against the loopback server; the det pair
+4004f056 / 396cb219 on the PC and the Thor. Fixes of this stage: 2bfa3f27 (the Lua count), 58fb35f5 (dw4_det's EGL
+headers), the harness's Android client and its corrections, A51g / A51L, `ui/console_screens`' Remember me row.
+
+### Left after stage 3
+
+- W1's repeat on the Thor: the game thread stood still for about 7.6 s right after the gate's PLAN (the 1.0 s plan
+  wait ran out, the loading form came instead of the gate form; the session agreed). Find the stall (first suspect:
+  the test runs' `DW4_ONLINE_TRACE=1` output through logcat blocking stdout; A51L's b had a 2.1 s step too), then W1
+  on the Thor again.
+- A51L once more with a's corrected script (9c79c64f; the run of this stage failed only on that).
+- Not run in this stage (the hard limits' short stages): st en/de, the console menu's d1-d8 and the PC F1 compare
+  against int-021, the PC-only scenario batches (smoke, W4, W7, W10, the join set), D51a, the PC's console UI
+  scenarios (console_screens, console_card, console_goalong: console_screens ran on the Thor), ui card / goalong,
+  W22, the server's unit and integration tests (the gate lane's run of 18.11 stands: this stage changed no server
+  code), the arm64 debug APK.
+- The release stage: the server's version (still 0.2.1 with protocol 51) and the player APK's pins
+  (`local/online_pins.txt` of the building checkout; no Gradle switch for `DW4_ONLINE_REQUIRE_PINS`).
+- `gate1.ps1` of the lanes samples `Win32_Processor.LoadPercentage`, which reads far above the real processor time
+  on this machine: use `build/i51/gate2.ps1`'s sample.
+
+### How to run (stage 3)
+
+Scripts in `build/i51/` (gitignored): `p1.sh` (gate, builds dev + rel in `build/m51`, ctest, det), `p3.sh` (gate,
+dev, named tests, APKs), `p4.sh STEP...` (rel, prof, profdev, devx86, debug64, detelf, detthor, emu), `apk.sh`,
+`detelf.sh`, `gate2.ps1`; the Thor: `tg.sh NAME SCENARIO... [--no-build]` (gate, then `scen_thor.sh`: run.py with
+`--android-client b`, mysqld 3770, ports 61000-61039), `lan_thor.sh LABEL pchost|thorhost PC_EXE PORT [FRAMES]`
+(61040-61049), `thor_forms.sh` and `thor_console.sh` (`i51_server.py`: the loopback stack, ports 61060-61099),
+`thor_run.sh` (one test run of the app), `thor_md5.sh TAG`; the emulator: `emu/emu_smoke.sh APK`. Take
+`DW4_PC-wt/thor.lock` first, md5 the app's files, install only with `install -r` while the app is not running.
