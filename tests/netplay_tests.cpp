@@ -246,6 +246,31 @@ void same_build() {
     guest.close();
 }
 
+// The host's Cancel while a guest waits (the LAN page): the guest's text
+// says that nothing started, not that it plays on alone.
+void host_cancels() {
+    NetSession host, guest;
+    std::string error, status;
+    check(host.host(port(), 3, 3, kHash, error, true), "the host waits for two guests (" + error + ")");
+    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects (" + error + ")");
+    for (int i = 0; i < 100 && status.rfind("Joined as player 2", 0) != 0; ++i) {
+        std::string host_status, e1, e2;
+        host.lobby(host_start(), host_status, e1);
+        guest.lobby(host_start(), status, e2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(status.rfind("Joined as player 2", 0) == 0, "the guest joined and waits: \"" + status + "\"");
+    host.close();
+    bool failed = false;
+    for (int i = 0; i < 500 && !failed; ++i) {
+        error.clear();
+        failed = !guest.lobby(host_start(), status, error) && !error.empty();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    check(error == "The host closed the connection before the game started: it stopped waiting for players.", "the guest's text: \"" + error + "\"");
+    guest.close();
+}
+
 // A join where nobody listens (the LAN page's "nobody hosts there"): the
 // connect does not block the game, the lobby says why it ended.
 void nobody_hosting() {
@@ -289,6 +314,7 @@ int main() {
         old_host();
         same_build();
         nobody_hosting();
+        host_cancels();
         // The addresses the LAN page shows while hosting: dotted IPv4, no
         // loopback or link-local, at most four (their values are not logged).
         const auto addresses = local_addresses();

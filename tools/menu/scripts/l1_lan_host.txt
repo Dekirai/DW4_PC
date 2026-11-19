@@ -1,7 +1,8 @@
 # L1: host a LAN game from the console F1 (round det51 stage 7, docs/CONSOLE_MENU.md "The LAN page"): the Back key opens
 # F1, Online, LAN game, the port 61046 on the number keyboard, Host. Waits for one guest (L2, or --join 127.0.0.1:61046)
 # and the session's start (F1 closes), then plays on until the run's --smoke-test frames, counted from the session's
-# start, end it. The same script on the PC (Android's rules, DW4_MENU_STYLE=console) and on the device.
+# start, end it. The same script on the PC (Android's rules, DW4_MENU_STYLE=console) and on the device; Enter stands for
+# A (a device's controller style may put the confirm on another face button).
 wait 30
 back
 wait 3
@@ -20,12 +21,12 @@ expect focus online.net_indicator
 pad down
 expect focus online.lan
 shot l1_00_online
-pad a
+key enter
 wait 2
 expect page online/lan
 expect focus lan.port
 shot l1_01_lan
-pad a
+key enter
 wait 3
 expect dialog text
 key backspace
@@ -34,11 +35,11 @@ key backspace
 key backspace
 key backspace
 type 61046
-pad a
+key enter
 wait 2
 expect value lan.port 61046
 expect focus lan.host
-pad a
+key enter
 waitlog 10000 lan: hosting on port 61046: Waiting for players: 1 of 2
 wait 3
 waitms 700
