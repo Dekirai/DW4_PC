@@ -7,9 +7,9 @@
 # digest", 64 lower-case hex digits; keytool prints the same digest with
 # colons). It is public (every installed APK shows it), never a secret.
 #
-# PLACEHOLDER until the owner creates the key: a release run stops at its
-# preflight while this line holds no digest.
-release: PLACEHOLDER
+# The owner created the key on 19.11.2026 (keytool: PKCS12, RSA 4096, 30 years,
+# CN=DW4_PC, O=DW4_PC); a release run stops at its preflight if this changes.
+release: 11909cb431d95f732accece68db11d4682835d7fa6d64b4845321bcacda4395e
 #
 # Certificates a DW4_PC release must never carry, whatever the line above says
 # (the SDK's debug key of the machine is refused as well, read at every run):
