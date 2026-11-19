@@ -571,3 +571,40 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
   - **LAN into a stage** (`lan_thor2.sh`: `--stage stag0101` on the host, the guest starts the host's stage, 3,000
     frames, the stage started at frame 342 with 2 members): the Thor hosts, the PC joins: both final fingerprint
     b4a4e2831e936e21; the PC hosts, the Thor joins: both b4a4e2831e936e21; the data hash 1c693d45198dd6c1 on both.
+- **The emulator** (`emu/emu_smoke.sh`, dw4cux33 headless `-read-only`; the x86_64 debug APK with the development
+  override, `apk.sh devx86`, md5 1ea355dc): booted in 30 s, `install -r`, "math self-test: passed", the intro's
+  stages, the Back key opened and closed the console F1, no fatal line; stopped by `emu kill`.
+- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the override off, built at f3eeac7d = the code of
+  5dfc4a49; md5 d79629b3, 12,120,339 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no game.tsv)
+  installed on the Thor by `install -r`. No server pins (no `local/online_pins.txt` here), as stage 3's.
+- **The Thor's files afterwards**: the md5 of every file of the external files (the disc copy, `settings.ini`, the
+  saves, the language pack) and of the internal folder are the ones before (`thor/md5_*_s4_after.txt`); `files/`
+  holds only `saves/`, no `dw4args.allow`, no `dw4test`; no tunnel; `/data/local/tmp` empty; the lock removed. The
+  Copy test put a throw-away loopback account's recovery code into the device's clipboard and its *I saved it*
+  cleared it again when the app could read it back (not checked from the shell).
+- Gradle stopped (no daemon), no mysqld, server, client, gate or emulator of this stage left; the F1 pictures, the
+  menu runs' folders, the scenario run folders and the exe copies deleted.
+- (Bisecting: `tests/msl_math_tests.cpp` does not compile from 0c982675 to 3045a093, two literals had a raw tab and
+  newline; 000269e6 fixed them. The game and the other tests build at every commit.)
+
+### The result of stage 4
+
+Every finding was checked; the real ones are fixed at their root with tests where a test can show them (the lost
+answer's resend, the vector texts' parser and NaN text), the rest by runs: the harness leaves nothing on the device,
+the Android HTTPS path with its new connect check and watchdog carries the forms, Play and a 90 KB cloud upload, the
+Copy is marked sensitive on the Thor. The console F1's Online page passed its three UI scenarios on the PC for the
+first time (console_card, console_goalong, console_screens), d1-d8 and the PC F1 pictures are unchanged after the
+transport's merge. The mixed gaps of stage 3 are closed in part: a PC restored the Thor's states (A51g with the Thor
+as a: 133 fingerprint ticks, none differ) and LAN PC <-> Thor ran into a stage in both host directions with one
+fingerprint. The det pair stays 4004f056 / 396cb219 on the PC.
+
+### Left after stage 4
+
+- A Host / Join page for LAN on Android (the docs say LAN starts there only through adb for now).
+- The lifecycle during a world session (HOME, screen off, the app switcher, a context loss in an instance): a test
+  run that sends the app to the background mid-session, on the emulator (the relay's LagLeave 10 s, idle 60 s).
+- From stage 3, not run again: W1 on the Thor (the 7.6 s stall after the gate's PLAN), A51L with its corrected
+  script; D51a, W22, a 51 client at a 50 relay, st en/de, the server's tests (no server code changed), the arm64 debug
+  APK, det_android.sh on the Thor after the vector texts' change (finite values keep their text; the mixed runs'
+  STATEHASHes agree).
+- The release stage: the server's version (0.2.1 with protocol 51), the player APK's pins.
