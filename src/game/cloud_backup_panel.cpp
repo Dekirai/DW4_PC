@@ -74,7 +74,7 @@ void CloudBackupPanel::ensure_worker() {
     config.client_version = version_;
     // (The game's name, as the Online screens send it: the PC's own name is
     // not sent to the server, where it would stay in the backup's history.)
-    config.device = "DW4_PC";
+    config.device = online::kDeviceName;
     cloud_ = std::make_unique<online::cloud::CloudBackup>(std::move(config));
 }
 
@@ -325,7 +325,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
 
     // The local side (what an upload would send).
     const auto local = store.read(0);
-    ImGui::Text("This PC's save (slot A): %s", local ? store.describe(0).c_str() : "none");
+    ImGui::Text("%s's save (slot A): %s", kThisMachineStart, local ? store.describe(0).c_str() : "none");
     if (local)
         if (const auto boxes = save::summarize_save(*local))
             for (std::size_t i = 0; i < boxes->size(); ++i) ImGui::TextDisabled("    Box %zu: %s", i + 1, save::describe_box((*boxes)[i]).c_str());
@@ -347,10 +347,10 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         std::string question;
         if (confirm_ == 1)
             question = overview ? "Replace the cloud backup (revision " + std::to_string(overview->latest.revision) +
-                                      ") with this PC's save? The replaced one stays as an earlier revision."
-                                : std::string("Upload this PC's save as your first cloud backup?");
+                                      ") with " + kThisMachine + "'s save? The replaced one stays as an earlier revision."
+                                : std::string("Upload ") + kThisMachine + "'s save as your first cloud backup?";
         else if (confirm_ == 2)
-            question = "Replace this PC's save with cloud revision " +
+            question = "Replace " + std::string(kThisMachine) + "'s save with cloud revision " +
                        std::to_string(confirm_revision_ ? confirm_revision_ : overview ? overview->latest.revision : 0) +
                        "? The current save is copied to " + save::backup_folder(store).generic_string() + " first.";
         else

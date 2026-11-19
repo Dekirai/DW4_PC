@@ -156,7 +156,7 @@ void banner(online::OnlineLobby& lobby) {
     if (gate == Gate::open && lobby.newer_version())
         wrapped_colored(kAccent, "A newer version of the game is available. This one still works with the server.");
     if (!lobby.refusal().empty() && lobby.logged_in())
-        wrapped_colored(kWarn, std::string(kThisMachineStart) + " cannot play online: " + lobby.refusal());
+        wrapped_colored(kWarn, lobby.refusal()); // (it names the machine itself: online_refusal_for, env_refusal)
 }
 
 // The busy line and the message lines under the screen.

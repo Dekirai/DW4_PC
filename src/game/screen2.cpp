@@ -179,7 +179,7 @@ void online_panel(const Screen2Online& online, Screen2Place place, Screen2Menu* 
     } else {
         ImGui::Text("Logged in as %s", lobby->account().c_str());
         if (!lobby->refusal().empty())
-            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s cannot play online: %s", kThisMachineStart, lobby->refusal().c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", lobby->refusal().c_str()); // (it names the machine itself)
         if (const auto& counts = lobby->world_counts())
             ImGui::TextDisabled("Online now: %d players, %d instances", counts->players, counts->instances);
         if (const auto& friends = lobby->friends_online())

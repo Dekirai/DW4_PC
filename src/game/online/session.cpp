@@ -3,6 +3,7 @@
 #include "dw4/engine/online.hpp"
 
 #include "pad_wire.hpp"
+#include "machine_words.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -829,7 +830,7 @@ void Session::handle(const w::Frame& frame, double now) {
         transport_.reset();
         mode_ = Mode::closed;
         close_code_ = std::uint8_t(m.reason);
-        close_reason_ = m.reason == w::CloseReason::replaced  ? std::string("Signed in on another PC.")
+        close_reason_ = m.reason == w::CloseReason::replaced  ? std::string("Signed in on ") + kOtherMachineText + "."
                         : m.reason == w::CloseReason::account ? "Your account can't play online right now" + (m.text.empty() ? std::string(".") : " (" + m.text + ").")
                         : m.reason == w::CloseReason::stopping ? std::string("The server is restarting. Try again in a moment.")
                                                                : "The relay closed the connection" + (m.text.empty() ? std::string(".") : " (" + m.text + ").");

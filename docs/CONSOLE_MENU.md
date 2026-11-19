@@ -77,7 +77,7 @@ sidebar's). The PC's items and the page's rows:
 
 | PC F1 Online | Console Online page |
 |---|---|
-| The banner: the gate's text (connecting, unreachable with *Try again*, maintenance, *Update required*, not set up), "A newer version ...", "This PC cannot play online: ..." | the same lines (info rows; *Try again* a row); a refusal of the device itself first and alone (`online_refusal_first`) |
+| The banner: the gate's text (connecting, unreachable with *Try again*, maintenance, *Update required*, not set up), "A newer version ...", the machine's refusal ("Online play is not possible on this computer / device: ...", shown as it is) | the same lines (info rows; *Try again* a row); a refusal of the device itself first and alone (`online_refusal_first`) |
 | Welcome: the text, *Log in*, *Register* (closed: its note), *Forgot the password?* | the text, three rows (Register locked with "Registration is closed on this server.") |
 | Log in: user name, password, *Remember me on this PC*, *Log in*, *Back* | text rows (the system keyboard: a plain field for the name, a password field), *Remember me* where the build keeps a login protected (`online::tokens_remembered`: DPAPI on the PC, the Android Keystore), *Log in*; Back is B |
 | Register: name, password twice, e-mail, *Remember me*, the rules' note, *Register* | the same rows |

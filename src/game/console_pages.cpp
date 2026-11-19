@@ -1470,7 +1470,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
             if (gate == Gate::unreachable || gate == Gate::maintenance) b.action("online.retry", "Try again", [&lobby] { lobby.open(); }).locked = busy_lock(lobby);
         }
         if (gate == Gate::open && lobby.newer_version()) b.info("A newer version of the game is available. This one still works with the server.", InfoTone::ok);
-        if (!lobby.refusal().empty() && lobby.logged_in()) b.info(capitalized(kThisMachine) + " cannot play online: " + lobby.refusal(), InfoTone::warn);
+        if (!lobby.refusal().empty() && lobby.logged_in()) b.info(lobby.refusal(), InfoTone::warn); // (it names the machine itself)
     }
     if (!lobby.in_world() && gate != Gate::open) {
         if (gate == Gate::unknown) b.info("Connecting to the server...");
