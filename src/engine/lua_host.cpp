@@ -500,11 +500,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* models = get<ModelCtrlManager>();
         return models && context ? models->find(context->name, context->index) : nullptr;
     };
-    auto vector_string = [](Vec3f v) {
-        char buffer[96];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>", v.x, v.y, v.z);
-        return std::string(buffer);
-    };
+    // (dw4::sim::vector_text: never the host's printf, its NaN text differs.)
+    auto vector_string = [](Vec3f v) { return dw4::sim::vector_text(v.x, v.y, v.z); };
     if (method == "MDLsetWorldPosTarget") {
         // 802EDF20: only while an AIMAP WPOS call waits for the target.
         if (context && context->world_target)
@@ -858,10 +855,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         if (packet.matrices.empty()) return {Lua4Value{}};
         const auto& m = packet.matrices[0];
         const float x = float(to_number(arg(1))), y = float(to_number(arg(2))), z = float(to_number(arg(3)));
-        char buffer[96];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>", m(3, 0) + x * m(0, 0) + y * m(1, 0) + z * m(2, 0),
-                      m(3, 1) + x * m(0, 1) + y * m(1, 1) + z * m(2, 1), m(3, 2) + x * m(0, 2) + y * m(1, 2) + z * m(2, 2));
-        return string_result(buffer);
+        // (float sums as before, each to double as printf's argument promotion did.)
+        const float px = m(3, 0) + x * m(0, 0) + y * m(1, 0) + z * m(2, 0);
+        const float py = m(3, 1) + x * m(0, 1) + y * m(1, 1) + z * m(2, 1);
+        const float pz = m(3, 2) + x * m(0, 2) + y * m(1, 2) + z * m(2, 2);
+        return string_result(dw4::sim::vector_text(px, py, pz));
     }
     if (method == "PLAYERgetDataStr") {
         // 802EE240: PLAYERPOINT GETMATRIXDIRECT as a placement, the heading
@@ -871,9 +869,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         messenger().send(*this, "PLAYERPOINT", std::nullopt, -1, "GETMATRIXDIRECT", packet);
         const Mat4 m = packet.matrices.empty() ? Mat4{} : packet.matrices[0];
         const float yaw = dw4::sim::atan2(m(2, 0), m(2, 2)) * 57.29578f + float(to_number(arg(2)));
-        char buffer[128];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>/V<0,%f,0>", m(3, 0), m(3, 1), m(3, 2), yaw);
-        return string_result(buffer);
+        return string_result(dw4::sim::vector_text(m(3, 0), m(3, 1), m(3, 2)) + "/V<0," + dw4::sim::format_number("%", 'f', yaw) + ",0>");
     }
     if (method == "SYSgetRandom") {
         // 802EBCA8: the system generator modulo the limit.

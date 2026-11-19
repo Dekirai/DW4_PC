@@ -90,4 +90,50 @@ inline std::string number_text(double n) {
     return format_number("%", 'f', n);
 }
 
+// The engine's vector text "V<x,y,z>" (lua_host.cpp: MDLgetPosStr and its
+// kin, PLAYERgetPosStr, PLAYERgetDataStr), printf's "%f" of each component
+// through format_number: a NaN is "nan" on every platform (UCRT printed
+// x86's default NaN "-nan(ind)", Bionic AArch64's "nan": strings of other
+// lengths, so another Lua heap count and STATEHASH on the two platforms).
+inline std::string vector_text(double x, double y, double z) {
+    return "V<" + format_number("%", 'f', x) + "," + format_number("%", 'f', y) + "," + format_number("%", 'f', z) + ">";
+}
+
+// Its reading (engine.cpp, a packet text's 'V' piece without the 'V'): what
+// sscanf(" < %f , %f , %f > ") took, the numbers through std::from_chars
+// (correctly rounded to float on every platform, as the hosts' strtof, but
+// never the host's library): white space anywhere around the marks, a '+'
+// before a number; the components read before the first that does not parse
+// are kept (the rest stay as they were), as sscanf's.
+inline void parse_vector_text(std::string_view text, float& x, float& y, float& z) {
+    std::size_t at = 0;
+    const auto skip = [&] {
+        while (at < text.size() && (text[at] == ' ' || (text[at] >= '\t' && text[at] <= '\r'))) ++at;
+    };
+    const auto mark = [&](char c) {
+        skip();
+        if (at >= text.size() || text[at] != c) return false;
+        ++at;
+        return true;
+    };
+    if (!mark('<')) return;
+    float* const out[3] = {&x, &y, &z};
+    for (int i = 0; i < 3; ++i) {
+        if (i > 0 && !mark(',')) return;
+        skip();
+        if (at < text.size() && text[at] == '+' && at + 1 < text.size() && text[at + 1] != '-') ++at;
+        float value = 0;
+        const auto [end, error] = std::from_chars(text.data() + at, text.data() + text.size(), value);
+        if (error == std::errc::invalid_argument) return;
+        if (error == std::errc::result_out_of_range) {
+            // (Beyond float's range: sscanf stored strtof's infinity or zero, from_chars leaves the value.)
+            double wide = 0;
+            std::from_chars(text.data() + at, text.data() + text.size(), wide);
+            value = float(wide);
+        }
+        *out[i] = value;
+        at = std::size_t(end - text.data());
+    }
+}
+
 } // namespace dw4::sim
