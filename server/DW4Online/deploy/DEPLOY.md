@@ -832,7 +832,7 @@ re-encodes the text and silently turns every non-ASCII character into `?` (the r
    before the start: an update from release 0.1.0 (its example file had 43) sets `Play:MinimumProtocol` and
    `Play:CurrentProtocol` to the game client's protocol (45 since round S2, 46 since round 63, 47 since round G-core,
    48 since release 0.1.6: the READY check at the check tick of round J's joins, 49 since release 0.1.7, the online world, section 9.2,
-   50 since release 0.2.0, round I1b, section 9.3, 51 since round det51, the release after 0.2.1, section 9.4: the code refuses anything below the current floor whatever the file says); the room story settings work with
+   50 since release 0.2.0, round I1b, section 9.3, 51 since release 0.2.2, round det51, section 9.4: the code refuses anything below the current floor whatever the file says); the room story settings work with
    their defaults (section 10). A release that raises the protocol goes on the server first and the game client after
    it: an older relay (0.1.5, minimum 47) admits a 48 client but checks its READY at the check tick only when the
    donor's report happens to be there already; a relay with `Play:MinimumProtocol` 48 asks older clients to update.
@@ -865,7 +865,7 @@ powershell -ExecutionPolicy Bypass -File app\deploy\restore-db.ps1 -Backup backu
 Start-Service DW4Online
 ```
 
-**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, the release after 0.2.1: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
+**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
 `Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9). The old
 release takes the larger of the file's value and its own, so with 50 left in the file it answers every 49 client
 `client_outdated` (426), and its relay speaks only 49: nobody could play. Then check `/api/v1/status` (`"minimumProtocol":49`).
@@ -1145,7 +1145,7 @@ Reports are handled on the website (*Admin > Reports*, *Done* / *Reopen*), not i
 row (`report_handled`, `report_reopened`) and the handler's name with it. A report about a moderator's own account is
 shown to him without its reporter and instance, and only another moderator can close it.
 
-### 9.4 Protocol 51 (round det51, the release after 0.2.1): PCs and Android together, no migration
+### 9.4 Protocol 51 (round det51, DW4Online 0.2.2): PCs and Android together, no migration
 
 From round det51 on the game client computes its simulation with the original's math routines on every platform (PCs and
 Android devices play the same instance; docs/ANDROID.md "Determinism across platforms"). The wire stays round I1b's, but a
