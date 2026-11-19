@@ -27,6 +27,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
@@ -47,7 +51,12 @@ import javax.net.ssl.X509TrustManager;
  * - TLS 1.2 or 1.3 only; the system's proxy (the default ProxySelector);
  *   connect 5 s, every wait for answer bytes 15 s (the native side passes
  *   them, http.hpp kHttpConnectTimeoutMs / kHttpTransferTimeoutMs); an
- *   answer cut at 8 MB.
+ *   answer cut at 8 MB. HttpURLConnection has no limit of its own for the
+ *   name lookup and for sending (its write timeout is none): a watchdog
+ *   closes the connection when the lookup and connect take longer than
+ *   WinHTTP's resolve + connect limits (2 x 5 s) or sending the body longer
+ *   than its send limit (15 s), and the request ends "the server did not
+ *   answer in time" as on the PC.
  * - Pinned (the server's self-signed certificate, the IP phase): the
  *   TrustManager takes the leaf certificate whatever its issuer and name,
  *   never an expired one, and only when the SHA-256 of its
@@ -60,7 +69,10 @@ import javax.net.ssl.X509TrustManager;
  *   there, DW4Activity.onStop) the requests that run are cancelled (their
  *   connection closed, the request ends with an error) and new ones are
  *   refused; onStart lets them through again. The callers take it as a
- *   network error (a login, the backup: the player tries again).
+ *   network error (a login, the backup: the player tries again). A request
+ *   whose connection was not made yet when onStop came (disconnect() does
+ *   nothing before that) looks at the flag again once it is connected and
+ *   ends there, before any byte of the request is written.
  *
  * Nothing here logs a request's contents (tokens, passwords, saves).
  */
@@ -96,6 +108,25 @@ final class OnlineHttps {
     private static final ThreadLocal<String> sSeenPin = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> sMismatch = new ThreadLocal<>();
 
+    /** The watchdog's one daemon thread (see the class comment). */
+    private static final ScheduledThreadPoolExecutor sWatchdog = new ScheduledThreadPoolExecutor(1, runnable -> {
+        final Thread thread = new Thread(runnable, "DW4 HTTPS watchdog");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static {
+        sWatchdog.setRemoveOnCancelPolicy(true);
+    }
+
+    /** Closes the connection when a step outlasts its limit (timedOut tells the caller why it broke). */
+    private static ScheduledFuture<?> watch(HttpURLConnection connection, int limitMs, AtomicBoolean timedOut) {
+        return sWatchdog.schedule(() -> {
+            timedOut.set(true);
+            connection.disconnect();
+        }, limitMs, TimeUnit.MILLISECONDS);
+    }
+
     private OnlineHttps() {
     }
 
@@ -111,6 +142,7 @@ final class OnlineHttps {
         sMismatch.remove();
         HttpURLConnection connection = null;
         boolean finished = false;
+        final AtomicBoolean timedOut = new AtomicBoolean(false);
         try {
             final List<String> f = split(fields);
             if (f.size() < 6 || (f.size() - 6) % 2 != 0) {
@@ -163,13 +195,32 @@ final class OnlineHttps {
                 connection.setRequestProperty("Authorization", "Bearer " + f.get(3));
             }
             final int length = body != null ? body.length : 0;
-            if (length > 0 || "POST".equals(method) || "PUT".equals(method)) {
+            final boolean sends = length > 0 || "POST".equals(method) || "PUT".equals(method);
+            if (sends) {
                 connection.setDoOutput(true);
                 connection.setFixedLengthStreamingMode(length);
+            }
+            // The connection first (the name lookup, TCP, the TLS handshake with the pin check), under the watchdog.
+            final ScheduledFuture<?> connecting = watch(connection, 2 * connectTimeoutMs, timedOut);
+            try {
+                connection.connect();
+            } finally {
+                connecting.cancel(false);
+            }
+            synchronized (sLock) {
+                // (onStop between sActive.add and connect(): its disconnect() found no connection to close.)
+                if (sBackground) {
+                    throw new IOException(BACKGROUND_TEXT);
+                }
+            }
+            if (sends) {
+                final ScheduledFuture<?> sending = watch(connection, readTimeoutMs, timedOut);
                 try (OutputStream out = connection.getOutputStream()) {
                     if (length > 0) {
                         out.write(body);
                     }
+                } finally {
+                    sending.cancel(false);
                 }
             }
             result.status = connection.getResponseCode();
@@ -196,7 +247,7 @@ final class OnlineHttps {
             synchronized (sLock) {
                 cancelled = sBackground;
             }
-            result.error = utf8(cancelled ? BACKGROUND_TEXT : describe(e));
+            result.error = utf8(cancelled ? BACKGROUND_TEXT : timedOut.get() ? "the server did not answer in time" : describe(e));
         } finally {
             final String seen = sSeenPin.get();
             if (seen != null) {
