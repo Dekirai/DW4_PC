@@ -107,7 +107,7 @@ online session).
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
 | **Gameplay** | *Show the simulator NPC* and *Data Overflow (test)* (see [Data Overflow](#data-overflow-survival-mode)) |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
-| **Online** | The online session: instance, host, members, *Leave instance* |
+| **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
 | **Achievements** | The 72 achievements |
 | **Debug** | Stage loader, player state, notes, script log |
@@ -850,10 +850,42 @@ shown on the server's website with their rarity.
 
 ## LAN and direct play
 
-Up to four machines play one session in lockstep (TCP, the host relays),
-started from the command line; everyone then starts at the title together.
-These sessions are separate from the online world: they need no account and
-no server. The F1 menu's Online tab shows such a session's state.
+Up to four machines play one game in lockstep on your network (TCP, the host
+relays); everyone starts at the title together. A LAN game is separate from
+the online world: it needs no account and no server. Online play and a LAN
+game never run at the same time (go offline first; the LAN page says so).
+
+**From the F1 menu** (PC and Android): F1 > **Online** > **LAN game** (on the
+PC a header below the online screens; in Android's console menu a row at the
+top of the Online page).
+
+- **Host**: choose the *Port* (default 52040) and the *Players* (2 to 4),
+  then *Host*. The page shows "Waiting for players: 1 of 2" and the
+  addresses the others type ("Others join with 192.168.1.20."; with another
+  port "192.168.1.20:52041"). *Cancel* stops waiting.
+- **Join**: type the host's address into *Address* (`address` or
+  `address:port`; on Android the system keyboard opens), then *Join*. The
+  game remembers the last address and the host's port in settings.ini
+  (`[lan] address`, `[lan] port`). *Cancel* stops waiting.
+- When everyone is in, every machine starts at the title together and the
+  menu closes. If you are playing a game (past the title), *Host* and *Join*
+  ask first: the game you are playing ends when the LAN game starts, and
+  progress since your last save is lost, so save in the game first. Waiting
+  for players pauses your game; *Cancel* lets it go on.
+- *Leave the LAN game* (it asks first) ends it for your machine; you play on
+  alone with your own save.
+- What the page says when it does not work: "Nobody is hosting at
+  192.168.1.20:52040" (nothing listens there: check the address, the port
+  and that the host waits for players), "Nobody answered at ..." (no machine
+  answered within 10 seconds: check the address, that both are on the same
+  network and that the host's firewall lets the game in), "... is no
+  address" (a typing error), "Cannot host on port ..." (another program uses
+  the port), and the update texts below.
+- Players outside your network need the host's port forwarded to the host
+  on the router (TCP); the first time a PC hosts, Windows may ask whether
+  the game may use the network.
+
+**From the command line** (PC):
 
 ```bat
 DW4_PC.exe --host --players 2            rem waits for one guest on port 52040
@@ -861,7 +893,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 ```
 
 - `--port N` and `--net-delay N` (input delay in steps, default 3) adjust the
-  session.
+  session; the F1 page hosts with the default input delay of 3 steps.
 - Every machine starts the same way (the host's stage, cheats, rebalancing and
   loading choice) and each step waits for every player's input, so the
   simulation stays identical; guests report state fingerprints and a desync
@@ -881,14 +913,10 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   When the session ends each owner gets its save back with what was saved.
 - Save states are off; a guest that leaves plays on released, a host that
   leaves ends the session for the others (they play on alone).
-- The host needs the port open (router / firewall) for guests outside the
-  local network.
 - The Android version (in development, not released yet) computes the game
   as the PC does since this release (LAN version 44), so a PC and an Android
-  device can share a LAN session once the app can start one: its menus have
-  no Host / Join entry yet and it has no command line, so `--host` and
-  `--join` reach it only through a developer's adb test run (a debuggable
-  build, see docs/ANDROID.md "dw4args"). A game of LAN version 43 is
+  device share a LAN game in either direction: its F1 menu's Online > LAN
+  game page hosts and joins as the PC's does. A game of LAN version 43 is
   answered with the update text above.
 
 ## Data Overflow (survival mode)
@@ -1023,6 +1051,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box) |
+| `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
 | `[overflow]` | `npc` (Data Overflow's Gekomon in the lobby) |
 | `[mods]` | `textures` (texture pack folder), `dump_textures`, `disabled` (mod ids) |
 | `[data]` | `path` (the game data); `save` / `save_b` (the save files of memory card slots A and B, default `saves/savedata.dat` / `saves/savedata_b.dat`; relative paths are next to the program); `cards` (instead of the save files: a GCI folder root with `Card A` / `Card B`, e.g. Dolphin's `GC/USA` folder to play on its saves); `card_a` / `card_b` (what the slots hold: `none` for an empty slot, `unformatted`, `inserted`, and / or the card's blocks such as `251`; default a 2043-block card in slot A and one in slot B when its file or folder exists); `save_migrated` (set by the one-time copy of an older save) |

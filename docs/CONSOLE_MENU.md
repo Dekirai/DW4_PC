@@ -19,9 +19,10 @@ the PC the console menu shows only in a test run with
 | `src/game/console_nav.hpp/.cpp` | Navigation without ImGui or SDL: focus areas, page stack and memory, button edges / repeat / latch, modals, touch gestures, the capture's clock |
 | `src/game/console_menu.hpp/.cpp` | `ConsoleMenu`: update (once per pass), draw (top screen or the lower screen's panel), modals, touch |
 | `src/game/console_pages.cpp` | One function per category and sub-page; the only place with visibility rules |
+| `src/game/lan_page.hpp/.cpp` | The LAN page's model (both menus): the form, the address and port rules, the locks, the question before a running game ends, the requests game_main carries out, each phase's lines ("The LAN page" below) |
 | `src/game/console_glyphs.hpp/.cpp` | The hint bar's button pictures (`console_face`), their own texture cache (`draw_prompt`), `back_toggles_menu` |
 | `src/game/menu_script.hpp/.cpp`, `menu_script_parse.cpp` | The menu script and its virtual SDL gamepad |
-| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp` | Unit tests |
+| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp`, `lan_page_tests.cpp` | Unit tests |
 | `tools/menu/` | The PC checks: `run.sh` (one menu script, the D scripts, a picture), `scripts/` (the menu scripts), `input/` (their stage input), `menu_layout_check.py` (C) |
 
 ## Activation
@@ -58,7 +59,7 @@ menu* shows the PC's F1 menu for one opening.
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), Default controller layout (confirm) |
 | Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
 | Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, one link per category (entries with the date or the progress) |
-| Online | Network indicator; a direct `--host` / `--join` session's lines (*Leave the session* asks first) or its lobby (*Cancel*); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
+| Online | Network indicator; offline *LAN game ›* (its page, "The LAN page" below); while a LAN game waits or runs (from the page or `--host` / `--join`) the LAN page itself (*Cancel*, *Leave the LAN game* with its question); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
 
 ## The Online page
 
@@ -101,6 +102,50 @@ A UI test run's script (`--online-ui`, `online_ui_script.hpp`) drives the
 console page too: its `key` names reach the console as the keyboard's keys
 (`console_key_of`: arrows, Enter for A, Escape for B, Delete for X), `card
 NAME` opens that member's card page, `fill` fills the same fields.
+
+## The LAN page
+
+Round det51's stage 7: a LAN game (`netplay.hpp`, docs/PLAYER_GUIDE.md "LAN
+and direct play") starts from both F1 menus, not only from `--host` /
+`--join`. One model (`lan::LanPage`, `lan_page.hpp`), two presentations:
+the PC's F1 Online tab (a *LAN game* header below the online screens, open
+with `DW4_MENU_EXPAND`, opened and scrolled to with `DW4_MENU_SECTION=LAN`;
+`online_ui.cpp` `draw_lan_page`) and the console menu's Online > *LAN game ›*
+(`console_pages.cpp` `online_lan`). game_main fills `lan::Facts` every pass
+and carries out the page's requests (one place for both menus).
+
+| Phase | Lines | Rows (console) / items (PC) |
+|---|---|---|
+| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal, "Leave Data Overflow first."), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; `address` or `address:port`), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
+| Hosting | "Waiting for players: n of m" (the lobby's line, with a refused older game's note), "Others join with ADDRESS[:PORT]." (`local_addresses()`: the adapters that are up, those with a gateway first; a test run's loopback host 127.0.0.1), the router note | *Cancel* (the focus moves there) |
+| Joining | "Connecting to ADDRESS:PORT...", "Connected to ...; waiting for the host's answer...", "Joined as player n; waiting for the host to start..." | *Cancel* |
+| Playing | "Playing a LAN game as player n of m (input delay 3 steps).", a desync, who plays on alone after a leave | *Leave the LAN game* (red; "Leave the LAN game?" with *Leave* / *Stay*) |
+
+- *Host* and *Join* ask first while an offline game runs past the title
+  ("Host a LAN game?" / "Join a LAN game?": the game ends when the session
+  starts, progress since the last save is lost): the console's dialog with
+  *Cancel* focused, the PC's question in place. On the title and in the boot
+  they do not ask. Waiting pauses the game (as before); the session's start
+  makes a fresh engine at the title with the session's card copies and
+  closes F1.
+- Errors are the players' texts (`netplay.cpp`): "Nobody is hosting at A:P:
+  check the address and the port, and that the host waits for players."
+  (refused), "Nobody answered at A:P: ..." (the connect runs without
+  blocking the game, 10 s), "Cannot find "NAME" on the network: ...",
+  "Cannot host on port P: another program may use it. Choose another port.",
+  the parser's ""TEXT" is no address: ..." and "The port is a number from
+  1024 to 65535.", and the hello's update texts ("Rejected: ...").
+- settings.ini `[lan] port` / `address` (written once used) fill the form;
+  a test run reads no settings.ini.
+- A test run hosts on loopback only (no firewall prompt, no other machine;
+  an adb tunnel reaches it), counts its `--smoke-test` frames from the
+  session's start (every machine plays the same steps, whenever its menu
+  started it) and ends there exactly; game_main logs every change of the
+  page as a `lan: ...` line (`lan: hosting on port P: Waiting for players: 1
+  of 2`, `lan: joining: ...`, `lan: playing as player n of m`, `lan: error:
+  ...`, `lan: idle`), which the menu script's `waitlog MS TEXT` waits for.
+  `DW4_MENU_HOST=port` / `DW4_MENU_JOIN=port` press the page's Host / Join
+  at frame 100.
 
 ## Controls
 
@@ -194,11 +239,13 @@ Nothing typed is logged.
 | `DW4_MENU_DEVELOPER=1` | the Developer category |
 | `DW4_MENU_TRACE=1` | `menu: focus ...`, `menu: scroll <page> <u>` (where the list settled), `menu: touch down` / `up ...`, `menu: game pad after close: ...` |
 | `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar |
-| `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test` |
+| `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test`; `waitlog MS TEXT` waits for a log line (the LAN page's) |
+| `DW4_MENU_SECTION=LAN` | the PC F1 Online tab's *LAN game* header open and in view (with `DW4_MENU_TAB=Online`) |
 
 Log lines: `menu: <Category> > <Row> = <Value>`, `menu: <Category> > <Row>:
 <action>[ (confirmed)]`, `menu: page <path>`, `menu: dialog <kind> '<title>' ->
-<answer>`, `menu: capture ...`, `menu: edit <row> start|active|commit|cancel`.
+<answer>`, `menu: capture ...`, `menu: edit <row> start|active|commit|cancel`,
+`lan: ...` (the LAN page's phase and errors, both menus).
 
 ## Checks
 
@@ -242,6 +289,14 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   Settings and Account and back, Play, the playing screen, Go offline and
   its question), the player card (Report and a reason, Remove and its
   question), Go along by View and by the menu with one A.
+- The LAN page: `tools/menu/scripts/l1_lan_host.txt` (the Back key, Online,
+  LAN game, the port 61046 typed, Host, the wait, the session) and
+  `l2_lan_join.txt` (the address typed, a port where nobody hosts and its
+  error under Join, then 127.0.0.1:61046) as a pair of test runs, on the PC
+  with Android's rules and on a device; both runs end with the same final
+  fingerprint. The PC's F1 Online tab: `run.py ui lan` (a hosts, b tries a
+  malformed address and an empty port, then joins; the scenario compares the
+  final fingerprints).
 - C: pictures of every category and sub-page in pad and touch mode, every
   modal, the lower screen, 100 % / 300 % and Xbox prompts, the Developer
   category, with the layout check of the touch targets.

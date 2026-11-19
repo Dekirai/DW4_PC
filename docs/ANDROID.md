@@ -53,14 +53,12 @@ the platform's `javax.net.ssl` with the server's pins and the remembered
 login in the Android Keystore ("The online transport" below). Both are
 merged on `feat-android-det51` (round det51's integration stage,
 19.11.2026): online play, the online forms, the cloud backup and LAN play
-work on Android as on the PC. One gap: a player cannot start a LAN session
-on Android yet. LAN starts from `--host` / `--join` on the command line (the
-PC's menus lost the old Online tab's Host / Join too), and the app takes
-arguments only from a debuggable build's `dw4args` extra with
-`files/dw4args.allow` (adb `run-as`); the console F1 and the title menu
-offer no Host / Join. A Host / Join page (the test runs' `DW4_MENU_HOST` /
-`DW4_MENU_JOIN` path of `game_main.cpp`, with an address field) is left for
-a later stage; PLAYER_GUIDE says so.
+work on Android as on the PC. Since its stage 7 a player starts a LAN game
+on Android too: the console F1's Online > *LAN game* page hosts (the port,
+the players, the addresses to tell the others) and joins (the address on
+the system keyboard), the same page as the PC's F1 Online tab
+(docs/CONSOLE_MENU.md "The LAN page"); `--host` / `--join` stay the PC's
+command line.
 
 ## Decisions this port follows
 
@@ -2810,6 +2808,13 @@ protocol bump, after the 0.2.0 release as the owner decided:
   shows only its refusal. The arrival prompt is the
   overlay over the game on both platforms (`online_prompt_ui.cpp`, read from
   the own pad), no F1 item.
+- **The LAN page** (stage 7 of the integration, 19.11.2026): Online > *LAN
+  game ›* hosts and joins from the console F1 as the PC's F1 Online tab does
+  (`lan_page.hpp`; docs/CONSOLE_MENU.md "The LAN page"). The host's
+  addresses come from `getifaddrs` (every IPv4 interface that is up, not
+  loopback or link-local); the join's connect runs without blocking the
+  game. The checks (a PC pair through the console F1's scripts, the AYN
+  Thor through adb tunnels): docs/ROUND_DET51_NOTES.md "Stage 7".
 
 Android's HTTPS transport came from the other lane (`det51-transport`, "The
 online transport" below); the online refusal is keyed on the transport, not
