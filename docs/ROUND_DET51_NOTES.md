@@ -219,3 +219,4 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
   rel 6317b3a7, plain ea3d7144).
 - **det.sh** twice on `rel` 6317b3a7 (`det.log`; edcf576c's run kept as `det_edcf576c.log`): all four runs 4004f056 /
   audio 396cb219.
+- **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
