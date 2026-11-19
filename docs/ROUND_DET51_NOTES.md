@@ -174,3 +174,47 @@ transport" (`online_refusal_for(https_transport, development_server, self_test_f
   pin (refused in the handshake, nothing sent, the key the TrustManager computed = run.py's openssl pin), a silent
   server (the 15 s timeout), HOME during a hanging request (cancelled at once), `--env DW4_NO_ERROR_BOX=1` through
   dw4args (no box). Details in docs/ANDROID.md "The online transport", "Checks (18.11.2026)".
+
+### The stop and the resume (18. / 19.11.2026)
+
+- 18.11 at about 20:55 the main session stopped this lane (the user's PC lagged under that evening's test load).
+  `pipe2` (the gate, ctest of the second builds, det.sh, the final x86_64 APK) was still waiting in its gate then:
+  none of its steps had run. The emulator had been stopped at 20:13. The PC restarted on 19.11 at 10:08.
+- The resume (19.11): no process of the lane was left (no emulator, mysqld, server, Gradle; with the emulator gone no
+  `adb reverse` tunnel either); the AVD's stale `multiinstance.lock` (18.11 19:15, no emulator running) removed.
+  Nothing redone: the commits up to 088346e9 and the emulator checks above stand.
+- The resume's checks (`build/t51/pipe3.sh`, logs `pipe3.log`; idle priority, one heavy step at a time; the load gate
+  `gate3.ps1` of the hard limits: one sample a minute (the CPU the processes at normal priority used over that minute,
+  the free memory), open below 7 cores with enough free memory, giving up after 20 minutes; native builds -j4, Gradle
+  `-Pdw4.nativeJobs=3` with `-Dorg.gradle.jvmargs=-Xmx1024m`):
+  - the second builds (code 5713e751; the commits after it are docs only) are current: a no-op Ninja build in `dev`,
+    `plain` and `rel` compiled nothing (`bld_*_3.log`);
+  - ctest 84 of 84 in `dev` and `plain` (`ctest_dev_3.log`, `ctest_plain_3.log`; `online_transport`,
+    `online_cpu_gate`, `online_api` passed);
+  - det.sh twice on a copy of `rel` (md5 c0227c72): all four runs 4004f056 / audio 396cb219 (`det.log`);
+  - the APKs (`apk_prof.log`, `apk_devx86.log`; offline, DW4_PC's own Gradle home, no download): profile arm64-v8a
+    with `-Pdw4.onlineDev=false` (the player's build type; the first Android build of the transport with the
+    development override off; 4 min 25 s, 12.0 MB, md5 a32835c5) and debug x86_64 with `-Pdw4.onlineDev=true` (the
+    emulator's; 3 min 16 s, md5 728efaa6; 47.9 MB on disk, its 11 entries 25.8 MB as the earlier one's); each with
+    `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); no compiler warning in a file of this lane.
+    Copies in `build/t51/apk/`.
+- Not re-run: the emulator checks on the final code. They ran on the APK 5b21b291 (code 0c192a01); 5713e751 changes
+  only the cloud test run's report line (`DW4_MENU_CLOUD` runs: the action's answer kept when the refresh after it
+  clears the panel's line; on 18.11 the line came out empty and the server's revision proved the upload). Skipped
+  under the hard limits (the emulator alone takes 2 GB of memory) for a test harness line.
+
+### Left after this lane
+
+- The protocol bump (51) and the LAN rules are the lane `det51-gate`'s: on this branch `kSimMathAwaitsProtocolBump`
+  is still true, so its builds (PC and Android) play online only against a development build's loopback test server;
+  `kAndroidLanRefusal` / `kPcLanAndroidRefusal` ("... comes with a later update.") and PLAYER_GUIDE's LAN line stay
+  until then. Both lanes change `online/cpu_gate.hpp` / `.cpp` and `tests/online_cpu_gate_tests.cpp`: when they meet,
+  this lane's `https_transport` argument replaces the platform argument of `online_refusal_for` and
+  `cloud_refusal_for` (Android has a transport now); the LAN functions keep theirs.
+- The console F1's Online page: only the gate's refusal and the pointer to the title menu's Online; main's I1b
+  features (Go along, the arrival prompt, the player card) there are `det51-gate`'s.
+- The Thor: not used in this lane. A Thor check against a loopback test server (through `adb reverse`) needs an
+  arm64 APK built with `-Pdw4.onlineDev=true` (`apk.sh prof` builds the player's build type with the override off).
+- Pins for a player APK: as on the PC, the APK takes the pins from `local/online_pins.txt` of the checkout that builds
+  it (or `-DDW4_ONLINE_PINS`); a worktree without that file builds an APK that refuses every server (fail closed, as
+  this lane's APKs). Neither Gradle nor `build.ps1` has a switch for `DW4_ONLINE_REQUIRE_PINS` yet.
