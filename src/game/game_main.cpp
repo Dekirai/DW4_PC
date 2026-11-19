@@ -50,6 +50,7 @@
 #include "dw4/engine/sim_selftest.hpp"
 #include "dw4/sim_math.hpp"
 #include "online/env_check.hpp"
+#include "online/server_config.hpp"
 #include "program_output.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -1194,6 +1195,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
         std::printf("math self-test: FAILED (%s): this build or machine does not compute the game's results exactly\n", failure);
     else
         std::printf("math self-test: passed\n");
+    // The release server's certificate pins this build carries (a build
+    // step: local/online_pins.txt, DEPLOY.md 6.1). Without them the online
+    // client refuses the server; the line tells which build that is (the
+    // review of det51: an APK built in a checkout without the file).
+    if (const auto release = dw4::game::online::release_endpoint(); release.pinned)
+        std::printf("online: %zu server pin(s) in this build%s\n", release.pins.size(),
+                    release.pins.empty() ? ": online play refuses the server until a build with them" : "");
     // Fast loading (settings.ini [gameplay] loading; --loading; test runs:
     // DW4_FAST_LOADING=1). A stage load latches it (Engine::fast_loading).
     // A choice in the F1 menu replaces the command line's.
