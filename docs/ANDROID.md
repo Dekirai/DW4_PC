@@ -3060,6 +3060,15 @@ other machine's LAN port), never another host.
   refused with "Your game is older than the host's: update it to play together (LAN version 43, the host's 44).";
   the account forms, *Play* into the world, the cloud backup's upload and download (the file byte for byte) and
   the console F1's Online page with the PC's screens.
-- **Open**: in one W1 run the Thor's game thread did not run for about 7.6 s right after its gate PLAN, so the
-  1.0 s plan wait ran out and b arrived through the loading form (the fallback; the game agreed). The test runs'
-  heavy output (`DW4_ONLINE_TRACE=1`) through logcat is the first suspect.
+- **W1's plan-timeout of stage 3 was the PC, not the Thor** (stage 5): in that run b's gate PLAN reached the relay,
+  but its OPTIONS did not come back within the 1.0 s plan wait, and b's later frames reached the relay about 6.6 s
+  late, in one burst. b's own online log shows its game thread running throughout (935 passes a second, the longest
+  pass 15 ms), while the PC's client a logged a 12.9 s pass at the same time: the PC's test processes (the clients,
+  the server and the relay run at idle priority beside the owner's programs, `DW4_TEST_IDLE=1`) were left standing.
+  The logcat route was ruled out: a whole W1 run writes about 38 KB through it (A51L's 11 minutes about 130 KB),
+  far below a pipe's 64 KB at any moment, and liblog drops rather than blocks when logd is busy. W1 passed again on
+  the Thor, and run.py now notes every client that stood still for 2 s or longer ("a stood still: ...").
+- **The app's lifecycle in a session** (scenario `A51b`, an emulator as `b`: `"android_lifecycle"` steps, run by
+  `adb_client.py` at lines of the client's log, on an emulator serial only): HOME, the screen off and on, the app
+  switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
+  `Relay:LagLeaveSeconds`; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.

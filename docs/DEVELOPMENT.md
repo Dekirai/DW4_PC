@@ -690,6 +690,7 @@ without windows, `-GameExe` / `-NoBuild` use an existing client. It needs
 Python 3, the .NET SDK and MariaDB binaries (XAMPP's); the full stack is
 `tools/online_test/run.py` (`--android-client b --adb ADB --adb-serial SERIAL` plays a game scenario's client `b`
 on an Android device through `adb`: a debuggable `DW4_ONLINE_DEV` APK, the test server through `adb reverse`;
+on an emulator a client's `"android_lifecycle"` steps send the app to the background mid-run, scenario `A51b`;
 docs/ANDROID.md "Mixed PC / Android sessions"). The seamless online co-op's design is
 [SEAMLESS.md](SEAMLESS.md) (section 19 for the world without rooms). Where
 an arrival lands is 19.7: the arrival prompt and who arrives with whom
