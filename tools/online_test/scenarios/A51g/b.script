@@ -1,0 +1,17 @@
+# A51g, b (k10): joins a in stag0201 by the gate; when a went into dng204b1 alone b sees the notice and answers at once;
+# its request waits while dng204b1 loads, then its GO departure and the join at dng204b1's entrance (W31's b).
+campaign until stage=stagml11,control
+idle until epoch>=@100
+explore mate00 until onme:mate00
+gate mate00 1 until stage=stag0201,control
+log b in stag0201
+idle until notices>=1 fail stagechange
+log b sees the notice
+idle until frames>=40
+goalong until go=waiting or go=stamped or go=going
+log b asked to go along
+idle until stage=dng204b1,present=2,sealed>=120 fail epoch>=@1000
+log b joined a in dng204b1
+follow 40 until sealed>=3000 fail stagechange
+log together in B1
+idle until frames>=60

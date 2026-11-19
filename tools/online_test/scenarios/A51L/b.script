@@ -1,0 +1,8 @@
+# A51L, b (k5): takes the gate 2 s after a (W4's b) and follows a for 40,000 sealed ticks.
+campaign until stage=stagml11,control
+idle until epoch>=@102
+explore mate00 yes until stage=stag0101,control
+log b in stag0101
+follow 40 until present=2,sealed>=40000 fail stagechange
+log the long run ended
+idle until frames>=60

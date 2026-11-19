@@ -1,0 +1,206 @@
+"""One game client of a scenario on an Android device (run.py --android-client NAME): the PC client's arguments and test
+switches mapped onto the app's test run (docs/ANDROID.md "dw4args": a debuggable APK with files/dw4args.allow).
+
+run.py writes NAME.android.json into the scenario's folder ({"argv": the PC client's arguments without the program,
+"env": the test switches it would set, "https": the API port, "relay": the relay port (or the client's proxy), "timeout":
+seconds}) and starts this script in the client's place; its standard output is the client's log (NAME.log): the app's
+own lines from logcat (tag DW4, `logcat -v raw`), so the scenario's evaluation reads them as a PC client's.
+
+What it does, in this order:
+- the device folder files/dw4test/RUN in the app's internal storage (run-as: a debuggable APK only): the client's
+  script, its campaign card's files (--online-card) and its empty card folder (--card-dir); --online-folder and
+  DW4_ONLINE_LOG go there too. The disc is the app's own copy (read only), unless --device-data names another.
+- `adb reverse` of the API's and the relay's loopback ports, so the device's 127.0.0.1 reaches the PC's test server;
+- `am start` with the arguments as the dw4args extra (--mute always; every switch as --env NAME=VALUE; no value may
+  contain white space, the extra is split at it);
+- waits for SDL's "Finished main function", the app's exit or the timeout, then force-stops the app (this run's own
+  start), copies NAME.online.log and the card folder back, removes the tunnels and the device folder.
+Exit 0 when the game's main function returned, 1 otherwise.
+
+Usage: adb_client.py --adb ADB --serial SERIAL [--package P] [--device-data PATH] SPEC.json
+"""
+import argparse
+import json
+import os
+import posixpath
+import subprocess
+import sys
+import threading
+import time
+
+DEFAULT_PACKAGE = "org.dw4pc.game"
+
+
+class Device:
+    def __init__(self, adb, serial, package):
+        self.base = [adb, "-s", serial]
+        self.package = package
+
+    def run(self, *args, data=None, check=True, timeout=120):
+        r = subprocess.run(self.base + list(args), input=data, capture_output=True, timeout=timeout)
+        if check and r.returncode != 0:
+            raise RuntimeError("adb %s: %s" % (" ".join(args)[:120], (r.stderr or r.stdout).decode("utf-8", "replace").strip()[:300]))
+        return r.stdout.decode("utf-8", "replace")
+
+    def shell(self, command, **kw):
+        return self.run("shell", command, **kw)
+
+    def as_app(self, command, **kw):
+        # (run-as: the app's own user and internal folder; the command in one pair of single quotes.)
+        if "'" in command:
+            raise ValueError("no single quote in a run-as command")
+        return self.shell("run-as %s sh -c '%s'" % (self.package, command), **kw)
+
+    # (adb joins exec-in's / exec-out's words into one line for the device's shell: the inner command in its own quotes;
+    # a space in a path is written "\ ".)
+    def push_file(self, local, remote):
+        with open(local, "rb") as f:
+            data = f.read()
+        self.run("exec-in", "run-as %s sh -c 'cat > %s'" % (self.package, remote), data=data)
+
+    def pull_file(self, remote, local):
+        r = subprocess.run(self.base + ["exec-out", "run-as %s cat %s" % (self.package, remote)], capture_output=True, timeout=120)
+        if r.returncode == 0:
+            with open(local, "wb") as f:
+                f.write(r.stdout)
+        return r.returncode == 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--adb", required=True)
+    ap.add_argument("--serial", required=True)
+    ap.add_argument("--package", default=DEFAULT_PACKAGE)
+    ap.add_argument("--device-data", default="")
+    ap.add_argument("spec")
+    a = ap.parse_args()
+    spec = json.load(open(a.spec, encoding="utf-8"))
+    out = os.path.dirname(os.path.abspath(a.spec))
+    name = spec["name"]
+    dev = Device(a.adb, a.serial, a.package)
+    run_id = spec["run_id"]
+    rel = "files/dw4test/" + run_id  # (relative to the app's internal folder: run-as starts there)
+    internal = "/data/user/0/%s/%s" % (a.package, rel)
+    data = a.device_data or "/storage/emulated/0/Android/data/%s/files/data/dw4.iso" % a.package
+    log = sys.stdout
+    say = lambda text: (log.write("adb-client: %s\n" % text), log.flush())
+
+    if dev.shell("pidof %s" % a.package, check=False).strip():
+        say("the app runs already (not this run's): not started")
+        return 2
+    dev.as_app("rm -rf %s && mkdir -p %s/card/Card\\ A %s/card/Card\\ B %s/src %s/online && touch files/dw4args.allow" % (rel, rel, rel, rel, rel))
+
+    # The arguments: the PC client's, its local paths mapped onto the device folder.
+    argv, mapped = list(spec["argv"]), []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        value = argv[i + 1] if i + 1 < len(argv) else None
+        if arg == "--data":
+            mapped += [arg, data]
+            i += 2
+        elif arg == "--card-dir":
+            mapped += [arg, internal + "/card"]
+            i += 2
+        elif arg == "--online-script":
+            dev.push_file(value, rel + "/client.script")
+            mapped += [arg, internal + "/client.script"]
+            i += 2
+        elif arg == "--online-folder":
+            mapped += [arg, internal + "/online"]
+            i += 2
+        elif arg == "--online-card":
+            for root, _dirs, files in os.walk(value):
+                sub = os.path.relpath(root, value).replace("\\", "/")
+                target = rel + "/src" + ("" if sub == "." else "/" + sub)
+                if sub != ".":
+                    dev.as_app("mkdir -p %s" % target.replace(" ", "\\ "))
+                for f in files:
+                    dev.push_file(os.path.join(root, f), posixpath.join(target, f).replace(" ", "\\ "))
+            mapped += [arg, internal + "/src"]
+            i += 2
+        elif arg == "--screenshot":
+            raise SystemExit("adb-client: --screenshot is not mapped (the device draws its own window)")
+        else:
+            mapped.append(arg)
+            i += 1
+    env = dict(spec["env"])
+    if "DW4_ONLINE_LOG" in env:
+        env["DW4_ONLINE_LOG"] = internal + "/client.online.log"
+    words = ["--mute"] + mapped
+    for k, v in sorted(env.items()):
+        words += ["--env", "%s=%s" % (k, v)]
+    for w in words:
+        if not w or any(c.isspace() for c in w) or "'" in w or '"' in w:
+            raise SystemExit("adb-client: the argument %r cannot pass the dw4args extra (white space or quotes)" % w)
+    shown = " ".join("DW4_ONLINE_PASSWORD=..." if w.startswith("DW4_ONLINE_PASSWORD=") else w for w in words)
+    say("device %s, folder %s, arguments: %s" % (a.serial, internal, shown))
+
+    ports = sorted({int(spec["https"]), int(spec["relay"])})
+    for p in ports:
+        dev.run("reverse", "tcp:%d" % p, "tcp:%d" % p)
+    say("adb reverse tcp:%s" % ", tcp:".join(str(p) for p in ports))
+
+    finished = threading.Event()
+    since = dev.shell("date +'%m-%d %H:%M:%S.000'").strip()
+    cat = subprocess.Popen(dev.base + ["logcat", "-v", "raw", "-T", since, "DW4:V", "SDL:V", "AndroidRuntime:E", "DEBUG:V", "libc:F", "*:S"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def reader():
+        for raw in cat.stdout:
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")
+            if line.startswith("--------- beginning of"):
+                continue
+            log.write(line + "\n")
+            if "Finished main function" in line:
+                finished.set()
+        log.flush()
+    threading.Thread(target=reader, daemon=True).start()
+
+    code = 1
+    started = time.time()
+    try:
+        r = dev.shell("am start -W -n %s/.DW4Activity --es dw4args '%s'" % (a.package, " ".join(words)), check=False)
+        say("am start: %s" % " | ".join(l.strip() for l in r.splitlines() if l.strip())[:300])
+        time.sleep(5)
+        limit = float(spec.get("timeout", 1200))
+        while not finished.is_set():
+            if not dev.shell("pidof %s" % a.package, check=False).strip():
+                say("the app's process ended")
+                break
+            if time.time() - started > limit:
+                say("timeout after %d s" % limit)
+                break
+            finished.wait(2)
+        if finished.is_set():
+            code = 0
+        time.sleep(2)
+    finally:
+        dev.shell("am force-stop %s" % a.package, check=False)
+        time.sleep(1)
+        cat.terminate()
+        try:
+            cat.wait(10)
+        except subprocess.TimeoutExpired:
+            cat.kill()
+        say("ended after %.0f s (main %s)" % (time.time() - started, "returned" if code == 0 else "did not return"))
+        if "DW4_ONLINE_LOG" in spec["env"]:
+            dev.pull_file(rel + "/client.online.log", spec["env"]["DW4_ONLINE_LOG"])
+        # The card folder back where the PC client's would be (the own story checks read it).
+        card = next((argv[k + 1] for k in range(len(argv) - 1) if argv[k] == "--card-dir"), None)
+        if card:
+            for slot in ("Card A", "Card B"):
+                listing = dev.as_app("ls %s/card/%s" % (rel, slot.replace(" ", "\\ ")), check=False)
+                os.makedirs(os.path.join(card, slot), exist_ok=True)
+                for f in listing.split():
+                    if f.endswith(".gci") or f.endswith(".dat"):
+                        dev.pull_file("%s/card/%s/%s" % (rel, slot.replace(" ", "\\ "), f), os.path.join(card, slot, f))
+        for p in ports:
+            dev.run("reverse", "--remove", "tcp:%d" % p, check=False)
+        dev.as_app("rm -rf %s" % rel, check=False)
+        log.flush()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

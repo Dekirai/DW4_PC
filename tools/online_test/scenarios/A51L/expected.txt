@@ -1,0 +1,9 @@
+# A51L: W4's co-arrival, then 40,000 sealed ticks together; the net fingerprints equal wherever both report a tick.
+a: online-script: step .* log: together
+a: online-script: step .* log: the long run ended
+b: online-script: step .* log: the long run ended
+relay: instance_start .*stage=stag0101
+relay: instance_join .*how=coarrival
+shared: a b >= 30000
+!a: online-script: FAIL
+!b: online-script: FAIL

@@ -1,0 +1,24 @@
+{
+  "desc": "a long shared run on a mixed pair (round det51: a PC and an Android device, --android-client b): W4's co-arrival in stag0101 (a hosts), then b follows a for 40,000 sealed ticks (11 minutes at 60 ticks a second) with the net fingerprints compared",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 80000,
+  "timeout": 1500,
+  "min_shared_ticks": 30000,
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k5",
+      "start": 3,
+      "seed_story": true
+    }
+  ]
+}

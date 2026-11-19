@@ -1009,6 +1009,29 @@ def frame_notes(out, names):
     return notes
 
 
+def android_client(a, c):
+    """Whether --android-client names this client of a game scenario (comma-separated client names, e.g. "b")."""
+    return bool(getattr(a, "android_client", "")) and c["name"] in a.android_client.split(",")
+
+
+def start_android(stack, c, tag, argv, env, out, https_port, relay_port, timeout):
+    """The client on the Android device of --adb-serial (adb_client.py: the app's test run through the dw4args extra, the
+    test server reached through adb reverse); its process stands in for the game's, its output is the client's log."""
+    a = stack.args
+    if not a.adb or not a.adb_serial:
+        raise RuntimeError("--android-client needs --adb and --adb-serial")
+    spec = {"name": c["name"], "run_id": tag + c["name"], "argv": argv[1:], "https": int(https_port), "relay": int(relay_port),
+            "timeout": timeout,
+            "env": {k: v for k, v in env.items() if k.startswith("DW4_") and k not in ("DW4_TEST_IDLE", "DW4_ONLINE_TEST_CARDS")}}
+    path = os.path.join(out, c["name"] + ".android.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(spec, f, indent=1)
+    cmd = [sys.executable, "-I", os.path.join(HERE, "adb_client.py"), "--adb", a.adb, "--serial", a.adb_serial]
+    if a.device_data:
+        cmd += ["--device-data", a.device_data]
+    return stack.spawn(cmd + [path], os.path.join(out, c["name"] + ".log"))
+
+
 def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     """One game scenario: hidden game clients with scripts that enter the world (--online-play) on the scenario's own
     server (main gives every scenario a fresh one)."""
@@ -1023,6 +1046,9 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     with lock:
         for c in sc["clients"]:
             passwords[c["name"]] = "online test " + c["name"] + " " + secrets.token_hex(4)
+            if android_client(a, c):
+                # (An Android client's switches travel in the dw4args extra, which is split at white space.)
+                passwords[c["name"]] = passwords[c["name"]].replace(" ", "-")
             s, body = api.call("POST", "/api/v1/auth/register", {"username": tag + c["name"], "password": passwords[c["name"]]})
             if s != 201:
                 raise RuntimeError("register %s: %s %s" % (c["name"], s, body))
@@ -1172,6 +1198,9 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
         elif folder:
             argv += ["--online-card", folder]
             env["DW4_CAMPAIGN_LOAD"] = "1"
+        if android_client(a, c):
+            return start_android(stack, c, tag, argv, env, out, https_port, env.get("DW4_ONLINE_RELAY_PORT", relay_port),
+                                 sc.get("timeout", 1200))
         return stack.spawn(argv, os.path.join(out, c["name"] + ".log"), env=env)
 
     clients = sorted(sc["clients"], key=lambda c: c.get("start", 0))
@@ -2149,6 +2178,12 @@ def main():
     ap.add_argument("--old-game-exe", default="", help="W22: a client of the release before the world (protocol 48), for {old_exe}")
     ap.add_argument("--allow-skip", action="store_true",
                     help="a scenario skipped for a missing capability (requires) does not fail the run (exit 0 instead of 3)")
+    ap.add_argument("--android-client", default="",
+                    help="game scenarios: these clients (comma-separated names) play on the Android device of --adb-serial "
+                         "(adb_client.py; a debuggable DW4_ONLINE_DEV APK, the server reached through adb reverse)")
+    ap.add_argument("--adb", default="", help="--android-client: the adb program")
+    ap.add_argument("--adb-serial", default="", help="--android-client: the device's serial")
+    ap.add_argument("--device-data", default="", help="--android-client: the disc on the device (default: the app's own copy)")
     ap.add_argument("--compat-scripts", action="store_true",
                     help="game scenarios: drop the key:N and difficulty conditions of round G-core (a counter-proof client before it)")
     a = ap.parse_args()

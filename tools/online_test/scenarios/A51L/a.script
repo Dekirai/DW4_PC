@@ -1,0 +1,10 @@
+# A51L, a (k5): takes the gate at @100 with nothing running (W4's a), then wanders with b for 40,000 sealed ticks.
+campaign until stage=stagml11,control
+idle until epoch>=@100
+explore mate00 yes until stage=stag0101,control
+log a in stag0101
+wander -150 -60 20 until present=2,sealed>=600 fail stagechange
+log together
+follow 40 until sealed>=40600 fail stagechange
+log the long run ended
+idle until frames>=60

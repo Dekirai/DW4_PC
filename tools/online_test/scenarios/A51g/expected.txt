@@ -1,0 +1,19 @@
+# A51g (19.30.5-19.30.7 on a mixed pair): go along. The offer of a's entry with b's notice, b's request, its stamp and
+# the GO's barrier joining a; b's waiting row (OFFER flags 8) and the GO applied; both together in dng204b1.
+a: online-script: step .* log: a hosts Dry Land
+a: online-script: step .* log: a in dng204b1
+a: online-script: step .* log: b joined a in B1
+a: online-script: step .* log: together in B1
+b: online-script: step .* log: b sees the notice
+b: online: go along \(offer \d+\)
+b: online-trace: offer changed id=\d+ flags=8 
+b: online-trace: go applied .*departs=1
+b: online-script: step .* log: b joined a in dng204b1
+b: online-script: step .* log: together in B1
+relay: offer_open .*stage=dng204b1
+relay: offer_notice
+relay: go_request
+relay: go_stamped .*stage=dng204b1
+relay: go_barrier
+!a: online-script: FAIL
+!b: online-script: FAIL
