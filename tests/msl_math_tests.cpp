@@ -390,7 +390,7 @@ void vector_rules() {
         return std::array<float, 3>{v[0], v[1], v[2]};
     };
     check(read("<1.5,-2,3e2>") == std::array<float, 3>{1.5f, -2.0f, 300.0f}, "parse: plain");
-    check(read(" < +1.5 , 2 ,	3 > ") == std::array<float, 3>{1.5f, 2.0f, 3.0f}, "parse: white space and '+'");
+    check(read(" < +1.5 , 2 ,\t3 > ") == std::array<float, 3>{1.5f, 2.0f, 3.0f}, "parse: white space and '+'");
     check(read("<1,x,3>") == std::array<float, 3>{1.0f, 7.0f, 7.0f}, "parse: stops at the first bad number");
     check(read("1,2,3") == std::array<float, 3>{7.0f, 7.0f, 7.0f}, "parse: no '<'");
     const auto nan_read = read("<nan,-nan(ind),1>");
@@ -425,8 +425,7 @@ void vector_rules() {
         const auto got = read(text.c_str());
         for (int k = 0; k < 3; ++k)
             if (std::bit_cast<std::uint32_t>(got[std::size_t(k)]) != std::bit_cast<std::uint32_t>(want[k]) && ++differs <= 5)
-                std::printf("parse_vector_text(\"%s\") [%d]: %a against sscanf's %a
-", text.c_str(), k, double(got[std::size_t(k)]), double(want[k]));
+                std::printf("parse_vector_text(\"%s\") [%d]: %a against sscanf's %a\n", text.c_str(), k, double(got[std::size_t(k)]), double(want[k]));
     }
     check(differs == 0, "parse_vector_text = UCRT's sscanf over 30,000 texts (" + std::to_string(differs) + " differ)");
 #endif
