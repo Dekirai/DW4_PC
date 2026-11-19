@@ -118,3 +118,123 @@ ARGS...` (run.py, mysqld 3770, ports 61000-61099) and `marathon.sh [BATCH...]` (
 `m_new021`; the gate `gate.ps1` before every batch, one repeat of a batch's failures, two infrastructure retries; `touch
 build/m51/marathon_stop` stops before the next batch). `android/local.properties` names the SDK and the main checkout's
 `build/Release/_deps` (gitignored).
+
+## Stage 2: the protocol bump and the gate (lane gate, 18.11.2026)
+
+Branch `det51-gate` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-gate`; scripts, builds and logs in
+`build/g51/` (gitignored); own mysqld ports 3775-3777, test ports 61100-61149 (scenarios 61100-61139, LAN checks and
+ctest's `netplay` 61140-61149), loopback only. No device and no emulator in this lane. Not merged, not pushed.
+
+What changed (docs/ANDROID.md "Online and LAN play since protocol 51", docs/CONSOLE_MENU.md "The Online page"):
+
+1. **Online protocol 51** on the client (`kOnlineProtocol`), the server (`WorldProtocol.Version` = the relay's floor),
+   the production example (`Play:MinimumProtocol` / `CurrentProtocol` 51), DEPLOY.md 9.4 (no migration; server first),
+   the server's README, SEAMLESS.md 19.16's old-clients line, the test tools (`run.py` `WORLD_PROTOCOL`,
+   `character_test.py`, `relay_spike_test.py`, `dw4online_client.cpp`) and the server's protocol tests (50 is refused
+   now: the version gate, the status, the login, the world entry, the relay handshake). A 50 client gets the normal
+   "Update required"; a 51 client at a relay of 50 closes with a text naming the protocol (`session.cpp`, before: "The
+   relay refused the connection (protocol).").
+2. **The gate**: `online_refusal_for(https_transport, android, self_test_failure)` and `lan_refusal_for(android,
+   self_test_failure)` (`cpu_gate.hpp`): the HTTPS transport (online only), then the math self-test, on every platform.
+   Gone: `kSimMathAwaitsProtocolBump`, `kProtocolBumpRefusal`, `kSelfTestRefusal` (now `self_test_refusal`, naming the
+   computer or the device), `kAndroidLanRefusal`, `kPcLanAndroidRefusal`, `kCpuRefusal`, the loopback rule. Kept until
+   the transport lane: `kAndroidRefusal` (now the transport's text, keyed on `kHttpsTransport`), the cloud refusal.
+3. **LAN protocol 44**, one hello tag `GDJEB2`; `lan_hello_problem`, `lan_rejection_text`, `lan_refused_note` (the
+   update texts in both host directions, the host's waiting line).
+4. **The console F1's Online page**: the lobby's screens as the PC's F1 Online tab has them, through the same lobby,
+   `OnlineUiState` and requests (`F1Actions::online_lobby`, `online_ui`, `room_live`); the player card's pages; the
+   hint bar's `ok_hint` / `back_hint`; a UI test run's keys reach the console (`console_key_of`). The PC's F1 is
+   unchanged (`online_ui.cpp` only exports its words: `online_play_time`, `online_clears_text`, the name tables).
+5. **Tests**: `online_cpu_gate` (48 checks: the rules of both platforms through their arguments, the hello's texts),
+   the new ctest `netplay` (25 checks: the hello over loopback, the way an adb tunnel arrives: a host of this build
+   against a 0.2.1 PC's and an earlier Android build's bytes, a guest of this build against a 0.2.1 host's
+   rejection, two games of this build starting a session), scenario `D51a` (a protocol 50 client at a 51 server: its
+   "Update required"; a 51 client plays), UI scenarios `ui/console_screens`, `ui/console_card`, `ui/console_goalong`
+   (the console page by the console's keys against the loopback server). Docs: ANDROID.md, CONSOLE_MENU.md,
+   PLAYER_GUIDE.md, README.md.
+
+The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online page" (the table).
+
+### Checks of stage 2
+
+(Filled in as they run; logs in `build/g51/logs/`.)
+
+- **dev build** (DEV=ON, tests) at f3581189 / 119fc704's code: ctest 83 of 84 at the first run (`ctest_dev_1.log`):
+  the new `netplay` test's own two waits were too short (the host's rejection and the guest's hello go out at the
+  next pass, not at once); fixed in the test, then `netplay` 25 checks passed, `online_cpu_gate` 48.
+- **Builds at edcf576c** (Release, Ninja, -j6, BelowNormal): `dev` (DEV=ON, tests; `bld_dev_5.log`, md5 8fb357d7),
+  `rel` (DEV=OFF, no tests; `bld_rel_3.log`, md5 a1da1087, 139 compiler warnings as int-021's and det51's), `plain`
+  (DEV=OFF with tests; `bld_plain_3.log`). No error.
+- **ctest** 84 of 84 in `dev` (`ctest_dev_2.log`) and in `plain` (`ctest_plain_1.log`): det51's 83 plus `netplay`.
+- **det.sh** twice on a copy of `rel` (`det.log`): all four runs 4004f056 / audio 396cb219 (the run folders with their
+  WAVs in the main checkout's work/dref/checks/det removed afterwards).
+- **The PC's F1** (`f1cmp.sh`, CONSOLE_MENU.md's P0 set, 20 pictures): against det51's own pictures of its stage 1
+  (taken in det51's folder) 14 identical, 6 different (Saves, Settings and its Screen2 / Graphics sections: the
+  pictures show the run folder's path, whose worktree name differs); det51's `rel` (f6cd9be9) shot in this
+  worktree's folder against this `rel`: 20 of 20 bytewise identical (`f1cmp_here.log`).
+- **The console menu's scripts d1-d8** (`menu.sh`: each script on its own exe folder beside the committed `lang/de`,
+  three at a time; det51's shared folder raced): 0 failed expects in all eight at the first run (`menu_d.log`).
+- **LAN between two PC games on loopback** (`lan.sh`, hidden 900-frame test runs, ports 61141-61143; the old game:
+  det51's `rel` f6cd9be9, LAN protocol 43 = 0.2.1's hello) (`lan.log`): this build with itself: the session started,
+  both final fingerprints 8124226a5d836cbf; this host, the old guest: the guest stops with "Rejected: Your game is
+  older than the host's: update it to play together (LAN version 43, the host's 44).", the host's line "Waiting for
+  players: 1 of 2. A player with an older game could not join: it needs an update (LAN version 43, yours 44)." until
+  "Nobody joined in time."; the old host, this guest: the guest stops with "Rejected: The host's game is older than
+  yours: the host needs an update to play together.".
+- **The server** (`srv.sh`): the solution's Debug build without error; unit tests 718 of 718 (`unit.log`);
+  integration tests (own mysqld 3776, SQL SHUTDOWN afterwards): first run 156 of 158 with 2 failures (`it_1.log`:
+  the ticket test still read the entry's protocol as 50, fixed in 60ff0c79; one migration lock timeout while the
+  menu scripts and F1 pictures ran beside it), second run 4 failures "DW4ONLINE_TEST_PORTS has no free port left"
+  (`it_2.log`: 40 ports were too few for the suite), third run with 61100-61149: 155 passed, 3 skipped, 0 failed
+  (`it.log`).
+- **APKs** (`apk.sh`: `android/gradlew-dw4.sh --offline --no-daemon -Pdw4.nativeJobs=6 --max-workers=1` at idle
+  priority in DW4_PC's own Gradle user home, no download) at 60ff0c79: `assembleProfile -Pdw4.abis=arm64-v8a` (the
+  Thor; 10 min, 12.1 MB, md5 908913ae) and `assembleDebug -Pdw4.abis=x86_64` (the emulator; 10 min, 26.1 MB, md5
+  df3cfa13); each with `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); `libmain.so` holds the new
+  LAN texts and no "GDJEB2/android", and no path of the build machine's profile. Copies in `build/g51/apk/`. No device.
+- **Scenarios** (`marathon.sh`, `logs/marathon.log`: run.py under `python -I`, `--parallel 1`, BelowNormal, the load
+  gate before every batch; own mysqld on 3775 from this worktree's `tools/online_test/.work`, test ports
+  61100-61139, loopback only; the client `scen/dw4_g51_dev.exe`, a copy of `dev`, md5 8fb357d7): `m_smoke` (W1 W4c
+  W10 W31 S22b RGJ1) 5 of 6 at the first run (`scen_m_smoke.log`, `run_20261118_190912`; 565 fingerprint ticks
+  compared, none differ): W1 failed under load, not by the protocol: both clients reached the lobby only after their
+  scripts' start times (`epoch>=@80` / `@100` were past when they got there, the machine was slow), so b arrived
+  while a's instance was still in its entry scene ("The scene did not end in time; you play this stage on your own.")
+  and hosted its own; its repeat waited at the load gate from 19:54 (the user played: about 7 cores at normal
+  priority) and was moved behind the UI batch.
+- **Stopped on 18.11 at about 20:55** (the user's machine lagged under the test load while they played): the
+  marathon's UI batch never ran a scenario: `ui/console_goalong/scenario.json` was not valid JSON (`\.` in a pattern),
+  so run.py stopped while loading the UI scenarios (fixed in 2504d0fe). The x86_64 APK of c1b4c18f was cut off (its
+  copy in `build/g51/apk/` is still 60ff0c79's); the arm64 one of c1b4c18f was built (md5 7afbf3d8; 22 MB because the
+  incremental packager keeps the old file's space, the same libraries inside).
+
+### Resume (19.11.2026, after the reboot)
+
+Nothing of the earlier run was left running (no mysqld on 3775-3777, no client, no Gradle). New limits: one heavy job
+at a time, idle priority, native builds -j4, Gradle `-Pdw4.nativeJobs=4`, at most 3 game processes, a load gate that
+takes one cheap sample a minute and gives up after 20 minutes (`build/g51/gate1.ps1`: `Win32_Processor.LoadPercentage`
+below 40 % twice in a row and 6 GB free; `marathon1.sh` ends the marathon when it gives up). run.py starts its
+processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
+
+- **Builds** at c1b4c18f's code (`bld_*_7.log`, -j4, idle): all three up to date (dev 0ba8479e = the scenarios' client,
+  rel 6317b3a7, plain ea3d7144).
+- **det.sh** twice on `rel` 6317b3a7 (`det.log`; edcf576c's run kept as `det_edcf576c.log`): all four runs 4004f056 /
+  audio 396cb219.
+- **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
+- **Scenarios not run** (`marathon1.sh m_d51 m_ui m_w22 m_w1`, `logs/marathon.log`): the load gate gave up twice
+  after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the user played), so no
+  scenario started and the marathon ended (`scen_m_d51_gate.log`). Not run in this lane:
+  D51a (a 0.2.1 client's "Update required" at a 51 server; the server side of it is in the integration tests: 50 is
+  refused by the version gate, the status, the login, the world entry and the relay handshake), the UI scenarios
+  `ui console_screens console_card console_goalong` (the console Online page against the loopback server, never run:
+  the JSON error first, then the gate) and the PC's `ui card goalong`, W22 and W1's repeat.
+- **The x86_64 APK** of c1b4c18f not built again (Gradle beside the user's games: the lag of 18.11 ~21:00 came while
+  the APKs built); the arm64 APK of c1b4c18f compiled the same native sources for Android.
+
+### Left after stage 2
+
+- Run, with the machine free: `build/g51/marathon1.sh m_d51 m_ui m_w22 m_w1` (D51a; the console Online page's three
+  UI scenarios, the first runs of them, so their scripts may still need work; the PC's ui/card and ui/goalong; W22;
+  W1's repeat), then the x86_64 debug APK (`apk.sh`, it builds both).
+- Android online play still waits for the HTTPS transport (`kHttpsTransport`, `kAndroidRefusal`, the cloud refusal):
+  the transport lane; the integrate stage merges both.
+- Not merged, not pushed; no device and no emulator in this lane.

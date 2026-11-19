@@ -42,10 +42,14 @@ x86_64 emulator and the Thor ("Determinism across platforms"). The UX line
 went to main (a304d6c9) and with it into round 0.2.1's branch `int-021`;
 branch `feat-android-det51` merges int-021 into the determinism line
 (18.11.2026, docs/ROUND_DET51_NOTES.md) on its way to protocol 51, with which
-Android plays online and LAN together with PCs. Until that bump's stage both
-lines' gates stay: the determinism line's (this branch's builds meet only a
-development build's loopback test server and LAN peers on the same machine)
-and the UX line's Android refusals.
+Android plays online and LAN together with PCs. Its gate stage (branch
+`det51-gate`) made that bump: online protocol 51 on the client, the server
+and the relay, LAN protocol 44 with one hello tag for both platforms, the
+math self-test as the only gate of online and LAN play on every platform,
+and the console F1's Online page with the PC's account and world screens
+("Online and LAN play since protocol 51" below). What still keeps Android
+offline is its missing HTTPS transport (online play, the cloud backup); LAN
+play with PCs works.
 
 ## Decisions this port follows
 
@@ -451,13 +455,10 @@ name for the call sites): MXCSR 0x1F80 on x86 / x86-64 as before; on
 AArch64 FPCR with RMode round to nearest, FZ, FIZ, DN, AH, NEP and every
 trap enable off, put back on exit. `Engine::mxcsr_repairs()` counts either;
 `tests/online_tests.cpp` checks FPCR on AArch64 the way it checks MXCSR on
-x86. Online play stays refused on Android (`online_cpu_refusal`, since the
-main merge of 16.11.2026 with the text "Online play on Android comes with a
-later update.") and LAN play with another machine too (`lan_refusal` and,
-through an adb tunnel to loopback, the LAN hello's platform tag; "The main
-merge of 16.11.2026" below), although the simulation math is the MSL
-routines everywhere since phase C ("Determinism across platforms"): both
-refusals go with the protocol bump (51).
+x86. Since protocol 51 the math self-test is the only gate of online and
+LAN play on every platform ("Online and LAN play since protocol 51" below);
+online play on Android waits only for its HTTPS transport ("Online play on
+Android comes with a later update.").
 
 ### Paths and logs
 
@@ -1072,23 +1073,21 @@ changed on this branch).
   passed` (or FAILED and the check's name).
 - **The online gate**: `online_cpu_refusal()` asks the self-test instead of
   the static CRT's FMA3 choice (the simulation no longer calls the CRT's
-  math; `crt_math_path()` stays for diagnostics). Android is refused with
-  its own text ("Online play is not available on Android yet."; since the
-  merge with int-021 on `feat-android-det51` main's "Online play on Android
-  comes with a later update.") until phase D. With the protocol bump this
-  opens online play to CPUs without FMA3 or AVX2 (Piledriver, older Intel).
-- **Until the protocol bump** (`kSimMathAwaitsProtocolBump` in
-  `src/game/online/cpu_gate.hpp`): this branch keeps main's protocol
-  numbers (online 49, LAN 43; since the merge with int-021 online 50), so
-  its PC build could meet main's builds and
-  the live server, and a longer mixed session would part (r25c's p5 leaves
-  main's course at frame 38,540). Online play is refused ("Online and LAN
-  play are off in this build: its simulation math waits for its protocol
-  bump.") except against a `DW4_ONLINE_DEV` build's loopback test server;
-  a LAN session only between programs on this machine (`--host` binds
-  127.0.0.1, `--join` only a loopback address) or in a `DW4_ONLINE_DEV`
-  build (the two-machine test kit). The bump sets the constant false.
-  ctest `online_cpu_gate` checks the refusals.
+  math; `crt_math_path()` stays for diagnostics). Since protocol 51 this
+  opens online play to CPUs without FMA3 or AVX2 (Piledriver, older Intel)
+  and, once it has an HTTPS transport, to Android ("Online and LAN play
+  since protocol 51").
+- **Until the protocol bump** (before round det51's gate stage:
+  `kSimMathAwaitsProtocolBump` in `src/game/online/cpu_gate.hpp`, gone
+  since): this line kept main's protocol numbers (online 49, LAN 43; after
+  the merge with int-021 online 50), so its PC build could have met main's
+  builds and the live server, and a longer mixed session would part (r25c's
+  p5 leaves main's course at frame 38,540). Online play was refused ("Online
+  and LAN play are off in this build: its simulation math waits for its
+  protocol bump.") except against a `DW4_ONLINE_DEV` build's loopback test
+  server; a LAN session only between programs on one machine or in a
+  `DW4_ONLINE_DEV` build. Protocol 51 (online) and 44 (LAN) replaced that
+  gate: the older numbers refuse the newer ones with an update text.
 - **The test bots** decide the pads a test run feeds the simulation, so
   their math is `dw4::sim` too: the stick of the GOTO / SEEK steering, the
   campaign driver and the online scenario bots (`game_main.cpp`), and every
@@ -2536,7 +2535,8 @@ binaries) in one merge commit, 172 commits of main.
 
 ### Online and LAN play on Android until the protocol bump
 
-This line computes the simulation with the device's libm (the MSL routines
+(The state until round det51's gate stage; since then: "Online and LAN play
+since protocol 51" below.) This line computes the simulation with the device's libm (the MSL routines
 are feat-android-cdet's, with their own protocol bump), but after the merge
 an Android build has the PC's protocol numbers and the same data hash: a
 session with a PC would part. Online play itself never worked on Android:
@@ -2588,7 +2588,8 @@ line's Android texts (done on `feat-android-det51`, 18.11.2026:
 cdet's rule with this line's Android text, `lan_refusal` is this line's
 `lan_refusal_for` plus cdet's gate; docs/ROUND_DET51_NOTES.md). With the protocol bump (the same math on both) the
 LAN tag goes back to one tag for both platforms; the cloud refusal stays
-until Android has an HTTPS transport.
+until Android has an HTTPS transport (the tag: done since protocol 51,
+"Online and LAN play since protocol 51").
 
 ### Checks (16.11.2026)
 
@@ -2717,6 +2718,66 @@ committed):
 - **Not checked:** the PC's focus pause by hand (Alt+Tab, a minimized
   window). A hidden test run never has the focus and never pauses for it
   (`--smoke-test`), so this needs a played window.
+
+## Online and LAN play since protocol 51 (round det51's gate stage, 18.11.2026)
+
+Branch `det51-gate` (from `feat-android-det51` 8dde6cb3; docs/ROUND_DET51_NOTES.md
+"Stage 2"). The determinism line's math reaches players with its own
+protocol bump, after the 0.2.0 release as the owner decided:
+
+- **Online protocol 51** (`kOnlineProtocol`, `online_run.hpp`; the server's
+  `WorldProtocol.Version`, which is the relay's `Wire.WorldProtocol`; the
+  production example's `Play:MinimumProtocol` / `CurrentProtocol`;
+  server/DW4Online/deploy/DEPLOY.md 9.4). The wire is round I1b's, but a
+  client of 50 (0.2.1 and earlier: the host libm) and one of 51 part within
+  a session, so they never meet: a 50 client reads `minimumProtocol` 51 at
+  `/api/v1/status` and stops with "Update required: the server needs a newer
+  version of the game" (its login and world entry would get 426
+  `client_outdated`, its relay handshake `ERR protocol`). A 51 client that
+  reaches a relay of 50 (a server not updated yet) closes with "The server
+  runs another version of the game's online protocol (this game's is 51):
+  the game or the server needs an update.". Release version numbers are
+  unchanged.
+- **LAN protocol 44** (`netplay.cpp` `kProtocol`) with one hello tag for both
+  platforms again (`kLanGame` "GDJEB2"; `lan_game_for` and `GDJEB2/android`
+  are gone). The host checks the hello's protocol first
+  (`lan_hello_problem`): a guest of 43 (a 0.2.0 / 0.2.1 PC, an earlier
+  Android build with its own tag) gets "Rejected: Your game is older than
+  the host's: update it to play together (LAN version 43, the host's 44)."
+  and the host's waiting line adds "A player with an older game could not
+  join: it needs an update (LAN version 43, yours 44)." (`lan_refused_note`;
+  a newer guest: "The host's game is older than yours: the host needs an
+  update ..."). A host of 43 answers a guest of 44 with only "Another
+  program version."; the guest shows "Rejected: The host's game is older
+  than yours: the host needs an update to play together."
+  (`lan_rejection_text`). The loopback rule is gone with the platform tag:
+  through an `adb reverse` / `adb forward` tunnel the hello decides as on a
+  network.
+- **The gate** (`online/cpu_gate.hpp`): `online_refusal_for(https_transport,
+  android, self_test_failure)`: a build without an HTTPS transport is refused
+  (Android: "Online play on Android comes with a later update.", elsewhere
+  "Online play is not available in this build."), then the math self-test,
+  on every platform: "Online play is not possible on this computer (this
+  device): its math does not give the game's exact results, so a session
+  with other players would part (math self-test: <check>). Offline play is
+  not affected." LAN (`lan_refusal_for`): the self-test only (the same text
+  with "LAN play"), towards any peer. Gone: `kSimMathAwaitsProtocolBump` and
+  its refusal, `kAndroidLanRefusal`, `kPcLanAndroidRefusal`, the FMA3 text
+  `kCpuRefusal`. The cloud backup's refusal (`cloud_refusal_for`) stays as
+  it was until Android has a transport.
+- **The console F1's Online page** shows the PC's account and world screens
+  with round I1b's *Go along*, player card, *Leave instance* and the rest
+  (docs/CONSOLE_MENU.md "The Online page"); on Android it shows only the
+  transport's refusal until the transport comes. The arrival prompt is the
+  overlay over the game on both platforms (`online_prompt_ui.cpp`, read from
+  the own pad), no F1 item.
+
+What keeps Android from online play now is only its HTTPS transport
+(`HttpWorker`: WinHTTP on Windows; `online/http.hpp` `kHttpsTransport`):
+another lane's work. The online refusal is keyed on `kHttpsTransport`, not
+on the platform, so a transport opens online play on Android by itself
+(and the console page's screens with it); the cloud refusal still names
+Android and goes with that lane's merge.
 
 ## The Thor
 

@@ -1,0 +1,11 @@
+{
+  "desc": "the console F1 menu's Online page (round det51, docs/CONSOLE_MENU.md): the PC's account and world screens in console style with Android's menu rules, driven by the console's keys: the welcome screen, the login form (its fields filled), Log in by its row, the home screen, Settings and Account and B back, Play by its row, the playing screen at home, Go offline by its row and its question",
+  "timeout": 420,
+  "clients": [
+    {"name": "a", "script": "a.txt", "registered": true,
+     "env": {"DW4_MENU_STYLE": "console", "DW4_MENU_PLATFORM": "android", "DW4_MENU_TRACE": "1"},
+     "log_expect": ["^menu: page online \\(opened\\)", "^menu: Online > Log in: Log in", "^menu: Online > Settings: Settings",
+                    "^menu: Online > Account: Account", "^menu: Online > Play.*[(]Box 1[)]: Play",
+                    "^menu: dialog confirm 'Go offline\\?' -> Go offline", "^online: the world session starts at the title"]}
+  ]
+}

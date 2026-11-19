@@ -1,13 +1,12 @@
 // The online CPU gate: the CRT's FMA3 choice computed from CPUID words, step
 // for step as __acrt_initialize_fma3 (docs/SEAMLESS.md 6.12), and on this
-// machine the same value the static CRT holds (diagnostics now); the gate
-// itself is the math self-test (dw4::sim, docs/ANDROID.md) behind the
-// protocol bump's gate (kSimMathAwaitsProtocolBump). Android's refusal of
-// online and LAN play with another machine (the loopback rule and the LAN
-// hello's game tag) and of the cloud backup (no HTTPS transport there).
+// machine the same value the static CRT holds (diagnostics now). Since
+// protocol 51 the gate is the math self-test (dw4::sim, docs/ANDROID.md) on
+// every platform, online and LAN, plus the build's HTTPS transport for what
+// needs the server (online play, the cloud backup); the LAN hello: one tag
+// for every platform, its protocol first, with the side that has to update.
 #include "online/cpu_gate.hpp"
 #include "online/http.hpp"
-#include "online/server_config.hpp"
 
 #include "dw4/engine/sim_selftest.hpp"
 
@@ -58,69 +57,84 @@ void this_machine() {
     const int crt = crt_math_path();
     std::cout << "this machine: computed " << computed << ", the CRT's choice " << crt << '\n';
     check(computed == crt, "the replication gives the CRT's own value on this machine");
-    // The gate is the self-test now, whatever the CRT chose.
+    // The gate is the self-test (and the build's HTTPS transport), whatever the CRT chose.
     const char* failure = dw4::engine::sim_self_test_failure();
     std::cout << "the math self-test: " << (failure ? failure : "passed") << '\n';
-#ifdef __ANDROID__
-    check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android is refused whatever its CPU");
-#else
-    if (kSimMathAwaitsProtocolBump && !server_endpoint().development) {
-        // (A build of this branch never meets main's builds or the live server.)
-        check(online_cpu_refusal() == std::string(kProtocolBumpRefusal), "online refused until the protocol bump");
-    } else {
-        check((failure == nullptr) == !online_cpu_refusal().has_value(), "the gate wants the self-test");
-        if (failure) check(online_cpu_refusal()->rfind(kSelfTestRefusal, 0) == 0, "refusal text");
-    }
+    check(online_cpu_refusal() == online_refusal_for(kHttpsTransport, kAndroidBuild, failure), "online_cpu_refusal is this build's rule");
+    check(lan_refusal() == lan_refusal_for(kAndroidBuild, failure), "lan_refusal is this build's rule");
+#ifdef _WIN32
+    check((failure == nullptr) == !online_cpu_refusal().has_value(), "Windows: the gate wants the self-test only");
 #endif
+#ifdef __ANDROID__
+    if (!kHttpsTransport) check(online_cpu_refusal() == std::string(kAndroidRefusal), "Android without a transport: its text");
+#endif
+    check((failure == nullptr) == !lan_refusal().has_value(), "LAN: the self-test only, on every platform");
 }
 
-// The online rule, checked on every platform through its arguments: Android
-// always refused; elsewhere the protocol bump's gate (a development build's
-// loopback server only), then the self-test; the CRT's path counts no more.
+// The online rule, checked for every platform through its arguments: no
+// HTTPS transport, no online play (Android's text there); then the self-test,
+// the same on the PC and on Android (the CPU, the CRT's path and the protocol
+// bump's development gate count no more).
 void online_rules() {
-    for (const bool development : {false, true})
-        for (const char* failure : {static_cast<const char*>(nullptr), "sin"})
-            check(online_refusal_for(true, development, failure) == std::string(kAndroidRefusal), "Android: online refused");
-    if (kSimMathAwaitsProtocolBump) {
-        check(online_refusal_for(false, false, nullptr) == std::string(kProtocolBumpRefusal), "until the bump: no ordinary server");
-        check(online_refusal_for(false, false, "sin") == std::string(kProtocolBumpRefusal), "the bump's refusal first");
-    } else {
-        check(!online_refusal_for(false, false, nullptr).has_value(), "after the bump: any server");
+    for (const char* failure : {static_cast<const char*>(nullptr), "sin"}) {
+        check(online_refusal_for(false, true, failure) == std::string(kAndroidRefusal), "Android without a transport: refused, its own text");
+        check(online_refusal_for(false, false, failure) == std::string(kNoTransportRefusal), "a PC build without a transport: refused");
     }
-    check(!online_refusal_for(false, true, nullptr).has_value(), "a development server with a passed self-test");
-    check(online_refusal_for(false, true, "sin") == std::string(kSelfTestRefusal) + "sin).", "a failed self-test: its text");
+    check(!online_refusal_for(true, false, nullptr).has_value(), "the PC with a transport and a passed self-test: online");
+    check(!online_refusal_for(true, true, nullptr).has_value(), "Android with a transport and a passed self-test: online, as the PC");
+    check(online_refusal_for(true, false, "sin") ==
+              std::string("Online play is not possible on this computer: its math does not give the game's exact results, so a session with "
+                          "other players would part (math self-test: sin). Offline play is not affected."),
+          "a failed self-test on the PC: its text");
+    check(online_refusal_for(true, true, "fmadds") == self_test_refusal("Online play", true, "fmadds") &&
+              online_refusal_for(true, true, "fmadds")->find("on this device:") != std::string::npos,
+          "a failed self-test on Android: the device's text");
+    check(std::string(kAndroidRefusal).find("later update") != std::string::npos, "the transport's text stays until the transport lands");
 }
 
-// The LAN side: Android only on the device itself (main's platform rule, with
-// the LAN hello's own tag); the protocol bump's gate on top: loopback peers
-// always, others only in a DW4_ONLINE_DEV build.
+// The LAN side: only the self-test, on every platform and towards every peer
+// (another machine, a loopback tunnel); one hello tag for every platform; the
+// hello's LAN protocol first, with the side that has to update named.
 void lan_rules() {
-    check(lan_refusal_for(true, false) == std::string(kAndroidLanRefusal), "Android: a LAN peer on another machine is refused");
-    check(!lan_refusal_for(true, true).has_value(), "Android: a LAN peer on the device itself passes (test runs)");
-    check(!lan_refusal_for(false, false).has_value() && !lan_refusal_for(false, true).has_value(), "the PC's platform rule: LAN as before");
-    check(!lan_refusal(true).has_value(), "a LAN peer on this machine passes");
-#ifdef __ANDROID__
-    check(lan_refusal(false) == std::string(kAndroidLanRefusal), "Android: another machine refused by the platform rule");
-#elif defined(DW4_ONLINE_DEV)
-    check(!lan_refusal(false).has_value(), "a development build may meet another machine");
-#else
-    check(lan_refusal(false) == std::string(kProtocolBumpRefusal) || !kSimMathAwaitsProtocolBump,
-          "another machine is refused until the protocol bump");
-#endif
+    for (const bool android : {false, true}) {
+        check(!lan_refusal_for(android, nullptr).has_value(), "a passed self-test: LAN with any machine");
+        check(lan_refusal_for(android, "sin") == self_test_refusal("LAN play", android, "sin"), "a failed self-test: refused");
+    }
+    check(lan_refusal_for(false, "sin")->rfind("LAN play is not possible on this computer: ", 0) == 0 &&
+              lan_refusal_for(true, "sin")->rfind("LAN play is not possible on this device: ", 0) == 0,
+          "the self-test's LAN text names the machine");
     check(ipv4_loopback(0x7f000001u) && ipv4_loopback(0x7f0a0b0cu), "127.0.0.1 and 127.10.11.12 are loopback");
     check(!ipv4_loopback(0xc0a80105u) && !ipv4_loopback(0x0a000001u) && !ipv4_loopback(0u), "192.168.1.5, 10.0.0.1 and 0.0.0.0 are not");
-    // The LAN hello's game tag: a loopback tunnel (adb reverse / forward) to
-    // the other platform is refused by the host, whichever side hosts.
-    check(std::string(lan_game_for(false)) == "GDJEB2", "the PC's tag stays the one of every earlier release");
-    check(std::string(lan_game_for(true)) != lan_game_for(false), "Android sends its own tag");
-    check(std::string(kLanGameHere) == lan_game_for(kAndroidBuild), "this platform's tag");
-    check(!lan_game_problem_for(false, lan_game_for(false)).has_value() && !lan_game_problem_for(true, lan_game_for(true)).has_value(),
-          "a host takes a guest of its own platform");
-    check(lan_game_problem_for(false, lan_game_for(true)) == std::string(kPcLanAndroidRefusal), "a PC host refuses an Android guest");
-    check(lan_game_problem_for(true, lan_game_for(false)) == std::string(kAndroidLanRefusal), "an Android host refuses a PC guest");
-    check(lan_game_problem_for(false, "GZLE01") == std::string("Another game.") && lan_game_problem_for(true, "") == std::string("Another game."),
+    // The hello's game tag: one for both platforms again (protocol 51).
+    check(std::string(kLanGame) == "GDJEB2", "the tag stays the one of every earlier PC release");
+    check(!lan_game_problem("GDJEB2").has_value(), "a host takes the game's tag (a PC or an Android guest)");
+    check(lan_game_problem("GDJEB2/android") == std::string("Another game.") && lan_game_problem("GZLE01") == std::string("Another game.") &&
+              lan_game_problem("") == std::string("Another game."),
           "another tag: \"Another game.\" as before");
-    check(lan_game_problem("GDJEB2/x") == lan_game_problem_for(kAndroidBuild, "GDJEB2/x"), "lan_game_problem is this platform's rule");
+    // The hello: protocol, then the tag, then the data.
+    constexpr std::uint32_t kHost = 44;
+    check(!lan_hello_problem(kHost, kHost, "GDJEB2", 7, 7).has_value(), "the same LAN protocol, tag and data: welcome");
+    check(lan_hello_problem(43, kHost, "GDJEB2", 7, 7) ==
+              std::string("Your game is older than the host's: update it to play together (LAN version 43, the host's 44)."),
+          "a 0.2.1 PC guest (43): told to update");
+    check(lan_hello_problem(43, kHost, "GDJEB2/android", 7, 9) == lan_hello_problem(43, kHost, "GDJEB2", 7, 7),
+          "an earlier Android build (43, its own tag): the protocol's text first");
+    check(lan_hello_problem(45, kHost, "GDJEB2", 7, 7) ==
+              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 45, the host's 44)."),
+          "a newer guest: the host has to update");
+    check(lan_hello_problem(kHost, kHost, "GDJEB2/android", 7, 7) == std::string("Another game."), "the same protocol, another tag");
+    check(lan_hello_problem(kHost, kHost, "GDJEB2", 7, 8) == std::string("Different game data."), "the same protocol and tag, other data");
+    // A guest's text for an old host's answer (0.2.1 and before: "Another program version." for any protocol).
+    check(lan_rejection_text(kOldHostRejection) == "The host's game is older than yours: the host needs an update to play together.",
+          "an old host's rejection: the host has to update");
+    check(lan_rejection_text("Different game data.") == "Different game data." &&
+              lan_rejection_text(*lan_hello_problem(43, kHost, "GDJEB2", 7, 7)) == *lan_hello_problem(43, kHost, "GDJEB2", 7, 7),
+          "every other rejection as the host sent it");
+    // The host's own line.
+    check(lan_refused_note(43, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 43, yours 44)."),
+          "the host's note for an older guest");
+    check(lan_refused_note(45, kHost)->find("update this game") != std::string::npos, "the host's note for a newer guest");
+    check(!lan_refused_note(kHost, kHost).has_value(), "no note for the same protocol");
 }
 
 // The cloud backup: never offered where HttpWorker has no transport.

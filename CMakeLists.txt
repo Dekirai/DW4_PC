@@ -316,6 +316,11 @@ if(BUILD_TESTING)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The LAN hello over loopback (netplay.cpp, docs/ANDROID.md): one tag on every platform since protocol 51, the update
+  # texts in both host directions against the earlier releases' bytes, two games of this build starting a session.
+  add_executable(dw4_netplay_tests tests/netplay_tests.cpp src/game/netplay.cpp)
+  target_link_libraries(dw4_netplay_tests PRIVATE dw4_online)
+  add_test(NAME netplay COMMAND dw4_netplay_tests)
   target_compile_definitions(dw4_online_story_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   # The online character and the cloud backup (asset free, no server).
   add_executable(dw4_online_character_tests tests/online_character_tests.cpp)
