@@ -6467,6 +6467,10 @@ int main(int argc, char** argv) {
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "dw4_det");
 #elif defined(SDL_PLATFORM_ANDROID)
     dw4::game::route_output_to_logcat();
+    // The online client's HTTPS transport and the remembered logins'
+    // protection (Java through JNI; docs/ANDROID.md "The online transport"),
+    // before anything asks online/cpu_gate.hpp or makes an HttpWorker.
+    dw4::game::android_register_online_transport();
 #else
     // The release game has no console window: its lines go to the pipe or the
     // console it was started with, else to saves/game.log (program_output.hpp).

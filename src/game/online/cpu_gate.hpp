@@ -17,8 +17,9 @@
 // with an update text (online_run.hpp kOnlineProtocol, netplay.cpp
 // kProtocol).
 //
-// What still refuses a build is its missing HTTPS transport (online/http.hpp
-// kHttpsTransport: WinHTTP on Windows only so far): online play and the
+// What still refuses a build is a missing HTTPS transport (online/http.hpp
+// https_transport(): WinHTTP on Windows, the app's javax.net.ssl through
+// JNI on Android; the dw4_det test program has none): online play and the
 // cloud backup talk to the server over it; LAN play does not need it.
 //
 // Before protocol 51: online play needed every member's machine to run the
@@ -78,10 +79,12 @@ inline constexpr bool kAndroidBuild = false;
 std::string self_test_refusal(const char* what, bool android, const char* self_test_failure);
 
 // The online session start's rule (testable on every platform through its
-// arguments): a build without an HTTPS transport is refused (Android's own
-// text while it has none: kAndroidRefusal), then the math self-test must
-// pass (self_test_failure: its first failed check, or nullptr). The CPU, the
-// CRT's math path and the platform count no more (dw4::sim).
+// arguments): a build without an HTTPS transport (https_transport: WinHTTP
+// on Windows, the app's javax.net.ssl through JNI on Android; dw4_det has
+// none) is refused with kNoTransportRefusal, then the math self-test must
+// pass (self_test_failure: its first failed check, or nullptr; android
+// names the machine "device" in its text). The CPU, the CRT's math path and
+// the platform count no more (dw4::sim).
 std::optional<std::string> online_refusal_for(bool https_transport, bool android, const char* self_test_failure);
 // The refusal text for the online session start, or nothing when this
 // machine may play online: online_refusal_for with this build's values and
@@ -124,17 +127,14 @@ std::string lan_rejection_text(const std::string& host_text);
 std::optional<std::string> lan_refused_note(std::uint32_t guest_protocol, std::uint32_t host_protocol);
 
 // F1 > Saves > Cloud backup's refusal, or nothing: the backup talks to the
-// server over HttpWorker, which has no transport on Android yet (online/
-// http.hpp kHttpsTransport), so a login could never answer there; a build
-// without a transport on another platform likewise.
-std::optional<std::string> cloud_refusal_for(bool android, bool https_transport);
+// server over HttpWorker, so a build without an HTTPS transport (online/
+// http.hpp https_transport(): dw4_det on Android) could never get an answer.
+std::optional<std::string> cloud_refusal_for(bool https_transport);
 std::optional<std::string> cloud_refusal();
 
 // The texts the gate shows (also used by the tests).
-inline constexpr const char* kAndroidRefusal = "Online play on Android comes with a later update.";
-inline constexpr const char* kNoTransportRefusal = "Online play is not available in this build.";
+inline constexpr const char* kNoTransportRefusal = "Online play is not available in this build (it has no HTTPS transport).";
 inline constexpr const char* kOldHostRejection = "Another program version.";
-inline constexpr const char* kAndroidCloudRefusal = "Cloud backup on Android comes with a later update.";
 inline constexpr const char* kNoTransportCloudRefusal = "Cloud backup is not available in this build.";
 
 } // namespace dw4::game::online

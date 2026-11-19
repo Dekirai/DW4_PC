@@ -16,13 +16,15 @@ inline std::filesystem::path utf8_path(const char* text) {
 }
 } // namespace detail
 
-// What the offline menus call the machine the game runs on ("Offline
-// achievements stay on this PC"): a phone or handheld is no PC. (The online
-// screens' wording is phase D's, docs/ANDROID.md.)
+// What the menus call the machine the game runs on ("Offline achievements
+// stay on this PC", the online screens' "This PC cannot play online"): a
+// phone or handheld is no PC.
 #ifdef SDL_PLATFORM_ANDROID
 inline constexpr const char* kThisMachine = "this device";
+inline constexpr const char* kThisMachineStart = "This device";
 #else
 inline constexpr const char* kThisMachine = "this PC";
+inline constexpr const char* kThisMachineStart = "This PC";
 #endif
 
 // The game's own folder: settings.ini, saves/, mods/ and data/ (the disc
@@ -97,6 +99,14 @@ void android_show_text_input(int input_type, int x, int y, int w, int h);
 // .surfaceDestroyed asks nativeGamePaused), so a long pass (a stage load)
 // never draws into a released surface.
 void android_note_game_paused(bool paused);
+// The online client's transport on Android (docs/ANDROID.md, "The online
+// transport"): the HTTPS backend of online/http.hpp (OnlineHttps.java:
+// HttpsURLConnection with the pins through JNI) and the remembered logins'
+// protection of online/token_store.hpp (OnlineTokens.java: the Android
+// Keystore). Called once at the start of main on SDL's thread; false (with a
+// log line) when Java is not reachable, and the online client then stays
+// without a transport (online/cpu_gate.hpp refuses with its texts).
+bool android_register_online_transport();
 #endif
 
 } // namespace dw4::game
