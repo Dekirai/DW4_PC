@@ -203,12 +203,14 @@ public:
         for (const auto& [key, value] : pairs(option(request_, "family_damage"))) config.family_damage[key] = value;
         // (The forms' late factors, the last lever of round DO balance: form_taken=FORM:F,... on
         // the damage the run form takes from 9:00 on, form_finale=FORM:F,... on its hits on the
-        // finale's Guardian; each replaces its default map, "none" empties it.)
+        // finale's Guardian; each replaces its default map, "none" empties it;
+        // form_taken_from=SECONDS when form_taken starts.)
         for (const auto& [key, map] : {std::pair{"form_taken", &config.form_taken}, std::pair{"form_finale", &config.form_finale}}) {
             if (option(request_, key).empty()) continue;
             map->clear();
             for (const auto& [form, value] : pairs(option(request_, key))) (*map)[form] = value;
         }
+        seconds("form_taken_from", config.tuning.form_taken_from);
         real("guardian_first_clamp", config.tuning.first_guardian_clamp);
         // (The finale, round DO balance: finale_clamp=X its hit clamp, finale_damage=X
         // LordKnightmon's own damage factor, finale_half=SECONDS how long its share of A(t) holds.)

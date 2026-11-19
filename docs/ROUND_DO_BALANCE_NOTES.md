@@ -505,3 +505,39 @@ the next talk). A recount sets every Plug Lab step to 0 and the balance and earn
 pay in economy 2 (40 a full minute of total seconds, 0.065 a defeat, the Guardians by stage, 500 a clear), keeps
 records, totals, bests and loadouts, and first copies the file to `overflow.dat.economy1`. Either answer writes
 `economy 2`. The user's file: 40 steps, 1,000 + 414 + 450 = 1,864 Sim Bits.
+
+### 4.3 The forms' late factors (8a9bca21, Veemon's step)
+
+The review's findings 3 and 4 are about the finale: from 15:00 on LordKnightmon lost 0.47-0.71 % of its HP a second
+to Agumon and 0.53-0.78 % to Guilmon, but 0.26-0.39 % to Dorumon and 0.20-0.41 % to Veemon (their arcs aim at the
+nearest target or the densest group, the crowd around it). The last ladder step (`form_taken`) plus a factor on a
+form's hits on the finale's Guardian (`form_finale`, this round's own lever, listed for the user's approval with the
+other finale levers of finding 10) close that gap. 8a9bca21 built Agumon x 0.85, Dorumon x 1.6, Veemon x 0.85 taken
+from 9:00 and x 1.6 on the finale. Measured on it (tag a1, human seeds 101-106, kite seeds 1-6, Normal):
+
+| Config | Agumon | Dorumon | Veemon | Guilmon |
+| --- | --- | --- | --- | --- |
+| H0 | | | 0/6 (median 16:30) | 0/6 (16:35) |
+| H0L | 2/6 | 1/6 | 0/6 | |
+| H1 / H3 / H7 | H7 1/2 | H1 0/2, H3 1/3 | H3 0/2, H7 4/6 | |
+| K0 | 3/6 | 1/6 | 0/6 | |
+| K0L | | 10/10 (M2: 5/10) | | |
+
+Veemon stayed out of reach, so its step was screened on the same seeds (each a key set on the same build):
+
+| Veemon taken / finale | H0 | H0L | H1 | H3 | H7 | K0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.85 / 1.6 from 9:00 (8a9bca21) | 0/6 | 0/6 | | 0/2 | 4/6 | 0/6 |
+| **0.80 / 1.8 from 9:00 (chosen)** | 0/9 (median 15:22-18:57) | 6/12 | 3/6 | 4/8 | 3/3 | 0/3 |
+| 0.75 / 2.0 from 9:00 | | 4/6 | 1/3 | 3/4 | | 1/2 |
+| 0.75 / 2.0 from 20:00 (`form_taken_from=1200`, cut at 18 of 27 runs) | | 5/11 | 3/4 | 1/3 | | |
+
+0.80 / 1.8 from 9:00 is the default now: the newcomer with the start gear sits at A1's cell limit (50 %), three full
+stats clear half the runs (B3), all seven every run of the sample. 0.75 / 2.0 put the newcomer cell over A1's 50 %;
+the factors from 20:00 alone do nothing for the human Veemon without the start gear, which dies before 20:00 (H0
+median 15-19 minutes), and kept H3 at 1 of 3. The key `form_taken_from=SECONDS` (default 9:00) stays for measurements.
+Without the forms' factors (`form_finale=none form_taken=none`, the S0 key set) the run is the one before.
+
+Open from these batches (the round's "left"): the kite Dorumon with the start gear (K0L) clears 10 of 10 with x 1.6 on
+the finale (B4 wants <= 60 %); a taken factor in the finale instead of the damage factor was prepared (batch d8) and
+not run. The human Veemon without the start gear (H0) still clears none.
