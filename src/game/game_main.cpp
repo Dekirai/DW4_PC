@@ -76,7 +76,11 @@
 #elif defined(SDL_PLATFORM_ANDROID)
 // (SDLActivity calls SDL_main in libmain.so: main below is renamed to it.)
 #include <SDL3/SDL_main.h>
-// (DW4_TEST_CONTEXT_LOSS: the context destroyed by EGL itself.)
+#endif
+#ifdef SDL_PLATFORM_ANDROID
+// (DW4_TEST_CONTEXT_LOSS: the context destroyed by EGL itself. Also in the
+// det executable, which compiles the same Android code and never gets the
+// events: the UX line's context loss test had left dw4_det without EGL.)
 #include <EGL/egl.h>
 #include <SDL3/SDL_egl.h>
 #endif
