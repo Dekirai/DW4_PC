@@ -445,6 +445,8 @@ come from that reading as much as from the user's games.)
   home), the playing screen, *Go offline* with its question: "You went offline.", every step as the script expects.
 - **The release game at the head** (`rel` again, BLD_N=2): md5 799e95ff; det.sh twice: all four runs 4004f056 / audio
   396cb219.
+- **ctest at the head** (`dev` again, BLD_N=3, md5 92607023): 85 of 85 (`logs/ctest_dev_3.log`; `lua4` with the
+  collector count's check).
 - **dw4_det for arm64-v8a** (`build/i51/detelf.sh`: the direct NDK build of docs/ANDROID.md "The det runs on
   Android", 4 jobs, idle): did not compile at first: the UX line's context loss test (`DW4_TEST_CONTEXT_LOSS`,
   2b8fd054) is in an `SDL_PLATFORM_ANDROID` block of `game_main.cpp` while its EGL headers were only included for the
