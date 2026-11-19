@@ -857,3 +857,154 @@ with the stricter checks.
 det.sh), `pins` (Gradle with `-Pdw4.requirePins=true`: must stop without pins), `apk` (`apk.sh prof devx86`), `srv`
 (`srv.sh sln`), `emu` (`emu/emu_life.sh` with the devx86 APK and A51b); `logs/p9.log`. The harness's tests:
 `python -I -m unittest discover -s tools/online_test -p "test_*.py"`.
+
+## Stage 7: the LAN page (19.11.2026)
+
+The owner's decision: 0.2.2 gets a LAN Host / Join entry in both F1 menus (the PC's ImGui F1 and Android's console F1);
+until now LAN started only from `--host` / `--join` on the PC's command line and not at all on Android. Scripts and logs
+in `build/i51/` (`p10.sh`, `lan_menu.sh`, `lan_thor_menu.sh`), the same resources and limits as stages 3 to 6. Not
+merged into main, not pushed.
+
+### What may start at run time (the reading)
+
+- `--host` / `--join` run the lobby before the main loop (`game_main.cpp`: a status window, 30 minutes, then the
+  session's start stage); the test runs' `DW4_MENU_HOST` / `DW4_MENU_JOIN` (what the old F1 Online tab's Host / Join
+  did until ddd994d3) start the same `NetSession` inside the loop: `net.in_lobby()` pauses the game (no steps), and
+  `begin_session` makes a fresh engine at the title (`stagis10`) with the host's start (cheats, rebalancing, loading,
+  randomizer) and the session's card copies (the host's slot A as Card A, the first guest's slot A as Card B, in a temp
+  folder). So a running offline game survives the wait and ends at the session's start: what was not saved in the game
+  is lost; the save file itself is untouched (the session plays copies, `end_session` writes the own card back only
+  when the session changed it). Any time offline is possible; online (a world session, or the online screens starting
+  one) is not: the existing rules keep the two apart (F1 Online shows the session instead of the screens, the title's
+  Online entry and panel are hidden while a LAN game waits or runs).
+- The guest's `connect` blocked (up to about 21 s on Windows for an address where nobody answers), which a menu
+  cannot do over a running game.
+
+### The design (one model, two menus)
+
+- `src/game/lan_page.hpp/.cpp` (no ImGui, SDL or sockets): the form (port, default 52040 as `--host`; players 2-4;
+  the address), `parse_target` (`address`, `address:port`, a host name; IPv4 only) and `parse_port` (1024-65535) with
+  the players' texts, the locks (the machine's math self-test refusal, "Go offline first: online play and a LAN game do
+  not run at the same time.", "Leave Data Overflow first.", a game under way), the question while an offline game runs
+  past the title ("Host a LAN game?" / "Join a LAN game?": the game ends when the session starts, progress since the
+  last save is lost), the requests (host, join, cancel, leave) that game_main carries out once per pass, each phase's
+  lines (idle, hosting with "Waiting for players: n of m" and "Others join with ADDRESS[:PORT].", joining, playing),
+  the last error under the button that met it, and a `lan: ...` trace line per change.
+- `netplay.cpp`: the guest's connect runs without blocking (`connect_state`: select on Windows, poll elsewhere; 10 s),
+  the lobby says "Connecting to A:P..." / "Connected to A:P; waiting for the host's answer...", and the errors are
+  the players' texts: "Nobody is hosting at A:P: check the address and the port, and that the host waits for
+  players.", "Nobody answered at A:P: check the address, that both machines are on the same network, and that the
+  host's firewall lets the game in.", "Cannot find "NAME" on the network: ...", "Cannot host on port P: another program
+  may use it. Choose another port." (the rejections' update texts as before). `local_addresses()`: the IPv4 addresses
+  to tell the others (Windows: `GetAdaptersAddresses`, adapters with a gateway first; Android: `getifaddrs`).
+- PC: F1 > Online, a *LAN game* header below the online screens (closed; `DW4_MENU_EXPAND` opens it,
+  `DW4_MENU_SECTION=LAN` opens and scrolls to it); while a LAN game waits or runs the tab shows the LAN page instead of
+  the screens (the old direct-session lines and buttons are gone). `online_ui.cpp` `draw_lan_page`.
+- Console (Android): Online > *LAN game ›* (offline, right below *Network indicator*), the sub-page `online/lan`
+  (number keyboard for the port, a plain text field for the address on the system keyboard, *Players* as a choice);
+  while a LAN game waits or runs the Online page itself shows the LAN page. A new phase moves the focus to its button
+  (Cancel, Leave; back to Join or Host after an error, the error as that row's red line).
+- game_main: `lan::Facts` every pass (the session, the lock facts, `game_running` = a started game or a stage that is
+  not a menu stage), the requests (a test run hosts on loopback only: no firewall prompt), the session's start closes
+  F1, the wait's and the error's message over the game only while F1 is closed, settings.ini `[lan] port` / `address`
+  (written once used). A test run counts its `--smoke-test` frames from the session's start (`frame = 0` in
+  `begin_session`) and stops its steps there exactly, so two machines whose menus started the session at different
+  frames play the same steps and compare their final fingerprints.
+- Test drivers: the menu script's `waitlog MS TEXT` (until a log line since the last expect holds TEXT);
+  the online UI script's `menu lan`, `lan-host`, `lan-join`, `lan-cancel`, `lan-leave`, `wait-lan`, `expect-lan` (the
+  calls of the PC page's buttons); run.py's `lan_fingerprint` (a UI scenario's clients end with the same final
+  fingerprint); scenario `ui/lan`; menu scripts `tools/menu/scripts/l1_lan_host.txt` / `l2_lan_join.txt`.
+
+### Checks of stage 7 (as they ran)
+
+Each heavy step behind `gate2.ps1`. The gate gave up twice (20:06-20:27 and 20:27-20:48: the owner played, 8.6 GB in
+use by the game, 2.2 GB free) and opened at 20:58; everything below ran after that, except one PC pair (`pc2`, two test
+processes for 7 s at 20:27) that my command chained right after a give-up without the gate.
+
+- **Builds** (`p10.sh`, `build/m51/dev` and `rel`, -j4, idle, BLD_N=10): no error; at c2abf045 `dev` efb125a1 and
+  `rel` 351d3cca, at 74170831 `dev` 6a39c776 and `rel` 09f4a5c4.
+- **ctest** in `dev`: 86 of 86 at both heads (new: `lan_page` 63 checks; `netplay` 35 checks with the nobody-hosting
+  case, the host's Cancel while a guest waits and `local_addresses()`'s form; `console_glyph` with `waitlog`).
+- **det.sh** twice on a copy of `rel`, at both heads: all four runs 4004f056 / audio 396cb219.
+- **The console F1's LAN pair on the PC** (`lan_menu.sh`, rel, Android's menu rules, l1 hosts on 61046, l2 first
+  joins 61047 where nobody hosts, then 61046; 1800 frames from the session's start): both runs "final fingerprint
+  eba7f1888c0b7fca", 0 failed expects (at c2abf045 and at 74170831 with Enter for A); the guest's lines "lan: joining:
+  Connecting to 127.0.0.1:61047...", "lan: error: Nobody is hosting at 127.0.0.1:61047: ...", "lan: joining:
+  Connected to 127.0.0.1:61046; waiting for the host's answer...", "lan: playing as player 2 of 2"; the host's
+  "lan: 2 network address(es) besides loopback", "lan: hosting on port 61046: Waiting for players: 1 of 2".
+- **The PC's F1 Online tab** (`run.py ui lan`, the dev build efb125a1 at c2abf045, mysqld 3770, ports 61000-61039 and
+  61044/61045): **passed**: a hosted on 61045 from the tab's LAN page, b's malformed address ("is no address") and the
+  empty port 61044 ("Nobody is hosting at 127.0.0.1:61044") under Join, then b joined; "LAN final fingerprints: a
+  d75b53dc8b5b5d7, b d75b53dc8b5b5d7". Pictures of the header, the wait (Cancel, "Others join with 127.0.0.1:61045.")
+  and the error under Join looked as intended.
+- **The PC F1 picture compare** (`f1cmp.sh`: stage 6's release b5636232 against rel 351d3cca, 20 pictures): 18
+  identical; only `100_Online` and `231_Online` differ, in one row's box (the closed *LAN game* header below the online
+  screens). The header open (`DW4_MENU_SECTION=LAN`) at both sizes: the form as designed.
+- **The menu scripts d1-d8** (`menu.sh`, rel 351d3cca beside the committed `lang/de`): all eight "done, 0 failed".
+- **The APK** (`apk.sh prof`: arm64-v8a profile, the development override off, debuggable; no pins: "DW4Online server
+  pins: 0"): at 74170831 md5 1eab8a7a, 12,169,675 bytes, versionName 0.47.0; `libmain.so`, `libSDL3.so`, the committed
+  `lang/de`, no game.tsv. (A first one at c2abf045, f32e0197, was replaced.)
+- **The Thor** (`thor7.sh`: lock `DW4_PC-wt/thor.lock`; awake, no keyguard; the app not running; the md5 of the app's
+  files first, `thor/md5_*_s7_before.txt`; `install -r` of the profile APK over 0.46.0, the files unchanged by it):
+  - First attempt (APK f32e0197): the virtual pad's A went back a page on the device (its hint bar showed GameCube
+    colours, "Z Category": a test run without settings.ini has a controller style whose confirm is another face
+    button), so neither script reached the LAN page; the PC host of the second direction then waited in its lobby
+    without frames and the script waited for it: I stopped that PC test process by its PID. Fixes: l1 / l2 press Enter
+    for A (74170831), `lan_menu.sh` / `lan_thor_menu.sh` run the PC with `timeout 360`. The same attempt showed the
+    PC guest's "The host left; playing on alone." for a connection that ended before any start (nothing behind the
+    tunnel's port): now "The host closed the connection before the game started: it stopped waiting for players."
+  - **The Thor hosts** (APK 1eab8a7a, `lan_thor_menu.sh thorhost`: l1 on the Thor through the dw4args extra, the Back
+    key, Online, LAN game, the port 61046 typed, Host; the PC's l2 through `adb forward tcp:61046`): **passed**: both
+    "final fingerprint eba7f1888c0b7fca", 0 failed expects on either side; the Thor's "lan: 2 network address(es)
+    besides loopback" (getifaddrs on the device), "lan: hosting on port 61046: Waiting for players: 1 of 2",
+    "online: started as player 1 of 2, delay 3 (the LAN page)".
+  - **The PC hosts** (`pchost`: the PC's l1; the Thor's l2 through `adb reverse tcp:61046`, the address typed into the
+    text sheet: "menu: edit lan.address active (frame 2)", "text input: a plain text field, the system keyboard"; first
+    127.0.0.1:61047 with the error under Join, then 61046): **passed**: both "final fingerprint eba7f1888c0b7fca", 0
+    failed expects; the Thor's "lan: playing as player 2 of 2".
+  - The PC <-> PC pair, the Thor hosting and the PC hosting end with the same fingerprint: the session's start from
+    either menu plays the same 1800 steps from the title on every machine.
+  - **The end** (`thor_final.sh`): `install -r` of 1eab8a7a again (the player's profile APK of the head's code), the
+    md5 of every file of the external files (8) and of the internal folder (1) the ones before, `files/` holds only
+    `saves/`, `/data/local/tmp` empty, no tunnel (`adb reverse --list` / `adb forward --list` empty), the app not
+    running, the lock removed.
+- **The harness's own tests**: 30 of 30.
+- Afterwards: no game process, mysqld, server or Gradle of this stage left; the pictures (F1 compare, the LAN pairs,
+  the Thor's shots), the menu runs' exe copies and folders, the det exe copy and this stage's scenario run folder
+  deleted; the logs stay in `build/i51/logs` and `build/i51/lan`.
+
+### The result of stage 7
+
+Both F1 menus host and join a LAN game: the PC's F1 Online tab (a *LAN game* header, or the page itself while a game
+waits or runs) and Android's console F1 (Online > *LAN game*), one model with the same texts, locks and question. A
+running offline game is warned of and asked about before it ends at the session's start; online play and LAN stay
+apart; the address and the port are remembered in settings.ini `[lan]`; a join no longer blocks the game and its
+errors say what to check. Checked: unit tests, the PC pair through the console F1, the PC's F1 Online tab (`ui lan`),
+the Thor hosting and joining (the address typed on its text sheet) against a PC, all with equal final fingerprints;
+the PC F1 pictures unchanged but the Online tab's new row; d1-d8, ctest 86 of 86, det 4004f056 / 396cb219.
+
+### Left after stage 7
+
+- Not run in this stage: P1 (the expanded and scrolled F1 pictures), the save state suite, the online scenarios
+  (nothing of the online session changed), the server's tests (no server change), the emulator, a LAN game between two
+  machines over a real network (the rules allow loopback and adb tunnels only): the firewall question Windows asks a
+  host that listens on every adapter (a test run listens on loopback), "Nobody answered at ..." after 10 s (needs an
+  address that drops the connect; only the refused connect ran) and a host name's lookup (it would ask DNS) did not run.
+- `ui lan`, d1-d8 and the F1 picture compare ran at c2abf045; since then only netplay's guest text and the scripts
+  changed (no menu code).
+- The PC's LAN page was driven through its buttons' calls (the online UI script's `lan-*` commands), as the online
+  screens' UI scenarios are, not by ImGui clicks.
+- `F1Actions::end_session` / `net_close` are no longer called by either menu (the LAN page's requests replaced them):
+  left for a clean-up.
+- A test run on the Thor without settings.ini puts the menus' confirm on another face button than the virtual pad's
+  South (A went back a page): seen, not looked into (the owner's settings decide on the device).
+- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's.
+
+### How to run (stage 7)
+
+`build/i51/p10.sh STEP...` (gitignored): `dev` (gate, the dev build with BLD_N=10, the named tests), `rel`, `ctest`,
+`det`; `build/i51/p11.sh STEP...`: `lanpc` (`lan_menu.sh LABEL EXE [FRAMES]`: l1 / l2 on the PC), `ui` (`scen.sh ...
+ui lan`), `f1` (`f1cmp.sh` against stage 6's release, plus the open header), `menu` (d1-d8), `apk` (`apk.sh prof`);
+the Thor: `thor7.sh PC_EXE` (lock, wait while the owner plays, md5, `install -r`, `lan_thor_menu.sh LABEL
+thorhost|pchost PC_EXE [FRAMES]` for both directions on port 61046, `thor_final.sh`). The menu scripts:
+`tools/menu/scripts/l1_lan_host.txt`, `l2_lan_join.txt`; the UI scenario: `tools/online_test/ui/lan`.
