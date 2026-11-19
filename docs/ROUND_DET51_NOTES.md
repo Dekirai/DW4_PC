@@ -201,3 +201,21 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   while a's instance was still in its entry scene ("The scene did not end in time; you play this stage on your own.")
   and hosted its own; its repeat waited at the load gate from 19:54 (the user played: about 7 cores at normal
   priority) and was moved behind the UI batch.
+- **Stopped on 18.11 at about 20:55** (the user's machine lagged under the test load while they played): the
+  marathon's UI batch never ran a scenario: `ui/console_goalong/scenario.json` was not valid JSON (`\.` in a pattern),
+  so run.py stopped while loading the UI scenarios (fixed in 2504d0fe). The x86_64 APK of c1b4c18f was cut off (its
+  copy in `build/g51/apk/` is still 60ff0c79's); the arm64 one of c1b4c18f was built (md5 7afbf3d8; 22 MB because the
+  incremental packager keeps the old file's space, the same libraries inside).
+
+### Resume (19.11.2026, after the reboot)
+
+Nothing of the earlier run was left running (no mysqld on 3775-3777, no client, no Gradle). New limits: one heavy job
+at a time, idle priority, native builds -j4, Gradle `-Pdw4.nativeJobs=4`, at most 3 game processes, a load gate that
+takes one cheap sample a minute and gives up after 20 minutes (`build/g51/gate1.ps1`: `Win32_Processor.LoadPercentage`
+below 40 % twice in a row and 6 GB free; `marathon1.sh` ends the marathon when it gives up). run.py starts its
+processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
+
+- **Builds** at c1b4c18f's code (`bld_*_7.log`, -j4, idle): all three up to date (dev 0ba8479e = the scenarios' client,
+  rel 6317b3a7, plain ea3d7144).
+- **det.sh** twice on `rel` 6317b3a7 (`det.log`; edcf576c's run kept as `det_edcf576c.log`): all four runs 4004f056 /
+  audio 396cb219.
