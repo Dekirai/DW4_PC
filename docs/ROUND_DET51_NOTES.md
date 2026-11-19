@@ -543,3 +543,12 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
   `msl_math` 151 with `vector_rules`: the parser equals UCRT's sscanf over the 30,000 texts).
 - **det.sh** twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219 (the vector texts' change keeps the
   pair).
+- **The console F1's Online page on the PC** (`p6.sh ui`: run.py `ui console_screens console_card console_goalong`,
+  the `dev` client 1278c936 with `DW4_MENU_STYLE=console` and Android's menu rules, mysqld 3770, ports 61000-61039;
+  `logs/scen_s4_ui.log`): **3 of 3 passed**, the first runs of all three: console_card (b's card page: Report, its
+  reasons, Griefing, Remove with its question; 95 s), console_goalong (b and c go along by the offer's row into
+  dng204b1; 536 s), console_screens (12 s).
+- **The console menu's scripts d1-d8** (`menu.sh` on `rel` 37badd04): 0 failed expects in all eight.
+- **The PC's F1 pictures** (`f1cmp.sh`, 20 pictures, all shot in this worktree's folder): the head's `rel` against
+  stage 3's (799e95ff, after the transport's merge) 20 of 20 identical, against the gate lane's (6317b3a7, before it)
+  20 of 20 identical.
