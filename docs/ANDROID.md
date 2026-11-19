@@ -148,7 +148,7 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0) for a rebuild of the same
-version. 0.46.0 is 460000. Any change of the version happens in
+version. 0.47.0 is 470000. Any change of the version happens in
 `CMakeLists.txt` only.
 
 ## Building

@@ -10,7 +10,7 @@ def repoRoot = rootProject.projectDir.parentFile
 
 // One version for PC and Android: project(DW4_PC VERSION MAJOR.MINOR.PATCH)
 // in the root CMakeLists.txt is the versionName, and the versionCode is
-// MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD, so 0.46.0 is 460000.
+// MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD, so 0.47.0 is 470000.
 // BUILD (0..99, default 0) is -Pdw4.build=N for a rebuild of one version.
 def cmakeLists = new File(repoRoot, 'CMakeLists.txt').getText('UTF-8')
 def versionMatch = cmakeLists =~ /project\(\s*DW4_PC\s+VERSION\s+(\d+)\.(\d+)\.(\d+)/
