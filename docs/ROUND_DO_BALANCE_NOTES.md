@@ -577,3 +577,102 @@ processes at idle priority, builds at -j4.
   13:02, 14:06, 19:05, 20:07, 20:21, seeds 131-132 12:40 and 13:25: 5 of 8 between 12:40 and 14:06 with no Guardian
   alive. The wall the review saw holds for this cell (A5's two-minute window); with the start gear Guilmon reaches
   20:00 in 3 of 3. Left open (the round's "left").
+
+### 4.5 The per-form follow-up (20.11.2026)
+
+The user's decisions for this stage: the eased finale stays (LordKnightmon's damage factor, its 20 % clamp, the half
+crowd); every Rookie may have its own factors, in one table, so that the four have similar chances as a new player;
+a new player clears Normal in 10-30 % of the first runs (pooled); nothing before 9:00 changes; the Sim Bits stay (a
+new player's run about 1,500). Limits: at most three game processes at idle priority, about 45 minutes of bot runs.
+Two batches: a screening on the build of 6548a7ea with keys (32 runs, 21 minutes at three processes), then the
+confirmation on the new build (34 runs, 17 minutes). Small samples: one run is 17-33 points of a cell's rate.
+
+**Screening (6548a7ea + keys; the same seeds as before).**
+
+| Form | Variant (keys) | Cell, seeds | Before (6548a7ea) | Variant |
+| --- | --- | --- | --- | --- |
+| Dorumon | x 1.3 on the finale (`form_finale=...,p_dorumon:1.3`) | K0L 101-104 | 4 of 4 cleared (22:43-23:45) | 4 of 4 cleared (23:00-24:15) |
+| | | H0L 103, 133 (the two newcomer clears) | cleared 22:52, 23:31 | 103 cleared 24:08, 133 defeated 23:32 (LordKnightmon 16 % left) |
+| | batch d8: x 0.75 taken from 20:00, x 1 on the finale | K0L 101-104 | as above | 0 of 4: TIME UP 4 of 4, LordKnightmon 2-28 % left |
+| | | H0L 103, 133 | as above | TIME UP both (11 %, 23 % left) |
+| Guilmon | x 0.85 taken from 9:00 (`form_taken=p_vmon:0.8,p_girumon:0.85`) | H0 101-106, 131-132 | 0 of 8; 12:40, 12:48, 13:02, 13:25, 14:06, 19:05, 20:07, 20:21 (median 13:45; 5 of 8 at 12:40-14:06, no Guardian alive) | 0 of 8; 12:18, 13:50, 14:25, 17:10, 20:06, 20:23, 21:56, 22:09 (median 18:38; 1 of 8 at 12:40-14:06; 20:00 reached 4 of 8, was 2) |
+| | | H0L 131-133 | 0 of 3 (LordKnightmon 11-67 % left) | 3 of 3 cleared (20:59, 22:49, 23:32) |
+| Veemon | x 0.75 taken from 9:00, x 1.6 on the finale | H0 101-105 | 0 of 5; 12:02, 15:02, 18:28, 18:57, 19:39 | 0 of 5; 17:54-19:38 (all five in one two-minute window, none reached 20:00) |
+| | | H0L 101-104 | 3 of 4 | 3 of 4 |
+
+What it showed:
+
+- Dorumon: the kite bot lives through the finale either way, so only its damage decides. x 1.3 is no cut (4 of 4);
+  x 1 with the taken factor is too much of one (0 of 4, and the newcomer's two clears became TIME UP: with less
+  damage taken the human bot lived through the five minutes too, LordKnightmon falling too slowly). Between the two
+  (LordKnightmon lost 72-98 % in the 300 s at x 1 and fell after 180-255 s at x 1.3): x 0.75 taken in the finale and
+  x 1.2 on its hits. A run that lives through the finale then clears by its damage, the skilled bot no more surely
+  than the newcomer. This needs the taken factor from the finale's entry for Dorumon only while Veemon's starts at
+  9:00: a new map `RunConfig::form_finale_taken` (key `form_finale_taken=FORM:F,...`), in place of `form_taken`
+  while the finale's Guardian is in.
+- Guilmon: without gear it took 1.0-1.3 of its MaxHP a minute from 9:00 (def_ratio 1.35; Agumon 0.4-0.6 at 2.2,
+  Guilmon with the start gear 0.3-0.6 at 4.4-5.0). x 0.85 dissolves the 12:40-14:06 cluster, but the same factor in
+  the finale made the start gear's runs sure clears: so x 0.85 until the finale and x 1 in it (`form_finale_taken`
+  Guilmon 1). Until 20:00 the new default is the screening's run (the runs ending before 20:00 are the same).
+- Veemon: x 0.75 / x 1.6 lifts the early ends but moves them into one window (17:54-19:38: the 17:30 encirclement and
+  phase 4) and clears nothing more. Its newcomer cell without gear is in line with the other forms' (below), its
+  start-gear cell the highest: Veemon stays at 0.80 / 1.8.
+
+The table (`RunConfig`, overflow_director.hpp, with the measured numbers in its comment; SURVIVAL 4.8):
+
+| Form | `form_taken` (from 9:00) | `form_finale_taken` (from the finale's entry, in its place) | `form_finale` |
+| --- | --- | --- | --- |
+| Agumon | 1 | 1 | 0.85 |
+| Dorumon | 1 | 0.75 (new) | 1.2 (was 1.6) |
+| Veemon | 0.80 | 0.80 | 1.8 |
+| Guilmon | 0.85 (new) | 1 (new) | 1 |
+
+Nothing changes before 9:00 (no factor starts earlier); Agumon and Veemon run as before. The S0 keys gain
+`form_finale_taken=none`.
+
+**The checks (on the new build).**
+
+- Release (with the tests) and the dev build (`DW4_ONLINE_DEV`) build at -j4; ctest 81 of 81 (the finale test checks
+  `form_finale_taken` in place of `form_taken`).
+- det.sh twice: 4004f056 / 396cb219 (both runs of each).
+- E2, the same run twice: p0 (human Guilmon seed 141): 96d71cc7ec30eed9, 905 Sim Bits both; all seven stats (H7
+  Dorumon seed 101): b8932caf76e2ac2d, 1,718 both (TIME UP, LordKnightmon 9 % left; M2 at x 1 cleared this seed at
+  24:31 on 9b9206b7). E3: the S0 keys (now with `form_finale_taken=none`) give 52e34d6ed1cbaebd (K0A seed 1) and
+  c47b55c29e20d031 (K0D seed 1).
+- The meta file: a copy of the user's overflow.dat (economy 1, 561 Sim Bits, 22,561 earned, Dorumon's MaxHP / MaxMP
+  / Str / Def. full) and one human Dorumon run with its loadout (seed 131): cleared at 22:36, 2,206 Sim Bits, the file
+  2,767 / 24,767, `economy 1` kept, the steps and records kept, the old file as `.bak` beside it.
+- The kite Dorumon with the start gear (K0L seeds 101-104): 2 of 4 cleared (24:33, 24:51), 2 TIME UP (LordKnightmon
+  2 % and 15 % left); before 4 of 4 on these seeds and 10 of 10 on 101-110 (B4: at most 60 %).
+
+**The confirmation sample**: newcomer runs on fresh seeds, the same for every form (H0 and H0L seeds 141-143, six
+runs a form, 24 in all; Normal, the Violet Ring).
+
+| Form | H0 ends | H0L ends | Clears | Median end |
+| --- | --- | --- | --- | --- |
+| Agumon | 6:47, 11:49, 21:35 | 20:26, 21:35, 22:19 C | 1/6 | 21:00 |
+| Dorumon | 19:18, 19:25, 19:48 | 18:25, 23:22 C, 23:25 C | 2/6 | 19:37 |
+| Veemon | 6:09, 13:37, 14:20 | 21:35, 21:45 C, 22:17 C | 2/6 | 17:58 |
+| Guilmon | 13:13, 20:06, 20:41 | 20:17, 22:06, 22:57 C | 1/6 | 20:29 |
+
+Pooled 6 of 24 (25 %; 4.4's sample on 6548a7ea, seeds 131-133: 2 of 20). Every clear came with the start gear; no
+run without it cleared (as before: the H0 cells of all four forms clear 0-5 %, M2 1/0/1/1 of 20). Two runs ended
+before 9:00 (Agumon 6:47, Veemon 6:09, both while Mammothmon, the 5:00 Guardian, lived: main's early game, A4). The
+human Dorumon's three ends without gear at 19:18-19:48 are its old runs (no Dorumon factor before the finale; M2's 20
+ended at 11:19-23:05). Sim Bits: median 1,510, 22 of 24 runs >= 600 (the two before 9:00: 269, 300); every run
+reaching 10:00 had >= 595 there.
+
+Per form, before and after (newcomer runs; "before" = the runs on 6548a7ea and its equals: 8a9bca21's a1 runs for
+Agumon, Dorumon and Guilmon, the v4 key runs for Veemon, 4.4's sample):
+
+| Form | Before: H0 | Before: H0L | Before: other | After: H0 | After: H0L | After: other |
+| --- | --- | --- | --- | --- | --- | --- |
+| Agumon | 0/2 (M2: 1/20) | 2/9 | | 0/3 | 1/3 | (unchanged) |
+| Dorumon | 0/2 (M2: 0/20) | 2/9 | K0L 10/10 | 0/3 | 2/3 | K0L 2/4 (2 TIME UP) |
+| Veemon | 0/11 (median 15:42) | 7/15 | | 0/3 | 2/3 | (unchanged) |
+| Guilmon | 0/8 (5 of 8 at 12:40-14:06, median 13:45) | 0/3 (M2: 7/20) | | 0/8 + 0/3 (1 of 8 at 12:40-14:06, median 18:38) | 1/3 | |
+
+Left open: the forms' kite, H1-H7 and K7L cells after the change are not measured (one H7 Dorumon run: TIME UP with
+9 % left; Guilmon's K0 was 13 of 20 in M2 against a limit of 14 and now takes less until 20:00); a sample of six
+newcomer runs a form cannot tell 17 % from 33 %, so "similar" holds within this sample's resolution only; the human
+Dorumon without gear still dies before the finale's damage matters (its ends cluster before 20:00 in this sample).
