@@ -2,9 +2,8 @@
 
 Branch `fix-do-balance` from main a304d6c9, worktree `DW4_PC-wt/dobal`. Design: SURVIVAL.md 4.3-4.9, 6.5,
 8.1-8.2, 14.2-14.3, 15.5; OVERFLOW_DIRECTOR.md. The user's complaint (17.11.2026): from about 10:00 on the run
-clock a run was far too easy, and one run paid enough Sim Bits to fill three Plug Lab stats (3 x 5,500). His
-file after that one run (Dorumon, 25:01.5 TIME UP, level 40, 6,342 defeats): 22,561 Sim Bits earned, four stats
-bought full.
+clock a run was far too easy, and one run paid enough Sim Bits to fill three Plug Lab stats (3 x 5,500): a
+Dorumon TIME UP earned 22,561 Sim Bits, four stats were bought full with them.
 
 ## 1. The specification of the round
 
@@ -292,7 +291,7 @@ Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hi
 
 ### 3.5 The user's decisions (the default is built)
 
-1. Plug Lab steps already bought (the user's Dorumon: MaxHP, MaxMP, Str, Def 10 each): A, everything stays, no
+1. Plug Lab steps already bought (the user's Dorumon: four stats full): A, everything stays, no
    migration (with the new rule his Dorumon is clearly stronger than a new one). B (a one-time recount from
    `economy 1`, steps back to 0, a backup `overflow.dat.economy1`) and C (he renames the file) only on his wish.
 2. The Plug Lab's strength: +5 % of the stat a step, Strength +4 % damage.
@@ -457,11 +456,10 @@ What is missed and why:
 
 Not measured: M4 (Hard and Very Hard, information for O4).
 
-The user's file (a copy; HUSER / KUSER): it loads as it is (option A), keeps its Plug Lab rows (MaxHP, MaxMP,
-Strength, Def. 10 steps each: +50 % / +50 % / x 1.4 damage / +50 %), its records and totals; a run adds its Sim
-Bits to the balance and to earned_total (561 + 2,209 = 2,770; 22,561 + 2,209 = 24,770) and writes `economy 2`
-with a `.bak` beside it. His Dorumon cleared 6 of 10 human runs and 10 of 10 kite runs, the damage taken 10-20
-0.35 (human) and 0.23 (kite) MaxHP a minute.
+The user's file (a copy; HUSER / KUSER): it loads as it is (option A), keeps its Plug Lab rows (four stats full:
++50 % each, Strength x 1.4 damage), its records and totals; a run adds its Sim Bits to the balance and to
+earned_total (both grew by the run's 2,209) and writes `economy 2` with a `.bak` beside it. His Dorumon cleared 6 of
+10 human runs and 10 of 10 kite runs, the damage taken 10-20 0.35 (human) and 0.23 (kite) MaxHP a minute.
 
 ## 4. The review of revision 2 (18.11.2026)
 
@@ -504,7 +502,7 @@ earned is asked once, after Gekomon's talk (two pages, "Recount the Plug Lab" / 
 the next talk). A recount sets every Plug Lab step to 0 and the balance and earned_total to what the file's totals
 pay in economy 2 (40 a full minute of total seconds, 0.065 a defeat, the Guardians by stage, 500 a clear), keeps
 records, totals, bests and loadouts, and first copies the file to `overflow.dat.economy1`. Either answer writes
-`economy 2`. The user's file: 40 steps, 1,000 + 414 + 450 = 1,864 Sim Bits.
+`economy 2`. A copy of a real economy-1 profile (four stats full, 40 steps) recounts to 1,864 Sim Bits.
 
 ### 4.3 The forms' late factors (8a9bca21, Veemon's step)
 
@@ -553,11 +551,11 @@ processes at idle priority, builds at -j4.
 - E2: the same run twice, the same run hash and `meta_bits`: p0 (human Veemon seed 131: 9d7beafdf0dd5756, 379) and
   all seven stats (H7 Veemon seed 101: 16573b7d33dad3e7, 2,098). E3: the S0 key set gives 52e34d6ed1cbaebd (K0A
   seed 1) and c47b55c29e20d031 (K0D seed 1) on the same binary.
-- The meta file: a copy of the user's overflow.dat (no economy line = economy 1, 561 Sim Bits, 22,561 earned,
-  Dorumon's MaxHP / MaxMP / Str / Def. full) and one human Dorumon run with its loadout (seed 131): cleared at 21:51,
-  2,158 Sim Bits, the file 2,719 / 24,719, `economy 1` kept (Gekomon still asks for the recount), the steps kept, the
-  old file as `.bak` beside it. The run's damage 10-20 0.31 MaxHP a minute, no minute under 50 % HP: under option
-  A the complaint stays for this file; the recount (4.2) is the player's way back.
+- The meta file: a copy of a real economy-1 profile (no economy line, four stats full) and one human Dorumon run
+  with its loadout (seed 131): cleared at 21:51, 2,158 Sim Bits added to the balance and to earned_total,
+  `economy 1` kept (Gekomon still asks for the recount), the steps kept, the old file as `.bak` beside it. The run's
+  damage 10-20 0.31 MaxHP a minute, no minute under 50 % HP: under option A the complaint stays for this file; the
+  recount (4.2) is the player's way back.
 - The confirmation sample: 20 newcomer runs on fresh seeds (H0 131-132 and H0L 131-133 for each form; 16.5 minutes
   at three processes). Small: one run is 5 points of a form's rate.
 
@@ -584,8 +582,9 @@ The user's decisions for this stage: the eased finale stays (LordKnightmon's dam
 crowd); every Rookie may have its own factors, in one table, so that the four have similar chances as a new player;
 a new player clears Normal in 10-30 % of the first runs (pooled); nothing before 9:00 changes; the Sim Bits stay (a
 new player's run about 1,500). Limits: at most three game processes at idle priority, about 45 minutes of bot runs.
-Two batches: a screening on the build of 6548a7ea with keys (32 runs, 21 minutes at three processes), then the
-confirmation on the new build (34 runs, 17 minutes). Small samples: one run is 17-33 points of a cell's rate.
+Two batches: a screening on the build of 6548a7ea with keys (32 runs, 21 minutes of wall-clock time at three
+processes, 59.8 minutes of process time summed over the runs), then the confirmation on the new build (34 runs, 17
+minutes; 49.5). Small samples: one run is 17-33 points of a cell's rate. (The review of this section: 4.6.)
 
 **Screening (6548a7ea + keys; the same seeds as before).**
 
@@ -606,10 +605,11 @@ What it showed:
   x 1 with the taken factor is too much of one (0 of 4, and the newcomer's two clears became TIME UP: with less
   damage taken the human bot lived through the five minutes too, LordKnightmon falling too slowly). Between the two
   (LordKnightmon lost 72-98 % in the 300 s at x 1 and fell after 180-255 s at x 1.3): x 0.75 taken in the finale and
-  x 1.2 on its hits. A run that lives through the finale then clears by its damage, the skilled bot no more surely
-  than the newcomer. This needs the taken factor from the finale's entry for Dorumon only while Veemon's starts at
-  9:00: a new map `RunConfig::form_finale_taken` (key `form_finale_taken=FORM:F,...`), in place of `form_taken`
-  while the finale's Guardian is in.
+  x 1.2 on its hits. The intent: a run that lives through the finale then clears by its damage, the skilled bot no
+  more surely than the newcomer (not shown by the samples: K0L 2 of 4 on seeds 101-104 against H0L 2 of 3 on
+  141-143, intervals 15-85 % and 21-94 %). This needs the taken factor from the finale's entry for Dorumon only
+  while Veemon's starts at 9:00: a new map `RunConfig::form_finale_taken` (key `form_finale_taken=FORM:F,...`), in
+  place of `form_taken` while the finale's Guardian is in (since 4.6 for every form: the columns stand alone).
 - Guilmon: without gear it took 1.0-1.3 of its MaxHP a minute from 9:00 (def_ratio 1.35; Agumon 0.4-0.6 at 2.2,
   Guilmon with the start gear 0.3-0.6 at 4.4-5.0). x 0.85 dissolves the 12:40-14:06 cluster, but the same factor in
   the finale made the start gear's runs sure clears: so x 0.85 until the finale and x 1 in it (`form_finale_taken`
@@ -624,7 +624,7 @@ The table (`RunConfig`, overflow_director.hpp, with the measured numbers in its 
 | --- | --- | --- | --- |
 | Agumon | 1 | 1 | 0.85 |
 | Dorumon | 1 | 0.75 (new) | 1.2 (was 1.6) |
-| Veemon | 0.80 | 0.80 | 1.8 |
+| Veemon | 0.80 | 0.80 (since 4.6 an entry; before, `form_taken`'s carried over) | 1.8 |
 | Guilmon | 0.85 (new) | 1 (new) | 1 |
 
 Nothing changes before 9:00 (no factor starts earlier); Agumon and Veemon run as before. The S0 keys gain
@@ -639,9 +639,9 @@ Nothing changes before 9:00 (no factor starts earlier); Agumon and Veemon run as
   Dorumon seed 101): b8932caf76e2ac2d, 1,718 both (TIME UP, LordKnightmon 9 % left; M2 at x 1 cleared this seed at
   24:31 on 9b9206b7). E3: the S0 keys (now with `form_finale_taken=none`) give 52e34d6ed1cbaebd (K0A seed 1) and
   c47b55c29e20d031 (K0D seed 1).
-- The meta file: a copy of the user's overflow.dat (economy 1, 561 Sim Bits, 22,561 earned, Dorumon's MaxHP / MaxMP
-  / Str / Def. full) and one human Dorumon run with its loadout (seed 131): cleared at 22:36, 2,206 Sim Bits, the file
-  2,767 / 24,767, `economy 1` kept, the steps and records kept, the old file as `.bak` beside it.
+- The meta file: a copy of a real economy-1 profile (four stats full) and one human Dorumon run with its loadout
+  (seed 131): cleared at 22:36, 2,206 Sim Bits added to the balance and to earned_total, `economy 1` kept, the steps
+  and records kept, the old file as `.bak` beside it.
 - The kite Dorumon with the start gear (K0L seeds 101-104): 2 of 4 cleared (24:33, 24:51), 2 TIME UP (LordKnightmon
   2 % and 15 % left); before 4 of 4 on these seeds and 10 of 10 on 101-110 (B4: at most 60 %).
 
@@ -655,24 +655,135 @@ runs a form, 24 in all; Normal, the Violet Ring).
 | Veemon | 6:09, 13:37, 14:20 | 21:35, 21:45 C, 22:17 C | 2/6 | 17:58 |
 | Guilmon | 13:13, 20:06, 20:41 | 20:17, 22:06, 22:57 C | 1/6 | 20:29 |
 
-Pooled 6 of 24 (25 %; 4.4's sample on 6548a7ea, seeds 131-133: 2 of 20). Every clear came with the start gear; no
-run without it cleared (as before: the H0 cells of all four forms clear 0-5 %, M2 1/0/1/1 of 20). Two runs ended
-before 9:00 (Agumon 6:47, Veemon 6:09, both while Mammothmon, the 5:00 Guardian, lived: main's early game, A4). The
-human Dorumon's three ends without gear at 19:18-19:48 are its old runs (no Dorumon factor before the finale; M2's 20
-ended at 11:19-23:05). Sim Bits: median 1,510, 22 of 24 runs >= 600 (the two before 9:00: 269, 300); every run
-reaching 10:00 had >= 595 there.
+Pooled 6 of 24 (25 %, Wilson 95 % 12-45 %): A1's pooled range, but not its cells: H0L 6 of 12 (50 %, the limit is
+40 %), Dorumon's and Veemon's H0L 2 of 3 each (a cell's limit is 50 %); eval_do3.py marks A1 missed (and C3: H0L
+14 % of the minutes under 50 % HP against 15 %). A1 on all equal runs: 4.6. 4.4's 2 of 20 ran on other seeds
+(131-133); the two samples do not differ significantly (Fisher's exact test p = 0.26), and two of the four more
+clears came from forms whose factors did not change (Agumon H0L 0/3 -> 1/3, Veemon 1/3 -> 2/3): seed scatter of the
+size of the difference, so the samples show no effect of the change on the pooled rate. Every clear came with the
+start gear; no run without it cleared (as before: the H0 cells of all four forms clear 0-5 %, M2 1/0/1/1 of 20). Two
+runs ended before 9:00 (Agumon 6:47, Veemon 6:09, both while Mammothmon, the 5:00 Guardian, lived: main's early
+game, A4). The human Dorumon's three ends without gear at 19:18-19:48 are its old runs (no Dorumon factor before the
+finale; M2's 20 ended at 11:19-23:05). Sim Bits: median 1,506, 22 of 24 runs >= 600 (the two before 9:00: 269, 300);
+every run reaching 10:00 had >= 595 there.
 
-Per form, before and after (newcomer runs; "before" = the runs on 6548a7ea and its equals: 8a9bca21's a1 runs for
-Agumon, Dorumon and Guilmon, the v4 key runs for Veemon, 4.4's sample):
+Per form, the runs on each build (newcomer runs; "before" = the runs on 6548a7ea and its equals: 8a9bca21's a1 runs
+for Agumon, Dorumon and Guilmon, the v4 key runs for Veemon, 4.4's sample; other seeds than "after", so the columns
+are no measurement of the change's effect, 4.6):
 
 | Form | Before: H0 | Before: H0L | Before: other | After: H0 | After: H0L | After: other |
 | --- | --- | --- | --- | --- | --- | --- |
 | Agumon | 0/2 (M2: 1/20) | 2/9 | | 0/3 | 1/3 | (unchanged) |
 | Dorumon | 0/2 (M2: 0/20) | 2/9 | K0L 10/10 | 0/3 | 2/3 | K0L 2/4 (2 TIME UP) |
 | Veemon | 0/11 (median 15:42) | 7/15 | | 0/3 | 2/3 | (unchanged) |
-| Guilmon | 0/8 (5 of 8 at 12:40-14:06, median 13:45) | 0/3 (M2: 7/20) | | 0/8 + 0/3 (1 of 8 at 12:40-14:06, median 18:38) | 1/3 | |
+| Guilmon | 0/8 (5 of 8 at 12:40-14:06, median 13:45) | 0/3 (M2: 7/20) | | 1/8 + 0/3 (1 of 8 at 12:40-14:06, median 18:38; 4.6) | 1/3 | |
+
+(Guilmon's "after" H0 was first given as 0/8 from the screening's key, with x 0.85 in the finale too; its four runs
+that reached 20:00 ran again on the final values in 4.6: 1/8, seed 104 cleared.)
 
 Left open: the forms' kite, H1-H7 and K7L cells after the change are not measured (one H7 Dorumon run: TIME UP with
-9 % left; Guilmon's K0 was 13 of 20 in M2 against a limit of 14 and now takes less until 20:00); a sample of six
-newcomer runs a form cannot tell 17 % from 33 %, so "similar" holds within this sample's resolution only; the human
-Dorumon without gear still dies before the finale's damage matters (its ends cluster before 20:00 in this sample).
+9 % left; Guilmon's K0 was 13 of 20 in M2 against a limit of 14 and now takes less until 20:00; 4.6 lists them); a
+sample of six newcomer runs a form cannot tell 17 % from 33 %, so "similar" holds within this sample's resolution
+only; the human Dorumon without gear still dies before the finale's damage matters (its ends cluster before 20:00 in
+this sample).
+
+### 4.6 The review of the per-form follow-up (20.11.2026, on cc800f07)
+
+A review of 4.5 found ten points. Each was checked against the code, the run summaries and the statistics; all ten
+hold. No factor changed, so no new balance sample: the code change keeps every default run (the hashes below), and
+the bot runs of this step are those checks plus Guilmon's four screening runs on the final values.
+
+| # | Finding | Fix |
+| --- | --- | --- |
+| 1 | The confirmation checked A1 only pooled; its cell limits (H0L at most 40 %, each form x loadout cell at most 50 %) were not applied, though eval_do3.py printed A1 missed (H0L 6 of 12, Dorumon's and Veemon's H0L 2 of 3) | A1 on every newcomer run equal to the defaults (below): pooled met, the H0L limit missed by its estimate, Veemon's cell at the limit, Dorumon's unresolved; no factor moved on three runs a cell, left for the user |
+| 2 | "2 of 20 before, 6 of 24 after" read as the change's effect: other seeds, Fisher p = 0.26, two of the four more clears from forms whose factors did not change | 4.5 and the docs say what the samples show, with intervals; no before / after effect is claimed |
+| 3 | The table changes every run of a form; Guilmon's K0 (M2 13 of 20 against 14), Dorumon's H7 / K7L, Guilmon's C1 / C3 are not measured, and the report left out the H7 run's TIME UP | the open cells below, with their last values and the direction; named in the report |
+| 4 | `form_finale_taken=none` was not "all 1": an empty map fell back to `form_taken` in the finale (Veemon x 0.80, Guilmon x 0.85 there) | the columns stand alone (below) |
+| 5 | Guilmon's "after" 0 of 8 and median 18:38 came from the screening's key, with x 0.85 in the finale too | its four runs that reached 20:00 ran again on the final values (below) |
+| 6 | OVERFLOW_DIRECTOR 14 and SURVIVAL 8.2 gave M2's newcomer rates (about one in ten; with the start gear 19 %) as the current ones next to 4.5's | both name M2 as before the forms' factors and give the estimate below; SURVIVAL 14.2 too |
+| 7 | The tests checked only a form named in both maps | director test (2b): the default table for the four forms before 9:00, from 9:00 and in the finale, every form named a Rookie, each column alone |
+| 8 | "a skilled one no more surely than a new one" stood as a result (K0L 2 of 4 on seeds 101-104 against H0L 2 of 3 on 141-143) | said as the intent, with the intervals |
+| 9 | 13:44 for 13:45 (the mean of 13:25 and 14:06); the bot time (38 minutes of wall-clock time, 109 of summed process time); the Sim Bits median 1,506, not 1,510 | corrected; both times given |
+| 10 | 4.4 / 4.5 repeated the user's file (balance, earned total, which stats are full) in a public repository | "a copy of a real economy-1 profile (four stats full)", no balances (3.5, 3.8, 4.2, SURVIVAL 8.5 too); the round's reason (one run paid 22,561) stays |
+
+**The three columns (finding 4).** `OverflowDirector::form_taken_factor` (static): before the finale `form_taken`
+from `form_taken_from` on, from the finale's entry `form_finale_taken` for every form; a form not named in a column
+takes x 1 there. The default `form_finale_taken` now names Veemon (0.80) and Dorumon (0.75); Agumon and Guilmon take
+x 1 in the finale by absence. So `form_taken=none` is x 1 from 9:00 until 20:00, `form_finale_taken=none` x 1 in the
+finale, `form_finale=none` x 1 on LordKnightmon's hits, and the table in SURVIVAL 4.8 is the three maps as they
+are. A key set that wants a form's `form_taken` in the finale too names it in both keys (4.3's "from 20:00" rows
+and the d8 screening ran before this change; on today's build they would need `form_finale_taken` as well).
+
+Every default run is the same run on the new build: the newcomer runs with the start gear of Veemon, Guilmon and
+Dorumon on seed 141 (all three reach the finale: Veemon's x 0.80 there now an entry, Guilmon's x 1 by absence,
+Dorumon's x 0.75) gave 4.5's hashes 82c95e2a48a41cb2, 7fa48ddcebc545ed and a1b85543f109f58c, the S0 keys (all three
+columns `none`) 52e34d6ed1cbaebd and c47b55c29e20d031.
+
+**Guilmon's screening runs on the final values (finding 5).** The four of seeds 101-106 / 131-132 that reached 20:00
+under the screening's key (x 0.85 in the finale too) ran again on the new build (x 1 in the finale): seed 102
+defeated at 20:06 (was 20:06), 103 at 21:58 (22:09), 105 at 20:21 (20:23), and 104 cleared at 21:19 (defeated at
+21:56 with x 0.85): more damage taken in the finale and still a clear (the run diverges from 20:00 on). With the four
+that ended before 20:00 (the same on both): 1 of 8 cleared, median end 18:38, 1 of 8 at 12:40-14:06, 4 of 8 reached
+20:00. 4.5's "0 of 8" had been derived from the screening, not measured, and was wrong.
+
+**A1 on every equal run (finding 1).** A seed set counts when every run of it ran on values equal to the final
+defaults: Agumon's are unchanged since 8a9bca21 (a1 runs), Veemon's 0.80 / 1.8 since the v4 keys (6548a7ea's
+default), Dorumon's and Guilmon's only on the final values; a set from an older build counts only when all its runs
+ended before the change (none for Dorumon; Guilmon's screening seeds with the rerun). No set is cut by its outcome.
+`build/do/pool_np.py`; Wilson 95 % intervals:
+
+| Cell | Clears | Wilson 95 % | Seeds |
+| --- | --- | --- | --- |
+| H0L Agumon | 3/12 (25 %) | 9-53 % | 101-106 (a1), 131-133 (4.4), 141-143 (4.5) |
+| H0L Dorumon | 2/3 (67 %) | 21-94 % | 141-143 |
+| H0L Veemon | 9/18 (50 %) | 29-71 % | 101-112 (v4 keys), 131-133, 141-143 |
+| H0L Guilmon | 1/3 (33 %) | 6-79 % | 141-143 |
+| H0 Agumon | 0/5 | 0-43 % | 131-132, 141-143 |
+| H0 Dorumon | 0/3 | 0-56 % | 141-143 |
+| H0 Veemon | 0/14 | 0-22 % | 101-109 (v4 keys), 131-132, 141-143 |
+| H0 Guilmon | 1/11 (9 %) | 2-38 % | 101-106, 131-132 (the screening; 102-105 again), 141-143 |
+| H0L / H0 pooled | 15/36 (42 %) / 1/33 (3 %) | 27-58 % / 1-15 % | |
+
+- A1 pooled: about 23 % with the eight cells weighted alike (3.4's design, 20 runs a cell), met.
+- H0L at most 40 %: 15 of 36 (42 %, 27-58 %), over the limit by its estimate, not resolved by the sample.
+- Each cell at most 50 %: Veemon's H0L 9 of 18 at the limit; Dorumon's 2 of 3 over it on three runs (21-94 %),
+  not resolved; the H0 cells 0-9 % (one clear in 33 runs: Guilmon seed 104).
+- Per form (H0 and H0L alike): Agumon 12 %, Dorumon 33 %, Veemon 25 %, Guilmon 21 %. "Similar" holds within these
+  samples' resolution only (one H0L run of Dorumon or Guilmon is 17 points of its form's rate).
+
+What a real newcomer meets: the start gear is free from run 1 (3.5, decision 4), so one who equips it plays H0L and
+clears about four runs in ten by this estimate, one who does not almost never; the pooled 10-30 % is the mean of the
+two. Not changed here: the levers that would take H0L under 40 % (Veemon's x 1.8 or Dorumon's x 1.2 on the finale,
+or their finale taken factors) move B2 / B3 for those forms (Veemon's full stats cleared too rarely in the review of
+revision 2) and need about twelve H0L runs a form to tell 30 % from 50 %: the user's decision.
+
+**The cells the table changes without a measurement (finding 3).** The factors hold for every run of a form, not only
+the newcomer's; after the change only H0 / H0L (seeds 141-143) and the kite Dorumon with the start gear (K0L 101-104)
+were measured. Open, with the last values and the direction:
+
+- Guilmon K0 (B4: each form at most 70 %): M2 13 of 20 at x 1 throughout. 6 of its 7 defeats came in the finale
+  (22:40-23:57), where Guilmon still takes x 1, one at 11:30; x 0.85 from 9:00 to 20:00 brings it into the finale
+  with more HP left, so 14 or more of 20 is possible.
+- Dorumon H7 (B2: each form at least 40 %) and K7L (B4: each form at least 70 %): their last measurement is M2 at x 1
+  / x 1 (8 of 10; 9 of 10 and one TIME UP); x 1.6 (8a9bca21) was never measured on them. Against M2 Dorumon's finale
+  is easier now (x 0.75 taken, x 1.2 on its hits), but it is close to the clock: the one H7 run on the final values
+  (seed 101, E2) ended TIME UP with LordKnightmon 9 % left (M2 cleared this seed at 24:31), and the kite Dorumon
+  with the start gear hit the clock in 2 of 4 runs (2 % and 15 % left). Against the x 1.6 of 4.3-4.5 these cells
+  lose a quarter of their finale damage; how many more runs end in TIME UP is not measured.
+- C1 / C3 (from 10:00 not easy, the user's complaint): Guilmon takes 15 % less from 9:00 to 20:00 in every
+  configuration. M2's Guilmon values times 0.85 (an estimate; the run is not linear): C1 H0 1.07 -> about 0.91,
+  H0L 0.84 -> 0.71, K0 0.67 -> 0.57, H7 0.63 -> 0.54, all above their limits; C3 for H7 was at its 5 % limit in M2
+  (Guilmon 5 %) and may fall under it. Measured on the newcomer sample (141-143, all forms): C1 met (H0 0.97, H0L
+  0.78), C3 for H0L 14 % against 15 % (already under it on 4.4's sample before the change), C2 missed as in M2.
+- Agumon and Veemon: no change.
+
+**The checks (on the new build).** Release with the tests and the dev build (`DW4_ONLINE_DEV`) build at -j4; ctest 81
+of 81 (the director test with (2b)); det.sh twice: 4004f056 / 396cb219 (both runs of each); the hashes above. Bot time
+of this step: 9 runs, 5 minutes of wall-clock time at three processes (15 minutes of process time). The whole
+follow-up (4.5 and 4.6): 75 runs, 43 minutes of wall-clock time, 124 minutes of process time summed over the runs
+(the stage's "about 45 minutes" held as wall-clock time, not as process time).
+
+**Left for the user.** (1) A1's start-gear cell: keep about four in ten with the free start gear (the pooled 10-30 %
+is met), or first measure H0L for Dorumon and Guilmon on twelve more seeds each (about 13 minutes at three processes)
+and then lower Veemon's or Dorumon's finale factor. (2) The open cells above: Guilmon K0 seeds 1-20 and Dorumon H7 /
+K7L 101-110 (40 runs, about 30 minutes at three processes).

@@ -635,28 +635,38 @@ So, from 9:00 only (the early game stays main's), one table for the four
 (the user, 20.11.2026: every Rookie may have its own factors, so that the
 four have similar chances as a new player):
 
-| Form | Damage taken from 9:00 (`form_taken`) | ... while the finale's Guardian is in (`form_finale_taken`) | Hits on the finale's Guardian (`form_finale`) |
+| Form | Damage taken from 9:00 until the finale (`form_taken`) | ... from the finale's entry on (`form_finale_taken`) | Hits on the finale's Guardian (`form_finale`) |
 | --- | --- | --- | --- |
 | Agumon | x 1 | x 1 | x 0.85 |
 | Veemon | x 0.80 | x 0.80 | x 1.8 |
 | Guilmon | x 0.85 | x 1 | x 1 |
 | Dorumon | x 1 | x 0.75 | x 1.2 |
 
-(`RunConfig::form_taken` from `Tuning::form_taken_from`, `RunConfig::
-form_finale_taken` in its place from the finale's entry for a form named
-there, `RunConfig::form_finale` through `OverflowRules::Damage::
-guardian_dealt`; keys `form_taken=FORM:F,...`, `form_finale_taken=FORM:F,...`,
-`form_finale=FORM:F,...`, `none` for all 1; `form_taken_from=SECONDS` moves
-the start of `form_taken`.) Veemon first had x 0.85 / x 1.6 and still
-cleared 0 of 6 runs as a new player with the start gear; x 0.80 / x 1.8
-cleared 6 of 12 (notes 4.3). The per-form follow-up (notes 4.5): Dorumon
-with x 1.6 on its hits cleared every kite run with the start gear (10 of 10;
-x 1.3 still 4 of 4), so it now takes less in the finale and hits it less
-hard (x 0.75 / x 1.2: a run that lives through the finale clears by its
-damage, a skilled one no more surely than a new one); Guilmon without gear
-took 1.0-1.3 of its MaxHP a minute from 9:00 (Agumon 0.4-0.6) and 5 of 8
-new-player runs ended at 12:40-14:06, so it takes x 0.85 from 9:00 until the
-finale (x 0.85 in the finale too cleared 3 of 3 runs with the start gear).
+Each column stands alone: a form not named in a column's map takes x 1
+there, and `form_finale_taken` takes the place of `form_taken` for every
+form from the finale's entry on (Veemon keeps its x 0.80 in the finale
+because it is named in both). (`RunConfig::form_taken` from
+`Tuning::form_taken_from`, `RunConfig::form_finale_taken`,
+`RunConfig::form_finale` through `OverflowRules::Damage::guardian_dealt`;
+`OverflowDirector::form_taken_factor` reads the first two. Keys
+`form_taken=FORM:F,...`, `form_finale_taken=FORM:F,...`,
+`form_finale=FORM:F,...`, each replacing its column, `none` for x 1 in
+that column; `form_taken_from=SECONDS` moves the start of `form_taken`.)
+Veemon first had x 0.85 / x 1.6 and still cleared 0 of 6 runs as a new
+player with the start gear; x 0.80 / x 1.8 cleared 6 of 12 (notes 4.3).
+The per-form follow-up (notes 4.5): Dorumon with x 1.6 on its hits cleared
+every kite run with the start gear (10 of 10; x 1.3 still 4 of 4), so it
+now takes less in the finale and hits it less hard (x 0.75 / x 1.2; the
+intent: a run that lives through the finale clears by its damage, not
+shown by the small samples); Guilmon without gear took 1.0-1.3 of its
+MaxHP a minute from 9:00 (Agumon 0.4-0.6) and 5 of 8 new-player runs ended
+at 12:40-14:06, so it takes x 0.85 from 9:00 until the finale (x 0.85 in
+the finale too cleared 3 of 3 runs with the start gear). Measured after
+the change are only the new-player cells and the kite Dorumon with the
+start gear; every newcomer run on the final values (notes 4.6): with the
+start gear 15 of 36 clears (42 %, over 14.2's 40 %; Agumon 3/12, Dorumon
+2/3, Veemon 9/18, Guilmon 1/3), without it 1 of 33. The kite, upgraded
+and fully upgraded cells the table also changes are open (notes 4.6).
 
 **Hits keep the control (the run's player hit rule).** In DW4 every enemy
 hit sets SQ_SDMG, SQ_MDMG, SQ_LDMG or SQ_DDMG on the player by damage rank,
@@ -1214,10 +1224,13 @@ about a minute longer):
   the next step ("x1.15 now, x1.20 for 400 Sim Bits", Strength "Damage
   x1.12 now, ..."; the game font has no percent sign).
 
-The climb this gives (the bots, notes 3.8): a new player (no steps) clears
-Normal in about 11 % of the runs (without the start gear 4 %, with it
-19 %) and reaches the second half (12:30) in nine runs of ten; MaxHP, Def.
-and Strength at 5 of 10 (4,500) clear about 20 %, the three full (16,500,
+The climb this gives (the bots, notes 3.8: M2, before the forms' late
+factors of 4.8): a new player (no steps) clears Normal in about 11 % of the
+runs (without the start gear 4 %, with it 19 %) and reaches the second half
+(12:30) in nine runs of ten (since the forms' factors, every newcomer run
+on the final values, notes 4.6: about 23 %, without the start gear 1 of 33,
+with it 15 of 36; the upgraded cells below were not measured again); MaxHP,
+Def. and Strength at 5 of 10 (4,500) clear about 20 %, the three full (16,500,
 about 12 runs) about 40 %, all seven full (38,500, about 24 runs) about
 70 %, with the start gear all of them. Spirit, Speed, Wisdom and MaxMP
 count: the three full and all seven are 40 % against 70 %. Hard and Very
@@ -1285,8 +1298,8 @@ a full minute of its seconds, 0.065 a defeat, the Guardians by stage, 500
 a clear); a recount sets every Plug Lab step to 0 and the balance and the
 earned total to M, keeps the records, totals, bests and loadouts, and
 first copies the file to `overflow.dat.economy1` (the way back); either
-answer writes `economy 2`. The user's file of 07.11.2026 (four stats full
-from one run): 40 steps, M = 1,864.
+answer writes `economy 2`. A real economy-1 file (four stats full from
+one run): 40 steps, M = 1,864.
 
 ```
 DW4OVERFLOW 1
@@ -1877,7 +1890,13 @@ before 9:00, where the run is main's), A5 (the finale's first two minutes
 and the 15:00 step for the weak human forms), B4 (the kite Agumon clears
 85 %), C2 for the kite Dorumon with the start gear, C6 (one hit at the
 35 % clamp in 452 runs) and D2 (5 runs under 550 at 10:00, 4 of them with
-Guardian 1 still alive).
+Guardian 1 still alive). That was M2, before the forms' late factors
+(4.8). On the final values only the new-player cells were measured again
+(notes 4.6): A1 pooled about 23 % (met), but the start gear's cell, 15
+of 36 (42 %, interval 27-58 %), is over its 40 % by its estimate and
+Dorumon's (2 of 3) over a cell's 50 % on three runs; C3 for the start
+gear 14 % against 15 %. The kite, upgraded and fully upgraded cells (B2,
+B4, C1-C3 for them) are open.
 
 ### 14.3 Balance unit tests
 
