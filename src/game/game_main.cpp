@@ -116,6 +116,12 @@
 #include <string_view>
 #include <vector>
 
+// The commit a release is built from (CMakeLists.txt DW4_PC_COMMIT, set by
+// scripts/release.ps1); empty in every other build.
+#ifndef DW4_PC_COMMIT
+#define DW4_PC_COMMIT ""
+#endif
+
 namespace {
 
 struct Options {
@@ -1184,6 +1190,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
     engine.set_resource_overrides(mod_folders);
     for (const auto& mod : mods)
         if (mod.enabled && mod.problem.empty()) std::cout << "mod: " << mod.name << " " << mod.version << " (" << mod.file_count << " files)\n";
+    // The build's identity (docs/RELEASE.md): the version, the commit a
+    // release is made from (the Windows and the Android build of a release
+    // carry the same) and the online protocol.
+    std::printf("DW4_PC %s, commit %s, online protocol %u\n", DW4_PC_VERSION, DW4_PC_COMMIT[0] ? DW4_PC_COMMIT : "none (not a release build)",
+                unsigned(dw4::game::kOnlineProtocol));
     // The game data's identity the LAN and online peers compare: the same
     // disc (image or extraction, with the same mods) gives the same value on
     // the PC and on Android.

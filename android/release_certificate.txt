@@ -1,0 +1,17 @@
+# The DW4_PC release key's certificate (docs/RELEASE.md, "The release key").
+#
+# scripts/release.ps1 signs the APK with the release key (kept outside the
+# repository, %USERPROFILE%\.dw4-signing\dw4pc-release.p12) and compares the
+# signed APK's certificate with the "release:" line: the SHA-256 digest that
+# "apksigner verify --print-certs" prints ("Signer #1 certificate SHA-256
+# digest", 64 lower-case hex digits; keytool prints the same digest with
+# colons). It is public (every installed APK shows it), never a secret.
+#
+# The owner created the key on 19.11.2026 (keytool: PKCS12, RSA 4096, 30 years,
+# CN=DW4_PC, O=DW4_PC); a release run stops when the signed APK carries another.
+release: 11909cb431d95f732accece68db11d4682835d7fa6d64b4845321bcacda4395e
+#
+# Certificates a DW4_PC release must never carry, whatever the line above says
+# (the SDK's debug key of the machine is refused as well, read at every run):
+# EmuSaveSync's release key (another project's key, CN=EmuSaveSync, O=Dekirai).
+refuse: 1d30562a8f341d214f5658668104bed8a10bf2116c3730c28fd3dc0ee70097b8 EmuSaveSync's release key (another project's)

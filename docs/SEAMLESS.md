@@ -7611,8 +7611,9 @@ libm routing changes no offline fingerprint; the checks of section 15 hold.
 
 Depends on: S1-S3.
 
-Status of the determinism lane (14.11.2026, branch `feat-android-cdet`, not
-merged): the `dw4::sim` routing is done for every simulation and audio call
+Status of the determinism lane (14.11.2026, branch `feat-android-cdet`;
+merged into feat-android with the Android UX lane the same day, not into
+main or int-i1b, docs/ANDROID.md "Phase C status"): the `dw4::sim` routing is done for every simulation and audio call
 (always, not only online: the Android decision of 14.11.2026, 6.12), with
 the MSL tan, exp, log, log10 and pow from the DOL, canonical NaN in the
 hashes, fctiwz conversions, the configure check of the floating-point flags

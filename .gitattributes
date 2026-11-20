@@ -15,3 +15,5 @@
 /tools/android/*.sh text eol=lf
 # The console menu's checks (docs/CONSOLE_MENU.md): bash and the game's script readers take them with LF.
 /tools/menu/** text eol=lf
+# The release pipeline's Git Bash wrapper (docs/RELEASE.md).
+/scripts/*.sh text eol=lf
