@@ -47,8 +47,10 @@ The Windows zip holds `DW4_PC.exe` (the game, `dw4_game` in the build: the
 single entry point), `dw4_catalog.exe`, `README.md`, `LICENSE`,
 `THIRD_PARTY_NOTICES.md`, `licenses/`, `docs/PLAYER_GUIDE.md` (the player
 docs only; the development notes stay on GitHub), `tools/verify_game.py` and
-every committed language pack's `lang/<code>/language.ini` and `textures.tsv`;
-no `dw4_inspect`, no PDB, never a `game.tsv`. A player extracts it into the
+every committed language pack's `lang/<code>/language.ini`, `textures.tsv`
+and `game.tsv` (from 0.2.2 the German fan translation in the shipped form: no
+English text, [L10N.md](L10N.md) 2); no `dw4_inspect`, no PDB, never another
+`game.tsv` (a translator's full catalog, the official PAL text). A player extracts it into the
 old folder (settings.ini and saves stay, the game finds them next to the
 exe); an old `dw4_game.exe` from before 0.2.1 is deleted (the changelog's
 file list says so). Nothing of a player's folder (settings, saves, logs, the
@@ -172,11 +174,15 @@ commit and third-party sources (`-BuildDirectory
 build/Release-<release>/win-package`, `-OutputDirectory` the run's staging
 folder): the release game without tests (`DW4_GAME_CONSOLE=OFF`: a Windows
 program), `cmake --install` and its content rules (exactly the layout's files,
-no `game.tsv`, no PDB, no profile path, PE subsystem 2, no C++ runtime DLL,
-exactly the pins of the file). The run checks the zip again: no forbidden
-file (a file named `game.*`, the game's content types of `.gitignore`,
+a `game.tsv` only as the committed fan translation's shipped form, no PDB, no
+profile path, PE subsystem 2, no C++ runtime DLL, exactly the pins of the
+file). The run checks the zip again: no forbidden file (a file named `game.*`
+other than `lang/<code>/game.tsv`, the game's content types of `.gitignore`,
 pictures, sounds, keys, `online_pins.txt`, `settings.ini`, `saves/`, `mods/`,
-`data/`, logs, PDBs), the required files, and `DW4_PC.exe` must contain the
+`data/`, logs, PDBs), the required files (`lang/de/game.tsv` among them),
+every `lang/<code>/game.tsv` the committed one in the shipped form
+(`Test-PackagedLanguage`, `scripts/lang_rules.ps1`; the APK's
+`assets/lang/<code>/game.tsv` likewise), and `DW4_PC.exe` must contain the
 commit and both pins.
 
 **Android**: `android/gradlew-dw4.cmd --offline assembleRelease` with

@@ -783,7 +783,7 @@ number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
 | `licenses\` | SDL, Dear ImGui, stb, Zstandard (from the fetched sources), enbrip, pl_mpeg |
 | `docs\PLAYER_GUIDE.md` | the player docs only; README and the guide link every other doc on GitHub |
 | `tools\verify_game.py` | the copy check of PLAYER_GUIDE "Game data" |
-| `lang\<code>\language.ini`, `textures.tsv` | every pack in `data/lang` (never a `game.tsv`: game-derived text, [L10N.md](L10N.md) 2) |
+| `lang\<code>\language.ini`, `textures.tsv`, `game.tsv` | every pack in `data/lang`; `game.tsv` only as the committed fan translation in the shipped form (no English text, [L10N.md](L10N.md) 2) |
 
 No `dw4_inspect`, no developer docs, no PDB. The zip is made by
 
@@ -801,7 +801,11 @@ variables are passed on every run, so a value of an earlier run never stays in
 a reused build folder's CMake cache), builds `dw4_game` and `dw4_catalog`,
 installs into a fresh
 `<build>\package\DW4_PC-<version>-windows-x64` and checks it: exactly the
-files above (the language files must be tracked in git), no `game.tsv`, no
+files above (the language files must be tracked in git), a `game.tsv` only
+as the committed fan translation's shipped form, byte for byte
+(`scripts/lang_rules.ps1`: its title line, the header row `id, english_hash,
+translation, flags`, no English or notes column, no comment after the header,
+the bytes of `data/lang/<code>/game.tsv` as committed), no
 PDB / ILK / EXP / LIB, no file that names a profile folder (`Users/` or
 `Users\`, ASCII or UTF-16) or a PDB path, `DW4_PC.exe` a Windows program (PE
 subsystem 2) without a C++ runtime DLL (`dumpbin /dependents`) that holds

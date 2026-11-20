@@ -136,12 +136,16 @@ Anything else shows as *Custom*.
 **Language.** F1 > Settings > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
 choice applies at once. A pack changes the game's own text (and some
-pictures); the port's menus stay English. A pack without its text catalog
-says "(pictures only)". The release comes with the German pack in this form,
-*Deutsch (Fan-Übersetzung)*: it shows the German originals of two pictures
-from your disc (the status labels and BITS), the game text stays English.
-Players with different languages can play together. Without packs the list is
-greyed out. Details:
+pictures); the port's menus stay English. The release comes with the German
+pack, *Deutsch (Fan-Übersetzung)*: the DW4_PC project's own German
+translation of the game text (`lang\de\game.tsv`), plus the German originals
+of two pictures from your disc (the status labels and BITS) and the travel
+dialog drawn in German. It is not Bandai's German text and needs nothing but
+your USA disc. A pack without its text catalog says "(pictures only)". A
+`game.tsv` of your own in `lang\de\` replaces the release's (updating the
+release puts its file back; Android keeps a catalog of your own). Players with
+different languages can play together. Without packs the list is greyed out.
+Details:
 [L10N.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N.md).
 
 ## Display and graphics
