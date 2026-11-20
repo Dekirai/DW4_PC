@@ -11,6 +11,8 @@ expect page general
 pad a
 expect focus general.language
 pad down
+expect focus general.pal_import
+pad down
 pad down
 pad down
 expect focus general.loading

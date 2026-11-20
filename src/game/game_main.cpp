@@ -23,6 +23,7 @@
 #include "test_path.hpp"
 #include "texture_pack.hpp"
 #include "language.hpp"
+#include "pal_import_job.hpp"
 #include "achievements.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
@@ -691,6 +692,79 @@ std::string prepare_rvz(const std::filesystem::path& rvz, const std::filesystem:
     show_progress(window, "Digimon World 4 PC", "Preparing the game data from the RVZ image (once)...", progress, cancel, done);
     worker.join();
     return result;
+}
+
+// The first start's picker got a PlayStation 2 image (docs/L10N_PS2.md 8):
+// the European release's official German, Spanish and Italian text can be
+// imported from it at once (the packs land in data/lang of the game's
+// folder); the game data itself is still the GameCube disc, which the picker
+// asks for next. Another PS2 disc of the game (the US release) is named.
+// False: not a PS2 image of the game (the caller checks it as game data).
+bool offer_pal_import(const std::string& source, dw4::game::Settings& settings) {
+    namespace pal = dw4::i18n::pal;
+    pal::Identified id;
+    try {
+        id = pal::identify(dw4::game::sdl_image_reader(source));
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (id.kind == pal::ImageKind::ps2_other && id.dw4) {
+        const std::string text = id.message + "\n\nThe game itself plays the GameCube USA disc (GDJEB2): choose that one.";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Digimon World 4 PC", text.c_str(), nullptr);
+        return true;
+    }
+    if (id.kind != pal::ImageKind::ps2_pal) return false;
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Import the text"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now"},
+    };
+    const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Digimon World 4 PC",
+                                 "This is the European PlayStation 2 disc of Digimon World 4 (SLES-53405). The game plays the "
+                                 "GameCube USA disc, which you choose next. This disc's official German, Spanish and Italian "
+                                 "text can be imported now as extra languages (F1 > Settings > Language; also later from there).",
+                                 2, buttons, nullptr};
+    int choice = 0;
+    if (!SDL_ShowMessageBox(&box, &choice) || choice != 1) return true;
+    dw4::game::PalImportPaths paths;
+    const auto root = dw4::game::app_root().empty() ? std::filesystem::path(".") : dw4::game::app_root();
+    paths.lang_root = root / "lang";
+    paths.out_root = root / "data" / "lang";
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
+    dw4::game::install_bundled_language_packs(paths.lang_root);
+#endif
+    std::atomic<float> progress{0.0f};
+    std::atomic<double> shown{0.0};
+    std::atomic<bool> cancel{false}, done{false};
+    std::string message;
+    bool ok = false;
+    std::thread worker([&] {
+        try {
+            message = dw4::game::describe_pal_import(dw4::game::run_pal_import(source, paths, &progress, &cancel));
+            ok = true;
+        } catch (const std::exception& error) {
+            message = error.what();
+        }
+        done.store(true);
+    });
+    GameWindow* window = nullptr;
+    try {
+        window = &open_game_window(false, false, settings);
+    } catch (const std::exception&) {
+        window = nullptr;
+    }
+    std::thread mirror([&] {
+        while (!done.load()) {
+            shown.store(progress.load());
+            SDL_Delay(50);
+        }
+    });
+    show_progress(window, "Digimon World 4 PC", "Reading the PAL disc's text (once)...", shown, cancel, done);
+    worker.join();
+    mirror.join();
+    std::cout << "pal import: " << message << '\n';
+    SDL_ShowSimpleMessageBox(ok ? SDL_MESSAGEBOX_INFORMATION : SDL_MESSAGEBOX_ERROR, "Digimon World 4 PC",
+                             (message + (ok ? "\n\nNow choose the GameCube USA disc." : "")).c_str(), nullptr);
+    return true;
 }
 
 // RVZ data: the converted image next to the program, converting it first
@@ -1878,6 +1952,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
         auto log_language_notes = [&] {
             for (const auto& note : languages.take_notes()) std::cout << "language: " << note << '\n';
         };
+        // The PAL import (docs/L10N_PS2.md 8): the map and the fan
+        // translation in lang/, its packs in data/lang of the game's folder
+        // (test runs: DW4_PAL_DIR; DW4_PAL_IMPORT=<image> imports at the start).
+        dw4::game::PalImportPaths pal_paths;
+        dw4::game::PalImportJob pal_import;
         {
             std::filesystem::path lang_root = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "lang";
             if (const char* folder = std::getenv("DW4_LANG_DIR"); folder && *folder && options.smoke_frames) lang_root = std::filesystem::u8path(folder);
@@ -1887,7 +1966,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             else
                 dw4::game::install_bundled_language_packs(lang_root);
 #endif
-            languages.discover(lang_root);
+            pal_paths.lang_root = lang_root;
+            pal_paths.out_root = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "data" / "lang";
+            if (const char* folder = std::getenv("DW4_PAL_DIR"); folder && *folder && options.smoke_frames) pal_paths.out_root = std::filesystem::u8path(folder);
+            languages.discover(lang_root, pal_paths.out_root);
             std::string wanted = options.smoke_frames ? std::string("en") : settings.language;
             if (const char* forced = std::getenv("DW4_LANGUAGE"); forced && *forced) wanted = forced;
             if (options.smoke_frames) {
@@ -1903,6 +1985,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (wanted != "en" && !languages.select(wanted, &message)) std::cout << "language: " << message << " (the game text stays English)\n";
             if (languages.has_packs() || wanted != "en") std::cout << "language: " << languages.selected() << '\n';
             log_language_notes();
+            if (const char* image = std::getenv("DW4_PAL_IMPORT"); image && *image && options.smoke_frames) {
+                std::cout << "pal import: " << image << '\n';
+                pal_import.start(image, pal_paths);
+            }
         }
         auto& gamepads = view.gamepads;
         ScriptedInput scripted;
@@ -2918,6 +3004,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 message_until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
             }
         };
+        f1.import_pal = [&] { pal_import.choose(view.window, pal_paths); };
+        f1.pal_import_running = [&] { return pal_import.running(); };
+        f1.pal_import_cancel = [&] { pal_import.cancel(); };
+        f1.pal_import_status = [&](bool* failed) { return pal_import.status(failed); };
         f1.preset_index = [&] {
             // "Original" only while the running game is not randomized
             // either: a loaded save's bond keeps its randomizer whatever
@@ -3443,6 +3533,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             // The display language between two steps (docs/L10N.md): a change
             // lays every text line out again; nothing in the game state moves.
+            // The PAL import's end: its packs read again, the selection kept.
+            if (auto outcome = pal_import.poll()) {
+                for (const auto& note : outcome->notes) std::cout << "pal import: " << note << '\n';
+                std::cout << "pal import: " << outcome->message << '\n';
+                if (outcome->ok) {
+                    const std::string kept = languages.selected();
+                    languages.discover(pal_paths.lang_root, pal_paths.out_root);
+                    std::string why;
+                    if (kept != "en" && !languages.select(kept, &why)) std::cout << "language: " << why << '\n';
+                    log_language_notes();
+                }
+                state_message = outcome->message;
+                message_until = std::chrono::steady_clock::now() + std::chrono::seconds(outcome->ok ? 6 : 10);
+            }
             languages.at_frame(frame);
             languages.sync(engine, renderer);
             log_language_notes();
@@ -5187,6 +5291,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             else if (languages.selected() != "en")
                                 ImGui::TextDisabled(entries[current].texts ? "The game's own text in this language; the port's menus stay English."
                                                                            : "Pictures only; the game's text and the port's menus stay English.");
+                            // The official German, Spanish and Italian text from the
+                            // player's own PAL PlayStation 2 disc (docs/L10N_PS2.md 8).
+                            if (f1.pal_import_running()) {
+                                if (ImGui::Button("Cancel the import")) f1.pal_import_cancel();
+                            } else if (ImGui::Button("Import from a PS2 PAL disc...")) {
+                                f1.import_pal();
+                            }
+                            ImGui::PushTextWrapPos(0.0f);
+                            bool import_failed = false;
+                            const auto import_status = f1.pal_import_status(&import_failed);
+                            if (!import_status.empty()) {
+                                if (import_failed) ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", import_status.c_str());
+                                else ImGui::TextDisabled("%s", import_status.c_str());
+                            } else {
+                                ImGui::TextDisabled("The official German, Spanish and Italian text, read from your own European PlayStation 2 "
+                                                    "disc image (SLES-53405) and kept in data/lang/ of the game's folder.");
+                            }
+                            ImGui::PopTextWrapPos();
                         }
                         {
                             // Presets: Original (the GameCube presentation, load
@@ -6830,6 +6952,8 @@ int main(int argc, char** argv) {
             for (;;) {
                 auto chosen = choose_game_data();
                 if (chosen.empty()) return 1;
+                // (A PS2 image of the game: its text can be imported; the picker asks again.)
+                if (offer_pal_import(chosen.string(), settings)) continue;
                 std::string problem;
 #ifdef SDL_PLATFORM_ANDROID
                 chosen = import_disc(chosen.string(), settings, problem);

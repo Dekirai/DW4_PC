@@ -216,6 +216,21 @@ void install_bundled_language_packs(const std::filesystem::path& lang_root) {
             SDL_free(data);
         }
     }
+    // The PAL import's map (lang/pal_map.tsv, docs/L10N_PS2.md 8).
+    {
+        std::size_t size = 0;
+        if (void* data = SDL_LoadFile("lang/pal_map.tsv", &size)) {
+            const auto target = lang_root / "pal_map.tsv";
+            if (!same_contents(target, data, size)) {
+                std::error_code error;
+                std::filesystem::create_directories(lang_root, error);
+                std::ofstream out(target, std::ios::binary | std::ios::trunc);
+                if (out.write(static_cast<const char*>(data), std::streamsize(size)) && out.flush()) ++written;
+                else std::fprintf(stderr, "language: lang/pal_map.tsv could not be written to %s\n", target.c_str());
+            }
+            SDL_free(data);
+        }
+    }
     if (written) std::printf("language: %d language pack files from the APK into %s\n", written, lang_root.c_str());
 }
 
