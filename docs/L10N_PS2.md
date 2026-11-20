@@ -336,3 +336,12 @@ labels, staff names, equipment lines), 2 with a line more than their one-line
 box. Italian: 4,295 official, 217 English (16 rejected: 8 tokens, 8 too wide);
 Spanish: 4,224 official, 288 English (87 rejected: 71 tokens or their order,
 16 too wide); both lint clean.
+
+With that German catalog (a Release build of this tool's branch, every run
+hidden and muted): every test run read "game.tsv 4546 texts, 0 rejected"; the
+save state suite (work/dref/checks/st, its 17 cases one after another) 17/17
+identical after loading; det.sh's new game into dng101b1, both runs
+fingerprint 4004f056 and audio 396cb219, as in English (the text never reaches
+the simulation); a new game's text trace showed the memory card check (a fan
+row) and the character creation texts (official) with no miss; F1 > Settings
+shows the pack under its `--language-ini` name.
