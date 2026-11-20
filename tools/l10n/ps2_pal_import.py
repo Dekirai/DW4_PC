@@ -1105,7 +1105,7 @@ def main(argv=None):
     log = lambda text: print(text, flush=True)
     variant = LANGS[args.lang]
     revision, source = read_source(args.source)
-    fan_comments, fan_by_english, fan_order = [], collections.defaultdict(list), []
+    fan_by_english, fan_order = collections.defaultdict(list), []
     if args.fan:
         _, _, fan_cells = read_tsv(args.fan)
         for cells in fan_cells:
@@ -1126,11 +1126,12 @@ def main(argv=None):
     if not ps2[variant]:
         raise FormatError('the image has no %s packs: is it the PAL release?' % variant)
     aligned = align(source, gc_texts, gc_slots, ps2, ps2_slots, variant, args.accept_reworded)
-    # Characters the port's catalogs cannot carry (platform cells, CJK): the fan row instead.
     builder = Builder(source, aligned, fan_by_english, fan_order)
     report_path = args.report or args.out + '.report.txt'
     report = {'wrapped': {}, 'wrap_refused': {}, 'squeezed': [], 'rejected': [], 'glyphs': collections.Counter(),
               'lint_path': args.lint_report or os.path.splitext(report_path)[0] + '_lint.txt'}
+    # Kana / kanji cells left after the slot decoding (the PS2 font's platform terms) and a lost
+    # closing ':' leave a text to the fan row.
     for english, off in aligned.items():
         if isinstance(off, Official):
             cells = sorted({c for text, _ in off.variants for c in foreign_cells(text)})
@@ -1141,7 +1142,7 @@ def main(argv=None):
                 off.variants = [v for v in off.variants if v[0].endswith(':')]
                 if not off.variants:
                     builder.fallback[english] = "lost the closing ':' the game appends a value to"
-    comments =['# DW4 game text: the official %s text of the PAL PlayStation 2 release (tools/l10n/ps2_pal_import.py)%s. '
+    comments = ['# DW4 game text: the official %s text of the PAL PlayStation 2 release (tools/l10n/ps2_pal_import.py)%s. '
                 'Derived from the game: local only, never commit or share.' % (LANGUAGE_NAMES[args.lang], ', the fan catalog where it has none' if args.fan else '')]
     if revision:
         comments.append('# revision=' + revision)
