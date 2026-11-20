@@ -223,7 +223,7 @@ EXTRA_FAN = [("Insert the card.", "Fan Karte rein", "", ""), ("Log in", "Fan Log
              ("Go with {A}", "Fan los {A}", "", "")]
 
 
-def build_discs(tmp, ger_as_english=False, gc_variant="usa"):
+def build_discs(tmp, ger_as_english=False, gc_variant="usa", serial="SLES_534.05", spn=None):
     gc = {
         "stg01": {"FONT01": [("mswk1", "Plain line one"), ("mswk2", "Press " + A_BUTTON + " now"),
                              ("mswk3", "Two" + CRLF + "lines"), ("mswk4", "Same words"),
@@ -262,11 +262,15 @@ def build_discs(tmp, ger_as_english=False, gc_variant="usa"):
     (folder / "ndmw.afs").write_bytes(afs(gc_members))
     # PS2: an ISO with upper-case names.
     members, paths = [], {}
-    for variant, texts, db in (("eng", eng, eng_db), ("ger", ger, ger_db)):
+    packs = [("eng", eng, eng_db), ("ger", ger, ger_db)] + ([("spn", spn, ger_db)] if spn else [])
+    for variant, texts, db in packs:
         for stage, fonts in texts.items():
             paths["%s/separate/%s_pack.igb" % (stage, variant)] = (0, len(members))
             members.append(pack_igb(fonts, db if stage == "stg01" else None))
-    image = iso({"NDMW.IGB": catalog_igb(paths, [("ndmw.afs", len(members))]), "NDMW.AFS": afs(members)})
+    files = {"NDMW.IGB": catalog_igb(paths, [("ndmw.afs", len(members))]), "NDMW.AFS": afs(members), "AREA.AFS": afs([])}
+    if serial:  # the boot entry names the executable (the PAL release: SLES_534.05)
+        files["SYSTEM.CNF"] = ("BOOT2 = cdrom0:\\%s;1\r\nVER = 1.00\r\nVMODE = PAL\r\n" % serial).encode()
+    image = iso(files)
     (Path(tmp) / "ps2.iso").write_bytes(image)
     source = Path(tmp) / "game_en.tsv"
     head = "# revision=abc123\nid\tenglish\ttranslation\tflags\tclass\twhere\n"

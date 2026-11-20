@@ -19,3 +19,5 @@
 /scripts/*.sh text eol=lf
 # The shipped fan translation (docs/L10N.md 2): the same bytes in every checkout (the packages check them).
 /data/lang/*/game.tsv text eol=lf
+# The PAL import map (docs/L10N_PS2.md 8): the same bytes in every checkout (the packages check them).
+/data/lang/pal_map.tsv text eol=lf
