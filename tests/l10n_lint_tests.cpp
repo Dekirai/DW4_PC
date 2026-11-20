@@ -1,6 +1,7 @@
-// The translation lint (tools/l10n, docs/L10N.md 4.5) on synthetic data: a
+// The translation lint (tools/l10n, docs/L10N.md 5) on synthetic data: a
 // synthetic font pair, a small corpus with its boxes, the exported source
-// file read back, and a translated catalog with every kind of verdict.
+// file read back, and a translated catalog with every kind of verdict; the
+// converter to the shipped form (dw4_l10n ship) and its glossary.
 #include "../tools/l10n/l10n.hpp"
 
 #include <cmath>
@@ -304,6 +305,108 @@ void test_structure() {
     check(lead.rows.size() == 1 && lead.rows[0].suggestion == "{BR}Letzte Worte{BR}und noch mehr{BR}",
           "The wrap keeps a leading {BR}: " + (lead.rows.empty() ? std::string() : lead.rows[0].suggestion));
 }
+// dw4_l10n ship: the shipped form keeps what the engine shows and nothing
+// else (no English text, notes or comments); the lint and the wrap read it
+// with the source's English texts; single-term glossary rules apply where
+// the result still fits, the rest is left out.
+void test_ship() {
+    const auto normal = synthetic_font("NORMAL", 1.0f);
+    const auto minimum = synthetic_font("MINIMUM", 0.66f);
+    const dw4::l10n::Fonts fonts{normal.get(), minimum.get()};
+    dw4::l10n::Corpus corpus;
+    corpus.boxes["TALK/font00"] = {"TALK/font00", "NORMAL", 0, 1.0f};
+    corpus.texts = {text(u"Hello there.\r\nHow are you?", "dialog", "TALK/font00"), text(u"Press ≪ now.", "dialog", "TALK/font00"),
+                    text(u"See you.", "dialog", "TALK/font00"), text(u"Short", "ui_status", "TALK/font00"),
+                    text(u"Long", "ui_status", "TALK/font00")};
+    dw4::l10n::compute_budgets(corpus, fonts);
+    std::vector<std::string> problems;
+    const auto source = dw4::l10n::read_source_tsv(dw4::l10n::write_source_tsv(corpus, fonts), problems);
+    check(problems.empty() && source.rows.size() == 5, "The ship test's source reads");
+
+    const std::string full = "# Fan translation (local): a comment with English words that must not ship.\n"
+                             "# revision=" + source.revision + "\n"
+                             "id\tenglish\ttranslation\tflags\tnotes\n"
+                             "\tHello there.{BR}How are you?\tHallo.{BR}Wie geht es?\t\tnote: Hello there\n"
+                             "\tPress {A} now.\tDrück {A} jetzt\tsqueeze=0.92\tthe English: Press now\n"
+                             "stag0001/msg01\tSee you.\tTschüss.\t\n"
+                             "\tSee you.\tBis bald.\n"
+                             "\tShort\tKurz\tfuzzy\n"            // fuzzy: not shipped
+                             "\tLong\t\n"                         // untranslated: not shipped
+                             "\tPress {A} now.\tDrücke {B}.\n";   // rejected (and a second translation)
+    dw4::l10n::ShipOptions options;
+    options.title = "DW4_PC test fan translation";
+    const auto result = dw4::l10n::ship_catalog(full, options);
+    check(result.ok, "The catalog ships: " + result.error);
+    check(result.written == 4 && result.rejected == 1 && result.skipped == 2, "Four rows written, one rejected, two skipped: " +
+                                                                                   std::to_string(result.written) + "/" +
+                                                                                   std::to_string(result.rejected) + "/" +
+                                                                                   std::to_string(result.skipped));
+    const std::string want = "# DW4_PC test fan translation\n"
+                             "# The shipped form (dw4_l10n ship, docs/L10N.md 2): no English text; english_hash names it (the first 16 hex digits of\n"
+                             "# the SHA-256 of the English text in token form). Translators edit the full form and convert it again.\n"
+                             "# revision=" + source.revision + "\n"
+                             "id\tenglish_hash\ttranslation\tflags\n"
+                             "\tc3f0dc572636b4b4\tHallo.{BR}Wie geht es?\t\n" +
+                             "\t" + dw4::i18n::english_hash(u"Press ≪ now.") + "\tDrück {A} jetzt\tsqueeze=0.92\n" +
+                             "stag0001/msg01\t" + dw4::i18n::english_hash(u"See you.") + "\tTschüss.\t\n" +
+                             "\t" + dw4::i18n::english_hash(u"See you.") + "\tBis bald.\t\n";
+    check(result.text == want, "The shipped file holds id, english_hash, translation and flags only:\n" + result.text);
+    for (const char* english : {"Hello there", "How are you", "Press", "See you", "note", "comment", "Short", "Long"})
+        check(result.text.find(english) == std::string::npos, std::string("No English text ships: ") + english);
+    check(!dw4::l10n::ship_catalog(result.text, options).ok, "The shipped form does not ship again (no English text to ship from)");
+
+    // The lint and the wrap read the shipped form with the source's English.
+    const auto full_lint = dw4::l10n::lint(source, full, fonts);
+    const auto shipped_lint = dw4::l10n::lint(source, result.text, fonts);
+    check(shipped_lint.errors == 0 && shipped_lint.squeezed == 1 && shipped_lint.ok + shipped_lint.warnings == 3 &&
+              shipped_lint.translated == 3 && shipped_lint.not_in_corpus == 0,
+          "The shipped form lints like the rows it came from: " + dw4::l10n::format_report(shipped_lint, true));
+    check(full_lint.squeezed == shipped_lint.squeezed, "The squeeze verdicts agree");
+    const std::string wide = "# DW4_PC test fan translation\n"
+                             "id\tenglish_hash\ttranslation\tflags\n"
+                             "\tc3f0dc572636b4b4\tHallo dort, wie{BR}geht es?\t\n"
+                             "\t0123456789abcdef\tUnbekannt\t\n";
+    const auto wide_report = dw4::l10n::lint(source, wide, fonts);
+    check(wide_report.errors == 1 && wide_report.not_in_corpus == 1, "A shipped row too wide is an error, an unknown hash not in the corpus");
+    std::size_t applied = 0;
+    const auto wrapped = dw4::l10n::apply_wraps(wide, wide_report, &applied);
+    check(applied == 1 && wrapped.find("\tc3f0dc572636b4b4\tHallo dort,{BR}wie geht es?\t\n") != std::string::npos &&
+              wrapped.find("english_hash") != std::string::npos && wrapped.find("Hello") == std::string::npos,
+          "The wrap edits the shipped file in place:\n" + wrapped);
+
+    // The glossary: single terms only, undone where they do not fit.
+    std::vector<std::string> glossary_problems;
+    const auto rules = dw4::l10n::read_glossary("# a comment\n"
+                                                "\\bBis\\b\tUntil\n"                 // a single term
+                                                "^Hallo\\.\tServus.\n"                // '\\.' is an expression: not a single term
+                                                "\\bjetzt$\tsofortundgleichundnun\n"  // single, but too wide with it: undone
+                                                "Wie geht\tWie läuft\n"                // spaces: not a single term
+                                                "^Tsch\tCh\n"                           // single (inside a word at the start)
+                                                "\\bbald\\b\tnachher\n",                // single, too wide: wrapped again
+                                                glossary_problems);
+    check(glossary_problems.empty() && rules.size() == 6, "The glossary reads");
+    check(rules[0].single_term && !rules[1].single_term && rules[2].single_term && !rules[3].single_term && rules[4].single_term,
+          "Single terms are told from expressions and phrases");
+    std::size_t count = 0;
+    check(dw4::l10n::apply_glossary_rule(rules[0], "Bis bald. Bisher Bis", &count) == "Until bald. Bisher Until" && count == 2,
+          "\\b matches whole words only");
+    check(dw4::l10n::apply_glossary_rule(rules[4], "Tschüss Tsch", &count) == "Chüss Tsch" && count == 1, "^ matches at the start only");
+    check(dw4::l10n::apply_glossary_rule(rules[0], "ÜBis Bisä", &count) == "ÜBis Bisä" && count == 0, "Umlauts are word characters");
+    dw4::l10n::ShipOptions glossary_options = options;
+    glossary_options.glossary = rules;
+    check(!dw4::l10n::ship_catalog(full, glossary_options).ok, "A glossary needs the source and the fonts");
+    glossary_options.source = &source;
+    glossary_options.fonts = &fonts;
+    const auto glossed = dw4::l10n::ship_catalog(full, glossary_options);
+    check(glossed.ok, "The catalog ships with the glossary: " + glossed.error);
+    check(glossed.text.find("\tUntil{BR}nachher.\t") != std::string::npos && glossed.text.find("\tChüss.\t") != std::string::npos,
+          "Single terms are applied, a row they make too wide wrapped again:\n" + glossed.text);
+    check(glossed.text.find("\tDrück {A} jetzt\tsqueeze=0.92") != std::string::npos && glossed.glossary_rows == 3 && glossed.glossary_undone == 1 &&
+              glossed.glossary_rewrapped == 1,
+          "A term that makes the row too wide, and no wrap fits, is undone: " + std::to_string(glossed.glossary_rows) + "/" +
+              std::to_string(glossed.glossary_rewrapped) + "/" + std::to_string(glossed.glossary_undone));
+    check(glossed.text.find("Servus") == std::string::npos && glossed.text.find("läuft") == std::string::npos, "Phrases and expressions stay out");
+}
 } // namespace
 
 int main() {
@@ -311,6 +414,7 @@ int main() {
         test_lint();
         test_wrap();
         test_structure();
+        test_ship();
     } catch (const std::exception& error) {
         std::cerr << "l10n lint test failed after " << checks << " checks: " << error.what() << '\n';
         return 1;

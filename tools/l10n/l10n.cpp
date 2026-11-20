@@ -537,6 +537,12 @@ std::pair<int, int> edge_breaks(std::u16string_view text) {
 } // namespace
 
 LintReport lint(const SourceTable& source, std::string_view catalog_tsv, const Fonts& fonts) {
+    // (The shipped form: the source's English texts put back, line for line.)
+    std::string expanded;
+    if (i18n::GameTextCatalog::shipped_form(catalog_tsv)) {
+        expanded = expand_shipped(catalog_tsv, source);
+        catalog_tsv = expanded;
+    }
     LintReport report;
     report.corpus = source.rows.size();
     const auto parsed = i18n::GameTextCatalog::parse(catalog_tsv);
@@ -626,6 +632,7 @@ LintReport lint(const SourceTable& source, std::string_view catalog_tsv, const F
                     std::snprintf(text, sizeof text, "%.0f %% of the box: fits with squeeze=%.2f (the last resort; shorter is better)",
                                   double(plain_widest / budget * 100.0f), double(squeeze));
                     squeeze_needed = true;
+                    row.squeeze = squeeze;
                 } else {
                     std::snprintf(text, sizeof text, "%.0f %% of the box: shorten it (a squeeze reaches 111 %% at most)",
                                   double(plain_widest / budget * 100.0f));
@@ -723,6 +730,301 @@ std::string format_report(const LintReport& report, bool all_rows) {
     if (!report.revision_note.empty()) out += "note: " + report.revision_note + "\n";
     out += report.failed() ? "result: FAILED (errors or missing squeeze flags)\n" : "result: passed\n";
     return out;
+}
+
+// --------------------------------------------------------------------------
+// The shipped form (dw4_l10n ship)
+
+std::string expand_shipped(std::string_view catalog_tsv, const SourceTable& source, std::size_t* unknown) {
+    std::map<std::string, std::string> english_of; // english_hash -> the English text (token form)
+    for (const auto& [english, row] : source.rows) english_of.emplace(i18n::english_hash(english), i18n::encode_tokens(english));
+    std::size_t missing = 0;
+    std::string out;
+    bool header_seen = false;
+    for (const auto& line : lines_of(catalog_tsv)) {
+        if (line.empty() || line.front() == '#') {
+            out += line + "\n";
+            continue;
+        }
+        auto columns = split(line, '\t');
+        std::string english;
+        if (!header_seen) {
+            header_seen = true;
+            if (!columns.empty() && columns[0] == "id") {
+                if (columns.size() > 1 && columns[1] == "english_hash") english = "english";
+            }
+        } else if (columns.size() > 1) {
+            const auto found = english_of.find(std::string(columns[1]));
+            if (found != english_of.end()) english = found->second;
+            else ++missing;
+        }
+        if (!english.empty()) columns[1] = english;
+        for (std::size_t c = 0; c < columns.size(); ++c) out += (c ? "\t" : "") + std::string(columns[c]);
+        out += "\n";
+    }
+    if (unknown) *unknown = missing;
+    return out;
+}
+
+namespace {
+
+// Python's \w for the catalog's languages: letters (Latin, Greek,
+// Cyrillic), digits and '_'.
+bool word_char16(char16_t c) {
+    if ((c >= u'0' && c <= u'9') || (c >= u'A' && c <= u'Z') || (c >= u'a' && c <= u'z') || c == u'_') return true;
+    if (c >= 0xC0 && c <= 0x24F) return c != 0xD7 && c != 0xF7;
+    return (c >= 0x370 && c <= 0x3FF && c != 0x37E && c != 0x387) || (c >= 0x400 && c <= 0x4FF);
+}
+
+// A literal without spaces: no regular expression syntax left.
+bool plain_term(std::string_view text) {
+    return !text.empty() && text.find_first_of(" \t\\.^$*+?()[]{}|") == std::string_view::npos;
+}
+
+} // namespace
+
+std::vector<GlossaryRule> read_glossary(std::string_view text, std::vector<std::string>& problems) {
+    std::vector<GlossaryRule> rules;
+    std::size_t number = 0;
+    for (const auto& line : lines_of(text)) {
+        ++number;
+        if (line.empty() || line.front() == '#') continue;
+        const auto columns = split(line, '\t');
+        if (columns.size() < 2 || columns[0].empty()) {
+            problems.push_back("glossary line " + std::to_string(number) + ": not '<pattern> TAB <replacement>'");
+            continue;
+        }
+        GlossaryRule rule;
+        rule.pattern = std::string(columns[0]);
+        rule.replacement = std::string(columns[1]);
+        std::string_view pattern = columns[0];
+        if (pattern.starts_with("^")) rule.at_start = true, pattern.remove_prefix(1);
+        else if (pattern.starts_with("\\b")) rule.word_start = true, pattern.remove_prefix(2);
+        if (pattern.ends_with("$")) rule.at_end = true, pattern.remove_suffix(1);
+        else if (pattern.ends_with("\\b")) rule.word_end = true, pattern.remove_suffix(2);
+        const auto term = i18n::utf8_to_utf16(pattern);
+        const auto official = i18n::utf8_to_utf16(rule.replacement);
+        if (!plain_term(pattern) || !term) rule.why = "the pattern is not one term (spaces, groups or other expressions)";
+        else if (!plain_term(rule.replacement) || !official) rule.why = "the replacement is not one term (spaces or group references)";
+        else rule.single_term = true, rule.term = *term, rule.official = *official;
+        rules.push_back(std::move(rule));
+    }
+    return rules;
+}
+
+std::string apply_glossary_rule(const GlossaryRule& rule, std::string_view text, std::size_t* count) {
+    std::size_t matches = 0;
+    const auto decoded = i18n::utf8_to_utf16(text);
+    if (!rule.single_term || !decoded || rule.term.empty()) {
+        if (count) *count = 0;
+        return std::string(text);
+    }
+    const std::u16string& in = *decoded;
+    std::u16string out;
+    std::size_t at = 0;
+    while (at < in.size()) {
+        const auto found = in.find(rule.term, at);
+        if (found == std::u16string::npos) break;
+        const std::size_t end = found + rule.term.size();
+        bool ok = true;
+        if (rule.at_start && found != 0) ok = false;
+        if (rule.at_end && end != in.size()) ok = false;
+        // (\b: a word character on exactly one side.)
+        if (rule.word_start && (found > 0 ? word_char16(in[found - 1]) : false) == word_char16(in[found])) ok = false;
+        if (rule.word_end && (end < in.size() ? word_char16(in[end]) : false) == word_char16(in[end - 1])) ok = false;
+        if (!ok) {
+            out.append(in, at, found + 1 - at);
+            at = found + 1;
+            continue;
+        }
+        out.append(in, at, found - at);
+        out += rule.official;
+        at = end;
+        ++matches;
+    }
+    out.append(in, std::min(at, in.size()), std::u16string::npos);
+    if (count) *count = matches;
+    return matches ? i18n::utf16_to_utf8(out) : std::string(text);
+}
+
+namespace {
+
+// The catalog with the translation column (and the flags column) of some
+// lines (1-based) replaced.
+std::string with_translations(const std::vector<std::string>& lines, const std::map<std::size_t, std::string>& translations,
+                              const std::map<std::size_t, std::string>& flags = {}) {
+    std::string out;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const auto found = translations.find(i + 1);
+        auto columns = split(lines[i], '\t');
+        if (found == translations.end() || columns.size() < 3) {
+            out += lines[i] + "\n";
+            continue;
+        }
+        columns[2] = found->second;
+        if (const auto flag = flags.find(i + 1); flag != flags.end()) {
+            if (columns.size() < 4) columns.resize(4);
+            columns[3] = flag->second;
+        }
+        for (std::size_t c = 0; c < columns.size(); ++c) out += (c ? "\t" : "") + std::string(columns[c]);
+        out += "\n";
+    }
+    return out;
+}
+
+bool fits(Verdict verdict) { return verdict != Verdict::error && verdict != Verdict::needs_squeeze; }
+
+} // namespace
+
+ShipResult ship_catalog(std::string_view full_tsv, const ShipOptions& options) {
+    ShipResult result;
+    if (i18n::GameTextCatalog::shipped_form(full_tsv)) {
+        result.error = "the catalog is in the shipped form already (it has no English text to ship from)";
+        return result;
+    }
+    const auto lines = lines_of(full_tsv);
+    std::string catalog_text(full_tsv);
+
+    // The single-term glossary rules, in order, on every translation.
+    bool any_rule = false;
+    for (const auto& rule : options.glossary) {
+        if (!rule.single_term) {
+            result.notes.push_back("glossary: not applied: " + rule.pattern + " -> " + rule.replacement + " (" + rule.why + ")");
+            continue;
+        }
+        any_rule = true;
+    }
+    if (any_rule) {
+        if (!options.source || !options.fonts) {
+            result.error = "a glossary needs the source and the game fonts (its changes are linted)";
+            return result;
+        }
+        const auto original = i18n::GameTextCatalog::parse(full_tsv);
+        std::set<std::size_t> rows;
+        for (const auto& entry : original.catalog->entries()) rows.insert(entry.line);
+        std::map<std::size_t, std::string> changed;
+        std::map<std::string, std::size_t> per_rule;
+        for (std::size_t line = 1; line <= lines.size(); ++line) {
+            if (!rows.contains(line)) continue;
+            const auto columns = split(lines[line - 1], '\t');
+            std::string text(columns[2]);
+            for (const auto& rule : options.glossary) {
+                if (!rule.single_term) continue;
+                std::size_t count = 0;
+                text = apply_glossary_rule(rule, text, &count);
+                if (count) per_rule[rule.pattern] += count;
+            }
+            if (text != columns[2]) changed[line] = text;
+        }
+        for (const auto& rule : options.glossary)
+            if (rule.single_term)
+                result.notes.push_back("glossary: " + rule.pattern + " -> " + rule.replacement + ": " + std::to_string(per_rule[rule.pattern]) +
+                                       " matches");
+        // A change that does not fit where the fan wording does gets the
+        // lint's squeeze flag where one is enough, else the lint's wrap (the
+        // translation's own line breaks kept where its lines fit, within the
+        // box's lines), else it is undone; so is one the engine rejects.
+        result.glossary_rows = changed.size();
+        const auto before = lint(*options.source, full_tsv, *options.fonts);
+        std::map<std::size_t, Verdict> verdict_before;
+        for (const auto& row : before.rows) verdict_before[row.line] = row.verdict;
+        auto fitted = [&](std::size_t line) {
+            const auto found = verdict_before.find(line);
+            return found == verdict_before.end() || fits(found->second);
+        };
+        std::set<std::size_t> undo, rewrapped;
+        std::map<std::size_t, std::string> squeezed; // line -> its flags column with the lint's squeeze
+        for (int pass = 0; pass < 2; ++pass) {
+            const std::string glossed = with_translations(lines, changed, squeezed);
+            const auto parsed = i18n::GameTextCatalog::parse(glossed);
+            for (const auto& issue : parsed.issues)
+                if (issue.rejected && changed.contains(issue.line)) undo.insert(issue.line);
+            const auto after = lint(*options.source, glossed, *options.fonts);
+            for (const auto& row : after.rows) {
+                if (!changed.contains(row.line) || undo.contains(row.line) || fits(row.verdict) || !fitted(row.line)) continue;
+                // (A squeeze keeps the translation's own lines, so it comes
+                // first; a wrap moves its line breaks.)
+                if (pass == 0 && row.verdict == Verdict::needs_squeeze && row.squeeze >= i18n::kMinSqueeze) {
+                    // (The squeeze replaces the row's flags: a full catalog's
+                    // flags are squeeze= and fuzzy, and a fuzzy row is not here.)
+                    char flag[32];
+                    std::snprintf(flag, sizeof flag, "squeeze=%.2f", double(row.squeeze));
+                    squeezed[row.line] = flag;
+                } else if (pass == 0 && !row.suggestion.empty()) {
+                    changed[row.line] = row.suggestion;
+                    rewrapped.insert(row.line);
+                } else {
+                    undo.insert(row.line);
+                }
+            }
+            for (const auto line : undo) changed.erase(line), squeezed.erase(line);
+        }
+        for (const auto& [line, flag] : squeezed) result.notes.push_back("glossary: line " + std::to_string(line) + " fits with the terms at " + flag);
+        result.glossary_squeezed = squeezed.size();
+        for (const auto line : rewrapped)
+            if (!undo.contains(line)) result.notes.push_back("glossary: line " + std::to_string(line) + " wrapped again to fit with the terms");
+        for (const auto line : undo)
+            result.notes.push_back("glossary: line " + std::to_string(line) + " keeps the fan wording (with the terms it does not fit or is rejected)");
+        result.glossary_undone = undo.size();
+        for (const auto line : rewrapped) result.glossary_rewrapped += undo.contains(line) ? 0 : 1;
+        catalog_text = with_translations(lines, changed, squeezed);
+    }
+
+    // The entries the engine accepts, in the file's order.
+    const auto parsed = i18n::GameTextCatalog::parse(catalog_text);
+    result.rows = parsed.rows;
+    result.rejected = parsed.rejected;
+    result.skipped = parsed.skipped;
+    result.revision = parsed.revision;
+    for (const auto& issue : parsed.issues)
+        if (issue.rejected) result.notes.push_back("line " + std::to_string(issue.line) + " not shipped (the engine rejects it): " + issue.message);
+    std::string out;
+    out += "# " + options.title + "\n";
+    out += "# The shipped form (dw4_l10n ship, docs/L10N.md 2): no English text; english_hash names it (the first 16 hex digits of\n";
+    out += "# the SHA-256 of the English text in token form). Translators edit the full form and convert it again.\n";
+    if (!parsed.revision.empty()) out += "# revision=" + parsed.revision + "\n";
+    out += "id\tenglish_hash\ttranslation\tflags\n";
+    std::map<std::string, std::u16string> english_of_hash;
+    for (const auto& entry : parsed.catalog->entries()) {
+        const auto hash = i18n::english_hash(entry.english);
+        if (i18n::id_kind(entry.id) != i18n::IdKind::pack) {
+            const auto [found, added] = english_of_hash.emplace(hash, entry.english);
+            if (!added && found->second != entry.english) {
+                result.error = "two English texts with the same english_hash " + hash + " (lines up to " + std::to_string(entry.line) + ")";
+                return result;
+            }
+        }
+        std::string flags;
+        if (entry.squeeze < 1.0f) {
+            // (Two digits as translators write them; more where they would
+            // read back as another value.)
+            char text[32];
+            std::snprintf(text, sizeof text, "%.2f", double(entry.squeeze));
+            if (std::strtof(text, nullptr) != entry.squeeze) std::snprintf(text, sizeof text, "%.6g", double(entry.squeeze));
+            flags = std::string("squeeze=") + text;
+        }
+        out += entry.id + "\t" + hash + "\t" + i18n::encode_tokens(entry.text) + "\t" + flags + "\n";
+        ++result.written;
+    }
+
+    // Read back: the shipped catalog shows every row as the full one does.
+    const auto shipped = i18n::GameTextCatalog::parse(out);
+    if (!shipped.shipped || shipped.rejected || shipped.accepted != result.written) {
+        result.error = "the shipped file does not read back (" + std::to_string(shipped.accepted) + " of " + std::to_string(result.written) +
+                       " accepted, " + std::to_string(shipped.rejected) + " rejected)";
+        return result;
+    }
+    for (const auto& entry : parsed.catalog->entries()) {
+        const auto want = parsed.catalog->resolve(entry.english, entry.id);
+        const auto got = shipped.catalog->resolve(entry.english, entry.id);
+        if (!want || !got || want->text != got->text || want->squeeze != got->squeeze || want->by_id != got->by_id) {
+            result.error = "line " + std::to_string(entry.line) + " resolves differently in the shipped file";
+            return result;
+        }
+    }
+    result.text = std::move(out);
+    result.ok = true;
+    return result;
 }
 
 } // namespace dw4::l10n
