@@ -97,6 +97,9 @@ struct Row {
     bool highlight = false;
     // B taken by the row (Phase D)
     std::function<void()> on_back;
+    // The hint bar's words for A (action / entry rows; default: the row's
+    // label) and for a row's own B (default: "Close").
+    std::string ok_hint, back_hint;
 
     NavRow nav() const;
 };
@@ -220,6 +223,12 @@ struct State {
     std::string note_row, note_text;
     InfoTone note_tone = InfoTone::ok;
     double note_until = 0;
+    // the Online page: the lobby's screen it showed last (a new screen puts the
+    // focus on its first row, as the PC's screens do)
+    int online_screen = -1;
+    bool online_leave_prompt = false; // the B + X + START question showed last pass (its Go offline row takes the focus once)
+    bool online_focus_set = false;    // this build's screen put the focus on a row of its own (the go-along box, the visibility)
+    int lan_phase = -1;               // the LAN page's phase it showed last (a new one puts the focus on its first button)
     // live texts (2 Hz)
     double live_at = -1;
     std::string live_fps, live_memory;

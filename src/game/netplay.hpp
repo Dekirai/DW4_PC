@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dw4::game {
@@ -49,7 +50,9 @@ public:
     NetSession& operator=(const NetSession&) = delete;
 
     // Host: listen and wait for players - 1 guests. Guest: connect and say
-    // hello with this machine's Card A files.
+    // hello with this machine's Card A files; the connect runs on without
+    // blocking (lobby() says "Connecting to ..." and, when it fails, that
+    // nobody hosts or answers there). Errors are the players' texts.
     // loopback: listen on 127.0.0.1 only (test runs; no firewall prompt).
     bool host(int port, int players, int delay, std::uint64_t data_hash, std::string& error, bool loopback = false);
     bool join(const std::string& address, int port, std::uint64_t data_hash, std::vector<CardFile> card_a, std::string& error);
@@ -103,6 +106,19 @@ private:
     std::map<std::uint64_t, std::uint64_t> pending_fingerprints_;
     std::optional<std::uint64_t> desync_;
     std::deque<std::string> messages_;
+    std::string refused_note_; // host: the last guest refused for its LAN protocol (the lobby's status names it)
+    std::string target_;        // guest: "host:port" as joined (the lobby's texts)
+    std::string connect_error_; // guest: the connect failed (refused, nobody answered)
 };
+
+// This machine's IPv4 addresses to tell the guests (the LAN page while
+// hosting): the network adapters that are up, without loopback and
+// link-local addresses; on Windows only those with a gateway when one has
+// one, elsewhere only the LAN interfaces' (lan_interface) when one is up.
+// At most four.
+std::vector<std::string> local_addresses();
+// An interface name (getifaddrs: Linux, Android) of the local network: Wi-Fi,
+// Ethernet, a hotspot, a bridge, USB tethering; not mobile data or a VPN.
+bool lan_interface(std::string_view name);
 
 } // namespace dw4::game

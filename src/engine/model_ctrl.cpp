@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/overflow.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
@@ -119,7 +120,7 @@ bool turn_step(ModelRam& ram, std::int64_t world) {
 Mat4 placement_matrix(const Vec3f& t, const Vec3f& r) {
     auto rot = [](int axis, float angle) {
         Mat4 q;
-        const float c = std::cos(angle), s = std::sin(angle);
+        const float c = dw4::sim::cos(angle), s = dw4::sim::sin(angle);
         if (axis == 0) { q(1, 1) = c; q(1, 2) = s; q(2, 1) = -s; q(2, 2) = c; }
         else if (axis == 1) { q(0, 0) = c; q(0, 2) = -s; q(2, 0) = s; q(2, 2) = c; }
         else { q(0, 0) = c; q(0, 1) = s; q(1, 0) = -s; q(1, 1) = c; }
@@ -330,7 +331,7 @@ void end_follow(ModelCtrlManager::ModelRam& ram) {
     ram.pos_lock = false;
     if (ram.node) {
         const auto& m = ram.node->matrix;
-        ram.applied[1] = ram.desired[1] = std::atan2(m(2, 0), m(2, 2));
+        ram.applied[1] = ram.desired[1] = dw4::sim::atan2(m(2, 0), m(2, 2));
     }
 }
 // DW4_TRACE_LOCK=1 logs position locks: effect forms that lock, the move
@@ -996,7 +997,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         if (ram.node) {
             // 8030DAA4..8030DADC: synchronize the Y heading with the placed matrix.
             const auto& m = ram.node->matrix;
-            ram.applied = {0, std::atan2(m(2, 0), m(2, 2)), 0};
+            ram.applied = {0, dw4::sim::atan2(m(2, 0), m(2, 2)), 0};
             ram.desired = ram.applied;
         }
         select_sequence(engine, ram, seq);
@@ -1148,7 +1149,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.node->matrix = packet.matrices[0];
             // 8030DF50: applied/desired Y from the matrix's +Z axis.
             const auto& m = ram.node->matrix;
-            ram.applied[1] = ram.desired[1] = std::atan2(m(2, 0), m(2, 2));
+            ram.applied[1] = ram.desired[1] = dw4::sim::atan2(m(2, 0), m(2, 2));
         }
         return true;
     }
@@ -2241,7 +2242,7 @@ void ModelCtrlManager::place_attached(ModelRam& ram) {
     for (int axis = 0; axis < 3; ++axis) {
         if (angles[axis] == 0.0f) continue;
         Mat4 q;
-        const float c = std::cos(angles[axis]), s = std::sin(angles[axis]);
+        const float c = dw4::sim::cos(angles[axis]), s = dw4::sim::sin(angles[axis]);
         if (axis == 0) { q(1, 1) = c; q(1, 2) = s; q(2, 1) = -s; q(2, 2) = c; }
         else if (axis == 1) { q(0, 0) = c; q(0, 2) = -s; q(2, 0) = s; q(2, 2) = c; }
         else { q(0, 0) = c; q(0, 1) = s; q(1, 0) = -s; q(1, 1) = c; }
@@ -2335,7 +2336,7 @@ void ModelCtrlManager::update_port_hitboxes(Engine& engine, ModelRam& ram) {
             const auto& m = ram.node->matrix;
             Vec3f center;
             if (copy.aimed) {
-                const float s = std::sin(copy.yaw), c = std::cos(copy.yaw);
+                const float s = dw4::sim::sin(copy.yaw), c = dw4::sim::cos(copy.yaw);
                 const Vec3f o{copy.offset.x, copy.offset.y, copy.offset.z + copy.shift};
                 center = {m(3, 0) + o.x * c + o.z * s, m(3, 1) + o.y, m(3, 2) - o.x * s + o.z * c};
             } else {
@@ -2536,14 +2537,14 @@ void ModelCtrlManager::update_homing(Engine& engine, ModelRam& ram) {
         ram.turn_rate_x = h.pitch_rate;
         const float dy = (o(3, 1) + ram.aim_height) - m(3, 1);
         const float distance = std::sqrt(best);
-        ram.desired[0] = -static_cast<float>(std::atan2(static_cast<double>(dy), static_cast<double>(distance)));
+        ram.desired[0] = -static_cast<float>(dw4::sim::atan2(static_cast<double>(dy), static_cast<double>(distance)));
     }
     // 0x80308E40: a steering step sets the Y rate (+90) to the AIH yaw rate
     // and the wanted yaw (+84) toward the target.
     if (tick && h.yaw) {
         ram.turn_rate_y = h.yaw_rate;
         ram.desired[1] = static_cast<float>(
-            std::atan2(static_cast<double>(o(3, 0) - m(3, 0)), static_cast<double>(o(3, 2) - m(3, 2))));
+            dw4::sim::atan2(static_cast<double>(o(3, 0) - m(3, 0)), static_cast<double>(o(3, 2) - m(3, 2))));
     }
     // 0x80308E70: the turn 8030C85C (not forced) steps every axis by its rate
     // times the KEIKATIMER frames and rebuilds the basis around the position
@@ -2630,7 +2631,7 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
                 // keep its signed zeros); double atan2(x, z).
                 const float x = 1.0f * m(2, 0) + (0.0f * m(0, 0) + 0.0f * m(1, 0));
                 const float z = 1.0f * m(2, 2) + (0.0f * m(0, 2) + 0.0f * m(1, 2));
-                heading = static_cast<float>(std::atan2(static_cast<double>(x), static_cast<double>(z)));
+                heading = static_cast<float>(dw4::sim::atan2(static_cast<double>(x), static_cast<double>(z)));
             }
             const ModelRam* target = nullptr;
             for (const auto& other : rams_) {
@@ -2645,7 +2646,7 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
                 // 8031C0D0..8031C13C: |atan2(dx, dz) - heading| (fneg unless
                 // >= 0), minus 2pi (804529EC) while above 2pi - not wrapped to
                 // [-pi, pi]; the first player or a strictly smaller deviation.
-                float deviation = static_cast<float>(std::atan2(static_cast<double>(o(3, 0) - m(3, 0)),
+                float deviation = static_cast<float>(dw4::sim::atan2(static_cast<double>(o(3, 0) - m(3, 0)),
                                                                 static_cast<double>(o(3, 2) - m(3, 2)))) - heading;
                 if (!(deviation >= 0.0f)) deviation = -deviation;
                 constexpr float two_pi = 0x1.921fb6p+2f; // 0x40C90FDB
@@ -2673,7 +2674,7 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
             ObjectView pick = entries.back();
             for (const auto& entry : entries)
                 if (entry && roll < entry.i32(5)) { pick = entry; break; }
-            ram.desired[1] = std::atan2(goal.x - m(3, 0), goal.z - m(3, 2)) + pick.f32(3);
+            ram.desired[1] = dw4::sim::atan2(goal.x - m(3, 0), goal.z - m(3, 2)) + pick.f32(3);
             request = std::string(pick.str(2));
             // 0x80308868: 8031DE44 restarts it with (int64)(1e9f * frames / 60f).
             start_ai_timer(ram, engine.time(), frames_to_time(pick.f32(4)));
@@ -2807,7 +2808,7 @@ bool ModelCtrlManager::hit_check(Engine& engine, ModelRam& ram, Packet& packet) 
         // wanted yaw +84 = atan2(dx, dz) (double 800A2C74, then frsp), then
         // the forced 8030C85C: every applied angle takes the wanted one at
         // once and the basis is rebuilt around the position.
-        const float heading = static_cast<float>(std::atan2(static_cast<double>(source_x - own_x), static_cast<double>(source_z - own_z)));
+        const float heading = static_cast<float>(dw4::sim::atan2(static_cast<double>(source_x - own_x), static_cast<double>(source_z - own_z)));
         if (trace) {
             char line[160];
             std::snprintf(line, sizeof line, "  turn to (%.3f,%.3f) from (%.3f,%.3f) heading %.4f", source_x, source_z, own_x, own_z, heading);
@@ -3236,7 +3237,7 @@ bool ActionManager::execute(Engine& engine, ActionRam& ram, const Command& c) {
                 random_wait_min_ = c.first;
                 return true;
             }
-            const auto span = std::uint32_t(std::int32_t(std::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
+            const auto span = std::uint32_t(sim::to_i32(sim::fma(100.0f, c.first, -(100.0f * random_wait_min_))));
             const auto roll = span ? fight::random() % span : fight::random();
             const float frames = random_wait_min_ + float(roll) / 100.0f;
             auto& timer = ram.timers["WAIT"];
@@ -3604,8 +3605,8 @@ void ActionManager::update(Engine& engine) {
                 const float frames = timer_frames(found->second, now);
                 if (frames != 0 && ram.color) {
                     Vec4f color = *ram.color;
-                    const float value = ram.fade_state == 1 ? std::fma(frames, ram.fade_add, ram.fade_value)
-                                                            : std::max(std::fma(-frames, ram.fade_add, ram.fade_value), 0.0f);
+                    const float value = ram.fade_state == 1 ? sim::fma(frames, ram.fade_add, ram.fade_value)
+                                                            : std::max(sim::fma(-frames, ram.fade_add, ram.fade_value), 0.0f);
                     color.w = std::clamp(value, 0.0f, 1.0f);
                     ram.color = color;
                     ram.fade_value = value;

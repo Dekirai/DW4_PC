@@ -1,0 +1,64 @@
+# L4: join L3's game from the console F1 (127.0.0.1:61048 typed on the system keyboard), play 600 steps together,
+# then leave from F1 > Online (the LAN page while the game runs, the focus on Leave): its question with Stay focused
+# (Enter stays), Leave again and Left to Leave answers yes: this machine goes back to the title with its own save,
+# F1 closes, L3 plays on alone. Enter stands for A.
+wait 30
+back
+wait 3
+expect open
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect page online
+pad right
+pad down
+expect focus online.lan
+key enter
+wait 2
+expect page online/lan
+pad down
+pad down
+pad down
+expect focus lan.address
+key enter
+wait 3
+expect dialog text
+type 127.0.0.1:61048
+key enter
+wait 2
+expect value lan.address 127.0.0.1:61048
+expect focus lan.join
+key enter
+waitlog 240000 lan: playing as player 2 of 2
+wait 3
+expect closed
+wait 600
+back
+wait 3
+expect open
+expect page online/lan
+expect focus lan.leave
+shot l4_00_playing
+key enter
+wait 2
+expect dialog confirm
+shot l4_01_question
+waitms 300
+key enter
+wait 2
+expect log 'Leave the LAN game?' -> Stay
+expect focus lan.leave
+key enter
+wait 2
+expect dialog confirm
+waitms 300
+pad left
+key enter
+waitlog 10000 lan: left the LAN game: back to the title with your own save
+wait 3
+expect closed
+wait 100000000

@@ -34,7 +34,32 @@ fields, the judder at 60 Hz, the START / SELECT pictures, the keyboard):
 protocol 50) is merged into this branch (16.11.2026, "The main merge of
 16.11.2026"); since then an Android build refuses online play and LAN play
 with another machine with a message until the simulation math is the
-PC's (feat-android-cdet's protocol bump).
+PC's (feat-android-cdet's protocol bump). Phase C's determinism (C1, C2;
+branch `feat-android-cdet`: it needs its own protocol bump after the 0.2.0
+release) is done: the simulation's math is the original's MSL routines
+everywhere and the det pair 4004f056 / 396cb219 is the same on the PC, the
+x86_64 emulator and the Thor ("Determinism across platforms"). The UX line
+went to main (a304d6c9) and with it into round 0.2.1's branch `int-021`;
+branch `feat-android-det51` merges int-021 into the determinism line
+(18.11.2026, docs/ROUND_DET51_NOTES.md) on its way to protocol 51, with which
+Android plays online and LAN together with PCs. Its gate stage (branch
+`det51-gate`) made that bump: online protocol 51 on the client, the server
+and the relay, LAN protocol 44 with one hello tag for both platforms, the
+math self-test as the only gate of online and LAN play on every platform,
+and the console F1's Online page with the PC's account and world screens
+("Online and LAN play since protocol 51" below). Its transport stage (branch
+`det51-transport`) gave the app the online client's transport: HTTPS through
+the platform's `javax.net.ssl` with the server's pins and the remembered
+login in the Android Keystore ("The online transport" below). Both are
+merged on `feat-android-det51` (round det51's integration stage,
+19.11.2026): online play, the online forms, the cloud backup and LAN play
+work on Android as on the PC. Since its stage 7 a player starts a LAN game
+on Android too: the console F1's Online > *LAN game* page hosts (the port,
+the players, the addresses to tell the others: Wi-Fi, Ethernet or the
+hotspot's, mobile data and a VPN only when none of those is up) and joins
+(the address on the system keyboard), the same page as the PC's F1 Online tab
+(docs/CONSOLE_MENU.md "The LAN page"); `--host` / `--join` stay the PC's
+command line.
 
 ## Decisions this port follows
 
@@ -45,9 +70,10 @@ PC's (feat-android-cdet's protocol bump).
   F1 menu's console style ("The console F1 menu" below, docs/CONSOLE_MENU.md):
   the same settings as the PC's F1 menu, laid out for a controller and touch.
 - Touch serves menus only (both screens); gameplay uses the controller.
-- Simulation math: the original's bit-exact MSL routines on every platform (a
-  later phase). The det reference is re-based once and must then match on PC,
-  emulator and Thor.
+- Simulation math: the original's bit-exact MSL routines on every platform.
+  The det reference is re-based once and must then match on PC, emulator and
+  Thor (done on `feat-android-cdet`, "Determinism across platforms"; the
+  re-based pair is the old one).
 - Distribution: an APK sideloaded, signed with the project's own release key
   (phase F; later a download link through DW4Online). Application id
   `org.dw4pc.game`, minSdk 33 (Android 13).
@@ -97,6 +123,10 @@ ABIs: `arm64-v8a` (the Thor) and `x86_64` (the emulator), `c++_static`.
 | `android/ndk-core-check.cmd` | Compiles `dw4_core`, `dw4_engine`, `dw4_online` with the NDK for both ABIs |
 | `android/gradle/cache-retention.init.gradle` | The cache retention (365 days) that `gradlew-dw4` copies into its Gradle user home's `init.d` before every run |
 | `tools/android/gles_check.cpp` | A plain `adb shell` executable (EGL pbuffer, no app) that runs the renderer's OpenGL ES paths of the Graphics options and the texture streaming on a device ("GLES checks without the app") |
+| `tools/android/det_android.sh` | det.sh on a device by `adb shell` with the det executable `dw4_det` ("The det runs on Android") |
+| `cmake/sim_flags.cmake` | The simulation's floating-point flags on every compiler and the configure check ("Determinism across platforms") |
+| `include/dw4/sim_math.hpp`, `src/engine/sim_selftest.cpp` | `dw4::sim` (the MSL routines for every simulation and audio call, NaN and conversion rules) and the start-up self-test |
+| `tools/msl_golden.py` | Golden vectors of the MSL routines from the DOL's own instructions (a small PowerPC interpreter) |
 
 SDL's Java classes (`org.libsdl.app.*`) are never kept in the repository: the
 Gradle task `copySdlJava` copies them at build time from the same SDL source
@@ -117,7 +147,7 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0) for a rebuild of the same
-version. 0.46.0 is 460000. Any change of the version happens in
+version. 0.47.0 is 470000. Any change of the version happens in
 `CMakeLists.txt` only.
 
 ## Building
@@ -165,6 +195,31 @@ only reads). Release signing comes in phase F: a key of this project
 kept outside the repository (never another project's key); `.gitignore`
 excludes `*.jks`, `*.keystore`, `*signing*.properties` and
 `*keystore*.properties` (the usual `keystore.properties`).
+
+### Release signing (phase F) and the players
+
+Until phase F no APK goes to players: no release of the project (0.2.2
+included) carries an Android version. The APKs that exist are test builds:
+`debug` and `profile` (`initWith debug`) are debuggable and signed with the
+SDK's debug key, so anyone with the device and a USB cable reaches the app's
+files (`run-as`) and its Java side (JDWP), and through the app a remembered
+login; `release` has no signing configuration yet. The "player
+APK" of the round notes is the profile build for the owner's own device.
+
+Phase F, before the first APK for players: the project's own release key
+(outside the repository), RELEASE.md and the release script, and the way
+from the debug key to it. Android installs an APK over another only with
+the same key, so that step is an uninstall, and an uninstall removes the
+app's storage (`Android/data/org.dw4pc.game`: the disc copy, the saves,
+`settings.ini`) unless the system's question to keep the data
+(`hasFragileUserData`) is answered with yes: the player keeps a copy of the
+saves first (the cloud backup, or the app's folder copied to a PC over USB).
+A player APK is built with `-Pdw4.requirePins=true`: the
+build stops without the server's pins (`local/online_pins.txt`, DEPLOY.md
+6.1; `DW4_ONLINE_REQUIRE_PINS` in CMake), and the build log
+("DW4Online server pins: N") and the game's start-up line ("online: N server
+pin(s) in this build") name the count either way: an APK without pins plays
+offline and over LAN but refuses every server.
 
 The wrapper: `gradle-wrapper.jar` is Gradle 8.9's own (SHA-256 `49849512...`,
 the same file as `lib/plugins/gradle-wrapper-main-8.9.jar` of the 8.9
@@ -419,7 +474,9 @@ Findings for phase B:
   other target goes to the built-in command (`_add_executable`).
 - Clang flags on `dw4_core`, `dw4_engine`, `dw4_online` and `dw4_game`:
   `-ffp-contract=off -fno-fast-math -fsigned-char` (no fused multiply-adds
-  as MSVC x64, `char` signed as on x86). `dw4_game` also gets
+  as MSVC x64, `char` signed as on x86; since phase C the libraries' flags
+  come from `cmake/sim_flags.cmake` for every Clang or GCC build, which
+  checks them). `dw4_game` also gets
   `-Wno-error=format-security` (the NDK's default error; the F1 menu's
   wrapped text helpers pass literal formats through a variadic lambda).
 - Data Overflow builds unchanged (it reaches the paths through
@@ -433,11 +490,10 @@ name for the call sites): MXCSR 0x1F80 on x86 / x86-64 as before; on
 AArch64 FPCR with RMode round to nearest, FZ, FIZ, DN, AH, NEP and every
 trap enable off, put back on exit. `Engine::mxcsr_repairs()` counts either;
 `tests/online_tests.cpp` checks FPCR on AArch64 the way it checks MXCSR on
-x86. Online play stays refused on Android (`online_cpu_refusal`) until the
-simulation math is the MSL routines everywhere (a later phase); since the
-main merge of 16.11.2026 LAN play with another machine too (`lan_refusal`
-and, through an adb tunnel to loopback, the LAN hello's platform tag;
-"The main merge of 16.11.2026" below).
+x86. Since protocol 51 the math self-test is the only gate of online and
+LAN play on every platform ("Online and LAN play since protocol 51" below);
+online play on Android waits only for its HTTPS transport ("Online play on
+Android comes with a later update.").
 
 ### Paths and logs
 
@@ -916,6 +972,445 @@ palette; the shadow map at 128, 512 and 1024 texels complete, drawn and
 read back; the multisampled window resolved by a blit, copied, sharpened,
 and blitted into the kept picture; `GL_DEPTH_CLAMP_EXT` on and off:
 **PASSED, 0 failures** (with and without multisampling).
+
+## Determinism across platforms (phase C: C1 and C2, 14.11.2026)
+
+Branch `feat-android-cdet` (from feat-android 0dc24e67). The decision of
+question 6 (a): the simulation's math is the original's bit-exact MSL routines
+on every platform, without a switch; the det reference is re-based once and
+must then match on the PC (MSVC), the x86_64 emulator (Clang, libc++, Bionic)
+and the Thor (arm64). **Merging this into main or int-i1b needs its own online
+protocol bump after the I1b release**: a client whose simulation calls the
+host libm must never meet one that calls MSL (the protocol number is not
+changed on this branch).
+
+### What makes the simulation compute the same bits everywhere
+
+- **`dw4::sim`** (`include/dw4/sim_math.hpp`): every transcendental function
+  that feeds the simulation state, a fingerprint, a save state or the audio
+  is the original's MSL routine, for doubles and floats (a float goes through
+  double and is rounded once, as MSL's `sinf` is `(float)sin((double)x)`).
+  The call sites (43 calls in 13 files): the projection's `tan` / `atan`
+  (`engine/math.cpp`, and through it the frustum cull), Enbaya's slerp
+  (`acos`, `sin`), skinning's manual rotations, the pad's stick angle
+  (`atan2`, as the guest's 80311AA4), the Lua 4 VM's `pow` (800A2D14),
+  lua_host's yaw reads (`atan2`), model_ctrl's twelve sites (turns, homing,
+  follow, CHKBULLET), managers_core's volume curve (`pow`) and particle turn,
+  particles.cpp, and the audio: ADX's filter (`cos`), AXFX's comb
+  coefficients (`pow`), the AX mix's dB table (`pow`) and resampler (`sin`),
+  SNDF's mix levels (`pow`) and aux send (`log10`). The Gekko arithmetic
+  (`dw4::engine::gekko`) already used the MSL trigonometry. Square roots,
+  `fabs`, `floor`, `fmod` and the four operations are correctly rounded or
+  exact in IEEE 754 and need no wrapper.
+- **The fused multiply-add** is `dw4::sim::fma` (the Gekko's `fmadds`
+  through `gekko::madds` and its kin, and every direct float fma of the
+  simulation: collision, the frustum cull, animation_math, motion,
+  managers_core, model_ctrl, scene_graph, actor, lua_host, the GX colour),
+  never the host's `fmaf`: Bionic's x86_64 `fmaf` (the emulator's) rounds
+  twice when the double sum of `a * b` and a much larger `c` lands exactly
+  on a float tie (constructed ties: 19,864 of 19,864 wrong; random movement
+  operands 2 in 3 * 10^9; in the game's own 1.65 * 10^10 calls of r25c's p5
+  and k7 none, so the gap was latent). The float case computes `a * b`
+  exactly in double, the sum rounded once and its rounding error exactly
+  (TwoSum); a sum exactly on a float tie with an error moves one double ulp
+  toward the error before the rounding to float (ties at bit 29 of the
+  double's fraction, in the float's subnormal range at the odd multiples of
+  2^-150). AArch64 uses its `fmadd` instruction (correctly rounded itself),
+  an MSVC build FMA3's `vfmadd` where the CPU has it (since lane C2).
+  Mixed argument types do not compile (a deleted overload: they would
+  quietly take the double operation and round twice). The double `std::fma`
+  is correctly rounded everywhere except the sign of a zero when `a * b`
+  underflows completely (UCRT without FMA3, Bionic x86_64: +0 instead of -0;
+  never in the game's range). Checked: `tests/fmaf_vectors.txt` (353 ties
+  and cases from exact rational arithmetic, 220 of them ties a double
+  rounding gets wrong) and 2,000,000 tie-making and game-like operands
+  against UCRT's correctly rounded `fmaf` on the PC.
+- **The MSL routines** (`src/msl_math.cpp`): sin, cos, asin, acos, atan and
+  atan2 were transcribed before; tan (800A2BBC with `__kernel_tan`
+  800A1FE4), exp (`__ieee754_exp` 8009FB40), log (800A00A0), log10
+  (800A031C) and pow (800A042C) are new, with the fused multiply-adds where
+  CodeWarrior made them (MSL's pow takes `x - 1` in its `|y| > 2^31` branch
+  where fdlibm 5.3 has `|x| - 1`; over- and underflow in that branch are
+  unsigned as in fdlibm 5.3, also for a negative `x` and an odd integer `y`:
+  `pow(-2, 2^33 + 1)` is +inf, `pow(-0.5, 2^33 + 1)` +0). The table
+  reduction beyond `2^20 pi / 2` (`ix > 0x413921fb`: `__kernel_rem_pio2`
+  800A10F0) is transcribed too since lane C2 (until then an exact IEEE
+  remainder stood in for it; the game's angles never get there; "Phase C
+  leftovers of the determinism").
+- **Golden vectors from the DOL itself**: `tools/msl_golden.py` is a small
+  PowerPC interpreter that runs the DOL's own instructions of these routines
+  (the player's `main.dol`; every floating point instruction rounded once,
+  `fmadd` through Python 3.13's `math.fma`; needs `capstone`). It reproduces
+  the Dolphin-logged vectors of `tests/gekko_math_tests.cpp`, and 66,000 of
+  its vectors (6,000 per routine over the ranges the routines' branches
+  split, the game's dB levels for pow) match the C++ transcription bit for
+  bit (`dw4_msl_math_tests --vectors FILE...`). Their edges are a test of
+  their own (ctest `msl_math_vectors`: `tests/msl_edge_vectors.txt`, 1,151
+  results of the DOL's instructions for +-0, subnormals, inf, NaN, the
+  branch thresholds 0x3FE59428 / 0x3FEF3333 / 7/16 ... 39/16, multiples of
+  pi/2 up to 524,287 pi/2, the medium reduction's limit, exp's subnormal
+  results and pow's scalbn and `|y| > 2^31` paths). No disassembly is kept
+  in the repository; the tests keep result bit patterns only.
+- **NaN**: x86 makes the default NaN 0xFFF8... (0xFFC00000 as a float),
+  AArch64 0x7FF8.... dw4::sim's results are canonical (the Gekko's default
+  NaN, `std::numeric_limits<double>::quiet_NaN()`), and every hash writes a
+  NaN canonically: `Engine::fingerprint`, online.cpp's `Fnv` (the net
+  fingerprint, the session context hash), the PlayerBox cameras' hash
+  (`CameraManager::player_box_hash`, part of the net fingerprint: every
+  float and matrix element through `sim::canonical`) and the canonical
+  forms of the StateArchive (`encode_snapshot(canonical)`, the canonical
+  TickArchive).
+- **Text from numbers**: Lua 4's `string.format` makes `%e %E %f %g %G`
+  with `dw4::sim::format_number` (`include/dw4/sim_format.hpp`): the digits
+  from `std::to_chars` with a precision (printf's conversion by the C++
+  standard, the same exact algorithm in MSVC's STL and libc++), never the
+  host's printf. Bionic's `%g` keeps a trailing zero after an exact tie
+  (923259740348605 as `%.14g`: "9.2325974034860e+14" against UCRT's and the
+  C standard's "9.232597403486e+14"; 8 of 200,000 random values); a NaN
+  prints as the canonical "nan". The flags, width and precision behave as
+  printf's (the `#` flag goes to snprintf: it keeps the zeros, so the
+  libraries agree). The same text as UCRT's printf for 2.8 million finite
+  conversions (ctest msl_math). `%d %x` and `%s` of a number
+  (`Lua4Value::describe`, `to_chars`) were the same everywhere already.
+- **Float to integer out of range**: x86 gives INT_MIN, AArch64 saturates
+  (and makes 0 of a NaN), C++ calls it undefined. `dw4::sim::to_i32` /
+  `to_i64` follow the Gekko's `fctiwz` (truncation, saturation, NaN gives
+  INT_MIN); the Lua number conversions use them (`to_int`, the status mask
+  and kind, `string.format`'s `%d` and `%x`). Since lane C2 every other
+  conversion of the simulation targets is audited ("Phase C leftovers of
+  the determinism"); the UBSan run below looks for out-of-range ones at run
+  time.
+- **Compiler flags** (`cmake/sim_flags.cmake`): Clang and GCC build
+  `dw4_core`, `dw4_engine` and `dw4_online` with `-ffp-contract=off
+  -fno-fast-math -fsigned-char` (Clang contracts `a * b + c` into fused
+  multiply-adds by default wherever the target has FMA, every AArch64 CPU;
+  AArch64 makes plain `char` unsigned), Android's `dw4_game` too; MSVC keeps
+  `/fp:precise` (no contraction on x64) and the hand-made Gekko and MSL files
+  `/fp:strict`. A configure check stops the configure when a simulation
+  target (or `dw4_game`) misses a flag, or gets fast math, contraction or
+  unsigned `char` anywhere a compile line takes it from: `CMAKE_CXX_FLAGS`
+  of any configuration, the target's `COMPILE_OPTIONS` (a later
+  `target_compile_options` wins on the command line) or a source's
+  `COMPILE_OPTIONS` / `COMPILE_FLAGS`, also inside a generator expression;
+  MSVC: `/fp:fast` or `/fp:contract` there. A grep of the simulation's plain
+  `char` arithmetic found only ASCII comparisons; `-fsigned-char` covers the
+  rest.
+- **The start-up self-test** (`src/engine/sim_selftest.cpp`,
+  `dw4::engine::sim_self_test_failure`): golden vectors of every MSL routine
+  (results of the DOL's instructions), the float path, the NaN and
+  conversion rules, the Gekko arithmetic (`fmadds` rounded once, `fmuls`,
+  `frsqrte`, the Newton square root) and a contraction-sensitive `a * b + c`
+  (`a = 1 + 2^-27`, `b = 1 - 2^-27`, `c = -1` through volatile objects: 0
+  rounded, -2^-54 fused), and `sim::fma` on a double tie: `(256 + 2^-15)(256
+  - 2^-15) + (2^40 + 2^17)` must stay 2^40 + 2^17 (a second rounding makes
+  2^40 + 2^18; the madds vector `(1 + 2^-13)(1 - 2^-13) - 1` before it is
+  exact in double and could not see that). Every start logs `math self-test:
+  passed` (or FAILED and the check's name).
+- **The online gate**: `online_cpu_refusal()` asks the self-test instead of
+  the static CRT's FMA3 choice (the simulation no longer calls the CRT's
+  math; `crt_math_path()` stays for diagnostics). Since protocol 51 this
+  opens online play to CPUs without FMA3 or AVX2 (Piledriver, older Intel)
+  and, once it has an HTTPS transport, to Android ("Online and LAN play
+  since protocol 51").
+- **Until the protocol bump** (before round det51's gate stage:
+  `kSimMathAwaitsProtocolBump` in `src/game/online/cpu_gate.hpp`, gone
+  since): this line kept main's protocol numbers (online 49, LAN 43; after
+  the merge with int-021 online 50), so its PC build could have met main's
+  builds and the live server, and a longer mixed session would part (r25c's
+  p5 leaves main's course at frame 38,540). Online play was refused ("Online
+  and LAN play are off in this build: its simulation math waits for its
+  protocol bump.") except against a `DW4_ONLINE_DEV` build's loopback test
+  server; a LAN session only between programs on one machine or in a
+  `DW4_ONLINE_DEV` build. Protocol 51 (online) and 44 (LAN) replaced that
+  gate: the older numbers refuse the newer ones with an update text.
+- **The test bots** decide the pads a test run feeds the simulation, so
+  their math is `dw4::sim` too: the stick of the GOTO / SEEK steering, the
+  campaign driver and the online scenario bots (`game_main.cpp`), and every
+  call of `test_path.cpp`, `campaign.cpp` and `online_script.cpp` (122),
+  with `dw4::sim::hypot` (float: the exact squares summed in double, the
+  correctly rounded square root; the host's `hypot` differs between
+  libraries). Without that, r25c's segment p5 on the emulator left the PC's
+  course at frame 3,796 (the player's yaw one float ulp apart after a stick
+  from Bionic's `sin` / `cos`), with the steering fixed at frame 138,300.
+- **Not on the MSL path**: Data Overflow (`src/engine/overflow`, paused: 30
+  host libm calls; its runs are not cross-platform equal until they are
+  routed), the renderer and other presentation (the free camera, ghost
+  figures and their probes, the presence yaw, engine_adapter's replay
+  benchmark pads).
+- **`std::hash`** differs between MSVC's STL (FNV-1a) and libc++: the det
+  line's `random` column hashes the generator's text with FNV-1a 64 now (the
+  value MSVC's `std::hash` gave, so the PC's lines are unchanged). The
+  engine's unordered containers serve lookups only (the S1 audit); the equal
+  fingerprints below are the measurement.
+
+### The det runs on Android (C2)
+
+`dw4_det` is the game target built as a plain executable for `adb shell`
+(`-DDW4_ANDROID_DET=ON` in a direct NDK CMake build, never Gradle's): no
+SDLActivity, no window, no Java side, so it runs while the device is locked
+(the Thor's lock screen is secure). Under `DW4_ANDROID_DET`: `app_root()` is
+`DW4_APP_ROOT` or the current folder, no logcat routing (stdout and stderr
+stay the shell's), no APK language packs, SDL's app name is set before
+`SDL_Init` (its start-up log would ask Java for the package name and crash
+on a null JNIEnv) and `SDL_PollEvent` reads nothing (SDL's Android event
+pump waits for lifecycle events on a semaphore only SDLActivity creates: an
+endless loop otherwise). `libSDL3.so` of the same build goes next to it
+(`LD_LIBRARY_PATH`). Build (idle priority, 6 jobs; the third-party sources
+from the PC build's `_deps`):
+
+    cmake -S . -B build/det-arm64-v8a -G Ninja -DCMAKE_TOOLCHAIN_FILE=%NDK%/build/cmake/android.toolchain.cmake ^
+          -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-33 -DANDROID_STL=c++_static ^
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DDW4_ANDROID_DET=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON ^
+          -DFETCHCONTENT_SOURCE_DIR_SDL3=<deps>/sdl3-src ... (as the NDK compile check)
+    ninja -C build/det-arm64-v8a -j6 dw4_game        (makes build/det-arm64-v8a/dw4_det)
+    llvm-strip -o build/det-arm64-v8a/dw4_det_s build/det-arm64-v8a/dw4_det
+
+`tools/android/det_android.sh EXE NAME` (a copy in `work/dref/checks/`) is
+det.sh on a device: it pushes the executable and `libSDL3.so` (only when
+changed) and the input script into `/data/local/tmp/dw4c`, runs the two runs
+side by side with `DW4_TRACE_FINGERPRINT=300`, `DW4_AUDIO_DUMP`,
+`--smoke-test 6000` and `--input newgame_dng101b1.txt` on the app's own disc
+copy (`files/data/dw4.iso`, read only: the shell user is in the app folder's
+group `ext_data_rw`), pulls the logs and WAVs and reduces them with det.sh's
+pipeline (`grep fingerprint | md5sum | cut -c1-8`). `SERIAL`, `DATA`,
+`SCRIPT`, `FRAMES` and `OUT` choose the device, disc, script and length;
+`ADB` names adb (default: `adb` on the PATH, else `platform-tools` of
+`ANDROID_SDK_ROOT`, `ANDROID_HOME` or the SDK's default folder
+`%LOCALAPPDATA%\Android\Sdk`), and the script defaults to
+`work/dref/scripts/newgame_dng101b1.txt` next to the copy in
+`work/dref/checks`, else of the checkout, else of the repository's main
+worktree (`git worktree list`): no path of one machine in the script.
+The det input on the PC reads the Dolphin extraction; the ISO gives the same
+pair (checked: 4004f056 / 396cb219 with either).
+
+The debug APK's `dw4args` path (`--mute --smoke-test 6000 ... --env
+DW4_TRACE_FINGERPRINT=300 --env DW4_AUDIO_DUMP=...`, the lines from logcat
+with `logcat -v raw -s DW4`) gives the same: the APK of this branch's head
+(unoptimized Debug native code) on the emulator logs `math self-test:
+passed` and 4004f056 / 396cb219. It needs an unlocked screen (SDLActivity
+starts the game only in front), so the Thor's runs use dw4_det.
+
+### Results (14.11.2026)
+
+The det pair before and after the re-base, per platform (two runs each, both
+runs equal; logs in `build/phc/det/` of the worktree). det_walk3 is a stage 3
+script of this branch (`work/dref/scripts/det_walk3.txt`, made by
+`make_walk3.py` there): newgame_dng101b1's new game, then 18,000 frames of
+walking with the analog stick (`STICK:x,y`) in turning directions with
+attacks, NEXTSTAGE to stag0102 (the player walks on into stag0101) and to
+dng102b1; newgame_lobby is work/dref's new game into the lobby.
+
+| Route | PC (MSVC, UCRT) | x86_64 emulator (Clang 21, libc++, Bionic) | Thor (arm64, Bionic) |
+| --- | --- | --- | --- |
+| det, host libm (stage 0) | 4004f056 / 396cb219 | 4004f056 / 396cb219 | 4004f056 / 396cb219 |
+| det, dw4::sim (stages 1, 2) | 4004f056 / 396cb219 (twice) | 4004f056 / 396cb219 (twice) | 4004f056 / 396cb219 (twice) |
+| det_walk3 (22,000 frames, 3 stages), host libm | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 |
+| det_walk3, dw4::sim | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 | 5cf877ab / 2d1834b4 |
+| newgame_lobby (8,000 frames, 4 stages), dw4::sim | 627a893c / b2a93735 | 627a893c / b2a93735 | 627a893c / b2a93735 |
+
+- **The re-base changed nothing on these routes**: the new det pair is the
+  old one, 4004f056 / 396cb219, and it applies to all three platforms. The
+  libm results differ from MSL in the last bit only, and almost every
+  simulation call site rounds the double to a float, which takes such a
+  difference only when the double lies within 2^-29 of a float's rounding
+  boundary. Stage 0 found no gap on these routes either: with the host libm
+  the three platforms already printed the same fingerprints (on the emulator
+  the det line's `random` column differed until it stopped using
+  `std::hash`; the APK's `dw4args` run of the unchanged code gave the same
+  fingerprints and audio and that column `ee784931a18dcc2a` instead of
+  `20ae925e7128374f`).
+- **The gap is real below the fingerprints** (`dw4_msl_math_tests --sweep`,
+  100,000 arguments per routine over the routines' ranges): MSL's results,
+  hashed, are the same on all three platforms for all eleven routines,
+  while the host libm differs from them in this many cases:
+
+  | | sin | cos | tan | asin | acos | atan | atan2 | exp | log | log10 | pow |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | PC (UCRT, FMA3 path) | 2387 | 2520 | 3900 | 9117 | 268 | 1035 | 17541 | 9382 | 3646 | 13093 | 9563 |
+  | emulator (Bionic x86_64) | 3021 | 3488 | 3506 | 6067 | 4613 | 3237 | 17578 | 9542 | 3651 | 13104 | 9494 |
+  | Thor (Bionic arm64) | 1562 | 1507 | 1024 | 612 | 199 | 372 | 165 | 9613 | 3651 | 13086 | 9570 |
+
+  The three host libraries differ from each other as well (acos: 268,
+  4613 and 199 differences from the same MSL results), so before this
+  change any double that reached the state through one of these calls could
+  split the platforms.
+- **Contraction**: the msl_math test built for arm64 with
+  `-ffp-contract=on` (Clang's default) fails its probe on the Thor
+  (`a * b + c` fused), and its MSL pow hash changes (db9d792d1fb8edfc
+  instead of 85e32fdb5c21a9dc): the flags matter, and the self-test and the
+  configure check catch them.
+- **Save states across platforms**: a state saved by the PC's build of the
+  unchanged code (det_walk3 at frame 4500, `DW4_STATE_FILE`) loads with
+  `--load-state` in the new PC build, in the emulator's and in the Thor's
+  dw4_det (892 steps replayed) and all four continue with the same
+  fingerprints to frame 9000 (f4d32710): old states still load, and a state
+  moves between x86-64 and arm64.
+- **The PC's other references**: ctest 79 of 79 (the new msl_math suite);
+  the save state suite 17 of 17 identical after loading; r25c 10 of 10
+  segments reach their checkpoints, but **1,748,011 -> 1,725,856 frames**:
+  nine segments run exactly as before, segment p5 (from checkpoint p5 to k7)
+  takes 156,739 frames instead of 178,894 (twice the same; the unchanged
+  build gives 178,894) and its save holds level 10 instead of 9, the same
+  story state. With `DW4_TRACE_FINGERPRINT=1` the two builds part at frame
+  38,540 of the segment in stag0301 while the player walks (the printed
+  positions still agree to 0.01: a model's position differs in its last
+  bits), meet again for three frames and part for good at 38,548; from
+  there the campaign bot meets another situation, takes another course and
+  reaches k7 sooner. r25c's reference for this branch is 1,725,856 frames
+  (p5 156,739; the same with and without the bots' math on dw4::sim, and in
+  a third run with `DW4_TRACE_FINGERPRINT=300`); checkpoint set r25c itself
+  is unchanged.
+- **r25c on the Thor** (stage 3: every segment by `adb shell` with the arm64
+  dw4_det, `work/dref/checks/seg_android.sh EXE NAME SEGMENT SERIAL`: the
+  segment's checkpoint card, segments.sh's environment and
+  `DW4_TRACE_FINGERPRINT=300`; one segment after the other): all ten
+  segments reach their checkpoints at the PC's frames and print the PC's
+  fingerprint lines, 5,748 lines in all, bit for bit (per segment, e.g. p5
+  c1e86c27, k9 b6167c06, k10 28baf9fa); the story ends in k10 as on the PC.
+  The 1,725,856 frames took 638 s on the Thor (one segment at a time,
+  headless, RelWithDebInfo: about 2,700 frames per second; the PC ran four
+  at a time at idle priority in 370 s). Segment p5 gives the same lines on
+  the x86_64 emulator too.
+- **Old save states**: a state file of the unchanged build loads in the new
+  one with the same continuation (above); the state format and
+  `kSnapshotVersion` are unchanged.
+- **UBSan** (`-fsanitize=float-cast-overflow,shift`, a dw4_det for x86_64
+  built with `-DCMAKE_CXX_FLAGS=-fsanitize=float-cast-overflow,shift
+  -DCMAKE_EXE_LINKER_FLAGS=-static-libsan`; `libSDL3.so` of that build needs
+  `libclang_rt.ubsan_standalone-x86_64-android.so` next to it): det,
+  det_walk3 and newgame_lobby on the emulator report nothing and print the
+  same pairs as above. A three-line probe built the same way reports its
+  out-of-range conversion and its 41-bit shift, so the checks are active.
+- No ctest golden value moved (the suites pass unchanged); the APK builds
+  offline with Gradle as before (`assembleDebug`, both ABIs). `git
+  merge-tree` of the head with int-i1b 446595aa, feat-remaster 150f42a2 and
+  main 12f6a1a8: no conflict (`sim_selftest.cpp` joins `dw4_engine` on a
+  line of its own, next to int-i1b's new engine source).
+- A harness trap found on the way: a card folder with `Card B` makes the
+  title's slot select show a second slot mark (a generated model, so a
+  different fingerprint); det.sh makes both folders, segments.sh only
+  `Card A` (and so does `seg_android.sh`).
+
+### Phase C leftovers of the determinism (lane C2, 14.11.2026)
+
+**The cost of the MSL path** (the merge rule's measurement). The same
+headless routes with `dw4_det` (RelWithDebInfo) of this branch and of its
+parent (add95de4: feat-android 0dc24e67 with the det harness, the host
+libm), run one after the other, alternating, by `work/c2/step_bench.sh`
+(local; `step_bench_pc.sh` on the PC): `det_walk3` (22,000 frames) and the
+first 38,000 frames of r25c's segment p5 (the battles of stag0301; the two
+builds part only at frame 38,540 there), means of 4 and 3 rounds, wall time
+per frame (the start-up included: 55-65 ms on Android, 0.7 s on the PC):
+
+| | det_walk3, host libm | MSL | p5 38,000, host libm | MSL |
+| --- | --- | --- | --- | --- |
+| Thor (arm64) | 83.6 us | 83.0 us (-0.7 %) | 213.4 us | 211.5 us (-0.9 %) |
+| x86_64 emulator (WHPX) | 213.6 us | 208.0 us (-2.6 %) | 464.6 us | 453.0 us (-2.5 %) |
+| PC (MSVC, idle priority), `sim::fma` in software | 164.8 us | 179.5 us (+8.9 %) | 330.4 us | 376.0 us (+13.8 %) |
+| PC, `sim::fma` by FMA3 (since 14.11.2026) | 164.1 us | 160.2 us (-2.4 %) | 336.1 us | 332.4 us (-1.1 %) |
+
+(The host libm side on the PC is a PC build of `feat-android-cux`, whose
+simulation is the parent's.) On Android the MSL routines cost nothing:
+Bionic's libm (and on x86_64 its software `fmaf`) is no faster, and
+AArch64's `sim::fma` is the `fmadd` instruction. On the PC the cost was
+`sim::fma`'s float case, the software TwoSum path on x86: an experiment
+build (not committed) with UCRT's `fmaf` there ran walk3 in 3,638 ms
+instead of 3,951 and p5 in 12,707 ms instead of 14,425, as fast as the host
+libm's build, with the same det pair. So MSVC builds now take FMA3's
+`vfmadd` (`_mm_fmadd_ss`: correctly rounded, the same bits) where the CPU
+has it (`cpuid`: FMA, OSXSAVE, AVX; XCR0's SSE and AVX state; asked once
+at start-up into a plain flag, as a function-local static its guard cost
+more than the instruction saved: +8 % / +5 %), and the software path
+(`sim::detail::fma_float`, the fallback; the start-up self-test, the tie
+vectors and the 2,000,000 operands check it too) elsewhere; Clang builds
+are unchanged (AArch64 `fmadd`, x86_64 the software path). With it the MSL
+path costs nothing measurable on the PC either. A first run of the fe2dae4d
+head on the Thor gave the same picture as above (walk3 1,831 / 1,826 ms, p5
+8,138 / 7,997 ms).
+
+**`__kernel_rem_pio2` transcribed.** `__ieee754_rem_pio2`'s large branch
+(|x| beyond 2^20 pi/2 cut into three 24-bit pieces) and `__kernel_rem_pio2`
+800A10F0 (fdlibm 5.3's `k_rem_pio2.c`, prec 2) replace the exact IEEE
+remainder: CodeWarrior's fused multiply-adds (the products' sums, the
+24-bit splits, the trim below 8) as the DOL has them, fdlibm's tables (the
+DOL's at 80413BC8, 80413D50 and 80413D60 equal them). `tools/msl_golden.py`
+runs the routine now (stmw / lmw, CTR loops, integer division were
+missing): all 8,496 of its results for sin, cos and tan (both signs, a
+random argument per exponent from 21 to 1023 and 400 more, 2^20 pi/2
+itself, 1e22, the largest double, 6381956970095103 * 2^797) match the C++
+bit for bit on the PC, the emulator and the Thor; 300 of them joined
+`tests/msl_edge_vectors.txt` (ctest `msl_math_vectors`). The sweep hashes
+are unchanged (their arguments stay below 2e5).
+
+**Float-to-integer conversions outside the Lua bridge.** Every
+`FloatingToIntegral` conversion of `dw4_core`, `dw4_engine` and `dw4_online`
+from clang's AST (`work/c2/f2i_scan.py`, local: 97 sites; Data Overflow's
+36 left alone, paused). Routed through `sim::to_i32` / `to_i64` (fctiwz:
+truncated, saturated, NaN INT_MIN; the plain cast's result everywhere
+inside the range): the Lua arguments taken as ints (GameSystem's
+`arg_int`, the MAT slot and mask, the exit ports' point, `strfind`'s
+start), the collision grid's cells (`CollisionWorld::grid_cell`; a box over
+more than 2^20 cells, which only a runaway position makes, takes the grid's
+lists inside it instead of walking every cell: the same lists) and the
+water grid's cell, the 30.8 clocks (`scaled_clock`, the node clocks,
+`motion_timer`: NaN as x86 gave it), `frames_to_time`, the demo length and
+the shake timers, the aux send words, the random wait span, the stepped
+key index, the CRI fade index. A Lua number's text (`text_of`) is
+`sim::number_text`: integer digits only below 2^63, else "%f" (before, a
+`long long` of 1e20 or inf: LLONG_MIN on x86). The AX mix's 16-bit output
+is `sim::to_pcm16`: `std::lrint` returns a `long`, 32 bits on Windows and
+64 on Android, so an overloaded sample beyond 2^31 went to opposite ends;
+the float is saturated first now (the same samples as before in the
+range, checked over -40,000..40,000 in quarter steps). In range by
+construction and left as they are: the GX colour bytes (clamped first),
+the ADX predictor coefficients, the AX dB table, the SNDF levels (a send
+of 0 never reaches the log), the disc timings, the shadow border
+(constexpr), the movie frame, `msl_math`'s own; the online client's timing
+and statistics (`session`, `pacing`, `net_stats`, `character`) and the
+wire's stick steps (`pad_wire`, from a stick in -1..1) are no simulation
+input. Tests: msl_math's `conversion_sites`.
+
+A first version took every grid list for any box over more cells than the
+grid held lists, also while a stage's triangles were indexed (an empty grid
+then: a triangle went into no cell). det, the save state suite and ctest
+did not notice; r25c's segment p5 did (its campaign bot stalled in
+stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
+2^20 cells as before.
+
+**Checks of the head** (5356313f, the code of this round; logs in
+`build/phe/` of the worktree):
+
+- PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 80 of 80
+  (`msl_math` with the new checks: 143; `msl_math_vectors`: 1,804 vectors);
+  the 8,496 large-argument vectors without a mismatch; det (a private copy
+  of det.sh at idle priority) twice: 4004f056 / 396cb219 in all four runs;
+  the save state suite 17 of 17; r25c 10 of 10 segments, **1,725,856
+  frames** (p5 156,739): the reference holds (wall time 355 s in parallel,
+  431 s with the software fma).
+- The emulator (`dw4cux33`): `dw4_det` x86_64 by `det_android.sh` twice:
+  4004f056 / 396cb219 in all four runs; `msl_math_tests` x86_64 (linked
+  against the det build's libraries, `work/c2/msl_android.sh`): 141 checks
+  passed, 10,300 vectors without a mismatch (Bionic's own `fmaf` still
+  misses 221 of the 353 fmaf lines), the sweep hashes as before.
+- The Thor (`adb shell`, thor.lock; the lock screen still shown, battery
+  80 %, thermal status 0): `dw4_det` arm64 twice: 4004f056 / 396cb219 in
+  all four runs; `msl_math_tests` arm64: 141 checks, 10,300 vectors without
+  a mismatch, the same sweep hashes; `/data/local/tmp/dw4c` removed.
+
+### Open after C1 and C2
+
+- The merge into main: its own online protocol bump after the I1b release
+  (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit (the
+  cost of the MSL path: measured in lane C2, "Phase C leftovers of the
+  determinism").
+- Data Overflow (paused) still calls the host libm in 30 places.
+- `__kernel_rem_pio2` (arguments beyond `2^20 pi / 2`) is not transcribed.
+  (Done in lane C2.)
+- Float-to-integer conversions outside the Lua bridge were not audited one
+  by one (UBSan found none out of range on the routes above). (Done in lane
+  C2, but Data Overflow's: paused.)
+- In-game parity on the Thor (C3), the lower screen (E) and online on
+  Android (D) are not part of this branch.
 
 ## Phase C: the player's side on Android (UX lane, 14.11.2026)
 
@@ -2075,7 +2570,8 @@ binaries) in one merge commit, 172 commits of main.
 
 ### Online and LAN play on Android until the protocol bump
 
-This line computes the simulation with the device's libm (the MSL routines
+(The state until round det51's gate stage; since then: "Online and LAN play
+since protocol 51" below.) This line computes the simulation with the device's libm (the MSL routines
 are feat-android-cdet's, with their own protocol bump), but after the merge
 an Android build has the PC's protocol numbers and the same data hash: a
 session with a PC would part. Online play itself never worked on Android:
@@ -2115,16 +2611,22 @@ all. Now (`online/cpu_gate.hpp`):
   `kHttpsTransport`): F1 > Saves > Cloud backup is locked with "Cloud
   backup on Android comes with a later update." in the console menu (its
   pages are not reachable) and the classic panel shows only that line; no
-  login is sent, no worker is made (`CloudBackupPanel::refusal`).
+  login is sent, no worker is made (`CloudBackupPanel::refusal`). (Since
+  `det51-transport` only a build without a transport is refused: "The
+  online transport".)
 - `tests/online_cpu_gate_tests.cpp` checks both platforms' rules through
   the platform flag (`online_refusal_for`, `lan_refusal_for`,
   `lan_game_problem_for`, `cloud_refusal_for`) on the PC.
 
 feat-android-cdet has its own `lan_refusal` and `kAndroidRefusal` (the
 protocol bump's gate); its merge with this line takes cdet's gate and this
-line's Android texts. With the protocol bump (the same math on both) the
+line's Android texts (done on `feat-android-det51`, 18.11.2026:
+`online_refusal_for(android, development_server, self_test_failure)` is
+cdet's rule with this line's Android text, `lan_refusal` is this line's
+`lan_refusal_for` plus cdet's gate; docs/ROUND_DET51_NOTES.md). With the protocol bump (the same math on both) the
 LAN tag goes back to one tag for both platforms; the cloud refusal stays
-until Android has an HTTPS transport.
+until Android has an HTTPS transport (the tag: done since protocol 51,
+"Online and LAN play since protocol 51").
 
 ### Checks (16.11.2026)
 
@@ -2254,6 +2756,197 @@ committed):
   window). A hidden test run never has the focus and never pauses for it
   (`--smoke-test`), so this needs a played window.
 
+## Online and LAN play since protocol 51 (round det51's gate stage, 18.11.2026)
+
+Branch `det51-gate` (from `feat-android-det51` 8dde6cb3; docs/ROUND_DET51_NOTES.md
+"Stage 2"). The determinism line's math reaches players with its own
+protocol bump, after the 0.2.0 release as the owner decided:
+
+- **Online protocol 51** (`kOnlineProtocol`, `online_run.hpp`; the server's
+  `WorldProtocol.Version`, which is the relay's `Wire.WorldProtocol`; the
+  production example's `Play:MinimumProtocol` / `CurrentProtocol`;
+  server/DW4Online/deploy/DEPLOY.md 9.4). The wire is round I1b's, but a
+  client of 50 (0.2.1 and earlier: the host libm) and one of 51 part within
+  a session, so they never meet: a 50 client reads `minimumProtocol` 51 at
+  `/api/v1/status` and stops with "Update required: the server needs a newer
+  version of the game" (its login and world entry would get 426
+  `client_outdated`, its relay handshake `ERR protocol`). A 51 client that
+  reaches a relay of 50 (a server not updated yet) closes with "The server
+  runs another version of the game's online protocol (this game's is 51):
+  the game or the server needs an update.". Release version numbers are
+  unchanged.
+- **LAN protocol 44** (`netplay.cpp` `kProtocol`) with one hello tag for both
+  platforms again (`kLanGame` "GDJEB2"; `lan_game_for` and `GDJEB2/android`
+  are gone). The host checks the hello's protocol first
+  (`lan_hello_problem`): a guest of 43 (a 0.2.0 / 0.2.1 PC, an earlier
+  Android build with its own tag) gets "Rejected: Your game is older than
+  the host's: update it to play together (LAN version 43, the host's 44)."
+  and the host's waiting line adds "A player with an older game could not
+  join: it needs an update (LAN version 43, yours 44)." (`lan_refused_note`;
+  a newer guest: "The host's game is older than yours: the host needs an
+  update ..."). A host of 43 answers a guest of 44 with only "Another
+  program version."; the guest shows "Rejected: The host's game is older
+  than yours: the host needs an update to play together."
+  (`lan_rejection_text`). The loopback rule is gone with the platform tag:
+  through an `adb reverse` / `adb forward` tunnel the hello decides as on a
+  network.
+- **The gate** (`online/cpu_gate.hpp`): `online_refusal_for(https_transport,
+  android, self_test_failure)`: a build without an HTTPS transport is refused
+  ("Online play is not available in this build (it has no HTTPS
+  transport)."; since the transport's merge only the `dw4_det` test
+  program), then the math self-test,
+  on every platform: "Online play is not possible on this computer (this
+  device): its math does not give the game's exact results, so a session
+  with other players would part (math self-test: <check>). Offline play is
+  not affected." LAN (`lan_refusal_for`): the self-test only (the same text
+  with "LAN play"), towards any peer. Gone: `kSimMathAwaitsProtocolBump` and
+  its refusal, `kAndroidLanRefusal`, `kPcLanAndroidRefusal`, the FMA3 text
+  `kCpuRefusal`. The cloud backup's refusal (`cloud_refusal_for(https_transport)`)
+  likewise comes only without a transport.
+- **The console F1's Online page** shows the PC's account and world screens
+  with round I1b's *Go along*, player card, *Leave instance* and the rest
+  (docs/CONSOLE_MENU.md "The Online page"); a build without a transport
+  shows only its refusal. The arrival prompt is the
+  overlay over the game on both platforms (`online_prompt_ui.cpp`, read from
+  the own pad), no F1 item.
+- **The LAN page** (stage 7 of the integration, 19.11.2026): Online > *LAN
+  game ›* hosts and joins from the console F1 as the PC's F1 Online tab does
+  (`lan_page.hpp`; docs/CONSOLE_MENU.md "The LAN page"). The host's
+  addresses come from `getifaddrs` (every IPv4 interface that is up, not
+  loopback or link-local); the join's connect runs without blocking the
+  game. The checks (a PC pair through the console F1's scripts, the AYN
+  Thor through adb tunnels): docs/ROUND_DET51_NOTES.md "Stage 7".
+
+Android's HTTPS transport came from the other lane (`det51-transport`, "The
+online transport" below); the online refusal is keyed on the transport, not
+on the platform, so with the integration of both lanes online play, the
+console page's screens and the cloud backup are open on Android.
+
+## The online transport (phase D's transport, 18.11.2026)
+
+Branch `det51-transport` (worktree `DW4_PC-wt/det51-transport`, from
+`feat-android-det51` 8dde6cb3; progress notes in docs/ROUND_DET51_NOTES.md).
+Before it, Android had no way to reach the DW4Online server at all: the
+online screens and the cloud backup showed only a refusal ("... comes with a
+later update."). Now the app talks to the server as the PC does, with the
+platform's own APIs and no library of its own.
+
+### What the PC's online client uses
+
+| Part | The PC (Windows) | Android (this branch) |
+| --- | --- | --- |
+| REST requests (`online/http.hpp` `HttpWorker`): the server's status, register / log in / recover, `/me`, the world's entry and tickets, the online character, the cloud backup, achievements, friends | WinHTTP on the worker's own thread; TLS 1.2 / 1.3; the system's proxy (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`); resolve and connect 5 s, send and receive 15 s; an answer cut at 8 MB | `HttpsURLConnection` (`android/.../OnlineHttps.java`) called through JNI on the same worker thread (`platform_android.cpp`, `java_https`); TLS 1.2 / 1.3 (a socket factory that enables only these); the system's proxy (the default `ProxySelector`); connect 5 s, every read 15 s; 8 MB (the same constants, `kHttpConnectTimeoutMs`, `kHttpTransferTimeoutMs`, `kHttpBodyLimit`) |
+| The server's certificate (the IP phase: self-signed) | an unknown CA and a name mismatch ignored, never an expired certificate; the `SENDING_REQUEST` callback compares the SHA-256 of the leaf's SubjectPublicKeyInfo (base64) with the pins after the handshake and before any request byte; a mismatch closes the request | a `TrustManager` that takes the leaf whatever its issuer and name, never an expired one (`checkValidity`), and only when the same SHA-256 SPKI pin is listed; it runs inside the TLS handshake, so a mismatch fails the handshake and no byte of the request (token, password) leaves the device; the host name check is the pin's (as WinHTTP's ignored CN) |
+| Not pinned (the domain phase, `DW4_ONLINE_USE_DOMAIN`) | the chain and the name checked normally | the system's trust store and host name check |
+| The pins | a build step: `-DDW4_ONLINE_PINS="<in use>,<spare>"` or `local/online_pins.txt` (gitignored) into `dw4_online` only (`server_pins.hpp`); none: every request fails closed | the same CMake step (the APK's native build is the root `CMakeLists.txt`, so `local/online_pins.txt` of the checkout that builds the APK counts the same way); the same fail-closed rule, checked before Java is called (`HttpWorker::perform`) |
+| The development override (`DW4_ONLINE_DEV` builds only) | `DW4_ONLINE_SERVER=127.0.0.1:<port>` (loopback only) and `DW4_ONLINE_PIN` | the same, through a test run's `--env` in `dw4args`; the APK is a development build only with `-Pdw4.onlineDev=true` (default off); the device reaches the PC's loopback test server through `adb reverse` |
+| The relay (the DW4R2 session) | TCP to the API's host on the port `GET /status` announces, a one-time HMAC ticket from the REST side, non-blocking, `TCP_NODELAY` (`online/transport.cpp`) | the same code: POSIX sockets were already there (the manifest has `INTERNET`); nothing new |
+| The remembered login (`online/token_store.hpp`) | DPAPI in user scope, the server and the account as DPAPI's entropy; `saves/online/<account>.token`, format 1 | AES-256-GCM with a key of the Android Keystore that never leaves it and only this app can use (`OnlineTokens.java`), the server and the account as the GCM's associated data; the same file, format 2 (a file of the other platform's format is not read) |
+| The app's lifecycle | (none) | the activity's `onStop` (SDL pauses the game there) cancels the running requests (their connections closed) and refuses new ones until `onStart`; the callers take it as a network error |
+
+The shared contract is `HttpsExchange` / `set_https_backend` in
+`online/http.hpp` (the URL, the token only for an authorized request, the
+user agent, the endpoint with its pins) and `TokenProtector` /
+`set_token_protector` in `online/token_store.hpp`; `main()` registers both
+at its start on Android (`android_register_online_transport`), before the
+first gate question or worker. `https_transport()` is the run-time answer
+"can this build reach a server" (Windows: always; Android: once registered;
+the headless `dw4_det`, which has no Java, never), and `tokens_remembered()`
+whether *Remember me* is offered. The worker keeps the rules every transport
+shares before and after the backend: a pinned endpoint without pins never
+reaches Java, a pin mismatch never counts as an answer (status 0, no body,
+the key the server showed kept for the message), an empty error gets "no
+answer from the server", a body over 8 MB is cut. Java logs no request
+contents (tokens, passwords, saves).
+
+### What changes for the player on Android
+
+- The online screens over the title (the title menu's *Online*) and the
+  lower screen's Online panel show the server's state and the forms as on
+  the PC (log in, register with its recovery code, forgot the password, the
+  account, the world); `online_refusal_first()` is now "no HTTPS transport"
+  (`dw4_det` only), not "Android". *Remember me on this device* keeps the
+  login with the Keystore ("Remember me keeps the login protected by this
+  device's Android Keystore, for this app only; no password is stored.").
+- The online gate (`online/cpu_gate.hpp`; after the integration with
+  `det51-gate` `online_refusal_for(https_transport, android,
+  self_test_failure)`) no longer refuses the platform: a build without a
+  transport is refused ("Online play is not available in this build (it has
+  no HTTPS transport)."), then the math self-test (`android` only names the
+  machine "device" in its text). The lane itself still ran behind the
+  protocol bump's gate (`kSimMathAwaitsProtocolBump`: a development build's
+  loopback test server only); the integration removed that gate with
+  protocol 51.
+- F1 > Saves > *Cloud backup* is no longer locked on Android: log in (with
+  *Remember me*), the latest backup and its revisions, *Upload this save*,
+  *Download into my save* as on the PC (`cloud_refusal_for(https_transport)`:
+  "Cloud backup is not available in this build." only without a
+  transport).
+- The console F1's Online page: the lane showed the gate's refusal and a
+  pointer to the title menu's Online; the integration takes `det51-gate`'s
+  page with the PC's screens, whose *Remember me* follows
+  `tokens_remembered()` too.
+- Gone: "Online play on Android comes with a later update." and "Cloud
+  backup on Android comes with a later update." (`kAndroidRefusal`,
+  `kAndroidCloudRefusal`). The LAN texts went with protocol 51
+  (`det51-gate`).
+
+### Checks (18.11.2026)
+
+Logs in the worktree's `build/t51/logs` (not committed).
+
+- **The PC**: the Release builds `dev` (`DW4_ONLINE_DEV` on, tests), `rel`
+  (off, no tests: the Windows program, 139 compiler warnings as before) and
+  `plain` (off, tests): ctest 84 of 84 in `dev` and `plain` (int-021's 81,
+  the determinism line's 2, the new `online_transport` with 41 checks;
+  `online_cpu_gate` 40 checks, `online_api` 90 with the DPAPI token file).
+- **The emulator** (`dw4cux33`, headless, `-read-only`, SwiftShader; the
+  x86_64 debug APK built with `-Pdw4.onlineDev=true`; the loopback stack of
+  `build/t51/t51_server.py`: this worktree's DW4Online server with run.py's
+  throw-away certificate and its own mysqld, HTTPS and relay reached through
+  `adb reverse`; the UI scripts of `tools/online_test/ui` in `dw4args` with
+  `--env DW4_RENDER=1`, the screens are drawn only in a run that draws):
+  1. The account forms over the title: the gate *open* over the pinned
+     HTTPS; *Register* with *Remember me* (the recovery code screen; logcat
+     "a key for remembered logins was made in the Android Keystore", the
+     token file `DW4TOKEN`, format 2, 75 bytes of blob); *Log out*; a wrong
+     password answered by the server ("User name or password is wrong.");
+     *Log in* with *Remember me*; *Play*: the relay's WELCOME (member 1), the
+     world's home instance (`wait-instance home`; the server: "Relay: account
+     2 entered the world as member 1"); *Leave*: "You went offline.".
+  2. A new start of the app with the same login folder: the remembered login
+     (the Keystore's token) logs in by itself, *Play* reaches the world again
+     (WELCOME, member 2).
+  3. The cloud backup from the console F1 (`DW4_OPEN_MENU=1`,
+     `DW4_MENU_PAGE=saves/cloud`, `DW4_MENU_CLOUD=account:password:upload`)
+     with a test checkpoint's GCI in slot A: "logged in", the upload made
+     revision 1 (90176 bytes, format gci, the server's SHA-256 the file's,
+     f6a4b6e9..., its box read: level 7).
+  4. `...:download` into an empty card folder: "Cloud backup revision 1 is
+     now your local save (slot A)."; the file byte for byte the uploaded one
+     (SHA-256 f6a4b6e9...).
+  5. A wrong `DW4_ONLINE_PIN`: the handshake is refused, logcat "the
+     server's certificate key A4YV... is not pinned: the request was not
+     sent" (the key the TrustManager computed is the pin run.py computed with
+     openssl from the same certificate), the gate *unreachable*.
+  6. A loopback server that accepts and never answers: the status request
+     ends after the read timeout (*checking* to *unreachable* in 14.9 s).
+  7. HOME while that request hangs: "the app went to the background: HTTPS
+     requests are cancelled until it is back (1 running)", back in front
+     "HTTPS requests go out again", the gate *unreachable* before the 15 s
+     timeout could have ended it.
+  8. `--env DW4_NO_ERROR_BOX=1` in `dw4args` (the leftover of
+     android-sync-020): a run with an unknown option ended at once without a
+     message box (int-021's pre-scan reads `--env` wherever it stands).
+- **The final code** (19.11.2026, after the lane was stopped and resumed;
+  docs/ROUND_DET51_NOTES.md "The stop and the resume"): ctest 84 of 84 in
+  `dev` and `plain` again; det.sh twice on the release game: all four runs
+  4004f056 / audio 396cb219; the profile arm64-v8a APK with the development
+  override off (the player's build type) and the x86_64 debug APK with it on
+  build (no game.tsv inside). The emulator checks above ran on the APK of
+  the code before 5713e751, which changes only the cloud test run's report
+  line; they were not run again.
+
 ## The Thor
 
 Nothing is installed on the Thor without the owner's approval. The first
@@ -2370,3 +3063,43 @@ On 14.11.2026 the new debug APK (main 12f6a1a8 merged) was installed with
 `adb install -r` (data and settings.ini kept); the lock screen is secure,
 so the game was not started while the owner was away ("The main merge of
 14.11.2026").
+
+## Mixed PC / Android sessions (round det51's integration, 19.11.2026)
+
+The integration of both lanes on `feat-android-det51` (docs/ROUND_DET51_NOTES.md "Stage 3") was checked with the AYN
+Thor and a PC in one session, over `adb reverse` / `adb forward` tunnels to the PC's loopback (the test server, the
+other machine's LAN port), never another host.
+
+- **The harness's Android client** (`tools/online_test/run.py --android-client b --adb ADB --adb-serial SERIAL`,
+  `adb_client.py`): client `b` of a game scenario plays on the device, a debuggable `DW4_ONLINE_DEV` APK's test run
+  through the `dw4args` extra (`files/dw4args.allow`; `--mute`; every test switch as `--env`), its script, campaign
+  card and card folder in `files/dw4test/<run>` of the app's internal storage (`run-as`), the scenario's server
+  through `adb reverse`, the app's logcat lines as the client's log; its online log, card and online folders and
+  (with `DW4_TRACE_TICKSTATE_DUMP`) its tick states copied back. The script's epoch conditions are moved by the
+  device clock's offset from the PC's. A test run reads no `settings.ini` and writes no profile, so the player's
+  files stay as they are.
+- **The Lua collector's count** (`src/lua4.cpp`): the first mixed instance agreed in every net fingerprint but not in
+  a single STATEHASH: only the Lua section of the tick state differed, the heap estimate of the loaded chunks, which
+  counted `sizeof(Proto)` (160 bytes with MSVC x64, 152 with libc++: their `std::string` is 32 and 24 bytes). The
+  count now uses fixed sizes (the MSVC values; a `static_assert` keeps them on that build), so the PC's tick states
+  are unchanged and a device's match them.
+- **What ran** (protocol 51, the arm64 profile APK with the development override): W4 (co-arrival, 4,020 shared
+  ticks), A51g (go along into dng204b1, 6,120 shared ticks), W1 (the arrival prompt, 6,000 shared ticks) and A51L
+  (40,020 shared ticks, 11 minutes) with the Thor as `b`: every net fingerprint both reported equal, no
+  `statehash_mismatch` after the fix; LAN in both host directions (900 frames, both final fingerprints
+  8124226a5d836cbf, the same data hash from the PC's extraction and the device's ISO), and the 0.2.1 PC game
+  refused with "Your game is older than the host's: update it to play together (LAN version 43, the host's 44).";
+  the account forms, *Play* into the world, the cloud backup's upload and download (the file byte for byte) and
+  the console F1's Online page with the PC's screens.
+- **W1's plan-timeout of stage 3 was the PC, not the Thor** (stage 5): in that run b's gate PLAN reached the relay,
+  but its OPTIONS did not come back within the 1.0 s plan wait, and b's later frames reached the relay about 6.6 s
+  late, in one burst. b's own online log shows its game thread running throughout (935 passes a second, the longest
+  pass 15 ms), while the PC's client a logged a 12.9 s pass at the same time: the PC's test processes (the clients,
+  the server and the relay run at idle priority beside the owner's programs, `DW4_TEST_IDLE=1`) were left standing.
+  The logcat route was ruled out: a whole W1 run writes about 38 KB through it (A51L's 11 minutes about 130 KB),
+  far below a pipe's 64 KB at any moment, and liblog drops rather than blocks when logd is busy. W1 passed again on
+  the Thor, and run.py now notes every client that stood still for 2 s or longer ("a stood still: ...").
+- **The app's lifecycle in a session** (scenario `A51b`, an emulator as `b`: `"android_lifecycle"` steps, run by
+  `adb_client.py` at lines of the client's log, on an emulator serial only): HOME, the screen off and on, the app
+  switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
+  `Relay:LagLeaveSeconds`; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.

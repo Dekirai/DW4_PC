@@ -1,4 +1,5 @@
 #include "dw4/lua4.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <cstring>
 
@@ -76,6 +77,22 @@ struct Proto {
     std::vector<std::uint32_t> code;
     std::size_t upvalues{};
 };
+// The collector's count of a loaded program (retained_bytes, the Lua 4.0.1
+// nblocks model's share of the chunk) in fixed sizes, the same on every
+// platform: the members' heap estimates, their collections and so their tick
+// states (STATEHASH) must agree between a PC and an Android device. The
+// sizes are those of the MSVC x64 build, which counted with sizeof until
+// round det51 (libc++'s std::string is 24 bytes, MSVC's 32: an Android
+// device counted 8 bytes less per prototype, and every STATEHASH of a mixed
+// instance differed in the Lua section while the game itself agreed).
+constexpr std::size_t kProtoBytes = 160;         // sizeof(Proto) on MSVC x64
+constexpr std::size_t kSharedPointerBytes = 16;  // sizeof(std::shared_ptr<T>)
+constexpr std::size_t kNumberBytes = 8, kInstructionBytes = 4;
+#if defined(_MSC_VER) && defined(_WIN64)
+static_assert(sizeof(Proto) == kProtoBytes, "the collector's prototype size is the MSVC x64 build's sizeof(Proto)");
+#endif
+static_assert(sizeof(std::shared_ptr<const Proto>) == kSharedPointerBytes && sizeof(double) == kNumberBytes &&
+              sizeof(std::uint32_t) == kInstructionBytes);
 struct Reader {
     std::span<const std::uint8_t> bytes;
     Lua4ReadLimits limits;
@@ -124,9 +141,9 @@ struct Reader {
     std::shared_ptr<const Proto> function(std::size_t depth, std::string path) {
         if (depth >= limits.max_depth) fail("prototype nesting depth exceeded");
         charge(functions_remaining, 1, "prototype count"); ++info.functions;
-        charge(allocation_remaining, sizeof(Proto) + path.size() + 128, "chunk allocation");
+        charge(allocation_remaining, kProtoBytes + path.size() + 128, "chunk allocation");
         auto result = std::make_shared<Proto>(); result->path = std::move(path);
-        retained_bytes += sizeof(Proto) + result->path.size() + 64;
+        retained_bytes += kProtoBytes + result->path.size() + 64;
         static_cast<void>(string()); // Embedded source is debug metadata only.
         static_cast<void>(word()); // Definition line.
         result->parameters = word();
@@ -151,21 +168,21 @@ struct Reader {
         result->strings.reserve(strings);
         for (std::size_t i = 0; i < strings; ++i) {
             result->strings.push_back(string(true));
-            retained_bytes += result->strings.back()->size() + sizeof(std::shared_ptr<const std::string>) + 96;
+            retained_bytes += result->strings.back()->size() + kSharedPointerBytes + 96;
         }
         const auto numbers = count(262144, "constant number");
         charge(allocation_remaining, numbers * sizeof(double), "chunk allocation"); result->numbers.reserve(numbers);
-        retained_bytes += numbers * sizeof(double);
+        retained_bytes += numbers * kNumberBytes;
         for (std::size_t i = 0; i < numbers; ++i) result->numbers.push_back(number());
         const auto children = count(functions_remaining, "child prototype");
         charge(allocation_remaining, children * sizeof(std::shared_ptr<const Proto>), "chunk allocation"); result->children.reserve(children);
-        retained_bytes += children * sizeof(std::shared_ptr<const Proto>);
+        retained_bytes += children * kSharedPointerBytes;
         for (std::size_t i = 0; i < children; ++i)
             result->children.push_back(function(depth + 1, result->path + "/" + std::to_string(i)));
         const auto instructions = count(code_remaining, "instruction");
         charge(code_remaining, instructions, "instruction storage"); info.instructions += instructions;
         charge(allocation_remaining, instructions * sizeof(std::uint32_t), "chunk allocation");
-        retained_bytes += instructions * sizeof(std::uint32_t);
+        retained_bytes += instructions * kInstructionBytes;
         result->code.reserve(instructions);
         for (std::size_t i = 0; i < instructions; ++i) result->code.push_back(word());
         if (result->code.empty() || result->code.back() != 0) fail("prototype must end with exact END instruction");
@@ -230,6 +247,7 @@ Lua4Program read_lua4_chunk(std::span<const std::uint8_t> bytes, std::string_vie
     impl->info = std::move(reader.info);
     // Includes conservative metadata/vector overhead, not just serialized bytes.
     impl->retained_bytes = reader.retained_bytes + impl->info.label.size() + 128;
+    impl->info.retained_bytes = impl->retained_bytes;
     Lua4Program result; result.impl_ = std::move(impl); return result;
 }
 
@@ -959,7 +977,7 @@ struct Lua4Vm::Impl {
                 check_stack(top + 2, c_reserve);
                 // math_pow reads argument 2 before argument 1, then pow (800A2D14).
                 const auto exponent = pow_argument(right, 2), value = pow_argument(left, 1);
-                stack.resize(stack.size() - 2); push(Lua4Value::number(std::pow(value, exponent))); break;
+                stack.resize(stack.size() - 2); push(Lua4Value::number(dw4::sim::pow(value, exponent))); break;
             }
             case 29: {
                 need(u); if (u < 2) fail("CONCAT requires at least two operands");

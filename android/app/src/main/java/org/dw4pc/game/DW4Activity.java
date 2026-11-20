@@ -1,5 +1,8 @@
 package org.dw4pc.game;
 
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
@@ -12,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -40,7 +44,9 @@ import java.io.File;
  * (immersive, kept after the menu, HOME and back and a controller coming
  * again), the game's frame rate asked of the display, and memory warnings
  * passed on only when memory is short. Phase E: the second screen's panels
- * on the AYN Thor's lower screen (LowerScreen).
+ * on the AYN Thor's lower screen (LowerScreen). Phase D: the online
+ * client's HTTPS requests (OnlineHttps) stop with the game (onStop) and go
+ * out again with it (onStart).
  */
 public class DW4Activity extends SDLActivity {
     private static final String TAG = "DW4probe";
@@ -214,6 +220,35 @@ public class DW4Activity extends SDLActivity {
     }
 
     /**
+     * A secret (an account's recovery code) into the clipboard, marked
+     * sensitive (ClipDescription.EXTRA_IS_SENSITIVE): the system's copy
+     * preview hides it and keyboards keep it out of their clipboard history.
+     * Called on SDL's thread (the online screens' Copy, platform_android.cpp
+     * android_copy_secret); false when it could not be set.
+     */
+    public static boolean copySecretText(String text) {
+        final Context context = mSingleton;
+        if (context == null || text == null) {
+            return false;
+        }
+        try {
+            final ClipboardManager clipboard = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                return false;
+            }
+            final ClipData clip = ClipData.newPlainText(null, text);
+            final PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+            clipboard.setPrimaryClip(clip);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(GAME_TAG, "clipboard: the recovery code could not be copied (" + e.getClass().getSimpleName() + ")");
+            return false;
+        }
+    }
+
+    /**
      * Called by the game (JNI, start_text_input) when another field takes the
      * keyboard that is up: SDL's own show task again (its text edit at the
      * field's area, with the field's input type, focused, the keyboard
@@ -300,6 +335,7 @@ public class DW4Activity extends SDLActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        OnlineHttps.setBackground(false);
         if (mLowerScreen != null) {
             mLowerScreen.start();
         }
@@ -308,10 +344,13 @@ public class DW4Activity extends SDLActivity {
     /**
      * SDL pauses the game in onStop (Android 7+); the second screen's
      * surface goes before that (LowerScreen.stop: its end waits for a frame
-     * drawing into it), so the game's thread never meets it released.
+     * drawing into it), so the game's thread never meets it released. The
+     * online client's running HTTPS requests are cancelled with the game's
+     * pause (OnlineHttps.setBackground).
      */
     @Override
     protected void onStop() {
+        OnlineHttps.setBackground(true);
         if (mLowerScreen != null) {
             mLowerScreen.stop();
         }

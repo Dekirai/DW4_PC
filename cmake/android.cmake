@@ -15,18 +15,19 @@ if(CMAKE_VERSION VERSION_LESS 3.24)
   message(FATAL_ERROR "The Android build needs CMake 3.24 or newer (the SDK package cmake;3.31.6)")
 endif()
 
-# Clang on every target of the simulation and the game: no contraction into
-# fused multiply-adds (MSVC x64 does not contract either), no fast math, and
-# char signed as on x86 (AArch64 makes it unsigned). (The PC's MSVC build
-# keeps its own flags; the targets below exist already.)
+# Clang on the game target too: no contraction into fused multiply-adds (MSVC
+# x64 does not contract either), no fast math, and char signed as on x86
+# (AArch64 makes it unsigned). The simulation's libraries get the same flags
+# from cmake/sim_flags.cmake, which also checks them.
 set(DW4_ANDROID_FP_FLAGS -ffp-contract=off -fno-fast-math -fsigned-char)
-foreach(target dw4_core dw4_engine dw4_online)
-  target_compile_options(${target} PRIVATE ${DW4_ANDROID_FP_FLAGS})
-endforeach()
 
 # OFF: only the portable libraries, no SDL (android/ndk-core-check.cmd).
 option(DW4_ANDROID_APP "Build the Android app's native library main with SDL3" ON)
 option(DW4_ANDROID_PROBE "Build phase A's device probe as libmain.so instead of the game" OFF)
+# ON: the game as the plain executable dw4_det for adb shell instead of
+# libmain.so (the det runs, docs/ANDROID.md "The det runs on Android"; a
+# direct NDK CMake build, never Gradle's).
+option(DW4_ANDROID_DET "Build the game as the headless executable dw4_det (det runs by adb shell)" OFF)
 # The root CMakeLists.txt's tests stay off here.
 set(BUILD_TESTING OFF)
 if(NOT DW4_ANDROID_APP)
@@ -67,7 +68,9 @@ endif()
 # (branches that add a game source change only that line): here it makes the
 # shared library SDLActivity loads instead. Every other target is unchanged.
 macro(add_executable name)
-  if("${name}" STREQUAL "dw4_game")
+  if("${name}" STREQUAL "dw4_game" AND DW4_ANDROID_DET)
+    _add_executable(${name} ${ARGN})
+  elseif("${name}" STREQUAL "dw4_game")
     add_library(${name} SHARED ${ARGN})
   else()
     _add_executable(${name} ${ARGN})
@@ -77,7 +80,14 @@ endmacro()
 # After the root CMakeLists.txt made dw4_game: the name SDLActivity loads,
 # the Android parts, the floating-point flags.
 function(dw4_android_game)
-  set_target_properties(dw4_game PROPERTIES OUTPUT_NAME main)
+  if(DW4_ANDROID_DET)
+    # dw4_det: SDL's library next to it (LD_LIBRARY_PATH), no Java side, the
+    # game's folder from DW4_APP_ROOT or the current folder (app_paths.hpp).
+    set_target_properties(dw4_game PROPERTIES OUTPUT_NAME dw4_det)
+    target_compile_definitions(dw4_game PRIVATE DW4_ANDROID_DET=1)
+  else()
+    set_target_properties(dw4_game PROPERTIES OUTPUT_NAME main)
+  endif()
   target_sources(dw4_game PRIVATE ${PROJECT_SOURCE_DIR}/src/game/platform_android.cpp)
   # The second screen's own frame (docs/ANDROID.md phase E: the AYN Thor's
   # lower screen through a Presentation, its EGL surface and ImGui context).

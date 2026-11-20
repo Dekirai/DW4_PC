@@ -326,6 +326,20 @@ void MenuScript::update(Host& host) {
         log_mark_ = menu_log_count();
         done = true;
         break;
+    case MenuCommand::Kind::waitlog: {
+        if (phase_ == 0) {
+            started_ = now;
+            phase_ = 1;
+        }
+        bool seen = false;
+        for (const auto& line : menu_log_since(log_mark_)) seen = seen || line.find(c.name) != std::string::npos;
+        if (seen || now - started_ >= c.count / 1000.0) {
+            if (!seen) fail(c, "no log line with '" + c.name + "' within " + std::to_string(c.count) + " ms");
+            log_mark_ = menu_log_count();
+            done = true;
+        }
+        break;
+    }
     }
     if (done) {
         ++at_;

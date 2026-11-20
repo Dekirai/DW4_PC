@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dw4/engine/math.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/msl_math.hpp"
 
 #include <cmath>
@@ -27,11 +28,11 @@ inline float adds(float a, float b) { return float(double(a) + double(b)); }
 inline float subs(float a, float b) { return float(double(a) - double(b)); }
 inline float divs(float a, float b) { return float(double(a) / double(b)); }
 // fmadds a * c + b, fmsubs a * c - b, fnmadds -(a * c + b), fnmsubs -(a * c - b),
-// each rounded once (std::fma on floats is the correctly rounded fmaf).
-inline float madds(float a, float c, float b) { return std::fma(a, c, b); }
-inline float msubs(float a, float c, float b) { return std::fma(a, c, -b); }
-inline float nmadds(float a, float c, float b) { return -std::fma(a, c, b); }
-inline float nmsubs(float a, float c, float b) { return -std::fma(a, c, -b); }
+// each rounded once (sim::fma: never the host's fmaf, dw4/sim_math.hpp).
+inline float madds(float a, float c, float b) { return sim::fma(a, c, b); }
+inline float msubs(float a, float c, float b) { return sim::fma(a, c, -b); }
+inline float nmadds(float a, float c, float b) { return -sim::fma(a, c, b); }
+inline float nmsubs(float a, float c, float b) { return -sim::fma(a, c, -b); }
 
 // frsqrte: the estimate of 1 / sqrt(x) from the hardware table (12 bits).
 double frsqrte(double x);

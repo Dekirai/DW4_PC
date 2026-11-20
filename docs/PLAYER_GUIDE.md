@@ -107,7 +107,7 @@ online session).
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
 | **Gameplay** | *Show the simulator NPC* and *Data Overflow (test)* (see [Data Overflow](#data-overflow-survival-mode)) |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
-| **Online** | The online session: instance, host, members, *Leave instance* |
+| **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
 | **Achievements** | The 72 achievements |
 | **Debug** | Stage loader, player state, notes, script log |
@@ -428,7 +428,11 @@ is the snapshot taken when the running stage loaded plus every controller
 input since, replayed on a new engine (a few hundred steps per second of play
 load in well under a second); the game is deterministic, so the loaded state
 matches the saved one exactly. They work after the title screens. Save states
-are off in online sessions.
+are off in online sessions. A state saved with another version of the game
+may replay differently in this one (0.2.2 changed how the game computes its
+math, so states from 0.2.1 and before can end slightly apart): the game then
+says "the replay differs from the saved session" when it loads it, and the
+state plays on from where the replay ended.
 
 **Cloud backup.** F1 > Saves > *Cloud backup (online account)* keeps your
 local save (slot A) on your online account: log in (or use a remembered
@@ -800,11 +804,20 @@ shown on the server's website with their rarity.
 
 ### Requirements and messages
 
-- Online needs a CPU with FMA3 and AVX2 (most Intel Core CPUs from 2013, the
-  4th generation, on and AMD CPUs from 2015 on, every Ryzen included; some
-  Pentium, Celeron and Atom models lack it), because every machine must
-  compute alike; without it the game says "This PC cannot play online" after
-  you log in. Offline play has no CPU requirement.
+- Every machine in a session must compute alike. The game computes the
+  original's math itself (the same on every PC and on the Android version),
+  so the CPU no longer matters; it checks that math once at start-up. If the
+  check fails, the game says "Online play is not possible on this computer
+  (on Android: this device): its math does not give the game's exact
+  results, so a session with other players would part (math self-test:
+  ...)" after you log in, and refuses LAN sessions the same way. Offline
+  play is not affected.
+- Online play needs the same game release on every machine: a release older
+  than the server's protocol gets "Update required" (since this release the
+  online protocol is 51; release 0.2.1 and earlier play protocol 50 and
+  cannot meet it). The Android version plays online, LAN and the cloud
+  backup with the same rules and the same server as the PC; its *Remember
+  me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
   server needs a newer version of the game" means: download the newest
   release. "A newer version of the game is available. This one still works
@@ -837,10 +850,47 @@ shown on the server's website with their rarity.
 
 ## LAN and direct play
 
-Up to four machines play one session in lockstep (TCP, the host relays),
-started from the command line; everyone then starts at the title together.
-These sessions are separate from the online world: they need no account and
-no server. The F1 menu's Online tab shows such a session's state.
+Up to four machines play one game in lockstep on your network (TCP, the host
+relays); everyone starts at the title together. A LAN game is separate from
+the online world: it needs no account and no server. Online play and a LAN
+game never run at the same time (go offline first; the LAN page says so).
+
+**From the F1 menu** (PC and Android): F1 > **Online** > **LAN game** (on the
+PC a header below the online screens; in Android's console menu a row at the
+top of the Online page).
+
+- **Host**: choose the *Port* (default 52040) and the *Players* (2 to 4),
+  then *Host*. The page shows "Waiting for players: 1 of 2" and the
+  addresses the others type ("Others join with 192.168.1.20."; with another
+  port "192.168.1.20:52041"). *Cancel* stops waiting.
+- **Join**: type the host's address into *Address* (its four numbers, e.g.
+  `192.168.1.20`, or `192.168.1.20:52041` with the port; no machine names, and
+  no leading zeros such as `192.168.001.020`; on Android the system keyboard
+  opens), then *Join*. The game remembers the last address and the host's
+  port in settings.ini (`[lan] address`, `[lan] port`). *Cancel* stops
+  waiting; *Join* again joins anew.
+- When everyone is in, every machine starts at the title together and the
+  menu closes. If you are playing a game (past the title), *Host* and *Join*
+  ask first: the game you are playing ends when the LAN game starts, and
+  progress since your last save is lost, so save in the game first. Waiting
+  for players pauses your game; *Cancel* lets it go on.
+- *Leave the LAN game* (it asks first) ends it for your machine: your game
+  goes back to the title with your own save, which holds what you saved in
+  the LAN game (players 1 and 2; players 3 and 4 play without a save of
+  their own). The others play on without you.
+- What the page says when it does not work: "Nobody is hosting at
+  192.168.1.20:52040" (nothing listens there: check the address, the port
+  and that the host waits for players), "Nobody answered at ..." (no machine
+  answered within 10 seconds: check the address, that both are on the same
+  network and that the host's firewall lets the game in), "... is no
+  address" (a typing error), "LAN games play over IPv4 only ..." (an IPv6
+  address), "Cannot host on port ..." (another program uses the port), and
+  the update texts below.
+- Players outside your network need the host's port forwarded to the host
+  on the router (TCP); the first time a PC hosts, Windows may ask whether
+  the game may use the network.
+
+**From the command line** (PC):
 
 ```bat
 DW4_PC.exe --host --players 2            rem waits for one guest on port 52040
@@ -848,26 +898,32 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 ```
 
 - `--port N` and `--net-delay N` (input delay in steps, default 3) adjust the
-  session.
+  session; the F1 page hosts with the default input delay of 3 steps.
 - Every machine starts the same way (the host's stage, cheats, rebalancing and
   loading choice) and each step waits for every player's input, so the
   simulation stays identical; guests report state fingerprints and a desync
-  shows on screen. All machines need the same program version ("Another
-  program version.") and the same game data, mods included ("Different game
-  data.").
+  shows on screen. All machines need the same game release and the same game
+  data, mods included ("Different game data."). A guest with an older release
+  is answered "Your game is older than the host's: update it to play together
+  (LAN version ..., the host's ...)." and the host's waiting line says "A
+  player with an older game could not join: it needs an update"; a host of
+  release 0.2.1 or earlier answers a newer guest "Another program version.",
+  which the newer guest shows as "The host's game is older than yours: the
+  host needs an update to play together.".
 - Each machine's keyboard and first controller play its own player (host 1,
   guests 2-4).
 - The host's save (slot A) and the first guest's save (as slot B) are copied
   to every machine, so both can call their Digimon at the character select;
   only the Digimon World 4 save travels, never other files of a card folder.
   When the session ends each owner gets its save back with what was saved.
+  Players 3 and 4 play without a save of their own.
 - Save states are off; a guest that leaves plays on released, a host that
   leaves ends the session for the others (they play on alone).
-- The host needs the port open (router / firewall) for guests outside the
-  local network.
-- The Android version cannot play a LAN session with a PC yet (its game math
-  is not the PC's yet): a PC host answers it "LAN play with an Android device
-  comes with a later update.".
+- The Android version (in development, not released yet) computes the game
+  as the PC does since this release (LAN version 44), so a PC and an Android
+  device share a LAN game in either direction: its F1 menu's Online > LAN
+  game page hosts and joins as the PC's does. A game of LAN version 43 is
+  answered with the update text above.
 
 ## Data Overflow (survival mode)
 
@@ -1001,6 +1057,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box) |
+| `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
 | `[overflow]` | `npc` (Data Overflow's Gekomon in the lobby) |
 | `[mods]` | `textures` (texture pack folder), `dump_textures`, `disabled` (mod ids) |
 | `[data]` | `path` (the game data); `save` / `save_b` (the save files of memory card slots A and B, default `saves/savedata.dat` / `saves/savedata_b.dat`; relative paths are next to the program); `cards` (instead of the save files: a GCI folder root with `Card A` / `Card B`, e.g. Dolphin's `GC/USA` folder to play on its saves); `card_a` / `card_b` (what the slots hold: `none` for an empty slot, `unformatted`, `inserted`, and / or the card's blocks such as `251`; default a 2043-block card in slot A and one in slot B when its file or folder exists); `save_migrated` (set by the one-time copy of an older save) |

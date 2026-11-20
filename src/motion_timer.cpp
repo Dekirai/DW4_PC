@@ -1,5 +1,6 @@
 #include "dw4/motion_timer.hpp"
 #include "dw4/motion.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -19,10 +20,8 @@ std::uint64_t scaled_clock(std::uint64_t world_time, float scale) {
     // __cvt_dbl_usll at 800A4130 actually applies signed saturation and
     // truncation here, including overflow to infinity from finite scale.
     // Avoid undefined host casts at the signed 64-bit limits.
-    std::int64_t integer;
-    if (scaled >= 0x1p63f) integer = std::numeric_limits<std::int64_t>::max();
-    else if (scaled <= -0x1p63f) integer = std::numeric_limits<std::int64_t>::min();
-    else integer = static_cast<std::int64_t>(scaled);
+    // (NaN gives INT64_MIN as x86 did: sim::to_i64.)
+    const std::int64_t integer = dw4::sim::to_i64(scaled);
     return std::bit_cast<std::uint64_t>(integer) << 18;
 }
 } // namespace

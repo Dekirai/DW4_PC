@@ -51,6 +51,20 @@ std::vector<std::string> menu_log_since(std::size_t from) {
     return out;
 }
 
+SDL_Keycode console_key_of(int imgui_key) {
+    switch (ImGuiKey(imgui_key)) {
+    case ImGuiKey_UpArrow: case ImGuiKey_GamepadDpadUp: return SDLK_UP;
+    case ImGuiKey_DownArrow: case ImGuiKey_GamepadDpadDown: return SDLK_DOWN;
+    case ImGuiKey_LeftArrow: case ImGuiKey_GamepadDpadLeft: return SDLK_LEFT;
+    case ImGuiKey_RightArrow: case ImGuiKey_GamepadDpadRight: return SDLK_RIGHT;
+    case ImGuiKey_Enter: case ImGuiKey_GamepadFaceDown: return SDLK_RETURN;
+    case ImGuiKey_Space: return SDLK_SPACE;
+    case ImGuiKey_Escape: case ImGuiKey_GamepadFaceRight: return SDLK_ESCAPE;
+    case ImGuiKey_GamepadFaceLeft: return SDLK_DELETE;
+    default: return SDLK_UNKNOWN;
+    }
+}
+
 MenuPlatform menu_platform(const HostView& view) {
 #ifdef SDL_PLATFORM_ANDROID
     (void)view;
@@ -1576,11 +1590,13 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 left = {{faces(ConsoleGlyph::ok), st.expanded.count(row->id) ? "Less" : "More"}, {faces(ConsoleGlyph::back), "Back"}};
                 break;
             default:
-                left = {{faces(ConsoleGlyph::ok), row->kind == RowKind::action || row->kind == RowKind::entry ? row->label : std::string("OK")},
+                left = {{faces(ConsoleGlyph::ok), !row->ok_hint.empty()                                           ? row->ok_hint
+                                                  : row->kind == RowKind::action || row->kind == RowKind::entry ? row->label
+                                                                                                                : std::string("OK")},
                         {faces(ConsoleGlyph::back), "Back"}};
                 break;
             }
-            if (row->on_back) left.back() = {faces(ConsoleGlyph::back), "Close"};
+            if (row->on_back) left.back() = {faces(ConsoleGlyph::back), row->back_hint.empty() ? std::string("Close") : row->back_hint};
             // (Graphics and Display on the top screen: Y held shows the game.)
             const std::string& root = st.nav.stack().empty() ? std::string() : st.nav.stack().front();
             if (place == ConsolePlace::top && (root == "graphics" || root == "display") && value_row(row->kind))

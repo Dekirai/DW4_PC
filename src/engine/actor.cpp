@@ -1,4 +1,5 @@
 #include "dw4/engine/actor.hpp"
+#include "dw4/sim_math.hpp"
 
 #include "dw4/animation_math.hpp"
 #include "dw4/skinning.hpp"
@@ -23,9 +24,9 @@ BoneTrack blend_bone_track(const BoneTrack& acc, const BoneTrack& state, float w
     // 0x801D10DC-0x801D111C: f2 = 1.0 - w (fsubs), then per axis
     // fmadds acc, f2, (w * t) (fmuls).
     const float rest = 1.0f - weight;
-    r.translation.x = std::fma(acc.translation.x, rest, weight * state.translation.x);
-    r.translation.y = std::fma(acc.translation.y, rest, weight * state.translation.y);
-    r.translation.z = std::fma(acc.translation.z, rest, weight * state.translation.z);
+    r.translation.x = sim::fma(acc.translation.x, rest, weight * state.translation.x);
+    r.translation.y = sim::fma(acc.translation.y, rest, weight * state.translation.y);
+    r.translation.z = sim::fma(acc.translation.z, rest, weight * state.translation.z);
     return r;
 }
 
@@ -163,7 +164,7 @@ float motion_source_time(const Clip& clip, std::int64_t local, bool loop) {
         if (t < 0.0f) return 0.0f;
     }
     const float cycles = std::trunc(t / duration);
-    const float wrapped = std::fma(-cycles, duration, t);
+    const float wrapped = sim::fma(-cycles, duration, t);
     return wrapped > 0.0f ? wrapped : 0.0f;
 }
 

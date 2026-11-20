@@ -288,6 +288,31 @@ void focus_pause() {
     check(parsed("[menu]\npause_unfocused=true\n").pause_unfocused && !parsed("[menu]\npause_unfocused=false\n").pause_unfocused,
           "pause_unfocused: read back on every platform");
 }
+
+// settings.ini [lan] (the LAN page's form, lan_page.hpp): nothing written
+// until used, then the port and the address read back; values out of range
+// keep the defaults.
+void lan_section() {
+    Settings s = parsed("[window]\nwidth=1280\n");
+    check(s.lan_port == 52040 && s.lan_address.empty(), "[lan]: the defaults (--host's port, no address)");
+    s.store();
+    check(!s.ini().get("lan", "port") && !s.ini().get("lan", "address"), "[lan]: nothing written before the page is used");
+    s.lan_port = 61046;
+    s.lan_address = "192.168.1.20:52041";
+    s.store();
+    const auto back = Settings::parse(IniFile::parse(s.ini().text()));
+    check(back.lan_port == 61046 && back.lan_address == "192.168.1.20:52041", "[lan]: the port and the address read back");
+    s.lan_port = 52040;
+    s.lan_address.clear();
+    s.store();
+    check(s.ini().get_or("lan", "port", "") == "52040" && s.ini().get("lan", "address") && s.ini().get_or("lan", "address", "x").empty(),
+          "[lan]: once written the keys stay (back at the defaults)");
+    const auto again = Settings::parse(IniFile::parse(s.ini().text()));
+    check(again.lan_port == 52040 && again.lan_address.empty(), "[lan]: the defaults read back");
+    for (const char* bad : {"80", "1023", "65536", "-5", "x"})
+        check(parsed((std::string("[lan]\nport=") + bad + "\n").c_str()).lan_port == 52040, (std::string("[lan]: a port out of range keeps 52040: ") + bad).c_str());
+    check(parsed(("[lan]\naddress=" + std::string(256, '1') + "\n").c_str()).lan_address.empty(), "[lan]: an address over 255 characters is not read");
+}
 } // namespace
 
 int main() {
@@ -298,6 +323,7 @@ int main() {
         menu_size();
         second_screen();
         focus_pause();
+        lan_section();
     } catch (const std::exception& error) {
         std::cerr << "controls tests failed: " << error.what() << '\n';
         return 1;

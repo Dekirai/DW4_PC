@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.46.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.47.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,6 +57,10 @@ target_sources(dw4_engine PRIVATE src/engine/overflow/rules.cpp src/engine/overf
   src/engine/overflow/field_start.cpp src/engine/overflow/donors.cpp src/engine/overflow/director.cpp
   src/engine/overflow/spawner.cpp src/engine/overflow/abilities.cpp src/engine/overflow/offers.cpp
   src/engine/overflow/human_bot.cpp src/engine/overflow/guardians.cpp src/engine/overflow/gear.cpp)
+# The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
+# "Determinism across platforms"): its own line, so branches that add engine
+# sources above do not meet it.
+target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -109,6 +113,12 @@ set(DW4_ONLINE_PINS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/local/online_pins.txt" CAC
 option(DW4_ONLINE_REQUIRE_PINS "Fail the configure step without DW4Online server pins (release packages)" OFF)
 set(DW4_PIN_LIST "")
 set(dw4_pins_source "DW4_ONLINE_PINS")
+# The pins file's presence is a configure input even while it is missing (the
+# review of det51): a build folder configured without it (a worktree, Gradle's
+# .cxx folder) configures again once the file appears or goes, and its content
+# below once it is there. CMake's glob check runs before every build; the path
+# is a glob pattern here, so it must not contain [ ] * or ?.
+file(GLOB dw4_pins_file_seen CONFIGURE_DEPENDS "${DW4_ONLINE_PINS_FILE}")
 if(NOT DW4_ONLINE_PINS STREQUAL "")
   string(REPLACE "," ";" DW4_PIN_LIST "${DW4_ONLINE_PINS}")
 elseif(EXISTS "${DW4_ONLINE_PINS_FILE}")
@@ -156,6 +166,9 @@ string(REPLACE ";" "," DW4_PINS_JOINED "${DW4_PIN_LIST}")
 if(ANDROID)
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake)
 endif()
+# The simulation's floating-point flags on every compiler and the configure
+# check that they hold (docs/ANDROID.md, "Determinism across platforms").
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/sim_flags.cmake)
 
 # Development tools: IGB inspection and logical resource catalog.
 add_executable(dw4_inspect tools/dw4_inspect.cpp)
@@ -192,11 +205,16 @@ if(BUILD_TESTING)
   # (pad: the PADINPUT redirect of Engine::pads too; online_cameras: the
   # seamless co-op cameras and exits, docs/SEAMLESS.md 4 and 5.2; i18n: the
   # translation catalog, language packs and font additions, docs/L10N.md)
-  foreach(suite gekko_math messenger pad online_cameras i18n)
+  # (msl_math: the MSL routines against the DOL's results, dw4::sim's rules and
+  # the start-up self-test, docs/ANDROID.md "Determinism across platforms")
+  foreach(suite gekko_math msl_math messenger pad online_cameras i18n)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
+  # (The DOL's results at the MSL routines' edges and the exact fmaf ties.)
+  add_test(NAME msl_math_vectors COMMAND dw4_msl_math_tests --vectors "${CMAKE_CURRENT_SOURCE_DIR}/tests/msl_edge_vectors.txt"
+                                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmaf_vectors.txt")
   # The translation lint on synthetic fonts and texts (tools/l10n).
   add_executable(dw4_l10n_lint_tests tests/l10n_lint_tests.cpp)
   target_link_libraries(dw4_l10n_lint_tests PRIVATE dw4_l10n_tools)
@@ -298,12 +316,21 @@ if(BUILD_TESTING)
   add_test(NAME overflow_balance COMMAND dw4_overflow_director_tests balance "${DW4_TEST_DATA}")
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
-  foreach(suite online_cpu_gate online_env online_wire online_session online_api online_story online_lobby)
+  # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
+  foreach(suite online_cpu_gate online_env online_wire online_session online_api online_story online_lobby online_transport)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_online)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The LAN hello over loopback (netplay.cpp, docs/ANDROID.md): one tag on every platform since protocol 51, the update
+  # texts in both host directions against the earlier releases' bytes, two games of this build starting a session.
+  add_executable(dw4_netplay_tests tests/netplay_tests.cpp src/game/netplay.cpp)
+  target_link_libraries(dw4_netplay_tests PRIVATE dw4_online)
+  if(WIN32)
+    target_link_libraries(dw4_netplay_tests PRIVATE ws2_32 iphlpapi)
+  endif()
+  add_test(NAME netplay COMMAND dw4_netplay_tests)
   target_compile_definitions(dw4_online_story_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   # The online character and the cloud backup (asset free, no server).
   add_executable(dw4_online_character_tests tests/online_character_tests.cpp)
@@ -375,7 +402,7 @@ if(DW4_BUILD_APP)
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/overflow_run.cpp src/game/overflow_host.cpp src/game/overflow_driver.cpp
     src/game/overflow_text.cpp src/game/sim_ui.cpp src/game/presentation_actor.cpp src/game/overflow_lobby.cpp src/game/overflow_screens.cpp
-    src/game/online_prompt_ui.cpp)
+    src/game/online_prompt_ui.cpp src/game/lan_page.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
@@ -389,7 +416,7 @@ if(DW4_BUILD_APP)
     VERBATIM)
   endif()
   # F1 Saves > Cloud backup (the online character's lane, docs/SEAMLESS.md 9).
-  target_sources(dw4_game PRIVATE src/game/cloud_backup_panel.cpp)
+  target_sources(dw4_game PRIVATE src/game/cloud_backup_panel.cpp src/game/secret_clipboard.cpp)
   # The release game is a Windows program: a double click opens no console
   # window; its lines go to the starter's pipe or console, else to
   # saves/game.log (src/game/program_output.hpp). Development builds
@@ -417,8 +444,9 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/menu_script.cpp src/game/menu_script_parse.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
-    # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp)
-    target_link_libraries(dw4_game PRIVATE ws2_32 setupapi winusb hid cfgmgr32)
+    # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;
+    # iphlpapi: the LAN page's addresses, netplay.cpp local_addresses)
+    target_link_libraries(dw4_game PRIVATE ws2_32 iphlpapi setupapi winusb hid cfgmgr32)
   endif()
   # Texture pack authoring (docs/TEXTURES.md): dw4_texpack export writes every
   # texture of the game data once under the renderer's pack hash, which it
@@ -447,6 +475,13 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
     target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
     add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
+    # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,
+    # the locks, the question before a running game ends, the requests, each
+    # phase's lines and the trace lines test runs wait for.
+    add_executable(dw4_lan_page_tests tests/lan_page_tests.cpp src/game/lan_page.cpp)
+    target_include_directories(dw4_lan_page_tests PRIVATE src/game)
+    target_link_libraries(dw4_lan_page_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME lan_page COMMAND dw4_lan_page_tests)
     # The console F1 menu's navigation model (focus, pages, buttons, touch).
     add_executable(dw4_console_nav_tests tests/console_nav_tests.cpp src/game/console_nav.cpp)
     add_test(NAME console_nav COMMAND dw4_console_nav_tests)

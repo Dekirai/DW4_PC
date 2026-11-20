@@ -48,6 +48,22 @@ void CloudBackupPanel::set_test(const std::string& account, const std::string& p
     remember_ = false;
     test_login_ = true;
     test_action_ = action;
+    test_stage_ = 1;
+}
+
+void CloudBackupPanel::test_report() {
+    if (test_stage_ == 1 && login_id_ == 0 && (logged_in_ || !login_message_.empty())) {
+        std::printf("cloud backup test: %s\n", logged_in_ ? ("logged in as " + account_name_).c_str() : ("not logged in: " + login_message_).c_str());
+        std::fflush(stdout);
+        test_stage_ = 2;
+    }
+    if (test_stage_ == 3 && cloud_ && !cloud_->message().empty())
+        test_message_ = (cloud_->message_is_error() ? "failed: " : "answer: ") + cloud_->message();
+    if (test_stage_ == 3 && cloud_ && cloud_->busy() == online::cloud::CloudBackup::Busy::none) {
+        std::printf("cloud backup test: %s\n", test_message_.empty() ? "answer: (none)" : test_message_.c_str());
+        std::fflush(stdout);
+        test_stage_ = 4;
+    }
 }
 
 void CloudBackupPanel::ensure_worker() {
@@ -58,7 +74,7 @@ void CloudBackupPanel::ensure_worker() {
     config.client_version = version_;
     // (The game's name, as the Online screens send it: the PC's own name is
     // not sent to the server, where it would stay in the backup's history.)
-    config.device = "DW4_PC";
+    config.device = online::kDeviceName;
     cloud_ = std::make_unique<online::cloud::CloudBackup>(std::move(config));
 }
 
@@ -88,7 +104,7 @@ void CloudBackupPanel::log_in() {
             return;
         }
     if (!*password_) {
-        login_message_ = "Enter the password (this PC has no remembered login for " + account + ").";
+        login_message_ = "Enter the password (" + std::string(kThisMachine) + " has no remembered login for " + account + ").";
         return;
     }
     login_id_ = http_->submit(online::api::login_request(account, password_, version_, protocol_));
@@ -121,7 +137,7 @@ void CloudBackupPanel::poll() {
             }
             if (!login->account.empty()) account_name_ = login->account;
             http_->set_token(login->token);
-            if (remember_ && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
+            if (remember_ && online::tokens_remembered() && !online::save_token(folder_, server_key(http_->endpoint()), account_name_, login->token))
                 login_message_ = "Logged in (the login could not be remembered).";
             else
                 login_message_.clear();
@@ -195,10 +211,12 @@ void CloudBackupPanel::test_step(const save::CardStore& store) {
     if (!refusal_.empty()) return;
     poll();
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     if (test_action_.empty() || !cloud_ || !cloud_->known() || cloud_->busy() != online::cloud::CloudBackup::Busy::none) return;
     const auto action = std::exchange(test_action_, std::string());
     std::printf("cloud backup test: %s\n", action.c_str());
     std::fflush(stdout);
+    test_stage_ = 3;
     if (action == "upload") {
         if (const auto local = store.read(0)) cloud_->upload(*local);
     } else if (action == "download" && cloud_->overview()) {
@@ -218,6 +236,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         return;
     }
     if (std::exchange(test_login_, false)) log_in();
+    test_report();
     ImGui::PushTextWrapPos(0.0f);
     if (!logged_in_) {
         ImGui::TextDisabled("One backup of your local save per online account, plus its five earlier revisions.");
@@ -227,7 +246,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         ImGui::InputText("Account##cloud", account_, sizeof account_);
         ImGui::SetNextItemWidth(field);
         ImGui::InputText("Password##cloud", password_, sizeof password_, ImGuiInputTextFlags_Password);
-        ImGui::Checkbox("Remember me##cloud", &remember_);
+        if (online::tokens_remembered()) ImGui::Checkbox("Remember me##cloud", &remember_);
         ImGui::BeginDisabled(login_id_ != 0);
         if (ImGui::Button("Log in##cloud")) log_in();
         ImGui::EndDisabled();
@@ -306,7 +325,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
 
     // The local side (what an upload would send).
     const auto local = store.read(0);
-    ImGui::Text("This PC's save (slot A): %s", local ? store.describe(0).c_str() : "none");
+    ImGui::Text("%s's save (slot A): %s", kThisMachineStart, local ? store.describe(0).c_str() : "none");
     if (local)
         if (const auto boxes = save::summarize_save(*local))
             for (std::size_t i = 0; i < boxes->size(); ++i) ImGui::TextDisabled("    Box %zu: %s", i + 1, save::describe_box((*boxes)[i]).c_str());
@@ -319,6 +338,7 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         const auto action = std::exchange(test_action_, std::string());
         std::printf("cloud backup test: %s\n", action.c_str());
         std::fflush(stdout);
+        test_stage_ = 3;
         if (action == "upload" && local) cloud.upload(*local);
         else if (action == "download" && overview) cloud.download(0, store, save::backup_folder(store));
     }
@@ -327,10 +347,10 @@ void CloudBackupPanel::draw(const save::CardStore& store, bool available) {
         std::string question;
         if (confirm_ == 1)
             question = overview ? "Replace the cloud backup (revision " + std::to_string(overview->latest.revision) +
-                                      ") with this PC's save? The replaced one stays as an earlier revision."
-                                : std::string("Upload this PC's save as your first cloud backup?");
+                                      ") with " + kThisMachine + "'s save? The replaced one stays as an earlier revision."
+                                : std::string("Upload ") + kThisMachine + "'s save as your first cloud backup?";
         else if (confirm_ == 2)
-            question = "Replace this PC's save with cloud revision " +
+            question = "Replace " + std::string(kThisMachine) + "'s save with cloud revision " +
                        std::to_string(confirm_revision_ ? confirm_revision_ : overview ? overview->latest.revision : 0) +
                        "? The current save is copied to " + save::backup_folder(store).generic_string() + " first.";
         else

@@ -4,6 +4,7 @@
 // instead of SDL_GetBasePath at every caller (on Android it is "./").
 #include <SDL3/SDL.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -15,13 +16,15 @@ inline std::filesystem::path utf8_path(const char* text) {
 }
 } // namespace detail
 
-// What the offline menus call the machine the game runs on ("Offline
-// achievements stay on this PC"): a phone or handheld is no PC. (The online
-// screens' wording is phase D's, docs/ANDROID.md.)
+// What the menus call the machine the game runs on ("Offline achievements
+// stay on this PC", the online screens' "This PC cannot play online"): a
+// phone or handheld is no PC.
 #ifdef SDL_PLATFORM_ANDROID
 inline constexpr const char* kThisMachine = "this device";
+inline constexpr const char* kThisMachineStart = "This device";
 #else
 inline constexpr const char* kThisMachine = "this PC";
+inline constexpr const char* kThisMachineStart = "This PC";
 #endif
 
 // The game's own folder: settings.ini, saves/, mods/ and data/ (the disc
@@ -33,7 +36,12 @@ inline constexpr const char* kThisMachine = "this PC";
 // saves and disc copy (main stops with a message when the external folder
 // cannot be written, app_root_problem). Empty when unknown.
 inline std::filesystem::path app_root() {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+    // The det executable (no app, no Java side): DW4_APP_ROOT or the
+    // current folder.
+    if (const char* root = std::getenv("DW4_APP_ROOT"); root && *root) return detail::utf8_path(root);
+    return std::filesystem::current_path();
+#elif defined(SDL_PLATFORM_ANDROID)
     return detail::utf8_path(SDL_GetAndroidExternalStoragePath());
 #else
     return detail::utf8_path(SDL_GetBasePath());
@@ -55,7 +63,7 @@ inline std::string app_root_problem() {
 // internal files folder (/data/data/org.dw4pc.game/files). The PC: the same
 // as app_root().
 inline std::filesystem::path private_root() {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
     return detail::utf8_path(SDL_GetAndroidInternalStoragePath());
 #else
     return app_root();
@@ -91,6 +99,19 @@ void android_show_text_input(int input_type, int x, int y, int w, int h);
 // .surfaceDestroyed asks nativeGamePaused), so a long pass (a stage load)
 // never draws into a released surface.
 void android_note_game_paused(bool paused);
+// The online client's transport on Android (docs/ANDROID.md, "The online
+// transport"): the HTTPS backend of online/http.hpp (OnlineHttps.java:
+// HttpsURLConnection with the pins through JNI) and the remembered logins'
+// protection of online/token_store.hpp (OnlineTokens.java: the Android
+// Keystore). Called once at the start of main on SDL's thread; false (with a
+// log line) when Java is not reachable, and the online client then stays
+// without a transport (online/cpu_gate.hpp refuses with its texts).
+bool android_register_online_transport();
+// A secret (an account's recovery code) into the clipboard marked sensitive
+// (DW4Activity.copySecretText: ClipDescription.EXTRA_IS_SENSITIVE, so the
+// system's copy preview and the keyboards' clipboard history leave it out);
+// false when Java is not reachable.
+bool android_copy_secret(const std::string& text);
 #endif
 
 } // namespace dw4::game

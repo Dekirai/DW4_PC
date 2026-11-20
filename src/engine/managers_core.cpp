@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/animation_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
@@ -24,10 +25,8 @@ namespace dw4::engine {
 std::uint64_t scaled_clock(std::int64_t world, float scale) {
     const auto coarse = static_cast<std::uint32_t>(static_cast<std::uint64_t>(world) >> 18);
     const float scaled = static_cast<float>(coarse) * scale;
-    std::int64_t integer;
-    if (scaled >= 0x1p63f) integer = std::numeric_limits<std::int64_t>::max();
-    else if (scaled <= -0x1p63f) integer = std::numeric_limits<std::int64_t>::min();
-    else integer = static_cast<std::int64_t>(scaled);
+    // (Saturated; NaN gives INT64_MIN as x86 did: sim::to_i64.)
+    const std::int64_t integer = sim::to_i64(scaled);
     return static_cast<std::uint64_t>(integer) << 18;
 }
 
@@ -68,7 +67,7 @@ bool timer_expired(const NodeTimer& timer, std::int64_t world) { return timer.en
 std::int64_t frames_to_time(float frames) {
     if (frames == 0 || !std::isfinite(frames)) return 0;
     const float scaled = 1000000000.0f * frames;
-    return static_cast<std::int64_t>(scaled / 60.0f);
+    return sim::to_i64(scaled / 60.0f); // (a product beyond float's range is infinite: saturated)
 }
 
 namespace {
@@ -320,7 +319,7 @@ void CameraManager::add_info(Engine& engine, const ObjectView& info) {
             p.name = p.nodes.back()->name;
             demo = std::move(p);
             demo_duration = data.i64(3);
-            if (demo_duration <= 0) demo_duration = std::int64_t(data.f32(4) * 1e9f);
+            if (demo_duration <= 0) demo_duration = sim::to_i64(data.f32(4) * 1e9f);
         }
     }
     std::optional<BoxData> box;
@@ -382,7 +381,7 @@ Vec3f translation_of(const Mat4& m) { return {m(3, 0), m(3, 1), m(3, 2)}; }
 // nine rotation entries; the translation stays).
 void blend_transform(Mat4& live, const Mat4& saved, const Mat4& goal, float t) {
     const Vec3f a = translation_of(saved), b = translation_of(goal);
-    set_translation(live, {std::fma(t, b.x - a.x, a.x), std::fma(t, b.y - a.y, a.y), std::fma(t, b.z - a.z, a.z)});
+    set_translation(live, {sim::fma(t, b.x - a.x, a.x), sim::fma(t, b.y - a.y, a.y), sim::fma(t, b.z - a.z, a.z)});
     try {
         const auto q = dw4::original_quaternion_nlerp(dw4::original_matrix_rotation(saved.m),
                                                       dw4::original_matrix_rotation(goal.m), t);
@@ -484,7 +483,7 @@ void CameraManager::update_player_box(Engine& engine, CameraRam& ram, int slot, 
             blend_transform(pb.target, pb.saved_target, box.targets[k]->matrix, t);
             if (!pb.hokan) timer_start(pb.hokan.emplace(), engine.time());
             const float frames = timer_frames(*pb.hokan, engine.time());
-            pb.blend = pb.centre_moved ? pb.blend + frames : std::fma(1.5f, frames, pb.blend);
+            pb.blend = pb.centre_moved ? pb.blend + frames : sim::fma(1.5f, frames, pb.blend);
         }
     }
     if (ram.shake) {
@@ -592,7 +591,7 @@ void CameraManager::update_box(Engine& engine, CameraRam& ram) {
             blend_transform(target->matrix, saved_target_, box.targets[k]->matrix, t);
             if (!ram.hokan) timer_start(ram.hokan.emplace(), engine.time());
             const float frames = timer_frames(*ram.hokan, engine.time());
-            blend_ = centre_moved_ ? blend_ + frames : std::fma(1.5f, frames, blend_); // fadds / fmadds
+            blend_ = centre_moved_ ? blend_ + frames : sim::fma(1.5f, frames, blend_); // fadds / fmadds
         }
     }
     // DW4_TRACE_CAMERA: blend, boxes, moved flag, the players' centre and
@@ -631,7 +630,7 @@ void CameraManager::update_box(Engine& engine, CameraRam& ram) {
             ++shake.index;
             if (shake.index >= shake.pattern.size()) shake.index = 0;
             if (!shake.one) shake.one.emplace();
-            timer_start(*shake.one, now, std::int64_t(1.0e9f * shake.step / 60.0f));
+            timer_start(*shake.one, now, sim::to_i64(1.0e9f * shake.step / 60.0f));
         }
         if (timer_expired(shake.all, now)) {
             set_translation(eye->matrix, shake.eye);
@@ -728,7 +727,7 @@ bool CameraManager::command(Engine& engine, Ram& base, std::string_view command,
         shake.total = packet.real(2);
         // 0x802F3DF4: 8031DE44 (re)starts "SHAKEALL" with (int64)(1e9f *
         // total / 60f); 0x802F3E00 removes "SHAKEONE", so the first update steps.
-        timer_start(shake.all, engine.time(), std::int64_t(1.0e9f * shake.total / 60.0f));
+        timer_start(shake.all, engine.time(), sim::to_i64(1.0e9f * shake.total / 60.0f));
         shake.one.reset();
         ram.shake = std::move(shake);
         return true;
@@ -883,7 +882,11 @@ std::uint64_t CameraManager::player_box_hash() const {
         }
     };
     auto mix_value = [&](auto value) { mix(&value, sizeof value); };
-    auto mix_matrix = [&](const Mat4& m) { mix(m.m.data(), sizeof(float) * m.m.size()); };
+    // (A float's NaN canonical, as every hash: x86 and AArch64 make different NaNs.)
+    auto mix_float = [&](float value) { mix_value(sim::canonical(value)); };
+    auto mix_matrix = [&](const Mat4& m) {
+        for (const float v : m.m) mix_float(v);
+    };
     mix_value(viewer_events_);
     mix_value(demo_event_);
     for (const auto& pb : player_box_) {
@@ -891,7 +894,7 @@ std::uint64_t CameraManager::player_box_hash() const {
         if (!pb.started) continue;
         for (float v : {pb.centre.x, pb.centre.y, pb.centre.z, pb.blend, pb.shake_eye.x, pb.shake_eye.y, pb.shake_eye.z,
                         pb.shake_target.x, pb.shake_target.y, pb.shake_target.z})
-            mix_value(v);
+            mix_float(v);
         mix_value(pb.centre_moved);
         mix_value(pb.box);
         mix_value(pb.previous_box);
@@ -899,11 +902,11 @@ std::uint64_t CameraManager::player_box_hash() const {
         for (const Mat4* m : {&pb.saved_eye, &pb.saved_target, &pb.pivot, &pb.eye, &pb.target}) mix_matrix(*m);
         mix_value(pb.hokan.has_value());
         if (pb.hokan) {
-            mix_value(pb.hokan->scale);
+            mix_float(pb.hokan->scale);
             mix_value(pb.hokan->bias);
             mix_value(pb.hokan->end);
             mix_value(pb.hokan->saved_world);
-            mix_value(pb.hokan->cached_frames);
+            mix_float(pb.hokan->cached_frames);
             mix_value(pb.hokan->previous);
         }
     }
@@ -1442,7 +1445,7 @@ std::int64_t cri_ticks(std::int64_t ns) { return ns / 1000 * 486 + ns % 1000 * 4
 // -90.4 dB on).
 float out_gain(int volume) {
     volume = std::clamp(volume, -999, 0);
-    return volume <= -904 ? 0.0f : std::pow(10.0f, float(volume) / 200.0f);
+    return volume <= -904 ? 0.0f : dw4::sim::pow(10.0f, float(volume) / 200.0f);
 }
 
 using sndf::mix_level;
@@ -2110,7 +2113,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         for (int j = 0; j < n; ++j)
             for (int c = 0; c < 2; ++c) main[std::size_t(2 * j + c)] += float(back->data()[std::size_t(c * n + j)]);
         std::array<std::int32_t, 2 * n> words{};
-        for (std::size_t i = 0; i < words.size(); ++i) words[i] = std::int32_t(std::floor(sends[i] + 0.5f));
+        for (std::size_t i = 0; i < words.size(); ++i) words[i] = sim::to_i32(std::floor(sends[i] + 0.5f));
         aux_a_.end_frame(words);
     }
 
@@ -3406,7 +3409,7 @@ bool HitLandManager::deliver(Engine& engine, DelivRam& ram, std::string_view com
                 // now and then, which a wall slide carries on (Dolphin
                 // CHECKWALL log, stag0204).
                 Vec3f direction{current.x - ram.previous.x, 0.0f, current.z - ram.previous.z};
-                const float length = gekko::sqrt_newton(std::fma(direction.z, direction.z, std::fma(direction.x, direction.x, 0.0f)));
+                const float length = gekko::sqrt_newton(sim::fma(direction.z, direction.z, sim::fma(direction.x, direction.x, 0.0f)));
                 direction = direction * (1.0f / length);
                 answer.vectors.push_back(direction);
             }
@@ -3549,7 +3552,7 @@ bool ParticleCtrlManager::command(Engine& engine, Ram& base, std::string_view co
             auto rotate = [&](int axis, float angle) {
                 if (angle == 0.0f) return;
                 Mat4 q;
-                const float c = std::cos(angle), s = std::sin(angle);
+                const float c = dw4::sim::cos(angle), s = dw4::sim::sin(angle);
                 if (axis == 0) { q(1, 1) = c; q(1, 2) = s; q(2, 1) = -s; q(2, 2) = c; }
                 else if (axis == 1) { q(0, 0) = c; q(0, 2) = -s; q(2, 0) = s; q(2, 2) = c; }
                 else { q(0, 0) = c; q(0, 1) = s; q(1, 0) = -s; q(1, 1) = c; }
@@ -3702,7 +3705,7 @@ void PassiveManager::clear_stage(Engine&) { rams_.clear(); }
 bool GameSystem::script_call(Engine& engine, const std::string& method, std::span<const Lua4Value> args,
                              std::vector<Lua4Value>& out) {
     auto arg_int = [&](std::size_t i, int fallback = 0) {
-        return i < args.size() && args[i].type() == Lua4Type::Number ? int(args[i].as_number()) : fallback;
+        return i < args.size() && args[i].type() == Lua4Type::Number ? int(sim::to_i32(args[i].as_number())) : fallback;
     };
     // A DW4_CARD_RECORD test character is in place before the stage scripts
     // pick the player models.

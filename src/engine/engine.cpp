@@ -1,4 +1,6 @@
 #include "dw4/engine/engine.hpp"
+#include "dw4/sim_math.hpp"
+#include "dw4/sim_format.hpp"
 #include "online_detail.hpp"
 #include "dw4/engine/online_membership.hpp"
 
@@ -53,8 +55,7 @@ void parse_packet_arguments(std::string_view text, Packet& packet) {
             }
             case 'V': {
                 Vec3f v{};
-                std::string copy(piece.substr(1));
-                std::sscanf(copy.c_str(), " < %f , %f , %f > ", &v.x, &v.y, &v.z);
+                dw4::sim::parse_vector_text(piece.substr(1), v.x, v.y, v.z);
                 packet.vectors.push_back(v);
                 break;
             }
@@ -907,7 +908,12 @@ std::uint64_t Engine::fingerprint() {
             h *= 0x100000001b3ull;
         }
     };
-    auto mix_value = [&](auto value) { mix(&value, sizeof value); };
+    // (A NaN is hashed as the canonical quiet NaN: x86 and AArch64 make
+    // different ones, dw4/sim_math.hpp.)
+    auto mix_value = [&](auto value) {
+        if constexpr (std::is_floating_point_v<decltype(value)>) value = sim::canonical(value);
+        mix(&value, sizeof value);
+    };
     mix_value(frame_);
     mix_value(time_);
     mix(stage_name_.data(), stage_name_.size());

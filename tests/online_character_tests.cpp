@@ -4,7 +4,8 @@
 // machine with a scripted HTTP worker: create, If-Match, the newest save
 // winning while one is in flight, unchanged saves skipped, 409 (stop, keep the
 // local cache, reload the server's character), a record of another
-// character, retries after 429 and network errors, the recovery of an unsent
+// character, retries after 429 and network errors (a lost answer's save again
+// first when a newer one waits), the recovery of an unsent
 // save at the next room entry.
 #include "online/achievement_api.hpp"
 #include "online/character.hpp"
@@ -356,6 +357,48 @@ void retries_and_recovery() {
 // skipped silently (another UNIQUE) or, with the UNIQUE the frame count gave
 // the old one too, overwrote it. Now the new game is never uploaded and the
 // player is told at once; a Game Start with the card's character saves again.
+// A save in flight whose answer is lost (the server wrote it: revision 4) while a newer one waits: the lost one goes
+// again first on its own base revision (the server's replay rule answers it with 4), then the newer one on 4. The newer
+// one on 3 would have met the write as a 409 and stopped the uploads ("saved on another PC").
+void lost_answer_with_a_newer_save_waiting() {
+    const OnlineCard card(fresh_folder("lost"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error);
+    sync.tick(0);
+    const auto first = make_record(8, 5), second = make_record(8, 6);
+    sync.auto_save(first, CharacterSync::Why::stage_change);
+    auto [id, put] = http.take();
+    check(body_record(put) == first && header(put, "If-Match") == "\"3\"", "the first save goes on 3");
+    sync.auto_save(second, CharacterSync::Why::stage_change);
+    check(http.sent.empty(), "the second waits for the first's answer");
+    sync.on_response(id, answer(0, ""));
+    check(!sync.idle() && sync.status_text().find("saving") != std::string::npos, "still saving after the lost answer");
+    sync.auto_save(second, CharacterSync::Why::stage_change);
+    check(http.sent.empty(), "a save meanwhile waits too");
+    sync.tick(15);
+    auto [id2, again] = http.take();
+    check(body_record(again) == first && header(again, "If-Match") == "\"3\"", "the lost save goes again first, on 3");
+    check(http.sent.empty(), "one at a time");
+    sync.on_response(id2, answer(200, "{\"revision\":4}"));
+    auto [id3, next] = http.take();
+    check(body_record(next) == second && header(next, "If-Match") == "\"4\"", "then the newer save on 4");
+    sync.on_response(id3, answer(200, "{\"revision\":5}"));
+    check(sync.idle() && !sync.blocked() && sync.revision() == 5, "both saved, nothing blocked");
+    // A rate limit (429) wrote nothing: the newest save goes alone.
+    sync.auto_save(make_record(8, 7), CharacterSync::Why::stage_change);
+    auto [id4, p4] = http.take();
+    (void)p4;
+    sync.auto_save(make_record(8, 8), CharacterSync::Why::stage_change);
+    sync.on_response(id4, answer(429, "{\"code\":\"rate_limited\"}"));
+    sync.tick(40);
+    auto [id5, p5] = http.take();
+    check(body_record(p5) == make_record(8, 8) && header(p5, "If-Match") == "\"5\"", "after 429 the newest save goes");
+    (void)id5;
+    std::filesystem::remove_all(card.folder());
+}
+
 void new_game_beside_the_online_character() {
     const OnlineCard card(fresh_folder("foreign"));
     FakeHttp http;
@@ -772,6 +815,7 @@ int main() {
         new_character();
         save_room_and_conflict();
         retries_and_recovery();
+        lost_answer_with_a_newer_save_waiting();
         new_game_beside_the_online_character();
         the_title_decides_at_the_game_start();
         replaced_by_another_pc();

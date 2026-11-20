@@ -27,6 +27,8 @@
 //   shot NAME                   NAME.bmp beside --screenshot's file (and NAME_screen2.bmp)
 //   expect focus ROW | page PATH | value ROW TEXT | setting SECTION.KEY VALUE | log TEXT
 //          | open | closed | dialog KIND
+//   waitlog MS TEXT             until a log line since the last expect / waitlog holds TEXT
+//                               (a LAN page's "lan: ..." lines); a failed expect after MS
 //
 // A failed expect logs "menu script: FAILED line N: ..."; at the end the
 // run quits (exit code 3 when an expect failed).
@@ -45,7 +47,7 @@ class ConsoleMenu;
 struct HostView;
 
 struct MenuCommand {
-    enum class Kind : std::uint8_t { wait, waitms, pad, stick, key, back, f1, tap, longpress, drag, type, shot, expect, screen2 };
+    enum class Kind : std::uint8_t { wait, waitms, pad, stick, key, back, f1, tap, longpress, drag, type, shot, expect, screen2, waitlog };
     Kind kind = Kind::wait;
     int line = 0;
     std::string name;              // pad: the button; key: its name; expect: what; shot / type: the text
