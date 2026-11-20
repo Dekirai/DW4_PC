@@ -210,7 +210,12 @@ and 30 reworded. The PS2 has 122 English texts with no counterpart in the
 catalog (63 memory card, 30 reworded database texts, 29 reworded dialogue).
 
 A spot check of 30 random aligned rows (and of the fuzzy rows) found every
-German text to be the translation of its catalog text.
+German text to be the PAL text at that object. The PAL German has a few errors
+of its own: other numbers or floor names than the English, an item's rank
+letter copied from the line before, two shop prompts that ask to sell instead
+of buy and a Yes option that reads as No. Alignment cannot see meaning: the
+importer checks numbers, rank letters and tokens, lists every text with
+several translations, and takes a local list of overrides (section 7).
 
 ## 5. What the German PS2 data needs from the port
 
@@ -222,10 +227,13 @@ German text to be the translation of its catalog text.
   of the PAL German lost its START glyph, and a few texts carry other button or
   icon glyphs than the English; the lint rejects those (below), so the importer
   must leave them to the fan catalog.
-* **Memory card texts.** The PAL memory card texts describe the PS2 card and
+* **Memory card texts.** Most PAL memory card texts describe the PS2 card and
   use the platform term cells; 37 German texts contain such cells. They do not
-  fit the GameCube's memory card flow: the importer skips the `memcard` class
-  (the fan catalog keeps it).
+  fit the GameCube's memory card flow. The others (options, difficulty,
+  Digimon creation and naming, the save and quit questions) have the
+  GameCube's English at their own object: the importer takes a memory card
+  text only there (exact or normalized, no platform cells, not blank), the
+  fan catalog keeps the rest.
 * **Line widths.** The PAL layouts are the GameCube boxes. The PS2 NORMAL font
   has the GameCube's advances (ASCII median ratio 1.000); its MINIMUM font has
   metrics of its own, a median 4 % wider than the GameCube's MINIMUM (0.66 x
@@ -267,7 +275,8 @@ image; the repository holds only the tool:
     python -I tools/l10n/ps2_pal_import.py --iso <the PS2 image> --data <extracted GC disc> \
         --source work/l10n/source/game_en.tsv --lang de --fan local/lang/de/game_fan.tsv \
         --out local/lang/de/game.tsv --report work/l10n_ps2/out/de_report.txt \
-        --l10n-tool build/Game/dw4_l10n.exe [--language-ini "Deutsch (PAL-Übersetzung)"] \
+        --l10n-tool build/Game/dw4_l10n.exe [--overrides local/l10n/ps2_overrides_de.tsv] \
+        [--glossary local/l10n/ps2_glossary_de.tsv] [--language-ini "Deutsch (PAL-Übersetzung)"] \
         [--accept-reworded] [--low-priority]
 
 * **Inputs.** `--iso` is read in place (sections 1 to 3: the ISO 9660 root,
@@ -275,70 +284,117 @@ image; the repository holds only the tool:
   next to it). `--data` is the extracted GameCube disc every l10n tool takes:
   its `usa_pack` objects and database cells are the catalog texts' sources.
   `--source` is the export (`dw4_l10n export`, [L10N.md](L10N.md) section 5).
-  `--fan` is the catalog to keep where the disc has no usable text (back the
-  fan translation up as `game_fan.tsv` before writing `game.tsv` over it).
-  Standard library only; `--low-priority` runs it and `dw4_l10n` at idle
-  priority. The whole run takes seconds.
+  `--fan` is the catalog to keep where the disc has no usable text: keep the
+  fan translation as a file of its own (`game_fan.tsv`) and write `game.tsv`
+  beside it. Standard library only; `--low-priority` runs it and `dw4_l10n` at
+  idle priority. The whole run takes seconds.
+* **Refused inputs** (exit 1 with a message, nothing written): an image whose
+  language packs are English copies (more than half of the pack texts equal
+  the `eng` pack's: the GameCube disc, section 2, and presumably the US PS2
+  disc); a `--data` folder without most of the sources the export names (no
+  `usa_pack` texts, another disc); `--fan` naming the `--out` file, or a
+  `--fan` file this tool wrote (rows noted `ps2 ...`): a second run on its own
+  output would lose the fan rows of every text the disc covers; a damaged
+  container (ISO 9660, AFS or IGB records outside their data).
 * **Matching** (section 4): per catalog text, the PS2 `eng` text at its
-  sources: exact, normalized, loose, elsewhere, or **platform wording** (the
-  PS2 only added "button" / "buttons" / "stick" / "the" after a button glyph,
-  so the translation says the same). The translation is the language pack's
-  text at the matched places; several different ones give the content row
+  sources: exact, normalized, loose (letters and digits, accents ignored),
+  elsewhere, **platform wording** (the PS2 only added "button" / "buttons" /
+  "stick" / "the" after a button glyph) or **minor wording** (the PS2 only
+  exchanged an article or "when" / "as"): the translation says the same. The
+  translation is the language pack's text at the matched places (a text of
+  blanks only does not count); several different ones give the content row
   (the most frequent; a tie keeps the export's first place) plus
   `<stage>/<mswkName>` id rows for the places with another one (pack strings
-  only: a database text has one translation).
+  only: a database text has one translation). A memory card text is matched
+  only exactly (or normalized) at its own object.
+* **Checks of the official text** (a variant that fails is dropped, a text
+  with none left goes to the fan row): kana or kanji cells left after the
+  glyph-slot decoding (platform terms: the whole text), a lost closing `:`
+  (the game appends a value), other button / icon tokens than the English
+  (same ones, same order: the engine would reject the row), other numbers
+  than the English (digits outside tokens; thousands separators and leading
+  zeros ignored; a number written out on one side, "five" / "5", "zehn" /
+  "10", counts as the same), other Greek rank letters (α to ε).
+* **Overrides** (`--overrides`, a local file: it holds game text): one line
+  per English text (token form, trailing spaces kept), a tab, then `fan` (the
+  fan row), `official` (the official text although its numbers or Greek
+  letters differ: the same statement in other digits) or
+  `place:<stage>/<mswkName>` (the official text at that GameCube object, for
+  every place of the text: settles a text whose variants differ in meaning).
+  `#` starts a comment. Overrides that name no export text or point at no text
+  are listed in the report.
+* **Glossary** (`--glossary`, a local file): one Python regular expression, a
+  tab and its replacement per line, applied in order to the fan rows that
+  stand in for official texts (not to card names, not to fan rows outside the
+  export), so the fan rows use the PAL German's terms in lists that mix both
+  (a skill's name, equipment line labels, LP for HP). The lint checks the
+  result like an official row (a squeeze flag where it asks for one, the fan
+  row as written where it rejects it).
 * **Left to the fan catalog** (English where it has no row): memory card texts
-  (the PAL ones describe the PS2 card), card names (not translated on the
-  disc), texts the PS2 **reworded** (fuzzy; `--accept-reworded` takes them
-  anyway), texts with no counterpart or another text at their place, texts
-  with kana or kanji cells left after the glyph-slot decoding (platform
-  terms), a text that lost the `:` the game appends a value to, and texts the
-  lint rejects. A string is never mixed: it is the official text or the fan
-  row as a whole. Fan rows for texts outside the export stay.
+  whose PS2 English differs (the PAL ones describe the PS2 card), card names
+  (not translated on the disc), texts the PS2 **reworded** (fuzzy;
+  `--accept-reworded` takes them anyway), texts with no counterpart or
+  another text at their place, texts whose official text fails the checks or
+  the lint. A string is never mixed: it is the official text or the fan row
+  as a whole. Fan rows for texts outside the export stay.
 * **Codes.** Glyph slots become their letters, CR LF `{BR}`, the button and
   icon glyphs their tokens, `あ` / `い` `/` / `;` (the Italian and Spanish packs'
   slash cell `・` too), database bytes go through the game's Shift-JIS table.
 * **Layout** (with `--l10n-tool`): `dw4_l10n wrap` then `lint --all`, repeated
-  until nothing changes. A wrap is taken for an official text only when it
-  moves line breaks and nothing else, and never one that joins a word the text
-  hyphenates at a line break ("Haus-{BR}tür" would read
-  "Haus- tür"); a text that fits only with a squeeze gets the lint's
-  `squeeze=` flag; an error (too wide, too many lines, other button / icon
-  tokens than the English, a missing glyph) moves the content row to the next
-  official variant or to the fan row, and drops an id row. The wording is
-  never edited. The final lint report is written beside the report
-  (`--lint-report`).
+  until nothing changes. A wrap is taken for an official text (or a glossary
+  fan row) only when it moves line breaks and nothing else: a word the text
+  hyphenates at a line break stays joined to the next word ("Haus-{BR}tür"
+  never becomes "Haus- tür", "Level-{BR}2" never "Level- 2"), blank lines and
+  leading / trailing breaks stay. A text that fits only with a squeeze gets
+  the lint's `squeeze=` flag; an error (too wide, too many lines, a missing
+  glyph) moves the content row to the next official variant or to the fan
+  row, and drops an id row. The wording is never edited. The final lint report
+  is written beside the report (`--lint-report`). **Exit status** 1 when the
+  final lint does not pass or the passes do not settle; without `--l10n-tool`
+  the widths are not checked (a warning says so; the token check runs anyway).
 * **Output.** `game.tsv` with the export's revision; the notes column says
-  `ps2 <match>` or `fan ...`. The report (`--report`, default
-  `<out>.report.txt`) lists every catalog text with its origin and reason, the
-  counts, database codes outside the game table, characters the font lacks,
-  the moved line breaks, the refused wraps, the squeezes and the rejections.
-  Both are derived from the game: keep them local. `--language-ini NAME`
-  writes `language.ini` beside the output: the committed one
-  (`data/lang/<code>/`) with another name, which the build copies over it
-  (`cmake/copy_lang.cmake` copies `local/lang/<code>/*.ini` after `data/`).
+  `ps2 <match>` or `fan ...` (`fan ... glossary` with glossary terms). The
+  report (`--report`, default `<out>.report.txt`) lists every catalog text with
+  its origin and reason, the counts, database codes outside the game table,
+  characters the font lacks, every text with several official translations
+  (each variant with its places, for a look at their meaning), the variants the
+  checks dropped, the overrides used and not applied, the glossary rows, the
+  moved line breaks, the refused wraps, the squeezes and the rejections. Both
+  are derived from the game: keep them local. `--language-ini NAME` writes
+  `language.ini` beside the output: the committed one (`data/lang/<code>/`)
+  with another name, which the build copies over it (`cmake/copy_lang.cmake`
+  copies `local/lang/<code>/*.ini` after `data/`; keep the overrides and the
+  glossary outside `local/lang/`, e.g. in `local/l10n/`).
 * **Spanish and Italian.** `--lang es` / `--lang it` run the same path (no fan
   catalog: English where the disc has nothing usable); with `--language-ini`
   they become local packs of their own (`local/lang/es/`, `local/lang/it/`).
 * **Tests**: `python -I tests/test_ps2_pal_import.py` builds ISO 9660, AFS and
   IGB containers with made-up strings in memory (no game data).
 
-On the owner's disc (corpus `44d775ae...`, 4,512 texts): German 4,286 official
-(4,266 exact, 1 normalized, 1 loose, 18 platform wording), 226 fan (138 memory
-card, 39 reworded, 24 card names, 24 rejected by the lint, 1 lost `:`), none
-English; 31 id rows; 7 texts with moved line breaks, 1 refused wrap, 90
-squeeze flags (68 of them 0.97 to 0.99, 6 at 0.90). Lint of the result: 4,403
-OK, 93 squeezed, 50 warnings (26 other leading or trailing `{BR}`s than the
-English and 23 other numbers, 2 of them both; 3 fan rows outside the corpus),
-no errors. The 24 rejected official texts: 6 with other button / icon tokens
-than the English (one lost its START glyph), 16 too wide for their box (status
-labels, staff names, equipment lines), 2 with a line more than their one-line
-box. Italian: 4,295 official, 217 English (16 rejected: 8 tokens, 8 too wide);
-Spanish: 4,224 official, 288 English (87 rejected: 71 tokens or their order,
-16 too wide); both lint clean.
+On the owner's disc (corpus `44d775ae...`, 4,512 texts), with a local list of
+5 overrides (3 `place:` for the two shop prompts and the donation choice, 2
+`official`) and 19 glossary rules: German 4,348 official (4,320 exact, 3
+normalized, 2 loose, 18 platform wording, 2 minor wording, 3 override), 164
+fan (72 memory card texts with other PS2 English, 36 reworded, 24 card names,
+18 rejected by the lint, 6 other button / icon tokens, 4 other numbers, 1
+other rank letter, 1 blank, 1 with platform cells, 1 lost `:`), none English;
+29 id rows; 51 texts with several official translations in the report; 42 fan
+rows with glossary terms (1 more kept as written: too wide with them); 8
+texts with moved line breaks, 1 refused wrap, 95 squeeze flags.
+Lint of the result: 4,400 OK, 98 squeezed, 46 warnings (26 other leading or
+trailing `{BR}`s than the English and 19 other numbers, 2 of them both: the
+19 are written-out numbers, thousands separators, leading zeros and the two
+overridden texts; 3 fan rows outside the corpus), no errors. Of the 138 memory
+card texts 64 are official now (options, difficulty, Digimon creation and
+naming, the save and quit questions). Italian: 4,360 official, 152 English;
+Spanish: 4,287 official, 225 English (71 of them other tokens or their order);
+both lint clean, no overrides.
 
-With that German catalog (a Release build of this tool's branch, every run
-hidden and muted): every test run read "game.tsv 4546 texts, 0 rejected"; the
+The catalog after these checks passes `dw4_l10n lint` (which reads it with
+the engine's own catalog parser) with no row rejected. The in-game checks
+below ran with the catalog before them (4,286 official texts, 31 id rows; a
+Release build of this tool's branch, every run hidden and muted); a rerun with
+the current one is open: every test run read "game.tsv 4546 texts, 0 rejected"; the
 save state suite (work/dref/checks/st, its 17 cases one after another) 17/17
 identical after loading; det.sh's new game into dng101b1, both runs
 fingerprint 4004f056 and audio 396cb219, as in English (the text never reaches
