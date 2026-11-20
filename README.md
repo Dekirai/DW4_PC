@@ -36,8 +36,10 @@ original engine are still missing, so you may meet differences or bugs (please
 [known limits](docs/PLAYER_GUIDE.md#known-limits); developers find the plan in
 the [roadmap](https://github.com/Dekirai/DW4_PC/blob/main/docs/ROADMAP.md).
 
-Windows only for now. An Android version is in development (tested on the AYN
-Thor handheld); it is not released yet and has no date.
+Windows and, since release 0.2.2, Android: the APK is made for the AYN Thor
+handheld (Android 13; other Android devices may work but are not supported).
+It plays the same game with the same saves, online, LAN and the cloud backup
+together with PCs ([Android](#android-ayn-thor) below).
 
 ## Highlights
 
@@ -71,7 +73,7 @@ Thor handheld); it is not released yet and has no date.
 | Requirement | Details |
 | --- | --- |
 | **Game** | Digimon World 4, USA disc (`GDJEB2`, revision 0), from a disc you own: an `.iso` / `.gcm` image, a Dolphin `.rvz` image or a folder extracted with Dolphin. Disc images of other regions or revisions are refused; an extracted folder must come from the USA disc as well. |
-| **System** | 64-bit Windows (developed and tested on Windows 11). Nothing else to install: no Visual C++ runtime, no .NET. |
+| **System** | 64-bit Windows (developed and tested on Windows 11). Nothing else to install: no Visual C++ runtime, no .NET. Or the AYN Thor (Android 13 or newer, 64-bit ARM, OpenGL ES 3.0) with the APK. |
 | **Graphics** | A graphics card and driver with OpenGL 3.3. |
 | **Disk space** | About 15 MB. An `.rvz` image is converted once into a full disc image next to the program: about 1.4 GB more. |
 | **Online play** | An internet connection and a free account (made in the game). The game computes the original's math itself on every machine, so the CPU no longer matters; it checks that math once at start-up, and if the check fails on a PC the game says so after you log in. Offline play is not affected. |
@@ -97,6 +99,38 @@ online server needs a newer version, the game says *Update required*.
 ### Uninstalling
 
 Back up `saves\`, then delete the folder.
+
+### Android (AYN Thor)
+
+1. Under *Assets* of the same release, download
+   `DW4_PC-<version>-android-arm64.apk` onto the Thor (or copy it there from
+   a PC) and open it; Android asks once to allow installing apps from that
+   source (the browser or the file manager). Or from a PC with USB debugging:
+   `adb install DW4_PC-<version>-android-arm64.apk`.
+2. Start *DW4_PC*. The first start asks for the disc image (`.iso`, `.gcm` or
+   `.rvz`; an extracted folder cannot be picked on Android) and copies it into
+   the app's own folder (about 1.4 GB: keep that much free); the image you
+   picked can be deleted afterwards. Saves and `settings.ini` live in
+   `Android/data/org.dw4pc.game/files` of the device's storage.
+3. Play with the Thor's controller; the *Back* button (or a tap on the menu
+   button right of the picture, or in the top right corner) opens the F1 menu.
+
+**Updating:** install the newer APK over the installed one (open it, or `adb
+install -r`). Android keeps the app's data: the disc copy, the saves and the
+settings stay. Never uninstall to update: uninstalling deletes the app's
+folder with the disc copy and the saves.
+
+**Once, if you had a test build** of the Android version (an APK from before
+0.2.2: those were signed with a debug key, so Android refuses to install the
+release over them): keep your save first. F1 > Saves > *Cloud backup* uploads
+it to your online account; or copy the app's folder to a PC (`adb pull
+/sdcard/Android/data/org.dw4pc.game/files`: the saves, `settings.ini`,
+`lang/`, `mods/`; the disc copy can be imported again). Then uninstall the
+test build and answer *no* when Android asks whether to keep the app's data,
+install the release APK and start it once (it imports the disc again), and
+download the save from the cloud backup (or put the files back:
+[RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
+section 4). Log in to the online account again afterwards.
 
 ## First start
 
