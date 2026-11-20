@@ -987,7 +987,8 @@ and a run paid 5 % of its 4,300-6,300 defeats at DW4's level band: 13,000-23,000
 
 All values are in `Tuning`'s "late run's balance table" (overflow_director.hpp), each with a request key; the S0
 keys of the notes give main's run hash again (52e34d6ed1cbaebd, kite Agumon seed 1; c47b55c29e20d031, kite
-Dorumon seed 1; since the review of revision 2 also `form_finale=none form_taken=none`). Nothing changes before
+Dorumon seed 1; since the review of revision 2 also `form_finale=none form_taken=none`, since the per-form
+follow-up `form_finale_taken=none`). Nothing changes before
 9:00 (the p0 minute lines 1-8 are main's with the defaults too: the 5:00 Guardian keeps main's 30 % clamp; only an
 Awakening before 9:00 would wait for level 28, which no measured main run had).
 
@@ -1002,7 +1003,7 @@ Awakening before 9:00 would wait for level 28, which no measured main run had).
 | the finale | LordKnightmon x 14 (92,400 HP at 20:00), its damage factor 0.25, a hit at most 20 %, A(t) x 0.5 for all five minutes | `finale_hp=`, `finale_damage=`, `finale_clamp=`, `finale_half=` |
 | the Awakening | from run level 28 too (about 13:15) | `awaken_level=` |
 | Pwr Up | every 60 s from 10:00 (15 s before; in practice Agumon's) | `pwr_up_late=` |
-| the forms' late factors (the ladder's last lever; the review of revision 2) | the damage taken from 9:00: Veemon x 0.80; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.6, Veemon x 1.8 (SURVIVAL.md 4.8) | `form_taken=`, `form_taken_from=`, `form_finale=` |
+| the forms' late factors (the ladder's last lever; the review of revision 2 and the per-form follow-up, one table) | the damage taken from 9:00: Veemon x 0.80, Guilmon x 0.85; in its place from the finale's entry: Dorumon x 0.75, Guilmon x 1; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.2, Veemon x 1.8 (SURVIVAL.md 4.8; notes 4.5) | `form_taken=`, `form_taken_from=`, `form_finale_taken=`, `form_finale=` |
 
 The economy (SURVIVAL.md 8.1, one table in overflow_profile.hpp): 40 Sim Bits a full run minute, 1 % of the defeats
 leave 4-9 bits, the Guardians 100 / 150 / 200, the clear 500, all x the tier and x (100 + BITRITSU) / 100 (the BIT
@@ -1012,4 +1013,7 @@ of the form's own value at the run level (Strength: +4 % on all damage dealt), p
 The measurement (Normal, the Violet Ring, the human bot as a newcomer and the kite bot; notes 3.7): see the notes'
 final table; in short a new player clears about one run in ten and lasts into the second half, MaxHP, Def. and
 Strength full (16,500 Sim Bits, about 11-12 runs) clear about a third, all seven full (38,500, about 23-24 runs)
-about three quarters, and the damage taken per minute rises after 10:00 instead of falling.
+about three quarters, and the damage taken per minute rises after 10:00 instead of falling. The per-form follow-up
+(notes 4.5; the user: similar newcomer chances for the four Rookies): a newcomer sample of six runs a form on the
+same seeds cleared 1 / 2 / 2 / 1 (Agumon / Dorumon / Veemon / Guilmon), 6 of 24 pooled, every clear with the free
+start gear; the kite Dorumon with the start gear 2 of 4 (was 10 of 10).
