@@ -89,8 +89,7 @@ struct Tuning {
     // run"). The encirclements keep their ring.
     int keep_gap_until = 600 * 60;               // (phases 1 and 2)
     float gap_radius = 40.0f;
-    std::array<int, 3> encircle_at{450 * 60, 750 * 60, 1050 * 60}; // 7:30, 12:30, 17:30 (run steps)
-    int encircle_count = 16;
+    std::array<int, 3> encircle_at{450 * 60, 750 * 60, 1050 * 60}; // 7:30, 12:30, 17:30 (run steps; how many: encircle_counts)
     float encircle_ring = 45.0f;
     float ring_min = 32.0f, ring_max = 46.0f;    // S1 proposed 40-60; T6 wants them closer (14.2: within 30 in 8 s)
     float slow_min = 26.0f, slow_max = 36.0f;    // slow walkers (S1: under 0.1 units a frame from 50)
@@ -150,8 +149,11 @@ struct Tuning {
     // lowered the late shots: after 10:00 skill decides, docs/OVERFLOW_DIRECTOR.md 11.)
     // (Round O1b lane E measured 1.1 / 2.4 / 3.6 / 3.8 from 5:00 for the gear: Agumon's human bot
     // 22:16, every other form's 9-11 minutes; kept O1a's knots, docs/ROUND_O1B_E_NOTES.md 5.)
-    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.2f, 2.4f};
-    std::array<float, 5> shot_at{0.8f, 0.7f, 0.5f, 0.4f, 0.3f};
+    // (D4 of round DO balance: the late knots 2.2 / 2.4 -> 2.5 / 2.7 and the shots 0.4 / 0.3 ->
+    // 0.5 / 0.45. 14.3's limit, the worst bare Corrupted hit at 25:00 under 35 %: with 2.9 at
+    // 20:00 Guilmon took 39.0 % from a Corrupted Megadramon, with 2.7 the worst is 32.9 %.)
+    std::array<float, 5> contact_at{0.7f, 1.0f, 1.3f, 2.5f, 2.7f};
+    std::array<float, 5> shot_at{0.8f, 0.7f, 0.5f, 0.5f, 0.45f};
     int status_cap = 6;                          // frames of a normal enemy's stun / sleep / bind (4.8 had 30)
     double level_heal = 0.05;                    // a level-up adds this share of MaxHP (4.5: 3 %, at most 5 %)
     float exp_factor = 1.35f;                    // the EXP of a defeat (Normal; fewer enemies, the same level pace: Heal Lt at Lv 15)
@@ -185,22 +187,29 @@ struct Tuning {
     // guardians=false: O1a's run (the clear at end_steps, no Guardian).
     bool guardians = true;
     // x the row's HPMAX x (1 + 0.10 a minute) (4.4: x 6, the finale x 8; round O1b: the finale x 14,
-    // with x 8 the kite bot cleared 11 of 12 runs, LordKnightmon falling after 96-198 s)
-    float guardian_hp = 6.0f, finale_hp = 14.0f;
+    // with x 8 the kite bot cleared 11 of 12 runs, LordKnightmon falling after 96-198 s); the phase
+    // Guardians' factors by stage and the finale's: guardian_stage_hp and finale_hp below.
     float elite_hp = 12.0f;                      // the elite fallback (4.4)
     float guardian_distance = 40.0f;             // it enters this far in front of the player
-    int guardian_half_steps = 120 * 60;          // A(t) halves while a Guardian lives, at most this long
+    int guardian_half_steps = 120 * 60;          // A(t) shrinks while a Guardian lives (guardian_alive_share), at most this long
     int guardian_first = 0;                      // (tests, spikes: the first Guardian at this run step; 0: 5:00)
     int finale_hurry = 60 * 60;                  // QS_HURRY in the timer's last minute
-    float guardian_clamp = 0.30f;                // a Guardian's hit takes at most this share of MaxHP (round O1b)
+    // The finale's hit takes at most this share of MaxHP (round O1b 0.30; round
+    // DO balance 0.20, the late run's table below; the phase Guardians:
+    // stage_guardian_clamp; key finale_clamp=).
+    float guardian_clamp = 0.20f;
     // Pwr Up's cooldown from pwr_up_late_from on (0: its 15 s throughout; a
     // balance pass's key pwr_up_late=SECONDS,FROM). Round O1b lane E's finish
     // measured 60 s from the start (newcomers' runs ended at the phase 2
     // start), 60 s from 10:00 (still on: Giga to infinity last 42-54 s plus
     // INT) and 120 s from 10:00 (the human Agumon 1.5 minutes shorter, but
     // late hits over 35 % of MaxHP, the clamp, in 2 of 20 kite runs):
-    // docs/ROUND_O1B_E_NOTES.md 12.1.
-    int pwr_up_late_from = 600 * 60, pwr_up_late_cooldown = 0;
+    // docs/ROUND_O1B_E_NOTES.md 12.1. Round DO balance (ladder step 4 of its
+    // notes, the late run's table): 60 s from 10:00. Agumon's newcomer runs
+    // cleared 13 of 24 and ended past 21:30 in half of them with Pwr Up on
+    // for good; with 60 s from 10:00, 3 of 12 (Pwr Up is almost only
+    // Agumon's; 0 restores main's).
+    int pwr_up_late_from = 600 * 60, pwr_up_late_cooldown = 60 * 60;
     // The Violet Ring's return gate after the clear (4.4): g_dreturngate comes
     // gate_wait steps after LordKnightmon's fall (the enemies leave first) and
     // walking into its mat (matz01) ends the run; elsewhere, or with
@@ -209,6 +218,75 @@ struct Tuning {
     bool return_gate = true;
     int gate_wait = 120;
     int gate_bot_steps = 60 * 60;
+
+    // ---- The late run's balance table (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md
+    // 1.3 and 3.3; SURVIVAL.md 4.3, 4.4, 4.8, 6.5). Main a304d6c9 got easier
+    // from about 10:00: gear, buffs and evasion had grown to 3-9 times the
+    // form's own values, the Awakening came at about 11:00, the 10:00 Guardian
+    // fell in 12-48 s, phase 3's families came in softly over two minutes.
+    // Revision 2 (the user's addition: a new player's first runs are no sure
+    // win, the Plug Lab makes a form win most runs) tuned it with the bots.
+    // Every value here has a request key (overflow_driver.cpp); the S0 keys
+    // "soft=0 hp_extra=0 guardian_stage_hp=6,6,6 guardian_alive=0.5,0.5,0.5,0.5
+    // third_phase=0 awaken_level=0 encircle_counts=16,16,16
+    // contact=0.7,1,1.3,2.2,2.4 shot=0.8,0.7,0.5,0.4,0.3 guardian_stage_clamp=0.3
+    // finale_hp=14 finale_clamp=0.3 finale_damage=0.4 finale_half=120
+    // pwr_up_late=0,600 family_damage=e_diabolo:0.45" give main's run (Pwr
+    // Up's late cooldown above and Diaboromon's row in guardians.cpp are
+    // part of it too).
+    // (D4, the late contact and shot knots, are contact_at / shot_at above.)
+    // D1+D2, the late soft defence (OverflowRules::soften, 4.8): beta(t) =
+    // soft_beta x clamp((t - soft_from) / (soft_full - soft_from), 0, 1) (run
+    // steps; 9:00 0, 10:00 0.08, 12:00 0.24, 14:00 0.4); against the run form's
+    // own DEF, SPI and DEX at the run level with the Plug Lab's values (the
+    // run's gear, buffs and plugs count less, the Plug Lab fully). 0: off.
+    // (Revision 1: 0.5 full at 11:00, a wall at 12-14 minutes for Dorumon.)
+    // (Revision 2's bots: full at 14:00 left a wall at 12-14 minutes for
+    // Guilmon; full at 15:00.)
+    float soft_beta = 0.4f;
+    int soft_from = 540 * 60, soft_full = 900 * 60;
+    // D3: enemy HP from hp_extra_from minutes on x e^(hp_extra_growth x
+    // (min(m, hp_late_minutes) - hp_extra_from) + hp_extra_growth_late x
+    // (m - hp_late_minutes)), each part from 0 (hp_factor; Corrupted with it,
+    // the Guardians keep their linear growth).
+    float hp_extra_from = 9.0f, hp_extra_growth = 0.08f, hp_extra_growth_late = 0.03f;
+    // D5: the phase Guardians' HP factor by stage 1-3 (SkullGreymon 16,000 HP
+    // at 10:00, Anomalocarimon 17,609; revision 1's x 15 and revision 2's
+    // first x 10 killed weak forms while it lived), the share of A(t) while a
+    // Guardian lives (stages 1-3, the finale; at most guardian_half_steps) and
+    // the phase Guardians' hit clamp (15 %; Guardian 2 took 4-6 hits to kill
+    // at 30 %, Diaboromon killed the kite Veemon in 15-35 s at 20 %).
+    // (The clamp is the 10:00 and 15:00 Guardians'; the 5:00 one keeps main's
+    // 30 %, first_guardian_clamp, so nothing before 9:00 differs from main.)
+    std::array<float, 3> guardian_stage_hp{6.0f, 8.0f, 6.0f};
+    std::array<float, 4> guardian_alive_share{0.5f, 0.65f, 0.65f, 0.5f};
+    float stage_guardian_clamp = 0.15f;
+    float first_guardian_clamp = 0.30f;
+    // When RunConfig::form_taken starts (9:00, with the soft defence: a
+    // form's early game stays main's).
+    int form_taken_from = 540 * 60;
+    // The finale (revision 2's bots: with x 16, LordKnightmon's own damage
+    // factor 0.4, the 30 % clamp and the half crowd for two minutes no
+    // configuration lived long in it: the median defeat came 80-130 s after
+    // 20:00, a fully upgraded form cleared 15 %, a new player 5 %):
+    // LordKnightmon's HP factor (92,400 HP at 20:00), its own damage factor
+    // (guardians.cpp's row 0.4; key finale_damage=), its hit clamp is
+    // guardian_clamp above (0.20), and the finale's share of A(t) holds this
+    // long (the phase Guardians': guardian_half_steps; key finale_half=SECONDS):
+    // its whole five minutes.
+    float finale_hp = 14.0f;
+    float finale_damage = 0.25f;
+    int finale_half_steps = 300 * 60;
+    // D6: phase 3's families over their own times, as last_* for phase 4
+    // (0: phase_ramp_steps, phase_intro, phase_intro_steps).
+    int third_ramp_steps = 60 * 60;
+    float third_intro = 0.5f;
+    int third_intro_steps = 60 * 60;
+    // D7: the Awakening (6.5) waits for this run level too (0: none; about
+    // 14:00, within a new player's reach).
+    int awaken_level = 28;
+    // D8: how many the encirclements at encircle_at bring.
+    std::array<int, 3> encircle_counts{16, 20, 24};
 };
 
 // ---------------------------------------------------------------------------
@@ -315,8 +393,51 @@ struct RunConfig {
     std::string offers;      // "priority" / "random": a test policy takes the offers; empty: the player
     int results_hold = 0;    // test runs: the results close after this many steps (0: they wait for A)
     Tuning tuning;
-    std::map<std::string, float> family_damage; // a balance pass's own family damage factors (tables.inc otherwise)
+    std::map<std::string, float> family_damage; // a balance pass's own family damage factors (tables.inc otherwise; Guardians too)
     std::map<std::string, int> family_ring;     // ... and spawn rings (0-2, FamilyRow::ring)
+    // The forms' late factors (round DO balance's last lever, SURVIVAL.md 4.8;
+    // a form not named: 1). The review of revision 2 measured the forms far
+    // apart from 15:00 on: LordKnightmon lost 0.47-0.71 % of its HP a second
+    // to Agumon and 0.53-0.78 % to Guilmon (single-target Arts: the Cleaver's
+    // lines and the thrust's pierce find its big body), but 0.26-0.39 % to
+    // Dorumon and 0.20-0.41 % to Veemon (arcs on the nearest target or the
+    // densest group, the crowd around it), and Veemon took the most from
+    // 12:00 on (the kite bot's median end 16:28, none of 20 reached the clear).
+    // Three columns, each standing alone (a form not named: 1):
+    //   - form_taken: on the damage the form takes from Tuning::form_taken_from
+    //     (9:00) until the finale's entry; key form_taken=FORM:F,... (replaces
+    //     the map; "none": all 1).
+    //   - form_finale_taken: on the damage the form takes from the finale's
+    //     entry on (in place of form_taken for every form, so a form keeps a
+    //     late factor in the finale only when it is named here too); key
+    //     form_finale_taken=FORM:F,... (alike).
+    //   - form_finale: on every hit the form deals to the finale's Guardian
+    //     (LordKnightmon, or its elite fallback); key form_finale=FORM:F,... (alike).
+    // (OverflowDirector::form_taken_factor reads the first two.)
+    // Veemon's 0.85 / 1.6 still left it 0 of 6 newcomer clears with the start
+    // gear and 0 of 2 with three full stats; 0.80 / 1.8 gave 6 of 12 and 4 of
+    // 8, 0.75 / 2.0 4 of 6 and 3 of 4 (the notes' 4.3). 0.75 / 1.6 moved the
+    // newcomer without gear's ends from 12:02-19:39 to 17:54-19:38 (seeds
+    // 101-105: 0 of 5 clears, all five in one two-minute window) and left the
+    // start gear's 3 of 4: kept at 0.80 / 1.8 (the notes' 4.5).
+    // The per-form follow-up (the notes' 4.5; the user: every Rookie may have
+    // its own factors, so that the four have similar newcomer chances):
+    // Dorumon with x 1.6 cleared 10 of 10 kite runs with the start gear (B4:
+    // at most 60 %), with x 1.3 4 of 4 (seeds 101-104); 0.75 taken in the
+    // finale with x 1 ran into TIME UP 4 of 4 (LordKnightmon 2-28 % left) and
+    // turned the newcomer's two clears (seeds 103, 133) into TIME UP too: so
+    // x 0.75 taken in the finale and x 1.2 on its hits, between the two.
+    // Guilmon without gear took 1.0-1.3 of its MaxHP a minute from 9:00
+    // (Agumon 0.4-0.6) and 5 of 8 newcomer runs ended at 12:40-14:06 with no
+    // Guardian alive; x 0.85 from 9:00 left 1 of 8 there and 4 of 8 reached
+    // 20:00 (was 2), but with x 0.85 in the finale too it cleared 3 of 3 with
+    // the start gear (0 of 3 before): so x 0.85 until the finale and x 1 in it.
+    // Measured on newcomer cells and the kite Dorumon with the start gear only
+    // (small samples); the cells the table touches without a measurement are
+    // listed in the notes' 4.6.
+    std::map<std::string, float> form_taken{{"p_vmon", 0.80f}, {"p_girumon", 0.85f}};
+    std::map<std::string, float> form_finale_taken{{"p_vmon", 0.80f}, {"p_dorumon", 0.75f}};
+    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.2f}, {"p_vmon", 1.8f}};
     // A test policy takes no Forge before this run step (the forge round's
     // measurement of a form without its early Forge): it takes the next line.
     int forge_from = 0;
@@ -391,6 +512,12 @@ struct MinuteLog {
     // share of its steps the player was trapped: no 90-degree way out
     // between the enemies within 20 units (the user: "no gap to run").
     double near15{}, near30{}, trapped{};
+    // Log-only (round DO balance; never read by the run): the lowest HP share
+    // of the minute, the non-Corrupted defeats, the Art-only defeats and
+    // their Art hits, the enemies' HP factor, the hits that missed, the soft
+    // defence's beta and the player's DEF and evasion over their references.
+    double min_hp = 1.0, hp_factor{}, soft{}, def_ratio{}, spd_ratio{};
+    int kills_normal{}, art_only_kills{}, art_only_hits{}, misses{};
 };
 
 class OverflowDirector final : public Director {
@@ -484,11 +611,23 @@ public:
     int poisonings() const { return poisonings_; }
     double highest_poison() const { return highest_poison_; }
     float damage_factor(double minutes) const;
+    // The run form's late factor on the damage it takes (RunConfig::form_taken
+    // from Tuning::form_taken_from until the finale's entry, RunConfig::
+    // form_finale_taken from it on; each column stands alone, a form not named: 1).
+    static float form_taken_factor(const RunConfig& config, bool finale, std::uint64_t run_step);
     float family_damage(const FamilyRow& row) const; // a family's own damage factor
     // A(t) and the refill rate at a run time (Tuning's knots).
     static float knots(const std::array<float, 5>& at, double minutes);
     int alive_target() const; // A(t) now: the knots, a surge, halved while a Guardian lives (4.4)
     float art_factor() const { return config_.art_class > 0 ? config_.art_class : art_class_factor(config_.form); }
+    // The Plug Lab's points of the run by UPCNT index (the host gives them to
+    // the player; the late soft defence counts them in the references).
+    void set_lab_points(const std::array<int, 11>& points) { lab_points_ = points; }
+    // The soft defence's references: the run form's own MHP, MMP, STR, DEF,
+    // WIS, SPI and SPD at the run level with the Plug Lab's points as UPCNT.
+    std::array<int, 7> own_stats(Engine& engine) const;
+    // The soft defence's beta at a run step (Tuning::soft_beta, soft_from, soft_full).
+    double soft_beta(std::uint64_t run_step) const;
     double hp_factor(double minutes) const;   // an enemy's HPMAX factor at a run time
     // Guardians and the finale (4.4; the HUD of lane D, the records of lane F).
     bool finale() const { return finale_; }                  // LordKnightmon is in, the quest timer runs
@@ -737,6 +876,12 @@ private:
     double minute_contact_ = 0, minute_shot_ = 0, minute_poison_ = 0;
     double minute_near15_ = 0, minute_near30_ = 0;
     int minute_art_kills_ = 0, minute_tech_kills_ = 0;
+    // (Log-only, MinuteLog's late-run fields.)
+    double minute_min_hp_ = 1.0;
+    int minute_kills_normal_ = 0, minute_art_only_ = 0, minute_art_only_hits_ = 0, minute_misses_ = 0;
+    std::uint64_t awakened_at_ = 0;
+    int awakened_level_ = 0;
+    std::array<int, 11> lab_points_{}; // the Plug Lab's points (set_lab_points)
     std::uint64_t minute_trapped_ = 0, minute_steps_ = 0;
     std::string end_reason_ = "-";   // what ended the run (RunEnd's reason, retire, clear)
     std::string last_hit_family_;    // the last damaging hit's shooter (defeated_by)

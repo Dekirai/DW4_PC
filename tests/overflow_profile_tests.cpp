@@ -181,6 +181,23 @@ void format() {
     check(ov::parse_time("21:12.4") && std::abs(*ov::parse_time("21:12.4") - 1272.4) < 1e-9 && ov::parse_time("1:05") == 65.0 &&
               !ov::parse_time("1:75.0") && !ov::parse_time(":12.0") && !ov::parse_time("1:12.45") && !ov::parse_time("x"),
           "time parse");
+    // The economy line (round DO balance): a file without it is economy 1 (main's)
+    // and is written back as 1 (the recount's marker, option B: the review found
+    // every write saying 2); a new profile says 2; a later economy's number stays.
+    check(p.economy == 1 && text.find("\neconomy 1\n") != std::string::npos && again->economy == 1, "economy: none read as 1, written as 1");
+    check(ov::OverflowProfile{}.economy == ov::kEconomyVersion && ov::OverflowProfile{}.serialize().find("\neconomy 2\n") != std::string::npos,
+          "a new profile is economy 2");
+    {
+        const auto two = ov::OverflowProfile::parse("DW4OVERFLOW 1\nsim_bits 9\neconomy 2\nnew_thing 1\nend\n", &complete);
+        check(two && complete && two->economy == 2 && two->sim_bits == 9 && two->unknown.size() == 1 && two->unknown[0] == "new_thing 1" &&
+                  two->serialize().find("\nnew_thing 1\n") != std::string::npos,
+              "an economy 2 file reads and keeps its unknown lines");
+        const auto three = ov::OverflowProfile::parse("DW4OVERFLOW 1\nsim_bits 9\neconomy 3\nend\n", &complete);
+        check(three && complete && three->economy == 3 && three->serialize().find("\neconomy 3\n") != std::string::npos,
+              "a later build's economy 3 is written back as 3, not lowered");
+        const auto bad = ov::OverflowProfile::parse("DW4OVERFLOW 1\neconomy x\nend\n", &complete);
+        check(bad && !complete && bad->economy == 1, "a bad economy line is damage");
+    }
     // A new profile writes the minimum and reads back.
     const ov::OverflowProfile fresh;
     const auto fresh_back = ov::OverflowProfile::parse(fresh.serialize(), &complete);
@@ -405,41 +422,116 @@ void plug_lab() {
     check(points[2] == 50 && points[0] == 0 && points[7] == 0, "points by UPCNT index");
     check(ov::plug_lab_points(p, "p_vmon") == std::array<int, 11>{}, "per form");
     check(std::string(ov::buy_result_text(ov::BuyResult::not_enough)) == "Not enough Sim Bits.", "texts");
+    // Round DO balance (8.2): a stat step is 5 % of the form's own value
+    // (rounded down), Strength 4 % of the damage dealt.
+    check(ov::kPlugLabStatPercent == 5 && ov::kPlugLabDamagePercent == 4, "5 % a stat step, 4 % damage a Strength step");
+    check(ov::plug_lab_bonus(10, 874) == 437 && ov::plug_lab_bonus(3, 258) == 38 && ov::plug_lab_bonus(0, 874) == 0 && ov::plug_lab_bonus(0, 0) == 0 &&
+              ov::plug_lab_bonus(5, 0) == 0 && ov::plug_lab_bonus(1, 19) == 0,
+          "plug_lab_bonus: own x steps x 5 / 100, rounded down");
+    check(ov::plug_lab_damage(0) == 1.0 && std::abs(ov::plug_lab_damage(10) - 1.4) < 1e-12 && std::abs(ov::plug_lab_damage(5) - 1.2) < 1e-12,
+          "plug_lab_damage: 1 + 4 % a step (full x 1.4)");
+    check(rows[0].percent == 0 && rows[0].next_percent == 4 && rows[2].percent == 0 && rows[2].next_percent == 5, "a new row's effect: 0 now, the next step's");
+    check(rows2[0].percent == 40 && rows2[0].next_percent == 40, "a full Strength row: +40 % damage");
+    ov::OverflowProfile q;
+    q.sim_bits = 600;
+    for (int n = 1; n <= 3; ++n) check(ov::buy_plug(q, "p_dorumon", 0) == ov::BuyResult::bought, "MaxHP step " + std::to_string(n));
+    const auto rows3 = ov::plug_lab_rows(q, "p_dorumon");
+    check(rows3[2].upcnt == 0 && rows3[2].steps == 3 && rows3[2].percent == 15 && rows3[2].next_percent == 20 && rows3[2].next_price == 400,
+          "three MaxHP steps: +15 % now, +20 % for 400");
+    // The prices stay: a stat 5,500, a form 38,500.
+    int stat = 0;
+    for (int step = 0; step < ov::kPlugLabSteps; ++step) stat += ov::plug_lab_price(step);
+    check(stat == 5500 && 7 * stat == 38500, "a stat 5,500, a form 38,500");
 }
 
 void defeat_bits() {
-    // 4.7: 5 % of the defeats, the original's band for the level, x (100 + BITRITSU) / 100.
+    // 4.7 (round DO balance): 1 % of the defeats leave 4-9 bits; no level band (revision 1: 5-14).
     std::uint64_t random = ov::bits_seed(1);
     int drops = 0, low = 1 << 30, high = 0;
-    long long sum = 0;
-    for (int i = 0; i < 20000; ++i) {
-        const int bits = ov::defeat_bits(10, 0, random);
+    for (int i = 0; i < 200000; ++i) {
+        const int bits = ov::defeat_bits(random);
         if (!bits) continue;
         ++drops;
-        sum += bits;
         low = std::min(low, bits);
         high = std::max(high, bits);
     }
-    check(drops > 800 && drops < 1200, "about 5 % of the defeats leave bits (" + std::to_string(drops) + ")");
-    check(low >= 10 && high < 55, "level 10: the band 10-55");
-    std::uint64_t a = ov::bits_seed(7), b = ov::bits_seed(7);
-    for (int i = 0; i < 500; ++i) check(ov::defeat_bits(40, 10, a) == ov::defeat_bits(40, 10, b), "deterministic");
-    check(ov::bits_seed(1) != ov::bits_seed(2), "seeds differ");
-    // The band at level 60 and the BIT Board's +10 %.
-    std::uint64_t c = ov::bits_seed(3);
-    int seen = 0;
-    for (int i = 0; i < 5000 && seen < 50; ++i) {
-        const int bits = ov::defeat_bits(60, 10, c);
-        if (!bits) continue;
-        ++seen;
-        check(bits >= 162 * 110 / 100 && bits < 350 * 110 / 100, "level 60, BITRITSU 10");
+    check(drops >= 1800 && drops <= 2200, "about 1 % of the defeats leave bits (" + std::to_string(drops) + " of 200,000)");
+    check(low == ov::kDefeatBitsLow && high == ov::kDefeatBitsHigh - 1 && low == 4 && high == 9, "the amount 4-9");
+    // The BIT Board's +10 % (BITRITSU 10) on the whole income, in hundredths (the review of
+    // round DO balance: int(a x 110 / 100) of 4-9 is a, the board paid nothing).
+    {
+        std::uint64_t plain = ov::bits_seed(3), board = ov::bits_seed(3);
+        ov::BitTally none, ten;
+        for (int i = 0; i < 20000; ++i) {
+            none.add(ov::BitTally::drops, ov::defeat_bits(plain), 0);
+            ten.add(ov::BitTally::drops, ov::defeat_bits(board), 10);
+        }
+        for (int m = 0; m < 25; ++m) {
+            none.add(ov::BitTally::time, ov::kMinuteBits, 0);
+            ten.add(ov::BitTally::time, ov::kMinuteBits, 10);
+        }
+        for (int stage = 1; stage <= 3; ++stage) {
+            none.add(ov::BitTally::guardians, ov::guardian_bits(stage), 0);
+            ten.add(ov::BitTally::guardians, ov::guardian_bits(stage), 10);
+        }
+        check(none.total() == none.raw_total() && none.part(ov::BitTally::time) == 1000 && none.part(ov::BitTally::guardians) == 450,
+              "BITRITSU 0: the plain sums (25 minutes 1,000, three Guardians 450)");
+        check(ten.raw == none.raw && ten.part(ov::BitTally::time) == 1100 && ten.part(ov::BitTally::guardians) == 495 &&
+                  ten.part(ov::BitTally::drops) == none.part(ov::BitTally::drops) * 110 / 100 && ten.total() == none.total() * 110 / 100,
+              "BITRITSU 10: + 10 % on the minutes, the Guardians and the drops (" + std::to_string(none.total()) + " -> " +
+                  std::to_string(ten.total()) + ")");
+        check(none.part(ov::BitTally::drops) > 1000, "the drops are counted (" + std::to_string(none.part(ov::BitTally::drops)) + ")");
+        ov::BitTally small;
+        for (int i = 0; i < 10; ++i) small.add(ov::BitTally::drops, 4, 10);
+        check(small.total() == 44, "ten drops of 4 with the board: 44, not 40");
+        small.add(ov::BitTally::time, 0, 10);
+        small.add(ov::BitTally::time, -5, 10);
+        check(small.total() == 44 && small.raw_total() == 40, "nothing for 0 or less");
     }
-    check(seen == 50, "drops at level 60");
-    (void)sum;
+    std::uint64_t a = ov::bits_seed(7), b = ov::bits_seed(7), c = ov::bits_seed(8);
+    bool differs = false;
+    for (int i = 0; i < 5000; ++i) {
+        const int x = ov::defeat_bits(a);
+        check(x == ov::defeat_bits(b), "deterministic: one seed, one sequence");
+        differs = differs || x != ov::defeat_bits(c);
+    }
+    check(differs && ov::bits_seed(1) != ov::bits_seed(2), "another seed, another sequence");
+    // The minutes and the Guardians.
+    check(ov::minute_bits(0) == 0 && ov::minute_bits(59.9) == 0 && ov::minute_bits(60) == 40 && ov::minute_bits(300) == 200 &&
+              ov::minute_bits(1501.5) == 1000 && ov::minute_bits(3600) == 2400 && ov::minute_bits(-5) == 0,
+          "40 Sim Bits a full run minute (25:01.5: 1,000)");
+    check(ov::guardian_bits(1) == 100 && ov::guardian_bits(2) == 150 && ov::guardian_bits(3) == 200 && ov::guardian_bits(0) == 0 &&
+              ov::guardian_bits(4) == 0,
+          "the Guardians by stage: 100 / 150 / 200, the finale nothing");
+}
+
+// The economy's pace (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md): the
+// model E = minute bits + the expected drops + the Guardians + the clear.
+void economy_pacing() {
+    const double per_defeat = double(ov::kDefeatBitsPercent) / 100.0 * double(ov::kDefeatBitsLow + ov::kDefeatBitsHigh - 1) / 2.0;
+    check(std::abs(per_defeat - 0.065) < 1e-9, "0.065 bits a defeat");
+    const auto model = [&](double seconds, int defeats, int guardians, bool clear) {
+        double bits = double(ov::minute_bits(seconds)) + per_defeat * double(defeats);
+        for (int stage = 1; stage <= guardians; ++stage) bits += ov::guardian_bits(stage);
+        return bits + (clear ? double(ov::kClearBits) : 0.0);
+    };
+    const double time_up = model(1501.5, 5000, 3, false), clear = model(1380, 4900, 3, true);
+    std::cout << "  economy: TIME UP " << time_up << ", clear " << clear << ", 3:00 " << model(180, 330, 0, false) << ", most "
+              << model(1501.5, 7000, 3, true) << '\n';
+    check(time_up >= 1700 && time_up <= 2200, "a TIME UP run pays 1,700-2,200");
+    check(clear >= 2000 && clear <= 2700, "a clear pays 2,000-2,700");
+    int stat = 0;
+    for (int step = 0; step < ov::kPlugLabSteps; ++step) stat += ov::plug_lab_price(step);
+    check(stat == 5500 && 7 * stat == 38500, "the Plug Lab: a stat 5,500, a form 38,500");
+    check(stat / time_up >= 2.3 && stat / time_up <= 3.6, "a stat is 2.3-3.6 TIME UP runs");
+    check(7 * stat / time_up >= 16 && 7 * stat / time_up <= 25, "a form is 16-25 TIME UP runs");
+    check(model(180, 330, 0, false) >= 120, "3:00 pays the first step (100) and more");
+    check(model(1501.5, 7000, 3, true) <= 2800, "no Normal run over 2,800");
 }
 
 void records_and_bits() {
-    // Sim Bits (4.9): bits x the tier's factor, +500 x the factor on a clear.
+    // Sim Bits (4.9): bits x the tier's factor, +kClearBits (500) x the factor on a clear.
+    check(ov::kClearBits == 500, "the clear's 500");
     ov::RunReport r;
     r.bits = 1000;
     check(ov::run_sim_bits(r) == 1000, "Normal: x 1");
@@ -451,6 +543,84 @@ void records_and_bits() {
     r.bits = -5;
     r.tier = 0;
     check(ov::run_sim_bits(r) == 500, "no negative bits");
+    // The same run on every tier (E7 of round DO balance): exactly x 1.5 and x 2, the clear's 500 with it.
+    for (const auto& [bits, cleared] : std::vector<std::pair<std::int64_t, bool>>{{1937, false}, {1937, true}, {2615, true}, {271, false}}) {
+        ov::RunReport run;
+        run.bits = bits;
+        run.outcome = cleared ? "cleared" : "time_up";
+        const std::int64_t base = bits + (cleared ? ov::kClearBits : 0);
+        run.tier = 0;
+        check(ov::run_sim_bits(run) == base, "Normal: the run's bits");
+        run.tier = 1;
+        check(ov::run_sim_bits(run) == std::llround(double(base) * 1.5), "Hard: exactly x 1.5");
+        run.tier = 2;
+        check(ov::run_sim_bits(run) == 2 * base, "Very Hard: exactly x 2");
+    }
+    // A file of the old economy (no economy line, full Plug Lab rows): loads as it is
+    // and keeps its balance and steps after a run (option A, no recount).
+    {
+        bool whole = false;
+        auto old = ov::OverflowProfile::parse("DW4OVERFLOW 1\nseen_intro 1\nsim_bits 561\nearned_total 22561\nlast p_dorumon normal\n"
+                                              "plug p_dorumon mhp 10 mmp 10 str 10 def 10\nloadout p_dorumon armor armor_board chip pwr_medal\n"
+                                              "form p_dorumon runs 2 best_time 25:01.5 best_level 40 best_defeats 6342\nrecord banker 20261107\n"
+                                              "total runs 2\nend\n",
+                                              &whole);
+        check(old && whole && old->economy == 1 && old->sim_bits == 561 && old->earned_total == 22561, "an old economy's file loads as it is");
+        ov::RunReport run;
+        run.form = "p_dorumon";
+        run.seconds = 1501.5;
+        run.bits = 1925;
+        run.outcome = "time_up";
+        const auto reward = ov::add_run(*old, run, 20261117);
+        check(reward.sim_bits == 1925 && old->sim_bits == 561 + 1925 && old->earned_total == 22561 + 1925, "a run adds to its balance");
+        for (const int stat : {0, 1, 2, 3}) check(old->plug_steps("p_dorumon", stat) == 10, "its Plug Lab steps stay");
+        check(old->plug_steps("p_dorumon", 5) == 0 && old->serialize().find("\neconomy 1\n") != std::string::npos,
+              "and it stays economy 1 (the recount's marker)");
+    }
+    // The recount (option B, the player's answer in Gekomon's talk): a file like the
+    // user's (25:28 played, 6,373 defeats, Guardians of stages 1-3, no clear).
+    {
+        const char* file = "DW4OVERFLOW 1\nseen_intro 1\nsim_bits 561\nearned_total 22561\nlast p_dorumon normal\n"
+                           "plug p_dorumon mhp 10 mmp 10 str 10 def 10\nloadout p_dorumon armor armor_board chip pwr_medal\n"
+                           "form p_dorumon runs 2 best_time 25:01.5 best_level 40 best_defeats 6342\nrecord banker 20261107\n"
+                           "total defeat_e_anomalo 1\ntotal defeat_e_blosso 1\ntotal defeat_e_diabolo 1\ntotal defeats 6373\n"
+                           "total guardians 3\ntotal runs 2\ntotal seconds 1528\nend\n";
+        bool whole = false;
+        const auto old = ov::OverflowProfile::parse(file, &whole);
+        check(old && whole && ov::recount_offered(*old) && ov::plug_steps_total(*old) == 40, "an economy 1 file with steps is asked");
+        // 25 full minutes 1,000 + 6,373 x 0.065 = 414 + 100 + 150 + 200.
+        check(ov::recount_bits(*old) == 1000 + 414 + 450, "its recount: " + std::to_string(ov::recount_bits(*old)));
+        auto yes = *old, no = *old;
+        ov::answer_recount(yes, true);
+        check(yes.plugs.empty() && yes.sim_bits == 1864 && yes.earned_total == 1864 && yes.economy == ov::kEconomyVersion &&
+                  yes.record("banker") && yes.total("defeats") == 6373 && yes.form("p_dorumon")->best_level == 40 &&
+                  yes.loadout("p_dorumon") == ov::Loadout{"armor_board", "pwr_medal"} && !ov::recount_offered(yes),
+              "Recount: the steps to 0, the balance 1,864; records, totals, bests and the loadout stay; asked once");
+        ov::answer_recount(no, false);
+        check(no.plug_steps("p_dorumon", 0) == 10 && no.sim_bits == 561 && no.economy == ov::kEconomyVersion && !ov::recount_offered(no),
+              "Keep: everything stays, asked once");
+        check(!ov::recount_offered(ov::OverflowProfile{}), "a new profile is never asked");
+        ov::OverflowProfile clears;
+        clears.economy = 1;
+        clears.earned_total = 5;
+        clears.totals["clears"] = 2;
+        clears.totals["defeat_e_ldknight"] = 2;
+        check(ov::recount_bits(clears) == 1000, "a clear pays 500, LordKnightmon nothing of its own");
+        // MetaStore: the recount keeps the economy 1 file as <file>.economy1 (once).
+        const fs::path dir = fs::temp_directory_path() / "dw4_overflow_recount_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        { std::ofstream(dir / "overflow.dat", std::ios::binary) << file; }
+        ov::MetaStore store;
+        store.open(dir / "overflow.dat");
+        check(store.answer_recount(true) && store.profile().sim_bits == 1864 && store.profile().plugs.empty(), "the store recounts and saves");
+        check(read(dir / "overflow.dat.economy1") == file, "the old file is kept as overflow.dat.economy1");
+        ov::MetaStore again_store;
+        again_store.open(dir / "overflow.dat");
+        check(again_store.profile().economy == 2 && again_store.profile().sim_bits == 1864 && !again_store.answer_recount(true),
+              "it reads back as economy 2 and is not asked again");
+        fs::remove_all(dir);
+    }
 
     ov::OverflowProfile p;
     // A run that meets nothing.
@@ -626,6 +796,51 @@ void request_and_path() {
     edited.form = "p_vmon";
     ov::apply_meta(p, edited);
     check(!edited.options.count("armor"), "an unopened armour from an edited file is not used");
+    // A practice run (the review of round DO balance: --overflow-run without --smoke-test took
+    // every balance key and tier=veryhard's x 2 into the player's file): only a run the lobby
+    // could start counts.
+    {
+        auto lobby = [](std::string form, std::map<std::string, std::string, std::less<>> options) {
+            ov::RunRequest r;
+            r.form = std::move(form);
+            r.options = std::move(options);
+            return r;
+        };
+        check(ov::practice_key(p, lobby("p_agumon", {{"tier", "normal"}, {"armor", "brave_core"}, {"chip", "wisdom_chip"}})).empty(),
+              "the lobby's request counts (its opened loadout)");
+        check(ov::practice_key(p, lobby("p_dorumon", {{"tier", "normal"}, {"armor", ""}, {"chip", ""}})).empty() &&
+                  ov::practice_key(empty, lobby("p_vmon", {})).empty(),
+              "an empty loadout, no options (the F1 dev start) count");
+        check(ov::practice_key(p, lobby("p_agumon", {{"tier", "veryhard"}})) == "tier", "tier=veryhard is practice (no tiers before O4)");
+        check(ov::practice_key(p, lobby("p_agumon", {{"plug_lab", "50,50,50,50,50,50,50,0,0,0,0"}})) == "plug_lab", "plug_lab= is practice");
+        check(ov::practice_key(p, lobby("p_agumon", {{"finale_hp", "1"}})) == "finale_hp", "a balance key is practice");
+        check(ov::practice_key(p, lobby("p_vmon", {{"armor", "cipher_core"}})) == "loadout", "an unopened armour is practice");
+        check(ov::practice_key(p, lobby("p_metalgaru", {})) == "form", "a form the profile has not opened is practice");
+        auto bot = lobby("p_agumon", {});
+        bot.bot = "kite";
+        check(ov::practice_key(p, bot) == "bot", "a bot run is practice");
+        // MetaStore::record_run(practice): the reward as it would be, nothing kept or written.
+        const fs::path dir = fs::temp_directory_path() / "dw4_overflow_practice_test";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        ov::MetaStore store;
+        store.open(dir / "overflow.dat");
+        store.mark_intro_seen();
+        const std::string before = read(dir / "overflow.dat");
+        ov::RunReport run;
+        run.form = "p_agumon";
+        run.seconds = 1500;
+        run.bits = 1800;
+        run.outcome = "cleared";
+        run.tier = 2;
+        const auto reward = store.record_run(run, 20261118, true);
+        check(reward.sim_bits == 4600 && store.profile().sim_bits == 0 && store.profile().total("runs") == 0 && read(dir / "overflow.dat") == before,
+              "a practice run: the reward shown (" + std::to_string(reward.sim_bits) + "), the profile and the file unchanged");
+        run.tier = 0;
+        const auto counted = store.record_run(run, 20261118);
+        check(counted.sim_bits == 2300 && store.profile().sim_bits == 2300 && read(dir / "overflow.dat") != before, "a lobby's run counts");
+        fs::remove_all(dir);
+    }
     // The path rule.
     set_env("DW4_OVERFLOW_PROFILE", nullptr);
     check(ov::profile_path("C:/game", false) == fs::path("C:/game") / "saves" / "overflow.dat", "the program's saves folder");
@@ -652,6 +867,7 @@ struct LobbyMeta {
     int earned_total = 0;
     std::map<std::string, FormRecord, std::less<>> forms;
     std::map<std::string, std::array<int, 7>, std::less<>> plugs;
+    std::array<int, 7> plug_percent{};
     std::vector<std::string> armors{"", "brave_core", "armor_board", "fire_board", "ice_board", "bolt_board", "dark_board"};
     std::vector<std::string> chips{"", "wisdom_chip", "spirit_chip", "speed_chip", "pwr_medal"};
     std::map<std::string, std::pair<std::string, std::string>, std::less<>> loadouts; // per form: {armour, chip} last chosen (8.3)
@@ -698,6 +914,7 @@ void lobby() {
           "the select starts at the form's last loadout (8.3, 8.5)");
     check(meta.seen_intro && meta.sim_bits == 3000 && meta.earned_total == 7000, "the head");
     check(meta.plugs.at("p_vmon") == std::array<int, 7>{3, 4, 1, 2, 5, 6, 7}, "the Plug Lab rows: Strength, Def., MaxHP, MaxMP, Wisdom, Spirit, Speed");
+    check(meta.plug_percent == std::array<int, 7>{4, 5, 5, 5, 5, 5, 5}, "a step's effect by row: Strength 4 % damage, the others 5 % of the stat");
     check(meta.forms.at("p_vmon").runs == 4 && meta.forms.at("p_vmon").clears == 2 && meta.forms.at("p_vmon").best_seconds == 700, "a form");
     check(meta.records == std::vector<std::string>{"gate_keeper", "blossom_data", "shogun_data"}, "done records");
     check(meta.armors == stand_in.armors && meta.chips.size() == stand_in.chips.size() + 1 && meta.chips.back() == "drain_ram" && meta.chips[0].empty(),
@@ -876,6 +1093,7 @@ int main() {
         locked_file();
         plug_lab();
         defeat_bits();
+        economy_pacing();
         records_and_bits();
         loadouts();
         forms();

@@ -973,3 +973,50 @@ integration changed on the director's side:
 - T6 on the integrated build, seed 1, kite bot, offers=priority: the run hashes of lane E's head measurement for all
   four Rookies (Agumon 52e34d6ed1cbaebd twice, Veemon f8ea436b118dbfdf, Guilmon 12b363fa1e29d593, Dorumon
   c47b55c29e20d031), so lane E's 20-seed tables (ROUND_O1B_E_NOTES.md 12.2) stand for the integrated build.
+
+## 14. Round DO balance (the run from 10:00, the economy, the climb)
+
+Branch `fix-do-balance`; the measurements, the ladder of levers and every step: docs/ROUND_DO_BALANCE_NOTES.md.
+The user (17.11.2026): from about 10:00 on the run clock a run was far too easy, and one run paid enough Sim Bits
+for three full Plug Lab stats; then: the first runs should be no sure win, the player should grow stronger run by
+run (as in incremental survival games; only the genre is the reference).
+
+What main a304d6c9 did: the damage taken per minute *fell* after 11:00 (gear, buffs and evasion at 3-9 times the
+form's own values, the Awakening at about 11:00, a 10:00 Guardian that fell in 12-48 s, phase 3 coming in softly),
+and a run paid 5 % of its 4,300-6,300 defeats at DW4's level band: 13,000-23,000 Sim Bits.
+
+All values are in `Tuning`'s "late run's balance table" (overflow_director.hpp), each with a request key; the S0
+keys of the notes give main's run hash again (52e34d6ed1cbaebd, kite Agumon seed 1; c47b55c29e20d031, kite
+Dorumon seed 1; since the review of revision 2 also `form_finale=none form_taken=none`, since the per-form
+follow-up `form_finale_taken=none`). Nothing changes before
+9:00 (the p0 minute lines 1-8 are main's with the defaults too: the 5:00 Guardian keeps main's 30 % clamp; only an
+Awakening before 9:00 would wait for level 28, which no measured main run had).
+
+| Lever | Value | Key |
+| --- | --- | --- |
+| the late soft defence (SURVIVAL.md 4.8): a non-Guardian hit against stats whose run-grown DEF, SPI and evasion count as reference x r^(1 - beta) | beta 0 at 9:00, rising to 0.4 at 15:00; the reference is the form's own value at the run level with the Plug Lab | `soft=`, `soft_full=` |
+| enemy HP from 9:00 | x e^(0.08 a minute) to 15:00, e^(0.03) after | `hp_extra=` |
+| contact / shot knots at 0:00-20:00 | contact 0.7 / 1.0 / 1.3 / 2.5 / 2.7, shots 0.8 / 0.7 / 0.5 / 0.5 / 0.45 (14.3: the worst bare Corrupted hit at 25:00 under 35 %) | `contact=`, `shot=` |
+| phase 3's families | over 60 s, from half their damage | `third_phase=` |
+| encirclements 7:30 / 12:30 / 17:30 | 16 / 20 / 24 enemies | `encircle_counts=` |
+| the phase Guardians | HP x 6 / 8 / 6 (SkullGreymon 16,000 at 10:00), a hit of the 10:00 and 15:00 ones at most 15 % of MaxHP (the 5:00 one main's 30 %), A(t) x 0.5 / 0.65 / 0.65 for at most two minutes; Diaboromon's damage factor 0.30 | `guardian_stage_hp=`, `guardian_stage_clamp=`, `guardian_first_clamp=`, `guardian_alive=` |
+| the finale | LordKnightmon x 14 (92,400 HP at 20:00), its damage factor 0.25, a hit at most 20 %, A(t) x 0.5 for all five minutes | `finale_hp=`, `finale_damage=`, `finale_clamp=`, `finale_half=` |
+| the Awakening | from run level 28 too (about 13:15) | `awaken_level=` |
+| Pwr Up | every 60 s from 10:00 (15 s before; in practice Agumon's) | `pwr_up_late=` |
+| the forms' late factors (the ladder's last lever; the review of revision 2 and the per-form follow-up, one table) | the damage taken from 9:00 until the finale: Veemon x 0.80, Guilmon x 0.85; in its place from the finale's entry: Veemon x 0.80, Dorumon x 0.75; the hits on the finale's Guardian: Agumon x 0.85, Dorumon x 1.2, Veemon x 1.8; each column alone, a form not named x 1 there, `none` x 1 for the column (SURVIVAL.md 4.8; notes 4.5, 4.6) | `form_taken=`, `form_taken_from=`, `form_finale_taken=`, `form_finale=` |
+
+The economy (SURVIVAL.md 8.1, one table in overflow_profile.hpp): 40 Sim Bits a full run minute, 1 % of the defeats
+leave 4-9 bits, the Guardians 100 / 150 / 200, the clear 500, all x the tier and x (100 + BITRITSU) / 100 (the BIT
+Board's +10 %, kept in hundredths). The Plug Lab (8.2): a stat step +5 %
+of the form's own value at the run level (Strength: +4 % on all damage dealt), prices unchanged (100 x n).
+
+The measurement (Normal, the Violet Ring, the human bot as a newcomer and the kite bot; notes 3.7): see the notes'
+final table; in short, on M2's values (9b9206b7, before the forms' late factors) a new player cleared about one run
+in ten and lasted into the second half, MaxHP, Def. and Strength full (16,500 Sim Bits, about 11-12 runs) cleared
+about a third, all seven full (38,500, about 23-24 runs) about three quarters, and the damage taken per minute rose
+after 10:00 instead of falling. Since the forms' late factors (notes 4.3-4.6; the user: similar newcomer chances
+for the four Rookies) only the newcomer cells and the kite Dorumon with the start gear were measured again: every
+newcomer run on the final values cleared about 23 % (the eight form x gear cells weighted alike), with the free
+start gear 15 of 36 (42 %; Agumon 3/12, Dorumon 2/3, Veemon 9/18, Guilmon 1/3), without it 1 of 33 (a human
+Guilmon); the kite Dorumon with the start gear 2 of 4 (seeds 101-104). The upgraded and kite cells are open (notes
+4.6).

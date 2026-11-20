@@ -256,8 +256,10 @@ void OverflowDirector::equip_ladder(Engine& engine, bool force_model) {
     // Awakening (6.5): with the last family forged and the class skill at the
     // signature's SKILLPOINT (2500), the form's signature weapon (its SOUBI
     // bit is the form's; rows 250-265) takes the socket by DW4's rule and
-    // stays there.
-    if (offer_state_.forge >= std::max(1, offer_state_.forge_families) && offer_state_.forge_families >= 5)
+    // stays there; from run level Tuning::awaken_level on (round DO balance:
+    // it came at about 11:00, 6.5 planned 14-17 minutes).
+    const bool awaken_level = awakened_ || player.stats.level >= config_.tuning.awaken_level;
+    if (offer_state_.forge >= std::max(1, offer_state_.forge_families) && offer_state_.forge_families >= 5 && awaken_level)
         for (int row = 250; row < 266; ++row) {
             const int soubi = db->number("weapon", row, "SOUBI").value_or(0);
             if (!(soubi & (1 << player.stats.species)) || soubi == 0xFFFF) continue;
@@ -266,6 +268,8 @@ void OverflowDirector::equip_ladder(Engine& engine, bool force_model) {
             best = row;
             if (!awakened_) {
                 awakened_ = true;
+                awakened_at_ = clock_;
+                awakened_level_ = player.stats.level;
                 event_log_.push_back({clock_, "awakening " + std::to_string(row)});
                 detail::play_sound(engine, "plLVUP01");
                 if (started_) notice("AWAKENING: " + detail::plain_name(db->text("weapon", row, "NAME")));

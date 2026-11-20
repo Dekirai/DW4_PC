@@ -220,12 +220,50 @@ const char* plug_lab_key(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugKeys
 const char* plug_lab_name(int upcnt) { return upcnt >= 0 && upcnt < 7 ? kPlugNames[upcnt] : "?"; }
 int plug_lab_price(int steps) { return steps >= kPlugLabSteps ? 0 : kPlugLabPrice * (std::max(0, steps) + 1); }
 
+int plug_lab_bonus(int steps, int own_value, int percent) {
+    if (steps <= 0 || own_value <= 0 || percent <= 0) return 0;
+    return int(std::int64_t(own_value) * std::int64_t(steps) * percent / 100);
+}
+
+double plug_lab_damage(int steps, int percent) { return 1.0 + double(std::max(0, steps) * std::max(0, percent)) / 100.0; }
+
+int plug_lab_percent(int upcnt, int steps) { return std::max(0, steps) * (upcnt == 2 ? kPlugLabDamagePercent : kPlugLabStatPercent); }
+
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first, int percent) {
+    auto* sys = run.get<engine::GameSystem>();
+    if (!sys) return;
+    auto& player = sys->players[0];
+    const auto own = engine::GameSystem::grown_stats(run, player.stats.species, player.stats.level, std::array<int, 11>{});
+    const int old_max_hp = player.max_hp, old_max_mp = player.max_mp;
+    for (const int index : {0, 1, 3, 4, 5, 6}) { // (2, Strength: the damage factor)
+        const auto i = std::size_t(index);
+        const int target = plug_lab_bonus(steps[i], own[i], percent);
+        player.upcnt[i] += target - given[i];
+        given[i] = target;
+    }
+    sys->recalc_player(run, 0);
+    if (first) {
+        player.hp = player.max_hp;
+        player.mp = player.max_mp;
+    } else if (player.hp > 0) {
+        player.hp = std::min(player.max_hp, player.hp + std::max(0, player.max_hp - old_max_hp));
+        player.mp = std::min(player.max_mp, player.mp + std::max(0, player.max_mp - old_max_mp));
+    }
+    sys->store_species(0);
+}
+
 std::array<PlugLabRow, 7> plug_lab_rows(const OverflowProfile& profile, std::string_view model) {
     std::array<PlugLabRow, 7> rows{};
     for (std::size_t i = 0; i < 7; ++i) {
         const int upcnt = kPlugLabStats[i];
         const int steps = profile.plug_steps(model, upcnt);
-        rows[i] = {upcnt, plug_lab_name(upcnt), steps, steps * kPlugLabPoints, plug_lab_price(steps)};
+        rows[i] = {upcnt,
+                   plug_lab_name(upcnt),
+                   steps,
+                   steps * kPlugLabPoints,
+                   plug_lab_price(steps),
+                   plug_lab_percent(upcnt, steps),
+                   plug_lab_percent(upcnt, std::min(steps + 1, kPlugLabSteps))};
     }
     return rows;
 }
@@ -257,6 +295,40 @@ std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_
     std::array<int, 11> points{};
     for (int i = 0; i < 7; ++i) points[std::size_t(i)] = profile.plug_steps(model, i) * kPlugLabPoints;
     return points;
+}
+
+// ---------------------------------------------------------------------------
+// The recount of an old file (option B)
+// ---------------------------------------------------------------------------
+bool recount_offered(const OverflowProfile& profile) { return profile.economy == 1 && profile.earned_total > 0; }
+
+std::int64_t recount_bits(const OverflowProfile& profile) {
+    // (The Guardians by stage, 4.4: kGuardians' order is 1, 1, 2, 2, 3, 3, the finale.)
+    static constexpr int kStage[] = {1, 1, 2, 2, 3, 3, 0};
+    double bits = double(minute_bits(double(std::max<std::int64_t>(0, profile.total("seconds")))));
+    bits += double(std::max<std::int64_t>(0, profile.total("defeats"))) * double(kDefeatBitsPercent) / 100.0 *
+            double(kDefeatBitsLow + kDefeatBitsHigh - 1) / 2.0;
+    for (std::size_t i = 0; i < std::size(kGuardians); ++i)
+        bits += double(guardian_bits(kStage[i])) * double(std::max<std::int64_t>(0, profile.total(std::string("defeat_") + kGuardians[i])));
+    bits += double(kClearBits) * double(std::max<std::int64_t>(0, profile.total("clears")));
+    return clamp_count(std::llround(bits));
+}
+
+int plug_steps_total(const OverflowProfile& profile) {
+    int total = 0;
+    for (const auto& [model, steps] : profile.plugs)
+        for (const int s : steps) total += std::clamp(s, 0, kPlugLabSteps);
+    return total;
+}
+
+void answer_recount(OverflowProfile& profile, bool recount) {
+    if (recount) {
+        const std::int64_t bits = recount_bits(profile);
+        profile.plugs.clear();
+        profile.sim_bits = bits;
+        profile.earned_total = bits;
+    }
+    profile.economy = kEconomyVersion;
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +387,7 @@ std::string OverflowProfile::serialize() const {
     out << "seen_intro " << (seen_intro ? 1 : 0) << '\n';
     out << "sim_bits " << sim_bits << '\n';
     out << "earned_total " << earned_total << '\n';
+    out << "economy " << std::max(1, economy) << '\n'; // (the file's own: an old file stays 1 until the recount's answer)
     out << "last " << last_form << ' ' << last_tier << '\n';
     for (const auto& [model, steps] : plugs) {
         std::string line;
@@ -348,6 +421,7 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
     if (complete) *complete = false;
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3); // a BOM (an editor's)
     OverflowProfile profile;
+    profile.economy = 1; // (a file without the line: main a304d6c9's economy)
     bool header = false, ended = false;
     // A line this version should read but cannot (a bad value, a wrong
     // shape, damaged bytes): the file is damaged, not complete, so the
@@ -398,6 +472,8 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
             if (const auto v = number(f[1])) profile.sim_bits = clamp_count(*v), good = true;
         } else if (kind == "earned_total" && f.size() == 2) {
             if (const auto v = number(f[1])) profile.earned_total = clamp_count(*v), good = true;
+        } else if (kind == "economy" && f.size() == 2) {
+            if (const auto v = number(f[1]); v && *v >= 1) profile.economy = int(std::min<std::int64_t>(*v, 1'000'000)), good = true;
         } else if (kind == "last" && f.size() == 3) {
             if (plain_key(f[1]) && plain_key(f[2])) profile.last_form = f[1], profile.last_tier = f[2], good = true;
         } else if (kind == "plug" && f.size() >= 2 && f.size() % 2 == 0) {
@@ -454,7 +530,7 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
         } else if (kind == "total" && f.size() == 3) {
             if (plain_key(f[1]))
                 if (const auto v = number(f[2])) profile.totals[std::string(f[1])] = clamp_count(*v), good = true;
-        } else if (kind == "seen_intro" || kind == "sim_bits" || kind == "earned_total" || kind == "last" || kind == "plug" ||
+        } else if (kind == "seen_intro" || kind == "sim_bits" || kind == "earned_total" || kind == "economy" || kind == "last" || kind == "plug" ||
                    kind == "loadout" || kind == "form" || kind == "record" || kind == "total") {
             good = false; // a known line with the wrong shape: damaged, dropped
         } else {
@@ -617,7 +693,7 @@ std::string form_unlock_text(std::string_view model) {
 // ---------------------------------------------------------------------------
 // A run's end
 // ---------------------------------------------------------------------------
-int defeat_bits(int level, int bit_rate, std::uint64_t& random) {
+int defeat_bits(std::uint64_t& random) {
     auto next = [&random] {
         // splitmix64 (the randomizer's and the director's pattern)
         std::uint64_t z = (random += 0x9E3779B97F4A7C15ull);
@@ -626,19 +702,24 @@ int defeat_bits(int level, int bit_rate, std::uint64_t& random) {
         return z ^ (z >> 31);
     };
     if (int(next() % 100) >= kDefeatBitsPercent) return 0;
-    // The original's bands (items.cpp, 803B13F8): up to level, low, high.
-    static constexpr int kBands[][3] = {{18, 10, 55},   {38, 55, 100},  {59, 87, 195},  {93, 162, 350},
-                                        {107, 232, 520}, {143, 340, 700}, {202, 446, 860}, {9999, 566, 1160}};
-    int lo = 566, hi = 1160;
-    for (const auto& band : kBands)
-        if (level <= band[0]) {
-            lo = band[1];
-            hi = band[2];
-            break;
-        }
-    const int amount = lo + int(next() % std::uint64_t(hi - lo));
-    return std::max(0, amount * (std::max(-100, bit_rate) + 100) / 100);
+    // (No level band any more: main's DW4 bands, items.cpp 803B13F8, paid
+    // 55-100 from run level 19 and made a run worth three Plug Lab stats.)
+    return kDefeatBitsLow + int(next() % std::uint64_t(kDefeatBitsHigh - kDefeatBitsLow));
 }
+
+void BitTally::add(Source source, int amount, int bit_rate) {
+    if (amount <= 0) return;
+    const auto i = std::size_t(source);
+    raw[i] += amount;
+    rated[i] += std::int64_t(amount) * std::int64_t(std::max(-100, bit_rate) + 100);
+}
+
+std::int64_t minute_bits(double run_seconds) {
+    if (!(run_seconds > 0.0)) return 0;
+    return std::int64_t(kMinuteBits) * std::int64_t(std::floor(run_seconds / 60.0));
+}
+
+int guardian_bits(int stage) { return stage >= 1 && stage <= 3 ? kGuardianBits[std::size_t(stage - 1)] : 0; }
 
 std::uint64_t bits_seed(std::uint32_t run_seed) { return 0xB17B175EED000000ull ^ (std::uint64_t(run_seed) * 0x9E3779B97F4A7C15ull); }
 
@@ -646,7 +727,7 @@ double tier_factor(int tier) { return tier >= 2 ? 2.0 : tier == 1 ? 1.5 : 1.0; }
 
 std::int64_t run_sim_bits(const RunReport& report) {
     const double factor = tier_factor(report.tier);
-    const double bits = double(std::max<std::int64_t>(0, report.bits)) * factor + (report.cleared() ? 500.0 * factor : 0.0);
+    const double bits = double(std::max<std::int64_t>(0, report.bits)) * factor + (report.cleared() ? double(kClearBits) * factor : 0.0);
     return clamp_count(std::llround(bits));
 }
 
@@ -724,6 +805,24 @@ void apply_meta(const OverflowProfile& profile, RunRequest& request) {
         request.options.try_emplace("plug_lab", text);
     }
     if (const auto open = gear_open(profile); !open.empty()) request.options.try_emplace("gear_open", join(open));
+}
+
+std::string practice_key(const OverflowProfile& profile, const RunRequest& request) {
+    if (!request.bot.empty()) return "bot";
+    if (!rookie_form(request.form) && !form_unlocked(profile, request.form)) return "form";
+    Loadout loadout;
+    for (const auto& [key, value] : request.options) {
+        if (key == "tier") {
+            if (!value.empty() && value != "normal") return "tier"; // (the lobby has Normal only until O4)
+        } else if (key == "armor") {
+            loadout.armor = value;
+        } else if (key == "chip") {
+            loadout.chip = value;
+        } else {
+            return key;
+        }
+    }
+    return loadout_allowed(profile, loadout) ? std::string() : "loadout";
 }
 
 // ---------------------------------------------------------------------------
@@ -863,11 +962,30 @@ bool MetaStore::set_last(std::string_view model, std::string_view tier) {
     return save();
 }
 
-RunReward MetaStore::record_run(const RunReport& report, std::int64_t date) {
+RunReward MetaStore::record_run(const RunReport& report, std::int64_t date, bool practice) {
     last_report_ = report;
+    if (practice) {
+        OverflowProfile copy = profile_; // (what it would pay and meet; nothing kept)
+        last_reward_ = add_run(copy, report, date > 0 ? date : today());
+        return last_reward_;
+    }
     last_reward_ = add_run(profile_, report, date > 0 ? date : today());
     save();
     return last_reward_;
+}
+
+bool MetaStore::answer_recount(bool recount) {
+    if (!recount_offered(profile_)) return false;
+    if (recount && !path_.empty() && !read_only_) {
+        // The way back: the economy 1 file as it was (kept once, never replaced).
+        auto old = path_;
+        old += ".economy1";
+        std::error_code ec;
+        if (!std::filesystem::exists(old, ec) && std::filesystem::is_regular_file(path_, ec))
+            std::filesystem::copy_file(path_, old, std::filesystem::copy_options::none, ec);
+    }
+    overflow::answer_recount(profile_, recount);
+    return save();
 }
 
 bool MetaStore::replace(OverflowProfile profile) {

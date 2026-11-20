@@ -939,10 +939,38 @@ Guardian comes every five minutes, LordKnightmon at 20:00 under the quest
 timer; beating it clears the run, the timer's 0:00 is TIME UP. The run's Sim
 Bits buy permanent plugs in the Plug Lab, Data Records open more gear.
 
+The first runs are not meant to be won: a new Digimon usually lasts into the
+second half (past 12:30) and only sometimes beats LordKnightmon. A run pays
+Sim Bits for every minute survived (40), for every Guardian (100 / 150 / 200)
+and for the clear (500), plus a few dropped bits: about 900-1,500 for a run
+that ends in the second half, about 2,150 for a clear. Every step in the Plug
+Lab (step n costs 100 x n) makes that Digimon stronger for good: MaxHP, MaxMP,
+Def., Wisdom, Spirit and Speed +5 % of the Digimon's own value per step (it
+grows with the run level), Strength +4 % on all damage it deals; the screen
+shows the factor now and after the next step. A stat with all ten steps costs
+5,500, a whole Digimon 38,500; fully upgraded it wins most Normal runs. From
+9:00 on DEF, Spirit and Speed from the run's gear, chips, plugs and buffs
+count less and less (diminishing returns, full from 15:00); what the Plug Lab
+bought always counts fully. LordKnightmon at 20:00 is the real test: its crowd
+stays at half for the whole finale, and it falls in two to three minutes to a
+Digimon that hits hard enough. The BIT Board's "bits +10 %" counts on the
+whole run's pay.
+
+**Progress from before 18.11.2026.** Earlier builds paid far more Sim Bits
+(one run could fill three Plug Lab stats). Gekomon notices such a progress
+file once, after its talk, and offers to recount the Plug Lab: *Recount the
+Plug Lab* sets every step back to 0 and gives the Sim Bits your runs would
+have earned now (records and bests stay; the old file is kept as
+`saves/overflow.dat.economy1`); *Keep my steps* keeps everything as it is. B
+leaves the question for the next talk.
+
 Nothing of a run reaches the story: the story engine waits and goes on bit for
 bit. The progress file is `saves/overflow.dat` (a `.bak` beside it). F1 >
 Gameplay *Show the simulator NPC* (settings.ini `[overflow] npc`) hides
-Gekomon, and F1 > Gameplay *Data Overflow (test)* starts a run directly.
+Gekomon, and F1 > Gameplay *Data Overflow (test)* starts a run directly. A run
+started from the command line with test keys (a bot, balance keys, another
+tier) is a practice run: its results say "not saved" and the progress file
+stays as it was.
 
 ## Content mods
 

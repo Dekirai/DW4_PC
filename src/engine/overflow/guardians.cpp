@@ -44,14 +44,20 @@ namespace {
 // 5:00, Blossomon 8-17 %, Anomalocarimon 5-15 % and SkullGreymon 5 % at
 // 10:00, TonosamaGekomon 8 % and Diaboromon 4-45 % at 15:00, LordKnightmon
 // 33-70 % at 20:00 (427 % with a special): about 15-20 % now, and every
-// Guardian's hit at most Tuning::guardian_clamp (30 %).
+// Guardian's hit at most Tuning::guardian_clamp (30 %; round DO balance: the
+// 10:00 and 15:00 Guardians' Tuning::stage_guardian_clamp, 15 %, the finale's
+// 20 %, the 5:00 one's first_guardian_clamp, main's 30 %).
+// Round DO balance: LordKnightmon's 0.4 is main's; a run takes the late
+// run's Tuning::finale_damage (0.25) instead. Diaboromon 0.30 (main 0.45:
+// the kite Veemon fell to it 14-41 s after its entry at 15:00 in 5 of 12
+// runs, the 15 % clamp too).
 const std::vector<GuardianRow> kGuardians = {
     {"e_blosso", "Blossomon", 76, "dng101b2", 1, "e_ogre", 1.0f},
     {"e_mammos", "Mammothmon", 97, "dng102b3", 1, "e_ogre", 0.15f}, // (0.25 in the measurements: Guilmon fell to it at 5-6 minutes)
     {"e_skulgrey", "SkullGreymon", 187, "stag0202/separate/e_skulgrey.igb", 2, "e_tyrano", 1.0f},
     {"e_anomalo", "Anomalocarimon", 196, "dng205b3", 2, "e_tyrano", 1.0f},
     {"e_tonogeko", "TonosamaGekomon", 280, "stag0302/separate/e_tonogeko.igb", 3, "e_torta", 1.0f},
-    {"e_diabolo", "Diaboromon", 289, "dng309b4", 3, "e_torta", 0.45f},
+    {"e_diabolo", "Diaboromon", 289, "dng309b4", 3, "e_torta", 0.30f},
     {"e_ldknight", "LordKnightmon", 348, "dng412b4", 4, "e_megadra", 0.4f},
 };
 constexpr int kFinale = 4;
@@ -118,7 +124,8 @@ bool OverflowDirector::spawn_guardian(Engine& engine, int stage) {
     if (!spawn_point(engine, me, t.guardian_distance - 6.0f, t.guardian_distance + 6.0f, true, point, 0.0f) &&
         !spawn_point(engine, me, 20.0f, t.guardian_distance + 20.0f, false, point, 0.0f))
         return false;
-    const float factor = elite ? t.elite_hp : stage == kFinale ? t.finale_hp : t.guardian_hp;
+    // (The phase Guardians by stage, round DO balance: the 10:00 one holds 1-2.5 minutes.)
+    const float factor = elite ? t.elite_hp : stage == kFinale ? t.finale_hp : t.guardian_stage_hp[std::size_t(std::clamp(stage, 1, 3) - 1)];
     // (The time's linear growth only, 1 + 0.10 a minute: with the crowd's
     // e^(0.08 x minutes) on top TonosamaGekomon had 75,878 HP at 15:00 and
     // LordKnightmon 203,930 at 20:00, and neither fell in five minutes of
@@ -134,7 +141,16 @@ bool OverflowDirector::spawn_guardian(Engine& engine, int stage) {
     generate.ints = {record, max_hp};
     port_send(engine, "MODELCTRL", family, ram, "GENERATE", generate);
     port_send(engine, "MODELCTRL", family, ram, "ONCTRL");
-    if (rules_) rules_->set_enemy_class(family, ram, EnemyClass::guardian);
+    if (rules_) {
+        rules_->set_enemy_class(family, ram, EnemyClass::guardian);
+        // Its hit clamp (one Guardian lives at a time): the 5:00 one main's
+        // first_guardian_clamp, the 10:00 and 15:00 ones stage_guardian_clamp
+        // (round DO balance), the finale's guardian_clamp; and the run form's
+        // factor on its hits on the finale (RunConfig::form_finale).
+        rules_->damage.guardian_clamp = stage == kFinale ? t.guardian_clamp : stage >= 2 ? t.stage_guardian_clamp : t.first_guardian_clamp;
+        const auto finale = config_.form_finale.find(config_.form);
+        rules_->damage.guardian_dealt = stage == kFinale && finale != config_.form_finale.end() ? finale->second : 1.0f;
+    }
     // The camera shakes at its entry (4.4): the original's own shake of a
     // big mid-boss's stomp (Mammothmon, dng102b3 wht_e_mammos.lua: pattern
     // 37, 0.3 units, a step every 3 frames, 60 frames).

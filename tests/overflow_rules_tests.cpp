@@ -10,6 +10,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/overflow.hpp"
 
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -94,6 +95,39 @@ void damage_rules() {
     check(rules.dealt(engine, technique, 40, -1) == 20, "a technique family's factor");
     check(rules.dealt(engine, technique, 1, -1) == 1, "never below 1");
     check(rules.tally.dealt_by[7] == 25 + 30 + 30 + 345 && rules.tally.dealt_by[-40005] == 40 + 20 + 1, "the damage by source");
+    // The Plug Lab's Strength (round DO balance, SURVIVAL.md 8.2): x lab_factor
+    // on every source (an Art, a technique, any other hit), 1 without steps.
+    {
+        OverflowRules lab;
+        ModelScriptContext other;
+        other.bullet_kind = 10003;
+        const int plain_art = lab.dealt(engine, art, 1000, -1), plain_technique = lab.dealt(engine, technique, 1000, -1),
+                  plain_other = lab.dealt(engine, other, 1000, -1);
+        check(plain_art == 2500 && plain_technique == 1000 && plain_other == 1000, "lab_factor 1: the damage as before");
+        lab.damage.lab_factor = 1.4f;
+        const int art_lab = lab.dealt(engine, art, 1000, -1), technique_lab = lab.dealt(engine, technique, 1000, -1),
+                  other_lab = lab.dealt(engine, other, 1000, -1);
+        check(std::abs(art_lab - 3500) <= 1 && std::abs(technique_lab - 1400) <= 1 && std::abs(other_lab - 1400) <= 1,
+              "Strength full: x 1.4 on an Art, a technique and any other hit (" + std::to_string(art_lab) + ", " + std::to_string(technique_lab) + ", " +
+                  std::to_string(other_lab) + ")");
+    }
+    // The run form's factor on the finale's Guardian (round DO balance, RunConfig::form_finale):
+    // guardian_dealt on every hit on a Guardian, nothing on the crowd.
+    {
+        OverflowRules boss;
+        boss.set_enemy_class("e_ldknight", 4, EnemyClass::guardian);
+        ModelScriptContext on_lord = art, on_crowd = art;
+        on_lord.name = "e_ldknight";
+        on_lord.index = 4;
+        on_crowd.name = "e_goburi";
+        on_crowd.index = 2;
+        check(boss.dealt(engine, on_lord, 1000, -1) == 2500 && boss.dealt(engine, on_crowd, 1000, -1) == 2500, "guardian_dealt 1: as before");
+        boss.damage.guardian_dealt = 1.6f;
+        boss.damage.lab_factor = 1.4f;
+        const int lord = boss.dealt(engine, on_lord, 1000, -1), crowd = boss.dealt(engine, on_crowd, 1000, -1);
+        check(std::abs(lord - 5600) <= 1 && std::abs(crowd - 3500) <= 1,
+              "guardian_dealt 1.6 on the Guardian only, with the Plug Lab's factor (" + std::to_string(lord) + ", " + std::to_string(crowd) + ")");
+    }
 
     ModelScriptContext enemy;
     enemy.bullet_kind = 70001;

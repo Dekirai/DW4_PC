@@ -1260,13 +1260,16 @@ void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {
 }
 
 std::array<int, 7> GameSystem::form_stats(Engine& engine, int slot, int species) const {
-    std::array<int, 7> out{};
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    if (species < 0 || species >= 16) return {};
+    const auto s = std::size_t(species);
+    return grown_stats(engine, species, player.base_level[s], player.base_upcnt[s]);
+}
+
+std::array<int, 7> GameSystem::grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& up) {
+    std::array<int, 7> out{};
     auto* db = engine.get<DatabaseManager>();
     if (!db || species < 0 || species >= 16) return out;
-    const auto s = std::size_t(species);
-    const int level = player.base_level[s];
-    const auto& up = player.base_upcnt[s];
     auto cell = [&](const char* column) { return db->number("shinka", species, column).value_or(0); };
     out[0] = grown_value(level, true, cell("MHP_GROW"), cell("MHP_INI"), up[0], 99999);
     out[1] = grown_value(level, true, cell("MMP_GROW"), cell("MMP_INI"), up[1], 99999);

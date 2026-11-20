@@ -88,6 +88,9 @@ struct LobbyMeta {
     int earned_total = 0;
     std::map<std::string, FormRecord, std::less<>> forms; // by model (p_agumon)
     std::map<std::string, std::array<int, 7>, std::less<>> plugs; // Plug Lab steps per form (Strength .. Speed)
+    // A Plug Lab step's effect in percent by row (Strength: of the damage dealt;
+    // the others: of the form's own stat; lane F's plug_lab_percent).
+    std::array<int, 7> plug_percent{4, 5, 5, 5, 5, 5, 5};
     std::vector<std::string> armors{"", "brave_core", "armor_board", "fire_board", "ice_board", "bolt_board", "dark_board"};
     std::vector<std::string> chips{"", "wisdom_chip", "spirit_chip", "speed_chip", "pwr_medal"};
     std::map<std::string, std::pair<std::string, std::string>, std::less<>> loadouts; // per form: {armour, chip} last chosen (8.3)
@@ -96,6 +99,11 @@ struct LobbyMeta {
     std::vector<std::string> locked_forms; // forms not open (none of the four Rookies)
     std::string last_form;    // the select's last form (8.5 `last`; the select starts there)
     std::string save_problem; // the profile is not being saved (lane F's save_problem; every screen says so)
+    // A file of the old economy (lane F's recount_offered, round DO balance
+    // option B): after the talk Gekomon asks once whether its Plug Lab steps
+    // (recount_steps) are recounted as recount_bits Sim Bits.
+    bool recount_offer = false;
+    int recount_bits = 0, recount_steps = 0;
 };
 // Lane F's records and per-tier clears into the screens' meta (a template,
 // so lane D builds without F): `table` rows have key / title / condition /
@@ -125,17 +133,17 @@ inline constexpr std::array<const char*, 16> kFaceOrder{"p_agumon", "p_vmon", "p
                                                         "p_beelzeb", "p_hekabut", "p_weregaru", "p_wargrey", "p_impdrafm", "p_impdrapm",
                                                         "p_dukecrim", "p_susanoo", "p_metalgaru", "p_bwargrey"};
 
-enum class LobbyScreen { none, talk, choice, select, plug_lab, records, help };
+enum class LobbyScreen { none, talk, choice, select, plug_lab, records, help, recount };
 
 struct MenuKeys {
     bool up = false, down = false, left = false, right = false, a = false, b = false, l = false, r = false;
 };
 
 struct LobbyAction {
-    enum class Kind { none, start_run, intro_seen, buy_plug, closed } kind = Kind::none;
+    enum class Kind { none, start_run, intro_seen, buy_plug, closed, recount } kind = Kind::none;
     RunRequest request;   // start_run
     std::string form;     // buy_plug
-    int stat = 0;         // buy_plug: 0..6
+    int stat = 0;         // buy_plug: 0..6; recount: 1 recount, 0 keep the steps
 };
 
 // The dialog and the lobby screens as a state machine of menu keys (no
@@ -180,6 +188,8 @@ public:
 
 private:
     void to_choice();
+    // The talk's pages are over: the recount's question once (meta.recount_offer), else the choice.
+    void after_talk(const LobbyMeta& meta);
     void enter_select(const LobbyMeta& meta); // the select at the last form with its loadout
     void load_loadout(const LobbyMeta& meta); // the form's last loadout (meta.loadouts) into the cursors
     LobbyScreen screen_ = LobbyScreen::none;
@@ -188,6 +198,7 @@ private:
     bool intro_ = false, closing_ = false, crowd_ = false;
     int face_ = 0, line_ = 0, armor_ = 0, chip_ = 0, confirm_ = 0, records_page_ = 0, plug_form_ = 0;
     bool confirming_ = false;
+    bool recount_next_ = false; // the recount's question follows this talk
     std::uint64_t frames_ = 0;
     std::string answer_;
     bool answer_good_ = false;
