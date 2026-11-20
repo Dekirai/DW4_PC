@@ -99,8 +99,13 @@ void OverflowDirector::attach(Engine& engine, OverflowRules& rules) {
     rules.levels.curve_square = config_.tuning.curve[2];
     // The Guardians' own damage factors (round O1b, guardians.cpp) and their clamp.
     rules.damage.guardian_clamp = config_.tuning.guardian_clamp;
-    for (const auto& row : guardian_table())
-        if (row.damage != 1.0f) rules.damage.family_factor[row.family] = row.damage;
+    for (const auto& row : guardian_table()) {
+        // (LordKnightmon: the late run's Tuning::finale_damage, round DO balance; a
+        // balance pass's family_damage= overrides every Guardian.)
+        const auto found = config_.family_damage.find(row.family);
+        const float factor = found != config_.family_damage.end() ? found->second : row.phase == 4 ? config_.tuning.finale_damage : row.damage;
+        if (factor != 1.0f) rules.damage.family_factor[row.family] = factor;
+    }
     // The families' own damage factors (14.3).
     for (const auto& row : family_table())
         if (family_damage(row) != 1.0f) rules.damage.family_factor[row.family] = family_damage(row);
@@ -292,6 +297,8 @@ void OverflowDirector::step_running(Engine& engine) {
             mp_rest_ = 0;
         }
     }
+    if (auto* sys = engine.get<GameSystem>(); sys && sys->players[0].max_hp > 0) // (log-only: the minute's lowest HP)
+        minute_min_hp_ = std::min(minute_min_hp_, double(sys->players[0].hp) / double(sys->players[0].max_hp));
     drop_items(engine);
     if (clock_ % 30 == 0) power_up_chips(engine);
     track_enemies(engine);
@@ -372,14 +379,50 @@ double OverflowDirector::hp_factor(double minutes) const {
     const double end = double(t.phase_steps) / 3600.0;
     const double warm = std::clamp(double(t.warm_up) + (1.0 - double(t.warm_up)) * (minutes - (end - 1.0)) / 2.0, double(t.warm_up), 1.0);
     const double early = std::min(minutes, double(t.hp_late_minutes)), late = std::max(0.0, minutes - double(t.hp_late_minutes));
-    return (1.0 + double(t.hp_per_minute) * minutes) * std::exp(double(t.hp_growth) * early + double(t.hp_growth_late) * late) * warm;
+    const double factor = (1.0 + double(t.hp_per_minute) * minutes) * std::exp(double(t.hp_growth) * early + double(t.hp_growth_late) * late) * warm;
+    // The late run's extra (D3, round DO balance): from hp_extra_from on.
+    const double extra = double(t.hp_extra_growth) * std::max(0.0, std::min(minutes, double(t.hp_late_minutes)) - double(t.hp_extra_from)) +
+                         double(t.hp_extra_growth_late) * late;
+    return extra > 0.0 ? factor * std::exp(extra) : factor;
+}
+
+double OverflowDirector::soft_beta(std::uint64_t run_step) const {
+    const auto& t = config_.tuning;
+    if (!(t.soft_beta > 0.0f)) return 0.0;
+    const double span = double(std::max(1, t.soft_full - t.soft_from));
+    return double(t.soft_beta) * std::clamp((double(run_step) - double(t.soft_from)) / span, 0.0, 1.0);
+}
+
+// The run form's own DEF, SPI and DEX at the run level with the Plug Lab's
+// points (the late soft defence's references, D1+D2).
+std::array<int, 7> OverflowDirector::own_stats(Engine& engine) const {
+    auto* sys = engine.get<GameSystem>();
+    if (!sys || !sys->players[0].stats.ready) return {};
+    const auto& stats = sys->players[0].stats;
+    std::array<int, 11> lab{};
+    for (std::size_t i = 0; i < lab.size(); ++i) lab[i] = std::max(0, lab_points_[i]) + std::max(0, config_.plug_lab[i]);
+    return GameSystem::grown_stats(engine, stats.species, stats.level, lab);
+}
+
+// The run form's late taken factor: form_taken from form_taken_from until the
+// finale's entry, form_finale_taken from then on (in place of form_taken for
+// every form, so that each column of the table is what it says and "none" in
+// either key is x 1 there).
+float OverflowDirector::form_taken_factor(const RunConfig& config, bool finale, std::uint64_t run_step) {
+    if (finale) {
+        const auto found = config.form_finale_taken.find(config.form);
+        return found != config.form_finale_taken.end() ? found->second : 1.0f;
+    }
+    const auto found = config.form_taken.find(config.form);
+    return found != config.form_taken.end() && run_step >= std::uint64_t(std::max(0, config.tuning.form_taken_from)) ? found->second : 1.0f;
 }
 
 // The time factor of the damage taken, every second.
 void OverflowDirector::update_factors(Engine& engine) {
-    (void)engine;
     if (!rules_ || !config_.tuning.time_scaling) return;
     rules_->damage.taken_factor = damage_factor(run_seconds() / 60.0);
+    // (The late per-form lever: RunConfig::form_taken, then form_finale_taken in the finale.)
+    if (const float form = form_taken_factor(config_, finale_, clock_); form != 1.0f) rules_->damage.taken_factor *= form;
     rules_->damage.near_factor = knots(config_.tuning.contact_at, run_seconds() / 60.0);
     rules_->damage.far_factor = knots(config_.tuning.shot_at, run_seconds() / 60.0);
     // A new phase's families also come in softly: their damage rises from
@@ -388,12 +431,25 @@ void OverflowDirector::update_factors(Engine& engine) {
     const auto& t = config_.tuning;
     const int now = phase();
     const std::uint64_t into = clock_ - std::uint64_t(now - 1) * std::uint64_t(t.phase_steps);
-    const int intro_steps = now == 4 && t.last_intro_steps > 0 ? t.last_intro_steps : t.phase_intro_steps;
+    // (Phase 4's own times: last_intro_steps; phase 3's: third_intro / third_intro_steps.)
+    const int intro_steps = now == 4 && t.last_intro_steps > 0   ? t.last_intro_steps
+                            : now == 3 && t.third_intro_steps > 0 ? t.third_intro_steps
+                                                                  : t.phase_intro_steps;
+    const float intro_from = now == 3 && t.third_intro > 0.0f ? t.third_intro : t.phase_intro;
     const double intro = now == 1 ? 1.0
-                                  : std::min(1.0, double(t.phase_intro) + (1.0 - double(t.phase_intro)) * double(into) /
-                                                                                 double(std::max(1, intro_steps)));
+                                  : std::min(1.0, double(intro_from) + (1.0 - double(intro_from)) * double(into) /
+                                                                              double(std::max(1, intro_steps)));
     for (const auto& row : family_table())
         if (row.phase == now && now > 1) rules_->damage.family_factor[row.family] = float(double(family_damage(row)) * intro);
+    // The late soft defence (D1+D2, SURVIVAL.md 4.8): beta and the
+    // references (OverflowRules::soften).
+    rules_->damage.soft = float(soft_beta(clock_));
+    if (rules_->damage.soft > 0.0f) {
+        const auto own = own_stats(engine);
+        rules_->damage.soft_def = own[3];
+        rules_->damage.soft_spi = own[5];
+        rules_->damage.soft_dex = own[6] * 101 / 100; // (the bare form's KAIHIRITSU is 1)
+    }
 }
 
 // A family's own damage factor (tables.inc, or a balance pass's override).
@@ -531,7 +587,6 @@ void OverflowDirector::freeze(Engine& engine, bool on) {
 }
 
 void OverflowDirector::level_up(Engine& engine, int slot, int level) {
-    (void)engine;
     if (slot != 0) return;
     // (apply_level_ups reports once for several levels at once: one window each.)
     const int gained = std::max(1, level - known_level_);
@@ -539,6 +594,15 @@ void OverflowDirector::level_up(Engine& engine, int slot, int level) {
     pending_levels_ += gained;
     for (int i = 0; i < gained; ++i) level_up_steps_.push_back(clock_);
     event_log_.push_back({clock_, "level " + std::to_string(level)});
+    // The Awakening's run level (Tuning::awaken_level): a class skill already
+    // at the signature's SKILLPOINT (it stops at its cap) awakens with the level.
+    if (config_.tuning.awaken_level > 0 && !awakened_ && level >= config_.tuning.awaken_level) {
+        equip_ladder(engine, false);
+        if (auto* sys = engine.get<GameSystem>(); sys && awakened_) {
+            sys->recalc_player(engine, 0);
+            sys->store_species(0);
+        }
+    }
 }
 
 void OverflowDirector::open_level_up(Engine& engine) {
@@ -737,6 +801,11 @@ void OverflowDirector::enemy_defeated(Engine& engine, int killer, int record, st
         if (e.last_source < 0)
             if (const int row = (-e.last_source) % 1000; row >= 0 && row < 20) ++tech_defeats_[std::size_t(row / 5)];
         if (phase() == 1 && !e.corrupted && !e.other_damage && e.art_hits > 0) art_hits_per_kill_.push_back(e.art_hits);
+        if (!e.corrupted) {
+            // (Log-only: the minute line's normal and Art-only defeats.)
+            ++minute_kills_normal_;
+            if (!e.other_damage && e.art_hits > 0) ++minute_art_only_, minute_art_only_hits_ += e.art_hits;
+        }
         if (e.corrupted) {
             ++corrupted_defeats_;
             // 4.4's drops (O1a: the Plug and the HP Disk alpha; the X Data
@@ -799,6 +868,7 @@ void OverflowDirector::item_taken(Engine& engine, int slot, int table, int recor
 void OverflowDirector::player_hit(Engine& engine, const HitTaken& hit) {
     if (hit.missed) {
         ++misses_;
+        ++minute_misses_;
         return;
     }
     if (hit.damage <= 0) return;
@@ -858,6 +928,12 @@ void OverflowDirector::begin_end(Engine& engine, Outcome outcome) {
     ending_phase_ = 0;
     static const char* names[] = {"none", "retired", "defeated", "cleared", "time_up"};
     if (end_reason_ == "-") end_reason_ = names[int(outcome)];
+    // (The summary only: a living Guardian's HP at a defeat, round DO balance's measurements.)
+    if (guardian_ && outcome == Outcome::defeated)
+        if (auto* models = engine.get<ModelCtrlManager>())
+            if (const auto* ram = models->find(guardian_->family, guardian_->ram))
+                event_log_.push_back({clock_, "guardian " + guardian_->family + " hp_left " + std::to_string(std::max(0, ram->hp)) + " of " +
+                                                  std::to_string(ram->max_hp)});
     event_log_.push_back({clock_, std::string("end ") + names[int(outcome)] + " (" + end_reason_ + ")"});
     log_minute(engine);
     if (outcome == Outcome::retired) {
@@ -1185,6 +1261,22 @@ void OverflowDirector::log_minute(Engine& engine) {
     line.art_kills = minute_art_kills_;
     line.tech_kills = minute_tech_kills_;
     minute_art_kills_ = minute_tech_kills_ = 0;
+    // (Log-only: the late run's fields.)
+    line.min_hp = minute_min_hp_;
+    line.kills_normal = minute_kills_normal_;
+    line.art_only_kills = minute_art_only_;
+    line.art_only_hits = minute_art_only_hits_;
+    line.misses = minute_misses_;
+    line.hp_factor = hp_factor(run_seconds() / 60.0);
+    line.soft = soft_beta(clock_);
+    if (auto* sys = engine.get<GameSystem>(); sys && sys->players[0].stats.ready) {
+        const auto& stats = sys->players[0].stats;
+        const auto own = own_stats(engine);
+        if (own[3] > 0) line.def_ratio = double(stats.mamori) / double(own[3]);
+        if (own[6] > 0) line.spd_ratio = double(stats.subayasa) * double(stats.kaihiritsu + 100) / 100.0 / (double(own[6]) * 1.01);
+    }
+    minute_min_hp_ = 1.0;
+    minute_kills_normal_ = minute_art_only_ = minute_art_only_hits_ = minute_misses_ = 0;
     minute_contact_ = minute_shot_ = minute_poison_ = minute_near15_ = minute_near30_ = 0;
     minute_trapped_ = minute_steps_ = 0;
     if (rules_) {
@@ -1312,7 +1404,8 @@ std::string OverflowDirector::log_text() const {
     out << " elite";
     if (config_.elite.empty()) out << " -";
     for (const auto& e : config_.elite) out << ' ' << e;
-    out << " guardian_hp " << config_.tuning.guardian_hp << " finale_hp " << config_.tuning.finale_hp << '\n';
+    const auto& stage_hp = config_.tuning.guardian_stage_hp;
+    out << " guardian_hp " << stage_hp[0] << ',' << stage_hp[1] << ',' << stage_hp[2] << " finale_hp " << config_.tuning.finale_hp << '\n';
     for (const auto& [step, text] : command_log_) out << "command " << step << ' ' << text << '\n';
     for (const auto& [step, text] : event_log_) out << "event " << step << ' ' << text << '\n';
     for (const auto& m : minutes_)
@@ -1413,6 +1506,7 @@ std::string OverflowDirector::summary_text(const Engine& engine) const {
     out << "\nguardians_defeated " << guardians_defeated_.size();
     for (const auto& family : guardians_defeated_) out << ' ' << family;
     out << "\nfinale " << (finale_ ? 1 : 0) << "\nawakened " << (awakened_ ? 1 : 0) << '\n';
+    if (awakened_) out << "awakened_at " << double(awakened_at_) * 1001.0 / 60000.0 << ' ' << awakened_level_ << '\n';
     out << "awakening_bursts " << bursts_ << "\ngate " << (gate_ >= 2 ? 1 : 0) << ' ' << (gate_entered_ ? "entered" : "-") << '\n';
     out << "defeated_by " << (defeated_by().empty() ? std::string("-") : defeated_by()) << '\n';
     for (const auto& [step, text] : event_log_)
@@ -1428,7 +1522,9 @@ std::string OverflowDirector::summary_text(const Engine& engine) const {
         out << "minute " << m.minute << " level " << m.level << " defeats " << m.defeats << " hits " << m.hits_taken << " alive " << m.alive
             << " highest " << m.highest_hit << " taken " << m.taken << " contact " << m.contact << " shot " << m.shot << " poison " << m.poison
             << " near15 " << m.near15 << " near30 " << m.near30 << " trapped " << m.trapped << " art_kills " << m.art_kills << " tech_kills "
-            << m.tech_kills << '\n';
+            << m.tech_kills << " min_hp " << m.min_hp << " kills_normal " << m.kills_normal << " art_only_kills " << m.art_only_kills
+            << " art_only_hits " << m.art_only_hits << " hp_factor " << m.hp_factor << " misses " << m.misses << " soft " << m.soft << " def_ratio "
+            << m.def_ratio << " spd_ratio " << m.spd_ratio << '\n';
     return out.str();
 }
 

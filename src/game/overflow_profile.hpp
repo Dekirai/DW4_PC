@@ -48,15 +48,52 @@ struct RunRequest; // overflow_run.hpp
 // The file's version (the header "DW4OVERFLOW <n>"). A file of a later
 // version is read as far as this one understands it; its unknown lines stay.
 inline constexpr int kProfileVersion = 1;
+// The economy a file's Sim Bits were earned under (its line "economy <n>";
+// a file without it: 1, main a304d6c9 and before, 5 % of the defeats at
+// DW4's level band). A new profile is 2 (the economy below); a write keeps
+// the number the file had (an old file stays 1 until the player answers the
+// recount, a later build's number stays), so the recount's question
+// (recount_bits, docs/ROUND_DO_BALANCE_NOTES.md option B) still sees it.
+inline constexpr int kEconomyVersion = 2;
 
 // ---------------------------------------------------------------------------
 // The Plug Lab (8.2)
 // ---------------------------------------------------------------------------
-// Seven stats per form, 10 steps of +5 UPCNT each; step n costs 100 x n Sim
-// Bits; no refund.
+// Seven stats per form, 10 steps each; step n costs 100 x n Sim Bits (a stat
+// 5,500, a form 38,500); no refund. What a step does (round DO balance,
+// docs/ROUND_DO_BALANCE_NOTES.md 3.2; main a304d6c9 gave a flat +5 UPCNT,
+// which a single run Plug matched from level 20 on):
+//   - MaxHP, MaxMP, Def., Wisdom, Spirit, Speed: +kPlugLabStatPercent % of
+//     the form's own value at the run level (the shinka row's GROW and INI,
+//     no UPCNT), given as UPCNT at the start and again at every level-up;
+//     full +50 %;
+//   - Strength: +kPlugLabDamagePercent % on all damage the player deals
+//     (OverflowRules::Damage::lab_factor; the form's own STR is a small
+//     part of the late STR next to the weapon's); full +40 %.
+// kPlugLabPoints stays the unit of the request key plug_lab= (5 x steps by
+// UPCNT index) and of the file's steps.
 inline constexpr int kPlugLabSteps = 10;
 inline constexpr int kPlugLabPoints = 5;
 inline constexpr int kPlugLabPrice = 100;
+inline constexpr int kPlugLabStatPercent = 5;
+inline constexpr int kPlugLabDamagePercent = 4;
+// A stat's UPCNT for `steps` steps on the form's own value (own x steps x
+// kPlugLabStatPercent / 100, rounded down; 0 for no steps). `percent`: a
+// balance pass's own value (the run keys lab_stat= / lab_damage=).
+int plug_lab_bonus(int steps, int own_value, int percent = kPlugLabStatPercent);
+// The damage factor of `steps` Strength steps (1 + steps x kPlugLabDamagePercent / 100).
+double plug_lab_damage(int steps, int percent = kPlugLabDamagePercent);
+// The effect of `steps` steps of a stat (UPCNT index) in percent (Strength: of the damage).
+int plug_lab_percent(int upcnt, int steps);
+// The Plug Lab's stats on a run's player 0 at its run level (the driver at
+// the run's start and at every level-up): `given` (UPCNT by index, the
+// Plug Lab's so far) is topped up to plug_lab_bonus(steps, own) for MaxHP,
+// MaxMP, Def., Wisdom, Spirit and Speed (`own`: the form's values at the
+// level without UPCNT, GameSystem::grown_stats; Strength stays 0, it is the
+// damage factor), then RECALCPLAYER and the species' store. `first`: full
+// HP and MP; else a living player's HP and MP grow by the maxima's delta.
+void give_plug_lab(engine::Engine& run, const std::array<int, 7>& steps, std::array<int, 11>& given, bool first,
+                   int percent = kPlugLabStatPercent);
 // The Plug Lab's stats as UPCNT indices (GameSystem's player.upcnt: 0 MHP,
 // 1 MMP, 2 STR, 3 DEF, 4 WIS, 5 SPI, 6 SPD) in the screen's order: Strength,
 // Def., MaxHP, MaxMP, Wisdom, Spirit, Speed.
@@ -90,6 +127,7 @@ struct Loadout {
 
 struct OverflowProfile {
     int version = kProfileVersion; // the version the file was written with
+    int economy = kEconomyVersion; // the economy its Sim Bits were earned under (a file without the line: 1)
     bool seen_intro = false;
     std::int64_t sim_bits = 0;     // the balance (the Plug Lab spends it)
     std::int64_t earned_total = 0; // every Sim Bit ever earned (the Banker record)
@@ -193,7 +231,7 @@ struct RunReport {
     int level = 1;
     int defeats = 0;
     std::string outcome = "retired"; // cleared, defeated, retired, time_up, window_closed
-    std::int64_t bits = 0;   // the run player's BIT at the end (the BIT Board raised it already)
+    std::int64_t bits = 0;   // the run's bits (its minutes, defeats, Guardians and pickups; the BIT Board raised them already)
     std::vector<std::string> guardians; // Guardian families defeated ("e_blosso", ...)
     bool awakened = false;   // a signature weapon awakened
     int casts = 0;           // techniques cast
@@ -207,20 +245,62 @@ struct RunReward {
     std::vector<std::string> new_records; // keys, in record_table order
 };
 
-// The run's bits of a defeat (4.7: 5 % of the defeats leave bits worth the
-// original's band for player 1's level, 10-55 up to level 18 ... 566-1160,
-// x (100 + BITRITSU) / 100). Until the run drops g_000bit itself (O2) the
-// driver credits them at the defeat, with its own generator (`random`, a
-// splitmix64 state seeded from the run's seed), so the run's engine and the
-// director's draws stay as they are.
-inline constexpr int kDefeatBitsPercent = 5;
-int defeat_bits(int level, int bit_rate, std::uint64_t& random);
+// ---------------------------------------------------------------------------
+// The economy (4.7, 4.9, 8.1; round DO balance, docs/ROUND_DO_BALANCE_NOTES.md)
+// ---------------------------------------------------------------------------
+// What a run pays, all of it x the tier's factor (1 / 1.5 / 2):
+//   - kMinuteBits for every full minute of the run clock (it stops in the
+//     level-up windows and after the end; Normal's 25:00 pays 1,000);
+//   - kDefeatBitsPercent of the defeats (the Guardians' and LordKnightmon's
+//     too) leave kDefeatBitsLow .. kDefeatBitsHigh - 1 bits (0.065 a defeat);
+//   - kGuardianBits by the Guardian's stage (1-3; the finale pays the clear);
+//   - kClearBits for the clear;
+//   - the run's bits of these sources x (100 + BITRITSU) / 100 (the BIT
+//     Board's +10 %, BitTally; pickups have it from DW4's own rule).
+// Defeat, TIME UP and Retire keep everything (4.9). A Normal run pays about
+// 1,000-2,300 (the bots' most 2,295; the model of 25 minutes, 7,000 defeats,
+// three Guardians and the clear 2,405): a Plug Lab stat (5,500) is about four
+// new-player runs, a form (38,500) about twenty. (Main a304d6c9 paid 5 % of
+// the defeats at DW4's level band, 10-55 up to level 18 ... 566-1160: 13,000-
+// 23,000 a run, three full stats after one run.) The time is the base, so a
+// harder late run does not pay less and short runs are no farm.
+// The tuning lever (the ladder of the notes): the drop band first (revision
+// 2's bots: 5-14 gave a new player's median 1,660-1,730 once the finale could
+// be won, 5,500 in 3.2-3.3 runs; 4-9 brings it into 3.5-6), kMinuteBits only
+// when the career model misses by more than 20 %.
+inline constexpr int kMinuteBits = 40;
+inline constexpr int kDefeatBitsPercent = 1;
+inline constexpr int kDefeatBitsLow = 4, kDefeatBitsHigh = 10;
+inline constexpr std::array<int, 3> kGuardianBits{100, 150, 200};
+inline constexpr int kClearBits = 500;
+// The bits of a defeat (before BITRITSU). Until the run drops g_000bit itself
+// (O2) the driver credits them at the defeat, with its own generator
+// (`random`, a splitmix64 state seeded from the run's seed), so the run's
+// engine and the director's draws stay as they are.
+int defeat_bits(std::uint64_t& random);
+// The run's bits by source as the driver credits them, each x (100 +
+// BITRITSU) / 100 kept in hundredths: the BIT Board's +10 % (SURVIVAL.md 7)
+// counts on the whole income, also on the drops' 4-9 bits (an integer x 110
+// / 100 of each would drop it). A run without BITRITSU: the plain sums.
+struct BitTally {
+    enum Source { time, guardians, drops };
+    std::array<std::int64_t, 3> raw{};   // the bits without BITRITSU
+    std::array<std::int64_t, 3> rated{}; // x (100 + BITRITSU), in hundredths
+    void add(Source source, int amount, int bit_rate);
+    std::int64_t part(Source source) const { return rated[std::size_t(source)] / 100; }
+    std::int64_t total() const { return (rated[0] + rated[1] + rated[2]) / 100; }
+    std::int64_t raw_total() const { return raw[0] + raw[1] + raw[2]; }
+};
 std::uint64_t bits_seed(std::uint32_t run_seed);
+// The bits of the run's full minutes (kMinuteBits x floor(seconds / 60)).
+std::int64_t minute_bits(double run_seconds);
+// A Guardian's bits by its stage (1-3; 0 for any other).
+int guardian_bits(int stage);
 
 // The tier's Sim Bits factor (4.3: 1, 1.5, 2).
 double tier_factor(int tier);
-// Sim Bits of a run (4.9): its bits x the tier's factor, +500 x the factor
-// for a clear.
+// Sim Bits of a run (4.9): its bits x the tier's factor, +kClearBits x the
+// factor for a clear.
 std::int64_t run_sim_bits(const RunReport& report);
 // Adds a run to a profile: the Sim Bits, the form's line, the totals and the
 // records it meets (dated `date`, yyyymmdd). Pure; MetaStore::record_run
@@ -237,9 +317,11 @@ std::vector<std::string> check_records(OverflowProfile& profile, std::int64_t da
 struct PlugLabRow {
     int upcnt{};
     const char* name{};
-    int steps{};      // 0-10
-    int points{};     // 5 x steps (UPCNT)
-    int next_price{}; // 0 when full
+    int steps{};        // 0-10
+    int points{};       // 5 x steps (the request key's unit)
+    int next_price{};   // 0 when full
+    int percent{};      // the effect now: % of the stat (Strength: of the damage dealt)
+    int next_percent{}; // ... after the next step (full: percent)
 };
 std::array<PlugLabRow, 7> plug_lab_rows(const OverflowProfile& profile, std::string_view model);
 enum class BuyResult { bought, not_enough, maxed, bad_stat };
@@ -247,6 +329,23 @@ const char* buy_result_text(BuyResult result);
 BuyResult buy_plug(OverflowProfile& profile, std::string_view model, int upcnt);
 // A run's Plug Lab points by UPCNT index (0-10; 7-10, the resistances, stay 0).
 std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_view model);
+
+// ---------------------------------------------------------------------------
+// The recount of an old file (round DO balance, docs/ROUND_DO_BALANCE_NOTES.md
+// option B; the player decides in Gekomon's talk)
+// ---------------------------------------------------------------------------
+// A file earned under economy 1 (main a304d6c9: one run paid three full Plug
+// Lab stats) is asked once whether its Plug Lab is recounted.
+bool recount_offered(const OverflowProfile& profile); // economy 1 and anything earned
+// What its totals pay in this economy: kMinuteBits x the full minutes of
+// total seconds, the drops' expected 0.065 a defeat, the Guardians by stage
+// (kGuardianBits; the finale pays the clear), kClearBits a clear (Normal).
+std::int64_t recount_bits(const OverflowProfile& profile);
+int plug_steps_total(const OverflowProfile& profile); // every form's Plug Lab steps
+// The answer: `recount` sets every Plug Lab step to 0 and the balance and
+// earned_total to recount_bits (records, totals, bests and loadouts stay);
+// either answer makes the file economy kEconomyVersion (asked once).
+void answer_recount(OverflowProfile& profile, bool recount);
 
 // ---------------------------------------------------------------------------
 // The run's request
@@ -257,6 +356,16 @@ std::array<int, 11> plug_lab_points(const OverflowProfile& profile, std::string_
 void apply_meta(const OverflowProfile& profile, RunRequest& request);
 // plug_lab=... back into points (absent or malformed: none).
 std::array<int, 11> parse_plug_lab(std::string_view text);
+// A run counts in the player's file only as the lobby could start it: a
+// Rookie or an opened form, tier=normal, an armor= / chip= this profile has
+// opened, nothing else. Any other key (bot=, a balance key, plug_lab=, a tier
+// before O4 opens them) makes a practice run (the review of round DO balance:
+// `--overflow-run tier=veryhard plug_lab=...` without --smoke-test paid x 2
+// into saves/overflow.dat): its results show what it would pay and the file
+// stays as it was (the driver; a test's own copy, DW4_OVERFLOW_PROFILE, is
+// written as before). The first such key; "" for a lobby's run. Call it
+// before apply_meta (which adds plug_lab= and gear_open= itself).
+std::string practice_key(const OverflowProfile& profile, const RunRequest& request);
 
 // ---------------------------------------------------------------------------
 // The store: the profile, its file and the writes of 8.5
@@ -295,10 +404,15 @@ public:
     BuyResult buy_plug(std::string_view model, int upcnt);
     bool set_last(std::string_view model, std::string_view tier);
     // A run's results opened: Sim Bits, records, bests (`date` yyyymmdd; 0:
-    // today). Saves.
-    RunReward record_run(const RunReport& report, std::int64_t date = 0);
+    // today). Saves. `practice` (practice_key): what the run would pay and
+    // meet, the profile and the file untouched.
+    RunReward record_run(const RunReport& report, std::int64_t date = 0, bool practice = false);
     const std::optional<RunReport>& last_report() const { return last_report_; }
     const RunReward& last_reward() const { return last_reward_; }
+    // The recount's answer (answer_recount; only while recount_offered). A
+    // recount first copies the file to <file>.economy1 (once; the way back).
+    // Saves.
+    bool answer_recount(bool recount);
 
     // A whole profile (tests, a reset in the F1 panel): replaces and saves.
     bool replace(OverflowProfile profile);
@@ -347,6 +461,15 @@ void fill_lobby_meta(const OverflowProfile& profile, LobbyMeta& meta, std::uint3
         std::array<int, 7> row{};
         for (std::size_t i = 0; i < 7; ++i) row[i] = profile.plug_steps(entry.first, kPlugLabStats[i]);
         meta.plugs[entry.first] = row;
+    }
+    // (A step's effect by row: Strength's on the damage, the others' on the stat.)
+    if constexpr (requires { meta.plug_percent; })
+        for (std::size_t i = 0; i < 7; ++i) meta.plug_percent[i] = plug_lab_percent(kPlugLabStats[i], 1);
+    // (An economy 1 file's question: recount its Plug Lab? Gekomon asks once.)
+    if constexpr (requires { meta.recount_offer; }) {
+        meta.recount_offer = recount_offered(profile);
+        meta.recount_bits = int(std::min(recount_bits(profile), kIntMax));
+        meta.recount_steps = plug_steps_total(profile);
     }
     meta.armors.assign(1, std::string());
     meta.chips.assign(1, std::string());
@@ -404,6 +527,9 @@ BuyResult lobby_action(Lobby& lobby, const Action& action, std::uint32_t story =
     if (action.kind == Kind::buy_plug) result = buy_plug_row(action.form, action.stat);
     else if (action.kind == Kind::start_run) remember_start(action.request);
     else if (action.kind == Kind::intro_seen) meta().mark_intro_seen();
+    // (The recount's answer: stat 1 recount, 0 keep the steps.)
+    if constexpr (requires { Kind::recount; })
+        if (action.kind == Kind::recount) meta().answer_recount(action.stat != 0);
     refresh_lobby(lobby, story);
     return result;
 }

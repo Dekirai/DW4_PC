@@ -14,8 +14,9 @@
 // gives it x 1.5), and brings enemies back near the player that stay far,
 // stand still or were left behind by a moving player (4.3: no closer for
 // 4 s while farther than 40), with the HP they had; at 7:30, 12:30 and 17:30
-// it encircles the player with the 16 farthest living enemies, generated
-// again in their own RAMs (no new RAM is needed), four a step.
+// it encircles the player with the 16, 20 and 24 farthest living enemies
+// (Tuning::encircle_counts), generated again in their own RAMs (no new RAM
+// is needed), four a step.
 #include "dw4/engine/overflow_director.hpp"
 
 #include "director_util.hpp"
@@ -281,7 +282,9 @@ float OverflowDirector::knots(const std::array<float, 5>& at, double minutes) {
 }
 
 // A(t) now (4.3): the knots (at most alive_cap), a surge's extra and, while
-// a Guardian lives, half of it for at most guardian_half_steps (4.4, round O1b).
+// a Guardian lives, its stage's share of it (guardian_alive_share: a half,
+// three quarters for the Guardians of 10:00 and 15:00) for at most
+// guardian_half_steps (4.4, round O1b; round DO balance).
 int OverflowDirector::alive_target() const {
     const auto& t = config_.tuning;
     int target = std::min(t.alive_cap, int(knots(t.alive_at, run_seconds() / 60.0)));
@@ -289,7 +292,8 @@ int OverflowDirector::alive_target() const {
     if (clock_ >= std::uint64_t(t.surge_first) &&
         ((clock_ - std::uint64_t(t.surge_first)) % std::uint64_t(t.surge_every)) < std::uint64_t(t.surge_length))
         target += t.surge_extra;
-    if (guardian_ && clock_ < guardian_->at + std::uint64_t(std::max(0, t.guardian_half_steps))) target /= 2;
+    if (guardian_ && clock_ < guardian_->at + std::uint64_t(std::max(0, guardian_->stage == 4 ? t.finale_half_steps : t.guardian_half_steps)))
+        target = int(double(target) * double(t.guardian_alive_share[std::size_t(std::clamp(guardian_->stage, 1, 4) - 1)]));
     return target;
 }
 
@@ -318,9 +322,12 @@ void OverflowDirector::spawner(Engine& engine) {
     // A new phase's families come in over its first 90 s (their weight rises
     // from 0 to 3, past the earlier phases' 0.5 after 15 s), so a phase
     // change is no wall.
-    // (Phase 4's own time: last_ramp_steps; past its five minutes it stays in.)
+    // (Phase 4's own time: last_ramp_steps, past its five minutes it stays in;
+    // phase 3's: third_ramp_steps.)
     const std::uint64_t into = clock_ - std::uint64_t(phase() - 1) * std::uint64_t(t.phase_steps);
-    const int ramp_steps = phase() == 4 && t.last_ramp_steps > 0 ? t.last_ramp_steps : t.phase_ramp_steps;
+    const int ramp_steps = phase() == 4 && t.last_ramp_steps > 0   ? t.last_ramp_steps
+                           : phase() == 3 && t.third_ramp_steps > 0 ? t.third_ramp_steps
+                                                                    : t.phase_ramp_steps;
     const float ramp = phase() == 1 ? 1.0f : std::min(1.0f, float(into) / float(std::max(1, ramp_steps)));
     auto pool = phase_pool(phase(), 3.0f * ramp, 0.5f);
     std::erase_if(pool, [](const PoolEntry& entry) { return entry.weight <= 0.0f; });
@@ -365,7 +372,9 @@ void OverflowDirector::encircle(Engine& engine) {
     for (const auto& ram : models->rams())
         if (living_enemy(*ram) && family_row(ram->info_name)) living.push_back({flat_distance(ram_position(*ram), me), ram.get()});
     std::stable_sort(living.begin(), living.end(), [](const Far& a, const Far& b) { return a.distance > b.distance; });
-    const int count = std::min<int>(config_.tuning.encircle_count, int(living.size()));
+    // (encircle() runs before the spawner counts the encirclement: encircled_ is this one's index.)
+    const auto& counts = config_.tuning.encircle_counts;
+    const int count = std::min<int>(counts[std::min(encircled_, counts.size() - 1)], int(living.size()));
     encircle_queue_.clear();
     encircle_placed_ = 0;
     for (int k = 0; k < count; ++k) {

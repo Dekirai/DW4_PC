@@ -133,6 +133,10 @@ int OverflowRules::dealt(Engine& engine, const ModelScriptContext& context, int 
         source = -context.bullet_kind;
     }
     if (attribute >= 0 && attribute < 4) factor *= damage.element_factor[std::size_t(attribute)];
+    factor *= double(damage.lab_factor); // (the Plug Lab's Strength, every source; 1 without it)
+    // (The run form's factor on the finale's Guardian, RunConfig::form_finale; 1 otherwise.)
+    if (damage.guardian_dealt != 1.0f && enemy_class(context.name, context.index) == EnemyClass::guardian)
+        factor *= double(damage.guardian_dealt);
     const int out = std::clamp(int(double(value) * factor), 1, 99999);
     tally.dealt_by[source] += out;
     if (director) director->damage_dealt(engine, context.name, context.index, source, out);
@@ -193,6 +197,24 @@ RunPoison OverflowRules::poison(const ModelScriptContext& context, int max_hp, i
     if (const auto found = damage.family_factor.find(context.shooter_name); found != damage.family_factor.end()) factor *= found->second;
     factor *= last_taken.range; // (the hit's near or far factor: taken() came first)
     return run_poison(tick, ticks, max_hp, factor, player_hit.poison_ticks, player_hit.poison_share);
+}
+
+const GameSystem::Stats& OverflowRules::soften(const ModelScriptContext& context, const GameSystem::Stats& stats) {
+    const double beta = double(damage.soft);
+    if (!(beta > 0.0) || enemy_class(context.shooter_name, context.shooter) == EnemyClass::guardian) return stats;
+    soft_stats_ = stats;
+    // A value r times its reference counts as reference x r^(1 - beta).
+    auto pull = [beta](int value, int reference) {
+        if (reference <= 0 || value <= reference) return value;
+        return std::max(1, int(std::lround(std::pow(double(value), 1.0 - beta) * std::pow(double(reference), beta))));
+    };
+    soft_stats_.mamori = pull(stats.mamori, damage.soft_def);
+    soft_stats_.seishin = pull(stats.seishin, damage.soft_spi);
+    // (fight::enemy_hits divides by subayasa x (kaihiritsu + 100) / 100.)
+    const double evasion = double(stats.subayasa) * double(stats.kaihiritsu + 100) / 100.0;
+    if (damage.soft_dex > 0 && evasion > double(damage.soft_dex))
+        soft_stats_.subayasa = std::max(1, int(std::lround(double(stats.subayasa) * std::pow(double(damage.soft_dex) / evasion, beta))));
+    return soft_stats_;
 }
 
 int OverflowRules::next_exp(int level) const {

@@ -35,6 +35,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -62,9 +63,9 @@ std::string option(const RunRequest& request, std::string_view key, std::string 
 // The meta's options in the director's RunConfig (lane E's fields of round
 // O1b: the loadout and the gear the records opened). A build without a
 // field copies nothing for it; an absent option keeps what the config has
-// (lane E's test key loadout=). The Plug Lab's points are the host's
-// (give_plug_lab): RunConfig::plug_lab stays at zeros, so they are given
-// once whatever the director does with that field.
+// (lane E's test key loadout=). The Plug Lab is the host's (keep_plug_lab):
+// RunConfig::plug_lab stays at zeros, so it is given once whatever the
+// director does with that field.
 template <typename Config>
 void copy_meta(Config& config, const RunRequest& request) {
     if constexpr (requires { config.loadout_armor; })
@@ -115,6 +116,11 @@ std::vector<std::pair<std::string, float>> pairs(const std::string& text) {
 class DirectorDriver final : public RunDriver {
 public:
     explicit DirectorDriver(RunRequest request) : request_(std::move(request)) {
+        // A run the lobby could not have started (practice_key: a bot, a balance key,
+        // plug_lab=, tier=hard ...) never changes the player's own file; a test's copy
+        // (DW4_OVERFLOW_PROFILE) and a test run's memory-only profile record as before.
+        if (const char* copy = std::getenv("DW4_OVERFLOW_PROFILE"); (!copy || !*copy) && !meta().path().empty())
+            practice_ = practice_key(meta().profile(), request_);
         // The meta file's part of the run (8.2-8.4): the request's own values win.
         apply_meta(meta().profile(), request_);
         ov::RunConfig config;
@@ -193,8 +199,26 @@ public:
         real("bot_flee", config.tuning.bot_flee);
         if (const auto gap = option(request_, "window_gap"); !gap.empty()) config.tuning.level_window_gap = std::atoi(gap.c_str());
         if (const auto muteki = option(request_, "muteki"); !muteki.empty()) config.tuning.muteki = std::atoi(muteki.c_str());
-        // (family_damage=FAMILY:F,...: a family's own damage factor.)
+        // (family_damage=FAMILY:F,...: a family's own damage factor, a Guardian's too.)
         for (const auto& [key, value] : pairs(option(request_, "family_damage"))) config.family_damage[key] = value;
+        // (The forms' late factors, the last lever of round DO balance: form_taken=FORM:F,... on
+        // the damage the run form takes from 9:00 until the finale, form_finale=FORM:F,... on its hits on the
+        // finale's Guardian, form_finale_taken=FORM:F,... on the damage it takes from that
+        // Guardian's entry on (in place of form_taken for every form); each replaces its default
+        // map, "none" empties it (x 1 in that column); form_taken_from=SECONDS when form_taken starts.)
+        for (const auto& [key, map] : {std::pair{"form_taken", &config.form_taken}, std::pair{"form_finale", &config.form_finale},
+                                       std::pair{"form_finale_taken", &config.form_finale_taken}}) {
+            if (option(request_, key).empty()) continue;
+            map->clear();
+            for (const auto& [form, value] : pairs(option(request_, key))) (*map)[form] = value;
+        }
+        seconds("form_taken_from", config.tuning.form_taken_from);
+        real("guardian_first_clamp", config.tuning.first_guardian_clamp);
+        // (The finale, round DO balance: finale_clamp=X its hit clamp, finale_damage=X
+        // LordKnightmon's own damage factor, finale_half=SECONDS how long its share of A(t) holds.)
+        real("finale_clamp", config.tuning.guardian_clamp);
+        real("finale_damage", config.tuning.finale_damage);
+        seconds("finale_half", config.tuning.finale_half_steps);
         // (technique_cooldown=ROW:STEPS,...: a technique's own cooldown by its pcTech base row; 0: never cast.)
         for (const auto& [key, value] : pairs(option(request_, "technique_cooldown"))) config.technique_cooldown[std::atoi(key.c_str())] = int(value);
         // (family_ring=FAMILY:R,...: a family's own spawn ring, 0-2.)
@@ -223,8 +247,58 @@ public:
                 config.tuning.pwr_up_late_from = int(std::lround(from * 60.0));
             }
         }
-        real("guardian_hp", config.tuning.guardian_hp);
+        // (guardian_hp=X: the three phase Guardians' factor; guardian_stage_hp=A,B,C one each.)
+        if (const auto text = option(request_, "guardian_hp"); !text.empty()) config.tuning.guardian_stage_hp.fill(std::strtof(text.c_str(), nullptr));
+        if (const auto text = option(request_, "guardian_stage_hp"); !text.empty()) {
+            auto& hp = config.tuning.guardian_stage_hp;
+            std::sscanf(text.c_str(), "%f,%f,%f", &hp[0], &hp[1], &hp[2]);
+        }
         real("finale_hp", config.tuning.finale_hp);
+        // The late run (round DO balance, Tuning's balance table):
+        // soft=BETA[,FROM_SECONDS,FULL_SECONDS] (0: off), soft_full=SECONDS (beta's full
+        // value from then), hp_extra=GROWTH[,LATE[,FROM_MINUTES]] (hp_extra=0: off),
+        // guardian_alive=S1,S2,S3,S4 (A(t)'s share while a Guardian lives),
+        // guardian_stage_clamp=X (the phase Guardians' hit clamp), third_phase=RAMP_SECONDS,
+        // INTRO,INTRO_SECONDS (0: the general values), awaken_level=N (0: none),
+        // encircle_counts=N1,N2,N3.
+        real("guardian_stage_clamp", config.tuning.stage_guardian_clamp);
+        // (lab_stat=PERCENT, lab_damage=PERCENT: a Plug Lab step's effect, overflow_profile.hpp's
+        // kPlugLabStatPercent / kPlugLabDamagePercent by default; a balance pass's key.)
+        if (const auto v = option(request_, "lab_stat"); !v.empty()) lab_stat_percent_ = std::max(0, std::atoi(v.c_str()));
+        if (const auto v = option(request_, "lab_damage"); !v.empty()) lab_damage_percent_ = std::max(0, std::atoi(v.c_str()));
+        if (const auto text = option(request_, "soft"); !text.empty()) {
+            double beta = 0, from = -1, full = -1;
+            std::sscanf(text.c_str(), "%lf,%lf,%lf", &beta, &from, &full);
+            config.tuning.soft_beta = float(beta);
+            if (from >= 0) config.tuning.soft_from = int(std::lround(from * 60.0));
+            if (full >= 0) config.tuning.soft_full = int(std::lround(full * 60.0));
+        }
+        seconds("soft_full", config.tuning.soft_full);
+        if (const auto text = option(request_, "hp_extra"); !text.empty()) {
+            float growth = 0, late = -1, from = -1;
+            std::sscanf(text.c_str(), "%f,%f,%f", &growth, &late, &from);
+            config.tuning.hp_extra_growth = growth;
+            if (late >= 0) config.tuning.hp_extra_growth_late = late;
+            else if (growth <= 0) config.tuning.hp_extra_growth_late = 0; // (hp_extra=0: both off)
+            if (from >= 0) config.tuning.hp_extra_from = from;
+        }
+        if (const auto text = option(request_, "guardian_alive"); !text.empty()) {
+            auto& share = config.tuning.guardian_alive_share;
+            std::sscanf(text.c_str(), "%f,%f,%f,%f", &share[0], &share[1], &share[2], &share[3]);
+        }
+        if (const auto text = option(request_, "third_phase"); !text.empty()) {
+            double ramp = 0, intro_time = 0;
+            float intro = 0;
+            std::sscanf(text.c_str(), "%lf,%f,%lf", &ramp, &intro, &intro_time);
+            config.tuning.third_ramp_steps = int(std::lround(ramp * 60.0));
+            config.tuning.third_intro = intro;
+            config.tuning.third_intro_steps = int(std::lround(intro_time * 60.0));
+        }
+        if (const auto level = option(request_, "awaken_level"); !level.empty()) config.tuning.awaken_level = std::atoi(level.c_str());
+        if (const auto text = option(request_, "encircle_counts"); !text.empty()) {
+            auto& counts = config.tuning.encircle_counts;
+            std::sscanf(text.c_str(), "%d,%d,%d", &counts[0], &counts[1], &counts[2]);
+        }
         auto list = [](const std::string& text) {
             std::vector<std::string> out;
             for (std::size_t begin = 0; begin < text.size();) {
@@ -365,7 +439,7 @@ public:
             std::sort(slowest_.begin(), slowest_.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
             if (slowest_.size() > 5) slowest_.pop_back();
         }
-        give_plug_lab(run);
+        keep_plug_lab(run);
         count_bits(run);
         // The results open: the meta file learns the run (8.5).
         if (director_->screen() == ov::Screen::results) record_meta(run);
@@ -534,6 +608,21 @@ private:
             // The meta state the run used (13.5) and what it earned.
             out << "meta_used" << (meta_used().empty() ? std::string(" none") : meta_used()) << '\n';
             out << "meta_bits " << reward_.sim_bits << " sim_bits " << meta().profile().sim_bits << " new_records " << reward_.new_records.size() << '\n';
+            // The run's bits by source and by run minute (round DO balance; log only).
+            const auto* sys = run.get<engine::GameSystem>();
+            out << "bits_sources minutes " << tally_.raw[BitTally::time] << " defeats " << tally_.raw[BitTally::drops] << " guardians "
+                << tally_.raw[BitTally::guardians] << " pickups " << (sys ? sys->players[0].bits : 0) << " bitritsu "
+                << (tally_.total() - tally_.raw_total()) << '\n';
+            if (!practice_.empty()) out << "practice " << practice_ << '\n';
+            for (std::size_t m = 0; m < bits_by_minute_.size(); ++m) out << "bits_minute " << m + 1 << ' ' << bits_by_minute_[m] << '\n';
+            // The Plug Lab's steps by UPCNT index and Strength's damage factor,
+            // the MaxHP it gave by run minute (round DO balance; log only).
+            if (lab_on_) {
+                out << "lab steps";
+                for (const int s : lab_steps_) out << ' ' << s;
+                out << " damage " << plug_lab_damage(lab_steps_[2], lab_damage_percent_) << '\n';
+                for (std::size_t m = 0; m < lab_hp_by_minute_.size(); ++m) out << "lab_hp " << m + 1 << ' ' << lab_hp_by_minute_[m] << '\n';
+            }
         }
         if (const auto path = option(request_, "log"); !path.empty()) {
             std::ofstream out(path, std::ios::binary);
@@ -564,7 +653,9 @@ private:
         if (end_ == RunEnd::window_closed) report.outcome = "retired";
         report.bits = run_bits(run);
         recorded_bits_ = report.bits;
-        reward_ = meta().record_run(report);
+        recorded_sources_ = {tally_.part(BitTally::time), tally_.part(BitTally::guardians),
+                             report.bits - tally_.part(BitTally::time) - tally_.part(BitTally::guardians)};
+        reward_ = meta().record_run(report, 0, !practice_.empty());
         if (test_ || timing_)
             std::printf("overflow: meta %s bits %lld -> Sim Bits +%lld (balance %lld), %zu new records%s%s; used%s\n", report.outcome.c_str(),
                         (long long)report.bits, (long long)reward_.sim_bits, (long long)meta().profile().sim_bits, reward_.new_records.size(),
@@ -603,9 +694,13 @@ private:
     std::vector<std::string> meta_lines() const {
         std::vector<std::string> lines;
         if (!recorded_) return lines;
-        // (The run's bits as recorded: the pickups and the credited defeats, 4.7.)
-        lines.push_back("Bits " + std::to_string(recorded_bits_));
+        // (The run's bits as recorded: its time, its Guardians, the drops of
+        // the defeats and the pickups; 4.7, 4.9.)
+        lines.push_back("Bits " + std::to_string(recorded_bits_) + " (time " + std::to_string(recorded_sources_[0]) + ", Guardians " +
+                        std::to_string(recorded_sources_[1]) + ", drops " + std::to_string(recorded_sources_[2]) + ")");
         lines.push_back("Sim Bits +" + std::to_string(reward_.sim_bits) + "   (" + std::to_string(meta().profile().sim_bits) + ")");
+        // (A practice run, practice_key: what it would pay; the profile is not changed.)
+        if (!practice_.empty()) lines.push_back("Practice run (" + practice_ + "): not saved.");
         // (Only an unlock this build has is named: the records page marks the
         // others "coming later", O2-O4.)
         for (const auto& key : reward_.new_records)
@@ -617,16 +712,32 @@ private:
         return lines;
     }
 
-    // The bits of the run's defeats (4.7, defeat_bits): credited at the
-    // defeat, the run's engine untouched.
+    // The run's bits (4.7, 4.9; the economy of overflow_profile.hpp),
+    // credited as they come, the run's engine untouched: the defeats'
+    // drops (defeat_bits), the Guardians by stage, the full minutes, each
+    // with the player's BITRITSU of the moment (BitTally: the BIT Board).
     void count_bits(engine::Engine& run) {
         const auto* sys = run.get<engine::GameSystem>();
         if (!sys) return;
-        const auto& stats = sys->players[0].stats;
+        const int rate = sys->players[0].stats.bit_rate;
         while (counted_defeats_ < director_->defeats()) {
             ++counted_defeats_;
-            credited_bits_ += defeat_bits(stats.level, stats.bit_rate, bits_random_);
+            tally_.add(BitTally::drops, defeat_bits(bits_random_), rate);
         }
+        const auto& guardians = director_->guardians_defeated();
+        while (paid_guardians_ < guardians.size()) {
+            const auto* row = ov::guardian_row(guardians[paid_guardians_]);
+            tally_.add(BitTally::guardians, guardian_bits(row ? row->phase : 0), rate);
+            ++paid_guardians_;
+        }
+        const std::int64_t minutes = minute_bits(director_->run_seconds()) / kMinuteBits;
+        while (paid_minutes_ < minutes) {
+            ++paid_minutes_;
+            tally_.add(BitTally::time, kMinuteBits, rate);
+            bits_by_minute_.push_back(tally_.total() + sys->players[0].bits); // (the run's bits at this minute's end: the summary)
+            if (lab_on_) lab_hp_by_minute_.push_back(lab_given_[0]);
+        }
+        credited_bits_ = tally_.total();
     }
 
 public:
@@ -638,22 +749,34 @@ public:
     }
 
 private:
-    // The Plug Lab's points (8.2) on the run player once the run has started
-    // (the host owns them; RunConfig::plug_lab stays at zeros): UPCNT,
-    // RECALCPLAYER, full HP and MP, the species' store.
-    void give_plug_lab(engine::Engine& run) {
-        if (plug_given_ || director_->run_steps() == 0) return;
-        plug_given_ = true;
-        const auto points = parse_plug_lab(option(request_, "plug_lab"));
-        if (std::all_of(points.begin(), points.end(), [](int p) { return p == 0; })) return;
-        auto* sys = run.get<engine::GameSystem>();
-        if (!sys) return;
-        auto& player = sys->players[0];
-        for (std::size_t i = 0; i < points.size(); ++i) player.upcnt[i] += points[i];
-        sys->recalc_player(run, 0);
-        player.hp = player.max_hp;
-        player.mp = player.max_mp;
-        sys->store_species(0);
+    // The Plug Lab (8.2; round DO balance, overflow_profile.hpp) on the run
+    // player once the run has started (the host owns it; RunConfig::plug_lab
+    // stays at zeros). The steps come from the request's plug_lab= (points by
+    // UPCNT index, kPlugLabPoints a step). Strength sets the rules' damage
+    // factor once; every other stat is kPlugLabStatPercent % a step of the
+    // form's own value at the run level, given as UPCNT at the start (full HP
+    // and MP then) and topped up at every level-up (the HP and MP grow by the
+    // maxima's delta). Without steps nothing is done (p0 runs stay as they were).
+    void keep_plug_lab(engine::Engine& run) {
+        if (director_->run_steps() == 0) return;
+        if (!lab_read_) {
+            lab_read_ = true;
+            const auto points = parse_plug_lab(option(request_, "plug_lab"));
+            for (std::size_t i = 0; i < lab_steps_.size(); ++i) {
+                lab_steps_[i] = std::clamp(points[i] / kPlugLabPoints, 0, kPlugLabSteps);
+                if (lab_steps_[i] > 0) lab_on_ = true;
+            }
+            if (!lab_on_) return;
+            if (rules_) rules_->damage.lab_factor = float(plug_lab_damage(lab_steps_[2], lab_damage_percent_));
+        }
+        if (!lab_on_) return;
+        const auto* sys = run.get<engine::GameSystem>();
+        if (!sys || !sys->players[0].stats.ready || sys->players[0].stats.level == lab_level_) return;
+        const bool first = lab_level_ == 0;
+        lab_level_ = sys->players[0].stats.level;
+        give_plug_lab(run, lab_steps_, lab_given_, first, lab_stat_percent_);
+        // (The late soft defence counts them in its references: they are the form's own.)
+        director_->set_lab_points(lab_given_);
     }
 
     std::string timing_text() const {
@@ -754,13 +877,27 @@ private:
     std::shared_ptr<ov::OverflowRules> rules_;
     std::optional<RunEnd> end_, asked_;
     bool test_ = false, finished_ = false, timing_ = false;
-    bool recorded_ = false, plug_given_ = false;
+    bool recorded_ = false;
+    // The Plug Lab (keep_plug_lab): the steps by UPCNT index, the UPCNT given
+    // so far, the run level it was given for (0: not yet).
+    bool lab_read_ = false, lab_on_ = false;
+    std::array<int, 7> lab_steps_{};
+    std::array<int, 11> lab_given_{};
+    int lab_level_ = 0;
+    int lab_stat_percent_ = kPlugLabStatPercent, lab_damage_percent_ = kPlugLabDamagePercent; // (balance keys lab_stat= / lab_damage=)
+    std::vector<int> lab_hp_by_minute_; // the MaxHP it gave at each full minute's end (the summary's lab_hp)
     int tier_ = 0;
     RunReward reward_;
     std::uint64_t bits_random_ = 0;
     int counted_defeats_ = 0;
-    std::int64_t credited_bits_ = 0;
+    std::int64_t credited_bits_ = 0; // minutes + defeats + Guardians (x BITRITSU: tally_.total())
+    std::int64_t paid_minutes_ = 0;
+    std::size_t paid_guardians_ = 0;
+    BitTally tally_;          // the credited bits by source
+    std::string practice_;    // practice_key's key: the run is not saved ("" for a lobby's run)
+    std::vector<std::int64_t> bits_by_minute_; // the run's bits at the end of each full minute (the summary's bits_minute)
     std::int64_t recorded_bits_ = 0; // the run bits the meta file was given (the results' Bits line)
+    std::array<std::int64_t, 3> recorded_sources_{}; // ... by time, Guardians, drops (defeats and pickups)
     std::uint32_t last_buttons_ = 0;
     int last_stick_ = 0, last_stick_x_ = 0;
     std::uint64_t circle_ = 0;

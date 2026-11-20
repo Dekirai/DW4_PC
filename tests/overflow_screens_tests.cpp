@@ -551,6 +551,40 @@ void test_menu() {
     CHECK(menu.pages().front() == "Welcome back! You lasted 12:41.|Not bad at all!");
     menu.input(a, meta);
     CHECK(menu.screen() == ov::LobbyScreen::choice);
+    // An old economy's file (round DO balance option B): after the talk the recount's
+    // two pages, Recount / Keep my steps; B leaves it for the next talk, an answer is sent once.
+    {
+        ov::LobbyMeta old = meta;
+        old.recount_offer = true;
+        old.recount_bits = 1864;
+        old.recount_steps = 40;
+        menu.open(false, old, run);
+        CHECK(menu.screen() == ov::LobbyScreen::talk);
+        menu.input(a, old); // (Welcome back)
+        CHECK(menu.screen() == ov::LobbyScreen::recount && menu.pages().size() == 2);
+        CHECK(menu.pages()[1] == "I can recount your Plug Lab: its|40 steps back to 0 for 1864 Sim|Bits. Records stay. Recount?");
+        CHECK(menu.input(a, old).kind == ov::LobbyAction::Kind::none && menu.page() == 1 && menu.cursor() == 0);
+        CHECK(menu.input(b, old).kind == ov::LobbyAction::Kind::none && menu.screen() == ov::LobbyScreen::choice); // (later)
+        menu.open(false, old, std::nullopt); // (no run: the question at once)
+        CHECK(menu.screen() == ov::LobbyScreen::recount);
+        menu.input(a, old);
+        menu.input(down, old);
+        CHECK(menu.cursor() == 1);
+        const auto keep = menu.input(a, old);
+        CHECK(keep.kind == ov::LobbyAction::Kind::recount && keep.stat == 0);
+        CHECK(menu.screen() == ov::LobbyScreen::talk && menu.pages().front() == "Your steps stay as they are. I|will not ask again.");
+        menu.input(a, old);
+        CHECK(menu.screen() == ov::LobbyScreen::choice);
+        menu.open(false, old, std::nullopt);
+        menu.input(a, old);
+        const auto yes = menu.input(a, old);
+        CHECK(yes.kind == ov::LobbyAction::Kind::recount && yes.stat == 1);
+        CHECK(menu.pages().front() == "Done! Your Plug Lab starts over|with 1864 Sim Bits. Your records|and bests stay.");
+        menu.close();
+        menu.open(false, meta, std::nullopt); // (answered: the store says recount_offer false)
+        CHECK(menu.screen() == ov::LobbyScreen::choice);
+        menu.close();
+    }
     run.defeated_by = "e_tonogeko";
     CHECK(ov::welcome_back(run) == "Welcome back! Beaten by a|Gekomon? I will pretend I did|not see that.");
     run.end = ov::RunEnd::cleared;
