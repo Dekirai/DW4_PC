@@ -135,6 +135,8 @@ $tracked = @(& $git -C $projectRoot ls-files -- data/lang)
 if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
 foreach ($file in ($tracked | Sort-Object)) {
     if ($file -match '^data/lang/([^/]+)/(language\.ini|textures\.tsv|game\.tsv)$') { $expected.Add("lang/$($Matches[1])/$($Matches[2])") }
+    # (The PAL import's map: places and hashes, no text, byte for byte the committed one: scripts/lang_rules.ps1.)
+    if ($file -eq 'data/lang/pal_map.tsv') { $expected.Add('lang/pal_map.tsv') }
 }
 $staged = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
         $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
@@ -148,6 +150,12 @@ foreach ($file in $staged) {
         $committed = if ($LASTEXITCODE -eq 0) { [System.IO.File]::ReadAllBytes((Join-Path $projectRoot $source)) } else { $null }
         if ($null -eq $committed) { $problems.Add("$file`: $source differs from the commit") }
         else { foreach ($problem in @(Test-PackagedCatalog ([System.IO.File]::ReadAllBytes((Join-Path $stage $file))) $committed $file)) { $problems.Add($problem) } }
+    }
+    elseif ($file -eq 'lang/pal_map.tsv' -and $expected.Contains($file)) {
+        & $git -C $projectRoot diff --quiet HEAD -- data/lang/pal_map.tsv
+        $committed = if ($LASTEXITCODE -eq 0) { [System.IO.File]::ReadAllBytes((Join-Path $projectRoot 'data/lang/pal_map.tsv')) } else { $null }
+        if ($null -eq $committed) { $problems.Add("$file`: data/lang/pal_map.tsv differs from the commit") }
+        else { foreach ($problem in @(Test-PackagedPalMap ([System.IO.File]::ReadAllBytes((Join-Path $stage $file))) $committed $file)) { $problems.Add($problem) } }
     }
     elseif ($file -match '(^|/)game\.[^/]*$') { $problems.Add("$file`: only the committed fan translation's lang/<code>/game.tsv ships (game-derived text)") }
     elseif ($file -match '\.(pdb|ilk|exp|lib)$') { $problems.Add("$file`: a build file (PDB, ILK, EXP, LIB) must not ship") }

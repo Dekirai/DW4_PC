@@ -68,6 +68,35 @@ function Test-PackagedCatalog([byte[]]$Bytes, [byte[]]$Committed, [string]$Name)
     return $problems
 }
 
+# The problems of a packaged lang/pal_map.tsv (the PAL import's map, docs/L10N_PS2.md 8): every line a comment, a
+# known header line or a map row of places, positions, flags and hashes (tools/l10n/pal_map.py check_map: no text of
+# the disc), and the very bytes of the committed data/lang/pal_map.tsv.
+function Test-PackagedPalMap([byte[]]$Bytes, [byte[]]$Committed, [string]$Name) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
+    try { $text = $utf8.GetString($Bytes) } catch { return @("$Name`: not UTF-8") }
+    $place = '(db:[A-Za-z0-9_]+:[0-9]+:[A-Z]+|[a-z0-9_]+/[A-Za-z0-9_]+)'
+    $part = "(w[sb]*|d[0-9]+\.[0-9]+@$place)"
+    $edit = "[0-9]+,[0-9]+(,$part)+"
+    $row = "^row\t(de|es|it)\t(|[a-z0-9_]+/[A-Za-z0-9_]+)\t[0-9a-f]{16}\t(fan|$place)\t([0-9a-f]{16}|-)\t(|$edit( $edit)*)\t(-|squeeze=0\.[0-9][0-9]|)\t([0-9a-f]{16}|-)\t([0-9a-f]{16}|-|=)$"
+    $lines = $text.Split("`n")
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.Length -eq 0 -or $line.StartsWith('#')) { continue }
+        if ($line -cmatch $row -or $line -ceq "row`tlang`tid`tenglish_hash`tsource`tbase_hash`tedits`tflags`tresult_hash`tps2_english_hash") { continue }
+        if ($line -cmatch '^(revision\t[0-9a-f]{1,64}|disc\t[A-Z]{4}_[0-9]{3}\.[0-9]{2}|dbstage\t[a-z0-9_]+|fan\t(de|es|it)\t[0-9a-f]{64})$') { continue }
+        if ($line -cmatch '^language\t(de\tde-pal\tDeutsch \(PAL\)|es\tes-pal\tEspa\u00f1ol \(PAL\)|it\tit-pal\tItaliano \(PAL\))\t[a-z]{3}\t[0-9]+\t[0-9a-f]{64}$') { continue }
+        $problems.Add("$Name line $($i + 1)`: not a line of the PAL map (places, positions and hashes only)")
+        if ($problems.Count -ge 5) { break }
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $same = $null -ne $Committed -and $Bytes.Length -eq $Committed.Length -and
+        [System.BitConverter]::ToString($sha.ComputeHash($Bytes)) -eq [System.BitConverter]::ToString($sha.ComputeHash($Committed))
+    $sha.Dispose()
+    if (-not $same) { $problems.Add("$Name`: not the committed data/lang/pal_map.tsv") }
+    return $problems.ToArray()
+}
+
 # Is this game.tsv in the shipped form (its header row names english_hash)? A file that is not, beside an installed
 # game, is a player's or translator's own catalog: install_dist.ps1 keeps it (as the Android app does).
 function Test-ShippedHeader([byte[]]$Bytes) {
