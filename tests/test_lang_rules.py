@@ -108,6 +108,36 @@ class LangRulesTest(unittest.TestCase):
                               "$p | Select-Object -First 5 | ForEach-Object { 'PROBLEM ' + $_ }\n'COUNT ' + $p.Count" % path)
         self.assertEqual(lines, ['COUNT 0'])
 
+    def map_problems(self, packaged, committed=None):
+        """Test-PackagedPalMap's problems (the PAL import's map, docs/L10N_PS2.md 8)."""
+        packaged_path = self.write('pal_map.tsv', packaged)
+        committed_path = self.write('pal_map_committed.tsv', packaged if committed is None else committed)
+        return self.run_rule(
+            "$p = @(Test-PackagedPalMap ([IO.File]::ReadAllBytes('%s')) ([IO.File]::ReadAllBytes('%s')) 'lang/pal_map.tsv')\n"
+            "$p | ForEach-Object { 'PROBLEM ' + $_ }\n'COUNT ' + $p.Count" % (packaged_path, committed_path))
+
+    def test_the_pal_map(self):
+        good = ('# map\nrevision\tabc123\ndisc\tSLES_534.05\ndbstage\tdng101b1\nfan\tde\t' + '0' * 64 + '\n'
+                'language\tde\tde-pal\tDeutsch (PAL)\tger\t2\t' + '1' * 64 + '\n'
+                'language\tes\tes-pal\tEspañol (PAL)\tspn\t0\t' + '2' * 64 + '\n'
+                'row\tlang\tid\tenglish_hash\tsource\tbase_hash\tedits\tflags\tresult_hash\tps2_english_hash\n'
+                'row\tde\t\t0123456789abcdef\tdng101b1/mswk62009\t-\t\t\t89abcdef01234567\t=\n'
+                'row\tde\tstag01/mswk1\t0123456789abcdef\tdb:pcTech:60:TXT\t0123456789abcdef\t18,1,wb 27,4,ws\tsqueeze=0.95\t89abcdef01234567\t-\n'
+                'row\tde\t\tfedcba9876543210\tfan\t0123456789abcdef\t0,14,d0.19@db:abChip:45:TXT,ws\t\t89abcdef01234567\t-\n')
+        self.assertEqual(self.map_problems(good), ['COUNT 0'])
+        for bad in ('row\tde\t\t0123456789abcdef\tGleiche Worte\t-\t\t\t89abcdef01234567\t=\n',
+                    'row\tde\t\t0123456789abcdef\tfan\t-\t0,3,wHallo\t\t89abcdef01234567\t-\n',
+                    'note\tSchlichte Zeile\n'):
+            self.assert_refused(self.map_problems(good + bad), 'not a line of the PAL map')
+        self.assert_refused(self.map_problems(good, good.replace('abc123', 'abc124')), 'not the committed')
+
+    def test_the_committed_pal_map_passes(self):
+        path = os.path.join(ROOT, 'data', 'lang', 'pal_map.tsv')
+        self.assertTrue(os.path.isfile(path), 'data/lang/pal_map.tsv is committed')
+        lines = self.run_rule("$b = [IO.File]::ReadAllBytes('%s')\n$p = @(Test-PackagedPalMap $b $b 'pal_map.tsv')\n"
+                              "$p | Select-Object -First 5 | ForEach-Object { 'PROBLEM ' + $_ }\n'COUNT ' + $p.Count" % path)
+        self.assertEqual(lines, ['COUNT 0'])
+
 
 if __name__ == '__main__':
     unittest.main()
