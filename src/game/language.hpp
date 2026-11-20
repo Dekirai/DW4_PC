@@ -42,9 +42,12 @@ public:
         // without its game.tsv swaps pictures only.
         std::string menu_label() const { return texts ? name : name + " (pictures only)"; }
     };
-    // The language packs below lang_root (lang/ next to the program);
-    // English is always the first entry.
-    void discover(const std::filesystem::path& lang_root);
+    // The language packs below lang_root (lang/ next to the program), then
+    // those the player's PAL import wrote below user_root (data/lang of the
+    // game's folder, docs/L10N_PS2.md 8; a code lang_root has wins);
+    // English is always the first entry. The selection goes back to
+    // English: the caller selects again.
+    void discover(const std::filesystem::path& lang_root, const std::filesystem::path& user_root = {});
     const std::vector<Entry>& entries() const { return entries_; }
     bool has_packs() const { return entries_.size() > 1; }
     // What happened (unusable packs, rejected catalog lines, pictures not

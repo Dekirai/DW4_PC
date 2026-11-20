@@ -44,12 +44,24 @@ std::string lower(std::string text) {
 
 } // namespace
 
-void Languages::discover(const std::filesystem::path& lang_root) {
+void Languages::discover(const std::filesystem::path& lang_root, const std::filesystem::path& user_root) {
     entries_.clear();
     packs_.clear();
     entries_.push_back({"en", "English", true});
-    std::vector<std::string> problems;
-    for (auto& info : i18n::discover_languages(lang_root, &problems)) {
+    std::vector<std::string> problems, user_problems;
+    auto found = i18n::discover_languages(lang_root, &problems);
+    if (!user_root.empty()) {
+        std::error_code error;
+        if (std::filesystem::is_directory(user_root, error))
+            for (auto& info : i18n::discover_languages(user_root, &user_problems)) {
+                if (std::any_of(found.begin(), found.end(), [&](const i18n::LanguageInfo& other) { return other.code == info.code; })) {
+                    note("data/lang/" + info.code + ": the program's lang/ has a pack with this code; it is left out");
+                    continue;
+                }
+                found.push_back(std::move(info));
+            }
+    }
+    for (auto& info : found) {
         std::error_code error;
         bool texts = false;
         try {
@@ -62,6 +74,7 @@ void Languages::discover(const std::filesystem::path& lang_root) {
         packs_.emplace(entries_.back().code, std::move(pack));
     }
     for (auto& problem : problems) note("lang/" + problem);
+    for (auto& problem : user_problems) note("data/lang/" + problem);
     selected_ = "en";
     ++generation_;
 }

@@ -254,8 +254,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // round I1a's ghost figure measurement (DW4_GHOST_PROBE test builds only, game_main.cpp, ghost_figures.cpp)
         "DW4_PROBE_GHOSTS*",
         // the display language of a test run (docs/L10N.md: the game text's presentation; the simulation and the
-        // wire keep the English text): the language, the packs' folder, its switches, picture dumps and misses log
-        "DW4_LANGUAGE", "DW4_LANG_DIR", "DW4_L10N_*"};
+        // wire keep the English text): the language, the packs' folder, its switches, picture dumps and misses log;
+        // the PAL import's image and its packs' folder (docs/L10N_PS2.md 8: language packs, presentation only)
+        "DW4_LANGUAGE", "DW4_LANG_DIR", "DW4_L10N_*", "DW4_PAL_IMPORT", "DW4_PAL_DIR"};
     return names;
 }
 
