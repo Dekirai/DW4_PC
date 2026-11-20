@@ -1031,3 +1031,68 @@ saves per player into A and B, was not run, the fix does not depend on it). Scri
 | minor: "What you saved goes back to your own save" is wrong for players 3 and 4; the trace lines logged the typed address | `kSavesNote` and the playing lines (`kNoSaveNote` for players 3 and 4); the trace shows the joined address as `<address>` (`lan: joining: Connecting to <address>:61047...`, `lan: error: "<address>" is no address: ...`; `lan_page_tests` `typed_not_traced`); l2 and `ui lan` wait for the new lines |
 | minor: the save file read from disk every pass while waiting; a save state could be loaded while waiting (its game then ended at the start without the question) | The host's Card A is read once when it starts hosting (`lan_host_card`; the game is paused while it waits), a guest builds none; `can_load` refuses while a LAN game waits ("No state loads while a LAN game waits for its players: Cancel the wait first."). Not run by a test |
 | minor: iphlpapi linked by `#pragma comment` for MSVC only; Android listed mobile data and VPN addresses | CMake links `iphlpapi` (`dw4_game`, `dw4_netplay_tests`), the pragma gone; `local_addresses()` on Linux / Android lists only the local network's interfaces (`lan_interface`: wlan, wl, eth, en, ap, swlan, br, rndis, usb) when one is up, else the others; `netplay_tests` checks the names |
+
+### Checks of stage 8 (as they ran)
+
+At f6823b17, each heavy step behind `gate2.ps1`. The stage ran in three sittings (19.11 evening; 20.11 after the PC's
+reboot; 20.11 again): `p14.sh` ended at once (exit 4, nothing run), and the first `ctest` of `p15.sh` started just
+before its session ended: 84 of 86 tests "Exit code 0xc0000142" (no test process could start once that session's
+console was gone; the two already running passed). That run was stopped by its PIDs and `p15.sh ctest ui menu lanpc
+apk` ran again.
+
+- **Builds** (`build/m51/dev` and `rel`, -j4, idle, BLD_N=14): no error; `dev` 4f2e83ba, `rel` 78d8e100.
+- **det.sh** twice on a copy of `rel`: all four runs 4004f056 / audio 396cb219.
+- **ctest** in `dev`: 86 of 86 (new: `netplay` `guest_rejoins` and `lan_interface`, `lan_page` IPv4 and
+  `typed_not_traced`, `controls` `lan_section`).
+- **The PC's F1 Online tab** (`run.py ui lan`, `dev` 4f2e83ba, ports 61000-61039 and 61044/61045): **passed**: a 32,
+  b 43, c 31 script steps, all exit 0; "LAN final fingerprints: a d75b53dc8b5b5d7, b d75b53dc8b5b5d7". The pictures:
+  the question over a running game with the focus on *Cancel*; c's *Leave the LAN game?* with *Leave* red, the focus
+  on *Stay* and the players 3 and 4 line.
+- **The PC F1 picture compare** (`f1cmp.sh`: feed7ba6's release 359073bd against rel 78d8e100, 20 pictures): 20
+  identical.
+- **The menu scripts d1-d8** (`menu.sh`, rel 78d8e100 beside the committed `lang/de`): all eight "done, 0 failed".
+- **The console F1's LAN pairs on the PC** (rel, Android's menu rules): l1 / l2 (`lan_menu.sh`, 61046): both "final
+  fingerprint eba7f1888c0b7fca", 0 failed expects; l3 / l4 (`lan_menu2.sh`, 61048): the host in stag0101 "dialog
+  confirm 'Host a LAN game?' -> Cancel", then "-> Host", "final fingerprint eba7f1888c0b7fca" after "Player 2 left
+  the session."; the guest "'Leave the LAN game?' -> Stay", then "-> Leave", "lan: left the LAN game: back to the
+  title with your own save"; 0 failed expects on either side.
+- **The harness's own tests**: 30 of 30.
+- **The APK** (`apk.sh prof`: arm64-v8a profile, the development override off, debuggable; no pins, as before:
+  "DW4Online server pins: 0"): md5 8aabb946, 12,177,643 bytes, versionName 0.47.0; `libmain.so`, `libSDL3.so`, the
+  committed `lang/de`, no game.tsv.
+- **The Thor** (`thor8.sh` with rel 78d8e100: lock `DW4_PC-wt/thor.lock`; awake, no keyguard; the app not running;
+  the md5 of the app's files first, `thor/md5_*_s8_before.txt`; `install -r` of 8aabb946 over stage 7's 0.47.0, the
+  files unchanged by it):
+  - **The Thor hosts** (l1 on the Thor, l2 on the PC through `adb forward tcp:61046`) and **the PC hosts** (l1 on
+    the PC, l2 on the Thor through `adb reverse tcp:61046`, the address typed): both directions "final fingerprint
+    eba7f1888c0b7fca" on both machines, 0 failed expects.
+  - **l3 / l4** (61048): the Thor in stag0101 asks before it hosts (Cancel, then Host) and the PC leaves to the
+    title; then the PC asks and hosts and the Thor leaves ("lan: left the LAN game: back to the title with your own
+    save" in the Thor's log): 0 failed expects on every side, the host's "final fingerprint eba7f1888c0b7fca".
+  - **The end** (`thor_final.sh`): `install -r` of 8aabb946 again (the player's profile APK of the head; the
+    installed file's md5 the local one), the md5 of every file of the external files (8) and of the internal folder
+    (1) the ones before, `files/` holds only `saves/`, `/data/local/tmp` empty, no tunnel (`adb reverse --list` /
+    `adb forward --list` empty; the script's "1" counts adb's empty line), the app not running, the lock removed.
+- Afterwards: no game process, gate or Gradle of this stage left; the pictures (F1 compare, the LAN pairs, the Thor's
+  shots), the menu runs' exe copies and folders, the det exe copy and this stage's scenario run folders deleted; the
+  logs stay in `build/i51/logs` and `build/i51/lan`.
+
+### The result of stage 8
+
+The ten findings are fixed with a test each where one can run: a guest that cancels after its hello and joins again
+plays its own slot from step 1 on every machine; *Leave* goes back to the title with the own save; the online screens
+over the title close while a LAN game waits or runs and their *Play* starts nothing beside it; the on-screen keyboard
+once a frame; the PC's question and *Leave* focus *Cancel* / *Stay* as the console does; IPv4 numbers only; the texts
+for players 3 and 4; no typed address in the log. The PC page is now driven through ImGui by `ui lan`, the console's
+question with a running game and its *Leave* by l3 / l4, on the PC and against the Thor in both directions.
+
+### Left after stage 8
+
+- Not run: whether DW4 saves per player into Card A and B in a multiplayer game (the fourth finding's question; the
+  fix sends the player to the title, so it does not depend on it); the state-load refusal while a LAN game waits (no
+  test); `lan_interface` on a device with Wi-Fi and mobile data both up (the unit test checks the names; the Thor's
+  test runs host on loopback and log only the count); a LAN game over a real network (the firewall question, "Nobody
+  answered at ..." after 10 s); the emulator, the online scenarios, the server's tests, the save state suite, P1.
+- `--join NAME` on the command line still looks names up (its lobby runs before the game loop, nothing freezes).
+- `F1Actions::end_session` / `net_close`: still unused by either menu (stage 7's clean-up).
+- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's.
