@@ -232,8 +232,9 @@ The native source port is the active local validation scope:
   engine pieces, settings, saves, online code and tools; the tests that need
   game data take it from `DW4_TEST_DATA` and are skipped without it.
 - **Python tests** (not in CTest): `python tests/cli_tests.py
-  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`
-  and `python tests/test_verify_game.py`.
+  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`,
+  `python tests/test_verify_game.py` and `python -I tests/test_ps2_pal_import.py`
+  (the PAL PS2 text importer on synthetic ISO / AFS / IGB containers).
 - **Game checks:** hidden `--smoke-test` runs with screenshots, the automated
   story runs and the determinism references below.
 - **Server:** `dotnet test` (see [Online server](#online-server-dw4online)).
@@ -828,7 +829,7 @@ builds the Android APK and the server zip from the same commit.
 | [ORIGINAL_BASELINE.md](ORIGINAL_BASELINE.md) | The original game's systems and their state |
 | [SAVES.md](SAVES.md) | Save files, card states, GC save import, the character record |
 | [TEXTURES.md](TEXTURES.md) | Texture decoding, graphics options, texture pack format 2, `dw4_texpack` |
-| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md) | Display languages and language packs |
+| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
 | [SEAMLESS.md](SEAMLESS.md) | The online co-op design |
 | [SURVIVAL.md](SURVIVAL.md) | Data Overflow (survival mode) |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |
