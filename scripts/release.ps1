@@ -1,41 +1,50 @@
 <#
 .SYNOPSIS
-  Builds a DW4_PC release from one clean commit: the Windows zip and the Android APK, with the det gates
-  (docs/RELEASE.md).
+  Builds a DW4_PC release from one clean commit: the Windows zip, the Android APK and the server zip, with the det
+  gates (docs/RELEASE.md).
 
 .DESCRIPTION
-  One run, in this order (every long step at idle priority, its log in build\Release-<version>\logs):
+  The release number follows the server (server\DW4Online\Directory.Build.props, e.g. 0.2.2): it names the folder
+  and the packages. The game keeps its own version (CMakeLists.txt's project version, e.g. 0.47.0): the APK's
+  versionName and versionCode, the version every program of the release prints at start and the server's
+  Play:*ClientVersion values.
+
+  One run, in this order (every long step at idle priority, its log in build\Release-<release>\logs):
 
    1. Preflight: a clean working tree (its commit is the release's), local\online_pins.txt with the two server pins,
       the signing files outside the repository, the pinned tools (NDK, CMake, build tools, compile SDK, JDK 17,
-      Gradle 8.9, Visual Studio, Python, Git Bash, adb), the versions (VERSION from CMakeLists.txt, the protocols
-      from the sources, the versionCode from docs/ANDROID.md's formula) and the server's protocol.
-   2. Windows: a fresh build\Release-<version> (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit
-      compiled in), ctest and the Python tests, cmake --install, the package checked (no game-derived file, no key,
-      no settings or saves) and zipped as DW4_PC-<version>-windows-x64.zip (the files at the zip's root, as the
-      server's release zips).
-   3. Android: gradlew-dw4 assembleRelease offline (arm64-v8a only, the same commit, pins and third-party sources),
-      zipalign checked, signed with apksigner and the release key (or the SDK's debug key with -TestSign), the
-      certificate compared with android\release_certificate.txt, aapt2 dump badging checked (package, version,
-      SDK levels, permissions, not debuggable, arm64-v8a only) and the APK's files checked.
-   4. The det gates: work\dref\checks\det.sh on a copy of the Windows build (twice), det_android.sh on the x86_64
-      emulator (an AVD the script starts headless, or a running emulator by -Emulator) and, only with -Device, on
-      that device. Every run must print the det pair, the release's version, commit and protocol, and the same
-      data_hash on every platform.
-   5. The server package when the online protocol changed since the previous release: the server's own
-      deploy\publish.ps1 (into dist\ only; nothing is uploaded or installed).
+      Gradle 8.9, Visual Studio, Python, Git Bash, adb), the versions (the release number from the server, the
+      game's VERSION from CMakeLists.txt, the protocols from the sources, the versionCode from docs/ANDROID.md's
+      formula) and the server's protocol.
+   2. Windows: a test build build\Release-<release>\tests (Release with tests, DW4_ONLINE_DEV=OFF,
+      DW4_ONLINE_REQUIRE_PINS=ON, the commit compiled in) for ctest and the Python tests; then the release zip
+      DW4_PC-<release>-windows-x64.zip by scripts\package_windows.ps1 (the release layout of CMakeLists.txt's install
+      rules and its content rules, docs/DEVELOPMENT.md "Release packages") from the same commit, pins and
+      third-party sources, checked again here (no game-derived file, no key, no settings or saves; the commit in
+      DW4_PC.exe).
+   3. Android: gradlew-dw4 assembleRelease offline (arm64-v8a only, the same commit, pins and third-party sources,
+      -Pdw4.requirePins=true), zipalign checked, signed with apksigner and the release key (or the SDK's debug key
+      with -TestSign), the certificate compared with android\release_certificate.txt, aapt2 dump badging checked
+      (package, version, SDK levels, permissions, not debuggable, arm64-v8a only) and the APK's files checked.
+   4. The det gates: work\dref\checks\det.sh on a copy of the packaged DW4_PC.exe (twice), det_android.sh on the
+      x86_64 emulator (the AVD -Avd, default dw4cux33, which the script starts headless, or a running emulator by
+      -Emulator) and, only with -Device, on that device. Every run must print the det pair, the game's version, the
+      commit and the protocol, and the same data_hash on every platform.
+   5. The server package DW4Online-<release>.zip: the server's own deploy\publish.ps1 (its unit tests, then the
+      publish into dist\ only; nothing is uploaded or installed). Not in a -TestSign run or with -SkipServer.
    6. With -UpdateTest: the APK installed as an update over the installed previous version on the emulator (or
       -UpdateSerial): the same certificate, a higher versionCode, the app's files unchanged afterwards.
-   7. dist\release\<version>\: the zip, the APK, CHANGELOG_<version>.txt (English, from docs\changelog\<version>.txt),
-      manifest.json (version, protocols, commit, SHA-256 of both packages, the APK certificate, the det results, the
-      server's Play values) and SHA256SUMS.txt.
+   7. dist\release\<release>\: the zip and its .sha256, the APK, the server zip, CHANGELOG_<release>.txt (English,
+      from docs\changelog\<release>.txt), manifest.json (release, game version, protocols, commit, SHA-256 of the
+      packages, the APK certificate, the det results, the server's Play values) and SHA256SUMS.txt.
 
-  -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written.
+  -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written, and no
+  password is asked.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Device 1f22804e
 .EXAMPLE
@@ -68,7 +77,9 @@ param(
     # run and booted by the time the gate comes (the run waits up to -EmulatorWaitMinutes); empty: the run starts -Avd.
     [string]$Emulator = '',
     [ValidateRange(1, 240)][int]$EmulatorWaitMinutes = 30,
-    [string]$Avd = 'dw4thor33',
+    # The x86_64 AVD the run starts for the emulator's det gate (it must have had the game's first start once: the
+    # app's disc copy).
+    [string]$Avd = 'dw4cux33',
     [ValidateRange(5554, 5680)][int]$EmulatorPort = 5580,
     # A real device (the AYN Thor) for a third det gate; only when its owner says so.
     [string]$Device = '',
@@ -78,12 +89,13 @@ param(
     [string]$UpdateSerial = '',
     # The previous release's manifest.json (default: the newest one in dist\release below this version).
     [string]$PreviousManifest = '',
-    # The previous release's online protocol when there is no previous manifest (the first release by this script).
+    # The previous release's online protocol when there is no previous manifest (the first release by this script:
+    # 50 for 0.2.1).
     [int]$PreviousProtocol = 0,
-    # Play:MinimumClientVersion for the server (default: this version when the protocol changed, else the previous
-    # release's value).
+    # Play:MinimumClientVersion for the server (default: the game's version when the protocol changed, else the
+    # previous release's value).
     [string]$MinimumClientVersion = '',
-    # No server package even when the protocol changed (the server release is made separately).
+    # No server package (its DW4Online-<release>.zip exists already, e.g. for a -Build rebuild of the client).
     [switch]$SkipServer,
     # Compare the zip's file list with this zip or folder (read only); default: the previous release's zip.
     [string]$CompareWith = '',
@@ -320,10 +332,12 @@ Add-Check 'clean working tree' ([string]::IsNullOrEmpty($dirty)) $(if ($dirty) {
 $cmakeText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt')
 if ($cmakeText -notmatch 'project\(\s*DW4_PC\s+VERSION\s+(\d+)\.(\d+)\.(\d+)') { Stop-Release "CMakeLists.txt has no 'project(DW4_PC VERSION x.y.z' line" }
 $vMajor = [int]$Matches[1]; $vMinor = [int]$Matches[2]; $vPatch = [int]$Matches[3]
+# $version is the game's own version (the APK's versionName, the start-up line, the server's Play:*ClientVersion);
+# $release, the release number of the folder and the packages, follows the server (below).
 $version = "$vMajor.$vMinor.$vPatch"
 $versionFits = ($vMajor -le 209 -and $vMinor -le 999 -and $vPatch -le 99)
 $versionCode = $vMajor * 10000000 + $vMinor * 10000 + $vPatch * 100 + $Build
-Add-Check 'version' $versionFits "VERSION $version, versionCode $versionCode (MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD $Build)"
+Add-Check 'game version' $versionFits "VERSION $version, versionCode $versionCode (MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD $Build)"
 
 $onlineRun = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\game\online_run.hpp')
 if ($onlineRun -notmatch 'inline constexpr std::uint32_t kOnlineProtocol = (\d+);') { Stop-Release 'kOnlineProtocol not found in src\game\online_run.hpp' }
@@ -337,12 +351,9 @@ $worldProtocolText = Get-Content -Raw -LiteralPath (Join-Path $serverRoot 'src\D
 if ($worldProtocolText -notmatch 'public const int Version = (\d+);') { Stop-Release 'WorldProtocol.Version not found in the server' }
 $serverProtocol = [int]$Matches[1]
 Add-Check 'protocols' ($serverProtocol -eq $protocol) "online $protocol (kOnlineProtocol), LAN $lanProtocol; the server's world relay speaks $serverProtocol (DW4Online $serverVersion)$(if ($serverProtocol -ne $protocol) { ': the release''s client and server must speak the same protocol' })"
-$cpuGate = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'src\game\online\cpu_gate.hpp')
-$simMathAwaitsBump = $cpuGate -match 'inline constexpr bool kSimMathAwaitsProtocolBump = true;'
-if ($simMathAwaitsBump) {
-    $text = 'kSimMathAwaitsProtocolBump is true: online and LAN play are off in this build (its simulation math waits for its protocol bump, docs/ANDROID.md)'
-    if ($TestSign) { Add-Check 'online play' $true "warning: $text" } else { Add-Check 'online play' $false "$text; a release needs the bump first" }
-}
+# The release number follows the server (docs/RELEASE.md): DW4Online's version names the release and its packages.
+$release = [string]$serverVersion
+Add-Check 'release number' ($release -match '^\d+\.\d+\.\d+$') "$release (server\DW4Online\Directory.Build.props); the game's own version stays $version"
 
 # Pins: two, base64 SHA-256, not tracked by git.
 if (-not $PinsFile) { $PinsFile = Find-InTrees 'local\online_pins.txt' }
@@ -529,13 +540,14 @@ if ($Device) {
 
 # The previous release, the protocol change, the server's Play values.
 $releaseBase = Join-Path $repoRoot 'dist\release'
-$folderName = $version + $(if ($Build -gt 0) { "-b$Build" } else { '' }) + $(if ($TestSign) { '-TEST' } else { '' })
+$folderName = $release + $(if ($Build -gt 0) { "-b$Build" } else { '' }) + $(if ($TestSign) { '-TEST' } else { '' })
 $outDir = Join-Path $releaseBase $folderName
 $previous = $null
 if ($PreviousManifest) {
     $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
 } elseif (Test-Path -LiteralPath $releaseBase) {
-    $current = [version]"$version.$Build"
+    # (Manifests name the release number in "version" since format dw4pc-release/2; the game's in "game_version".)
+    $current = [version]"$release.$Build"
     $candidates = foreach ($file in Get-ChildItem -LiteralPath $releaseBase -Directory | ForEach-Object { Join-Path $_.FullName 'manifest.json' } | Where-Object { Test-Path -LiteralPath $_ }) {
         $m = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
         if ([bool]$m.test_signed -ne [bool]$TestSign) { continue }
@@ -551,33 +563,35 @@ if (-not $MinimumClientVersion) {
     if ($protocolChanged -or -not $previous) { $MinimumClientVersion = $version }
     else { $MinimumClientVersion = [string]$previous.server.'Play:MinimumClientVersion' }
 }
-# (A -TestSign run builds no server package: publish.ps1 writes dist\DW4Online-<version>.zip, the name of a
-# real server release, which a later real run would then refuse to rebuild.)
-$serverPackage = ($protocolChanged -and -not $SkipServer -and -not $TestSign)
+# The server package comes with every release (the release number is the server's version). A -TestSign run
+# builds none: publish.ps1 writes dist\DW4Online-<version>.zip, the name of a real server release, which a later
+# real run would then refuse to rebuild.
+$serverPackage = (-not $SkipServer -and -not $TestSign)
 $serverZipInDist = Join-Path $repoRoot "dist\DW4Online-$serverVersion.zip"
-$previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script)' }
+$previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none by this script; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script; -PreviousProtocol names the last one''s protocol, 50 for 0.2.1)' }
 $serverProblem = ''
 if ($serverPackage) {
-    if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the protocol changed but the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props" }
+    if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props, or -SkipServer for a rebuild of the client (-Build N)" }
     elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
 }
 Add-Check 'previous release' ($serverProblem -eq '') "$previousText$(if ($serverProblem) { ": $serverProblem" })"
-if ($TestSign -and $protocolChanged -and -not $SkipServer) { Add-Check 'server (TEST)' $true "the protocol counts as changed ($previousProtocolValue -> $protocol), but a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
+if ($TestSign -and -not $SkipServer) { Add-Check 'server (TEST)' $true "a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
 if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
 if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
 
-$changelogSource = Join-Path $repoRoot "docs\changelog\$version.txt"
+$changelogSource = Join-Path $repoRoot "docs\changelog\$release.txt"
 $hasChangelog = Test-Path -LiteralPath $changelogSource
-if (-not $TestSign) { Add-Check 'changelog' $hasChangelog "docs\changelog\$version.txt$(if (-not $hasChangelog) { ': missing (the release notes in English, committed with the release)' })" }
+if (-not $TestSign) { Add-Check 'changelog' $hasChangelog "docs\changelog\$release.txt$(if (-not $hasChangelog) { ': missing (the release notes in English, committed with the release)' })" }
 
 # ---------------------------------------------------------------------------------------------------------------
 # The values and the plan
 # ---------------------------------------------------------------------------------------------------------------
 
-$buildDir = Join-Path $repoRoot "build\Release-$version"
+$buildDir = Join-Path $repoRoot "build\Release-$release"
 $logDir = Join-Path $buildDir 'logs'
-$zipName = "DW4_PC-$version-windows-x64.zip"
-$apkName = "DW4_PC-$version" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($apkAbis -contains 'x86_64') { '-x86_64' } else { '' }) + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
+# The Windows zip's name is package_windows.ps1's (DW4_PC-<release>-windows-x64.zip, as 0.2.1's).
+$zipName = "DW4_PC-$release-windows-x64.zip"
+$apkName = "DW4_PC-$release" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($apkAbis -contains 'x86_64') { '-x86_64' } else { '' }) + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
 $play = [ordered]@{
     'Play:CurrentClientVersion' = $version
     'Play:MinimumClientVersion' = $MinimumClientVersion
@@ -586,13 +600,14 @@ $play = [ordered]@{
 }
 
 Write-Host ''
-Write-Host "DW4_PC release $version$(if ($TestSign) { ' (TEST: signed with the debug key, not for distribution)' })"
+Write-Host "DW4_PC release $release$(if ($TestSign) { ' (TEST: signed with the debug key, not for distribution)' })"
 Write-Host "  commit            $commit ($branch)"
-Write-Host "  version           $version, versionCode $versionCode (build $Build)"
+Write-Host "  game version      $version, versionCode $versionCode (build $Build)"
 Write-Host "  protocols         online $protocol, LAN $lanProtocol; previous release: $previousText"
-Write-Host "  protocol changed  $(if ($protocolChanged) { 'yes' } else { 'no' }) -> server package: $(if ($serverPackage) { "DW4Online $serverVersion (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($protocolChanged -and $TestSign) { 'none in a TEST run' } elseif ($protocolChanged) { 'skipped (-SkipServer)' } else { 'none' })"
+Write-Host "  protocol changed  $(if ($protocolChanged) { "yes ($(if ($previousProtocolValue -gt 0) { $previousProtocolValue } else { 'unknown' }) -> $protocol)" } else { 'no' })"
+Write-Host "  server package    $(if ($serverPackage) { "DW4Online-$serverVersion.zip (server\DW4Online\deploy\publish.ps1 into dist\)" } elseif ($TestSign) { 'none in a TEST run' } else { 'skipped (-SkipServer)' })"
 Write-Host "  server values     $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
-Write-Host "  Windows           $buildDir (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON) -> $zipName"
+Write-Host "  Windows           tests: $buildDir\tests (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON); package: scripts\package_windows.ps1 -> $zipName"
 Write-Host "  Android           assembleRelease $($apkAbis -join ', '), minSdk $minSdk, targetSdk $targetSdk -> $apkName"
 Write-Host "  signing           $(if ($TestSign) { "TEST: $debugKeystore" } else { "$Keystore (alias $KeyAlias), expected certificate $releaseCert" })"
 Write-Host "  det gates         PC (det.sh twice) $DetFingerprints / $DetAudio; emulator $emulatorSerial$(if (-not $Emulator) { " (AVD $Avd, started and stopped by this run)" })$(if ($Device) { "; device $Device" } else { '; no device (-Device)' })"
@@ -618,7 +633,7 @@ if ($failed.Count -gt 0) { Stop-Release "preflight: $(($failed | ForEach-Object 
 if (-not $ReuseBuild -and (Test-Path -LiteralPath $buildDir)) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $script:logFile = Join-Path $logDir 'release.log'
-Write-Log "DW4_PC release $version (commit $commit, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))$(if ($TestSign) { ' TEST' })"
+Write-Log "DW4_PC release $release, game $version (commit $commit, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))$(if ($TestSign) { ' TEST' })"
 foreach ($c in $checks) { Write-Log ("  [{0}] {1}: {2}" -f $(if ($c.Ok) { 'ok' } else { 'FAIL' }), $c.Name, $c.Detail) }
 $staging = Join-Path $buildDir 'out'
 # (An earlier run that stopped half-way may have left its outputs there.)
@@ -659,7 +674,7 @@ function Read-DetLines([string]$Log, [string]$Platform) {
 }
 function Assert-Identity($Identity, [string]$Platform) {
     if ($Identity.Version -ne $version -or $Identity.Commit -ne $commit -or $Identity.Protocol -ne $protocol) {
-        Stop-Release "det gate ${Platform}: the program says version $($Identity.Version), commit $($Identity.Commit), protocol $($Identity.Protocol); the release is $version, $commit, $protocol"
+        Stop-Release "det gate ${Platform}: the program says version $($Identity.Version), commit $($Identity.Commit), protocol $($Identity.Protocol); the release is game $version, $commit, $protocol"
     }
     if ($Identity.SelfTest -ne 'passed') { Stop-Release "det gate ${Platform}: math self-test $($Identity.SelfTest)" }
     if ($Identity.DataHash -notmatch '^[0-9a-f]{16}$') { Stop-Release "det gate ${Platform}: no data_hash line" }
@@ -694,18 +709,21 @@ function Stop-Emulator {
 
 try {
     # -----------------------------------------------------------------------------------------------------------
-    Write-Step 'Windows: build, tests, package'
-    $configure = @($vsCmake, '-S', $repoRoot, '-B', $buildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
+    Write-Step 'Windows: tests, package'
+    # The tests in a build of their own (the package's build has none: package_windows.ps1 builds the release game
+    # without tests, as every release zip since 0.2.1).
+    $testDir = Join-Path $buildDir 'tests'
+    $configure = @($vsCmake, '-S', $repoRoot, '-B', $testDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
         '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF') + $releaseDefinitions + $fetchContent
     $vcvarsLine = "call $(ConvertTo-CmdArgument $vcvars) >nul 2>nul || exit /b 1"
     Assert-IdleStep 'win_configure' @($vcvarsLine, (Join-CmdLine $configure))
-    $cache = Get-Content -LiteralPath (Join-Path $buildDir 'CMakeCache.txt')
+    $cache = Get-Content -LiteralPath (Join-Path $testDir 'CMakeCache.txt')
     foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF')) {
-        if ($cache -notcontains $expected) { Stop-Release "build\Release-$version\CMakeCache.txt lacks $expected" }
+        if ($cache -notcontains $expected) { Stop-Release "$testDir\CMakeCache.txt lacks $expected" }
     }
     if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'win_configure.log')) -notmatch 'DW4Online server pins: 2 ') { Stop-Release 'the configure did not take two server pins' }
-    Assert-IdleStep 'win_build' @($vcvarsLine, (Join-CmdLine @($vsCmake, '--build', $buildDir, '--parallel', "$Jobs")))
-    Assert-IdleStep 'win_ctest' @($vcvarsLine, (Join-CmdLine @($vsCtest, '--test-dir', $buildDir, '--output-on-failure')))
+    Assert-IdleStep 'win_build' @($vcvarsLine, (Join-CmdLine @($vsCmake, '--build', $testDir, '--parallel', "$Jobs")))
+    Assert-IdleStep 'win_ctest' @($vcvarsLine, 'set DW4_NO_ERROR_BOX=1', (Join-CmdLine @($vsCtest, '--test-dir', $testDir, '--output-on-failure')))
     $ctestSummary = (Get-Content -LiteralPath (Join-Path $logDir 'win_ctest.log') | Where-Object { $_ -match 'tests passed' } | Select-Object -Last 1)
     Write-Log "   ctest: $ctestSummary"
     $py = $pythonExe.Split('|')
@@ -715,37 +733,43 @@ try {
         "set PYTHONDONTWRITEBYTECODE=1",
         "cd /d $(ConvertTo-CmdArgument $repoRoot)",
         ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')) + ' || exit /b 1'),
-        ((& $pyLine @('tests\cli_tests.py', (Join-Path $buildDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
-        ((& $pyLine @('tests\catalog_cli_tests.py', (Join-Path $buildDir 'dw4_catalog.exe'))) + ' || exit /b 1'),
+        ((& $pyLine @('tests\cli_tests.py', (Join-Path $testDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
+        ((& $pyLine @('tests\catalog_cli_tests.py', (Join-Path $testDir 'dw4_catalog.exe'))) + ' || exit /b 1'),
         ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'))
-    $packageDir = Join-Path $buildDir 'package'
-    if (Test-Path -LiteralPath $packageDir) { Remove-Item -LiteralPath $packageDir -Recurse -Force }
-    Assert-IdleStep 'win_install' @($vcvarsLine, (Join-CmdLine @($vsCmake, '--install', $buildDir, '--prefix', $packageDir)))
-    $packageFiles = Get-RelativeFiles $packageDir
-    Test-PackageFiles $packageFiles 'the Windows package'
-    foreach ($required in @('DW4_PC.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt', 'lang/de/language.ini', 'lang/de/textures.tsv')) {
-        if ($packageFiles -notcontains $required) { Stop-Release "the Windows package lacks $required" }
+
+    # The release zip: scripts\package_windows.ps1 (the 0.2.1 layout, its content rules: exactly the install rules'
+    # files, no game.tsv, no PDB, no profile path, a Windows program without a C++ runtime DLL, exactly the pins of
+    # -PinsFile), with this release's commit and third-party sources, into the staging folder. A small script in the
+    # logs calls it (an array parameter does not pass through powershell -File).
+    $packageBuildDir = Join-Path $buildDir 'win-package'
+    $packageName = "DW4_PC-$release-windows-x64"
+    $packageStage = Join-Path $packageBuildDir "package\$packageName"
+    $literal = { param([string]$Value) "'" + $Value.Replace("'", "''") + "'" }
+    $packageCMakeArgs = @($fetchContent) + @("-DDW4_PC_COMMIT=$commit")
+    $packageCall = "& $(& $literal (Join-Path $repoRoot 'scripts\package_windows.ps1')) -Version $(& $literal $release)" +
+        " -BuildDirectory $(& $literal $packageBuildDir) -OutputDirectory $(& $literal $staging) -PinsFile $(& $literal $PinsFile)" +
+        " -Jobs $Jobs -CMakeArgs @(" + ((@($packageCMakeArgs | ForEach-Object { & $literal $_ })) -join ', ') + ')'
+    $packageScript = Join-Path $logDir 'win_package.ps1'
+    Write-TextFile $packageScript ((@("`$ErrorActionPreference = 'Stop'", $packageCall, 'exit 0') -join "`r`n") + "`r`n")
+    Assert-IdleStep 'win_package' @((Join-CmdLine @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packageScript)))
+    $cache = Get-Content -LiteralPath (Join-Path $packageBuildDir 'CMakeCache.txt')
+    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
+        if ($cache -notcontains $expected) { Stop-Release "$packageBuildDir\CMakeCache.txt lacks $expected" }
     }
-    $exeBytes = [System.IO.File]::ReadAllBytes((Join-Path $packageDir 'DW4_PC.exe'))
+    $zipPath = Join-Path $staging $zipName
+    if (-not (Test-Path -LiteralPath $zipPath)) { Stop-Release "package_windows.ps1 made no $zipPath" }
+    if (-not (Test-Path -LiteralPath (Join-Path $packageStage 'DW4_PC.exe'))) { Stop-Release "no $packageStage\DW4_PC.exe" }
+    $zipFiles = Get-ZipEntryNames $zipPath
+    Test-PackageFiles $zipFiles $zipName
+    foreach ($required in @('DW4_PC.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt', 'docs/PLAYER_GUIDE.md', 'lang/de/language.ini', 'lang/de/textures.tsv')) {
+        if ($zipFiles -notcontains $required) { Stop-Release "$zipName lacks $required" }
+    }
+    $exeBytes = Get-ZipEntryBytes $zipPath 'DW4_PC.exe'
     foreach ($text in @($commit, $pins[0], $pins[1])) {
         if (-not (Test-BinaryContains $exeBytes $text)) { Stop-Release "DW4_PC.exe does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
     }
-    $zipPath = Join-Path $staging $zipName
-    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-    $zipStream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::CreateNew)
-    $archive = New-Object System.IO.Compression.ZipArchive($zipStream, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($relative in $packageFiles) {
-            $source = Join-Path $packageDir $relative.Replace('/', '\')
-            $entry = $archive.CreateEntry($relative, [System.IO.Compression.CompressionLevel]::Optimal)
-            $entry.LastWriteTime = (Get-Item -LiteralPath $source).LastWriteTime
-            $target = $entry.Open(); $sourceStream = [System.IO.File]::OpenRead($source)
-            try { $sourceStream.CopyTo($target) } finally { $sourceStream.Dispose(); $target.Dispose() }
-        }
-    } finally { $archive.Dispose(); $zipStream.Dispose() }
-    $zipFiles = Get-ZipEntryNames $zipPath
-    Test-PackageFiles $zipFiles $zipName
-    Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB"
+    $exeBytes = $null
+    Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB (package_windows.ps1)"
 
     # -----------------------------------------------------------------------------------------------------------
     Write-Step 'Android: assembleRelease, signing, checks'
@@ -833,12 +857,13 @@ try {
     Write-Step 'det gates'
     $detResults = [ordered]@{}
     $identities = @()
+    # (A copy of the packaged DW4_PC.exe: the PC's gate runs the program the zip ships.)
     $detCopy = Join-Path $buildDir 'det\dw4_game_det.exe'
     New-Item -ItemType Directory -Force -Path (Split-Path $detCopy) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $buildDir 'dw4_game.exe') -Destination $detCopy -Force
+    Copy-Item -LiteralPath (Join-Path $packageStage 'DW4_PC.exe') -Destination $detCopy -Force
     $detDir = Split-Path $detSh
     foreach ($round in 1, 2) {
-        $name = "release_$($version.Replace('.', '_'))_$($shortCommit)_$round"
+        $name = "release_$($release.Replace('.', '_'))_$($shortCommit)_$round"
         Assert-IdleStep "det_pc_$round" @("set DW4_NO_ERROR_BOX=1", (Join-CmdLine @($bash, $detSh.Replace('\', '/'), $detCopy.Replace('\', '/'), $name)))
         $runs = Read-DetLines (Join-Path $logDir "det_pc_$round.log") "PC round $round"
         foreach ($i in 1, 2) {
@@ -914,7 +939,7 @@ try {
     # -----------------------------------------------------------------------------------------------------------
     $serverInfo = $null
     if ($serverPackage) {
-        Write-Step "server package DW4Online $serverVersion (the protocol changed: $previousProtocolValue -> $protocol)"
+        Write-Step "server package DW4Online $serverVersion (protocol $protocol)"
         Assert-IdleStep 'server_publish' @('set DW4ONLINE_TEST_MYSQL=', "set DOTNET_PROCESSOR_COUNT=$Jobs", 'set DOTNET_CLI_TELEMETRY_OPTOUT=1',
             (Join-CmdLine @('powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $serverRoot 'deploy\publish.ps1'))))
         if (-not (Test-Path -LiteralPath $serverZipInDist)) { Stop-Release "publish.ps1 made no $serverZipInDist" }
@@ -1002,30 +1027,31 @@ try {
             $r = Invoke-Capture 'git' @('-C', $repoRoot, 'log', '--no-merges', '--format=  - %s', "$($previous.commit)..$commit")
             $log = @($r.Out -split "`r?`n" | Where-Object { $_ } | Select-Object -First 60)
         }
-        (@("Changelog ($($date.ToString('dd.MM.yyyy'))) - DW4_PC $version", "* DRAFT: docs/changelog/$version.txt is missing in this commit") +
+        (@("Changelog ($($date.ToString('dd.MM.yyyy'))) - DW4_PC $release (game $version)", "* DRAFT: docs/changelog/$release.txt is missing in this commit") +
             $(if ($log) { @('* Commits since the previous release:') + $log } else { @() })) -join "`r`n"
     }
     $footer = @('', 'Files',
         "* Windows: $zipName (SHA-256 $zipSha): extract it into your game folder (settings.ini and saves stay); start DW4_PC.exe",
-        "  (An older dw4_game.exe in that folder is the previous version: delete it, and point a shortcut to DW4_PC.exe instead.)",
+        "  (An older dw4_game.exe in that folder is a version before 0.2.1: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
-        "* Online protocol $protocol, LAN protocol $lanProtocol; both built from commit $commit")
+        "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")
     if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
-    $changelogName = "CHANGELOG_$version.txt"
+    $changelogName = "CHANGELOG_$release.txt"
     Write-TextFile (Join-Path $staging $changelogName) ((($header + ($notes -split "`r?`n") + $footer) -join "`r`n") + "`r`n")
 
     $manifest = [ordered]@{
-        format = 'dw4pc-release/1'
-        version = $version
+        format = 'dw4pc-release/2'
+        version = $release
+        game_version = $version
         test_signed = [bool]$TestSign
         date = $date.ToString('yyyy-MM-ddTHH:mm:sszzz')
         commit = $commit
         branch = $branch
         protocol = [ordered]@{ online = $protocol; lan = $lanProtocol; previous_online = $(if ($previousProtocolValue -gt 0) { $previousProtocolValue } else { $null }); changed = $protocolChanged }
-        online_play = $(if ($simMathAwaitsBump) { 'off in this build (kSimMathAwaitsProtocolBump)' } else { 'on' })
         data_hash = $dataHash
-        windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageDir 'DW4_PC.exe')) }
+        windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageStage 'DW4_PC.exe'))
+            made_by = 'scripts/package_windows.ps1' }
         android = [ordered]@{ file = $apkName; sha256 = $apkSha; size = (Get-Item -LiteralPath $apkPath).Length; applicationId = $ApplicationId
             versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = $apkAbis
             permissions = $ExpectedPermissions; debuggable = $false; signature_schemes = $schemes
@@ -1050,7 +1076,7 @@ try {
     New-Item -ItemType Directory -Force -Path $releaseBase | Out-Null
     Move-Item -LiteralPath $staging -Destination $outDir
     Write-Log ''
-    Write-Log "Release $version$(if ($TestSign) { ' (TEST)' }) in $outDir"
+    Write-Log "Release $release (game $version)$(if ($TestSign) { ' (TEST)' }) in $outDir"
     Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { Write-Log ("  {0,-52} {1,12:N0} bytes" -f $_.Name, $_.Length) }
     Write-Log "  server values: $(($play.Keys | ForEach-Object { "$_ = $($play[$_])" }) -join ', ')"
 } finally {
