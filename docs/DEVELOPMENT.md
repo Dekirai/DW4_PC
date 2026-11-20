@@ -770,8 +770,9 @@ make no PDB; a build with one (RelWithDebInfo) names the PDB's absolute path.
 ## Release packages
 
 The game's release zip is `DW4_PC-<version>-windows-x64.zip`; the release
-number follows the server's (0.2.1), the game's own version stays the CMake
-project version. `cmake --install` produces exactly its layout:
+number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
+0.2.2), the game's own version stays the CMake project version (0.46.0, 0.47.0).
+`cmake --install` produces exactly its layout:
 
 | Path | From |
 | --- | --- |
@@ -811,6 +812,11 @@ values: compare them with `deploy/print-pins.ps1`). It refuses a checkout with c
 tracked files (`-AllowDirty`) and an existing zip (`-Force`); `-CMakeArgs`
 passes more configure options (for example `FETCHCONTENT_SOURCE_DIR_*` to
 build without downloads), `-Jobs N` the build's parallel jobs.
+
+Since release 0.2.2 a release is made by `scripts\release.ps1`
+([RELEASE.md](RELEASE.md)): it calls `package_windows.ps1` for this zip (the
+same layout and content rules, with the release's commit compiled in) and
+builds the Android APK and the server zip from the same commit.
 
 ## Further documentation
 
