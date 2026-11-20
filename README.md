@@ -293,6 +293,12 @@ earlier `-Package` put there that the layout no longer has
 offline and over LAN but cannot connect to the online server. Everything else:
 [docs/DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md).
 
+A release (the Windows zip, the server zip and the Android APK from one clean
+commit, with the det gates, the package checks and the signed APK) is
+`powershell -ExecutionPolicy Bypass -File scripts\release.ps1` (`-DryRun`
+first); the procedure and the release key:
+[RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md).
+
 **Contributing:** read
 [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md)
 first; the project's rules (English everywhere, no game data in Git, no GitHub

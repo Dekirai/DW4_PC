@@ -405,6 +405,20 @@ if(DW4_BUILD_APP)
     src/game/online_prompt_ui.cpp src/game/lan_page.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
+  # The commit a release is built from (scripts/release.ps1 passes the full
+  # hash to the Windows build, Gradle and the det builds alike, docs/RELEASE.md);
+  # the game prints it at start. Empty in every other build.
+  set(DW4_PC_COMMIT "" CACHE STRING "The git commit a release build is made from (40 hex digits; empty: not a release build)")
+  if(NOT DW4_PC_COMMIT STREQUAL "")
+    if(NOT DW4_PC_COMMIT MATCHES "^[0-9a-f]+$")
+      message(FATAL_ERROR "DW4_PC_COMMIT '${DW4_PC_COMMIT}' is not a full git commit hash (40 lower-case hex digits)")
+    endif()
+    string(LENGTH "${DW4_PC_COMMIT}" dw4_commit_length)
+    if(NOT dw4_commit_length EQUAL 40)
+      message(FATAL_ERROR "DW4_PC_COMMIT '${DW4_PC_COMMIT}' is not a full git commit hash (40 lower-case hex digits)")
+    endif()
+    target_compile_definitions(dw4_game PRIVATE DW4_PC_COMMIT="${DW4_PC_COMMIT}")
+  endif()
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
   # The language packs next to the program (docs/L10N.md): data/lang and a
   # translator's local/lang game.tsv (never installed: game-derived text).

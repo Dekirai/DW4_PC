@@ -72,8 +72,8 @@ command line.
 - Touch serves menus only (both screens); gameplay uses the controller.
 - Simulation math: the original's bit-exact MSL routines on every platform.
   The det reference is re-based once and must then match on PC, emulator and
-  Thor (done on `feat-android-cdet`, "Determinism across platforms"; the
-  re-based pair is the old one).
+  Thor (done on `feat-android-cdet`, merged into feat-android 14.11.2026,
+  "Determinism across platforms"; the re-based pair is the old one).
 - Distribution: an APK sideloaded, signed with the project's own release key
   (phase F; later a download link through DW4Online). Application id
   `org.dw4pc.game`, minSdk 33 (Android 13).
@@ -127,6 +127,8 @@ ABIs: `arm64-v8a` (the Thor) and `x86_64` (the emulator), `c++_static`.
 | `cmake/sim_flags.cmake` | The simulation's floating-point flags on every compiler and the configure check ("Determinism across platforms") |
 | `include/dw4/sim_math.hpp`, `src/engine/sim_selftest.cpp` | `dw4::sim` (the MSL routines for every simulation and audio call, NaN and conversion rules) and the start-up self-test |
 | `tools/msl_golden.py` | Golden vectors of the MSL routines from the DOL's own instructions (a small PowerPC interpreter) |
+| `scripts/release.ps1`, `scripts/release.sh` | The release pipeline for both platforms (phase F, [RELEASE.md](RELEASE.md)) |
+| `android/release_certificate.txt` | The release key's certificate digest the pipeline checks the APK against (a placeholder until the owner creates the key), and the refused certificates |
 
 SDL's Java classes (`org.libsdl.app.*`) are never kept in the repository: the
 Gradle task `copySdlJava` copies them at build time from the same SDL source
@@ -191,9 +193,12 @@ missing SDK package stops the build instead of being downloaded.
 
 The APK is `android/app/build/outputs/apk/debug/app-debug.apk`, signed with
 the SDK's debug key (`%USERPROFILE%\.android\debug.keystore`, which the build
-only reads). Release signing comes in phase F: a key of this project
-kept outside the repository (never another project's key); `.gitignore`
-excludes `*.jks`, `*.keystore`, `*signing*.properties` and
+only reads). `assembleRelease` makes `app-release-unsigned.apk`: the release
+build type is not debuggable and has no signing configuration; Gradle never
+sees the release key. `scripts/release.ps1` signs it with apksigner and the
+project's own key kept outside the repository (never another project's key;
+phase F, [RELEASE.md](RELEASE.md)); `.gitignore` excludes `*.jks`,
+`*.keystore`, `*.p12`, `*.pfx`, `*signing*.properties` and
 `*keystore*.properties` (the usual `keystore.properties`).
 
 ### Release signing (phase F) and the players
@@ -775,6 +780,8 @@ renderer section). Checked:
   on.
 
 ### Open for phase C (and later)
+
+(What phase C did of this list and what is left: "Phase C status" below.)
 
 - Depth read-back for the name tags on GLES; a debug walk through every
   menu with `DW4_GL_CHECK=1` (the title, the new game, the dungeon, the F1
@@ -1854,6 +1861,213 @@ bar right of the picture (the reason is not known yet). `adb push` / `adb shell`
   the square.)
 - The online screens on the Thor at their window-height size (24 px text):
   the owner's judgement.
+
+## Phase C status (14.11.2026)
+
+Both lanes of phase C are merged into feat-android: `feat-android-cdet`
+(b98f0b49, merge commit c05978f3) and `feat-android-cux` (36f03340, merge
+commit abc45a3c). The lane branches stay as they are, so the player's side
+can reach main without the determinism part. The one conflict was
+`online_presentation_env()` in `src/engine/online.cpp`, where both lanes
+added test switches to the same list (`DW4_APP_ROOT`; `DW4_UI_SCALE`,
+`DW4_TOUCH_UI`, `DW4_FRAME_STATS`): both kept. The UX lane's JNI helpers
+(`android_set_frame_rate`, `android_restart_text_input`) return at once
+without a JNIEnv and `android_property` needs no Java side, so the det
+lane's `dw4_det` builds and runs with them (checked below).
+
+### The rule for merging into main
+
+- **The determinism part** (`feat-android-cdet`; and so feat-android from
+  c05978f3 on) changes simulation results: r25c's segment p5 takes another
+  course. It reaches main or int-i1b only **with its own online protocol
+  bump after the I1b release**, together with S4's two-machine test kit
+  and a measurement of the MSL path's cost (docs/SEAMLESS.md, 6.12 and
+  S4): a client whose simulation calls the host libm must never meet one
+  that calls MSL. With it the PC's references are: the det pair 4004f056 /
+  396cb219 (unchanged), r25c 1,725,856 frames (p5 156,739; checkpoint set
+  r25c itself unchanged), ctest 80. Until that bump a build of this part
+  refuses online play (but a `DW4_ONLINE_DEV` build's loopback test server)
+  and LAN sessions with another machine (but in a `DW4_ONLINE_DEV` build):
+  `kSimMathAwaitsProtocolBump` ("Determinism across platforms"); the bump
+  sets it false.
+- **The player's side** (`feat-android-cux`) changes no simulation result:
+  its simulation-side additions are a test switch (`DW4_CAMPAIGN_SAVE_NOW`)
+  and the L2 / R2 keys of a real pad folded into its trigger axes (input,
+  not math); its det pair is the old one. It may go to main before the
+  determinism part, with phases A and B under it (feat-android 0dc24e67,
+  which it starts from), after the usual review and the owner's look at it
+  on the Thor in the game.
+- feat-android as a whole therefore goes to main only with the determinism
+  part. If `feat-android-cux` went first, merge feat-android afterwards
+  (it carries the resolution of abc45a3c), not `feat-android-cdet`: cdet
+  alone conflicts in `src/engine/online.cpp` and `docs/ANDROID.md` (checked
+  with `git merge-tree` on 14.11.2026: main + cux, then feat-android: no
+  conflict, also with int-i1b merged in between; main + cux, then cdet: those
+  two conflicts).
+
+### Done (the phase plan's items)
+
+| Item | State |
+| --- | --- |
+| C1: `dw4::sim` at every simulation and audio math call (43 calls in 13 files, the test bots' 122), MSL tan / exp / log / log10 / pow from the DOL, canonical NaN in every hash, fctiwz conversions, the configure check of the floating-point flags, the start-up self-test as the online gate | done ("Determinism across platforms") |
+| C2: the det runs on Android (`dw4_det` by `adb shell`, `det_android.sh`; the APK by `dw4args`) | done |
+| Done when 1: the det pair the same on the PC, the x86_64 emulator and the Thor | done: 4004f056 / 396cb219 everywhere (the re-based pair is the old one) |
+| Done when 2: multi-stage scripts PC = Thor | done: det_walk3, newgame_lobby, all ten r25c segments (5,748 fingerprint lines) |
+| Done when 3: a clean UBSan run on the emulator | done |
+| C3 input: the AYN Thor's prompt family with the device's controller style, L2 / R2 once in every mode, the system keyboard for text fields (password kind), the menus at the display's scale | done on the emulator and the PC |
+| C3 lifecycle: settings saved and the game paused in the background, no catch-up afterwards, real low-memory warnings only | done on the emulator |
+| C3 frame pacing: 60 Hz asked of the display (`Surface.setFrameRate`) | done on the emulator (the Thor's panel runs 60 Hz under the owner's Smooth Display 60) |
+| C3 saves: the GCI round trip PC / emulator / PC; save states between x86-64 and arm64; settings.ini's Android defaults | done (the arm64 GCI turn is open) |
+| Phase B's open points: immersive full screen, the menus' size, a visible menu button for touch, the PC-only F1 entries (Fullscreen, window sizes, the WinUSB adapter) hidden on Android, `LOW_MEMORY` | done ("Dump textures" stays: it writes into the app's folder) |
+| GPU cost of the kept picture and the Sharpening option on the Thor | measured with gles_check (0.1 / 0.4 ms GPU at 4x MSAA): no GLES default changed |
+
+### Left
+
+- **On the Thor in the game** (its lock screen is secure, so it needs the
+  owner or an unlocked device): the title, F1 by the Back button, the
+  immersive window and its log line, the menus at 231 %, the touch button,
+  the Thor prompts and the controller style switched (one getevent capture
+  of the printed A in each style), L2 / R2 in Digital and Both, HOME and
+  the app switcher, the system keyboard, the language switch with the
+  owner's game.tsv, a 4x multisampled surface with the kept picture and
+  Sharpening, a texture pack (BC formats compressed on Adreno),
+  `DW4_FRAME_STATS` in the intro, the title and the det route, and the
+  owner's checklist (done when 4): a new game, the first dungeon, a save,
+  loaded on the PC and back (the arm64 turn of the save round trip). The
+  review added: `dumpsys meminfo org.dw4pc.game` at the title and in the
+  dungeon; `dumpsys media.audio_flinger` after HOME (the track paused) and
+  with the notification shade down (the focus pause's silence); HOME
+  inside a stage load (`lifecycle: the surface waited ...`); the Thor's
+  Back button with a binding on BACK; `getevent` of the printed A in both
+  controller styles. Test runs by `dw4args` need `adb shell run-as
+  org.dw4pc.game touch files/dw4args.allow` first (the owner's own starts
+  never do).
+- **Done when 5**: the reference scenes at a steady 60 fps on the Thor;
+  measured with an optimized native build (the debug APK's native code is
+  built without optimization).
+- The printed icons of START / SELECT; `persist.sys.gamepad.type` 1 =
+  Xbox is assumed (only 0 = Standard was seen).
+- The name tags' depth test on GLES (no depth read-back yet); a walk
+  through every menu with `DW4_GL_CHECK=1`; a provoked context loss; a
+  full and an unmounted external storage; the RVZ import on a device; the
+  per-item skinning palette upload on the Thor (not measured).
+- Mods, PNG texture packs and offline achievements on Android (plan C3):
+  not checked yet.
+- The online screens' text size on the Thor (24 px, sized by the window's
+  height): the owner's judgement.
+- Determinism leftovers: Data Overflow (paused) still calls the host libm
+  in 30 places; `__kernel_rem_pio2` is not transcribed (an exact IEEE
+  remainder instead); float-to-integer conversions outside the Lua bridge
+  are not audited one by one (UBSan found none out of range).
+- Not phase C: online on Android (phase D), the lower screen (phase E).
+
+### Checks of the merged head (14.11.2026)
+
+- **The PC** (`build/Clean` from scratch, MSVC, idle priority, 6 jobs):
+  `ctest` 79 of 79; `det.sh` twice on an exe copy, 4004f056 / 396cb219 in
+  both runs both times (`math self-test: passed`); the save state suite 17
+  of 17; r25c 10 of 10 segments, 1,725,856 frames (p5 156,739: the
+  determinism lane's reference, so the UX lane's campaign switch changes
+  nothing); hidden UI runs of the Thor's look (1920 x 1080,
+  `DW4_UI_SCALE=231`, `DW4_PROMPTS=thor`, `DW4_TOUCH_UI=1`: the Controls
+  tab, the name entry) byte for byte the UX lane's pictures, 0 GL errors.
+- **Gradle** `assembleDebug --offline` (idle priority, `--max-workers=1`,
+  `-Pdw4.nativeJobs=6`): the debug APK (48.0 MB, both ABIs), its only
+  assets `lang/de/language.ini` and `textures.tsv`.
+- **The emulator** (`dw4cux33`, `-gpu host`, headless; `install -r` over
+  the earlier APK, the disc copy stayed): `math self-test: passed`, `ui:
+  menus at 231 %`, `window: 1920x1080, status bar hidden, navigation bar
+  hidden, display 0 at 60.00 Hz`; the touch button at the start; F1 opened
+  and closed by the Back key; HOME and back (the lifecycle lines, `trim
+  memory level 20 ... not passed on`, `the game goes on`, the bars hidden
+  again); a silent scripted run (`--mute --smoke-test 4300`,
+  newgame_dng101b1, `DW4_PROMPTS=thor`): the name entry with the Thor
+  prompts, the dungeon, `GL error check: 0 errors in 4300 checks`; 59-60
+  presents/s at 16.7 ms in the intro; no error line in logcat. The APK's
+  det run (`dw4args`) and `dw4_det` x86_64 by `adb shell` (both runs):
+  4004f056 / 396cb219.
+- **The Thor**: `adb install -r` of this APK (the same signature; data
+  kept: `dw4.iso` 1,459,978,240 bytes, settings.ini and game.tsv with the
+  same md5). The lock screen was still secure, so the game was not
+  started there. `dw4_det` arm64 of this head (RelWithDebInfo) by `adb
+  shell`: 4004f056 / 396cb219 in both runs, `math self-test: passed`;
+  r25c's segment p5 (`seg_android.sh`): checkpoint k7 at frame 156,739,
+  522 fingerprint lines with md5 c1e86c27, the det lane's result on the
+  Thor and the PC. `/data/local/tmp/dw4c` removed afterwards.
+
+### The review of the merged head and its fixes (14.11.2026)
+
+A review of 6effd7a5 (PC, emulator and Thor runs; the Thor read only and
+locked) found the points below. Each fix went onto the lane branch it
+belongs to (the determinism part on `feat-android-cdet`, the player's side
+with phases A and B on `feat-android-cux`), so the lanes stay separable,
+and both were merged into feat-android again.
+
+| Finding | Fix | Commits |
+| --- | --- | --- |
+| A PC build of the determinism part speaks main's protocols (online 49, LAN 43), so it could meet main's builds and the live server; a longer mixed session parts (r25c p5 at frame 38,540) | `kSimMathAwaitsProtocolBump`: online refused except against a `DW4_ONLINE_DEV` loopback server, LAN only on this machine or in a `DW4_ONLINE_DEV` build; ctest `online_cpu_gate` ("Determinism across platforms") | cdet 653f0aa4 |
+| Bionic's x86_64 `fmaf` double-rounds ties (the emulator) | `dw4::sim::fma` without the host's `fmaf`; the self-test's tie vector; `tests/fmaf_vectors.txt` | cdet 8726dcad |
+| MSL pow's over- and underflow in the `|y| > 2^31` branch signed, the DOL's unsigned | unsigned; `tests/msl_edge_vectors.txt` (1,151 DOL results) in ctest `msl_math_vectors` | cdet 8726dcad |
+| `player_box_hash` (net fingerprint) hashed raw float bits | every float through `sim::canonical` | cdet 8726dcad |
+| The flag check missed target and source options | forbidden flags searched in `COMPILE_OPTIONS` of the targets and their sources and in `COMPILE_FLAGS` | cdet 8726dcad |
+| Lua `string.format`'s `%g` differs in Bionic (a trailing zero) | `dw4::sim::format_number` (`std::to_chars`) for `%e %E %f %g %G` | cdet 8726dcad |
+| Comments: the double fma's zero sign; the medium reduction's limit is 2^20 pi / 2 | corrected (code and this file) | cdet 8726dcad |
+| `det_android.sh` held one machine's paths | adb from the PATH or the SDK, the script from the checkout or the main worktree | cdet efd9c15e, fe2dae4d |
+| Focus lost without onPause (shade, quick settings) left the game running without input | the game pauses and goes quiet ([menu] `pause_unfocused`, F1 checkbox on Android) | cux 8a12d2ff |
+| Background trim levels reached the game only after coming back | only `RUNNING_*` passed on | cux 3f0b6c7d |
+| The touch button inside the F1 window at 300 % went to ImGui | the button's tap always toggles | cux 8a12d2ff |
+| HOME inside a long pass: SDL released the EGL surface while the game still drew | checked on the emulator (one `EGL_BAD_SURFACE` in three hits, no crash); the surface's end now waits for the game's pause | cux de4ffe93 |
+| `DW4_FRAME_STATS` could not show judder | presents after 0 / 1 / 2+ steps, 0-next-to-2+ pairs | cux 8a12d2ff |
+| The Thor's Back button opened F1 only while BACK was unbound | `KEYCODE_BACK` of the Thor's controller is Android's Back key | cux 3f0b6c7d |
+| logcat's `W/DW4` was the engine's trace | stderr lines `I/DW4` unless they name a problem; main's error line `E/DW4` | cux 8a12d2ff, de4ffe93 |
+| Any app could pass `dw4args` to the owner's debug APK | only with `files/dw4args.allow` (run-as) | cux 3f0b6c7d |
+| This file said the Thor shows "Viewing full screen" once; the merge rule's wording; README's Android line | corrected | cux a49def90; feat-android 6f99b13b |
+| The Thor's UX in the game unchecked (secure lock screen) | still open: needs the owner (Left) | - |
+
+Checks of the head after the fixes (feat-android 6ae2a43f; logs in
+`build/phc/fix/`):
+
+- **The PC** (`build/Clean` from scratch at e7556b71, MSVC, idle priority,
+  6 jobs; the commits after it change only Android code and a script, and
+  `ctest` passes again at 6ae2a43f):
+  `ctest` 80 of 80 (the new `msl_math_vectors`); `det.sh` twice on an exe
+  copy, 4004f056 / 396cb219 in all four runs, `math self-test: passed`; the
+  save state suite 17 of 17. `sim::fma` gives UCRT's `fmaf` bits for
+  2,000,000 tie-making and game-like operands, `format_number` UCRT's
+  printf text for 2.8 million conversions. Each lane alone: cdet ctest 80
+  of 80, cux 78 of 78.
+- **Gradle** `assembleDebug --offline` (idle priority, `--max-workers=1`,
+  `-Pdw4.nativeJobs=6`): the debug APK, md5 84ba71e1..., assets only
+  `lang/de/language.ini` and `textures.tsv`.
+- **The emulator** (`dw4cux33`, `-gpu host`, headless, idle priority):
+  `dw4args` ignored without `files/dw4args.allow` ("dw4args ignored: no
+  files/dw4args.allow"), taken with it; F1 at a menu size of 300 % covers
+  the button's place, the tap on the button closes it (`menu: closed (the
+  touch menu button)`); the notification shade pulled down: `focus:
+  another window is in front: the game pauses`, 0.0 steps/s in the two 5 s
+  periods, `focus: back: the game goes on`; `am send-trim-memory` in the
+  background: levels 40, 60, 80 `not passed on`, no `low memory` after
+  coming back; `RUNNING_LOW` passed on; a virtual "Odin Controller"
+  (uinput, 2020:0111): Back `menu: open (the Back key)`, Select `menu:
+  closed (the controller's View / Back button)`; HOME 0.4-1.3 s after
+  `stage stagis09 section ...` (four rounds): the surface waited 383 and
+  272 ms for the pause where HOME came inside the load, no
+  `EGL_BAD_SURFACE`, the game drew on; the start without a single `W/DW4`
+  line, main's error line as `E/DW4`; `DW4_FRAME_STATS` with its new line
+  (the emulator's intro: mostly 0 / 300 / 0, one period 32 / 236 / 31).
+  `dw4_msl_math_tests` x86_64: 119 checks passed, the 1,504 vectors
+  without a mismatch while Bionic's own `fmaf` misses 221 of the 353
+  fmaf lines; the sweep hashes as before. det: `dw4_det` x86_64 by
+  `det_android.sh` (adb and the script found by its defaults) and the
+  APK's `dw4args` run: 4004f056 / 396cb219.
+- **The Thor** (under thor.lock, the lock screen still secure, battery 80
+  %): `adb install -r` of this APK (signature 7fecbbba, versionCode
+  460000; `dw4.iso` 1,459,978,240 bytes, settings.ini 0de27a40... and
+  game.tsv b96952d3... unchanged); `dw4_det` arm64 twice by
+  `det_android.sh`: 4004f056 / 396cb219 in all four runs, `math self-test:
+  passed`; `dw4_msl_math_tests` arm64: 119 checks, 1,504 vectors without a
+  mismatch (the hardware `fmadd`), the same sweep hashes as the PC and the
+  emulator. `/data/local/tmp/dw4c` removed.
 
 ## The console F1 menu (14.11.2026)
 
@@ -3103,3 +3317,45 @@ other machine's LAN port), never another host.
   `adb_client.py` at lines of the client's log, on an emulator serial only): HOME, the screen off and on, the app
   switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
   `Relay:LagLeaveSeconds`; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.
+
+## Phase F: the release pipeline (14.11.2026)
+
+Branch `feat-android-f` (from feat-android 53442c07). The whole procedure, the
+checks and the release key: [RELEASE.md](RELEASE.md). What it adds to the
+Android side:
+
+- `assembleRelease` offline, arm64-v8a only (`-Pdw4.abis`), the same commit,
+  pins and third-party sources as the Windows build (the Gradle properties
+  above); its native code is `RelWithDebInfo` (AGP's release default),
+  stripped in the APK. The APK (11 MB) carries `lib/arm64-v8a/libmain.so`,
+  `libSDL3.so` and the language packs' `lang/de/language.ini` and
+  `textures.tsv` only.
+- Signing outside Gradle (apksigner; APK Signature Scheme v3 only, its
+  choice for minSdk 33), the certificate compared with
+  `android/release_certificate.txt`; the SDK's debug key and EmuSaveSync's
+  key are refused.
+- The det gate on Android uses `dw4_det` of the same commit (the release
+  APK is not debuggable, so it takes no `dw4args`): RelWithDebInfo as the
+  APK's native code, the same flags, pins and commit; the start-up line
+  `DW4_PC <version>, commit <commit>, online protocol <n>` proves it is the
+  release's.
+- `DW4_PC_COMMIT` (CMake cache, empty outside a release) is compiled into
+  `dw4_game` on every platform; the game prints it at start (logcat `I/DW4`
+  on Android) and the pipeline finds it in `DW4_PC.exe` and `libmain.so`.
+- The AOSP x86_64 emulator image has no ARM translation
+  (`ro.product.cpu.abilist` is `x86_64`): an arm64-v8a-only APK does not
+  install there, so the update test on the emulator uses `-TestAbis
+  arm64-v8a,x86_64` (test runs only). apksigner signs a minSdk 33 APK with
+  scheme v3 only.
+
+Checked (14.11.2026, RELEASE.md section 6): three test runs with the debug key;
+both packages from one commit with the same version, commit, protocol and
+data_hash (1c693d45198dd6c1); det 4004f056 / 396cb219 on the PC (four runs) and
+the x86_64 emulator (two runs) each time; ctest 80 of 80, the Python tests, the
+save state suite 17 of 17; the server package when the protocol counted as
+changed (477 unit tests); the update install on the emulator 460000 -> 460001
+-> 460002 without a changed file of the app (the disc copy included). The Thor
+was not touched (its gate is `-Device`, on the owner's word). Left: the
+release key (the owner's), `docs/changelog/<version>.txt` and
+`kSimMathAwaitsProtocolBump` false for a real release; the Thor's det gate and
+an update on the Thor.
