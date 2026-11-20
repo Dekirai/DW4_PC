@@ -251,8 +251,8 @@ Android installs an APK over another only with the same key, so a device
 that has a debug or profile build (the owner's Thor) changes to the release
 APK once (RELEASE.md section 4 has the steps): a backup of the app's folder
 (`Android/data/org.dw4pc.game/files`: the saves, `settings.ini`, `lang/`,
-`mods/`; the disc copy can be imported again; the cloud backup holds the
-saves too), then an uninstall, which removes the app's storage. Android's
+`mods/`; the disc copy can be imported again; the cloud backup holds
+slot A's save too), then an uninstall, which removes the app's storage. Android's
 question whether to keep the data (`hasFragileUserData`) is answered with
 no: kept data stays bound to the debug key's signature, so Android refuses
 the differently signed release APK until it is gone. Then the release APK is
