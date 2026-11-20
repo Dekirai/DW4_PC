@@ -8,9 +8,11 @@ without a console window), installs it with "cmake --install" into a fresh stagi
 writes the zip and <zip>.sha256 into -OutputDirectory (docs/DEVELOPMENT.md "Release packages").
 
 The content rules: exactly the release layout of CMakeLists.txt's install rules (DW4_PC.exe, dw4_catalog.exe, README.md,
-LICENSE, THIRD_PARTY_NOTICES.md, licenses/*, docs/PLAYER_GUIDE.md, tools/verify_game.py, lang/<code>/language.ini and
-textures.tsv of every pack committed in data/lang); no game.tsv, no PDB; no file names the build machine's profile folder
-("Users/" or "Users\", ASCII or UTF-16) or a PDB path; DW4_PC.exe is a Windows (GUI) program and needs no C++ runtime DLL.
+LICENSE, THIRD_PARTY_NOTICES.md, licenses/*, docs/PLAYER_GUIDE.md, tools/verify_game.py, lang/<code>/language.ini,
+textures.tsv and game.tsv of every pack committed in data/lang); a game.tsv only as the committed DW4_PC fan translation in
+the shipped form (scripts/lang_rules.ps1: no English column, no notes, the committed bytes; never a full catalog or the
+official text), no PDB; no file names the build machine's profile folder ("Users/" or "Users\", ASCII or UTF-16) or a
+PDB path; DW4_PC.exe is a Windows (GUI) program and needs no C++ runtime DLL.
 
 -Version names the release (release numbers follow the server, for example 0.2.1); the game's own version, CMake's
 project version, is not changed. Player packages need the server's certificate pins (DW4_ONLINE_REQUIRE_PINS=ON):
@@ -35,6 +37,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'lang_rules.ps1')
 function Resolve-FromRoot([string]$path) {
     if ([System.IO.Path]::IsPathRooted($path)) { return [System.IO.Path]::GetFullPath($path) }
     return [System.IO.Path]::GetFullPath((Join-Path $projectRoot $path))
@@ -127,17 +130,26 @@ $expected = New-Object System.Collections.Generic.List[string]
 foreach ($file in @('DW4_PC.exe', 'dw4_catalog.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt',
         'licenses/imgui.txt', 'licenses/stb.txt', 'licenses/zstd.txt', 'licenses/enbrip-MIT.txt', 'licenses/pl_mpeg-MIT.txt',
         'docs/PLAYER_GUIDE.md', 'tools/verify_game.py')) { $expected.Add($file) }
-# (Every pack committed in data/lang: its language.ini and textures.tsv.)
+# (Every pack committed in data/lang: its language.ini, textures.tsv and game.tsv, the fan translation's shipped form.)
 $tracked = @(& $git -C $projectRoot ls-files -- data/lang)
 if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
 foreach ($file in ($tracked | Sort-Object)) {
-    if ($file -match '^data/lang/([^/]+)/(language\.ini|textures\.tsv)$') { $expected.Add("lang/$($Matches[1])/$($Matches[2])") }
+    if ($file -match '^data/lang/([^/]+)/(language\.ini|textures\.tsv|game\.tsv)$') { $expected.Add("lang/$($Matches[1])/$($Matches[2])") }
 }
 $staged = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
         $_.FullName.Substring($stage.Length + 1).Replace('\', '/')
     })
 foreach ($file in $staged) {
-    if ($file -match '(^|/)game\.tsv$') { $problems.Add("$file`: a game.tsv (game-derived text) must never ship") }
+    if ($file -match '^lang/([^/]+)/game\.tsv$' -and $expected.Contains($file)) {
+        # The committed fan translation only, byte for byte and in the shipped form (scripts/lang_rules.ps1), from a
+        # data/lang copy git reports unchanged (also with -AllowDirty).
+        $source = "data/lang/$($Matches[1])/game.tsv"
+        & $git -C $projectRoot diff --quiet HEAD -- $source
+        $committed = if ($LASTEXITCODE -eq 0) { [System.IO.File]::ReadAllBytes((Join-Path $projectRoot $source)) } else { $null }
+        if ($null -eq $committed) { $problems.Add("$file`: $source differs from the commit") }
+        else { foreach ($problem in @(Test-PackagedCatalog ([System.IO.File]::ReadAllBytes((Join-Path $stage $file))) $committed $file)) { $problems.Add($problem) } }
+    }
+    elseif ($file -match '(^|/)game\.[^/]*$') { $problems.Add("$file`: only the committed fan translation's lang/<code>/game.tsv ships (game-derived text)") }
     elseif ($file -match '\.(pdb|ilk|exp|lib)$') { $problems.Add("$file`: a build file (PDB, ILK, EXP, LIB) must not ship") }
     elseif (-not $expected.Contains($file)) { $problems.Add("$file`: not part of the release layout") }
 }

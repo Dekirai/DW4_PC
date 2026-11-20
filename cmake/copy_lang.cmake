@@ -1,7 +1,9 @@
 # Language packs next to the program (docs/L10N.md), run after dw4_game
-# builds: data/lang/<code>/ (language.ini, textures.tsv: committed) and a
-# translator's local/lang/<code>/game.tsv (game-derived: never committed,
-# never installed) into <program folder>/lang/<code>/.
+# builds: data/lang/<code>/ (language.ini, textures.tsv and the shipped fan
+# translation's game.tsv: committed) and then a translator's
+# local/lang/<code>/ files (a full game.tsv: never committed, never
+# installed), which take the place of the committed ones, into
+# <program folder>/lang/<code>/.
 #   cmake -DSOURCE=<repo> -DTARGET=<program folder> -P copy_lang.cmake
 foreach(base "${SOURCE}/data/lang" "${SOURCE}/local/lang")
   if(NOT IS_DIRECTORY "${base}")

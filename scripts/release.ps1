@@ -111,6 +111,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'lang_rules.ps1')
 
 if ($ShowCertificate) {
     if (-not $Keystore) { $Keystore = if ($env:DW4_RELEASE_KEYSTORE) { $env:DW4_RELEASE_KEYSTORE } else { Join-Path $env:USERPROFILE '.dw4-signing\dw4pc-release.p12' } }
@@ -273,13 +274,34 @@ function Get-RelativeFiles([string]$Folder) {
 }
 
 # Files that never go into a package: the game's content (the .gitignore's list), game-derived text, exported
-# pictures and sounds, keys and certificates, the pins file, a player's settings and saves, logs.
+# pictures and sounds, keys and certificates, the pins file, a player's settings and saves, logs. (A language pack's
+# lang/<code>/game.tsv, the committed fan translation, is the one game.* file a package carries: Test-PackageFiles
+# leaves it to Test-PackagedLanguage, scripts/lang_rules.ps1.)
 $ForbiddenPackagePattern = '(^|/)(game\.[^/]*|online_pins\.txt|settings\.ini|imgui\.ini|keystore\.properties|[^/]*signing[^/]*\.properties)$|' +
     '\.(iso|gcm|rvz|wia|wbfs|dol|elf|rel|afs|igb|bnr|bin|raw|sav|gci|png|bmp|dds|wav|adp|hps|thp|pem|pfx|p12|key|jks|keystore|pdb|log)$|' +
     '(^|/)(saves|mods|data)/'
 function Test-PackageFiles([string[]]$Files, [string]$What) {
-    $bad = @($Files | Where-Object { $_ -match $ForbiddenPackagePattern })
+    $bad = @($Files | Where-Object { $_ -notmatch '^(assets/)?lang/[^/]+/game\.tsv$' -and $_ -match $ForbiddenPackagePattern })
     if ($bad.Count -gt 0) { Stop-Release "$What holds files that never go into a release: $($bad -join ', ')" }
+}
+
+# Every lang/<code>/game.tsv of a package (the zip's, or the APK's under assets/): the fan translation committed in
+# data/lang/<code>/ in the shipped form (no English column, no notes; scripts/lang_rules.ps1), byte for byte; and every
+# committed one is there. Returns how many it checked.
+function Test-PackagedLanguage([string]$Package, [string[]]$Files, [string]$Prefix, [string]$What) {
+    $committed = @((Invoke-Git @('ls-files', '--', 'data/lang')) -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^data/lang/[^/]+/game\.tsv$' })
+    $packaged = @($Files | Where-Object { $_ -match "^$([regex]::Escape($Prefix))lang/[^/]+/game\.tsv$" })
+    foreach ($source in $committed) {
+        if ($packaged -notcontains ($Prefix + $source.Substring(5))) { Stop-Release "$What lacks $($Prefix + $source.Substring(5)) (the committed fan translation)" }
+    }
+    foreach ($file in $packaged) {
+        $source = 'data/' + $file.Substring($Prefix.Length)
+        if ($committed -notcontains $source) { Stop-Release "$What carries $file, which data/lang does not commit" }
+        $bytes = Get-ZipEntryBytes $Package $file
+        $problems = @(Test-PackagedCatalog $bytes ([System.IO.File]::ReadAllBytes((Join-Path $repoRoot $source))) "$What $file")
+        if ($problems.Count -gt 0) { Stop-Release ($problems -join '; ') }
+    }
+    return $packaged.Count
 }
 
 function Read-Version([string]$Text) {
@@ -738,7 +760,8 @@ try {
         ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'))
 
     # The release zip: scripts\package_windows.ps1 (the 0.2.1 layout, its content rules: exactly the install rules'
-    # files, no game.tsv, no PDB, no profile path, a Windows program without a C++ runtime DLL, exactly the pins of
+    # files, a game.tsv only as the committed fan translation's shipped form, no PDB, no profile path, a Windows program
+    # without a C++ runtime DLL, exactly the pins of
     # -PinsFile), with this release's commit and third-party sources, into the staging folder. A small script in the
     # logs calls it (an array parameter does not pass through powershell -File).
     $packageBuildDir = Join-Path $buildDir 'win-package'
@@ -761,9 +784,10 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $packageStage 'DW4_PC.exe'))) { Stop-Release "no $packageStage\DW4_PC.exe" }
     $zipFiles = Get-ZipEntryNames $zipPath
     Test-PackageFiles $zipFiles $zipName
-    foreach ($required in @('DW4_PC.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt', 'docs/PLAYER_GUIDE.md', 'lang/de/language.ini', 'lang/de/textures.tsv')) {
+    foreach ($required in @('DW4_PC.exe', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/SDL.txt', 'docs/PLAYER_GUIDE.md', 'lang/de/language.ini', 'lang/de/textures.tsv', 'lang/de/game.tsv')) {
         if ($zipFiles -notcontains $required) { Stop-Release "$zipName lacks $required" }
     }
+    [void](Test-PackagedLanguage $zipPath $zipFiles '' $zipName)
     $exeBytes = Get-ZipEntryBytes $zipPath 'DW4_PC.exe'
     foreach ($text in @($commit, $pins[0], $pins[1])) {
         if (-not (Test-BinaryContains $exeBytes $text)) { Stop-Release "DW4_PC.exe does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
@@ -839,8 +863,10 @@ try {
     $apkFiles = Get-ZipEntryNames $apkPath
     Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
-    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|[^/]+\.po)$' })
+    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
+    if ($assets -notcontains 'assets/lang/de/game.tsv') { Stop-Release 'the APK lacks assets/lang/de/game.tsv (the fan translation)' }
+    [void](Test-PackagedLanguage $apkPath $apkFiles 'assets/' $apkName)
     foreach ($abi in $apkAbis) {
         foreach ($required in @("lib/$abi/libmain.so", "lib/$abi/libSDL3.so")) { if ($apkFiles -notcontains $required) { Stop-Release "the APK lacks $required" } }
         $libBytes = Get-ZipEntryBytes $apkPath "lib/$abi/libmain.so"

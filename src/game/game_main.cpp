@@ -5171,7 +5171,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             std::size_t current = 0;
                             for (std::size_t i = 0; i < entries.size(); ++i)
                                 if (entries[i].code == languages.selected()) current = i;
-                            // (A pack without its game.tsv, the release's form, swaps pictures only.)
+                            // (A pack without its game.tsv swaps pictures only.)
                             ImGui::BeginDisabled(!languages.has_packs());
                             if (ImGui::BeginCombo("Language", entries[current].menu_label().c_str())) {
                                 for (std::size_t i = 0; i < entries.size(); ++i) {
