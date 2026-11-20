@@ -212,10 +212,12 @@ if(BUILD_TESTING)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
+  # (i18n also reads the committed fan translation, data/lang/de/game.tsv.)
+  target_compile_definitions(dw4_i18n_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   # (The DOL's results at the MSL routines' edges and the exact fmaf ties.)
   add_test(NAME msl_math_vectors COMMAND dw4_msl_math_tests --vectors "${CMAKE_CURRENT_SOURCE_DIR}/tests/msl_edge_vectors.txt"
                                          "${CMAKE_CURRENT_SOURCE_DIR}/tests/fmaf_vectors.txt")
-  # The translation lint on synthetic fonts and texts (tools/l10n).
+  # The translation lint and the shipped form's converter on synthetic fonts and texts (tools/l10n).
   add_executable(dw4_l10n_lint_tests tests/l10n_lint_tests.cpp)
   target_link_libraries(dw4_l10n_lint_tests PRIVATE dw4_l10n_tools)
   add_test(NAME l10n_lint COMMAND dw4_l10n_lint_tests)
@@ -420,10 +422,11 @@ if(DW4_BUILD_APP)
     target_compile_definitions(dw4_game PRIVATE DW4_PC_COMMIT="${DW4_PC_COMMIT}")
   endif()
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
-  # The language packs next to the program (docs/L10N.md): data/lang and a
-  # translator's local/lang game.tsv (never installed: game-derived text).
+  # The language packs next to the program (docs/L10N.md): data/lang (with
+  # the shipped fan translation's game.tsv) and a translator's local/lang
+  # game.tsv over it (the full form: never installed, never committed).
   # (Android has no program folder: the APK carries data/lang as assets,
-  # android/app/build.gradle, and never a game.tsv.)
+  # android/app/build.gradle.)
   if(NOT ANDROID)
   add_custom_command(TARGET dw4_game POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DTARGET=$<TARGET_FILE_DIR:dw4_game> -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/copy_lang.cmake
@@ -584,8 +587,10 @@ endif()
 # as DW4_PC.exe (dw4_game in the build), dw4_catalog (the mod authors' path
 # finder of the player guide), the player docs only (README, docs/PLAYER_GUIDE.md; the
 # developer docs stay on GitHub), the licenses, tools/verify_game.py and of
-# every committed language pack its language.ini and textures.tsv (never a
-# game.tsv: game-derived text, docs/L10N.md 2). No dw4_inspect, no PDB.
+# every committed language pack its language.ini, textures.tsv and game.tsv
+# (the DW4_PC fan translation in the shipped form, without English text;
+# scripts/package_windows.ps1 refuses any other game.tsv, docs/L10N.md 2).
+# No dw4_inspect, no PDB.
 # (Android's game is the app's libmain.so in the APK, android/: no DW4_PC.)
 if(DW4_BUILD_APP AND NOT ANDROID)
   install(PROGRAMS $<TARGET_FILE:dw4_game> DESTINATION . RENAME DW4_PC${CMAKE_EXECUTABLE_SUFFIX})
@@ -605,5 +610,5 @@ endif()
 install(FILES docs/PLAYER_GUIDE.md DESTINATION docs)
 install(FILES tools/verify_game.py DESTINATION tools)
 if(DW4_BUILD_APP)
-  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv")
+  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv" PATTERN "game.tsv")
 endif()
