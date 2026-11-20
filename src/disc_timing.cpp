@@ -1,4 +1,5 @@
 #include "dw4/disc_timing.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -126,7 +127,7 @@ int CriFade::step(int volume, int base) {
     position += increment;
     // fctiwz; the original indexes without a bound (every fade ends before
     // its index leaves the table).
-    const int index = std::clamp(int(position), 0, 59);
+    const int index = std::clamp(int(sim::to_i32(position)), 0, 59);
     const float level = from >= to ? kFadeDown[index] : kFadeUp[index];
     const int result = fade_db(level) + volume + base - 210;
     const int target = fade_db(to) + volume + base - 210;
@@ -155,7 +156,7 @@ double rna_rate(std::uint32_t rate, bool sofdec) {
 // target's (in either direction: only fades down reach sfp entries).
 int CriFade::step_seq() {
     position += increment;
-    const int index = std::clamp(int(position), 0, 59);
+    const int index = std::clamp(int(sim::to_i32(position)), 0, 59);
     const float level = from >= to ? kFadeDown[index] : kFadeUp[index];
     int result = int(127.0f * level);
     if (result <= int(127.0f * to)) {

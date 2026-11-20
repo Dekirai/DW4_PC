@@ -688,7 +688,10 @@ Play; closing both windows stops the server. `-Data` names the game data
 folder whose saves both start with; `-Hidden` / `-Frames` run both clients
 without windows, `-GameExe` / `-NoBuild` use an existing client. It needs
 Python 3, the .NET SDK and MariaDB binaries (XAMPP's); the full stack is
-`tools/online_test/run.py`. The seamless online co-op's design is
+`tools/online_test/run.py` (`--android-client b --adb ADB --adb-serial SERIAL` plays a game scenario's client `b`
+on an Android device through `adb`: a debuggable `DW4_ONLINE_DEV` APK, the test server through `adb reverse`;
+on an emulator a client's `"android_lifecycle"` steps send the app to the background mid-run, scenario `A51b`;
+docs/ANDROID.md "Mixed PC / Android sessions"). The seamless online co-op's design is
 [SEAMLESS.md](SEAMLESS.md) (section 19 for the world without rooms). Where
 an arrival lands is 19.7: the arrival prompt and who arrives with whom
 (decision 43), and the visibility rules the relay applies on every path
@@ -701,6 +704,14 @@ travel inside an instance stay together whatever the visibility). The
 host's grace and the absence debt that bounds a host whose link keeps
 dropping (`Relay:LagLeaveSeconds` + `World:HostGraceSeconds`) are 19.6.7;
 the scenarios of `run.py` are listed in 19.24.
+
+The Android app reaches the same loopback stack from the emulator (or a
+device) through `adb reverse` of the stack's HTTPS and relay ports: an APK
+built with `-Pdw4.onlineDev=true` (a `DW4_ONLINE_DEV` build) takes
+`--env DW4_ONLINE_SERVER=127.0.0.1:<port>` and `--env DW4_ONLINE_PIN=<pin>`
+in a test run's `dw4args`; its HTTPS goes through the platform's
+`javax.net.ssl` with the same pinning rules, its relay link is the same TCP
+code ([ANDROID.md](ANDROID.md), "The online transport").
 
 ## Online server (DW4Online)
 
@@ -734,7 +745,9 @@ and [server/DW4Online/deploy/DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md).
 Player builds connect only to the project's server and take its certificate
 pins from the build (`local/online_pins.txt` or `-DDW4_ONLINE_PINS`,
 [DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md) 6.4); a build without them
-refuses the server ("Online play is not available in this build yet"). Release
+refuses the server ("Online play is not available in this build yet"). The
+Android app's native build is the same root `CMakeLists.txt`, so an APK takes
+the pins the same way from the checkout that builds it. Release
 packages are meant to be configured with `-DDW4_ONLINE_REQUIRE_PINS=ON`, which
 makes missing pins a configure error (`build.ps1` has no switch for it; pass it
 to CMake). A build from the public source therefore plays offline and over LAN

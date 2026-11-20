@@ -1,0 +1,22 @@
+# A51g, host a (k10): hosts Dry Land (the gate to stag0201), waits for b, takes stag0201's matz01 into dng204b1 alone; b
+# goes along and joins it; both stay together in B1 for 2400 frames.
+# (It heals from the L panel at 350 HP on the way to matz01, as W31's a.)
+campaign until stage=stagml11,control
+idle until epoch>=@80
+explore mate00 until onme:mate00
+gate mate00 1 until stage=stag0201,control
+log a hosts Dry Land
+idle until present=2,sealed>=300 or epoch>=@420 fail stagechange
+log b joined
+explore matz01 yes until stage=dng204b1,control or hp<=350 fail epoch>=@800
+disk 1 until hp>=700 or frames>=900
+explore matz01 yes until stage=dng204b1,control or hp<=350 fail epoch>=@800
+disk 1 until hp>=700 or frames>=900
+explore matz01 yes until stage=dng204b1,control fail epoch>=@800
+log a in dng204b1
+disk 1 until hp>=700 or frames>=900
+idle until present=2,sealed>=600 fail epoch>=@1000
+log b joined a in B1
+follow 40 until sealed>=3000 fail stagechange
+log together in B1
+idle until frames>=120

@@ -58,7 +58,15 @@ namespace dw4::game {
 // ActionManager's random WAITCHECK minimum: a 49 engine restored from a 50
 // snapshot, or the reverse, would play its waits differently). The relay's
 // floor is 50.
-inline constexpr std::uint32_t kOnlineProtocol = 50;
+// 51 round det51 (docs/ANDROID.md "Determinism across platforms"): the
+// simulation's math is dw4::sim on every platform (the original's MSL
+// routines, the Gekko arithmetic, no contraction; the math self-test is the
+// gate, online/cpu_gate.hpp) instead of the host's libm, so a PC and an
+// Android device play the same instance. Nothing on the wire changed, but a
+// 50 client (the host libm) and a 51 client part within a session (r25c's
+// p5 at frame 38,540), so they never meet: the server's version gate and the
+// relay's floor are 51, and a 50 client gets "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 51;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

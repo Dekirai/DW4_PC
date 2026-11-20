@@ -212,6 +212,67 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
         } else if (host.show_menu) {
             host.menu_tab = "Online";
             if (!lobby.opened()) lobby.open();
+            if (arg(1) == "lan" && host.menu_section) *host.menu_section = "LAN";
+        }
+        return true;
+    }
+    // The LAN page (lan_page.hpp): the calls its buttons make (lan-host,
+    // lan-join, lan-cancel, lan-leave), or its form filled and the
+    // controller's focus put on a button (lan-form, lan-address, lan-focus),
+    // which the script's "key pad-a" then presses through ImGui as a player.
+    if (c.rfind("lan-", 0) == 0 || c == "wait-lan" || c.rfind("expect-lan", 0) == 0) {
+        if (!host.lan || !host.lan_facts) fail("this run has no LAN page");
+        auto& page = *host.lan;
+        const lan::Facts facts = host.lan_facts();
+        if (c == "lan-host") {
+            page.port = std::atoi(arg(1).c_str());
+            if (w.size() > 2) page.players = std::atoi(arg(2).c_str());
+            page.host(facts);
+        } else if (c == "lan-join") {
+            page.address = arg(1);
+            std::snprintf(host.state.lan_address, sizeof host.state.lan_address, "%s", page.address.c_str());
+            host.state.lan_filled = true;
+            page.join(facts);
+        } else if (c == "lan-cancel") {
+            page.cancel();
+        } else if (c == "lan-leave") {
+            page.leave();
+        } else if (c == "lan-form") {
+            page.port = std::atoi(arg(1).c_str());
+            if (w.size() > 2) page.players = std::atoi(arg(2).c_str());
+        } else if (c == "lan-address") {
+            std::snprintf(host.state.lan_address, sizeof host.state.lan_address, "%s", arg(1).c_str());
+            host.state.lan_filled = true;
+        } else if (c == "lan-focus") {
+            static const char* names[] = {"host", "join", "cancel", "leave", "stay", "question"};
+            if (std::find(std::begin(names), std::end(names), arg(1)) == std::end(names)) fail("unknown LAN page button " + arg(1));
+            host.state.lan_focus = arg(1);
+            host.state.lan_focus_frames = 0;
+            host.state.lan_cursor = true; // (as a pad's press: the cursor shows)
+        } else if (c == "expect-lan-address") {
+            if (std::string(host.state.lan_address) != arg(1)) fail("the address field holds \"" + std::string(host.state.lan_address) + "\"");
+        } else if (c == "expect-lan-asked") {
+            const std::string asked = host.state.lan_asked == 1 ? "host" : host.state.lan_asked == 2 ? "join" : host.state.lan_leave_asked ? "leave" : "none";
+            if (asked != arg(1)) fail("the LAN page asks " + asked);
+        } else if (c == "wait-lan") {
+            // wait-lan PHASE [SECONDS [TEXT...]]: until that phase, with a page line that holds TEXT.
+            timed(2, 60);
+            static const char* phases[] = {"idle", "hosting", "joining", "playing"};
+            const auto want = std::find(std::begin(phases), std::end(phases), arg(1));
+            if (want == std::end(phases)) fail("unknown phase " + arg(1));
+            std::string text;
+            for (std::size_t i = 3; i < w.size(); ++i) text += (i > 3 ? " " : "") + w[i];
+            bool found = text.empty();
+            for (const auto& l : page.lines(facts)) found = found || l.text.find(text) != std::string::npos;
+            return int(facts.phase) == int(want - std::begin(phases)) && found;
+        } else if (c == "expect-lan") {
+            std::string text;
+            for (std::size_t i = 1; i < w.size(); ++i) text += (i > 1 ? " " : "") + w[i];
+            bool found = page.error().find(text) != std::string::npos; // (the error under its button)
+            for (const auto& l : page.lines(facts)) found = found || l.text.find(text) != std::string::npos;
+            if (!found) fail("no LAN page line holds \"" + text + "\"");
+        } else {
+            fail("unknown command");
         }
         return true;
     }

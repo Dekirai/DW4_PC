@@ -212,7 +212,7 @@ The room defaults below give way to 19.1's once round I1 lands.
 | Story while the owner is away: server setting, *drop* until the user decides, refused progress removed at the next barrier (question 2) | 8.6 |
 | The online character is uploaded when the save room writes and also automatically at stage changes and when leaving the room (question 3, answered) | 9 |
 | Difficulty, camera mode, light mode, randomizer and fast loading are room settings | 3.1, 10 |
-| Online needs a CPU with FMA3 until round S4 | 6.12 |
+| Online needs a CPU with FMA3 until round S4 (done by the determinism line: dw4::sim's MSL routines, the math self-test the gate since protocol 51, docs/ANDROID.md) | 6.12 |
 | The relay stays plain TCP with one-time HMAC tickets; UDP only if the S1 loss matrix demands it | 6.2, 6.4 |
 | The server's achievement catalogue adopts the client's 72 ids | 11 |
 | The direct `--host` / `--join` sessions stay as a LAN and test tool; F1 Online shows only rooms | 10 |
@@ -2530,6 +2530,17 @@ on, the owner's place stays reserved, the story follows the owner-away setting,
     offline det reference stays. The switch is process-wide and set at the
     online session start. Then the FMA3 gate goes; S4 re-measures cost and
     catch-up on that path and gives the user a two-machine test kit.
+  - **Changed by the Android decision of 14.11.2026 (question 6 (a) of the
+    Android plan, docs/ANDROID.md "Determinism across platforms"): MSL
+    always, no switch.** Branch `feat-android-cdet` routes every simulation
+    and audio math call through `dw4::sim` offline and online (tan, exp,
+    log, log10 and pow transcribed from the DOL; golden vectors from the
+    DOL's own instructions), hashes NaN canonically, converts out-of-range
+    numbers by fctiwz's rule, checks the floating-point flags at configure
+    time and replaces the FMA3 gate with a start-up self-test. The det pair
+    stays 4004f056 / 396cb219 and is the same on the PC, the x86_64
+    emulator and the Thor (arm64). It reaches main only with its own
+    protocol bump after the I1b release.
 - **Floating point environment.** Nothing pins MXCSR today (no `_controlfp`,
   `_mm_setcsr` or `fesetround` in `src` or `include`), and the simulation runs
   on the main thread between GL calls, SwapBuffers and the hooks of injected
@@ -7600,6 +7611,23 @@ libm routing changes no offline fingerprint; the checks of section 15 hold.
 
 Depends on: S1-S3.
 
+Status of the determinism lane (14.11.2026, branch `feat-android-cdet`, not
+merged): the `dw4::sim` routing is done for every simulation and audio call
+(always, not only online: the Android decision of 14.11.2026, 6.12), with
+the MSL tan, exp, log, log10 and pow from the DOL, canonical NaN in the
+hashes, fctiwz conversions, the configure check of the floating-point flags
+and the start-up self-test as the online gate in place of the FMA3 gate.
+"The libm routing changes no offline fingerprint" holds on the det route
+(4004f056 / 396cb219 before and after) and on a three-stage walking route;
+r25c moves (1,748,011 -> 1,725,856 frames: one bot segment takes another
+course). The PC, the x86_64 emulator and the Thor give the same
+fingerprints on these routes, r25c's ten bot-driven segments included once
+the test bots' math went through dw4::sim as well (docs/ANDROID.md,
+"Determinism across platforms"). Open: the protocol bump
+that must come with the merge (after the I1b release), the two-machine
+test kit, the cost re-measurement on this path, mod contents in the data
+hash, the version gate.
+
 ### Round S5 (r56): presence, comfort, release readiness
 
 | Lane | Scope (shaped by the answers in section 18) |
@@ -11361,7 +11389,7 @@ a hundred requests are one toast, not two hundred seconds of them).
 | A modified host client writes into guests' stories through the mirror | the mirror copies only what the guest's own STORY of the same visit also reported (19.8.6) |
 | A removed guest's modified client keeps sending STORY | its owner switches at the removal, its stage group is detached (19.6.6) |
 | Cheated characters among strangers | the Cheats tab fix before round I1 (19.25); round D's server character later; *Report player* from round I1b |
-| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b), 410 on `/rooms*` (19.18) |
+| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md), 410 on `/rooms*` (19.18) |
 | Free text | none anywhere; quick chat (I6) uses fixed phrases; reports pick a reason from a fixed list |
 
 ### 19.17 Server

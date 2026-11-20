@@ -1,0 +1,15 @@
+{
+  "desc": "round det51: the player card on the console F1 menu's Online page (ui/card in console style with Android's rules): host a opens b's card page and works it with the console's keys: Report, its reasons, Griefing (the relay's answer as a toast), then Remove with its question (b's toast, b goes home); screenshots of the Instance page, the card, the reasons, the question and the removal",
+  "timeout": 900,
+  "clients": [
+    {"name": "a", "script": "a.txt", "registered": true, "card": "k5", "seed_story": true, "online_script": "a.script",
+     "env": {"DW4_MENU_STYLE": "console", "DW4_MENU_PLATFORM": "android", "DW4_MENU_TRACE": "1"},
+     "log_expect": ["^online: Report sent\\. Thank you\\.", "^online: remove member \\d+ at frame", "^online: report member \\d+ at frame",
+                    "^menu: page online/card\\.\\d+ \\(the player card\\)", "^menu: page online/card\\.\\d+/report",
+                    "^menu: Online > Griefing: Griefing", "^menu: dialog confirm 'Remove .* from your instance\\?' -> Remove"]},
+    {"name": "b", "script": "b.txt", "registered": true, "card": "k2", "seed_story": true, "online_script": "b.script", "start": 3,
+     "env": {"DW4_ONLINE_AUTOCHOICE": "cursor"},
+     "log_expect": ["^online-trace: prompt open form=gate stage=stag0101 rows=1 cursor=0 preselected=[1-9]", "^online-trace: prompt answer choice=join",
+                    "^online: You were removed from .*'s instance\\."]}
+  ]
+}

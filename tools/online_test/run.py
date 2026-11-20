@@ -39,8 +39,10 @@ world clients that go from the title to the hub stage S and send PRESENCE there,
 shows REGEX, W29; with "friend_of" each befriends that client first (fix-019: a guest's NEW is a friend's without the prompt);
 FakeClient's client mode after the relay lane: world tickets, the world's protocol; their accounts are {id:fp1}, {id:fg1}, ...),
 "frame_times" (notes each client's pictures per second and longest passes), a client's "play_args" (instead of
---online-play: W22's protocol 48 client opens a room the old way) and "refused": true (the client must be turned away
-at its start: its error exit is expected, running its script is a problem).
+--online-play: W22's protocol 48 client opens a room the old way), "refused": true (the client must be turned away
+at its start: its error exit is expected, running its script is a problem) and "android_lifecycle" (an --android-client on
+an emulator: HOME, the screen, the app switcher at lines of its own log, adb_client.py's "lifecycle"; A51b, which
+requires the capability android_emulator).
 
     python run.py [SCENARIO ...] --game-exe EXE --data DATA [--cards DIR] [--parallel N] [--list] [--keep]
                                                            the scenarios with hidden game clients (scenarios/<id>)
@@ -71,7 +73,8 @@ a client's DW4_ONLINE_TEST_DESYNC injects a desync) may differ up to its instanc
 equal for "min_after_resync" ticks (the relay's desync, resync, statehash_mismatch and checkpoint_suspect are allowed
 there); its expected log checks the votes and resyncs. A scenario with "expect_relay" ({"ready_mismatch": 1,
 "checkpoint_suspect": 1}: JS, a READY from a checkpoint the members' fingerprints contradict) needs exactly that count of
-that relay event instead of none. A scenario's "achievements" asks the
+that relay event instead of none; "relay_count" ({"lag_leave": 1}: A51b) needs exactly that count of any other world log
+event (expected.txt's "relay:" lines only ask for one or more). A scenario's "achievements" asks the
 server for each client account's online achievements afterwards (check_achievements). Network traffic stays on loopback. A
 scenario.json with "server": {...} gets its own server with those settings merged over the stack's and its own database
 (S14h / S14a: {"Rooms": {"StoryWhileOwnerAway": "hold"}}); "min_shared_ticks" lowers the 10,000 shared ticks a scenario
@@ -110,11 +113,13 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SERVER = os.path.join(REPO, "server", "DW4Online")
 WORK = os.path.join(HERE, ".work")
 MYSQL_BIN = r"C:\xampp\mysql\bin"
-BELOW_NORMAL = 0x00004000
+# The test processes' priority class: BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS with DW4_TEST_IDLE=1 (a run beside the
+# user's own programs: the clients, the server and the relay only take what the machine leaves).
+TEST_PRIORITY = 0x00000040 if os.environ.get("DW4_TEST_IDLE") == "1" else 0x00004000
 NO_WINDOW = 0x08000000
 NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: the server's own group (the harness never shares its console signals)
 PROTOCOL, DATA_HASH = 43, 1
-WORLD_PROTOCOL = 50  # the world's protocol (SEAMLESS.md 19.18; 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
+WORLD_PROTOCOL = 51  # the world's protocol (SEAMLESS.md 19.18; 51 since round det51, 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
 
 # The stand-in engine's timing for every client of a scenario (simulation: all must agree).
 ENTRY, DEPART = 120, 120
@@ -179,7 +184,7 @@ class Stack:
         self.dir = os.path.join(WORK, time.strftime("run_%Y%m%d_%H%M%S"))
         os.makedirs(self.dir, exist_ok=True)
 
-    def spawn(self, argv, log, env=None, flags=BELOW_NORMAL | NO_WINDOW):
+    def spawn(self, argv, log, env=None, flags=TEST_PRIORITY | NO_WINDOW):
         f = open(log, "w", encoding="utf-8")
         p = subprocess.Popen(argv, stdout=f, stderr=subprocess.STDOUT, env=env, creationflags=flags)
         self.procs.append((p, f))
@@ -326,7 +331,7 @@ def make_certificate(folder):
 def build():
     for proj in ("src/DW4Online.Server/DW4Online.Server.csproj", "tests/DW4Online.FakeClient/DW4Online.FakeClient.csproj"):
         subprocess.run(["dotnet", "build", os.path.join(SERVER, proj), "-nologo", "-v", "q", "--disable-build-servers"], check=True,
-                       creationflags=BELOW_NORMAL | NO_WINDOW)
+                       creationflags=TEST_PRIORITY | NO_WINDOW)
 
 
 def dll(project, name):
@@ -411,7 +416,7 @@ def start_server(stack, connection, extra=None, name=""):
     with open(path, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=1)
     argv, env = ["dotnet", server_dll(), "--settings", path], dict(os.environ, ASPNETCORE_ENVIRONMENT="Production", DOTNET_gcServer="0")
-    proc = stack.spawn(argv, os.path.join(folder, "server.out"), env=env, flags=BELOW_NORMAL | NO_WINDOW | NEW_GROUP)
+    proc = stack.spawn(argv, os.path.join(folder, "server.out"), env=env, flags=TEST_PRIORITY | NO_WINDOW | NEW_GROUP)
     if not wait_port(https, 60) or not wait_port(relay, 30):
         raise RuntimeError("the server did not start (see %s)" % os.path.join(folder, "server.out"))
     base = "https://127.0.0.1:%d" % https
@@ -440,7 +445,7 @@ def restart_server(stack, base, kill=False, down=0.0):
     time.sleep(max(0.0, down))
     srv["starts"] += 1
     srv["proc"] = stack.spawn(srv["argv"], os.path.join(srv["folder"], "server%d.out" % srv["starts"]), env=srv["env"],
-                              flags=BELOW_NORMAL | NO_WINDOW | NEW_GROUP)
+                              flags=TEST_PRIORITY | NO_WINDOW | NEW_GROUP)
     if not wait_port(srv["https"], 60) or not wait_port(srv["relay"], 30):
         raise RuntimeError("the restarted server did not start (see %s)" % srv["folder"])
 
@@ -990,6 +995,30 @@ def fake_world_notes(out, names):
     return notes, problems
 
 
+STALL_NOTE_MS = 2000
+
+
+def stall_notes(out, names, limit_ms=STALL_NOTE_MS):
+    """Every scenario: a client whose game stood still for limit_ms or longer in one pass (its online log's host line,
+    every 10 s). A PC client and the server run at idle priority beside the user's programs (DW4_TEST_IDLE=1) and can be
+    left waiting for seconds; a wall-clock rule (the gate's plan wait of 1 s, the lag rule's 10 s) may then fail by the
+    machine, not by the game (det51 stage 5: W1's plan-timeout came with a's 12.9 s pass and a 7.6 s gap in the relay's
+    reading, while the Thor's b ran at 935 passes/s)."""
+    notes = []
+    rx = re.compile(r"^(\S+ \S+) host: [0-9.]+ passes/s, [0-9.]+ pictures/s, longest pass (\d+) ms")
+    for n in names:
+        path = os.path.join(out, n + ".online.log")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            long_ones = [(int(m.group(2)), m.group(1)) for m in (rx.match(l) for l in f) if m and int(m.group(2)) >= limit_ms]
+        if long_ones:
+            worst, at = max(long_ones)
+            notes.append("%s stood still: %d pass(es) of %d ms or longer, the longest %d ms (the 10 s window ending %s): wall-clock "
+                         "rules may have failed by the machine's load" % (n, len(long_ones), limit_ms, worst, at))
+    return notes
+
+
 def frame_notes(out, names):
     """The clients' frame times (W19's "frame time recorded"): the host lines of each client's online log ("host: N
     passes/s, P pictures/s, longest pass L ms"), every 10 s: the pictures per second (a hidden client draws only with
@@ -1007,6 +1036,32 @@ def frame_notes(out, names):
     return notes
 
 
+def android_client(a, c):
+    """Whether --android-client names this client of a game scenario (comma-separated client names, e.g. "b")."""
+    return bool(getattr(a, "android_client", "")) and c["name"] in a.android_client.split(",")
+
+
+def start_android(stack, c, tag, argv, env, out, https_port, relay_port, timeout):
+    """The client on the Android device of --adb-serial (adb_client.py: the app's test run through the dw4args extra, the
+    test server reached through adb reverse); its process stands in for the game's, its output is the client's log."""
+    a = stack.args
+    if not a.adb or not a.adb_serial:
+        raise RuntimeError("--android-client needs --adb and --adb-serial")
+    spec = {"name": c["name"], "run_id": tag + c["name"], "argv": argv[1:], "https": int(https_port), "relay": int(relay_port),
+            "timeout": timeout,
+            "env": {k: v for k, v in env.items() if k.startswith("DW4_") and k not in ("DW4_TEST_IDLE", "DW4_ONLINE_TEST_CARDS")}}
+    if c.get("android_lifecycle"):
+        # (HOME, the screen, the app switcher at the client's own log lines: adb_client.py, on an emulator only.)
+        spec["lifecycle"] = c["android_lifecycle"]
+    path = os.path.join(out, c["name"] + ".android.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(spec, f, indent=1)
+    cmd = [sys.executable, "-I", os.path.join(HERE, "adb_client.py"), "--adb", a.adb, "--serial", a.adb_serial]
+    if a.device_data:
+        cmd += ["--device-data", a.device_data]
+    return stack.spawn(cmd + [path], os.path.join(out, c["name"] + ".log"))
+
+
 def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     """One game scenario: hidden game clients with scripts that enter the world (--online-play) on the scenario's own
     server (main gives every scenario a fresh one)."""
@@ -1021,6 +1076,9 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     with lock:
         for c in sc["clients"]:
             passwords[c["name"]] = "online test " + c["name"] + " " + secrets.token_hex(4)
+            if android_client(a, c):
+                # (An Android client's switches travel in the dw4args extra, which is split at white space.)
+                passwords[c["name"]] = passwords[c["name"]].replace(" ", "-")
             s, body = api.call("POST", "/api/v1/auth/register", {"username": tag + c["name"], "password": passwords[c["name"]]})
             if s != 201:
                 raise RuntimeError("register %s: %s %s" % (c["name"], s, body))
@@ -1170,6 +1228,9 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
         elif folder:
             argv += ["--online-card", folder]
             env["DW4_CAMPAIGN_LOAD"] = "1"
+        if android_client(a, c):
+            return start_android(stack, c, tag, argv, env, out, https_port, env.get("DW4_ONLINE_RELAY_PORT", relay_port),
+                                 sc.get("timeout", 1200))
         return stack.spawn(argv, os.path.join(out, c["name"] + ".log"), env=env)
 
     clients = sorted(sc["clients"], key=lambda c: c.get("start", 0))
@@ -1344,6 +1405,7 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
     problems, notes = evaluate_real(sc, src, out, code, diag, timed_out, exits)
     problems += timed_problems + fake_problems
     notes += timed_notes
+    notes += stall_notes(out, [c["name"] for c in sc["clients"]])
     if sc.get("frame_times"):
         notes += frame_notes(out, [c["name"] for c in sc["clients"]])
     if fake_names:
@@ -1496,6 +1558,18 @@ def parse_client_log(path):
     return lines, fps, snaps
 
 
+def relay_count_problems(sc, kinds, notes):
+    """scenario.json "relay_count" ({"lag_leave": 1}, A51b: the one long pause takes the client out, none of the short
+    ones did): exactly that many world log events of each kind named; kinds counts the run's world log by event."""
+    problems = []
+    for ev, count in sorted(sc.get("relay_count", {}).items()):
+        if kinds.get(ev, 0) != count:
+            problems.append("relay logged %d x %s, the scenario expects exactly %d (relay_count)" % (kinds.get(ev, 0), ev, count))
+        else:
+            notes.append("relay logged %d x %s as the scenario counts" % (count, ev))
+    return problems
+
+
 def evaluate_real(sc, src, out, code, diag, timed_out, exits):
     problems, notes = [], []
     names = [c["name"] for c in sc["clients"]]
@@ -1604,6 +1678,7 @@ def evaluate_real(sc, src, out, code, diag, timed_out, exits):
             problems.append("relay logged %d x %s, the scenario expects exactly %d" % (kinds.get(ev, 0), ev, count))
         else:
             notes.append("relay logged %d x %s as the scenario expects" % (count, ev))
+    problems += relay_count_problems(sc, kinds, notes)
     for bad in bad_kinds:
         if sc.get("allow_resync") and bad in resync_kinds and bad not in expect_relay:
             continue  # (the resync scenarios inject them; their expected.txt checks how they end)
@@ -1944,6 +2019,27 @@ def run_ui(stack, sc, connection, servers):
         for pattern in next(c for c in sc["clients"] if c["name"] == name).get("log_expect", []):
             if not any(re.search(pattern, l) for l in lines):
                 problems.append("%s: no log line matches %s" % (name, pattern))
+    if sc.get("lan_fingerprint"):
+        # (A LAN game started from the clients' F1 menus: every client's last "online: final fingerprint" line, the same
+        # value without a desync. A client with "lan_leaves" left the game from its LAN page: it has none, and its own
+        # leave line instead.)
+        finals = {}
+        for name, _ in procs:
+            lines = open(os.path.join(out, name, "log.txt"), encoding="utf-8", errors="replace").read().splitlines()
+            final = next((l for l in reversed(lines) if l.startswith("online: final fingerprint ")), None)
+            if next(c for c in sc["clients"] if c["name"] == name).get("lan_leaves"):
+                if final is not None:
+                    problems.append("LAN: %s left the game, yet it has a final fingerprint" % name)
+                if not any(l.startswith("lan: left the LAN game") for l in lines):
+                    problems.append("LAN: %s has no leave line" % name)
+                continue
+            finals[name] = final
+        notes.append("LAN final fingerprints: " + ", ".join("%s %s" % (n, f[len("online: final fingerprint "):] if f else "(none)")
+                                                            for n, f in sorted(finals.items())))
+        if any(f is None for f in finals.values()):
+            problems.append("LAN: a client has no final fingerprint")
+        elif len(set(finals.values())) != 1 or any("desync" in f for f in finals.values()):
+            problems.append("LAN: the final fingerprints differ or a desync was found")
     if sc.get("characters"):
         check_characters(sc, api, env, out, problems, notes)
     return problems, notes
@@ -2147,6 +2243,12 @@ def main():
     ap.add_argument("--old-game-exe", default="", help="W22: a client of the release before the world (protocol 48), for {old_exe}")
     ap.add_argument("--allow-skip", action="store_true",
                     help="a scenario skipped for a missing capability (requires) does not fail the run (exit 0 instead of 3)")
+    ap.add_argument("--android-client", default="",
+                    help="game scenarios: these clients (comma-separated names) play on the Android device of --adb-serial "
+                         "(adb_client.py; a debuggable DW4_ONLINE_DEV APK, the server reached through adb reverse)")
+    ap.add_argument("--adb", default="", help="--android-client: the adb program")
+    ap.add_argument("--adb-serial", default="", help="--android-client: the device's serial")
+    ap.add_argument("--device-data", default="", help="--android-client: the disc on the device (default: the app's own copy)")
     ap.add_argument("--compat-scripts", action="store_true",
                     help="game scenarios: drop the key:N and difficulty conditions of round G-core (a counter-proof client before it)")
     a = ap.parse_args()
@@ -2167,7 +2269,7 @@ def main():
         os.makedirs(out, exist_ok=True)
         return subprocess.run(["dotnet", dll("tests/DW4Online.FakeClient", "DW4Online.FakeClient.dll"), "matrix", "--ports", a.ports,
                                "--warmup", a.warmup, "--seconds", a.seconds, "--out", os.path.join(out, "matrix.json"), "--md",
-                               os.path.join(out, "matrix.md")], creationflags=BELOW_NORMAL | NO_WINDOW).returncode
+                               os.path.join(out, "matrix.md")], creationflags=TEST_PRIORITY | NO_WINDOW).returncode
     if a.scenarios[:1] == ["ui"]:
         wanted_ui = [sc for sc in ui_scenarios() if len(a.scenarios) == 1 or sc["name"] in a.scenarios[1:]]
         unknown = [n for n in a.scenarios[1:] if n not in {sc["name"] for sc in ui_scenarios()}]

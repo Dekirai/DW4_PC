@@ -7,9 +7,11 @@ namespace DW4Online.Domain.World;
 /// </summary>
 public static class WorldProtocol
 {
-    /// <summary>Round I1b's protocol: 50 (the arrival prompt, go along, REPORT, HEADING's asked byte and the client's snapshot version 44,
-    /// whose stage snapshot carries the random WAITCHECK minimum; DW4Online 0.2.0). Round I1's was 49, round J's READY check 48.</summary>
-    public const int Version = 50;
+    /// <summary>Round det51's protocol: 51 (the client's simulation math is the original's MSL routines and the Gekko arithmetic on every
+    /// platform, so PCs and Android devices share an instance; the wire is round I1b's, but a 50 client computes with its host libm and
+    /// would part from a 51 client, so the floor refuses it with "Update required"). Round I1b's was 50 (the arrival prompt, go along,
+    /// REPORT, HEADING's asked byte and the client's snapshot version 44; DW4Online 0.2.0), round I1's 49, round J's READY check 48.</summary>
+    public const int Version = 51;
 }
 
 /// <summary>The visibility of an instance (19.6.2): who may see and join it.</summary>

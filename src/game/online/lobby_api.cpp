@@ -1,6 +1,7 @@
 #include "lobby_api.hpp"
 
 #include "json.hpp"
+#include "machine_words.hpp"
 
 #include <algorithm>
 #include <set>
@@ -123,7 +124,7 @@ int unlocked_difficulty(const CharacterInfo& character) {
 HttpRequest register_request(const std::string& user, const std::string& password, const std::string& email) {
     std::string body = "{\"username\":" + json::quote(user) + ",\"password\":" + json::quote(password);
     if (!email.empty()) body += ",\"email\":" + json::quote(email);
-    body += ",\"deviceName\":\"DW4_PC\"}";
+    body += ",\"deviceName\":" + json::quote(kDeviceName) + "}";
     auto r = request("POST", "/auth/register", std::move(body));
     r.authorized = false;
     return r;

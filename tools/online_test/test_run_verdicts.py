@@ -29,6 +29,21 @@ W30X_MUST_NOT = "b logged what it must not (online-script: FAIL): online-script:
                 "slot 0, present 1, mode solo, tick 1485)"
 
 
+class RelayCountTests(unittest.TestCase):
+    def test_exactly_the_count(self):
+        sc = scenario("A51b")
+        self.assertEqual({"lag_leave": 1}, sc["relay_count"])
+        notes = []
+        self.assertEqual([], run.relay_count_problems(sc, {"lag_leave": 1, "instance_join": 2}, notes))
+        self.assertEqual(["relay logged 1 x lag_leave as the scenario counts"], notes)
+        for got in ({}, {"lag_leave": 2}):
+            p = run.relay_count_problems(sc, got, [])
+            self.assertEqual(["relay logged %d x lag_leave, the scenario expects exactly 1 (relay_count)" % got.get("lag_leave", 0)], p)
+
+    def test_no_count_no_problem(self):
+        self.assertEqual([], run.relay_count_problems({}, {"lag_leave": 3}, []))
+
+
 class CounterProofTests(unittest.TestCase):
     def test_the_expected_story_check_passes_it(self):
         for name, problems in (("W1x", [W1X_FAIL, W1X_MUST_NOT]), ("W30x", [W30X_FAIL, W30X_MUST_NOT])):
@@ -102,6 +117,27 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(1, run.run_summary(30, 2, 4)[1])
         self.assertEqual(1, run.run_summary(30, 2, 4, allow_skip=True)[1])
         self.assertEqual(("30 of 30 scenarios passed, 0 skipped, 0 failed", 0), run.run_summary(30, 0, 0))
+
+
+class StallNoteTests(unittest.TestCase):
+    # (The host lines of det51 stage 3's W1 repeat: a's 12.9 s pass on the PC while the Thor's b ran on.)
+    A_LINES = ["2026-11-19 15:01:09.972 host: 706.67 passes/s, 0.00 pictures/s, longest pass 12 ms, window none",
+               "2026-11-19 15:01:28.946 host: 227.10 passes/s, 0.00 pictures/s, longest pass 12917 ms, window none",
+               "2026-11-19 15:01:28.947 link: solo, stage stag0101, input delay 2 ticks (33 ms), round trip 1 ms",
+               "2026-11-19 15:01:38.947 host: 617.88 passes/s, 0.00 pictures/s, longest pass 1235 ms, window none",
+               "2026-11-19 15:01:48.947 host: 600.00 passes/s, 0.00 pictures/s, longest pass 2000 ms, window none"]
+    B_LINES = ["2026-11-19 15:01:25.322 host: 935.80 passes/s, 0.00 pictures/s, longest pass 15 ms, window none"]
+
+    def test_only_a_client_that_stood_still_is_noted(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, lines in (("a", self.A_LINES), ("b", self.B_LINES)):
+                with open(os.path.join(d, name + ".online.log"), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+            notes = run.stall_notes(d, ["a", "b", "c"])  # (c has no online log)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertTrue(notes[0].startswith("a stood still: 2 pass(es) of 2000 ms or longer, the longest 12917 ms "
+                                            "(the 10 s window ending 2026-11-19 15:01:28.946)"), notes[0])
 
 
 if __name__ == "__main__":

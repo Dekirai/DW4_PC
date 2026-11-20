@@ -47,7 +47,10 @@
 #include "online/title_driver.hpp"
 #include "online_achievements.hpp"
 #include "online/cpu_gate.hpp"
+#include "dw4/engine/sim_selftest.hpp"
+#include "dw4/sim_math.hpp"
 #include "online/env_check.hpp"
+#include "online/server_config.hpp"
 #include "program_output.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -62,10 +65,23 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+// The headless det executable (docs/ANDROID.md, "The det runs on Android"):
+// a plain program for adb shell, main is its own.
+#define SDL_MAIN_HANDLED 1
+#include <SDL3/SDL_main.h>
+// Without SDLActivity, SDL's Android event pump waits for lifecycle events
+// that never come (Android_WaitLifecycleEvent on a semaphore Java makes): a
+// det run reads no events.
+#define SDL_PollEvent(event) (static_cast<void>(event), false)
+#elif defined(SDL_PLATFORM_ANDROID)
 // (SDLActivity calls SDL_main in libmain.so: main below is renamed to it.)
 #include <SDL3/SDL_main.h>
-// (DW4_TEST_CONTEXT_LOSS: the context destroyed by EGL itself.)
+#endif
+#ifdef SDL_PLATFORM_ANDROID
+// (DW4_TEST_CONTEXT_LOSS: the context destroyed by EGL itself. Also in the
+// det executable, which compiles the same Android code and never gets the
+// events: the UX line's context loss test had left dw4_det without EGL.)
 #include <EGL/egl.h>
 #include <SDL3/SDL_egl.h>
 #endif
@@ -1172,6 +1188,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // disc (image or extraction, with the same mods) gives the same value on
     // the PC and on Android.
     std::printf("data: %s, data_hash %016llx\n", reinterpret_cast<const char*>(options.data.u8string().c_str()), static_cast<unsigned long long>(data_hash(engine.resources())));
+    // The simulation's math (dw4::sim: the MSL routines, the Gekko
+    // arithmetic, no contraction) checked once at start-up; online play
+    // depends on it (online_cpu_refusal).
+    if (const char* failure = dw4::engine::sim_self_test_failure())
+        std::printf("math self-test: FAILED (%s): this build or machine does not compute the game's results exactly\n", failure);
+    else
+        std::printf("math self-test: passed\n");
+    // The release server's certificate pins this build carries (a build
+    // step: local/online_pins.txt, DEPLOY.md 6.1). Without them the online
+    // client refuses the server; the line tells which build that is (the
+    // review of det51: an APK built in a checkout without the file).
+    if (const auto release = dw4::game::online::release_endpoint(); release.pinned)
+        std::printf("online: %zu server pin(s) in this build%s\n", release.pins.size(),
+                    release.pins.empty() ? ": online play refuses the server until a build with them" : "");
     // Fast loading (settings.ini [gameplay] loading; --loading; test runs:
     // DW4_FAST_LOADING=1). A stage load latches it (Engine::fast_loading).
     // A choice in the F1 menu replaces the command line's.
@@ -1840,7 +1870,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         {
             std::filesystem::path lang_root = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "lang";
             if (const char* folder = std::getenv("DW4_LANG_DIR"); folder && *folder && options.smoke_frames) lang_root = std::filesystem::u8path(folder);
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
             // (Android: the APK's packs into lang/ of the app's folder first,
             // as the PC build copies them next to the program.)
             else
@@ -2546,6 +2576,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (Loading works on the title too, unlike saving: can_save.)
         auto can_load = [&](std::size_t slot) -> std::string {
             if (net.active() || online) return "Save states are off in online sessions.";
+            // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
+            if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
             return {};
         };
@@ -2614,6 +2646,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Hosting or joining from the F1 menu: the lobby runs while the game
         // waits; once everyone is in, every machine starts at the title.
         std::string lobby_status;
+        // (The host's Card A for the session's start, read once when it starts
+        // hosting: the game is paused while it waits, nothing saves meanwhile.)
+        std::vector<dw4::game::CardFile> lan_host_card;
         auto begin_session = [&] {
             const auto& started = net.start();
             engine_storage.reset();
@@ -2649,8 +2684,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (renderer) renderer->clear_cache();
             interpolator.reset();
             rendered_stage.clear();
-            state_message = "Online: player " + std::to_string(net.local_slot() + 1) + " of " + std::to_string(started.players);
+            state_message = "LAN: player " + std::to_string(net.local_slot() + 1) + " of " + std::to_string(started.players);
             message_until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+            // (A test run counts its --smoke-test frames from the session's
+            // start, as a command line session does: every machine then plays
+            // the same steps, whenever its menu started the session.)
+            if (options.smoke_frames) frame = 0;
+            std::cout << "online: started as player " << net.local_slot() + 1 << " of " << started.players << ", delay " << started.delay
+                      << " (the LAN page)\n";
         };
         auto end_session = [&] {
             // Only the DW4 save goes back, and only when the session changed it.
@@ -3093,7 +3134,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.mods = &mods;
         f1.mods_root = mods_root;
         f1.net_in_lobby = [&] { return net.in_lobby(); };
-        f1.has_lobby = [&] { return lobby != nullptr; };
         f1.session_lines = [&] {
             std::vector<dw4::game::InfoLine> lines;
             if (net.active()) {
@@ -3173,6 +3213,44 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.copy_log_path = [&] {
             if (online && online->log().is_open()) ImGui::SetClipboardText(online->log().path().string().c_str());
         };
+        // (The console menu's Online page: the same lobby, form fields and
+        // requests as the PC's F1 Online tab; the requests are carried out
+        // below the menus for both.)
+        f1.online_lobby = [&] { return lobby.get(); };
+        f1.online_ui = &online_ui;
+        f1.room_live = [&]() -> const dw4::game::RoomLive* { return online ? &last_room_live : nullptr; };
+        // The LAN page of both menus (lan_page.hpp): its form from settings.ini
+        // [lan], this pass's facts, its requests carried out in the loop.
+        dw4::game::lan::LanPage lan_page;
+        lan_page.port = settings.lan_port;
+        lan_page.address = settings.lan_address;
+        const auto lan_facts = [&] {
+            dw4::game::lan::Facts facts;
+            if (net.active()) {
+                facts.phase = dw4::game::lan::Phase::playing;
+                facts.slot = net.local_slot();
+                facts.players = net.start().players;
+                facts.delay = net.start().delay;
+                facts.desync = net.desync();
+            } else if (net.in_lobby()) {
+                facts.phase = net.role() == dw4::game::NetSession::Role::host ? dw4::game::lan::Phase::hosting : dw4::game::lan::Phase::joining;
+                facts.status = lobby_status;
+            }
+            facts.host = net.role() == dw4::game::NetSession::Role::host;
+            // (Online play and LAN never together: a world session, or the
+            // online screens starting one.)
+            facts.online = online != nullptr || (lobby && (lobby->in_world() || lobby->screen() == dw4::game::online::Screen::starting));
+            facts.overflow = overflow_switch.busy();
+            const auto* sys = engine.get<dw4::engine::GameSystem>();
+            // (Past the title: a game the session's start ends; the boot,
+            // before its first stage, and the title are none.)
+            const std::string stage = engine.stage_name();
+            facts.game_running = (sys && sys->game_started) || (!stage.empty() && !dw4::game::is_menu_stage(stage));
+            if (const auto refusal = dw4::game::online::lan_refusal()) facts.refusal = *refusal;
+            return facts;
+        };
+        f1.lan = &lan_page;
+        f1.lan_facts = lan_facts;
         f1.stage_info = [&] {
             return "Stage: " + engine.stage_name() + "  (" + engine.loader_state() + ")  frame " +
                    std::to_string((unsigned long long)(dw4::game::menu_still() ? 0 : engine.frame()));
@@ -3496,23 +3574,72 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (Online rooms keep real time in test runs too: the relay seals on its clock.)
             int steps = options.smoke_frames && !dev.presenting() && !online && !ui_script.loaded() ? (net.in_lobby() ? 0 : 1) : 0;
             if (options.smoke_frames && net.in_lobby()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            // DW4_MENU_HOST=port / DW4_MENU_JOIN=port (test runs): a direct LAN
-            // session hosted or joined at frame 100, on loopback (what the old
-            // Online tab's Host / Join did; the command line keeps --host / --join).
+            // DW4_MENU_HOST=port / DW4_MENU_JOIN=port (test runs): the LAN
+            // page's Host / Join at frame 100, on loopback (the command line
+            // keeps --host / --join).
             if (options.smoke_frames && frame == 100 && !net.active() && !net.in_lobby()) {
+                if (const char* port = std::getenv("DW4_MENU_HOST")) {
+                    lan_page.port = std::atoi(port);
+                    lan_page.host(lan_facts());
+                } else if (const char* join_port = std::getenv("DW4_MENU_JOIN")) {
+                    lan_page.address = std::string("127.0.0.1:") + join_port;
+                    lan_page.join(lan_facts());
+                }
+            }
+            // The LAN page's requests (both F1 menus): Host listens (a test
+            // run on loopback only: no firewall prompt, no other machine), Join
+            // connects without blocking the game, Cancel ends the wait, Leave
+            // the session (the own save goes back). The lobby below waits.
+            if (auto request = lan_page.take_request()) {
+                using LanKind = dw4::game::lan::Request::Kind;
                 std::string error;
-                if (const char* port = std::getenv("DW4_MENU_HOST"))
-                    net.host(std::atoi(port), 2, 3, data_hash(engine.resources()), error, true);
-                else if (const char* join_port = std::getenv("DW4_MENU_JOIN"))
-                    net.join("127.0.0.1", std::atoi(join_port), data_hash(engine.resources()), session_card(player_store), error);
-                if (!error.empty()) std::cout << "online: " << error << '\n';
+                if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
+                    const bool loopback = options.smoke_frames != 0;
+                    if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
+                        lan_host_card = session_card(player_store);
+                        lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
+                        // (A test run hosts on loopback; it still asks for the machine's addresses and logs how many, not
+                        // which: getifaddrs / GetAdaptersAddresses run on the device too.)
+                        if (loopback) std::cout << "lan: " << dw4::game::local_addresses().size() << " network address(es) besides loopback\n";
+                        lobby_status.clear();
+                        if (settings.lan_port != request->port) {
+                            settings.lan_port = request->port;
+                            settings_changed = true;
+                        }
+                    } else {
+                        lan_page.failed(error, false);
+                    }
+                } else if (request->kind == LanKind::join && !net.active() && !net.in_lobby()) {
+                    // (The address is remembered as typed, also when nobody answers there: a typo is fixed in the field.)
+                    if (settings.lan_address != request->address) {
+                        settings.lan_address = request->address;
+                        settings_changed = true;
+                    }
+                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), session_card(player_store), error))
+                        lobby_status.clear();
+                    else
+                        lan_page.failed(error, true);
+                } else if (request->kind == LanKind::cancel && net.in_lobby()) {
+                    net.close();
+                    state_message.clear();
+                } else if (request->kind == LanKind::leave && net.active()) {
+                    // The session's game is not this machine's own: on alone a
+                    // guest's pad would steer player 1, and an in-game save would
+                    // write the session's players into the own slots A and B. The
+                    // own save goes back (end_session), then the title with the own
+                    // cards, as after an online session.
+                    end_session();
+                    offline_title();
+                    show_menu = false;
+                    dw4::game::menu_log("lan: left the LAN game: back to the title with your own save");
+                }
             }
             if (net.in_lobby()) {
                 dw4::game::SessionStart start;
                 start.stage = "stagis10"; // everyone meets at the title
                 start.cheats = std::uint8_t((engine.cheats().god ? 1 : 0) | (engine.cheats().infinite_mp ? 2 : 0) |
                                             (engine.cheats().one_hit ? 4 : 0));
-                start.card_a = session_card(player_store);
+                if (net.role() == dw4::game::NetSession::Role::host) start.card_a = lan_host_card; // (a guest's start is the host's)
                 start.exp_rate = engine.cheats().exp_rate;
                 start.damage_dealt = engine.cheats().damage_dealt;
                 start.damage_taken = engine.cheats().damage_taken;
@@ -3524,15 +3651,33 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::string error;
                 if (net.lobby(start, lobby_status, error)) {
                     begin_session();
+                    // (Everyone starts at the title together: the menu closes.)
+                    show_menu = false;
                 } else if (!error.empty()) {
-                    state_message = "Online: " + error;
-                    message_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                    // (The page shows it under its button; over the game, the message.)
+                    if (!show_menu) {
+                        state_message = "LAN: " + error;
+                        message_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                    }
+                    lan_page.failed(error, net.role() == dw4::game::NetSession::Role::guest);
                     net.close();
-                } else {
-                    state_message = "Online: " + lobby_status;
+                } else if (!show_menu) {
+                    state_message = "LAN: " + lobby_status;
                     message_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
                 }
             }
+            // (The LAN page's state changes as "lan: ..." lines: test runs wait for them.)
+            if (const auto line = lan_page.trace(lan_facts()); !line.empty()) dw4::game::menu_log(line);
+            // (Online play and LAN never together: the online screens over the
+            // title close while a LAN game waits or runs, also when they were
+            // open before F1's Host or Join; their Play would start a world
+            // session beside it, and their pause would stop this machine's
+            // steps for everyone.)
+            if ((net.active() || net.in_lobby()) && title_online.active) {
+                title_online.active = false;
+                std::cout << "lan: the online screens over the title closed (a LAN game waits or runs)\n";
+            }
+            if (!net.active() && !net.in_lobby()) lan_host_card.clear();
             // (The online screens over an offline title wait while the title is
             // no menu, so no attract movie starts while the player types; over
             // the menu the title runs on: it waits for the player anyway.)
@@ -3589,6 +3734,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (int i = 0; i < steps; ++i) {
                 // (An online room's barrier, a missing sealed tick or a restore ends the pass.)
                 if (online && !online->session().step_ready()) break;
+                // (A test run's LAN session ends at its last frame exactly: the
+                // machines compare their final fingerprints there.)
+                if (net.active() && options.smoke_frames && frame >= options.smoke_frames) break;
                 if (net.active()) {
                     net_frame = frame_base + engine.frame() + 1;
                     net.poll();
@@ -3726,9 +3874,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, facts.own_slot);
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3750,9 +3899,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float relative = std::atan2(dx, dz) - std::atan2(inverse(2, 0), inverse(2, 2));
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim.)
+                                const float relative = dw4::sim::atan2(dx, dz) - dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -3861,7 +4011,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             const dw4::engine::Vec3f me{p->node->matrix(3, 0), p->node->matrix(3, 1), p->node->matrix(3, 2)};
                             const dw4::engine::Vec3f goal{tx, me.y, tz};
                             auto flat = [](const dw4::engine::Vec3f& a, const dw4::engine::Vec3f& b) {
-                                return std::hypot(a.x - b.x, a.z - b.z);
+                                return dw4::sim::hypot(a.x - b.x, a.z - b.z);
                             };
                             // Routes lead to mats; enemies and pickups are walked at
                             // directly (a boss body is not a place to route to).
@@ -3878,7 +4028,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                                       std::to_string(int(route.back().z)) + ")").c_str());
                                 if (std::getenv("DW4_TRACE_ROUTE") && !route.empty())
                                     for (const auto& m : models->rams())
-                                        if (m->generated && m->node && std::hypot(m->node->matrix(3, 0) - route.back().x,
+                                        if (m->generated && m->node && dw4::sim::hypot(m->node->matrix(3, 0) - route.back().x,
                                                                                   m->node->matrix(3, 2) - route.back().z) < 60.0f)
                                             std::printf("      near the end: %s#%d %s %s (%.0f,%.0f,%.0f)\n", m->info_name.c_str(), m->index,
                                                         m->category.c_str(), m->seq_name.c_str(), m->node->matrix(3, 0),
@@ -3903,10 +4053,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
                             dw4::engine::Mat4 inverse;
                             if (dw4::engine::invert(camera.view, inverse)) {
-                                const float heading = std::atan2(inverse(2, 0), inverse(2, 2));
-                                const float relative = std::atan2(dx, dz) - heading;
-                                stick_x = std::sin(relative);
-                                stick_y = -std::cos(relative);
+                                // (The stick is the simulation's input: dw4::sim,
+                                // so a bot run is the same on every platform.)
+                                const float heading = dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
+                                const float relative = dw4::sim::atan2(dx, dz) - heading;
+                                stick_x = dw4::sim::sin(relative);
+                                stick_y = -dw4::sim::cos(relative);
                             }
                         }
                     }
@@ -4207,10 +4359,44 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
                     // With the system generator's state (not in the netplay
                     // fingerprint): a draw more or less shows up here first.
+                    // The generator's text through FNV-1a 64 (the value MSVC's
+                    // std::hash<std::string> gives on x64; libc++'s std::hash
+                    // differs, and the line must be the same on every platform).
                     std::ostringstream random;
                     random << dw4::engine::fight::generator();
-                    std::printf("[%d] fingerprint %016llx random %016zx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
-                                std::hash<std::string>{}(random.str()));
+                    std::uint64_t random_hash = 0xcbf29ce484222325ull;
+                    for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
+                    std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
+                                static_cast<unsigned long long>(random_hash));
+                    // DW4_TRACE_FINGERPRINT_PARTS=FROM-TO: the fingerprint's
+                    // parts in those frames (each generated model's hp,
+                    // sequence, position and rotation bits, the players'
+                    // values), to
+                    // find what two platforms or builds compute differently.
+                    static const auto parts = [] {
+                        std::pair<int, int> range{1, 0};
+                        if (const char* text = std::getenv("DW4_TRACE_FINGERPRINT_PARTS"))
+                            if (std::sscanf(text, "%d-%d", &range.first, &range.second) != 2) range = {1, 0};
+                        return range;
+                    }();
+                    if (frame >= parts.first && frame <= parts.second) {
+                        if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                            for (std::size_t p = 0; p < sys->players.size(); ++p) {
+                                const auto& player = sys->players[p];
+                                std::printf("[%d] part player%zu joined %d hp %d mp %d bits %d level %d exp %d\n", frame, p, int(player.joined),
+                                            int(player.hp), int(player.mp), int(player.bits), int(player.stats.level), int(player.stats.exp));
+                            }
+                        if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                            for (const auto& ram : models->rams()) {
+                                if (!ram->generated) continue;
+                                std::printf("[%d] part %s#%d hp %d seq %s", frame, ram->info_name.c_str(), int(ram->index), int(ram->hp),
+                                            ram->seq_name.c_str());
+                                if (ram->node)
+                                    for (int r = 3; r >= 0; --r) // (the position first, then the rotation rows the net fingerprint takes)
+                                        for (int i = 0; i < 3; ++i) std::printf(" %08x", std::bit_cast<std::uint32_t>(ram->node->matrix(r, i)));
+                                std::printf("\n");
+                            }
+                    }
                     // DW4_TRACE_NET=1 (Data Overflow's isolation check, SURVIVAL.md
                     // T3): the net fingerprint (the generator, the models' turns, the
                     // sound's random value, ...) and the running stage's canonical
@@ -4517,7 +4703,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     online->leave_prompt = false;
                     leave_room();
                 }
-                if (auto ready = lobby->take_ready()) {
+                if (auto ready = lobby->take_ready(); ready && (net.active() || net.in_lobby())) {
+                    // (Online play and LAN never together: nothing starts beside a LAN game.)
+                    lobby->session_failed("Leave the LAN game first: online play and a LAN game do not run at the same time.");
+                } else if (ready) {
                     // Play (19.5.1): the world session, straight into the own lobby.
                     auto room = dw4::game::world_from_entry(ready->entry, ready->account, ready->token, ready->relay_port);
                     auto http = std::make_unique<dw4::game::online::HttpWorker>(dw4::game::online::server_endpoint(),
@@ -4555,6 +4744,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     dw4::game::UiScriptHost host{*lobby, online_ui, title_online, show_menu, menu_tab};
                     host.online_active = online != nullptr;
                     host.live = online ? &last_room_live : nullptr;
+                    host.lan = &lan_page;
+                    host.lan_facts = lan_facts;
+                    host.menu_section = &view.menu_section;
                     {
                         const std::string stage = engine.stage_name();
                         const auto* title = engine.get<dw4::engine::Title2Manager>();
@@ -4776,6 +4968,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const int key : ui_keys_down) ImGui::GetIO().AddKeyEvent(ImGuiKey(key), false);
                 ui_keys_down.clear();
                 for (const int key : ui_keys) ImGui::GetIO().AddKeyEvent(ImGuiKey(key), true);
+                // (... and the console menu's: it reads the keyboard's keys itself, as SDL's.)
+                if (console_shows)
+                    for (const int key : ui_keys)
+                        if (const SDL_Keycode code = dw4::game::console_key_of(key); code != SDLK_UNKNOWN && view.console_keys.size() < 64)
+                            view.console_keys.push_back(code);
                 ui_keys_down.swap(ui_keys);
                 // (A UI test run's controller keys count as a controller's.)
                 dw4::game::new_ui_frame(ui_script.loaded());
@@ -4876,6 +5073,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     dw4::game::ConsoleInput console_input{dw4::game::player1_menu_keys(view), view.console_keys, steady_seconds()};
                     view.console_keys.clear();
                     console.update(view, console_input);
+                    // (Its Online page shows the lobby: its refreshes run, as for the PC's tab.)
+                    if (console.page_path().rfind("online", 0) == 0) online_tab_now = true;
                     if (console.classic_requested()) {
                         // (Developer > Classic menu: the PC's F1 menu until it closes.)
                         console.closed(view);
@@ -5252,18 +5451,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Online", nullptr, tab_flags("Online"))) {
-                        // The account and room screens (online_ui.hpp); a direct
-                        // --host / --join session of the command line (LAN and
-                        // tests) shows its own state instead.
+                        // The account and room screens (online_ui.hpp); a LAN
+                        // game (the LAN page below, --host / --join) shows the
+                        // LAN page instead: online play and LAN never together.
                         online_tab_now = true;
-                        if (net.active()) {
-                            ImGui::Text("Playing a direct session as player %d of %d (input delay %d steps).", net.local_slot() + 1,
-                                        net.start().players, net.start().delay);
-                            if (net.desync()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Desync at step %llu.", (unsigned long long)*net.desync());
-                            if (ImGui::Button("Leave the session")) end_session();
-                        } else if (net.in_lobby()) {
-                            ImGui::TextUnformatted(lobby_status.c_str());
-                            if (ImGui::Button("Cancel")) net.close();
+                        if (net.active() || net.in_lobby()) {
+                            ImGui::SeparatorText(dw4::game::lan::kTitle);
+                            dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
                         } else if (lobby) {
                             if (!lobby->opened()) lobby->open();
                             dw4::game::draw_online_screens(*lobby, online_ui, online ? &room_live : nullptr);
@@ -5277,6 +5471,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (online->leave_prompt) ImGui::TextColored(ImVec4(1, 0.85f, 0.3f, 1), "Go offline?");
                             if (ImGui::Button("Go offline")) leave_room();
                             if (online->leave_prompt && ImGui::Button("Stay")) online->leave_prompt = false;
+                        }
+                        // The LAN page under the online screens (offline): a
+                        // header, closed until opened (DW4_MENU_EXPAND opens it,
+                        // DW4_MENU_SECTION=LAN opens it and scrolls to it).
+                        if (!net.active() && !net.in_lobby() && !online) {
+                            ImGui::Spacing();
+                            const bool lan_section = view.menu_section == "LAN";
+                            if (lan_section) ImGui::SetNextItemOpen(true);
+                            if (ImGui::CollapsingHeader(dw4::game::lan::kTitle, dw4::game::f1_tree_flags(0))) {
+                                if (lan_section) {
+                                    ImGui::SetScrollHereY(0.0f);
+                                    view.menu_section.clear();
+                                }
+                                dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
+                            }
                         }
                         // The connection of a room session (round 62): what the
                         // indicator shows, with the details to report a lag.
@@ -6392,8 +6601,17 @@ int save_command(const Options& options, dw4::game::Settings& settings) {
 } // namespace
 
 int main(int argc, char** argv) {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && defined(DW4_ANDROID_DET)
+    // (No SDLActivity: the output stays on stdout / stderr. SDL_Init's log
+    // of the app's name would ask Java for the package name without it.)
+    SDL_SetMainReady();
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "dw4_det");
+#elif defined(SDL_PLATFORM_ANDROID)
     dw4::game::route_output_to_logcat();
+    // The online client's HTTPS transport and the remembered logins'
+    // protection (Java through JNI; docs/ANDROID.md "The online transport"),
+    // before anything asks online/cpu_gate.hpp or makes an HttpWorker.
+    dw4::game::android_register_online_transport();
 #else
     // The release game has no console window: its lines go to the pipe or the
     // console it was started with, else to saves/game.log (program_output.hpp).
@@ -6416,7 +6634,7 @@ int main(int argc, char** argv) {
         }
     }
     try {
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
         if (const std::string problem = dw4::game::app_root_problem(); !problem.empty()) throw std::runtime_error(problem);
 #endif
         Options options;

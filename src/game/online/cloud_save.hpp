@@ -15,6 +15,7 @@
 // against the SHA-256 the server listed, then the current local save is
 // copied to the backups folder before the download replaces it.
 #include "http.hpp"
+#include "machine_words.hpp"
 
 #include "dw4/card_store.hpp"
 
@@ -69,7 +70,7 @@ public:
     enum class Busy : std::uint8_t { none, meta, upload, download, restore };
     struct Config {
         std::function<std::uint64_t(HttpRequest)> submit;
-        std::string device = "DW4_PC";
+        std::string device = kDeviceName;
         std::string client_version;
     };
     explicit CloudBackup(Config config) : config_(std::move(config)) {}

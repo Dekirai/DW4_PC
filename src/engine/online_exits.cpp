@@ -6,6 +6,7 @@
 // the original scripts unchanged.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 #include "online_detail.hpp"
 
 #include <algorithm>
@@ -475,7 +476,7 @@ std::vector<Lua4Value> Engine::stage_change_port(std::span<const Lua4Value> args
     exit->owner = owner;
     exit->mat = running->name;
     exit->stage = !args.empty() && args[0].type() == Lua4Type::String ? std::string(args[0].as_string()) : std::string();
-    exit->point = args.size() > 1 && args[1].type() == Lua4Type::Number ? int(args[1].as_number()) : 0;
+    exit->point = args.size() > 1 && args[1].type() == Lua4Type::Number ? int(sim::to_i32(args[1].as_number())) : 0;
     if (args.size() > 2 && args[2].type() == Lua4Type::String) exit->text = std::string(args[2].as_string());
     if (lua_)
         if (const auto kind = lua_->get_global("g_StChangeKind"); kind.type() == Lua4Type::String) exit->kind = std::string(kind.as_string());

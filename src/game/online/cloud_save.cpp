@@ -2,6 +2,7 @@
 
 #include "api.hpp"
 #include "json.hpp"
+#include "machine_words.hpp"
 
 #include "dw4/save_import.hpp"
 
@@ -260,8 +261,8 @@ bool CloudBackup::on_response(std::uint64_t id, const HttpResponse& response) {
             say("Uploaded: cloud backup revision " + std::to_string(m->revision) + ".", false);
             start(Busy::meta, meta_request());
         } else if (response.status == 409) {
-            say("The cloud backup changed on another PC since you looked at it. Check it (Refresh) before you upload again; "
-                "nothing was overwritten.",
+            say(std::string("The cloud backup changed on ") + kOtherMachineText +
+                    " since you looked at it. Check it (Refresh) before you upload again; nothing was overwritten.",
                 true);
             known_ = false;
         } else {

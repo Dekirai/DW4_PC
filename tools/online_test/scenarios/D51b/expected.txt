@@ -1,0 +1,4 @@
+# D51b (round det51): this build's client at a protocol 50 server stops at its start: the 0.2.1 relay answers its
+# handshake ERR protocol (any other protocol, 19.17.3) and the client says so; its script never runs.
+a: online: The server runs another version of the game's online protocol \(this game's is 51\): the game or the server needs an update\.
+!a: online-script: step

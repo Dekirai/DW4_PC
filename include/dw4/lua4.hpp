@@ -29,6 +29,9 @@ struct Lua4ProgramInfo {
     std::size_t functions{};
     std::size_t instructions{};
     std::size_t string_bytes{};
+    // The collector's count of the program (fixed sizes: the same on every
+    // platform, so mixed PC / Android instances collect alike).
+    std::size_t retained_bytes{};
 };
 
 class Lua4Program {

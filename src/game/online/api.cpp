@@ -1,6 +1,7 @@
 #include "api.hpp"
 
 #include "json.hpp"
+#include "machine_words.hpp"
 
 #include <cctype>
 
@@ -30,7 +31,7 @@ HttpRequest status_request() {
 
 HttpRequest login_request(const std::string& user, const std::string& password, const std::string& client_version, int protocol) {
     auto r = post("/auth/login", "{\"username\":" + json::quote(user) + ",\"password\":" + json::quote(password) +
-                                     ",\"deviceName\":\"DW4_PC\",\"clientVersion\":" + json::quote(client_version) +
+                                     ",\"deviceName\":" + json::quote(kDeviceName) + ",\"clientVersion\":" + json::quote(client_version) +
                                      ",\"protocol\":" + std::to_string(protocol) + "}");
     r.authorized = false;
     return r;

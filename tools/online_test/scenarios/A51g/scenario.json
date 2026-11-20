@@ -1,0 +1,24 @@
+{
+  "desc": "go along on a mixed pair (round det51: a PC and an Android device, --android-client b; W31's first part with two clients): a hosts Dry Land, b joins in stag0201 by the gate; a takes matz01 into dng204b1 alone, b sees the notice, goes along and joins a at dng204b1's entrance; both play on there together",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 90000,
+  "timeout": 1400,
+  "min_shared_ticks": 1500,
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k10",
+      "start": 0
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k10",
+      "start": 3,
+      "seed_story": true
+    }
+  ]
+}

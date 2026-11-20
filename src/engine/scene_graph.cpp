@@ -1,4 +1,5 @@
 #include "dw4/engine/scene_graph.hpp"
+#include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/engine/particles.hpp"
 #include "dw4/animation_math.hpp"
@@ -20,7 +21,7 @@ constexpr std::uint32_t kNullRef = 0xffffffffu;
 
 // 8012D3F4: t * (b - a) + a per component, one fused multiply/add (fmadds).
 Vec3f lerp(const Vec3f& a, const Vec3f& b, float t) {
-    return {std::fma(t, b.x - a.x, a.x), std::fma(t, b.y - a.y, a.y), std::fma(t, b.z - a.z, a.z)};
+    return {sim::fma(t, b.x - a.x, a.x), sim::fma(t, b.y - a.y, a.y), sim::fma(t, b.z - a.z, a.z)};
 }
 
 // 8012D59C: cubic Bezier from p0 to p1 with control points c0, c1, built from
@@ -321,7 +322,7 @@ namespace {
 // The original node clock: ((time >> 18) as float * scale) << 18.
 std::int64_t scaled_time(std::int64_t now, float scale) {
     const auto coarse = static_cast<std::uint32_t>(static_cast<std::uint64_t>(now) >> 18);
-    return static_cast<std::int64_t>(static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<float>(coarse) * scale)) << 18);
+    return static_cast<std::int64_t>(static_cast<std::uint64_t>(sim::to_i64(static_cast<float>(coarse) * scale)) << 18);
 }
 } // namespace
 
@@ -511,7 +512,7 @@ Mat4 TransformSequence::evaluate(std::int64_t time) const {
         // remainder (800A2CB4 fmod) / spacing.
         const float step = coarse_time(times.front()), x = coarse_time(at);
         if (!(step > 0.0f)) return key(0);
-        const auto i = static_cast<std::size_t>(std::max(0.0f, std::trunc(x / step)));
+        const auto i = static_cast<std::size_t>(sim::to_i64(std::max(0.0f, std::trunc(x / step))));
         return blend(i, i + 1, static_cast<float>(std::fmod(double(x), double(step))) / step);
     }
     if (count < 2) return key(0);
@@ -586,7 +587,7 @@ std::uint32_t TransformSequence::phase(std::int64_t time) const {
         held = static_cast<std::uint32_t>(count - 1);
     } else if (uniform && !compressed) {
         const float step = coarse_time(times.front()), x = coarse_time(at);
-        if (step > 0.0f) held = static_cast<std::uint32_t>(std::max(0.0f, std::trunc(x / step)));
+        if (step > 0.0f) held = static_cast<std::uint32_t>(sim::to_i64(std::max(0.0f, std::trunc(x / step))));
     } else if (count >= 2) {
         std::size_t j = 1;
         while (j + 1 < count && times[j] < at) ++j;
@@ -1284,16 +1285,16 @@ int frustum_cull_code(const Mat4& modelview, const Mat4& projection, const Vec3f
     Mat4 c;
     for (int i = 0; i < 4; ++i)
         for (int j = 0; j < 4; ++j)
-            c(i, j) = std::fma(modelview(i, 3), projection(3, j),
-                               std::fma(modelview(i, 2), projection(2, j),
-                                        std::fma(modelview(i, 1), projection(1, j), modelview(i, 0) * projection(0, j))));
+            c(i, j) = sim::fma(modelview(i, 3), projection(3, j),
+                               sim::fma(modelview(i, 2), projection(2, j),
+                                        sim::fma(modelview(i, 1), projection(1, j), modelview(i, 0) * projection(0, j))));
     // 801E898C: the minimum corner p = M3 + (M2 z + (M0 x + M1 y)) and the
     // edges size.x M0, size.y M1, size.z M2 (size = max - min); a corner adds
     // the x edge, then the y edge, then the z edge to p.
     const float sx = box_max.x - box_min.x, sy = box_max.y - box_min.y, sz = box_max.z - box_min.z;
     float p[4], ex[4], ey[4], ez[4];
     for (int j = 0; j < 4; ++j) {
-        p[j] = c(3, j) + std::fma(c(2, j), box_min.z, std::fma(c(0, j), box_min.x, c(1, j) * box_min.y));
+        p[j] = c(3, j) + sim::fma(c(2, j), box_min.z, sim::fma(c(0, j), box_min.x, c(1, j) * box_min.y));
         ex[j] = c(0, j) * sx;
         ey[j] = c(1, j) * sy;
         ez[j] = c(2, j) * sz;
@@ -1825,7 +1826,7 @@ void visit(Node* n, TraversalContext& ctx, const Mat4& parent_model, const Mat4&
         modelview = gekko::multiply(local, modelview);
         // Original node clock: ((time >> 18) as float * scale) << 18 + bias.
         const auto coarse = static_cast<std::uint32_t>(static_cast<std::uint64_t>(time) >> 18);
-        const auto scaled = static_cast<std::int64_t>(static_cast<float>(coarse) * n->time_scale);
+        const auto scaled = sim::to_i64(static_cast<float>(coarse) * n->time_scale);
         time = static_cast<std::int64_t>((static_cast<std::uint64_t>(scaled) << 18) + static_cast<std::uint64_t>(n->time_bias));
         break;
     }

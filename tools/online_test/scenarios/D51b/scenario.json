@@ -1,0 +1,20 @@
+{
+  "desc": "round det51: a client of this build (online protocol 51) at a server of release 0.2.1 (online protocol 50: run.py --server-root of an int-021 checkout, built there, with --server-has-story) is turned away at its start with a text that names the protocol and never enters the world (the 0.2.1 relay answers any other protocol ERR protocol)",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": false,
+  "frames": 1200,
+  "timeout": 300,
+  "min_shared_ticks": 0,
+  "requires": [
+    "old_server"
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "start": 0,
+      "refused": true
+    }
+  ]
+}

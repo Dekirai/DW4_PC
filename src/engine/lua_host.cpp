@@ -1,4 +1,6 @@
 #include "dw4/engine/engine.hpp"
+#include "dw4/sim_math.hpp"
+#include "dw4/sim_format.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/overflow.hpp"
 
@@ -15,15 +17,14 @@ namespace {
 std::optional<std::string> opt_string(const Lua4Value& value) {
     if (value.type() == Lua4Type::String) return std::string(value.as_string());
     if (value.type() == Lua4Type::Number) {
-        const double n = value.as_number();
-        if (std::floor(n) == n) return std::to_string(static_cast<long long>(n));
-        return std::to_string(n);
+        return dw4::sim::number_text(value.as_number());
     }
     return std::nullopt;
 }
 
 std::int32_t to_int(const Lua4Value& value, std::int32_t fallback = 0) {
-    if (value.type() == Lua4Type::Number) return static_cast<std::int32_t>(value.as_number());
+    // (fctiwz's rule for a number out of range, the same on every platform.)
+    if (value.type() == Lua4Type::Number) return sim::to_i32(value.as_number());
     if (value.type() == Lua4Type::String) {
         try { return std::stoi(std::string(value.as_string())); } catch (...) { return fallback; }
     }
@@ -263,8 +264,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // NETsplit(mask [, kind]): a fork with `mask` as the side that goes
         // on (ForkKind: 0 exit, 1 in-stage, 2 give up); 1 when this copy is
         // on that side.
-        const auto mask = std::uint8_t(call.arguments.empty() ? 0 : int(to_number(call.arguments[0])) & 0xF);
-        const int kind = call.arguments.size() > 1 ? int(to_number(call.arguments[1])) : 0;
+        const auto mask = std::uint8_t(call.arguments.empty() ? 0 : sim::to_i32(to_number(call.arguments[0])) & 0xF);
+        const int kind = call.arguments.size() > 1 ? sim::to_i32(to_number(call.arguments[1])) : 0;
         const bool goes_on = online_split(mask, kind == 1 ? ForkKind::in_stage : kind == 2 ? ForkKind::give_up : ForkKind::exit);
         return {Lua4Value::number(goes_on ? 1 : 0)};
     }
@@ -289,7 +290,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const std::string pattern = text_of(call.arguments[1]);
         if (pattern.find_first_of("^$()%.[]*+-?") != std::string::npos) note("strfind pattern " + pattern);
         long long init = call.arguments.size() > 2 && call.arguments[2].type() == Lua4Type::Number
-                             ? static_cast<long long>(call.arguments[2].as_number()) : 1;
+                             ? static_cast<long long>(dw4::sim::to_i64(call.arguments[2].as_number())) : 1;
         if (init < 0) init = std::max<long long>(1, static_cast<long long>(value.size()) + init + 1);
         const auto at = init <= 0 ? 0 : std::size_t(init - 1);
         const auto found = at <= value.size() ? value.find(pattern, at) : std::string::npos;
@@ -329,11 +330,12 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             ++next;
             char buffer[512];
             if (std::strchr("dic", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), int(to_number(value)));
+                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), int(sim::to_i32(to_number(value))));
             } else if (std::strchr("xXou", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), static_cast<unsigned>(static_cast<long long>(to_number(value))));
+                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), static_cast<unsigned>(sim::to_i64(to_number(value))));
             } else if (std::strchr("eEfgG", conversion)) {
-                std::snprintf(buffer, sizeof(buffer), (spec + conversion).c_str(), to_number(value));
+                // (The digits from std::to_chars, the same on every platform: dw4/sim_format.hpp.)
+                std::snprintf(buffer, sizeof(buffer), "%s", sim::format_number(spec, conversion, to_number(value)).c_str());
             } else if (conversion == 's' || conversion == 'q') {
                 std::string text = value.type() == Lua4Type::Number ? value.describe() : std::string(value.as_string());
                 if (conversion == 'q') text = "\"" + text + "\"";
@@ -498,11 +500,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* models = get<ModelCtrlManager>();
         return models && context ? models->find(context->name, context->index) : nullptr;
     };
-    auto vector_string = [](Vec3f v) {
-        char buffer[96];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>", v.x, v.y, v.z);
-        return std::string(buffer);
-    };
+    // (dw4::sim::vector_text: never the host's printf, its NaN text differs.)
+    auto vector_string = [](Vec3f v) { return dw4::sim::vector_text(v.x, v.y, v.z); };
     if (method == "MDLsetWorldPosTarget") {
         // 802EDF20: only while an AIMAP WPOS call waits for the target.
         if (context && context->world_target)
@@ -564,11 +563,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             if (method == "MDLgetPosStr") {
                 // 80128DC8 per column: b*row1, + a*row0, + c*row2 (fused),
                 // then the translation.
-                auto column = [&](int j) { return m(3, j) + std::fma(m(2, j), c, std::fma(m(0, j), a, m(1, j) * b)); };
+                auto column = [&](int j) { return m(3, j) + sim::fma(m(2, j), c, sim::fma(m(0, j), a, m(1, j) * b)); };
                 value = {column(0), column(1), column(2)};
             } else {
                 constexpr float to_degrees = 57.29577951308232f; // 80424B38 (0x42652EE1)
-                value = {a, std::atan2(m(2, 0), m(2, 2)) * to_degrees + b, c};
+                value = {a, dw4::sim::atan2(m(2, 0), m(2, 2)) * to_degrees + b, c};
             }
         }
         return string_result(vector_string(value));
@@ -856,10 +855,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         if (packet.matrices.empty()) return {Lua4Value{}};
         const auto& m = packet.matrices[0];
         const float x = float(to_number(arg(1))), y = float(to_number(arg(2))), z = float(to_number(arg(3)));
-        char buffer[96];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>", m(3, 0) + x * m(0, 0) + y * m(1, 0) + z * m(2, 0),
-                      m(3, 1) + x * m(0, 1) + y * m(1, 1) + z * m(2, 1), m(3, 2) + x * m(0, 2) + y * m(1, 2) + z * m(2, 2));
-        return string_result(buffer);
+        // (float sums as before, each to double as printf's argument promotion did.)
+        const float px = m(3, 0) + x * m(0, 0) + y * m(1, 0) + z * m(2, 0);
+        const float py = m(3, 1) + x * m(0, 1) + y * m(1, 1) + z * m(2, 1);
+        const float pz = m(3, 2) + x * m(0, 2) + y * m(1, 2) + z * m(2, 2);
+        return string_result(dw4::sim::vector_text(px, py, pz));
     }
     if (method == "PLAYERgetDataStr") {
         // 802EE240: PLAYERPOINT GETMATRIXDIRECT as a placement, the heading
@@ -868,10 +868,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         packet.ints = {to_int(arg(0)), to_int(arg(1))};
         messenger().send(*this, "PLAYERPOINT", std::nullopt, -1, "GETMATRIXDIRECT", packet);
         const Mat4 m = packet.matrices.empty() ? Mat4{} : packet.matrices[0];
-        const float yaw = std::atan2(m(2, 0), m(2, 2)) * 57.29578f + float(to_number(arg(2)));
-        char buffer[128];
-        std::snprintf(buffer, sizeof buffer, "V<%f,%f,%f>/V<0,%f,0>", m(3, 0), m(3, 1), m(3, 2), yaw);
-        return string_result(buffer);
+        const float yaw = dw4::sim::atan2(m(2, 0), m(2, 2)) * 57.29578f + float(to_number(arg(2)));
+        return string_result(dw4::sim::vector_text(m(3, 0), m(3, 1), m(3, 2)) + "/V<0," + dw4::sim::format_number("%", 'f', yaw) + ",0>");
     }
     if (method == "SYSgetRandom") {
         // 802EBCA8: the system generator modulo the limit.

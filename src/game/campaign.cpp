@@ -1,4 +1,5 @@
 #include "campaign.hpp"
+#include "dw4/sim_math.hpp"
 
 #include "dw4/pad.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -1177,7 +1178,7 @@ engine::Vec3f nearest_hit_point(const engine::ModelCtrlManager::ModelRam& ram, c
             z1 = std::max(z1, wz);
         }
         const engine::Vec3f q{std::clamp(p.x, x0, x1), m(3, 1), std::clamp(p.z, z0, z1)};
-        const float d = std::hypot(q.x - p.x, q.z - p.z);
+        const float d = dw4::sim::hypot(q.x - p.x, q.z - p.z);
         if (d < best_d) {
             best_d = d;
             best = q;
@@ -1299,7 +1300,7 @@ std::string lower(std::string text) {
 
 bool lobby(const std::string& stage) { return stage == "stagml02" || stage == "stagml11" || stage == "stagml12" || stage == "stagml13"; }
 
-float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return std::hypot(a.x - b.x, a.z - b.z); }
+float flat(const engine::Vec3f& a, const engine::Vec3f& b) { return dw4::sim::hypot(a.x - b.x, a.z - b.z); }
 
 engine::Vec3f position_of(const engine::ModelCtrlManager::ModelRam& ram) {
     return {ram.node->matrix(3, 0), ram.node->matrix(3, 1), ram.node->matrix(3, 2)};
@@ -1351,7 +1352,7 @@ RideFrame ride_frame_of(const engine::ModelCtrlManager::ModelRam& player) {
     RideFrame f;
     if (!player.ride || !player.ride->node) return f;
     const auto& n = player.ride->node->matrix;
-    const float la = std::hypot(n(2, 0), n(2, 2)), ls = std::hypot(n(0, 0), n(0, 2));
+    const float la = dw4::sim::hypot(n(2, 0), n(2, 2)), ls = dw4::sim::hypot(n(0, 0), n(0, 2));
     if (la < 0.2f || ls < 0.2f) return f;
     f = {true, n(3, 0), n(3, 2), n(2, 0) / la, n(2, 2) / la, n(0, 0) / ls, n(0, 2) / ls};
     return f;
@@ -1419,7 +1420,7 @@ Blow blow_time(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam&
     const float attack_range = std::sqrt(std::max(attack_band, 0.0f));
     const auto& m = e.node->matrix;
     const engine::Vec3f p{m(3, 0) + shift.x, m(3, 1), m(3, 2) + shift.z};
-    const float yaw = std::atan2(m(2, 0), m(2, 2)), want = e.desired[1];
+    const float yaw = dw4::sim::atan2(m(2, 0), m(2, 2)), want = e.desired[1];
     const bool attacking = e.seq_name.rfind("SQ_ATCK", 0) == 0;
     // (The body box every sequence queues, end 1e8, tells how long it ran.)
     float age = 0.0f;
@@ -1431,8 +1432,8 @@ Blow blow_time(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam&
         for (int k = 0; k < 5; ++k) {
             if (float(k + 1) <= from || float(k + 1) > until) continue;
             const float f = turned(yaw, toward, turn * (float(k + 1) - from));
-            x += std::sin(f) * kLunge[k];
-            z += std::cos(f) * kLunge[k];
+            x += dw4::sim::sin(f) * kLunge[k];
+            z += dw4::sim::cos(f) * kLunge[k];
         }
     };
     const auto meets = [&](float cx, float cy, float cz, const engine::Vec3f& size) {
@@ -1460,8 +1461,8 @@ Blow blow_time(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam&
         lunge_to(h.elapsed, h.delay, want, x, z);
         const float f = turned(yaw, want, turn * left);
         // (The authored offset turned with the model: side x, ahead z.)
-        const float cx = x + h.offset.x * std::cos(f) + h.offset.z * std::sin(f);
-        const float cz = z - h.offset.x * std::sin(f) + h.offset.z * std::cos(f);
+        const float cx = x + h.offset.x * dw4::sim::cos(f) + h.offset.z * dw4::sim::sin(f);
+        const float cz = z - h.offset.x * dw4::sim::sin(f) + h.offset.z * dw4::sim::cos(f);
         if (meets(cx, cy, cz, h.size) < kTouchGap) blow.certain = std::min(blow.certain, left);
     }
     // The next pick. After an attack the model stands where its lunge
@@ -1476,8 +1477,8 @@ Blow blow_time(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam&
         // (The walk: touching on the way?)
         for (int k = 1; float(k) <= timer_left && k <= 60; ++k) {
             f = turned(f, want, turn);
-            x += std::sin(f) * kEnemyWalk;
-            z += std::cos(f) * kEnemyWalk;
+            x += dw4::sim::sin(f) * kEnemyWalk;
+            z += dw4::sim::cos(f) * kEnemyWalk;
             if (std::max(std::abs(x - me.x), std::abs(z - me.z)) - kEnemyHalf - kBodyHalf < kTouchGap) {
                 blow.possible = std::min(blow.possible, float(k));
                 break;
@@ -1493,16 +1494,16 @@ Blow blow_time(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam&
     // The pick then: within the attack band an attack (it turns to the
     // player while its box comes), else a walk at the player that brings it
     // into the band.
-    const float d = std::hypot(me.x - x, me.z - z);
+    const float d = dw4::sim::hypot(me.x - x, me.z - z);
     const float reach = kAttackAhead + kBoxHalf + kLungeLength + kBodyHalf;
     float approach = 0.0f;
     if (d >= attack_range) approach = (d - attack_range) / kEnemyWalk + 1.0f;
     if (const float near = std::max(d - kEnemyWalk * approach, 0.0f); near <= reach) {
         // (Where its box comes: the model turns toward the player while it
         // walks in and attacks, lunges, and checks the box ahead of it.)
-        const float g = turned(f, std::atan2(me.x - x, me.z - z), turn * (approach + kBlowDelay));
-        const float bx = x + (me.x - x) / std::max(d, 0.01f) * (d - near) + std::sin(g) * (kAttackAhead + kLungeLength);
-        const float bz = z + (me.z - z) / std::max(d, 0.01f) * (d - near) + std::cos(g) * (kAttackAhead + kLungeLength);
+        const float g = turned(f, dw4::sim::atan2(me.x - x, me.z - z), turn * (approach + kBlowDelay));
+        const float bx = x + (me.x - x) / std::max(d, 0.01f) * (d - near) + dw4::sim::sin(g) * (kAttackAhead + kLungeLength);
+        const float bz = z + (me.z - z) / std::max(d, 0.01f) * (d - near) + dw4::sim::cos(g) * (kAttackAhead + kLungeLength);
         if (std::max(std::abs(bx - me.x), std::abs(bz - me.z)) - kBoxHalf - kBodyHalf < kTouchGap + 1.0f)
             blow.possible = std::min(blow.possible, t + approach + kBlowDelay);
     } else {
@@ -1548,16 +1549,16 @@ Spot choose_spot(float me_along, float me_side, const std::vector<RideFoe>& foes
     float best_score = -1e9f;
     for (std::size_t i = 0; i < spots.size(); ++i) {
         const Spot& p = spots[i];
-        const float dist = std::hypot(p.along - me_along, p.side - me_side);
+        const float dist = dw4::sim::hypot(p.along - me_along, p.side - me_side);
         const float t = dist / kWalkSpeed;
         if (side != 0 && std::abs(p.side - edge) > 1.0f && t + std::abs(edge - p.side) / kWalkSpeed + kCrossSpare > until - kSpotSpare) continue;
         float room = kRoomCap;
         for (const auto& f : foes) {
-            room = std::min(room, std::hypot(p.along - f.along, p.side - f.side) - kEnemyApproach * t);
+            room = std::min(room, dw4::sim::hypot(p.along - f.along, p.side - f.side) - kEnemyApproach * t);
             // (The way there: the enemy's distance to the segment.)
             const float ux = p.along - me_along, uz = p.side - me_side, len2 = ux * ux + uz * uz;
             const float k = len2 > 0.01f ? std::clamp(((f.along - me_along) * ux + (f.side - me_side) * uz) / len2, 0.0f, 1.0f) : 0.0f;
-            const float pass = std::hypot(me_along + ux * k - f.along, me_side + uz * k - f.side);
+            const float pass = dw4::sim::hypot(me_along + ux * k - f.along, me_side + uz * k - f.side);
             if (pass < kPathRoom && k > 0.05f) room = std::min(room, pass - kPathRoom);
         }
         float score = room - 0.03f * dist;
@@ -1578,7 +1579,7 @@ Spot choose_spot(float me_along, float me_side, const std::vector<RideFoe>& foes
 float away_along(float me_along, float keep_side, const std::vector<RideFoe>& foes) {
     const auto room = [&](float a) {
         float r = 20.0f;
-        for (const auto& f : foes) r = std::min(r, std::hypot(a - f.along, keep_side - f.side));
+        for (const auto& f : foes) r = std::min(r, dw4::sim::hypot(a - f.along, keep_side - f.side));
         return r;
     };
     const float here = std::clamp(me_along, -kAlongSpan, kAlongSpan);
@@ -1604,7 +1605,7 @@ float away_along(float me_along, float keep_side, const std::vector<RideFoe>& fo
 // 80311AA4..80311BBC): eight overlapping zones, none below 0.4.
 std::uint32_t stick_mask(float x, float y) {
     if (std::sqrt(x * x + y * y) < 0.4f) return 0;
-    const float angle = static_cast<float>(std::atan2(static_cast<double>(y), static_cast<double>(x)));
+    const float angle = static_cast<float>(dw4::sim::atan2(static_cast<double>(y), static_cast<double>(x)));
     constexpr float quarter_pi = 0x1.921fb6p-1f, three_quarter_pi = 0x1.2d97c8p+1f, half_overlap = 0.5f * quarter_pi;
     std::uint32_t result = 0;
     if (angle < -three_quarter_pi + half_overlap || angle > three_quarter_pi - half_overlap) result |= pad_direction::negative_x;
@@ -1623,7 +1624,7 @@ float camera_heading(engine::Engine& engine) {
     cameras->frame_camera(engine, camera, 0); // the bot's player's own camera (per-slot cameras)
     engine::Mat4 inverse;
     if (!engine::invert(camera.view, inverse)) return 0.0f;
-    return std::atan2(inverse(2, 0), inverse(2, 2));
+    return dw4::sim::atan2(inverse(2, 0), inverse(2, 2));
 }
 
 // The ride's next timed target (RideTargets::timing): the clock model's
@@ -2606,7 +2607,7 @@ bool ride_pass_step(engine::Engine& engine, const engine::ModelCtrlManager::Mode
             walk_back();
         } else {
             const auto at = car.world((ahead ? pu + 10.0f : pu) * dir, std::abs(ps) > 2.0f ? 0.0f : ps, me.y);
-            if (std::hypot(at.x - me.x, at.z - me.z) > 0.5f) {
+            if (dw4::sim::hypot(at.x - me.x, at.z - me.z) > 0.5f) {
                 out.walk = true;
                 out.x = at.x;
                 out.z = at.z;
@@ -2692,7 +2693,7 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
                 if (std::abs(car.along(p)) < 40.0f && std::abs(car.side(p)) < 40.0f) foes.push_back({car.along(p), car.side(p)});
                 if (e->seq_name == "SQ_WALK" && e->ctrl_mode != 0) {
                     const float walk = kEnemyWalk * std::min(ai_frames_left(engine, *e), 40.0f);
-                    const engine::Vec3f q{p.x + std::sin(e->desired[1]) * walk, p.y, p.z + std::cos(e->desired[1]) * walk};
+                    const engine::Vec3f q{p.x + dw4::sim::sin(e->desired[1]) * walk, p.y, p.z + dw4::sim::cos(e->desired[1]) * walk};
                     if (std::abs(car.along(q)) < 40.0f && std::abs(car.side(q)) < 40.0f) foes.push_back({car.along(q), car.side(q)});
                 }
             }
@@ -2748,7 +2749,7 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
         // far boxes come kPressLead frames after A, and a player toward the
         // ridden model's front meets it earlier.)
         const Scheduled sched = ride.strike > 0.0f ? ride_schedule(*models, ride, frame) : Scheduled{};
-        const float speed = std::max(0.5f, std::hypot(ride_v.x, ride_v.z));
+        const float speed = std::max(0.5f, dw4::sim::hypot(ride_v.x, ride_v.z));
         const float press_in = sched.valid && car.valid ? sched.abreast_in - car.along(me) / speed - kPressLead : 1e9f;
         if (foe && !sign) best = foe;
         if (!best && !threat) return false;
@@ -2787,7 +2788,7 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
                 const auto at = nearest_hit_point(*sign, me);
                 const float along = (at.x - me.x) * car.ax + (at.z - me.z) * car.az;
                 const float lx = at.x - me.x - along * car.ax, lz = at.z - me.z - along * car.az;
-                if (const float d = std::hypot(lx, lz); d > 0.5f) {
+                if (const float d = dw4::sim::hypot(lx, lz); d > 0.5f) {
                     face_x = lx / d;
                     face_z = lz / d;
                 }
@@ -2807,7 +2808,7 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
         if (sign) {
             int best_now = 0;
             for (const float turn : {0.0f, 0.5236f, -0.5236f, 1.0472f, -1.0472f}) {
-                const float c = std::cos(turn), s = std::sin(turn);
+                const float c = dw4::sim::cos(turn), s = dw4::sim::sin(turn);
                 const float fx = face_x * c - face_z * s, fz = face_x * s + face_z * c;
                 const SwingPlan p = turn == 0.0f ? plan : swing_plan(player, *sign, ride_v, fx, fz, kLeadHorizon);
                 const bool meets_well = p.now > 0 && 3 * p.now >= 2 * p.most;
@@ -2847,24 +2848,24 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
         SwingPlan slam_plan;
         if (slam_ready && at_edge && !hold) {
             const float heading = camera_heading(engine);
-            const float want = std::atan2(car.sx * float(side), car.sz * float(side)) - heading;
+            const float want = dw4::sim::atan2(car.sx * float(side), car.sz * float(side)) - heading;
             const float r = float(std::lround(want / 0.7853982f)) * 0.7853982f;
-            const float tx = std::sin(r) > 0.5f ? 1.0f : std::sin(r) < -0.5f ? -1.0f : 0.0f;
-            const float ty = -std::cos(r) > 0.5f ? 1.0f : -std::cos(r) < -0.5f ? -1.0f : 0.0f;
+            const float tx = dw4::sim::sin(r) > 0.5f ? 1.0f : dw4::sim::sin(r) < -0.5f ? -1.0f : 0.0f;
+            const float ty = -dw4::sim::cos(r) > 0.5f ? 1.0f : -dw4::sim::cos(r) < -0.5f ? -1.0f : 0.0f;
             slam_tap = (tx > 0.0f ? pad_button::right : tx < 0.0f ? pad_button::left : 0u) |
                        (ty > 0.0f ? pad_button::up : ty < 0.0f ? pad_button::down : 0u);
             const std::uint32_t mask = stick_mask(tx, ty);
-            const float yaw = heading + std::atan2(tx, -ty);
+            const float yaw = heading + dw4::sim::atan2(tx, -ty);
             slam_wait = player.slam_state == 3 ? (player.slam_direction == mask ? 1 : 5) : player.slam_state == 2 ? 2
                         : player.slam_state == 1                                  ? 3
                                                                                   : 4;
-            slam_plan = swing_plan(player, *sign, ride_v, std::sin(yaw), std::cos(yaw), 0, kSwingDepth, kSlam, slam_wait);
+            slam_plan = swing_plan(player, *sign, ride_v, dw4::sim::sin(yaw), dw4::sim::cos(yaw), 0, kSwingDepth, kSlam, slam_wait);
             bool unwanted_slam = false;
             for (const auto& e : models->rams()) {
                 if (!e->generated || !e->node || e->hp <= 0 || listed_in(prefixes, *e) || !listed_in(avoid, *e)) continue;
                 if (e->seq_name == "SQ_SWON" || e->seq_name == "SQ_SWOF" || e->seq_name == "SQ_POWEROF") continue;
                 if (flat(nearest_hit_point(*e, me), me) > 90.0f) continue;
-                if (swing_plan(player, *e, ride_v, std::sin(yaw), std::cos(yaw), 0, -1.0f, kSlam, slam_wait).now > 0) unwanted_slam = true;
+                if (swing_plan(player, *e, ride_v, dw4::sim::sin(yaw), dw4::sim::cos(yaw), 0, -1.0f, kSlam, slam_wait).now > 0) unwanted_slam = true;
             }
             const bool safe = player.muteki > float(slam_plan.first) || blow.due() > float(slam_plan.first);
             slam_now = slam_plan.now > 0 && slam_plan.first <= slam_wait + kSlamFirst && safe && !unwanted_slam;
@@ -2947,7 +2948,7 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
             if (sign) {
                 press_x = swing_x;
                 press_z = swing_z;
-            } else if (const float d = std::hypot(at.x - me.x, at.z - me.z); d * d > out.reach && d > 0.01f) {
+            } else if (const float d = dw4::sim::hypot(at.x - me.x, at.z - me.z); d * d > out.reach && d > 0.01f) {
                 press_x = (at.x - me.x) / d;
                 press_z = (at.z - me.z) / d;
             }
@@ -2989,8 +2990,8 @@ bool ride_targets_step(engine::Engine& engine, const engine::ModelCtrlManager::M
         if (b_hold && !slam_now && player.slam_state == 3 && out.walk) {
             const float dx = out.x - me.x, dz = out.z - me.z;
             if (dx * dx + dz * dz > out.reach) {
-                const float r = std::atan2(dx, dz) - camera_heading(engine);
-                if (stick_mask(std::sin(r), -std::cos(r)) == player.slam_direction) out.walk = false;
+                const float r = dw4::sim::atan2(dx, dz) - camera_heading(engine);
+                if (stick_mask(dw4::sim::sin(r), -dw4::sim::cos(r)) == player.slam_direction) out.walk = false;
             }
         }
         // DW4_TRACE_RIDE=5: the sign's hit boxes and the player's live attack
@@ -3858,8 +3859,8 @@ bool CampaignBot::walk_to(engine::Engine& engine, const engine::ModelCtrlManager
     }
     if (frame < escape_until_) {
         constexpr float turns[3] = {1.5708f, -1.5708f, 3.1416f};
-        const float heading = std::atan2(aim.x - me.x, aim.z - me.z) + turns[escape_turn_];
-        aim = {me.x + std::sin(heading) * 10.0f, me.y, me.z + std::cos(heading) * 10.0f};
+        const float heading = dw4::sim::atan2(aim.x - me.x, aim.z - me.z) + turns[escape_turn_];
+        aim = {me.x + dw4::sim::sin(heading) * 10.0f, me.y, me.z + dw4::sim::cos(heading) * 10.0f};
     }
     out.walk = true;
     out.x = aim.x;
@@ -4158,7 +4159,7 @@ static bool outside_spot(engine::Engine& engine, const engine::ModelCtrlManager:
     const auto c = position_of(boss);
     float best = 1e30f;
     for (int k = 0; k < 32; ++k) {
-        const float a = float(k) * 0.19634954f, ux = std::sin(a), uz = std::cos(a);
+        const float a = float(k) * 0.19634954f, ux = dw4::sim::sin(a), uz = dw4::sim::cos(a);
         for (float r = 2.0f; r < 120.0f; r += 2.0f) {
             const float x = c.x + ux * r, z = c.z + uz * r;
             if (in_rects(rects, x, z)) continue;
@@ -4181,7 +4182,7 @@ static bool shaped_spot(engine::Engine& engine, const engine::ModelCtrlManager::
     const auto c = position_of(focus);
     float best = 1e30f;
     for (int k = 0; k < 32; ++k) {
-        const float a = float(k) * 0.19634954f, ux = std::sin(a), uz = std::cos(a);
+        const float a = float(k) * 0.19634954f, ux = dw4::sim::sin(a), uz = dw4::sim::cos(a);
         for (float r = 2.0f; r < 100.0f; r += 1.0f) {
             const float x = c.x + ux * r, z = c.z + uz * r;
             if (inside(x, z)) continue;
@@ -4258,7 +4259,7 @@ bool CampaignBot::lane_step(engine::Engine& engine, const engine::ModelCtrlManag
         const float due = std::max(0.0f, box.delay - box.elapsed);
         if (due <= kDodgeHorizon) add(box, due);
     }
-    const float speed = std::hypot(lane_step_.x, lane_step_.z);
+    const float speed = dw4::sim::hypot(lane_step_.x, lane_step_.z);
     const bool walking = boxes.empty() && speed > kLaneMoving;
     if (walking)
         for (const auto& box : boss.hitboxes)
@@ -4270,7 +4271,7 @@ bool CampaignBot::lane_step(engine::Engine& engine, const engine::ModelCtrlManag
         bool both;
     };
     float fx = m(2, 0), fz = m(2, 2);
-    if (const float fl = std::hypot(fx, fz); fl > 1e-3f) fx /= fl, fz /= fl;
+    if (const float fl = dw4::sim::hypot(fx, fz); fl > 1e-3f) fx /= fl, fz /= fl;
     else fx = 0.0f, fz = 1.0f;
     const auto sweeps_for = [&](bool ahead_only) {
         std::vector<Sweep> s;
@@ -4363,7 +4364,7 @@ bool CampaignBot::lane_step(engine::Engine& engine, const engine::ModelCtrlManag
         const float reach = pass == 0 ? std::max(16.0f, soonest * 0.7f) : 120.0f;
         for (float r = 4.0f; r <= reach; r += 4.0f)
             for (int k = 0; k < 32; ++k) {
-                const float a = float(k) * 0.19634954f, ux = std::sin(a), uz = std::cos(a);
+                const float a = float(k) * 0.19634954f, ux = dw4::sim::sin(a), uz = dw4::sim::cos(a);
                 const float x = me.x + ux * r, z = me.z + uz * r;
                 if (r >= best || in_way(x, z, sweeps) || dodge_due(areas, x, z) <= r / 0.7f + 25.0f || !floor_at(x, z) ||
                     !floor_at(x + ux * kLaneRim, z + uz * kLaneRim))
@@ -4567,7 +4568,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
                 out.z = shaped_at.z;
                 out.reach = walk > 3.0f ? 1.0f : 0.25f;
             } else {
-                const float dx = h.x - me.x, dz = h.z - me.z, dd = std::max(0.01f, std::hypot(dx, dz));
+                const float dx = h.x - me.x, dz = h.z - me.z, dd = std::max(0.01f, dw4::sim::hypot(dx, dz));
                 const float facing = (player.node->matrix(2, 0) * dx + player.node->matrix(2, 2) * dz) / dd;
                 if (facing < 0.9f) {
                     out.walk = true;
@@ -4595,7 +4596,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
             engine::Vec3f spot{};
             for (int k = 0; k < 16; ++k) {
                 const float a = float(k) * 0.3926991f;
-                const engine::Vec3f q{c.x + std::sin(a) * ring, me.y, c.z + std::cos(a) * ring};
+                const engine::Vec3f q{c.x + dw4::sim::sin(a) * ring, me.y, c.z + dw4::sim::cos(a) * ring};
                 const float walk = flat(q, me);
                 if (walk >= best_walk || dodge_due(areas, q.x, q.z) <= walk / 0.7f + kSwingBusy + 4.0f) continue;
                 if (hitland) {
@@ -4607,7 +4608,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
                 bool clear = true;
                 for (float t = 0.25f; t < 1.0f && clear; t += 0.25f) {
                     const float x = me.x + (q.x - me.x) * t, z = me.z + (q.z - me.z) * t;
-                    if (dodge_due(areas, x, z) <= walk * t / 0.7f + 8.0f || std::hypot(x - c.x, z - c.z) < ring - 3.0f) clear = false;
+                    if (dodge_due(areas, x, z) <= walk * t / 0.7f + 8.0f || dw4::sim::hypot(x - c.x, z - c.z) < ring - 3.0f) clear = false;
                 }
                 if (!clear) continue;
                 best_walk = walk;
@@ -4624,7 +4625,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
                     out.z = spot.z;
                     out.reach = best_walk > 2.0f ? 1.0f : 0.25f;
                 } else {
-                    const float dx = c.x - me.x, dz = c.z - me.z, dd = std::max(0.01f, std::hypot(dx, dz));
+                    const float dx = c.x - me.x, dz = c.z - me.z, dd = std::max(0.01f, dw4::sim::hypot(dx, dz));
                     const float facing = (player.node->matrix(2, 0) * dx + player.node->matrix(2, 2) * dz) / dd;
                     const bool casting = boss->seq_name == "SQ_MAGIC";
                     if (facing < 0.9f) {
@@ -4649,7 +4650,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
             for (const float r : {5.0f, 9.0f, 13.0f, 17.0f, 21.0f})
                 for (int k = 0; k < 16; ++k) {
                     const float a = float(k) * 0.3926991f;
-                    const engine::Vec3f q{me.x + std::sin(a) * r, me.y, me.z + std::cos(a) * r};
+                    const engine::Vec3f q{me.x + dw4::sim::sin(a) * r, me.y, me.z + dw4::sim::cos(a) * r};
                     const float walk = r / 0.7f + 2.0f;
                     const float there = dodge_due(areas, q.x, q.z);
                     if (there <= walk + 40.0f) continue;
@@ -4663,7 +4664,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
                     // height: a guard's push back there drops the player.)
                     bool rim = false;
                     if (hitland) {
-                        const engine::Vec3f q2{me.x + std::sin(a) * (r + 5.0f), me.y, me.z + std::cos(a) * (r + 5.0f)};
+                        const engine::Vec3f q2{me.x + dw4::sim::sin(a) * (r + 5.0f), me.y, me.z + dw4::sim::cos(a) * (r + 5.0f)};
                         const auto land = hitland->world().check_land({q2.x, q2.y + 5.0f, q2.z}, 1.0f, 400.0f, 1.0f);
                         rim = !land.found || std::abs(land.position.y - me.y) > 3.0f;
                     }
@@ -4692,7 +4693,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
         const engine::Vec3f mid{arena_x, me.y, arena_z};
         const auto b = position_of(*boss);
         if (flat(me, mid) > arena_r && flat(b, me) < 40.0f) {
-            const float bx = b.x - me.x, bz = b.z - me.z, bd = std::max(0.01f, std::hypot(bx, bz));
+            const float bx = b.x - me.x, bz = b.z - me.z, bd = std::max(0.01f, dw4::sim::hypot(bx, bz));
             float sx = -bz / bd, sz = bx / bd; // one side of the boss
             if (sx * (mid.x - me.x) + sz * (mid.z - me.z) < 0.0f) sx = -sx, sz = -sz;
             // (Away from the boss a little as well, so the way round clears its body.)
@@ -4729,15 +4730,15 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
         if (dodge && !in_reach && b.y > me.y + 3.0f) {
             engine::Vec3f goal{};
             if (arena_r > 0.0f) {
-                const float ux = me.x - arena_x, uz = me.z - arena_z, ud = std::max(0.01f, std::hypot(ux, uz));
-                const float base = std::atan2(ux / ud, uz / ud);
+                const float ux = me.x - arena_x, uz = me.z - arena_z, ud = std::max(0.01f, dw4::sim::hypot(ux, uz));
+                const float base = dw4::sim::atan2(ux / ud, uz / ud);
                 float best_clear = -1.0f;
                 for (const float turn : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f}) {
-                    const engine::Vec3f g{arena_x + std::sin(base + turn) * (arena_r - 3.0f), b.y, arena_z + std::cos(base + turn) * (arena_r - 3.0f)};
+                    const engine::Vec3f g{arena_x + dw4::sim::sin(base + turn) * (arena_r - 3.0f), b.y, arena_z + dw4::sim::cos(base + turn) * (arena_r - 3.0f)};
                     // (The boss's distance from the straight way there.)
                     const float sx = g.x - me.x, sz = g.z - me.z, sl = std::max(0.01f, sx * sx + sz * sz);
                     const float t = std::clamp(((b.x - me.x) * sx + (b.z - me.z) * sz) / sl, 0.0f, 1.0f);
-                    const float clear = std::hypot(me.x + sx * t - b.x, me.z + sz * t - b.z);
+                    const float clear = dw4::sim::hypot(me.x + sx * t - b.x, me.z + sz * t - b.z);
                     if (clear >= 18.0f) {
                         goal = g;
                         break;
@@ -4745,7 +4746,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
                     if (clear > best_clear) best_clear = clear, goal = g;
                 }
             } else {
-                const float dx = me.x - b.x, dz = me.z - b.z, dd = std::max(0.01f, std::hypot(dx, dz));
+                const float dx = me.x - b.x, dz = me.z - b.z, dd = std::max(0.01f, dw4::sim::hypot(dx, dz));
                 const float k = std::min(dd, 4.0f);
                 goal = {b.x + dx / dd * k, b.y, b.z + dz / dd * k};
             }
@@ -4784,7 +4785,7 @@ bool CampaignBot::boss_fight(engine::Engine& engine, const engine::ModelCtrlMana
             focus_seen_ = focus;
             focus_at_ = c;
             focus_frame_ = frame;
-            if (std::hypot(step.x, step.z) > 0.3f) {
+            if (dw4::sim::hypot(step.x, step.z) > 0.3f) {
                 const engine::Vec3f then{at.x + step.x * kSwingLand, at.y, at.z + step.z * kSwingLand};
                 const float ahead = flat(then, me);
                 if (tracing && frame % 10 == 0)
@@ -4908,7 +4909,7 @@ void region_report(engine::Engine& engine, const engine::ModelCtrlManager::Model
         float best = tolerance;
         for (const auto& [k, id] : label) {
             const auto& q = floor.at(k);
-            const float d = std::hypot(q.x - p.x, q.z - p.z);
+            const float d = dw4::sim::hypot(q.x - p.x, q.z - p.z);
             if (d < best && std::abs(q.y - p.y) < 30.0f) {
                 best = d;
                 found = id;
@@ -5873,11 +5874,11 @@ bool CampaignBot::guard_footing(engine::Engine& engine, const engine::ModelCtrlM
     if (!hitland || !player.node) return true;
     const auto me = position_of(player);
     float dx = me.x - guard_from_.x, dz = me.z - guard_from_.z;
-    float d = std::hypot(dx, dz);
+    float d = dw4::sim::hypot(dx, dz);
     if (d < 0.5f) {
         // (A blow right on the player: straight back from its facing.)
         dx = -player.node->matrix(2, 0), dz = -player.node->matrix(2, 2);
-        d = std::max(0.01f, std::hypot(dx, dz));
+        d = std::max(0.01f, dw4::sim::hypot(dx, dz));
     }
     // (A wall before a drop ends the push there: the guard is taken. At the
     // fence of stagBS05's arena, the floor ending beyond it, no guard was
@@ -5941,7 +5942,7 @@ bool CampaignBot::tech_target(engine::Engine& engine, const engine::ModelCtrlMan
     for (int i = 0; i < 4; ++i)
         if (element == kElements[i]) column = kColumns[i];
     const auto& m = player.node->matrix;
-    const float fl = std::hypot(m(2, 0), m(2, 2));
+    const float fl = dw4::sim::hypot(m(2, 0), m(2, 2));
     if (fl < 0.1f) return false;
     const float fx = m(2, 0) / fl, fz = m(2, 2) / fl;
     const auto me = position_of(player);
@@ -6009,7 +6010,7 @@ std::optional<engine::Vec3f> CampaignBot::touch_escape(engine::Engine& engine, c
             const auto near_z = [&](float z) { return std::abs(me.z - z) < box.size.z * 0.5f + kBodyHalf + kTouchGap; };
             if (((near_x(cx) && near_z(cz)) || (near_x(px) && near_z(pz))) && me.y + kBodyHeight > cy - box.size.y * 0.5f &&
                 me.y < cy + box.size.y * 0.5f) {
-                const float dx = me.x - cx, dz = me.z - cz, d = std::max(0.01f, std::hypot(dx, dz));
+                const float dx = me.x - cx, dz = me.z - cz, d = std::max(0.01f, dw4::sim::hypot(dx, dz));
                 gap = std::min(std::max(std::abs(dx) - box.size.x * 0.5f - kBodyHalf, std::abs(dz) - box.size.z * 0.5f - kBodyHalf),
                                std::max(std::abs(me.x - px) - box.size.x * 0.5f - kBodyHalf, std::abs(me.z - pz) - box.size.z * 0.5f - kBodyHalf));
                 guard_what_ = e->info_name + " " + std::to_string(box.kind);
@@ -6095,7 +6096,7 @@ float CampaignBot::blow_due(engine::Engine& engine, const engine::ModelCtrlManag
         // turret taps in play.)
         if (e->hp <= 0 || e->effects.empty() || e->info_name.rfind("g_", 0) == 0 || flat(position_of(*e), me) > kQueuedReach) continue;
         const auto& m = e->node->matrix;
-        const float fl = std::hypot(m(2, 0), m(2, 2)), d = flat(position_of(*e), me);
+        const float fl = dw4::sim::hypot(m(2, 0), m(2, 2)), d = flat(position_of(*e), me);
         if (fl < 0.1f || d < 0.5f || ((me.x - m(3, 0)) * m(2, 0) + (me.z - m(3, 2)) * m(2, 2)) / (fl * d) < kQueuedFacing) continue;
         for (const auto& q : e->effects) {
             if (q.started || !hurting_effects_.count(q.model)) continue;
@@ -6167,7 +6168,7 @@ float CampaignBot::blow_due(engine::Engine& engine, const engine::ModelCtrlManag
                     // stagBS05 Daemon's drills at ~0.6 a frame, met the full
                     // margin some 13 frames before its box and the guard was
                     // over when it came.)
-                    const float margin = std::clamp(std::hypot(v.x, v.z) * 2.0f, 1.0f, kShotMargin);
+                    const float margin = std::clamp(dw4::sim::hypot(v.x, v.z) * 2.0f, 1.0f, kShotMargin);
                     slab(cx - me.x, v.x, box.size.x * 0.5f + kBodyHalf + margin);
                     slab(cz - me.z, v.z, box.size.z * 0.5f + kBodyHalf + margin);
                     slab(cy - (body_lo + body_hi) * 0.5f, v.y, box.size.y * 0.5f + (body_hi - body_lo) * 0.5f + 1.0f);
@@ -6196,7 +6197,7 @@ float CampaignBot::blow_due(engine::Engine& engine, const engine::ModelCtrlManag
             // guarded 15 frames early and struck as the guard ran out.)
             float bullet = 9.0f;
             if (seen.prev_frame == frame - 1)
-                bullet = std::clamp(std::hypot(seen.at.x - seen.prev.x, seen.at.z - seen.prev.z) * 4.5f, 3.0f, 9.0f);
+                bullet = std::clamp(dw4::sim::hypot(seen.at.x - seen.prev.x, seen.at.z - seen.prev.z) * 4.5f, 3.0f, 9.0f);
             // (A live box that stands still, a blast's: grown by 0.5 only. The
             // rings of stagBS05 Daemon's blasts, squares on a circle, met the
             // player grown by 3 where they passed it on the diagonal, and the
@@ -6953,7 +6954,7 @@ CampaignBot::Output CampaignBot::play(engine::Engine& engine, const engine::Mode
                     // turned away close by, the player backs off to 10 off it
                     // and walks up again.
                     const auto& pm = player->node->matrix;
-                    const float fx = pm(2, 0), fz = pm(2, 2), fl = std::hypot(fx, fz);
+                    const float fx = pm(2, 0), fz = pm(2, 2), fl = dw4::sim::hypot(fx, fz);
                     const float d = flat(me, origin);
                     const float toward = fl > 0.0f && d > 0.0f ? (fx * (origin.x - me.x) + fz * (origin.z - me.z)) / (fl * d) : -1.0f;
                     if (d < 2.0f || (toward < 0.0f && d < 9.0f)) {

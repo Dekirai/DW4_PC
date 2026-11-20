@@ -1,0 +1,37 @@
+# The LAN page in the PC's F1 Online tab (round det51 stages 7 and 8, lan_page.hpp): a plays in stag0101 (--stage: a
+# running game, so Host asks first), fills the form and presses Host with the controller (the page's ImGui buttons):
+# the question in place with the focus on Cancel (a second A ends nothing), then Host in the question; it hosts on
+# 61045 for three players; b joins, cancels and joins again (b.txt), c joins (c.txt). The session starts all three at the
+# title; F1 closes.
+wait-stage stag0101 120
+sleep 3
+menu lan
+wait 20
+expect-lan without an account
+expect-lan Your game is running
+lan-form 61045 3
+lan-focus host
+wait 6
+key pad-a
+wait 10
+expect-lan-asked host
+shot lan_question
+key pad-a
+wait 10
+expect-lan-asked none
+wait-lan idle 5
+lan-focus host
+wait 6
+key pad-a
+wait 10
+expect-lan-asked host
+key pad-left
+wait 4
+key pad-a
+wait-lan hosting 20
+wait 10
+expect-lan Waiting for players: 1 of 3
+expect-lan Others join with 127.0.0.1:61045.
+shot lan_hosting
+wait-lan playing 240
+expect-lan Playing a LAN game as player 1 of 3

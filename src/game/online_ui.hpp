@@ -11,6 +11,8 @@
 //
 // Presentation only: nothing here touches the engine. The host (game_main)
 // starts and ends the session the lobby prepares.
+#include "lan_page.hpp"
+#include "online/http.hpp"
 #include "online/lobby.hpp"
 
 struct ImFont;
@@ -129,7 +131,23 @@ struct OnlineUiState {
         bool secret = false;             // a password: shown as dots
         bool shift = false, symbols = false;
         bool focus = false;              // the controller's focus goes to the first key
+        int drawn_frame = -1;            // (drawn once a frame: the F1 Online tab draws the online screens and the LAN page)
     } keyboard;
+    // The LAN page (lan_page.hpp) in the PC's F1 Online tab: the address
+    // field's text (filled from the page once), the question before a running
+    // game ends (1 Host, 2 Join), Leave's question; the controller's focus
+    // request ("host", "join", "cancel", "leave", "stay", "question": a new
+    // phase's button, a question's Cancel or Stay; UI scripts' lan-focus) and
+    // whether it shows the cursor; the last phase drawn and when.
+    char lan_address[256]{};
+    bool lan_filled = false;
+    int lan_asked = 0;
+    bool lan_leave_asked = false;
+    std::string lan_focus;
+    int lan_focus_frames = 0;
+    bool lan_cursor = false;
+    int lan_phase = -1;
+    int lan_drawn_frame = -1;
 };
 
 // Sets a form field by its script name ("login.name", "settings.camera", ...);
@@ -143,23 +161,46 @@ std::string area_line(const std::string& stage, bool hub = false);
 
 // Whether the lobby's refusal (online/cpu_gate.hpp) comes before the
 // server's state wherever the online state is told (F1 > Online, the second
-// screen's Online panel): on Android, where the device itself cannot play
-// online yet; on the PC the CPU gate's refusal shows after it, once logged in.
-inline constexpr bool online_refusal_first() {
-#ifdef __ANDROID__
-    return true;
-#else
-    return false;
-#endif
-}
+// screen's Online panel): in a build without an HTTPS transport, where no
+// form could ever reach the server (an Android build without Java, dw4_det);
+// elsewhere, the PC and the Android app alike, the gate's refusal shows
+// after the server's state, once logged in.
+inline bool online_refusal_first() { return !online::https_transport(); }
+
+// The note under "Remember me" (online/token_store.hpp: Windows' DPAPI on the
+// PC, the Android Keystore on Android), shared with the console menu's
+// Online page.
+const char* remember_note();
+
+// An account's recovery code into the clipboard for the screens' Copy, kept
+// out of the system's clipboard history (secret_clipboard.cpp: Windows'
+// history and cloud clipboard formats; Android: the clip marked sensitive,
+// DW4Activity.copySecretText); elsewhere ImGui's clipboard.
+void copy_secret(const std::string& text);
 
 // The names of the title options as the room settings use them.
 const char* camera_mode_name(int mode);
 const char* light_mode_name(int mode);
+// The screens' words, shared with the console menu's Online page
+// (console_pages.cpp): "3 h 05 min", the story clears ("Normal, Hard" /
+// "none yet"), the difficulty (0 Normal, 1 Hard, 2 Very Hard), the
+// visibility (0 Public, 1 Friends, 2 Private), the randomizer's enemy and
+// loading zone modes.
+std::string online_play_time(std::int64_t seconds);
+std::string online_clears_text(int clears);
+const char* online_difficulty_name(int difficulty);
+const char* online_visibility_name(int visibility);
+const char* online_enemy_mode_name(int mode);
+const char* online_zone_mode_name(int mode);
 
 // The screens of the lobby (the body of the F1 Online tab and of the title's
 // online screens). `live`: the running world session (nullptr when none).
 void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const RoomLive* live);
+
+// The LAN page (lan_page.hpp) in the PC's F1 Online tab: its lines, then by
+// phase the Host and Join forms (with the question while a game runs), the
+// wait's Cancel or the session's Leave (with its question).
+void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& state);
 
 // The online screens over the title (the title menu's third entry opens
 // them): centred on the 4:3 picture, in the game's colours, with `heading`

@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/sim_math.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -158,7 +159,7 @@ bool MatCtrlManager::script_call(Engine& engine, const std::string& method, std:
     }
     if (method == "MATgetPlayerMatStat") {
         // 80302DB8: 3 staying on, 2 stepped on, 1 stepped off, 0 away.
-        const int slot = !args.empty() && args[0].type() == Lua4Type::Number ? int(args[0].as_number()) : 0;
+        const int slot = !args.empty() && args[0].type() == Lua4Type::Number ? int(sim::to_i32(args[0].as_number())) : 0;
         const std::uint32_t bit = slot >= 0 && slot < 4 ? 1u << slot : 0u;
         const bool now = (current & bit) != 0, before = (previous & bit) != 0;
         out = {Lua4Value::number(now && before ? 3 : now ? 2 : before ? 1 : 0)};
@@ -187,7 +188,7 @@ bool MatCtrlManager::script_call(Engine& engine, const std::string& method, std:
     // (without an argument: any player).
     if (method == "MATisRidePlayer" || method == "MATisRideOffPlayer") {
         std::uint32_t mask = 0xFu;
-        if (!args.empty() && args[0].type() == Lua4Type::Number) mask = 1u << std::clamp(int(args[0].as_number()), 0, 3);
+        if (!args.empty() && args[0].type() == Lua4Type::Number) mask = 1u << std::clamp(int(sim::to_i32(args[0].as_number())), 0, 3);
         const std::uint32_t changed = method == "MATisRidePlayer" ? current & ~previous : previous & ~current;
         out = {Lua4Value::number((changed & mask) ? 1 : 0)};
         return true;

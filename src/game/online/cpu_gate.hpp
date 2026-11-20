@@ -1,7 +1,29 @@
 #pragma once
 
-// Online play needs every member's machine to run the same libm routines as
-// the reference machine (docs/SEAMLESS.md 6.12). The static CRT (/MT, the
+// The online and LAN gate of the machine's math (docs/SEAMLESS.md 6.12,
+// docs/ANDROID.md "Determinism across platforms") and the refusals of what
+// a build cannot reach.
+//
+// Since protocol 51 (round det51): the simulation computes every
+// transcendental function with the original's MSL routines (dw4::sim) and
+// the Gekko arithmetic, never the host's libm, on every platform, so a PC
+// and an Android device play 1:1 the same game. The gate is the start-up
+// self-test (dw4::engine::sim_self_test_failure: golden vectors of the MSL
+// routines and the Gekko arithmetic, no contraction): a machine whose self-
+// test passes may play online and LAN, whatever its CPU or platform; one
+// whose self-test fails is refused with its check's name. A client of
+// online protocol 50 or older (0.2.1 and before: the host libm) never meets
+// one of 51: the server, the relay and the LAN hello refuse the older one
+// with an update text (online_run.hpp kOnlineProtocol, netplay.cpp
+// kProtocol).
+//
+// What still refuses a build is a missing HTTPS transport (online/http.hpp
+// https_transport(): WinHTTP on Windows, the app's javax.net.ssl through
+// JNI on Android; the dw4_det test program has none): online play and the
+// cloud backup talk to the server over it; LAN play does not need it.
+//
+// Before protocol 51: online play needed every member's machine to run the
+// same libm routines as the reference machine. The static CRT (/MT, the
 // Windows 10.0.26100 UCRT) picks its math routines once at start-up
 // (__acrt_initialize_fma3 in fma3_available.obj, disassembled in round 52)
 // and keeps the choice in __use_fma3_lib:
@@ -15,8 +37,8 @@
 //   3  as 1 plus AVX2 (CPUID.(EAX=7,ECX=0):EBX bit 5, leaf 7 present): every
 //      routine takes its FMA3 path (the C routines test (value & 3) == 3).
 //
-// Only 3 matches the reference machine, so the gate wants exactly 3 (and the
-// switch still on: nothing may have called _set_FMA3_enable(0)).
+// Only 3 matched the reference machine, so that gate wanted exactly 3. The
+// functions below stay for the diagnostics (online.log) and their tests.
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -43,62 +65,76 @@ CpuFeatureWords read_cpu_features() noexcept;
 // this machine's words; 0 when _get_FMA3_enable() reports the switch off.
 int crt_math_path() noexcept;
 
-// The refusal text for the online session start, or nothing when this
-// machine may play online.
-std::optional<std::string> online_cpu_refusal();
-
-// Android: the simulation computes with the device's own libm, whose results
-// differ from the PC's CRT (docs/ANDROID.md "Floating-point environment").
-// The original's MSL routines on every platform come with their own protocol
-// bump (feat-android-cdet); until then an Android build plays neither online
-// nor LAN with another machine, where the session would part. The PC's rules
-// stay as they were.
 #ifdef __ANDROID__
 inline constexpr bool kAndroidBuild = true;
 #else
 inline constexpr bool kAndroidBuild = false;
 #endif
 
-// online_cpu_refusal's rule for a platform and the CRT's math path (testable
-// on every platform): Android always refused, the PC unless the path is 3.
-std::optional<std::string> online_refusal_for(bool android, int crt_path);
+// The self-test's refusal of `what` ("Online play", "LAN play") on a
+// platform's machine (android: "device", else "computer"), naming the
+// failed check: "Online play is not possible on this computer: its math does
+// not give the game's exact results, so a session with other players would
+// part (math self-test: sin). Offline play is not affected."
+std::string self_test_refusal(const char* what, bool android, const char* self_test_failure);
 
-// The LAN session's refusal for a peer (the joined host, or a host's guests:
-// loopback when the host listens on loopback only), or nothing: Android only
-// on this device (a test run's loopback session), the PC always.
-std::optional<std::string> lan_refusal_for(bool android, bool peer_is_loopback);
-std::optional<std::string> lan_refusal(bool peer_is_loopback);
+// The online session start's rule (testable on every platform through its
+// arguments): a build without an HTTPS transport (https_transport: WinHTTP
+// on Windows, the app's javax.net.ssl through JNI on Android; dw4_det has
+// none) is refused with kNoTransportRefusal, then the math self-test must
+// pass (self_test_failure: its first failed check, or nullptr; android
+// names the machine "device" in its text). The CPU, the CRT's math path and
+// the platform count no more (dw4::sim).
+std::optional<std::string> online_refusal_for(bool https_transport, bool android, const char* self_test_failure);
+// The refusal text for the online session start, or nothing when this
+// machine may play online: online_refusal_for with this build's values and
+// the start-up self-test's result.
+std::optional<std::string> online_cpu_refusal();
+
+// The LAN session's refusal for this machine, or nothing (NetSession::host /
+// join, whatever the peer is: another PC, an Android device, a tunnel of
+// `adb reverse` / `adb forward` to loopback): only the math self-test counts.
+std::optional<std::string> lan_refusal_for(bool android, const char* self_test_failure);
+std::optional<std::string> lan_refusal();
 // An IPv4 address (host byte order) in 127.0.0.0/8.
 constexpr bool ipv4_loopback(std::uint32_t address) { return (address >> 24) == 127; }
 
-// The LAN hello's game tag (netplay.cpp): the PC's "GDJEB2" as always; an
-// Android build sends its own until its math is the PC's, so the host refuses
-// a member of the other platform by the hello itself, also where lan_refusal
-// cannot see the other machine: a tunnel of `adb reverse` / `adb forward`
-// ends on the device's loopback (a debuggable build with dw4args).
+// The LAN hello's game tag (netplay.cpp): "GDJEB2" on every platform again
+// since protocol 51 (the same math everywhere). Android builds before it
+// sent "GDJEB2/android" with LAN protocol 43; their hello is refused by its
+// protocol first (lan_hello_problem).
 inline constexpr const char* kLanGame = "GDJEB2";
-inline constexpr const char* kLanGameAndroid = "GDJEB2/android";
-constexpr const char* lan_game_for(bool android) { return android ? kLanGameAndroid : kLanGame; }
-inline constexpr const char* kLanGameHere = lan_game_for(kAndroidBuild);
-// The host's problem with a guest's tag (a host on Android or not), or
-// nothing: its own tag passes, the other platform's tag gets that platform's
-// text, anything else "Another game." as before.
-std::optional<std::string> lan_game_problem_for(bool android, const std::string& guest_game);
+// The host's problem with a guest's tag, or nothing: the game's own tag
+// passes, anything else is "Another game." as before.
 std::optional<std::string> lan_game_problem(const std::string& guest_game);
 
+// The LAN host's answer to a guest's hello (netplay.cpp; testable without a
+// socket): the guest's LAN protocol against the host's, then its game tag,
+// then the game data's hash. Another protocol names who has to update ("Your
+// game is older than the host's: update it to play together (LAN version
+// 43, the host's 44)." for an older guest; "The host's game is older than
+// yours: the host needs an update to play together (...)" for a newer one).
+// The guest shows it after "Rejected: ".
+std::optional<std::string> lan_hello_problem(std::uint32_t guest_protocol, std::uint32_t host_protocol, const std::string& guest_game,
+                                             std::uint64_t guest_hash, std::uint64_t host_hash);
+// A guest's text for a host's rejection: a host of LAN protocol 43 or older
+// (0.2.1 and before) answers any other protocol with only "Another program
+// version." (kOldHostRejection), and a guest newer than it says what that
+// means; other texts unchanged.
+std::string lan_rejection_text(const std::string& host_text);
+// The LAN host's line for its own player after it refused a guest's hello
+// for its protocol (nothing for another refusal).
+std::optional<std::string> lan_refused_note(std::uint32_t guest_protocol, std::uint32_t host_protocol);
+
 // F1 > Saves > Cloud backup's refusal, or nothing: the backup talks to the
-// server over HttpWorker, which has no transport on Android yet (online/
-// http.hpp kHttpsTransport), so a login could never answer there; a build
-// without a transport on another platform likewise.
-std::optional<std::string> cloud_refusal_for(bool android, bool https_transport);
+// server over HttpWorker, so a build without an HTTPS transport (online/
+// http.hpp https_transport(): dw4_det on Android) could never get an answer.
+std::optional<std::string> cloud_refusal_for(bool https_transport);
 std::optional<std::string> cloud_refusal();
 
 // The texts the gate shows (also used by the tests).
-inline constexpr const char* kCpuRefusal = "Online play needs a CPU with FMA3 (Intel 2013 / AMD 2015 or later).";
-inline constexpr const char* kAndroidRefusal = "Online play on Android comes with a later update.";
-inline constexpr const char* kAndroidLanRefusal = "LAN play with another device on Android comes with a later update.";
-inline constexpr const char* kPcLanAndroidRefusal = "LAN play with an Android device comes with a later update.";
-inline constexpr const char* kAndroidCloudRefusal = "Cloud backup on Android comes with a later update.";
+inline constexpr const char* kNoTransportRefusal = "Online play is not available in this build (it has no HTTPS transport).";
+inline constexpr const char* kOldHostRejection = "Another program version.";
 inline constexpr const char* kNoTransportCloudRefusal = "Cloud backup is not available in this build.";
 
 } // namespace dw4::game::online

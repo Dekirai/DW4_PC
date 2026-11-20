@@ -74,7 +74,7 @@ Thor handheld); it is not released yet and has no date.
 | **System** | 64-bit Windows (developed and tested on Windows 11). Nothing else to install: no Visual C++ runtime, no .NET. |
 | **Graphics** | A graphics card and driver with OpenGL 3.3. |
 | **Disk space** | About 15 MB. An `.rvz` image is converted once into a full disc image next to the program: about 1.4 GB more. |
-| **Online play** | An internet connection, a free account (made in the game) and a CPU with AVX2 and FMA3: most Intel Core CPUs from 2013 (4th generation) on and AMD CPUs from 2015 on, every Ryzen included; some Pentium, Celeron and Atom models lack it. After you log in, the game says so if your PC cannot play online. Offline play has no CPU requirement. |
+| **Online play** | An internet connection and a free account (made in the game). The game computes the original's math itself on every machine, so the CPU no longer matters; it checks that math once at start-up, and if the check fails on a PC the game says so after you log in. Offline play is not affected. |
 
 ## Download, install and update
 
@@ -248,8 +248,10 @@ Each start writes `saves\controllers.log`; attach it to your
 - *The server does not answer*: check your connection, then *Try again*.
 - *The server is in maintenance*: try again later.
 - *Update required*: download the newest release.
-- *This PC cannot play online*: the CPU lacks AVX2 / FMA3, which online play
-  needs so that every PC computes alike. Offline play works.
+- *This PC cannot play online*: the game's math self-test failed on this PC
+  (the message names the check): it would not compute exactly like the other
+  players' machines, so a session with them would part. Offline play works;
+  please [report](#reporting-problems) it with the check's name.
 - *Online play is not available in this build yet*: a build made from the
   source code (without the server's certificate pins); use a release.
 

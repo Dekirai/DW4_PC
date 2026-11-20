@@ -1,0 +1,36 @@
+{
+  "desc": "round det51: a client of release 0.2.1 (online protocol 50, the host libm) at a server of protocol 51 sees \"Update required\" and never enters the world (the floor in code, no Play override); a client of this build plays at home meanwhile",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 4000,
+  "timeout": 400,
+  "min_shared_ticks": 0,
+  "requires": [
+    "old_client"
+  ],
+  "api_checks": [
+    {
+      "at": "after",
+      "as": "admin",
+      "path": "/api/v1/status",
+      "expect": "\"minimumProtocol\": ?51"
+    }
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "exe": "{old_exe}",
+      "card": "k5",
+      "start": 0,
+      "refused": true
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "start": 2,
+      "card": "k5"
+    }
+  ]
+}

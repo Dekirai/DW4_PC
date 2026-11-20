@@ -119,7 +119,9 @@ private:
 class TickArchive : public StateArchive {
 public:
     TickArchive(std::vector<std::uint8_t>& out, Engine& engine, TickIds& ids, TickForm form)
-        : StateArchive(out), engine_(engine), ids_(ids), form_(form) {}
+        : StateArchive(out), engine_(engine), ids_(ids), form_(form) {
+        canonical_floats(form == TickForm::canonical);
+    }
     TickArchive(std::span<const std::uint8_t> in, Engine& engine, TickIds& ids)
         : StateArchive(in), engine_(engine), ids_(ids), form_(TickForm::raw) {}
     Engine& engine() const { return engine_; }

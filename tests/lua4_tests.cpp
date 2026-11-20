@@ -85,6 +85,18 @@ void stopped(const Lua4RunResult& result, std::string_view fragment) {
 
 void reader_checks() {
     Function f; f.code = {s(Pushint, -17), u(Return), End};
+    // The collector's count of a program in fixed sizes, the same on every
+    // platform (round det51: a prototype counted sizeof(Proto), 8 bytes less
+    // with libc++ than with MSVC, so a PC's and an Android device's tick
+    // states differed): per prototype 160 + its path + 64, per string its
+    // length + 16 + 96, 8 per number, 16 per child, 4 per instruction, the
+    // label + 128.
+    {
+        Function child; // "main/0": 160 + 6 + 64, one instruction
+        Function root; root.strings = {"ab", "cde"}; root.numbers = {1.5}; root.children = {child}; // "main"
+        const std::size_t expected = (160 + 4 + 64) + (2 + 16 + 96) + (3 + 16 + 96) + 8 + 16 + 4 + (160 + 6 + 64) + 4 + (9 + 128);
+        check(program(root).info().retained_bytes == expected && expected == 856, "The program's collector count is not the fixed one");
+    }
     for (const bool little : {false, true}) {
         Lua4Vm vm; numeric_result(vm.execute(program(f, little)), {-17});
     }

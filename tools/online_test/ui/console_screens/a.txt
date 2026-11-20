@@ -1,0 +1,67 @@
+# The console F1 menu's Online page (round det51): the account and world screens of the PC's F1 Online tab in console style
+# (DW4_MENU_STYLE=console with Android's rules; Remember me is there as on the PC and the Android app since round det51's integration: online::tokens_remembered), driven by the console's keys (the script's pad keys reach the
+# console as its keyboard keys). A new screen puts the focus on its first row, B goes back a screen.
+open
+menu online
+wait 20
+expect-screen welcome
+shot c1_welcome
+# Log in (the welcome screen's first row) opens the form; its fields are filled, then Down x3 (password, Remember me) to its Log in row.
+key pad-a
+wait 10
+expect-screen login
+fill login.name $UI_A_NAME
+fill login.password $UI_A_PASSWORD
+wait 10
+shot c2_login
+key pad-down pad-down pad-down
+wait 5
+key pad-a
+wait 10
+expect-logged-in
+expect-screen home
+wait 20
+shot c3_home
+# Settings (Play's next row) and B back; Account (two rows down) and B back.
+key pad-down
+wait 5
+key pad-a
+wait 20
+expect-screen settings
+shot c4_settings
+key pad-b
+wait 10
+expect-screen home
+key pad-down pad-down
+wait 5
+key pad-a
+wait 20
+expect-screen account
+shot c5_account
+key pad-b
+wait 10
+expect-screen home
+# Play by its row: the world session starts at the title (the menu closes), then the playing screen at home.
+key pad-a
+wait-session
+sleep 3
+menu online
+wait-instance home
+sleep 2
+wait 20
+shot c6_playing
+# Go offline (Play's next row), its question (the focus on Stay), Left to Go offline, A.
+key pad-down
+wait 5
+key pad-a
+sleep 1
+wait 10
+shot c7_question
+key pad-left
+sleep 1
+key pad-a
+wait-left 60
+sleep 2
+wait 10
+shot c8_after_leave
+end

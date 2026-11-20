@@ -1,0 +1,18 @@
+{
+  "desc": "the LAN page in the PC's F1 Online tab (round det51 stages 7 and 8, src/game/lan_page.hpp, online_ui.cpp draw_lan_page): a plays in stag0101 and hosts on 61045 for three players through the page's buttons with the controller (the question in place, its Cancel focused, then Host); b opens the online screens over the title (closed by its join), tries a malformed address and a port where nobody hosts, edits the address on the on-screen keyboard (one X deletes one character while the online screens are drawn too), joins with the controller, cancels once a took it as player 2 and joins again; c joins later as player 3; all three start at the title together; c leaves from its LAN page with the controller (the question with Stay focused, then Leave): back to its title; a and b play the scenario's frames from the session's start and end with the same final fingerprint (no account; b's gate open)",
+  "timeout": 480,
+  "lan_fingerprint": true,
+  "clients": [
+    {"name": "a", "script": "a.txt", "frames": 2400, "args": ["--stage", "stag0101"],
+     "log_expect": ["^lan: hosting on port 61045: Waiting for players: 1 of 3", "^online: started as player 1 of 3, delay 3 [(]the LAN page[)]",
+                    "^lan: playing as player 1 of 3", "^online: Player 2 left before the start[.]", "^online: Player 3 left the session[.]"]},
+    {"name": "b", "script": "b.txt", "start": 8, "frames": 2400,
+     "log_expect": ["^lan: error: \"<address>\" is no address", "^lan: error: Nobody is hosting at <address>:61044",
+                    "^lan: joining: Joined as player 2; waiting for the host to start", "^online: started as player 2 of 3, delay 3 [(]the LAN page[)]",
+                    "^lan: playing as player 2 of 3", "^online: Player 3 left the session[.]",
+                    "^lan: the online screens over the title closed [(]a LAN game waits or runs[)]"]},
+    {"name": "c", "script": "c.txt", "start": 50, "frames": 2400, "lan_leaves": true,
+     "log_expect": ["^online: started as player 3 of 3, delay 3 [(]the LAN page[)]", "^lan: playing as player 3 of 3",
+                    "^lan: left the LAN game: back to the title with your own save"]}
+  ]
+}

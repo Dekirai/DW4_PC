@@ -3,6 +3,7 @@
 #include "dw4/engine/online.hpp"
 
 #include "pad_wire.hpp"
+#include "machine_words.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -295,7 +296,11 @@ std::size_t Session::read_hello(double now) {
             if (transport_) transport_->close();
             transport_.reset();
             mode_ = Mode::closed;
-            close_reason_ = "The relay refused the connection (" + code + ").";
+            // (ERR protocol: the relay speaks another online protocol than
+            // this client, e.g. a client of a newer release than its server.)
+            close_reason_ = code == "protocol" ? "The server runs another version of the game's online protocol (this game's is " +
+                                                     std::to_string(config_.protocol) + "): the game or the server needs an update."
+                                               : "The relay refused the connection (" + code + ").";
             return inbox_.size();
         }
         hello_done_ = true;
@@ -825,7 +830,7 @@ void Session::handle(const w::Frame& frame, double now) {
         transport_.reset();
         mode_ = Mode::closed;
         close_code_ = std::uint8_t(m.reason);
-        close_reason_ = m.reason == w::CloseReason::replaced  ? std::string("Signed in on another PC.")
+        close_reason_ = m.reason == w::CloseReason::replaced  ? std::string("Signed in on ") + kOtherMachineText + "."
                         : m.reason == w::CloseReason::account ? "Your account can't play online right now" + (m.text.empty() ? std::string(".") : " (" + m.text + ").")
                         : m.reason == w::CloseReason::stopping ? std::string("The server is restarting. Try again in a moment.")
                                                                : "The relay closed the connection" + (m.text.empty() ? std::string(".") : " (" + m.text + ").");

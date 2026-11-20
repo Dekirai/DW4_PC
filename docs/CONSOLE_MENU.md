@@ -19,9 +19,10 @@ the PC the console menu shows only in a test run with
 | `src/game/console_nav.hpp/.cpp` | Navigation without ImGui or SDL: focus areas, page stack and memory, button edges / repeat / latch, modals, touch gestures, the capture's clock |
 | `src/game/console_menu.hpp/.cpp` | `ConsoleMenu`: update (once per pass), draw (top screen or the lower screen's panel), modals, touch |
 | `src/game/console_pages.cpp` | One function per category and sub-page; the only place with visibility rules |
+| `src/game/lan_page.hpp/.cpp` | The LAN page's model (both menus): the form, the address and port rules, the locks, the question before a running game ends, the requests game_main carries out, each phase's lines ("The LAN page" below) |
 | `src/game/console_glyphs.hpp/.cpp` | The hint bar's button pictures (`console_face`), their own texture cache (`draw_prompt`), `back_toggles_menu` |
 | `src/game/menu_script.hpp/.cpp`, `menu_script_parse.cpp` | The menu script and its virtual SDL gamepad |
-| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp` | Unit tests |
+| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp`, `lan_page_tests.cpp` | Unit tests |
 | `tools/menu/` | The PC checks: `run.sh` (one menu script, the D scripts, a picture), `scripts/` (the menu scripts), `input/` (their stage input), `menu_layout_check.py` (C) |
 
 ## Activation
@@ -51,14 +52,121 @@ menu* shows the PC's F1 menu for one opening.
 
 | Category | Rows |
 |---|---|
-| Saves | 4 save states as cells *Save* / *Load*. Saving refused for every slot (the title, before the first stage) shows its reason once above the slots and locks only the *Save* cells; *Load* works there too (locked only online or on an empty slot). An occupied slot's Save and every Load ask first; a load shows the card "Loading state N..." for a pass (the replay holds the game's thread for seconds), then runs and closes F1. Saves opens on the state slot used last. *Where the save lives ›* (Android: the cards in the player's words; the files, the store's choice and the Dolphin note folded under *Technical details*), *Cloud backup ›* (on Android locked with "Cloud backup on Android comes with a later update." (`online::cloud_refusal`: no HTTPS transport there yet, nothing is sent; its pages are not reachable); the PC's rules: account (a plain field: no suggestions, autocorrection or capitals), password on the system keyboard, *Remember me* (not on Android: it keeps no login, the token store is Windows' DPAPI), *Log in*; logged in: *Refresh*, the latest backup, *Download into my save* (confirm), *Earlier revisions ›* with *Download* / *Make latest* (confirm), *Upload this save* (confirm), *Log out*, *Forget this login* (confirm; not on Android); a request's answer also as a notice). With the PC's rules "Files: <the state folder>" stands here; Android has it under General > Files |
+| Saves | 4 save states as cells *Save* / *Load*. Saving refused for every slot (the title, before the first stage) shows its reason once above the slots and locks only the *Save* cells; *Load* works there too (locked only online or on an empty slot). An occupied slot's Save and every Load ask first; a load shows the card "Loading state N..." for a pass (the replay holds the game's thread for seconds), then runs and closes F1. Saves opens on the state slot used last. *Where the save lives ›* (Android: the cards in the player's words; the files, the store's choice and the Dolphin note folded under *Technical details*), *Cloud backup ›* (locked with "Cloud backup is not available in this build." only in a build without an HTTPS transport (`online::cloud_refusal`, `online::https_transport()`: Android's app has one since det51-transport, docs/ANDROID.md "The online transport"; nothing is sent then, its pages are not reachable); account (a plain field: no suggestions, autocorrection or capitals), password on the system keyboard, *Remember me* (where the build can keep a login, `online::tokens_remembered()`: DPAPI on Windows, the Android Keystore on Android), *Log in*; logged in: *Refresh*, the latest backup, *Download into my save* (confirm), *Earlier revisions ›* with *Download* / *Make latest* (confirm), *Upload this save* (confirm), *Log out*, *Forget this login* (confirm; only where logins are kept); a request's answer also as a notice). With the PC's rules "Files: <the state folder>" stands here; Android has it under General > Files |
 | General | Language, Preset (Original / Modernized after a confirm; Custom only shown, both arrows lit from it), About the presets, Loading, Volume, Name tags, Name tag size, HP / MP numbers, Pause while the menu is open, Pause in the background (both platforms, `[menu] pause_unfocused`: on by default on Android, off on the PC), Skip intro, *Mods ›*, *Files ›* (paths wider than a line broken after a `/` or `\`) |
 | Display | Menu size, Widescreen, Frame limit (Off / 30 / 60 / 120 fps), Smooth motion, Anti-aliasing (Android, after a change: "Applies after you close and reopen the app."), Lower screen (Automatic / Off), the second screen's state, Panels over the game, *Advanced ›* (VSync, *Performance ›*: the frame times as a line graph, taken at 2 Hz) |
 | Graphics | Texture quality, the pack's state, *Pack warnings ›*, Texture filtering, Sharpening, Shadow quality, Texture memory, *Advanced ›* (Mip LOD bias, Texture pack folder (Android: where packs go, as a line; no path field), Reload texture pack) |
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), Default controller layout (confirm) |
 | Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
 | Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, one link per category (entries with the date or the progress) |
-| Online | Network indicator, the direct session's or room's lines (*Leave the session*, *Go offline* ask first; a room comes before the lobby's line), "Online play on Android comes with a later update." (the online gate's text, `kAndroidRefusal`) while only the lobby exists, *Connection ›* |
+| Online | Network indicator; offline *LAN game ›* (its page, "The LAN page" below); while a LAN game waits or runs (from the page or `--host` / `--join`) the LAN page itself (*Cancel*, *Leave the LAN game* with its question); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
+
+## The Online page
+
+Since round det51 (protocol 51: Android plays online and LAN with PCs) the
+Online page shows the same screens as the PC's F1 Online tab
+(`online_ui.cpp` `draw_online_screens`): the same model
+(`online::OnlineLobby`, its screen and its calls), the same form fields and
+requests (`OnlineUiState`: game_main carries out the go-along choice, the
+player card's *Remove* and *Report*, the host's visibility, *Leave
+instance* and *Play*'s close for both menus; `F1Actions::online_lobby`,
+`online_ui`, `room_live`). One page shows the lobby's current screen; a new
+screen puts the focus on its first row (the PC puts the controller's cursor
+there); B goes back a screen as on the PC (not while a request runs; the
+recovery code waits for *I saved it*; the first screen's B is the
+sidebar's). The PC's items and the page's rows:
+
+| PC F1 Online | Console Online page |
+|---|---|
+| The banner: the gate's text (connecting, unreachable with *Try again*, maintenance, *Update required*, not set up), "A newer version ...", the machine's refusal ("Online play is not possible on this computer / device: ...", shown as it is) | the same lines (info rows; *Try again* a row); a refusal of the device itself first and alone (`online_refusal_first`) |
+| Welcome: the text, *Log in*, *Register* (closed: its note), *Forgot the password?* | the text, three rows (Register locked with "Registration is closed on this server.") |
+| Log in: user name, password, *Remember me on this PC*, *Log in*, *Back* | text rows (the system keyboard: a plain field for the name, a password field), *Remember me* where the build keeps a login protected (`online::tokens_remembered`: DPAPI on the PC, the Android Keystore), *Log in*; Back is B |
+| Register: name, password twice, e-mail, *Remember me*, the rules' note, *Register* | the same rows |
+| The recovery code: the code, *Copy*, the warning, *I saved it* | the same (the code as a line; *Copy*; B waits for *I saved it*) |
+| Forgot the password: name, code, new password twice, *Set the new password* | the same rows |
+| Account: name, e-mail, since, the login's memory, the online character (character, played, clears, difficulty), *Change password*, *Reset online character*, *Log out*, *Log out everywhere* | the same lines and rows (locked with the PC's reasons: "Go offline first.", "Go offline to log out.") |
+| Change password, Reset online character (password, *Reset*) | the same rows (*Reset* red) |
+| Home: "Logged in as", *Play: <form> Lv n (Box 1)*, *Settings*, *Account*, *Log out*, "Online now", the text | the same rows (Play locked with the lobby's reason) |
+| Online settings: new instance's visibility, camera, light, fast loading, randomizer (seed, enemies, loading zones, item drops), the note, *Save* | choices, toggles and the seed on the number keyboard (0 to 2147483647); *Save* |
+| "Start online?" with *Start online* / *Cancel*; Starting | the same rows (B cancels) |
+| Playing: round I1b's *Go along* box (an offer's row: A goes along; the own waiting row: A cancels; greyed with its reason; B: that offer's notices off and the menu closes) | the box first, one row per offer (its state on the right, the hint "Go along" / "Cancel"; B "Close" does what the PC's B does) |
+| ... the box's focus: F1 or View within a notice's first half second: the cursor below the box; later: on the newest offer's row; while the own request waits: on its row | the same rows take the focus (`focus_go`, `focus_below_go`: the Host row, where A does nothing) |
+| Instance: host, visibility (the host's A cycles it; from the status window's "{MENU} change" focused), the members (name, stage, Lv, status), *Leave instance* (its question) | Host, Visibility (the host's choice; focused from the status line), one row per member (stage and Lv below, the status on the right), *Leave instance* (a question: the host's "End the instance for everyone?") |
+| The player card (A on another member's row): *Report* with Griefing / Cheating / Name / Other, *Remove* (host, staff) with its question, *Close* | A on a member's row opens its card page (`online/card.<member>`): *Report ›* (the four reasons, `online/card.<member>/report`) and *Remove* (its question); B closes; a sent report or removal goes back to the member's row; the page goes when the member leaves |
+| You: the character's save state and the story (in a game), else the character's summary; "Online now" | the same lines |
+| *Play* (back to the game), *Go offline* (its question); B + X + START's "Go offline?" with *Go offline* / *Stay* | *Play*, *Go offline* (the same question as a confirm); B + X + START's question as a line with *Go offline* (focused) and *Stay* |
+| The arrival prompt (19.5.3) | not in F1 on either platform: the overlay over the game (`online_prompt_ui.cpp`), the same code on Android, read from the own pad |
+| A direct session, its lobby, a command line world without the screens, *Connection* | as before |
+
+A UI test run's script (`--online-ui`, `online_ui_script.hpp`) drives the
+console page too: its `key` names reach the console as the keyboard's keys
+(`console_key_of`: arrows, Enter for A, Escape for B, Delete for X), `card
+NAME` opens that member's card page, `fill` fills the same fields.
+
+## The LAN page
+
+Round det51's stage 7: a LAN game (`netplay.hpp`, docs/PLAYER_GUIDE.md "LAN
+and direct play") starts from both F1 menus, not only from `--host` /
+`--join`. One model (`lan::LanPage`, `lan_page.hpp`), two presentations:
+the PC's F1 Online tab (a *LAN game* header below the online screens, open
+with `DW4_MENU_EXPAND`, opened and scrolled to with `DW4_MENU_SECTION=LAN`;
+`online_ui.cpp` `draw_lan_page`) and the console menu's Online > *LAN game ›*
+(`console_pages.cpp` `online_lan`). game_main fills `lan::Facts` every pass
+and carries out the page's requests (one place for both menus).
+
+| Phase | Lines | Rows (console) / items (PC) |
+|---|---|---|
+| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal, "Leave Data Overflow first."), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; an IPv4 address or `address:port`, no host names: their lookup could stop the game), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
+| Hosting | "Waiting for players: n of m" (the lobby's line, with a refused older game's note), "Others join with ADDRESS[:PORT]." (`local_addresses()`: the adapters that are up, those with a gateway first; a test run's loopback host 127.0.0.1), the router note | *Cancel* (the focus moves there) |
+| Joining | "Connecting to ADDRESS:PORT...", "Connected to ...; waiting for the host's answer...", "Joined as player n; waiting for the host to start..." | *Cancel* |
+| Playing | "Playing a LAN game as player n of m (input delay 3 steps).", a desync, who plays on alone after a leave; players 3 and 4: no save of their own | *Leave the LAN game* (red; "Leave the LAN game?" with *Leave* in red / *Stay* focused) |
+
+- *Host* and *Join* ask first while an offline game runs past the title
+  ("Host a LAN game?" / "Join a LAN game?": the game ends when the session
+  starts, progress since the last save is lost): the console's dialog with
+  *Cancel* focused, the PC's question in place with *Cancel* focused too (its
+  buttons have their own ids: the form's *Host* had the focus a frame
+  before, so a second A ended the game until stage 8). On the title and in
+  the boot they do not ask. Waiting pauses the game (as before), and no save
+  state loads then; the session's start makes a fresh engine at the title
+  with the session's card copies and closes F1. On both menus a new phase
+  moves the controller's focus to its button (*Cancel*, *Leave the LAN game*;
+  back from a wait to *Join* or *Host*).
+- *Leave* ends the session for this machine and goes back to the title with
+  the own cards (the own save written back first when the session changed
+  it), as after an online session, and closes F1: the session's game is not
+  the machine's own (its pad would steer player 1, an in-game save would
+  write the session's players into the own slots A and B). The others play
+  on without it.
+- A guest that cancels after the host took it frees its slot: the next
+  guest plays it from step 1 (`netplay.cpp` before stage 8: the slot counted
+  as gone from step 1 on every machine, and the session parted at once).
+- The online screens over the title close while a LAN game waits or runs,
+  and their *Play* starts nothing then ("Leave the LAN game first: ...").
+- Errors are the players' texts (`netplay.cpp`): "Nobody is hosting at A:P:
+  check the address and the port, and that the host waits for players."
+  (refused), "Nobody answered at A:P: ..." (the connect runs without
+  blocking the game, 10 s), "Cannot host on port P: another program may use
+  it. Choose another port.", the parser's ""TEXT" is no address: ..." (also
+  a host name, a leading zero), "LAN games play over IPv4 only: ..." and
+  "The port is a number from 1024 to 65535.", and the hello's update texts
+  ("Rejected: ..."). (`--join NAME` on the command line still looks a name
+  up: "Cannot find "NAME" on the network: ...".)
+- settings.ini `[lan] port` / `address` (written once used) fill the form;
+  a test run reads no settings.ini.
+- A test run hosts on loopback only (no firewall prompt, no other machine;
+  an adb tunnel reaches it), counts its `--smoke-test` frames from the
+  session's start (every machine plays the same steps, whenever its menu
+  started it) and ends there exactly; game_main logs every change of the
+  page as a `lan: ...` line (`lan: hosting on port P: Waiting for players: 1
+  of 2`, `lan: joining: ...`, `lan: playing as player n of m`, `lan: error:
+  ...`, `lan: idle`, `lan: left the LAN game: back to the title with your own
+  save`), which the menu script's `waitlog MS TEXT` waits for. Nothing typed
+  is logged: the joined address shows as `<address>` (`lan: joining:
+  Connecting to <address>:61047...`, `lan: error: "<address>" is no
+  address: ...`).
+  `DW4_MENU_HOST=port` / `DW4_MENU_JOIN=port` press the page's Host / Join
+  at frame 100.
 
 ## Controls
 
@@ -152,11 +260,13 @@ Nothing typed is logged.
 | `DW4_MENU_DEVELOPER=1` | the Developer category |
 | `DW4_MENU_TRACE=1` | `menu: focus ...`, `menu: scroll <page> <u>` (where the list settled), `menu: touch down` / `up ...`, `menu: game pad after close: ...` |
 | `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar |
-| `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test` |
+| `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test`; `waitlog MS TEXT` waits for a log line (the LAN page's) |
+| `DW4_MENU_SECTION=LAN` | the PC F1 Online tab's *LAN game* header open and in view (with `DW4_MENU_TAB=Online`) |
 
 Log lines: `menu: <Category> > <Row> = <Value>`, `menu: <Category> > <Row>:
 <action>[ (confirmed)]`, `menu: page <path>`, `menu: dialog <kind> '<title>' ->
-<answer>`, `menu: capture ...`, `menu: edit <row> start|active|commit|cancel`.
+<answer>`, `menu: capture ...`, `menu: edit <row> start|active|commit|cancel`,
+`lan: ...` (the LAN page's phase and errors, both menus).
 
 ## Checks
 
@@ -194,6 +304,31 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   that starts on a section title, the Language row's label of a pack
   without its game.tsv ("(pictures only)": run it beside the committed
   `lang/de`, the release's form).
+- The Online page against the loopback test server (`tools/online_test/run.py
+  ui console_screens console_card console_goalong`, DW4_MENU_STYLE=console
+  with Android's rules): the screens by the console's keys (log in, home,
+  Settings and Account and back, Play, the playing screen, Go offline and
+  its question), the player card (Report and a reason, Remove and its
+  question), Go along by View and by the menu with one A.
+- The LAN page: `tools/menu/scripts/l1_lan_host.txt` (the Back key, Online,
+  LAN game, the port 61046 typed, Host, the wait, the session) and
+  `l2_lan_join.txt` (the address typed, a port where nobody hosts and its
+  error under Join, then 127.0.0.1:61046) as a pair of test runs, on the PC
+  with Android's rules and on a device; both runs end with the same final
+  fingerprint. `l3_lan_running.txt` (a game runs in stag0101: *Host* asks,
+  Enter keeps *Cancel*, then Left and *Host*) and `l4_lan_leave.txt` (joins,
+  600 steps, *Leave the LAN game*: Enter keeps *Stay*, then Left and *Leave*:
+  the title) as a second pair. The PC's F1 Online tab: `run.py ui lan` drives
+  the page through ImGui with the controller's keys (the UI script's
+  `lan-form`, `lan-address` and `lan-focus` fill the form and put the focus,
+  `key pad-a` presses): a plays in stag0101 and hosts for three players (the
+  question, A on its focused *Cancel*, then Left and *Host*), b opens the
+  online screens over the title (its join closes them), tries a malformed
+  address and an empty port, edits the address on the on-screen keyboard
+  while the online screens are drawn too (one X deletes one character),
+  joins, cancels once taken as player 2 and joins again, c joins as player 3
+  and leaves (*Stay* focused, then *Leave*); a and b end with the same final
+  fingerprint.
 - C: pictures of every category and sub-page in pad and touch mode, every
   modal, the lower screen, 100 % / 300 % and Xbox prompts, the Developer
   category, with the layout check of the touch targets.
@@ -227,7 +362,9 @@ are broken after their separators).
   login; on the PC an empty password uses the remembered one, as the
   classic panel does.
 - The PC tabs and the console menu still have their own copies of a few
-  texts (the Saves summary, the Online connection lines); the predicates
+  texts (the Saves summary, the Online connection lines, the Online page's
+  screen texts: the PC's `draw_online_screens` and `console_pages.cpp`'s
+  `lobby_*` say the same, the names are shared through `online_ui.hpp`); the predicates
   (whether F1 pauses, whether the cloud backup is available, the
   randomizer's bond) are shared.
 - Import a GameCube save on Android (`load_import` reads with
