@@ -61,6 +61,20 @@ hotspot's, mobile data and a VPN only when none of those is up) and joins
 (docs/CONSOLE_MENU.md "The LAN page"); `--host` / `--join` stay the PC's
 command line.
 
+**Release 0.2.2** (round int-022, 20.11.2026: branch `int-022` merges
+`feat-android-det51`, the Data Overflow balance `fix-do-balance` and phase
+F's release pipeline `feat-android-f`; docs/ROUND_INT_022_NOTES.md) is the
+first release with the Android APK: `DW4_PC-0.2.2-android-arm64.apk` (the
+game 0.47.0, versionCode 470000, arm64-v8a, signed with the project's
+release key, whose certificate `android/release_certificate.txt` names)
+next to the Windows zip and the server zip, all three from one commit by
+`scripts/release.ps1` ([RELEASE.md](RELEASE.md), "Phase F" below). Online
+play (protocol 51), LAN play and the cloud backup work on Android as on the
+PC; a 0.2.1 client gets "Update required" from the 0.2.2 server. A device
+with one of the earlier debug test builds (the owner's Thor) changes to the
+release APK once, with a backup and an uninstall ("Release signing and the
+players" below).
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
@@ -128,7 +142,7 @@ ABIs: `arm64-v8a` (the Thor) and `x86_64` (the emulator), `c++_static`.
 | `include/dw4/sim_math.hpp`, `src/engine/sim_selftest.cpp` | `dw4::sim` (the MSL routines for every simulation and audio call, NaN and conversion rules) and the start-up self-test |
 | `tools/msl_golden.py` | Golden vectors of the MSL routines from the DOL's own instructions (a small PowerPC interpreter) |
 | `scripts/release.ps1`, `scripts/release.sh` | The release pipeline for both platforms (phase F, [RELEASE.md](RELEASE.md)) |
-| `android/release_certificate.txt` | The release key's certificate digest the pipeline checks the APK against (a placeholder until the owner creates the key), and the refused certificates |
+| `android/release_certificate.txt` | The release key's certificate digest the pipeline checks the APK against (the owner's key since 19.11.2026), and the refused certificates |
 
 SDL's Java classes (`org.libsdl.app.*`) are never kept in the repository: the
 Gradle task `copySdlJava` copies them at build time from the same SDL source
@@ -148,9 +162,12 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
 
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
-with `BUILD` 0..99 (`-Pdw4.build=N`, default 0) for a rebuild of the same
-version. 0.47.0 is 470000. Any change of the version happens in
-`CMakeLists.txt` only.
+with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
+N`) for a rebuild of the same version. 0.47.0 is 470000. Any change of the
+version happens in `CMakeLists.txt` only. The release number of the packages
+follows the server (`server/DW4Online/Directory.Build.props`, 0.2.2: the
+APK is `DW4_PC-0.2.2-android-arm64.apk`), the game shows its own version
+(0.47.0: the versionName, the start-up line, the online client's version).
 
 ## Building
 
@@ -201,24 +218,51 @@ phase F, [RELEASE.md](RELEASE.md)); `.gitignore` excludes `*.jks`,
 `*.keystore`, `*.p12`, `*.pfx`, `*signing*.properties` and
 `*keystore*.properties` (the usual `keystore.properties`).
 
-### Release signing (phase F) and the players
+Gradle properties for the native build (all optional): `-Pdw4.abis=arm64-v8a`
+(a comma-separated list; default `arm64-v8a,x86_64`), `-Pdw4.nativeJobs=N`,
+`-Pdw4.build=N`, `-Pdw4.commit=<40 hex digits>` (`DW4_PC_COMMIT`, which the
+game prints at start), `-Pdw4.pinsFile=<file>` (`DW4_ONLINE_PINS_FILE`; by
+default the root CMakeLists.txt reads `local/online_pins.txt` of the
+checkout), `-Pdw4.requirePins=true` (`DW4_ONLINE_REQUIRE_PINS`: every APK for
+players), `-Pdw4.onlineDev=true` (`DW4_ONLINE_DEV`: test builds only,
+"Online and LAN play since protocol 51"). `buildToolsVersion` is pinned to
+34.0.0 (AGP 8.7.3's default) and lint's release checks are off
+(`checkReleaseBuilds false`: `com.android.tools.lint:lint-gradle:31.7.3` is
+not in the offline Gradle user home; `lintAnalyzeRelease --offline` stops
+with "No cached version ... available for offline mode"), so
+`assembleRelease` builds offline like `assembleDebug`.
 
-Until phase F no APK goes to players: no release of the project (0.2.2
-included) carries an Android version. The APKs that exist are test builds:
-`debug` and `profile` (`initWith debug`) are debuggable and signed with the
-SDK's debug key, so anyone with the device and a USB cable reaches the app's
-files (`run-as`) and its Java side (JDWP), and through the app a remembered
-login; `release` has no signing configuration yet. The "player
-APK" of the round notes is the profile build for the owner's own device.
+### Release signing and the players
 
-Phase F, before the first APK for players: the project's own release key
-(outside the repository), RELEASE.md and the release script, and the way
-from the debug key to it. Android installs an APK over another only with
-the same key, so that step is an uninstall, and an uninstall removes the
-app's storage (`Android/data/org.dw4pc.game`: the disc copy, the saves,
-`settings.ini`) unless the system's question to keep the data
-(`hasFragileUserData`) is answered with yes: the player keeps a copy of the
-saves first (the cloud backup, or the app's folder copied to a PC over USB).
+Release 0.2.2 is the first that ships the APK to players, and only the
+release APK goes to them: `scripts/release.ps1` builds `assembleRelease`
+(not debuggable, arm64-v8a only, `-Pdw4.requirePins=true`) and signs it with
+apksigner and the project's own release key, kept outside the repository
+and never another project's key; the run compares the APK's certificate with
+`android/release_certificate.txt` and refuses the SDK's debug key
+([RELEASE.md](RELEASE.md)). Every APK before 0.2.2 was a test build, and
+`debug` and `profile` (`initWith debug`) stay test builds: debuggable and
+signed with the SDK's debug key, so anyone with the device and a USB cable
+reaches the app's files (`run-as`) and its Java side (JDWP), and through the
+app a remembered login. (The "player APK" of earlier round notes is the
+profile build for the owner's own device.)
+
+Android installs an APK over another only with the same key, so a device
+that has a debug or profile build (the owner's Thor) changes to the release
+APK once (RELEASE.md section 4 has the steps): a backup of the app's folder
+(`Android/data/org.dw4pc.game/files`: the saves, `settings.ini`, `lang/`,
+`mods/`; the disc copy can be imported again; the cloud backup holds the
+saves too), then an uninstall, which removes the app's storage. Android's
+question whether to keep the data (`hasFragileUserData`) is answered with
+no: kept data stays bound to the debug key's signature, so Android refuses
+the differently signed release APK until it is gone. Then the release APK is
+installed and started once (the first start imports the disc image), and the
+save comes back from the cloud backup or the files by `adb push` (RELEASE.md
+section 4: `run-as` is a debug build's only); the remembered online login is
+not kept (log in again). From then on every
+update is an update (`adb install -r`, or the APK opened on the device),
+which keeps the app's data.
+
 A player APK is built with `-Pdw4.requirePins=true`: the
 build stops without the server's pins (`local/online_pins.txt`, DEPLOY.md
 6.1; `DW4_ONLINE_REQUIRE_PINS` in CMake), and the build log
@@ -1862,7 +1906,15 @@ bar right of the picture (the reason is not known yet). `adb push` / `adb shell`
 - The online screens on the Thor at their window-height size (24 px text):
   the owner's judgement.
 
-## Phase C status (14.11.2026)
+## Phase C status on the feat-android line (14.11.2026)
+
+(Kept from branch `feat-android-f`, which grew from the feat-android line.
+Its merge rule was overtaken: the player's side reached main as
+`feat-android-cux` (a304d6c9, release 0.2.1), the determinism part through
+`feat-android-det51` with its own protocol bump (51, release 0.2.2); the
+items "Left" below that later rounds closed are in the sections after this
+one.)
+
 
 Both lanes of phase C are merged into feat-android: `feat-android-cdet`
 (b98f0b49, merge commit c05978f3) and `feat-android-cux` (36f03340, merge
@@ -3318,11 +3370,11 @@ other machine's LAN port), never another host.
   switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
   `Relay:LagLeaveSeconds`; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.
 
-## Phase F: the release pipeline (14.11.2026)
+## Phase F: the release pipeline (14.11.2026) and release 0.2.2
 
-Branch `feat-android-f` (from feat-android 53442c07). The whole procedure, the
-checks and the release key: [RELEASE.md](RELEASE.md). What it adds to the
-Android side:
+Branch `feat-android-f` (from feat-android 53442c07; merged for release 0.2.2
+on `int-022`, 20.11.2026). The whole procedure, the checks and the release
+key: [RELEASE.md](RELEASE.md). What it adds to the Android side:
 
 - `assembleRelease` offline, arm64-v8a only (`-Pdw4.abis`), the same commit,
   pins and third-party sources as the Windows build (the Gradle properties
@@ -3359,3 +3411,27 @@ was not touched (its gate is `-Device`, on the owner's word). Left: the
 release key (the owner's), `docs/changelog/<version>.txt` and
 `kSimMathAwaitsProtocolBump` false for a real release; the Thor's det gate and
 an update on the Thor.
+
+**Release 0.2.2** (int-022, 20.11.2026). Since those test runs the owner
+created the release key (19.11.2026; its certificate is the `release:` line
+of `android/release_certificate.txt`), protocol 51 replaced
+`kSimMathAwaitsProtocolBump` (round det51: the math self-test is the only
+gate), and int-022 fitted the pipeline to the release:
+
+- The release number follows the server (`Directory.Build.props`, 0.2.2:
+  the folder `dist/release/0.2.2`, `DW4_PC-0.2.2-windows-x64.zip`,
+  `DW4_PC-0.2.2-android-arm64.apk`, `CHANGELOG_0.2.2.txt`); the game keeps
+  its own version (0.47.0, versionCode 470000), which the APK's versionName,
+  the start-up line and the server's `Play:*ClientVersion` values use.
+- The Windows zip is `scripts/package_windows.ps1`'s (the 0.2.1 layout and
+  its content rules, docs/DEVELOPMENT.md "Release packages"); ctest and the
+  Python tests run in a test build of the same commit next to it; the PC's
+  det gate runs on the packaged `DW4_PC.exe`.
+- The server zip (`deploy/publish.ps1`) comes with every release (its
+  version is the release number); the protocol change (50 -> 51:
+  `-PreviousProtocol 50`, since 0.2.1 has no manifest of this script) makes
+  `Play:MinimumClientVersion` the new game version.
+- The emulator gate starts the AVD `dw4cux33` by default.
+
+The real run (with the key's password) is the owner's; int-022 ran the dry
+run ("Checks" in docs/ROUND_INT_022_NOTES.md).

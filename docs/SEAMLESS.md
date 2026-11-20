@@ -7612,8 +7612,9 @@ libm routing changes no offline fingerprint; the checks of section 15 hold.
 Depends on: S1-S3.
 
 Status of the determinism lane (14.11.2026, branch `feat-android-cdet`;
-merged into feat-android with the Android UX lane the same day, not into
-main or int-i1b, docs/ANDROID.md "Phase C status"): the `dw4::sim` routing is done for every simulation and audio call
+merged into feat-android with the Android UX lane the same day, docs/ANDROID.md
+"Phase C status on the feat-android line"; into main with protocol 51 through
+`feat-android-det51`, release 0.2.2): the `dw4::sim` routing is done for every simulation and audio call
 (always, not only online: the Android decision of 14.11.2026, 6.12), with
 the MSL tan, exp, log, log10 and pow from the DOL, canonical NaN in the
 hashes, fctiwz conversions, the configure check of the floating-point flags
@@ -7624,10 +7625,10 @@ r25c moves (1,748,011 -> 1,725,856 frames: one bot segment takes another
 course). The PC, the x86_64 emulator and the Thor give the same
 fingerprints on these routes, r25c's ten bot-driven segments included once
 the test bots' math went through dw4::sim as well (docs/ANDROID.md,
-"Determinism across platforms"). Open: the protocol bump
-that must come with the merge (after the I1b release), the two-machine
-test kit, the cost re-measurement on this path, mod contents in the data
-hash, the version gate.
+"Determinism across platforms"). Open then: the protocol bump
+that must come with the merge (after the I1b release; done: protocol 51,
+round det51, docs/ROUND_DET51_NOTES.md), the two-machine test kit, the cost
+re-measurement on this path, mod contents in the data hash, the version gate.
 
 ### Round S5 (r56): presence, comfort, release readiness
 

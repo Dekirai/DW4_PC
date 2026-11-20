@@ -1015,8 +1015,9 @@ with a later release that also grants `CREATE VIEW`; until then the queries abov
 ### 9.2 Migration 0013 `world` (round I1): the rooms give way to the online world
 
 Which releases carry which migration: 0.1.6 brought 0012 (section 9.1, schema 12), 0.1.7 brings 0013 (schema 13); 0.1.8
-and 0.1.9 add none; 0.2.0 brings 0014 (section 9.3, schema 14). The project's server went 0.1.4 (schema 11) -> 0.1.6
-(0012 applied at its start) -> 0.1.7 (0013) -> 0.1.8 -> 0.1.9 -> 0.2.0 (0014); a server that skips releases applies
+and 0.1.9 add none; 0.2.0 brings 0014 (section 9.3, schema 14); 0.2.1 and 0.2.2 add none. The project's server went
+0.1.4 (schema 11) -> 0.1.6 (0012 applied at its start) -> 0.1.7 (0013) -> 0.1.8 -> 0.1.9 -> 0.2.0 (0014) -> 0.2.1 -> 0.2.2;
+a server that skips releases applies
 the missing migrations in one start (all with the same backup first, section 8, and the `CREATE VIEW` right below
 before it).
 
@@ -1160,6 +1161,14 @@ in a longer session, so the relay speaks only protocol **51** and the version ga
 release (`/api/v1/status` says `"minimumProtocol":51`), (4) only then the client release for the players. The way back is
 section 8's rollback **with the two settings back to 50** before the start; a client release of protocol 51 that went out
 already is withdrawn with it (it cannot play on a server of protocol 50: `ERR protocol`).
+
+**The client release 0.2.2** goes with this server, built from the same commit by `scripts/release.ps1`
+(docs/RELEASE.md): the Windows zip `DW4_PC-0.2.2-windows-x64.zip` and, for the first time, the Android APK
+`DW4_PC-0.2.2-android-arm64.apk` (AYN Thor). Both are the game version 0.47.0 (the client version they send) with
+protocol 51; a 0.2.1 client (0.46.0, protocol 50) gets "Update required" from this server. The release's
+`manifest.json` names the server values: `Play:CurrentProtocol` and `Play:MinimumProtocol` 51, and
+`Play:CurrentClientVersion` and `Play:MinimumClientVersion` 0.47.0 (the game's version, not the release number; empty
+keeps the update notice silent and gates on the protocol alone).
 
 ## 10. Operating notes
 
