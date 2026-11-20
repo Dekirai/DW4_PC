@@ -11,7 +11,8 @@ an ImGui language selector is not implemented yet.
 This audit covers the owner's extracted `GDJEB2` data and the USA executable
 with SHA-1 `e409a88a7379ed1a536f93b0a303a0ce7cd5d877`. It does not establish
 the contents of other regional releases or the availability of translations
-from other sources. Original text buffers, font tables and local probes stay
+from other sources ([L10N_PS2.md](L10N_PS2.md) covers the PAL PlayStation 2
+release's translated packs). Original text buffers, font tables and local probes stay
 under ignored `work/`; no game text or atlas payload is distributed here.
 
 ## Corpus evidence

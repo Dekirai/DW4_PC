@@ -809,7 +809,7 @@ build without downloads), `-Jobs N` the build's parallel jobs.
 | [ORIGINAL_BASELINE.md](ORIGINAL_BASELINE.md) | The original game's systems and their state |
 | [SAVES.md](SAVES.md) | Save files, card states, GC save import, the character record |
 | [TEXTURES.md](TEXTURES.md) | Texture decoding, graphics options, texture pack format 2, `dw4_texpack` |
-| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md) | Display languages and language packs |
+| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
 | [SEAMLESS.md](SEAMLESS.md) | The online co-op design |
 | [SURVIVAL.md](SURVIVAL.md) | Data Overflow (survival mode) |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |
