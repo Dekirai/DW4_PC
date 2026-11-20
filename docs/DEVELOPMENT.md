@@ -232,8 +232,9 @@ The native source port is the active local validation scope:
   engine pieces, settings, saves, online code and tools; the tests that need
   game data take it from `DW4_TEST_DATA` and are skipped without it.
 - **Python tests** (not in CTest): `python tests/cli_tests.py
-  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`
-  and `python tests/test_verify_game.py`.
+  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`,
+  `python tests/test_verify_game.py` and `python -I tests/test_ps2_pal_import.py`
+  (the PAL PS2 text importer on synthetic ISO / AFS / IGB containers).
 - **Game checks:** hidden `--smoke-test` runs with screenshots, the automated
   story runs and the determinism references below.
 - **Server:** `dotnet test` (see [Online server](#online-server-dw4online)).

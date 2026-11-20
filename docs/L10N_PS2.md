@@ -259,13 +259,80 @@ member lists of both discs, the PS2 text, line, font, image and database
 tables, the alignment table, an aligned German catalog in `game.tsv` form and
 its lint report.
 
-## 7. Next: the importer
+## 7. The importer: `tools/l10n/ps2_pal_import.py`
 
-An importer reads the player's PS2 image (ISO 9660, AFS and IGB by offset, no
-extraction), decodes the `ger_pack` texts and database cells as above, aligns
-them with the export (`dw4_l10n export`) and writes a `game.tsv` with:
-content rows for exact, normalized, loose and elsewhere matches; fuzzy rows
-marked `fuzzy` for review; id rows for texts with several German versions; no
-memory card rows; squeeze flags where the lint asks for them, and the rows the
-lint rejects left out (the fan catalog or English stays there). Its tests use
-synthetic ISO / AFS / IGB fixtures only.
+A player who owns the PAL PS2 disc builds the German catalog from their own
+image; the repository holds only the tool:
+
+    python -I tools/l10n/ps2_pal_import.py --iso <the PS2 image> --data <extracted GC disc> \
+        --source work/l10n/source/game_en.tsv --lang de --fan local/lang/de/game_fan.tsv \
+        --out local/lang/de/game.tsv --report work/l10n_ps2/out/de_report.txt \
+        --l10n-tool build/Game/dw4_l10n.exe [--language-ini "Deutsch (PAL-Übersetzung)"] \
+        [--accept-reworded] [--low-priority]
+
+* **Inputs.** `--iso` is read in place (sections 1 to 3: the ISO 9660 root,
+  the AFS tables, the IGB documents by offset; nothing is extracted or written
+  next to it). `--data` is the extracted GameCube disc every l10n tool takes:
+  its `usa_pack` objects and database cells are the catalog texts' sources.
+  `--source` is the export (`dw4_l10n export`, [L10N.md](L10N.md) section 5).
+  `--fan` is the catalog to keep where the disc has no usable text (back the
+  fan translation up as `game_fan.tsv` before writing `game.tsv` over it).
+  Standard library only; `--low-priority` runs it and `dw4_l10n` at idle
+  priority. The whole run takes seconds.
+* **Matching** (section 4): per catalog text, the PS2 `eng` text at its
+  sources: exact, normalized, loose, elsewhere, or **platform wording** (the
+  PS2 only added "button" / "buttons" / "stick" / "the" after a button glyph,
+  so the translation says the same). The translation is the language pack's
+  text at the matched places; several different ones give the content row
+  (the most frequent; a tie keeps the export's first place) plus
+  `<stage>/<mswkName>` id rows for the places with another one (pack strings
+  only: a database text has one translation).
+* **Left to the fan catalog** (English where it has no row): memory card texts
+  (the PAL ones describe the PS2 card), card names (not translated on the
+  disc), texts the PS2 **reworded** (fuzzy; `--accept-reworded` takes them
+  anyway), texts with no counterpart or another text at their place, texts
+  with kana or kanji cells left after the glyph-slot decoding (platform
+  terms), a text that lost the `:` the game appends a value to, and texts the
+  lint rejects. A string is never mixed: it is the official text or the fan
+  row as a whole. Fan rows for texts outside the export stay.
+* **Codes.** Glyph slots become their letters, CR LF `{BR}`, the button and
+  icon glyphs their tokens, `あ` / `い` `/` / `;` (the Italian and Spanish packs'
+  slash cell `・` too), database bytes go through the game's Shift-JIS table.
+* **Layout** (with `--l10n-tool`): `dw4_l10n wrap` then `lint --all`, repeated
+  until nothing changes. A wrap is taken for an official text only when it
+  moves line breaks and nothing else, and never one that joins a word the text
+  hyphenates at a line break ("Haus-{BR}tür" would read
+  "Haus- tür"); a text that fits only with a squeeze gets the lint's
+  `squeeze=` flag; an error (too wide, too many lines, other button / icon
+  tokens than the English, a missing glyph) moves the content row to the next
+  official variant or to the fan row, and drops an id row. The wording is
+  never edited. The final lint report is written beside the report
+  (`--lint-report`).
+* **Output.** `game.tsv` with the export's revision; the notes column says
+  `ps2 <match>` or `fan ...`. The report (`--report`, default
+  `<out>.report.txt`) lists every catalog text with its origin and reason, the
+  counts, database codes outside the game table, characters the font lacks,
+  the moved line breaks, the refused wraps, the squeezes and the rejections.
+  Both are derived from the game: keep them local. `--language-ini NAME`
+  writes `language.ini` beside the output: the committed one
+  (`data/lang/<code>/`) with another name, which the build copies over it
+  (`cmake/copy_lang.cmake` copies `local/lang/<code>/*.ini` after `data/`).
+* **Spanish and Italian.** `--lang es` / `--lang it` run the same path (no fan
+  catalog: English where the disc has nothing usable); with `--language-ini`
+  they become local packs of their own (`local/lang/es/`, `local/lang/it/`).
+* **Tests**: `python -I tests/test_ps2_pal_import.py` builds ISO 9660, AFS and
+  IGB containers with made-up strings in memory (no game data).
+
+On the owner's disc (corpus `44d775ae...`, 4,512 texts): German 4,286 official
+(4,266 exact, 1 normalized, 1 loose, 18 platform wording), 226 fan (138 memory
+card, 39 reworded, 24 card names, 24 rejected by the lint, 1 lost `:`), none
+English; 31 id rows; 7 texts with moved line breaks, 1 refused wrap, 90
+squeeze flags (68 of them 0.97 to 0.99, 6 at 0.90). Lint of the result: 4,403
+OK, 93 squeezed, 50 warnings (26 other leading or trailing `{BR}`s than the
+English and 23 other numbers, 2 of them both; 3 fan rows outside the corpus),
+no errors. The 24 rejected official texts: 6 with other button / icon tokens
+than the English (one lost its START glyph), 16 too wide for their box (status
+labels, staff names, equipment lines), 2 with a line more than their one-line
+box. Italian: 4,295 official, 217 English (16 rejected: 8 tokens, 8 too wide);
+Spanish: 4,224 official, 288 English (87 rejected: 71 tokens or their order,
+16 too wide); both lint clean.
