@@ -1021,7 +1021,7 @@ void finale(const std::filesystem::path& data) {
         {
             const int full = std::min(t.alive_cap, int(OverflowDirector::knots(t.alive_at, director.run_seconds() / 60.0)));
             check(director.guardian_bar(engine) && director.alive_target() == int(double(full) * 0.5), "the finale's share holds past guardian_half_steps");
-            // form_finale_taken: x 0.25 in the finale in place of form_taken's x 0.5.
+            // form_finale_taken: x 0.25 in the finale in place of form_taken's x 0.5 (the run's path; (2b) the table).
             const double in_finale = run.rules->damage.taken_factor / director.damage_factor(director.run_seconds() / 60.0);
             check(std::abs(in_finale - 0.25) < 0.02, "form_finale_taken in place of form_taken in the finale (" + std::to_string(in_finale) + ")");
         }
@@ -1062,6 +1062,45 @@ void finale(const std::filesystem::path& data) {
         check(director.guardians_defeated().empty(), "no Guardian fell");
         for (int i = 0; i < 300 && director.screen() != Screen::results; ++i) run_step(run, false);
         check(director.screen() == Screen::results && !director.return_gate_open(), "the results come without a return gate");
+    }
+    // (2b) The forms' late factors, RunConfig's one table (SURVIVAL.md 4.8):
+    // each column stands alone, a form not named takes x 1 there.
+    {
+        const RunConfig d;
+        const auto from = std::uint64_t(d.tuning.form_taken_from);
+        const auto taken = [&](const char* form, bool finale, std::uint64_t step) {
+            RunConfig c = d;
+            c.form = form;
+            return OverflowDirector::form_taken_factor(c, finale, step);
+        };
+        struct Row {
+            const char* form;
+            float early, late, finale, dealt; // taken before 9:00, from 9:00, in the finale; on the finale's Guardian
+        };
+        for (const Row& row : {Row{"p_agumon", 1.0f, 1.0f, 1.0f, 0.85f}, Row{"p_dorumon", 1.0f, 1.0f, 0.75f, 1.2f},
+                               Row{"p_vmon", 1.0f, 0.80f, 0.80f, 1.8f}, Row{"p_girumon", 1.0f, 0.85f, 1.0f, 1.0f}}) {
+            const auto dealt = d.form_finale.find(row.form);
+            check(taken(row.form, false, from - 1) == row.early && taken(row.form, false, from) == row.late &&
+                      taken(row.form, true, from) == row.finale && (dealt != d.form_finale.end() ? dealt->second : 1.0f) == row.dealt,
+                  std::string("the late factors of ") + row.form + ": " + std::to_string(row.early) + " / " + std::to_string(row.late) + " / " +
+                      std::to_string(row.finale) + " taken, " + std::to_string(row.dealt) + " on the finale's Guardian");
+        }
+        // Every form named is a Rookie (a misspelt key would quietly be x 1).
+        for (const auto* map : {&d.form_taken, &d.form_finale_taken, &d.form_finale})
+            for (const auto& [form, factor] : *map) check(playable_form(form) && factor > 0.0f, "a late factor of a playable form (" + form + ")");
+        // Each column alone: a form named only in form_taken takes x 1 in the
+        // finale (form_finale_taken=none is x 1 there), one named only in
+        // form_finale_taken x 1 before it.
+        RunConfig only_taken = d, only_finale = d;
+        only_taken.form = only_finale.form = "p_agumon";
+        only_taken.form_taken = {{"p_agumon", 0.5f}};
+        only_taken.form_finale_taken.clear();
+        only_finale.form_taken.clear();
+        only_finale.form_finale_taken = {{"p_agumon", 0.25f}};
+        check(OverflowDirector::form_taken_factor(only_taken, false, from) == 0.5f && OverflowDirector::form_taken_factor(only_taken, true, from) == 1.0f,
+              "form_taken alone: x 0.5 from 9:00, x 1 in the finale");
+        check(OverflowDirector::form_taken_factor(only_finale, false, from) == 1.0f && OverflowDirector::form_taken_factor(only_finale, true, from) == 0.25f,
+              "form_finale_taken alone: x 1 before the finale, x 0.25 in it");
     }
     // (3) The Awakening by a set skill, its burst, the Drain Ram's hook in
     // BLTgetDamageValue, the finale's clear and the Violet Ring's return gate.
