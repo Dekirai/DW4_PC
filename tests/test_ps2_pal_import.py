@@ -201,28 +201,52 @@ CRLF = "\r\n"
 A_BUTTON = "≪"
 
 
-def build_discs(tmp):
+# (GameCube English, PS2 English, PAL German) per text of stg01 beyond the basic ones: memory card
+# texts, numbers, Greek letters, button tokens, a function word change.
+EXTRA = [
+    ("mswkM1", "Save now?", "Save now?", "Jetzt sichern?"),                       # memory card, same English
+    ("mswkM2", "Insert the card.", "Insert the Memory Card (8MB).", "Karte rein."),  # memory card, other English
+    ("mswkM3", "Log in", "Log in", " "),                                          # memory card, only a blank
+    ("mswk10", "You got 15000 BITS!", "You got 15000 BITS!", "Du hast 1500 BITS!"),
+    ("mswk11", "Sword " + "ε" + " here", "Sword ε here", "Schwert δ hier"),
+    ("mswk12", "Buy it?", "Buy it?", "Verkaufen?"),
+    ("mswk13", "Go with " + A_BUTTON, "Go with " + A_BUTTON, "Los mit"),           # lost its button glyph
+    ("mswk14", "When it rains, it pours", "As it rains, it pours", "Wenn es regnet"),
+    ("mswk15", "Got 20000 BITS in five tries", "Got 20000 BITS in five tries", "20.000 BITS in 5 Versuchen"),
+]
+EXTRA_SOURCE = [("Save now?", "memcard"), ("Insert the card.", "memcard"), ("Log in", "memcard"),
+                ("You got 15000 BITS!", "dialog"), ("Sword ε here", "dialog"), ("Buy it?", "dialog"),
+                ("Go with {A}", "dialog"), ("When it rains, it pours", "dialog"),
+                ("Got 20000 BITS in five tries", "dialog")]
+EXTRA_FAN = [("Insert the card.", "Fan Karte rein", "", ""), ("Log in", "Fan Login", "", ""),
+             ("You got 15000 BITS!", "Fan 15000", "", ""), ("Sword ε here", "Fan Schwert ε", "", ""),
+             ("Go with {A}", "Fan los {A}", "", "")]
+
+
+def build_discs(tmp, ger_as_english=False, gc_variant="usa"):
     gc = {
         "stg01": {"FONT01": [("mswk1", "Plain line one"), ("mswk2", "Press " + A_BUTTON + " now"),
                              ("mswk3", "Two" + CRLF + "lines"), ("mswk4", "Same words"),
                              ("mswk5", "Card slot text"), ("mswk6", "The cat sat on the mat today"),
-                             ("mswk7", "Odd glyphs here"), ("mswk9", "Value:")]},
-        "stg02": {"FONT01": [("mswk4", "Same words"), ("mswk8", "Only on the cube")]},
+                             ("mswk7", "Odd glyphs here"), ("mswk9", "Value:")] + [(n, g) for n, g, _, _ in EXTRA]},
+        "stg02": {"FONT01": [("mswk4", "Same words"), ("mswk8", "Only on the cube"), ("mswk12", "Buy it?")]},
     }
     eng = {
         "stg01": {"FONT01": [("mswk1", "Plain line one"), ("mswk2", "Press " + A_BUTTON + " button now"),
                              ("mswk3", "Two" + CRLF + "lines"), ("mswk4", "Same words"),
                              ("mswk5", "Card slot text"), ("mswk6", "The dog sat on the mat today"),
-                             ("mswk7", "Odd glyphs here"), ("mswk9", "Value:")]},
-        "stg02": {"FONT01": [("mswk4", "Same words")]},
+                             ("mswk7", "Odd glyphs here"), ("mswk9", "Value:")] + [(n, e) for n, _, e, _ in EXTRA]},
+        "stg02": {"FONT01": [("mswk4", "Same words"), ("mswk12", "Buy it?")]},
     }
     ger = {
         "stg01": {"FONT01": [("mswk1", "Schlichte Zeile " + SLOT_AE), ("mswk2", "Dr" + "按" + "cke " + A_BUTTON + " jetzt"),
                              ("mswk3", "Zwei" + CRLF + "Zeilen"), ("mswk4", "Gleiche Worte"),
                              ("mswk5", "Kartenん"), ("mswk6", "Der Hund"),
-                             ("mswk7", "Seltsam ん"), ("mswk9", "Wert")]},
-        "stg02": {"FONT01": [("mswk4", "Andere Worte")]},
+                             ("mswk7", "Seltsam ん"), ("mswk9", "Wert")] + [(n, d) for n, _, _, d in EXTRA]},
+        "stg02": {"FONT01": [("mswk4", "Andere Worte"), ("mswk12", "Kaufen?")]},
     }
+    if ger_as_english:  # a disc whose language packs are English copies
+        ger = eng
     db_cols = ["LABEL", "NAME", "TXT"]
     gc_db = {"weapon": (db_cols, [[b"k0", b"Stick of Wood", b"Hits things"]])}
     eng_db = {"weapon": (db_cols, [[b"k0", b"Stick of Wood", b"Hits things"]])}
@@ -230,7 +254,7 @@ def build_discs(tmp):
     # GameCube: an extracted folder.
     gc_members, gc_paths = [], {}
     for stage, fonts in gc.items():
-        gc_paths["%s/separate/usa_pack.igb" % stage] = (0, len(gc_members))
+        gc_paths["%s/separate/%s_pack.igb" % (stage, gc_variant)] = (0, len(gc_members))
         gc_members.append(pack_igb(fonts, gc_db if stage == "stg01" else None))
     folder = Path(tmp) / "gc" / "files"
     folder.mkdir(parents=True)
@@ -252,13 +276,15 @@ def build_discs(tmp):
         ("Card slot text", "memcard", "stg01/mswk5"), ("The cat sat on the mat today", "dialog", "stg01/mswk6"),
         ("Odd glyphs here", "dialog", "stg01/mswk7"), ("Only on the cube", "dialog", "stg02/mswk8"),
         ("Stick of Wood", "db_name", "db:weapon:0:NAME"), ("Hits things", "db_txt", "db:weapon:0:TXT"),
-        ("Blue Card", "card", "db:card:0:NAME"), ("Value:", "ui_status", "stg01/mswk9")))
+        ("Blue Card", "card", "db:card:0:NAME"), ("Value:", "ui_status", "stg01/mswk9")) +
+        tuple((e, c, "stg01/" + n) for (e, c), (n, _, _, _) in zip(EXTRA_SOURCE, EXTRA)))
     source.write_text(head + body, encoding="utf-8")
     fan = Path(tmp) / "fan.tsv"
     fan.write_text("# fan\nid\tenglish\ttranslation\tflags\tnotes\n" + "".join("\t%s\t%s\t%s\t%s\n" % r for r in (
         ("Plain line one", "Fan eins", "", ""), ("Card slot text", "Fan Karte", "", "a note"),
         ("The cat sat on the mat today", "Fan Katze", "squeeze=0.95", ""), ("Odd glyphs here", "Fan seltsam", "", ""),
-        ("Blue Card", "Blaue Karte", "", ""), ("Lv", "St", "", ""), ("Value:", "Wert:", "", ""))), encoding="utf-8")
+        ("Blue Card", "Blaue Karte", "", ""), ("Lv", "St", "", ""), ("Value:", "Wert:", "", "")) + tuple(EXTRA_FAN)),
+        encoding="utf-8")
     return Path(tmp) / "gc", Path(tmp) / "ps2.iso", source, fan
 
 
@@ -291,6 +317,39 @@ class TextTests(unittest.TestCase):
         self.assertFalse(imp.only_breaks_moved("one two", "one too"))
         self.assertFalse(imp.only_breaks_moved("eine Haus-{BR}tür", "eine{BR}Haus- tür"))
         self.assertTrue(imp.only_breaks_moved("eine Haus-{BR}tür hier", "eine{BR}Haus-{BR}tür hier"))
+        # A hyphenated compound or a number after the hyphen: never written apart.
+        self.assertFalse(imp.only_breaks_moved("Die Digimon-{BR}Daten", "Die{BR}Digimon- Daten"))
+        self.assertFalse(imp.only_breaks_moved("Ab Level-{BR}2 hier", "Ab{BR}Level- 2 hier"))
+        self.assertTrue(imp.only_breaks_moved("Die Digimon-{BR}Daten", "Die{BR}Digimon-Daten"))
+        # Blank lines and leading / trailing breaks are layout the text keeps.
+        self.assertFalse(imp.only_breaks_moved("Eins{BR}{BR}zwei drei", "Eins{BR}zwei{BR}drei"))
+        self.assertFalse(imp.only_breaks_moved("Eins zwei{BR}", "Eins{BR}zwei"))
+        self.assertTrue(imp.only_breaks_moved("Eins{BR}{BR}zwei drei{BR}", "Eins{BR}{BR}zwei{BR}drei{BR}"))
+
+    def test_wording(self):
+        self.assertTrue(imp.minor_wording("It is a useful move", "It is an useful move"))
+        self.assertTrue(imp.minor_wording("When skills rise, ranks rise", "As skills rise, ranks rise"))
+        self.assertFalse(imp.minor_wording("Do you want to buy it?", "Do you want to sell it?"))
+        self.assertFalse(imp.minor_wording("same", "same"))
+        self.assertEqual(imp.loose("How cliché!"), imp.loose("how cliche"))
+
+    def test_numbers_and_letters(self):
+        agree = lambda e, t: imp.numbers_agree(e, t, "de")
+        self.assertFalse(agree("Got {BR}15000 BITS!", "Hat{BR}1500 BITS erhalten!"))
+        self.assertFalse(agree("Open Map{BR}Bridge F2", "Karte{BR}Brücke F3"))
+        self.assertFalse(agree("Yellow: +101 - +500", "Gelb: +101 - +501"))
+        self.assertTrue(agree("if you have 1000000 BITS", "Für 1.000.000 BITS"))
+        self.assertTrue(agree("It took five minutes.", "Es dauerte 5 Minuten."))
+        self.assertTrue(agree("In the 10 cages", "In den zehn Käfigen"))
+        self.assertTrue(agree("Force No. 07", "Truppe Nr. 7."))
+        self.assertTrue(agree("the Number One member", "das Nr. 1 Mitglied"))
+        self.assertTrue(agree("my {BR}{I_ARMOR2}BIT Board", "mein {BR}BIT-Board"))  # a token is no number
+        self.assertTrue(imp.numbers_agree("Skill 2500, nontransferable", "Hab. 2.500, no transferible", "es"))
+        self.assertTrue(imp.numbers_agree("for{BR}40 years.", "Sono quarant'anni", "it"))
+        self.assertFalse(imp.numbers_agree("Mecha Rogue 05", "Mecca-bandito 04", "it"))
+        self.assertEqual(imp.greek("Long Sword ε."), ["ε"])
+        self.assertNotEqual(imp.greek("Long Sword ε."), imp.greek("Langschwert δ."))
+        self.assertEqual(imp.glyph_tokens("{A}{BR}x {I_DATA}{TAB}"), ["A", "I_DATA"])
 
 
 class ContainerTests(unittest.TestCase):
@@ -303,9 +362,19 @@ class ContainerTests(unittest.TestCase):
         good = pack_igb({"F": [("m1", "Hi")]})
         for bad in (good[:40], good[:40] + b"\0\0\0\0" + good[44:], good[:44] + struct.pack("<I", 0xA0000005) + good[48:],
                     good[:len(good) // 2]):
-            with self.subTest(size=len(bad)), self.assertRaises((imp.FormatError, struct.error)):
-                doc = imp.Igb(bad)
-                imp.pack_texts(doc)
+            with self.subTest(size=len(bad)), self.assertRaises(imp.FormatError):
+                imp.pack_texts(imp.Igb(bad))
+        # Every size / count word of the header set to 0, 1 or a huge value: parsed or a FormatError,
+        # never another exception (the object type table's size at 0 raised struct.error).
+        with self.assertRaises(imp.FormatError):
+            imp.Igb(good[:8] + struct.pack("<I", 0) + good[12:])
+        for word in range(10):
+            for value in (0, 1, 0xFFFFFFF0):
+                with self.subTest(word=word, value=value):
+                    try:
+                        imp.pack_texts(imp.Igb(good[:4 * word] + struct.pack("<I", value) + good[4 * word + 4:]))
+                    except imp.FormatError:
+                        pass
 
     def test_iso_afs_catalog(self):
         member = pack_igb({"F": [("m1", "Hi")]})
@@ -321,14 +390,19 @@ class ContainerTests(unittest.TestCase):
 
 
 class ImportTests(unittest.TestCase):
-    def run_import(self, *extra):
+    def run_import(self, *extra, files=None, **discs):
+        """main() on the synthetic discs; files: {name: text} written into the temp folder first
+        (an argument 'TMP/<name>' names one)."""
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        gc, image, source, fan = build_discs(tmp)
+        gc, image, source, fan = build_discs(tmp, **discs)
+        for name, text in (files or {}).items():
+            (Path(tmp) / name).write_text(text, encoding="utf-8")
         out = Path(tmp) / "out" / "game.tsv"
+        args = ["--iso", str(image), "--data", str(gc), "--source", str(source), "--fan", str(fan),
+                "--out", str(out), "--report", str(Path(tmp) / "report.txt")]
         with contextlib.redirect_stdout(io.StringIO()):
-            imp.main(["--iso", str(image), "--data", str(gc), "--source", str(source), "--fan", str(fan),
-                      "--out", str(out), "--report", str(Path(tmp) / "report.txt")] + list(extra))
+            self.status = imp.main(args + [a.replace("TMP", tmp) for a in extra])
         rows = [l.split("\t") for l in out.read_text(encoding="utf-8").split("\n")
                 if l and not l.startswith("#") and not l.startswith("id\t")]
         return tmp, {(r[0], r[1]): r for r in rows}, (Path(tmp) / "report.txt").read_text(encoding="utf-8")
@@ -357,10 +431,94 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(get("Same words", "stg02/mswk4"), "Andere Worte")
         self.assertIn("reworded on the PS2: The dog sat on the mat today", report)
         self.assertIn("platform or CJK cells: U+3093", report)
+        # Memory card texts: official where the PS2 English is the same and the German is a text.
+        self.assertEqual(get("Save now?"), "Jetzt sichern?")
+        self.assertEqual(get("Insert the card."), "Fan Karte rein")
+        self.assertEqual(get("Log in"), "Fan Login")
+        self.assertIn("no ger text at its place", report)
+        # Other numbers, another Greek letter or a lost button glyph: the fan row; written-out
+        # numbers and thousands separators are the same numbers.
+        self.assertEqual(get("You got 15000 BITS!"), "Fan 15000")
+        self.assertEqual(get("Sword ε here"), "Fan Schwert ε")
+        self.assertEqual(get("Go with {A}"), "Fan los {A}")
+        self.assertEqual(get("Got 20000 BITS in five tries"), "20.000 BITS in 5 Versuchen")
+        self.assertIn("other numbers than the English", report)
+        self.assertIn("other Greek rank letters than the English", report)
+        self.assertIn("other button / icon tokens than the English", report)
+        # 'When' -> 'As' on the PS2 keeps the translation.
+        self.assertEqual(get("When it rains, it pours"), "Wenn es regnet")
+        self.assertTrue(rows[("", "When it rains, it pours")][4].startswith("ps2 minor_wording"))
+        # The texts with several translations are listed for a look.
+        self.assertIn("Buy it?\tcontent row\tVerkaufen?\tstg01/mswk12", report)
+        self.assertIn("Buy it?\tid rows\tKaufen?\tstg02/mswk12", report)
+        self.assertEqual(self.status, 0)
 
     def test_accept_reworded(self):
         _, rows, _ = self.run_import("--accept-reworded")
         self.assertEqual(rows[("", "The cat sat on the mat today")][2], "Der Hund")
+
+    def test_overrides(self):
+        _, rows, report = self.run_import("--overrides", "TMP/over.tsv", files={"over.tsv": (
+            "# a comment\nBuy it?\tplace:stg02/mswk12\nYou got 15000 BITS!\tofficial\nSame words\tfan\n"
+            "Not a text\tfan\n")})
+        self.assertEqual(rows[("", "Buy it?")][2:], ["Kaufen?", "", "ps2 override"])
+        self.assertNotIn(("stg01/mswk12", "Buy it?"), rows)
+        self.assertNotIn(("stg02/mswk12", "Buy it?"), rows)
+        self.assertEqual(rows[("", "You got 15000 BITS!")][2], "Du hast 1500 BITS!")
+        self.assertNotIn(("", "Same words"), rows)  # the fan row: there is none, so English
+        self.assertNotIn(("stg02/mswk4", "Same words"), rows)
+        self.assertIn("Not a text\tfan\tnot in the export", report)
+        with self.assertRaises(imp.FormatError):
+            self.run_import("--overrides", "TMP/bad.tsv", files={"bad.tsv": "Buy it?\tsell\n"})
+
+    def test_glossary(self):
+        _, rows, report = self.run_import("--glossary", "TMP/terms.tsv", files={"terms.tsv": (
+            "# fan term -> official term\nKatze\tKater\nKarte\\b\tKärtchen\n^St$\tStufe\n")})
+        self.assertEqual(rows[("", "The cat sat on the mat today")][2:4], ["Fan Kater", "squeeze=0.95"])
+        self.assertTrue(rows[("", "The cat sat on the mat today")][4].endswith("glossary"))
+        self.assertEqual(rows[("", "Card slot text")][2], "Fan Kärtchen")  # a memory card fan row
+        self.assertEqual(rows[("", "Blue Card")][2], "Blaue Karte")       # card names stay
+        self.assertEqual(rows[("", "Lv")][2], "St")                       # rows outside the export stay
+        self.assertEqual(rows[("", "Plain line one")][2], "Schlichte Zeile ä")  # official rows stay
+        self.assertIn("\tThe cat sat on the mat today\tFan Katze\tFan Kater", report)
+
+    def test_refuses_wrong_inputs(self):
+        with self.assertRaisesRegex(imp.FormatError, "English copies"):
+            self.run_import(ger_as_english=True)
+        with self.assertRaisesRegex(imp.FormatError, "lacks"):
+            self.run_import(gc_variant="eng")  # a GameCube folder without usa packs
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        gc, image, source, fan = build_discs(tmp)
+        base = ["--iso", str(image), "--data", str(gc), "--source", str(source)]
+        with self.assertRaisesRegex(imp.FormatError, "same file"):
+            imp.main(base + ["--fan", str(fan), "--out", str(fan)])
+        out = Path(tmp) / "game.tsv"
+        with contextlib.redirect_stdout(io.StringIO()):
+            imp.main(base + ["--fan", str(fan), "--out", str(out)])
+        with self.assertRaisesRegex(imp.FormatError, "rows this tool wrote"):  # its own output as --fan
+            imp.main(base + ["--fan", str(out), "--out", str(Path(tmp) / "again.tsv")])
+
+    def test_exit_status(self):
+        """Exit 1 when the final lint does not pass (a stand-in for dw4_l10n)."""
+        def fake(args, log):
+            catalog = args[args.index("--catalog") + 1]
+            if args[1] == "wrap":
+                shutil.copyfile(catalog, args[args.index("--out") + 1])
+                return "wrap"
+            with open(args[args.index("--report") + 1], "w", encoding="utf-8") as f:
+                f.write("summary: x\n")
+            return "summary: x\nresult: passed" if "--all" in args else "summary: x\nresult: FAILED"
+
+        original = imp.run_tool
+        imp.run_tool = fake
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.run_import("--l10n-tool", "tool")
+        finally:
+            imp.run_tool = original
+        self.assertEqual(self.status, 1)
+        self.assertIn("did not pass", err.getvalue())
 
     def test_language_ini(self):
         tmp, _, _ = self.run_import("--language-ini", "Deutsch (PS2)")
@@ -396,7 +554,8 @@ class ImportTests(unittest.TestCase):
                         f.write("\t".join(r) + "\n")
                 return "wrap"
             lines, report = {}, args[args.index("--report") + 1]
-            text = open(catalog, encoding="utf-8").read().split("\n")
+            with open(catalog, encoding="utf-8") as f:
+                text = f.read().split("\n")
             for n, line in enumerate(text, 1):
                 c = line.split("\t")
                 if len(c) < 3 or line.startswith("#") or c[0] == "id":

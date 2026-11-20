@@ -4,9 +4,9 @@ PlayStation 2 release (SLES-53405: English, German, Spanish, Italian).
 
     python -I tools/l10n/ps2_pal_import.py --iso <the player's PS2 image> \
         --data <extracted GameCube disc> --source work/l10n/source/game_en.tsv \
-        --lang de [--fan local/lang/de/game_fan.tsv] --out local/lang/de/game.tsv \
-        [--l10n-tool build/Game/dw4_l10n.exe] [--report FILE] [--accept-reworded] \
-        [--language-ini NAME] [--low-priority]
+        --lang de --fan local/lang/de/game_fan.tsv --out local/lang/de/game.tsv \
+        --l10n-tool build/Game/dw4_l10n.exe [--overrides FILE] [--glossary FILE] \
+        [--report FILE] [--accept-reworded] [--language-ini NAME] [--low-priority]
 
 docs/L10N_PS2.md describes the formats and the method; in short:
 
@@ -19,19 +19,26 @@ docs/L10N_PS2.md describes the formats and the method; in short:
   its sources on the PS2 `eng` pack; when that English is the same (exactly,
   or after quote / white space normalization, or in letters and digits; or
   the same text stands elsewhere on the disc; or the PS2 only added the
-  words "button" / "stick" / "the" after a button glyph), the language pack's
-  text at the same place is taken. Several different translations of one
-  English text give a content row (the most frequent one) and
-  `<stage>/<mswkName>` id rows for the others.
-* Left to the --fan catalog (else English): memory card texts (the PAL ones
-  describe the PS2 card), card names (no translation on the disc), texts the
-  PS2 reworded (unless --accept-reworded), texts without a counterpart, texts
-  with platform cells or characters the port cannot draw, and texts the lint
-  rejects. A string is never mixed: it is the official text or the fan text.
+  words "button" / "stick" / "the" after a button glyph, or changed an
+  article or "when" / "as"), the language pack's text at the same place is
+  taken. Several different translations of one English text give a content
+  row (the most frequent one) and `<stage>/<mswkName>` id rows for the others.
+* Left to the --fan catalog (else English): memory card texts whose PS2
+  English differs (the PAL ones describe the PS2 card), card names (no
+  translation on the disc), texts the PS2 reworded (unless --accept-reworded),
+  texts without a counterpart, texts with platform cells, other button / icon
+  tokens, other numbers or other Greek rank letters than the English, and
+  texts the lint rejects. A string is never mixed: it is the official text or
+  the fan text.
+* --overrides (a local list: English text, then `fan`, `official` or
+  `place:<id>`) settles single texts by hand; --glossary (local: regular
+  expression, then replacement) puts the official terms into the fan rows
+  that stand in for official texts.
 * With --l10n-tool the catalog goes through `dw4_l10n wrap` and `lint`: an
   official text keeps its words; only its line breaks move where a box needs
   it (never through a hyphenated word), then a squeeze flag where the lint
   asks for one; a text that still does not pass falls back to the fan row.
+  The exit status is 1 when the final lint does not pass.
 
 The notes column says where a row came from (`ps2 <match>` or `fan`); the
 --report file lists every decision. Everything this tool writes is derived
@@ -46,6 +53,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 SECTOR = 2048
 MAX_MEMBER = 64 * 1024 * 1024
@@ -162,6 +170,12 @@ class Igb:
     references, object fields (parsed on demand) and memory blocks."""
 
     def __init__(self, data):
+        try:
+            self._parse(data)
+        except struct.error as e:  # a field that runs past its buffer
+            raise FormatError('IGB: truncated (%s)' % e) from None
+
+    def _parse(self, data):
         if len(data) < 48:
             raise FormatError('IGB: no header')
         if struct.unpack_from('<I', data, 40)[0] == 0xFADA:
@@ -179,6 +193,8 @@ class Igb:
         flags = version_flags & 0xFFFF0000
         if ftype_count > 4096 or otype_count > 65536 or entry_count > 1 << 20 or object_count > 1 << 20:
             raise FormatError('IGB: counts over the limits')
+        if ftype_size < 12 * ftype_count or otype_size < 24 * otype_count:
+            raise FormatError('IGB: type tables smaller than their counts')
         # Field types.
         block = self._slice(48, ftype_size)
         names = 12 * ftype_count
@@ -654,29 +670,113 @@ def norm(text):
     return re.sub(r'\s+', ' ', text).strip()
 
 
+def unaccent(text):
+    """Letters without their accents ('cliché' -> 'cliche')."""
+    return ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c))
+
+
 def loose(text):
-    return re.sub(r'[^0-9a-z]+', '', norm(text).lower())
+    return re.sub(r'[^0-9a-z]+', '', unaccent(norm(text)).lower())
 
 
 PLATFORM_WORDS = {'button', 'buttons', 'stick', 'the'}
+# Words whose exchange does not change what a text says ('a' -> 'an', 'When ... increase' ->
+# 'As ... increase'): a PS2 correction of them keeps the translation.
+FUNCTION_WORDS = {'a', 'an', 'the', 'when', 'as'}
 
 
 def words(text):
     return [w.lower() for w in re.findall(r"\{[A-Z0-9_]+\}|[0-9A-Za-z'À-ÿ°]+", norm(text))]
 
 
+def word_changes(gc, ps2):
+    """The difflib opcodes (op, GameCube words, PS2 words) that differ, or None when equal."""
+    a, b = words(gc), words(ps2)
+    if a == b:
+        return None
+    return [(op, a[i1:i2], b[j1:j2]) for op, i1, i2, j1, j2 in
+            difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != 'equal']
+
+
 def platform_wording(gc, ps2):
     """True when the PS2 English only adds 'button(s)' / 'stick' / 'the' to the GameCube English
     (it names the PS2 pad's buttons after their glyphs)."""
-    a, b = words(gc), words(ps2)
+    changes = word_changes(gc, ps2)
+    return changes is not None and all(op == 'insert' and set(new) <= PLATFORM_WORDS for op, _, new in changes)
+
+
+def minor_wording(gc, ps2):
+    """True when the PS2 English only exchanges, adds or drops single function words ('a' / 'an',
+    'when' / 'as'): the same statement, so the same translation."""
+    changes = word_changes(gc, ps2)
+    return changes is not None and all(len(old) <= 1 and len(new) <= 1 and set(old + new) <= FUNCTION_WORDS
+                                       for _, old, new in changes)
+
+
+GLYPH_NAMES = set(TOKENS.values())
+
+
+def glyph_tokens(text):
+    """The button / icon tokens of a token-form text in order (the engine rejects a row whose
+    sequence differs from its English text's)."""
+    return [t for t in re.findall(r'\{([A-Z0-9_]+)\}', text) if t in GLYPH_NAMES]
+
+
+# Number words of the English and of the translations, for the number check (a number written out
+# on one side and in digits on the other is the same number).
+NUMBER_WORDS = {
+    'en': {'one': 1, 'once': 1, 'first': 1, 'two': 2, 'twice': 2, 'second': 2, 'three': 3, 'third': 3,
+           'four': 4, 'fourth': 4, 'five': 5, 'fifth': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9,
+           'ten': 10, 'eleven': 11, 'twelve': 12},
+    'de': {'ein': 1, 'eine': 1, 'einen': 1, 'einem': 1, 'einer': 1, 'eines': 1, 'eins': 1, 'einmal': 1,
+           'erste': 1, 'ersten': 1, 'erster': 1, 'erstes': 1, 'zwei': 2, 'zweimal': 2, 'zweite': 2, 'zweiten': 2,
+           'drei': 3, 'dreimal': 3, 'dritte': 3, 'dritten': 3, 'vier': 4, 'viermal': 4, 'vierte': 4, 'fünf': 5,
+           'fünfmal': 5, 'sechs': 6, 'sieben': 7, 'acht': 8, 'neun': 9, 'zehn': 10, 'elf': 11, 'zwölf': 12},
+    'es': {'un': 1, 'uno': 1, 'una': 1, 'primer': 1, 'primero': 1, 'primera': 1, 'dos': 2, 'segundo': 2,
+           'segunda': 2, 'tres': 3, 'tercer': 3, 'tercero': 3, 'cuatro': 4, 'cinco': 5, 'seis': 6, 'siete': 7,
+           'ocho': 8, 'nueve': 9, 'diez': 10, 'once': 11, 'doce': 12},
+    'it': {'un': 1, 'uno': 1, 'una': 1, 'primo': 1, 'prima': 1, 'due': 2, 'secondo': 2, 'tre': 3, 'terzo': 3,
+           'quattro': 4, 'cinque': 5, 'sei': 6, 'sette': 7, 'otto': 8, 'nove': 9, 'dieci': 10, 'undici': 11,
+           'dodici': 12},
+}
+for _lang, _tens in (('en', 'twenty thirty forty fifty sixty seventy eighty ninety hundred thousand'),
+                     ('de', 'zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig hundert tausend'),
+                     ('es', 'veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa cien mil'),
+                     ('it', 'venti trenta quaranta cinquanta sessanta settanta ottanta novanta cento mille')):
+    for _i, _word in enumerate(_tens.split()):
+        NUMBER_WORDS[_lang][_word] = (_i + 2) * 10 if _i < 8 else (100, 1000)[_i - 8]
+        if _lang == 'it' and _i < 8:
+            NUMBER_WORDS[_lang][_word[:-1]] = (_i + 2) * 10  # elided before a vowel: quarant'anni
+NUMBER_WORDS['es']['ciento'] = 100
+THOUSANDS = re.compile(r'(?<!\d)(?<!\d[.,])\d{1,3}(?:[.,]\d{3})+(?!\d|[.,]\d)')
+
+
+def numbers(text):
+    """The numbers written in digits outside the tokens ({I_ARMOR2}); thousands separators dropped,
+    leading zeros ignored."""
+    text = re.sub(r'\{[A-Z0-9_]+\}', ' ', text)
+    text = THOUSANDS.sub(lambda m: re.sub(r'[.,]', '', m.group(0)), text)
+    return collections.Counter(int(n) for n in re.findall(r'\d+', text))
+
+
+def number_words(text, lang):
+    table = NUMBER_WORDS.get(lang, {})
+    return collections.Counter(table[w] for w in re.findall(r'[a-zäöüßàèéìòùáíóúñ]+', text.lower()) if w in table)
+
+
+def greek(text):
+    return sorted(c for c in text if 'Α' <= c <= 'ω')
+
+
+def numbers_agree(english, text, lang):
+    """True when the translation has the English text's numbers: in digits, or a number the one side
+    writes in digits written out on the other ('five' / '5')."""
+    a, b = numbers(english), numbers(text)
     if a == b:
-        return False
-    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        if op == 'equal':
-            continue
-        if op != 'insert' or not set(b[j1:j2]) <= PLATFORM_WORDS:
-            return False
-    return True
+        return True
+    missing, extra = a - b, b - a
+    a_words, b_words = number_words(english, 'en'), number_words(text, lang)
+    return all(b_words[n] >= k for n, k in missing.items()) and all(a_words[n] >= k for n, k in extra.items())
 
 
 def ratio(a, b):
@@ -783,7 +883,7 @@ class Official:
     """The official translation of one catalog text."""
 
     def __init__(self, kind, variants, ps2_english):
-        self.kind = kind              # exact, normalized, loose, elsewhere, platform_wording, reworded
+        self.kind = kind              # exact, normalized, loose, elsewhere, platform_wording, minor_wording, reworded, override
         self.variants = variants      # [(translation, [GameCube pack ids or None])], most frequent first
         self.ps2_english = ps2_english
         self.choice = 0               # which variant is the content row
@@ -802,9 +902,6 @@ def align(source, gc_texts, gc_slots, ps2, ps2_slots, lang_variant, accept_rewor
     result = {}
     for row in source:
         english, cls = row['english'], row['class']
-        if cls == 'memcard':
-            result[english] = 'memory card text (the PAL ones describe the PS2 card)'
-            continue
         if cls == 'card':
             result[english] = 'card name (no translation on the disc)'
             continue
@@ -819,8 +916,20 @@ def align(source, gc_texts, gc_slots, ps2, ps2_slots, lang_variant, accept_rewor
             elif key in gc_slots and gc_slots[key] in ps2_slots:
                 cands.append((key, ps2_slots[gc_slots[key]]))
         kind, matched = None, []
-        for name, test in (('exact', lambda e: e == english), ('normalized', lambda e: norm(e) == norm(english)),
-                           ('loose', lambda e: loose(e) == loose(english) and loose(e) != '')):
+        tests = (('exact', lambda e: e == english), ('normalized', lambda e: norm(e) == norm(english)),
+                 ('loose', lambda e: loose(e) == loose(english) and loose(e) != ''))
+        if cls == 'memcard':
+            # A memory card text is taken only where the PS2 has the same English at its own place:
+            # the others describe the PS2 card (its name, slots and wording).
+            for name, test in tests[:2]:
+                matched = [c for c in cands if test(eng[c[1]])]
+                if matched:
+                    kind = name
+                    break
+            if not kind:
+                result[english] = 'memory card text with other PS2 English (the PAL ones describe the PS2 card)'
+                continue
+        for name, test in tests if not kind else ():
             matched = [c for c in cands if test(eng[c[1]])]
             if matched:
                 kind = name
@@ -833,6 +942,10 @@ def align(source, gc_texts, gc_slots, ps2, ps2_slots, lang_variant, accept_rewor
             matched = [c for c in cands if platform_wording(english, eng[c[1]])]
             if matched:
                 kind = 'platform_wording'
+        if not kind:
+            matched = [c for c in cands if minor_wording(english, eng[c[1]])]
+            if matched:
+                kind = 'minor_wording'
         if not kind and cands:
             best = max(cands, key=lambda c: ratio(norm(eng[c[1]]), norm(english)))
             if ratio(norm(eng[best[1]]), norm(english)) >= 0.75:
@@ -850,7 +963,7 @@ def align(source, gc_texts, gc_slots, ps2, ps2_slots, lang_variant, accept_rewor
         places = collections.defaultdict(list)
         for gc_key, ps2_key in matched:
             text = lang.get(ps2_key)
-            if not text:
+            if not text or (not norm(text) and norm(english)):  # nothing, or only blanks for a real text
                 continue
             counts[text] += 1
             if gc_key and not gc_key.startswith('db:'):
@@ -866,27 +979,75 @@ def align(source, gc_texts, gc_slots, ps2, ps2_slots, lang_variant, accept_rewor
 # ----------------------------------------------------------------------------- output rows
 
 class Row:
-    def __init__(self, id_, english, text, flags, notes, origin, key=None):
+    def __init__(self, id_, english, text, flags, notes, origin, key=None, mapped=False):
         self.id, self.english, self.text, self.flags = id_, english, text, flags
         self.notes, self.origin, self.key = notes, origin, key  # origin: 'ps2' or 'fan'
+        self.mapped = mapped  # a fan row with glossary terms
         self.line = 0
 
     def cells(self):
         return [self.id, self.english, self.text, self.flags, self.notes]
 
 
-def fan_rows(fan, english):
-    return [Row(c[0], c[1], c[2] if len(c) > 2 else '', c[3] if len(c) > 3 else '',
-                ('fan ' + ' '.join(c[4:])).strip(), 'fan') for c in fan.get(english, [])]
+def with_squeeze(flags, squeeze):
+    """The comma separated flags with their squeeze= item replaced by `squeeze`."""
+    items = [f for f in flags.split(',') if f.strip() and not f.strip().startswith('squeeze=')]
+    return ','.join(items + [squeeze])
+
+
+def read_glossary(path):
+    """[(compiled pattern, replacement)] of a glossary file: <regular expression> TAB <replacement>."""
+    rules = []
+    with open(path, encoding='utf-8') as f:
+        for n, line in enumerate(f.read().split('\n'), 1):
+            line = line.rstrip('\r')
+            if not line.strip() or line.startswith('#'):
+                continue
+            cells = line.split('\t')
+            if len(cells) < 2:
+                raise FormatError('%s:%d: <regular expression> TAB <replacement>' % (path, n))
+            try:
+                rules.append((re.compile(cells[0]), cells[1]))
+            except re.error as e:
+                raise FormatError('%s:%d: %s' % (path, n, e)) from None
+    return rules
+
+
+def apply_glossary(rules, text):
+    for pattern, replacement in rules:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 class Builder:
-    def __init__(self, source, aligned, fan_by_english, fan_order):
+    def __init__(self, source, aligned, fan_by_english, fan_order, glossary=()):
         self.source, self.aligned, self.fan, self.fan_order = source, aligned, fan_by_english, fan_order
+        self.glossary = list(glossary)
+        self.classes = {row['english']: row['class'] for row in source}
         self.fallback = {}     # english -> reason the official text is not used
         self.squeeze = {}      # (id, english) -> flag value
         self.text = {}         # (id, english) -> official text with moved line breaks
         self.dropped_ids = set()  # (id, english) id rows the lint rejected
+        self.fan_text = {}     # (id, english) -> glossary fan text with moved line breaks
+        self.fan_squeeze = {}  # (id, english) -> squeeze flag for a glossary fan text
+        self.unmapped = set()  # english texts whose glossary fan rows the lint rejected
+
+    def fan_rows(self, english, in_export=True):
+        """The fan catalog's rows of a text; in the export (not a card name) with the glossary."""
+        rows = []
+        for c in self.fan.get(english, []):
+            text, flags = c[2] if len(c) > 2 else '', c[3] if len(c) > 3 else ''
+            notes = ('fan ' + ' '.join(c[4:])).strip()
+            mapped = False
+            if (in_export and self.glossary and self.classes.get(english) != 'card' and english not in self.unmapped):
+                new = apply_glossary(self.glossary, text)
+                if new != text:
+                    key = (c[0], english)
+                    text, mapped, notes = self.fan_text.get(key, new), True, (notes + ' glossary').strip()
+                    if key in self.fan_squeeze:
+                        flags = with_squeeze(flags, self.fan_squeeze[key])
+            rows.append(Row(c[0], c[1], text, flags, notes, 'fan', mapped=mapped))
+        return rows
 
     def official_rows(self, english, off):
         main, _ = off.variants[off.choice]
@@ -914,11 +1075,11 @@ class Builder:
             if isinstance(off, Official) and english not in self.fallback:
                 out.extend(self.official_rows(english, off))
             else:
-                out.extend(fan_rows(self.fan, english))
+                out.extend(self.fan_rows(english))
         for english in self.fan_order:  # fan rows for texts outside the export
             if english not in seen:
                 seen.add(english)
-                out.extend(fan_rows(self.fan, english))
+                out.extend(self.fan_rows(english, in_export=False))
         return out
 
 
@@ -949,19 +1110,27 @@ def parse_lint(path):
     return out
 
 
-HYPHEN_BREAK = re.compile(r'(\w+)-\{BR\}( *)([a-zäöüßàèéìòùáíóúñ]\w*)')
+def unwrapped(text):
+    """A text without its line breaks, for comparing layouts: lines joined with a space, but a word
+    hyphenated at a line break joins the next word without one ('Haus-{BR}tür' -> 'Haus-tür');
+    blank lines and leading / trailing breaks stay (as newlines)."""
+    lines = [line.strip(' ') for line in text.split('{BR}')]
+    out = lines[0]
+    for previous, line in zip(lines, lines[1:]):
+        if not line or not previous:
+            out += '\n' + line  # a blank line, a leading or a trailing break
+        elif re.search(r'\w-$', out) and re.match(r'\w', line):
+            out += line
+        else:
+            out += ' ' + line
+    return re.sub(r' +', ' ', out)
 
 
 def only_breaks_moved(old, new):
-    """True when `new` has the words of `old` and only its line breaks moved, without joining a
-    word that `old` hyphenates at a line break ("Haus-{BR}tür")."""
-    flat = lambda t: re.sub(r' +', ' ', t.replace('{BR}', ' ')).strip()
-    if flat(old) != flat(new):
-        return False
-    for m in HYPHEN_BREAK.finditer(old):
-        if not re.search(re.escape(m.group(1)) + r'-\{BR\} *' + re.escape(m.group(3)), new):
-            return False
-    return True
+    """True when `new` has the words of `old` and only its line breaks moved: no word that `old`
+    hyphenates at a line break written apart ('Haus-{BR}tür' -> 'Haus- tür'), no blank line or
+    leading / trailing break added or dropped."""
+    return unwrapped(old) == unwrapped(new)
 
 
 def run_tool(args, log):
@@ -972,8 +1141,10 @@ def run_tool(args, log):
 
 
 def lint_loop(builder, comments, out_path, tool, source_path, data, log, report):
-    """wrap -> lint -> squeeze flags / fan fallback until no official row is rejected."""
+    """wrap -> lint -> squeeze flags / fan fallback until no official row (and no glossary fan row)
+    is rejected; report['converged'] says whether that happened within the passes."""
     work = tempfile.mkdtemp(prefix='ps2import_', dir=os.path.dirname(os.path.abspath(out_path)))
+    report['converged'] = False
     try:
         for attempt in range(6):
             rows = builder.rows()
@@ -984,14 +1155,15 @@ def lint_loop(builder, comments, out_path, tool, source_path, data, log, report)
             _, _, wrapped_rows = read_tsv(wrapped)
             for row, cells in zip(rows, wrapped_rows):
                 new = cells[2] if len(cells) > 2 else ''
-                if row.origin != 'ps2' or new == row.text:
+                if not (row.origin == 'ps2' or row.mapped) or new == row.text:
                     continue
+                key = (row.id, row.english)
                 if only_breaks_moved(row.text, new):
-                    builder.text[(row.id, row.english)] = new
+                    (builder.text if row.origin == 'ps2' else builder.fan_text)[key] = new
                     row.text = new
-                    report['wrapped'][(row.id, row.english)] = (row.id, row.english, new)
+                    report['wrapped'][key] = (row.id, row.english, new)
                 else:
-                    report['wrap_refused'][(row.id, row.english)] = (row.id, row.english, row.text, new)
+                    report['wrap_refused'][key] = (row.id, row.english, row.text, new)
             write_catalog(candidate, comments, rows)
             lint_report = os.path.join(work, 'lint.txt')
             summary = run_tool([tool, 'lint', '--source', source_path, '--catalog', candidate, '--data', data, '--all',
@@ -999,6 +1171,19 @@ def lint_loop(builder, comments, out_path, tool, source_path, data, log, report)
             verdicts = parse_lint(lint_report)
             changed = False
             for row in rows:
+                if row.mapped and row.line in verdicts and verdicts[row.line][0] in ('NEEDS_SQUEEZE', 'ERROR'):
+                    # A fan row with glossary terms: a squeeze flag, else the fan row as written.
+                    verdict, detail, _ = verdicts[row.line]
+                    key = (row.id, row.english)
+                    m = re.search(r'squeeze=(0\.\d\d)', detail)
+                    changed = True
+                    if verdict == 'NEEDS_SQUEEZE' and m:
+                        builder.fan_squeeze[key] = 'squeeze=' + m.group(1)
+                        report['squeezed'].append((row.id, row.english, m.group(1)))
+                    else:
+                        builder.unmapped.add(row.english)
+                        report['unmapped'].append((row.id, row.english, row.text, detail))
+                    continue
                 if row.origin != 'ps2' or row.line not in verdicts:
                     continue
                 verdict, detail, _ = verdicts[row.line]
@@ -1030,6 +1215,7 @@ def lint_loop(builder, comments, out_path, tool, source_path, data, log, report)
                         report['rejected'].append((row.id, row.english, row.text, detail, 'fan row (English without one)'))
             log('lint pass %d: %s' % (attempt + 1, summary.strip().replace('\n', ' | ')))
             if not changed:
+                report['converged'] = True
                 break
         rows = builder.rows()
         write_catalog(out_path, comments, rows)
@@ -1085,16 +1271,90 @@ def write_language_ini(path, code, name, revision, template):
         f.write(text)
 
 
+def read_overrides(path):
+    """{English text: action} of an overrides file: <English text (token form)> TAB <action>, the action
+    `fan` (the fan row), `official` (the official text although its numbers or Greek letters differ
+    from the English) or `place:<id>` (the official text at that GameCube place, for every place)."""
+    out = {}
+    with open(path, encoding='utf-8') as f:
+        for n, line in enumerate(f.read().split('\n'), 1):
+            line = line.rstrip('\r')
+            if not line.strip() or line.startswith('#'):
+                continue
+            cells = line.split('\t')
+            action = cells[1].strip() if len(cells) > 1 else ''
+            if action not in ('fan', 'official') and not re.match(r'^place:\S+$', action):
+                raise FormatError('%s:%d: <English text> TAB fan | official | place:<stage>/<mswkName>' % (path, n))
+            out[cells[0]] = action
+    return out
+
+
+def settle(aligned, builder, overrides, ps2, lang_variant, lang_code, gc_slots, ps2_slots, report):
+    """The checks before the lint, after the overrides: a text with kana / kanji cells (the PS2 font's
+    platform terms) goes to the fan row; variants that lost the closing ':', carry other button /
+    icon tokens, other numbers or other Greek rank letters than the English are dropped (the fan
+    row when none is left)."""
+    lang = ps2[lang_variant]
+    for english, action in overrides.items():
+        if english not in aligned:
+            report['override_problems'].append((english, action, 'not in the export'))
+    for english in list(aligned):
+        off, action = aligned[english], overrides.get(english)
+        if action == 'fan':
+            builder.fallback[english] = 'override: fan'
+            report['override_used'].append((english, action))
+            continue
+        if action and action.startswith('place:'):
+            place = action[len('place:'):]
+            ps2_key = place if place in lang else ps2_slots.get(gc_slots.get(place))
+            text = lang.get(ps2_key) if ps2_key else None
+            if not text or not norm(text):
+                report['override_problems'].append((english, action, 'no %s text at that place' % lang_variant))
+            else:
+                off = aligned[english] = Official('override', [(text, [])], ps2['eng'].get(ps2_key, ''))
+                report['override_used'].append((english, action))
+        if not isinstance(off, Official):
+            if action == 'official':
+                report['override_problems'].append((english, action, 'no official text to keep: ' + off))
+            continue
+        if action == 'official':
+            report['override_used'].append((english, action))
+        cells = sorted({c for text, _ in off.variants for c in foreign_cells(text)})
+        if cells:
+            builder.fallback[english] = 'platform or CJK cells: ' + ' '.join('U+%04X' % ord(c) for c in cells)
+            continue
+        checks = []
+        if english.endswith(':'):  # the game appends a value to such a text (docs/L10N.md, rules for translators)
+            checks.append(("lost the closing ':' the game appends a value to", lambda t: t.endswith(':')))
+        tokens = glyph_tokens(english)
+        checks.append(('other button / icon tokens than the English', lambda t: glyph_tokens(t) == tokens))
+        if action != 'official':
+            checks.append(('other numbers than the English', lambda t: numbers_agree(english, t, lang_code)))
+            checks.append(('other Greek rank letters than the English', lambda t: greek(t) == greek(english)))
+        for reason, test in checks:
+            kept = [v for v in off.variants if test(v[0])]
+            for text, places in off.variants:
+                if not test(text) and kept:
+                    report['variant_dropped'].append((english, text, ' '.join(places) or '-', reason))
+            if not kept:
+                builder.fallback[english] = reason
+                break
+            off.variants = kept
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--iso', required=True, help="the player's own PAL PS2 image (read in place)")
     ap.add_argument('--data', required=True, help='the extracted GameCube disc (as for dw4_l10n)')
     ap.add_argument('--source', required=True, help='the English corpus (dw4_l10n export)')
     ap.add_argument('--lang', default='de', choices=sorted(LANGS))
-    ap.add_argument('--fan', help='the catalog to keep where the disc has no usable text')
+    ap.add_argument('--fan', help='the catalog to keep where the disc has no usable text (never the --out file)')
     ap.add_argument('--out', required=True)
+    ap.add_argument('--overrides', metavar='FILE', help='local list: <English text> TAB fan | official | place:<id>')
+    ap.add_argument('--glossary', metavar='FILE', help='local list: <regular expression> TAB <replacement>, '
+                    'applied to the fan rows that stand in for official texts')
     ap.add_argument('--report', help='decisions, fallbacks and lint changes (default: OUT.report.txt)')
-    ap.add_argument('--l10n-tool', help='dw4_l10n executable: wrap + lint the result')
+    ap.add_argument('--l10n-tool', help='dw4_l10n executable: wrap + lint the result (exit 1 when it does not pass)')
     ap.add_argument('--lint-report', help="the final lint report (default: the report's name + _lint.txt)")
     ap.add_argument('--accept-reworded', action='store_true', help='also take texts the PS2 reworded (fuzzy)')
     ap.add_argument('--language-ini', metavar='NAME', help="write OUT's folder language.ini with this name")
@@ -1107,13 +1367,23 @@ def main(argv=None):
     revision, source = read_source(args.source)
     fan_by_english, fan_order = collections.defaultdict(list), []
     if args.fan:
+        same_file = os.path.normcase(os.path.abspath(args.fan)) == os.path.normcase(os.path.abspath(args.out))
+        if same_file or (os.path.exists(args.out) and os.path.samefile(args.fan, args.out)):
+            raise FormatError('--fan and --out are the same file: the fan rows of the texts the disc covers would '
+                              'be lost; keep the fan catalog as its own file and pass that as --fan')
         _, _, fan_cells = read_tsv(args.fan)
+        made = sum(1 for cells in fan_cells if len(cells) > 4 and cells[4].startswith('ps2 '))
+        if made:
+            raise FormatError('%s has %d rows this tool wrote (notes "ps2 ..."): pass the original fan catalog '
+                              'as --fan' % (args.fan, made))
         for cells in fan_cells:
             if len(cells) < 2:
                 continue
             if cells[1] not in fan_by_english:
                 fan_order.append(cells[1])
             fan_by_english[cells[1]].append(cells)
+    overrides = read_overrides(args.overrides) if args.overrides else {}
+    glossary = read_glossary(args.glossary) if args.glossary else []
     handles = []
     try:
         with open(args.iso, 'rb') as iso:
@@ -1125,23 +1395,27 @@ def main(argv=None):
     log('PS2: %d eng, %d %s texts' % (len(ps2['eng']), len(ps2[variant]), variant))
     if not ps2[variant]:
         raise FormatError('the image has no %s packs: is it the PAL release?' % variant)
+    # The GameCube disc and the PS2 Englishes are copies in the other packs of a disc without the
+    # translation (docs/L10N_PS2.md section 2): such packs are no source.
+    texts = [(k, t) for k, t in ps2[variant].items() if not k.startswith('db:') and norm(t)]
+    same = sum(1 for k, t in texts if ps2['eng'].get(k) == t)
+    if not texts or 2 * same > len(texts):
+        raise FormatError('the %s packs are English copies (%d of %d texts equal the eng pack): not the PAL '
+                          'release' % (variant, same, len(texts)))
+    named = [r['where'] for r in source if r['class'] != 'card' and (r['where'].startswith('db:') or '/' in r['where'])]
+    missing = [w for w in named if w not in gc_texts]
+    if not gc_texts or (named and 10 * len(missing) > len(named)):
+        raise FormatError('%s lacks %d of the %d text sources the export names (e.g. %s): not the GameCube disc '
+                          'the export was made from' % (args.data, len(missing), len(named), (missing or ['-'])[0]))
     aligned = align(source, gc_texts, gc_slots, ps2, ps2_slots, variant, args.accept_reworded)
-    builder = Builder(source, aligned, fan_by_english, fan_order)
+    builder = Builder(source, aligned, fan_by_english, fan_order, glossary)
     report_path = args.report or args.out + '.report.txt'
     report = {'wrapped': {}, 'wrap_refused': {}, 'squeezed': [], 'rejected': [], 'glyphs': collections.Counter(),
+              'unmapped': [], 'override_used': [], 'override_problems': [], 'variant_dropped': [],
               'lint_path': args.lint_report or os.path.splitext(report_path)[0] + '_lint.txt'}
-    # Kana / kanji cells left after the slot decoding (the PS2 font's platform terms) and a lost
-    # closing ':' leave a text to the fan row.
-    for english, off in aligned.items():
-        if isinstance(off, Official):
-            cells = sorted({c for text, _ in off.variants for c in foreign_cells(text)})
-            if cells:
-                builder.fallback[english] = 'platform or CJK cells: ' + ' '.join('U+%04X' % ord(c) for c in cells)
-            elif english.endswith(':'):
-                # The game appends a value to such a text (docs/L10N.md, rules for translators).
-                off.variants = [v for v in off.variants if v[0].endswith(':')]
-                if not off.variants:
-                    builder.fallback[english] = "lost the closing ':' the game appends a value to"
+    settle(aligned, builder, overrides, ps2, variant, args.lang, gc_slots, ps2_slots, report)
+    for english, action, problem in report['override_problems']:
+        log('warning: override %r (%s) not applied: %s' % (english, action, problem))
     comments = ['# DW4 game text: the official %s text of the PAL PlayStation 2 release (tools/l10n/ps2_pal_import.py)%s. '
                 'Derived from the game: local only, never commit or share.' % (LANGUAGE_NAMES[args.lang], ', the fan catalog where it has none' if args.fan else '')]
     if revision:
@@ -1161,11 +1435,21 @@ def main(argv=None):
     counts = collections.Counter(r.origin for r in content)
     covered = {r.english for r in content}
     english_only = sum(1 for r in source if r['english'] not in covered)
-    log('%s: %d official, %d fan, %d English (of %d texts); %d id rows%s' % (
-        args.out, counts['ps2'], counts['fan'], english_only, len({r['english'] for r in source}),
-        sum(1 for r in rows if r.id and r.origin == 'ps2'),
+    log('%s: %d official, %d fan (%d with glossary terms), %d English (of %d texts); %d id rows%s' % (
+        args.out, counts['ps2'], counts['fan'], sum(1 for r in content if r.mapped), english_only,
+        len({r['english'] for r in source}), sum(1 for r in rows if r.id and r.origin == 'ps2'),
         ('; ' + report['lint_summary'].replace('\n', ' | ')) if report.get('lint_summary') else ''))
-    return 0
+    status = 0
+    if not args.l10n_tool:
+        log('warning: no --l10n-tool: the line widths are not checked (the button / icon tokens are)')
+    else:
+        if not report['converged']:
+            print('ps2_pal_import: the wrap / lint passes did not settle', file=sys.stderr)
+            status = 1
+        if 'result: passed' not in report.get('lint_summary', ''):
+            print('ps2_pal_import: the final lint did not pass (%s)' % report['lint_path'], file=sys.stderr)
+            status = 1
+    return status
 
 
 def write_report(path, args, source, aligned, builder, rows, report, unmapped):
@@ -1205,8 +1489,28 @@ def write_report(path, args, source, aligned, builder, rows, report, unmapped):
             for line in report['lint_summary'].split('\n'):
                 f.write('# lint: %s\n' % line)
         f.write('\n'.join(lines) + '\n')
-        for title, items in (('line breaks moved (wrap)', list(report['wrapped'].values())),
-                             ('wrap refused (would join a hyphenated word)', list(report['wrap_refused'].values())),
+        # Texts with several official translations, for a look at their meaning (the content row is
+        # the most frequent one; a tie keeps the export's first place; --overrides settles one).
+        variants = []
+        for row in source:
+            off = aligned.get(row['english'])
+            if isinstance(off, Official) and row['english'] not in builder.fallback and len(off.variants) > 1:
+                for i, (text, places) in enumerate(off.variants):
+                    variants.append((row['english'], 'content row' if i == off.choice else 'id rows',
+                                     text, ' '.join(places) or '(database or elsewhere: content row only)'))
+        glossary = []
+        for row in rows:
+            if row.mapped:
+                plain = next((c[2] for c in builder.fan.get(row.english, []) if c[0] == row.id and len(c) > 2), '')
+                glossary.append((row.id, row.english, plain, row.text))
+        for title, items in (('several official translations (English, use, text, places)', variants),
+                             ('variants dropped by the checks (English, text, places, reason)', report['variant_dropped']),
+                             ('overrides used', report['override_used']),
+                             ('overrides not applied', report['override_problems']),
+                             ('fan rows with glossary terms (id, English, fan text, with the terms)', glossary),
+                             ('glossary terms the lint rejected (the fan row as written)', report['unmapped']),
+                             ('line breaks moved (wrap)', list(report['wrapped'].values())),
+                             ('wrap refused (other words or layout than line breaks)', list(report['wrap_refused'].values())),
                              ('squeeze flags', report['squeezed']), ('rejected by the lint', report['rejected'])):
             f.write('\n## %s: %d\n' % (title, len(items)))
             for item in items:
@@ -1216,6 +1520,6 @@ def write_report(path, args, source, aligned, builder, rows, report, unmapped):
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (FormatError, OSError, RuntimeError) as e:
+    except (FormatError, OSError, RuntimeError, struct.error, UnicodeError) as e:
         print('ps2_pal_import: %s' % e, file=sys.stderr)
         sys.exit(1)
