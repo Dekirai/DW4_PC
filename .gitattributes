@@ -17,3 +17,5 @@
 /tools/menu/** text eol=lf
 # The release pipeline's Git Bash wrapper (docs/RELEASE.md).
 /scripts/*.sh text eol=lf
+# The shipped fan translation (docs/L10N.md 2): the same bytes in every checkout (the packages check them).
+/data/lang/*/game.tsv text eol=lf

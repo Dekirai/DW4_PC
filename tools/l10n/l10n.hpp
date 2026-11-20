@@ -1,10 +1,13 @@
 #pragma once
 
-// Translation tools (docs/L10N.md 4): the English corpus exported for
-// translators with the box each text is shown in, and the lint that checks
-// a translated game.tsv with the engine's own font metrics and layout
-// (engine::layout_text, engine::make_display_font). Development tools: the
-// corpus and every translation are derived from the game and stay local.
+// Translation tools (docs/L10N.md 5): the English corpus exported for
+// translators with the box each text is shown in, the lint that checks a
+// translated game.tsv with the engine's own font metrics and layout
+// (engine::layout_text, engine::make_display_font), and the converter that
+// writes a full catalog in the shipped form (no English text). Development
+// tools: the corpus and the full catalogs are derived from the game and stay
+// local; only the shipped form of the project's own fan translation is
+// committed (data/lang/<code>/game.tsv).
 #include "dw4/engine/managers.hpp"
 #include "dw4/i18n/game_text.hpp"
 
@@ -127,6 +130,7 @@ struct LintRow {
     // heading line kept, or none).
     std::string suggestion;
     float widest = 0;        // the widest line against the budget (1 = exactly full)
+    float squeeze = 0;       // needs_squeeze: the squeeze flag that makes it fit (0.90 .. 0.99)
 };
 struct LintReport {
     std::vector<LintRow> rows;
@@ -144,5 +148,63 @@ std::string format_report(const LintReport& report, bool all_rows);
 // (dw4_l10n wrap): the rows the lint found too wide or too long and could
 // wrap; every other line stays as it is. applied: how many rows changed.
 std::string apply_wraps(std::string_view catalog_tsv, const LintReport& report, std::size_t* applied = nullptr);
+
+// The shipped form of a catalog (docs/L10N.md 2, dw4/i18n/game_text.hpp):
+// the release's lang/<code>/game.tsv has no English text, english_hash
+// stands in its place. expand_shipped puts the source's English text back
+// for every hash (line for line, so the lint's line numbers and wrap's
+// edits fit the shipped file); a hash the source does not know keeps its
+// 16 digits as the "English" text (the lint lists it as not in the corpus).
+std::string expand_shipped(std::string_view catalog_tsv, const SourceTable& source, std::size_t* unknown = nullptr);
+
+// A glossary rule (dw4_l10n ship --glossary; tools/l10n/ps2_pal_import.py's
+// format: a Python regular expression, a tab, its replacement). ship applies
+// a rule only when it swaps one single term for another: the pattern is a
+// literal without spaces, at most anchored by ^ or \b in front and $ or \b
+// behind, the replacement a literal without spaces or group references.
+struct GlossaryRule {
+    std::string pattern, replacement;
+    bool single_term = false;
+    std::string why; // why a rule is not a single term
+    std::u16string term, official;
+    bool at_start = false, word_start = false, at_end = false, word_end = false;
+};
+std::vector<GlossaryRule> read_glossary(std::string_view text, std::vector<std::string>& problems);
+// The rule applied to a translation in the token form (every match, left
+// to right, as Python's re.sub); count: how many.
+std::string apply_glossary_rule(const GlossaryRule& rule, std::string_view text, std::size_t* count = nullptr);
+
+// dw4_l10n ship: the shipped game.tsv from a translator's full one. Only
+// what the engine would show is written: every accepted row as id,
+// english_hash, translation (token form), flags (squeeze=); no English text,
+// no notes, no comments of the full file. Single-term glossary rules are
+// applied to the translations first (source and fonts needed: the changes
+// are linted); a change the lint finds too wide or too long while the fan
+// wording fits takes the squeeze flag the lint names (0.90 at least: the
+// lines stay), else the lint's wrap suggestion, else it is undone, and so is
+// one the engine would reject. The result is read back and must resolve
+// every row exactly as the full file does.
+struct ShipOptions {
+    std::string title = "DW4_PC fan translation"; // the first line (a comment)
+    std::vector<GlossaryRule> glossary;
+    const SourceTable* source = nullptr; // with fonts: the glossary changes are linted
+    const Fonts* fonts = nullptr;
+};
+struct ShipResult {
+    bool ok = false;
+    std::string error;
+    std::string text;                 // the shipped game.tsv
+    std::string revision;
+    std::size_t rows = 0;             // catalog rows read
+    std::size_t written = 0;          // entries written
+    std::size_t rejected = 0;         // rows the engine rejects (not written: their texts stay English)
+    std::size_t skipped = 0;          // untranslated, fuzzy or repeated rows (not written)
+    std::size_t glossary_rows = 0;    // translations the glossary changed
+    std::size_t glossary_rewrapped = 0; // of them wrapped again to fit (the lint's suggestion)
+    std::size_t glossary_squeezed = 0;  // of them given the lint's squeeze flag (no wrap fits)
+    std::size_t glossary_undone = 0;  // of them undone (rejected, or not fitting where the fan wording fits)
+    std::vector<std::string> notes;   // per rule: applied or why not, its matches; the undone rows' lines
+};
+ShipResult ship_catalog(std::string_view full_tsv, const ShipOptions& options);
 
 } // namespace dw4::l10n

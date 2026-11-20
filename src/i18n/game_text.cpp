@@ -226,6 +226,49 @@ IdKind id_kind(std::string_view id) {
     return IdKind::pack;
 }
 
+namespace {
+
+// The shipped form's header row names this column instead of "english".
+constexpr std::string_view kHashColumn = "english_hash";
+
+std::optional<std::uint64_t> parse_hash(std::string_view text) {
+    if (text.size() != 16) return std::nullopt;
+    std::uint64_t value = 0;
+    for (const char c : text) {
+        int digit;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else return std::nullopt; // (lowercase only: one spelling per hash)
+        value = (value << 4) | std::uint64_t(digit);
+    }
+    return value;
+}
+
+// A translation may stand for this English text: the same button / icon
+// glyphs in the same order and as many START words.
+bool compatible(std::u16string_view english, std::u16string_view text) {
+    return glyph_codes(english) == glyph_codes(text) && start_words(english) == start_words(text);
+}
+
+} // namespace
+
+std::string english_hash(std::u16string_view english) { return sha256_hex(encode_tokens(english)).substr(0, 16); }
+
+bool GameTextCatalog::shipped_form(std::string_view tsv) {
+    if (tsv.starts_with("\xEF\xBB\xBF")) tsv.remove_prefix(3);
+    // (The header row is the first row that is neither blank nor a comment.)
+    for (std::string_view rest = tsv; !rest.empty();) {
+        const auto end = rest.find('\n');
+        std::string_view line = rest.substr(0, end);
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (trim(line).empty() || line.front() == '#') continue;
+        const auto columns = split(line, '\t');
+        return columns.size() > 1 && trim(columns[0]) == "id" && trim(columns[1]) == kHashColumn;
+    }
+    return false;
+}
+
 GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
     Parsed result;
     auto catalog = std::make_shared<GameTextCatalog>();
@@ -247,7 +290,10 @@ GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
         const auto columns = split(line, '\t');
         if (first_row) {
             first_row = false;
-            if (trim(columns[0]) == "id") continue; // header
+            if (trim(columns[0]) == "id") { // header
+                result.shipped = columns.size() > 1 && trim(columns[1]) == kHashColumn;
+                continue;
+            }
         }
         ++result.rows;
         auto reject = [&](std::string message) {
@@ -268,14 +314,26 @@ GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
         }
         entry.id = kind == IdKind::content ? std::string() : std::string(id);
         std::string error;
-        const auto english = decode_tokens(columns[1], &error);
-        if (!english) {
-            reject("English: " + error);
-            continue;
-        }
-        if (english->empty()) {
-            reject("an empty English text");
-            continue;
+        std::optional<std::u16string> english;
+        if (result.shipped) {
+            // (The English text is not in the file: its hash names it.)
+            const auto hash = parse_hash(trim(columns[1]));
+            if (!hash) {
+                reject("an english_hash that is not 16 lowercase hex digits");
+                continue;
+            }
+            entry.hash = *hash;
+            english.emplace();
+        } else {
+            english = decode_tokens(columns[1], &error);
+            if (!english) {
+                reject("English: " + error);
+                continue;
+            }
+            if (english->empty()) {
+                reject("an empty English text");
+                continue;
+            }
         }
         if (trim(columns[2]).empty()) {
             // Not translated yet: the English text stays (no issue).
@@ -287,11 +345,12 @@ GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
             reject("translation: " + error);
             continue;
         }
-        if (glyph_codes(*english) != glyph_codes(*text)) {
+        // (The shipped form checks these against the shown text: matches.)
+        if (!result.shipped && glyph_codes(*english) != glyph_codes(*text)) {
             reject("the button / icon tokens differ from the English text's (same ones, same order)");
             continue;
         }
-        if (start_words(*english) != start_words(*text)) {
+        if (!result.shipped && start_words(*english) != start_words(*text)) {
             reject("the word START (the prompt picture) is not kept");
             continue;
         }
@@ -331,6 +390,16 @@ GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
                 continue;
             }
             catalog->by_id_.emplace(entry.id, catalog->entries_.size());
+        } else if (result.shipped) {
+            if (const auto found = catalog->by_hash_.find(entry.hash); found != catalog->by_hash_.end()) {
+                const auto& first = catalog->entries_[found->second];
+                if (first.text != entry.text || first.squeeze != entry.squeeze)
+                    reject("the same english_hash as line " + std::to_string(first.line) + " with another translation");
+                else
+                    ++result.skipped; // a duplicate that agrees: nothing to add
+                continue;
+            }
+            catalog->by_hash_.emplace(entry.hash, catalog->entries_.size());
         } else {
             if (const auto found = catalog->by_text_.find(entry.english); found != catalog->by_text_.end()) {
                 const auto& first = catalog->entries_[found->second];
@@ -350,9 +419,22 @@ GameTextCatalog::Parsed GameTextCatalog::parse(std::string_view tsv) {
     return result;
 }
 
+bool GameTextCatalog::matches(const TextEntry& entry, std::u16string_view english) const {
+    if (!entry.english.empty()) return entry.english == english; // (the full form)
+    // The shipped form: the shown text hashes to the row, and the row's
+    // glyphs and START words fit it (else the English text stays).
+    const auto hash = parse_hash(english_hash(english));
+    return hash && *hash == entry.hash && compatible(english, entry.text);
+}
+
 const TextEntry* GameTextCatalog::find(std::u16string_view english) const {
-    const auto found = by_text_.find(std::u16string(english));
-    return found == by_text_.end() ? nullptr : &entries_[found->second];
+    if (const auto found = by_text_.find(std::u16string(english)); found != by_text_.end()) return &entries_[found->second];
+    if (by_hash_.empty() || english.empty()) return nullptr;
+    const auto hash = parse_hash(english_hash(english));
+    const auto found = hash ? by_hash_.find(*hash) : by_hash_.end();
+    if (found == by_hash_.end()) return nullptr;
+    const TextEntry& entry = entries_[found->second];
+    return compatible(english, entry.text) ? &entry : nullptr;
 }
 
 const TextEntry* GameTextCatalog::find_id(std::string_view id) const {
@@ -363,7 +445,7 @@ const TextEntry* GameTextCatalog::find_id(std::string_view id) const {
 std::optional<GameTextCatalog::Resolved> GameTextCatalog::resolve(std::u16string_view english, std::string_view id) const {
     if (english.empty()) return std::nullopt;
     if (!id.empty())
-        if (const auto* entry = find_id(id); entry && entry->english == english) return Resolved{entry->text, entry->squeeze, true};
+        if (const auto* entry = find_id(id); entry && matches(*entry, english)) return Resolved{entry->text, entry->squeeze, true};
     if (const auto* entry = find(english)) return Resolved{entry->text, entry->squeeze, false};
     // subwnd_shop.cpp: an equip marker before a database NAME.
     if (english.size() > 1 && is_equip_marker(english.front()))

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -426,6 +427,72 @@ void test_language_switches() {
 }
 } // namespace
 
+// The shipped form (docs/L10N.md 2): english_hash in place of the English
+// text; rows apply where the shown English text hashes to them, and their
+// buttons and START words are checked against it when used.
+void test_shipped() {
+    using dw4::i18n::english_hash;
+    // (sha256sum of the token form, its first 16 digits.)
+    check(english_hash(u"Stay here.") == "28186fe612051fb5", "english_hash is SHA-256's first 16 digits: " + english_hash(u"Stay here."));
+    check(english_hash(u"Press ≪ to talk.") == "04444a56805eb7c8", "english_hash hashes the token form ({A} for the button)");
+    const std::string shipped = "# DW4_PC test fan translation\n"
+                                "# revision=0123abcd\n"
+                                "id\tenglish_hash\ttranslation\tflags\n"
+                                "\t28186fe612051fb5\tHierbleiben.\t\n"                    // 4: Stay here.
+                                "\t04444a56805eb7c8\tDrücke {A} zum Reden.\tsqueeze=0.95\n" // 5: Press {A} to talk.
+                                "stag0001/msg01\t28186fe612051fb5\tBleib hier!\t\n"       // 6: an id row
+                                "\t5fba29495fa0be5c\tZum Ziel.\n"                         // 7: Go to the destination.
+                                "\tf2478684fbc8ed73\tLos!\t\n"                            // 8: Press {A} to go. (the button lost)
+                                "\t8fed63466993faf2\tDrück jetzt Start.\t\n"              // 9: Press START now. (START lost)
+                                "\t28186FE612051FB5\tGroß geschrieben\t\n"                // 10: rejected (uppercase)
+                                "\tStay here.\tHier\t\n"                                  // 11: rejected (no hash)
+                                "\t5fba29495fa0be5c\tNach dort.\t\n"                      // 12: rejected (another translation)
+                                "\t5fba29495fa0be5c\tZum Ziel.\t\n";                      // 13: a repeat that agrees
+    const auto parsed = GameTextCatalog::parse(shipped);
+    check(parsed.shipped && GameTextCatalog::shipped_form(shipped), "The english_hash header marks the shipped form");
+    check(parsed.revision == "0123abcd", "The shipped form keeps the revision");
+    check(parsed.accepted == 6 && parsed.rejected == 3 && parsed.skipped == 1, "Shipped rows: 6 accepted, 3 rejected, 1 repeat: " +
+                                                                                    std::to_string(parsed.accepted) + "/" +
+                                                                                    std::to_string(parsed.rejected) + "/" +
+                                                                                    std::to_string(parsed.skipped));
+    const auto& catalog = *parsed.catalog;
+    const auto stay = catalog.resolve(u"Stay here.");
+    check(stay && stay->text == u"Hierbleiben." && !stay->by_id, "A content row applies to the text its hash names");
+    const auto talk = catalog.resolve(u"Press ≪ to talk.");
+    check(talk && talk->text == u"Drücke ≪ zum Reden." && std::fabs(talk->squeeze - 0.95f) < 1e-6f, "Tokens and squeeze come through");
+    const auto by_id = catalog.resolve(u"Stay here.", "stag0001/msg01");
+    check(by_id && by_id->text == u"Bleib hier!" && by_id->by_id, "An id row applies while its English text hashes to it");
+    check(!catalog.resolve(u"Stay there.", "stag0001/msg01"), "An id row whose English text changed does not apply (nor a content row)");
+    check(!catalog.resolve(u"Stay here!"), "Another English text (another disc) stays English");
+    check(!catalog.resolve(u"Press ≪ to go."), "A row that drops the English text's button is not used");
+    check(!catalog.resolve(u"Press START now."), "A row that drops the word START is not used");
+    const auto marked = catalog.resolve(u"⊆Stay here.");
+    check(marked && marked->text == u"⊆Hierbleiben.", "The compound rules work on hashed rows");
+    const auto* entry = catalog.find(u"Go to the destination.");
+    check(entry && entry->english.empty() && entry->hash == 0x5fba29495fa0be5cull && entry->text == u"Zum Ziel.",
+          "A shipped entry carries the hash, not the English text");
+    check(!GameTextCatalog::shipped_form("# c\nid\tenglish\ttranslation\n\tA\tB\n"), "The full form is not the shipped form");
+    check(!GameTextCatalog::shipped_form("\t28186fe612051fb5\tHier\n"), "Without its header row a file is not the shipped form");
+    // Without the header the hash is literal English text: nothing applies.
+    const auto headless = GameTextCatalog::parse("\t28186fe612051fb5\tHierbleiben.\n");
+    check(!headless.shipped && !headless.catalog->resolve(u"Stay here."), "Rows without the shipped header are the full form");
+
+    // The committed fan translation (data/lang/de/game.tsv) is in the shipped
+    // form, names itself, and the engine accepts every row.
+#ifdef DW4_SOURCE_DIR
+    std::ifstream in(std::filesystem::path(DW4_SOURCE_DIR) / "data" / "lang" / "de" / "game.tsv", std::ios::binary);
+    check(bool(in), "data/lang/de/game.tsv is committed");
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    check(text.starts_with("# DW4_PC German fan translation"), "The committed game.tsv names the DW4_PC fan translation");
+    const auto fan = GameTextCatalog::parse(text);
+    check(fan.shipped && fan.rejected == 0 && fan.skipped == 0 && fan.accepted > 4000,
+          "The committed game.tsv is in the shipped form and every row is accepted: " + std::to_string(fan.accepted) + " accepted, " +
+              std::to_string(fan.rejected) + " rejected");
+    const auto travel = fan.catalog->resolve(u"Go to the destination.");
+    check(travel && !travel->text.empty(), "The fan translation has the travel dialog's line (its rendered picture)");
+#endif
+}
+
 int main() {
     try {
         test_utf8();
@@ -438,6 +505,7 @@ int main() {
         test_sha256();
         test_fonts();
         test_language_switches();
+        test_shipped();
     } catch (const std::exception& error) {
         std::cerr << "i18n test failed after " << checks << " checks: " << error.what() << '\n';
         return 1;

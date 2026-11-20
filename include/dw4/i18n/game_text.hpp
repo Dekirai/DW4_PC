@@ -23,6 +23,14 @@
 //   its box), "fuzzy" keeps the English text.
 // - A first line whose id column reads "id" is a header.
 //
+// The shipped form (dw4_l10n ship; the release's lang/<code>/game.tsv) has
+// no English text: its header row is mandatory and names the second column
+// "english_hash", which holds english_hash() of the English text (16 hex
+// digits) instead of the text. A row applies where the shown English text
+// hashes to it (a text whose English differs, e.g. another disc, stays
+// English); the button / icon and START checks run against the shown text
+// whenever the row is used. Everything else is as above.
+//
 // Token form (format 1): {BR} is a line break (CR LF), {A} {B} {B2} {X} {Y}
 // {START} {L} {R} {Z} {DPAD} {STICK} {CSTICK} are the controller button
 // glyphs, {I_WEAPON} {I_ARMOR1} {I_ARMOR2} {I_CHIP} {I_DATA} {I_FIRE} {I_ICE}
@@ -67,9 +75,14 @@ int start_words(std::u16string_view text);
 // U+8D6B not: subwnd_shop.cpp).
 bool is_equip_marker(char16_t c);
 
+// The shipped form's key of an English text: the first 16 hex digits
+// (lowercase) of the SHA-256 of its token form (encode_tokens) in UTF-8.
+std::string english_hash(std::u16string_view english);
+
 struct TextEntry {
     std::string id;          // "" content entry, "<stage>/<name>", "db:<table>:<row>:<col>"
-    std::u16string english;  // the source text (decoded)
+    std::u16string english;  // the source text (decoded); empty in the shipped form
+    std::uint64_t hash = 0;  // the shipped form: english_hash of the source text (as a number)
     std::u16string text;     // the display text (decoded)
     float squeeze = 1.0f;    // horizontal scale of the laid-out text
     std::size_t line = 0;    // line number in game.tsv (1-based)
@@ -88,9 +101,13 @@ public:
         std::vector<CatalogIssue> issues;
         std::size_t rows = 0, accepted = 0, rejected = 0, skipped = 0; // skipped: empty, fuzzy or repeated translations
         std::string revision; // "# revision=<hex>" header comment, if any
+        bool shipped = false; // the shipped form (an english_hash column instead of the English text)
     };
     // The text of a game.tsv; never throws for bad content.
     static Parsed parse(std::string_view tsv);
+    // Whether a game.tsv's text is in the shipped form (its header row names
+    // the english_hash column); only the first rows are looked at.
+    static bool shipped_form(std::string_view tsv);
 
     // What a line shows for an English text (nullopt: the English text):
     // the id override when `id` names one whose English matches, else the
@@ -103,14 +120,19 @@ public:
     };
     std::optional<Resolved> resolve(std::u16string_view english, std::string_view id = {}) const;
 
+    // The content entry for an English text (in the shipped form: the one
+    // its hash names, if its button / icon and START words agree).
     const TextEntry* find(std::u16string_view english) const;
     const TextEntry* find_id(std::string_view id) const;
     const std::vector<TextEntry>& entries() const { return entries_; }
     std::size_t size() const { return entries_.size(); }
 
 private:
+    bool matches(const TextEntry& entry, std::u16string_view english) const;
+
     std::vector<TextEntry> entries_;
     std::unordered_map<std::u16string, std::size_t> by_text_;
+    std::unordered_map<std::uint64_t, std::size_t> by_hash_; // the shipped form's content entries
     std::unordered_map<std::string, std::size_t> by_id_;
 };
 
