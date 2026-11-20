@@ -404,17 +404,25 @@ std::array<int, 7> OverflowDirector::own_stats(Engine& engine) const {
     return GameSystem::grown_stats(engine, stats.species, stats.level, lab);
 }
 
+// The run form's late taken factor: form_taken from form_taken_from until the
+// finale's entry, form_finale_taken from then on (in place of form_taken for
+// every form, so that each column of the table is what it says and "none" in
+// either key is x 1 there).
+float OverflowDirector::form_taken_factor(const RunConfig& config, bool finale, std::uint64_t run_step) {
+    if (finale) {
+        const auto found = config.form_finale_taken.find(config.form);
+        return found != config.form_finale_taken.end() ? found->second : 1.0f;
+    }
+    const auto found = config.form_taken.find(config.form);
+    return found != config.form_taken.end() && run_step >= std::uint64_t(std::max(0, config.tuning.form_taken_from)) ? found->second : 1.0f;
+}
+
 // The time factor of the damage taken, every second.
 void OverflowDirector::update_factors(Engine& engine) {
     if (!rules_ || !config_.tuning.time_scaling) return;
     rules_->damage.taken_factor = damage_factor(run_seconds() / 60.0);
-    // (RunConfig::form_taken from Tuning::form_taken_from on, the late per-form lever; while the
-    // finale's Guardian is in, RunConfig::form_finale_taken in its place for a form named there.)
-    if (const auto in_finale = config_.form_finale_taken.find(config_.form); finale_ && in_finale != config_.form_finale_taken.end())
-        rules_->damage.taken_factor *= in_finale->second;
-    else if (const auto found = config_.form_taken.find(config_.form);
-             found != config_.form_taken.end() && clock_ >= std::uint64_t(std::max(0, config_.tuning.form_taken_from)))
-        rules_->damage.taken_factor *= found->second;
+    // (The late per-form lever: RunConfig::form_taken, then form_finale_taken in the finale.)
+    if (const float form = form_taken_factor(config_, finale_, clock_); form != 1.0f) rules_->damage.taken_factor *= form;
     rules_->damage.near_factor = knots(config_.tuning.contact_at, run_seconds() / 60.0);
     rules_->damage.far_factor = knots(config_.tuning.shot_at, run_seconds() / 60.0);
     // A new phase's families also come in softly: their damage rises from
