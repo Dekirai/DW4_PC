@@ -631,21 +631,32 @@ thrust's pierce) find its big body, but 0.26-0.39 % to Dorumon and
 0.20-0.41 % to Veemon, whose arcs aim at the nearest target or the densest
 group (the crowd around it); Veemon also took the most from 12:00 on. A new
 Dorumon or Veemon cleared 0-1 of 40 runs, a fully upgraded Veemon 4 of 16.
-So, from 9:00 only (the early game stays main's):
+So, from 9:00 only (the early game stays main's), one table for the four
+(the user, 20.11.2026: every Rookie may have its own factors, so that the
+four have similar chances as a new player):
 
-| Form | Damage taken from 9:00 (`form_taken`) | Hits on the finale's Guardian (`form_finale`) |
-| --- | --- | --- |
-| Agumon | x 1 | x 0.85 |
-| Veemon | x 0.80 | x 1.8 |
-| Guilmon | x 1 | x 1 |
-| Dorumon | x 1 | x 1.6 |
+| Form | Damage taken from 9:00 (`form_taken`) | ... while the finale's Guardian is in (`form_finale_taken`) | Hits on the finale's Guardian (`form_finale`) |
+| --- | --- | --- | --- |
+| Agumon | x 1 | x 1 | x 0.85 |
+| Veemon | x 0.80 | x 0.80 | x 1.8 |
+| Guilmon | x 0.85 | x 1 | x 1 |
+| Dorumon | x 1 | x 0.75 | x 1.2 |
 
 (`RunConfig::form_taken` from `Tuning::form_taken_from`, `RunConfig::
-form_finale` through `OverflowRules::Damage::guardian_dealt`; keys
-`form_taken=FORM:F,...`, `form_finale=FORM:F,...`, `none` for all 1;
-`form_taken_from=SECONDS` moves the start of `form_taken`.) Veemon first had
-x 0.85 / x 1.6 and still cleared 0 of 6 runs as a new player with the start
-gear; x 0.80 / x 1.8 cleared 6 of 12 (notes 4.3).
+form_finale_taken` in its place from the finale's entry for a form named
+there, `RunConfig::form_finale` through `OverflowRules::Damage::
+guardian_dealt`; keys `form_taken=FORM:F,...`, `form_finale_taken=FORM:F,...`,
+`form_finale=FORM:F,...`, `none` for all 1; `form_taken_from=SECONDS` moves
+the start of `form_taken`.) Veemon first had x 0.85 / x 1.6 and still
+cleared 0 of 6 runs as a new player with the start gear; x 0.80 / x 1.8
+cleared 6 of 12 (notes 4.3). The per-form follow-up (notes 4.5): Dorumon
+with x 1.6 on its hits cleared every kite run with the start gear (10 of 10;
+x 1.3 still 4 of 4), so it now takes less in the finale and hits it less
+hard (x 0.75 / x 1.2: a run that lives through the finale clears by its
+damage, a skilled one no more surely than a new one); Guilmon without gear
+took 1.0-1.3 of its MaxHP a minute from 9:00 (Agumon 0.4-0.6) and 5 of 8
+new-player runs ended at 12:40-14:06, so it takes x 0.85 from 9:00 until the
+finale (x 0.85 in the finale too cleared 3 of 3 runs with the start gear).
 
 **Hits keep the control (the run's player hit rule).** In DW4 every enemy
 hit sets SQ_SDMG, SQ_MDMG, SQ_LDMG or SQ_DDMG on the player by damage rank,

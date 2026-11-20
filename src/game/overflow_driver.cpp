@@ -203,9 +203,11 @@ public:
         for (const auto& [key, value] : pairs(option(request_, "family_damage"))) config.family_damage[key] = value;
         // (The forms' late factors, the last lever of round DO balance: form_taken=FORM:F,... on
         // the damage the run form takes from 9:00 on, form_finale=FORM:F,... on its hits on the
-        // finale's Guardian; each replaces its default map, "none" empties it;
-        // form_taken_from=SECONDS when form_taken starts.)
-        for (const auto& [key, map] : {std::pair{"form_taken", &config.form_taken}, std::pair{"form_finale", &config.form_finale}}) {
+        // finale's Guardian, form_finale_taken=FORM:F,... on the damage it takes while that
+        // Guardian is in (in place of form_taken); each replaces its default map, "none" empties
+        // it; form_taken_from=SECONDS when form_taken starts.)
+        for (const auto& [key, map] : {std::pair{"form_taken", &config.form_taken}, std::pair{"form_finale", &config.form_finale},
+                                       std::pair{"form_finale_taken", &config.form_finale_taken}}) {
             if (option(request_, key).empty()) continue;
             map->clear();
             for (const auto& [form, value] : pairs(option(request_, key))) (*map)[form] = value;

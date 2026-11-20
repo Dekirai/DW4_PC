@@ -969,6 +969,8 @@ void finale(const std::filesystem::path& data) {
         // (The late per-form taken factor, RunConfig::form_taken, from form_taken_from on: 700 here.)
         config.form_taken = {{"p_agumon", 0.5f}};
         config.tuning.form_taken_from = 700;
+        // (... and RunConfig::form_finale_taken in its place while the finale's Guardian is in.)
+        config.form_finale_taken = {{"p_agumon", 0.25f}};
         auto run = start_run(data, config, true);
         until_started(run);
         auto& engine = *run.engine;
@@ -1019,6 +1021,9 @@ void finale(const std::filesystem::path& data) {
         {
             const int full = std::min(t.alive_cap, int(OverflowDirector::knots(t.alive_at, director.run_seconds() / 60.0)));
             check(director.guardian_bar(engine) && director.alive_target() == int(double(full) * 0.5), "the finale's share holds past guardian_half_steps");
+            // form_finale_taken: x 0.25 in the finale in place of form_taken's x 0.5.
+            const double in_finale = run.rules->damage.taken_factor / director.damage_factor(director.run_seconds() / 60.0);
+            check(std::abs(in_finale - 0.25) < 0.02, "form_finale_taken in place of form_taken in the finale (" + std::to_string(in_finale) + ")");
         }
         while (director.run_steps() < 1470) run_step(run, false);
         {

@@ -407,11 +407,30 @@ struct RunConfig {
     //     (9:00) on; key form_taken=FORM:F,... (replaces the map; "none": all 1).
     //   - form_finale: on every hit the form deals to the finale's Guardian
     //     (LordKnightmon, or its elite fallback); key form_finale=FORM:F,... (alike).
+    //   - form_finale_taken: on the damage the form takes while the finale's
+    //     Guardian is in (from its entry on), in place of form_taken for a form
+    //     named here; key form_finale_taken=FORM:F,... (alike).
     // Veemon's 0.85 / 1.6 still left it 0 of 6 newcomer clears with the start
     // gear and 0 of 2 with three full stats; 0.80 / 1.8 gave 6 of 12 and 4 of
-    // 8, 0.75 / 2.0 4 of 6 and 3 of 4 (the notes' 4.3).
-    std::map<std::string, float> form_taken{{"p_vmon", 0.80f}};
-    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.6f}, {"p_vmon", 1.8f}};
+    // 8, 0.75 / 2.0 4 of 6 and 3 of 4 (the notes' 4.3). 0.75 / 1.6 moved the
+    // newcomer without gear's ends from 12:02-19:39 to 17:54-19:38 (seeds
+    // 101-105: 0 of 5 clears, all five in one two-minute window) and left the
+    // start gear's 3 of 4: kept at 0.80 / 1.8 (the notes' 4.5).
+    // The per-form follow-up (the notes' 4.5; the user: every Rookie may have
+    // its own factors, so that the four have similar newcomer chances):
+    // Dorumon with x 1.6 cleared 10 of 10 kite runs with the start gear (B4:
+    // at most 60 %), with x 1.3 4 of 4 (seeds 101-104); 0.75 taken in the
+    // finale with x 1 ran into TIME UP 4 of 4 (LordKnightmon 2-28 % left) and
+    // turned the newcomer's two clears (seeds 103, 133) into TIME UP too: so
+    // x 0.75 taken in the finale and x 1.2 on its hits, between the two.
+    // Guilmon without gear took 1.0-1.3 of its MaxHP a minute from 9:00
+    // (Agumon 0.4-0.6) and 5 of 8 newcomer runs ended at 12:40-14:06 with no
+    // Guardian alive; x 0.85 from 9:00 left 1 of 8 there (median end 13:44 ->
+    // 18:38) but cleared 3 of 3 with the start gear (0 of 3 before): so x 0.85
+    // until the finale and x 1 in it.
+    std::map<std::string, float> form_taken{{"p_vmon", 0.80f}, {"p_girumon", 0.85f}};
+    std::map<std::string, float> form_finale{{"p_agumon", 0.85f}, {"p_dorumon", 1.2f}, {"p_vmon", 1.8f}};
+    std::map<std::string, float> form_finale_taken{{"p_dorumon", 0.75f}, {"p_girumon", 1.0f}};
     // A test policy takes no Forge before this run step (the forge round's
     // measurement of a form without its early Forge): it takes the next line.
     int forge_from = 0;
