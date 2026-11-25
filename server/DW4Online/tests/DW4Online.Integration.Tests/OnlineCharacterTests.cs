@@ -54,8 +54,13 @@ public class OnlineCharacterTests
         Assert.Equal("Kev", body.GetProperty("summary").GetProperty("playerName").GetString());
         Assert.Equal(5, body.GetProperty("summary").GetProperty("level").GetInt32());
 
+        // The same create again is its replay (its answer was lost; int-022 review): the first revision, nothing written.
+        // Another record's create is a conflict.
         var again = await client.PutJson("/api/v1/online-character", Upload(character, 600), create: true);
-        Assert.Equal("character_exists", await again.ProblemCode());
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        Assert.Equal(1, (await again.Json()).GetProperty("revision").GetInt32());
+        var other = await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 600), create: true);
+        Assert.Equal("character_exists", await other.ProblemCode());
 
         var stored = await (await client.GetAsync("/api/v1/online-character")).Json();
         // The story bytes are the account's own online story (none yet: zero), never the uploaded ones (SEAMLESS.md 8.4).
