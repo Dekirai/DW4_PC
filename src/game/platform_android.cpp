@@ -6,6 +6,8 @@
 #include "online/http.hpp"
 #include "online/token_store.hpp"
 
+#include "dw4/i18n/game_text.hpp"
+
 #include <android/log.h>
 #include <jni.h>
 #include <sys/system_properties.h>
@@ -108,6 +110,17 @@ bool same_contents(const std::filesystem::path& path, const void* data, std::siz
     const std::string have{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     return have.size() == size && std::equal(have.begin(), have.end(), static_cast<const char*>(data));
 }
+
+// A game.tsv there that is not in the shipped form: the player's own
+// catalog (a translator's full file), which the APK's never replaces.
+bool own_catalog(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::string head(64 * 1024, '\0');
+    in.read(head.data(), std::streamsize(head.size()));
+    head.resize(std::size_t(in.gcount()));
+    return !head.empty() && !dw4::i18n::GameTextCatalog::shipped_form(head);
+}
 } // namespace
 
 std::string android_property(const char* name) {
@@ -180,13 +193,17 @@ void install_bundled_language_packs(const std::filesystem::path& lang_root) {
     int written = 0;
     for (const auto& code : asset_names("lang")) {
         for (const auto& name : asset_names("lang/" + code)) {
-            // (Never a game.tsv: the game text is the player's own file.)
-            if (name == "game.tsv") continue;
             const std::string asset = "lang/" + code + "/" + name;
+            const auto target = lang_root / detail::utf8_path(code.c_str()) / detail::utf8_path(name.c_str());
+            // (The shipped fan translation's game.tsv, docs/L10N.md 2, never
+            // replaces a player's own catalog in its full form.)
+            if (name == "game.tsv" && own_catalog(target)) {
+                std::printf("language: %s kept (the player's own catalog, not the shipped form)\n", target.c_str());
+                continue;
+            }
             std::size_t size = 0;
             void* data = SDL_LoadFile(asset.c_str(), &size);
             if (!data) continue;
-            const auto target = lang_root / detail::utf8_path(code.c_str()) / detail::utf8_path(name.c_str());
             if (!same_contents(target, data, size)) {
                 std::error_code error;
                 std::filesystem::create_directories(target.parent_path(), error);

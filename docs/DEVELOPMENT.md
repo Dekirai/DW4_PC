@@ -232,8 +232,9 @@ The native source port is the active local validation scope:
   engine pieces, settings, saves, online code and tools; the tests that need
   game data take it from `DW4_TEST_DATA` and are skipped without it.
 - **Python tests** (not in CTest): `python tests/cli_tests.py
-  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`
-  and `python tests/test_verify_game.py`.
+  <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`,
+  `python tests/test_verify_game.py` and `python -I tests/test_ps2_pal_import.py`
+  (the PAL PS2 text importer on synthetic ISO / AFS / IGB containers).
 - **Game checks:** hidden `--smoke-test` runs with screenshots, the automated
   story runs and the determinism references below.
 - **Server:** `dotnet test` (see [Online server](#online-server-dw4online)).
@@ -782,7 +783,7 @@ number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
 | `licenses\` | SDL, Dear ImGui, stb, Zstandard (from the fetched sources), enbrip, pl_mpeg |
 | `docs\PLAYER_GUIDE.md` | the player docs only; README and the guide link every other doc on GitHub |
 | `tools\verify_game.py` | the copy check of PLAYER_GUIDE "Game data" |
-| `lang\<code>\language.ini`, `textures.tsv` | every pack in `data/lang` (never a `game.tsv`: game-derived text, [L10N.md](L10N.md) 2) |
+| `lang\<code>\language.ini`, `textures.tsv`, `game.tsv` | every pack in `data/lang`; `game.tsv` only as the committed fan translation in the shipped form (no English text, [L10N.md](L10N.md) 2) |
 
 No `dw4_inspect`, no developer docs, no PDB. The zip is made by
 
@@ -800,7 +801,11 @@ variables are passed on every run, so a value of an earlier run never stays in
 a reused build folder's CMake cache), builds `dw4_game` and `dw4_catalog`,
 installs into a fresh
 `<build>\package\DW4_PC-<version>-windows-x64` and checks it: exactly the
-files above (the language files must be tracked in git), no `game.tsv`, no
+files above (the language files must be tracked in git), a `game.tsv` only
+as the committed fan translation's shipped form, byte for byte
+(`scripts/lang_rules.ps1`: its title line, the header row `id, english_hash,
+translation, flags`, no English or notes column, no comment after the header,
+the bytes of `data/lang/<code>/game.tsv` as committed), no
 PDB / ILK / EXP / LIB, no file that names a profile folder (`Users/` or
 `Users\`, ASCII or UTF-16) or a PDB path, `DW4_PC.exe` a Windows program (PE
 subsystem 2) without a C++ runtime DLL (`dumpbin /dependents`) that holds
@@ -828,7 +833,7 @@ builds the Android APK and the server zip from the same commit.
 | [ORIGINAL_BASELINE.md](ORIGINAL_BASELINE.md) | The original game's systems and their state |
 | [SAVES.md](SAVES.md) | Save files, card states, GC save import, the character record |
 | [TEXTURES.md](TEXTURES.md) | Texture decoding, graphics options, texture pack format 2, `dw4_texpack` |
-| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md) | Display languages and language packs |
+| [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
 | [SEAMLESS.md](SEAMLESS.md) | The online co-op design |
 | [SURVIVAL.md](SURVIVAL.md) | Data Overflow (survival mode) |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |

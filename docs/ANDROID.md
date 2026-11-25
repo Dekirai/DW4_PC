@@ -891,16 +891,19 @@ phase B's GLES paths. The changes after it, for Android:
 - **Language packs in the APK.** The PC build copies `data/lang/<code>/`
   next to the program (`cmake/copy_lang.cmake`, now PC only); Android has
   no program folder, so Gradle (`copyLangAssets`) puts the committed pack
-  files (`language.ini`, `textures.tsv`; never a file named `game.*`) into
-  the APK's assets `lang/<code>/`, and the game copies them into `lang/` of
-  its folder (`Android/data/org.dw4pc.game/files/lang`) at every start
-  where they differ (`install_bundled_language_packs`,
-  `platform_android.cpp`; logged as `language: N language pack files from
-  the APK into ...`). Without a `game.tsv` the German pack is "pictures
-  only" (two of its three pictures come from the player's own disc; the
-  travel dialog's is drawn from game.tsv's text). The game text catalog
-  (`game.tsv`) is derived from the game's script: it is never committed and
-  never in an APK; a player puts their own into `files/lang/de/`.
+  files (`language.ini`, `textures.tsv` and, from 0.2.2, `game.tsv`: the
+  fan translation in the shipped form without English text, docs/L10N.md 2;
+  a `game.tsv` without the `english_hash` header stops the build; no other
+  file named `game.*`) into the APK's assets `lang/<code>/`, and the game
+  copies them into `lang/` of its folder
+  (`Android/data/org.dw4pc.game/files/lang`) at every start where they
+  differ (`install_bundled_language_packs`, `platform_android.cpp`; logged
+  as `language: N language pack files from the APK into ...`). A `game.tsv`
+  there that is not in the shipped form (a player's or translator's own full
+  catalog, such as the owner's) is never replaced (`language: ... kept`).
+  Without a `game.tsv` the German pack is "pictures only" (two of its three
+  pictures come from the player's own disc; the travel dialog's is drawn
+  from game.tsv's text).
 - **Putting a game.tsv on the owner's Thor (a local step).** `adb push`
   into `Android/data/org.dw4pc.game/files` creates folders owned by the
   shell (`drwxrws--- shell ext_data_rw`), which the app (no member of

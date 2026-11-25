@@ -11,7 +11,8 @@ an ImGui language selector is not implemented yet.
 This audit covers the owner's extracted `GDJEB2` data and the USA executable
 with SHA-1 `e409a88a7379ed1a536f93b0a303a0ce7cd5d877`. It does not establish
 the contents of other regional releases or the availability of translations
-from other sources. Original text buffers, font tables and local probes stay
+from other sources ([L10N_PS2.md](L10N_PS2.md) covers the PAL PlayStation 2
+release's translated packs). Original text buffers, font tables and local probes stay
 under ignored `work/`; no game text or atlas payload is distributed here.
 
 ## Corpus evidence
@@ -143,7 +144,10 @@ loaded resource graph cannot retain a mixture of languages.
 
 The port's own German option is a fan translation laid over the USA text
 ([L10N.md](L10N.md)), named "Deutsch (Fan-Übersetzung)" in the selector; it does
-not claim an original German version of this revision.
+not claim an original German version of this revision. From 0.2.2 the release
+carries it (`lang/de/game.tsv` in the shipped form, without the English text);
+the official German of the PAL PlayStation 2 release is never part of the
+repository or a package.
 
 Keep language choice separate from game region and from developer-documentation
 language. Future translation mods should declare compatible revision and

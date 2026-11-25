@@ -301,9 +301,10 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   not, Saves' home row, the load's card, Load on the title after a soft
   reset, Back while a capture waits for its button, Y's look); d8 touch
   after a button (the first tap counts), a value zone that stays put, a drag
-  that starts on a section title, the Language row's label of a pack
-  without its game.tsv ("(pictures only)": run it beside the committed
-  `lang/de`, the release's form).
+  that starts on a section title, the Language row's label of the release's
+  German pack (with its game.tsv from 0.2.2: no "(pictures only)"; run it
+  beside the committed `lang/de` with all three files, `language.ini`,
+  `textures.tsv` and `game.tsv`).
 - The Online page against the loopback test server (`tools/online_test/run.py
   ui console_screens console_card console_goalong`, DW4_MENU_STYLE=console
   with Android's rules): the screens by the console's keys (log in, home,
