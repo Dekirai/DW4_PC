@@ -125,7 +125,9 @@ void LobbyMenu::after_talk(const LobbyMeta& meta) {
     // (Round DO balance option B: an old economy's file; Recount or Keep, B asks again next time.)
     recount_next_ = false;
     screen_ = LobbyScreen::recount;
-    pages_ = {std::string(text(Text::recount_1)), format(Text::recount_2, meta.recount_steps, meta.recount_bits)};
+    // (The question names the balance before and after: a recount replaces the whole balance, not only the steps'.)
+    pages_ = {std::string(text(Text::recount_1)), format(Text::recount_2, meta.recount_steps, meta.sim_bits, meta.recount_bits),
+              std::string(text(Text::recount_3))};
     page_ = 0;
     cursor_ = 0;
 }
@@ -206,7 +208,7 @@ LobbyAction LobbyMenu::input(const MenuKeys& keys, const LobbyMeta& meta) {
         }
         break;
     case LobbyScreen::recount:
-        // Two pages, the second with "Recount the Plug Lab" / "Keep my steps"; B leaves
+        // Three pages, the last with "Recount the Plug Lab" / "Keep my steps"; B leaves
         // the question for the next talk.
         if (keys.b) {
             to_choice();
