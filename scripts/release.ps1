@@ -23,9 +23,10 @@
       third-party sources, checked again here (no game-derived file, no key, no settings or saves; the commit in
       DW4_PC.exe).
    3. Android: gradlew-dw4 assembleRelease offline (arm64-v8a only, the same commit, pins and third-party sources,
-      -Pdw4.requirePins=true), zipalign checked, signed with apksigner and the release key (or the SDK's debug key
-      with -TestSign), the certificate compared with android\release_certificate.txt, aapt2 dump badging checked
-      (package, version, SDK levels, permissions, not debuggable, arm64-v8a only) and the APK's files checked.
+      -Pdw4.requirePins=true, -Pdw4.onlineDev=false; the native build's CMake cache read back), zipalign checked,
+      signed with apksigner and the release key (or the SDK's debug key with -TestSign; APK Signature Scheme v3
+      only), the certificate compared with android\release_certificate.txt, aapt2 dump badging checked (package,
+      version, SDK levels, permissions, not debuggable, arm64-v8a only) and the APK's files checked.
    4. The det gates: work\dref\checks\det.sh on a copy of the packaged DW4_PC.exe (twice), det_android.sh on the
       x86_64 emulator (the AVD -Avd, default dw4cux33, which the script starts headless, or a running emulator by
       -Emulator) and, only with -Device, on that device. Every run must print the det pair, the game's version, the
@@ -35,7 +36,8 @@
    6. With -UpdateTest: the APK installed as an update over the installed previous version on the emulator (or
       -UpdateSerial): the same certificate, a higher versionCode, the app's files unchanged afterwards.
    7. dist\release\<release>\: the zip and its .sha256, the APK, the server zip, CHANGELOG_<release>.txt (English,
-      from docs\changelog\<release>.txt), manifest.json (release, game version, protocols, commit, SHA-256 of the
+      from docs\changelog\<release>.txt with the run's date in its first line), manifest.json (release, game
+      version, protocols, commit, SHA-256 of the
       packages, the APK certificate, the det results, the server's Play values) and SHA256SUMS.txt.
 
   -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written, and no
@@ -46,7 +48,8 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Device 1f22804e
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50 -Device <serial>
+  (<serial>: the device's line in 'adb devices'; only on the device owner's word)
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -TestSign -Build 1 -UpdateTest
 #>
@@ -112,6 +115,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lang_rules.ps1')
+. (Join-Path $PSScriptRoot 'release_notes.ps1')
 
 if ($ShowCertificate) {
     if (-not $Keystore) { $Keystore = if ($env:DW4_RELEASE_KEYSTORE) { $env:DW4_RELEASE_KEYSTORE } else { Join-Path $env:USERPROFILE '.dw4-signing\dw4pc-release.p12' } }
@@ -603,7 +607,13 @@ if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is 
 
 $changelogSource = Join-Path $repoRoot "docs\changelog\$release.txt"
 $hasChangelog = Test-Path -LiteralPath $changelogSource
-if (-not $TestSign) { Add-Check 'changelog' $hasChangelog "docs\changelog\$release.txt$(if (-not $hasChangelog) { ': missing (the release notes in English, committed with the release)' })" }
+if ($hasChangelog) {
+    # (Its first line names the release; the run writes its own date there: scripts\release_notes.ps1.)
+    $changelogProblem = Get-ChangelogHeadProblem (Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource) $release
+    Add-Check 'changelog' (-not $changelogProblem) "docs\changelog\$release.txt$(if ($changelogProblem) { ": $changelogProblem" } else { ": its first line gets the date of the run ($(Get-Date -Format 'dd.MM.yyyy') today)" })"
+} elseif (-not $TestSign) {
+    Add-Check 'changelog' $false "docs\changelog\$release.txt: missing (the release notes in English, committed with the release)"
+}
 
 # ---------------------------------------------------------------------------------------------------------------
 # The values and the plan
@@ -808,14 +818,33 @@ try {
         "set ""JAVA_HOME=$javaHome""",
         "set ""ANDROID_HOME=$sdk""",
         "set ""ANDROID_SDK_ROOT=$sdk""",
-        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
-    if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')) -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
+        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true -Pdw4.onlineDev=false $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
+    $gradleLog = Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')
+    if ($gradleLog -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
+    # The online client's development override (DW4_ONLINE_DEV: a loopback test server) stays out of the APK, as the
+    # Windows side's cache check: -Pdw4.onlineDev=false on the command line wins over a gradle.properties (the Gradle
+    # user home's, the project's) and ORG_GRADLE_PROJECT_dw4.onlineDev; build.gradle names the value it used, and the
+    # native release build's CMake cache of every ABI is read back.
+    if ($gradleLog -notmatch '(?m)^DW4_ONLINE_DEV: OFF\b') { Stop-Release "Gradle's log lacks 'DW4_ONLINE_DEV: OFF' (android\app\build.gradle's dw4.onlineDev)" }
+    foreach ($abi in $apkAbis) {
+        $abiCache = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'android\app\.cxx\RelWithDebInfo') -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName "$abi\CMakeCache.txt" } | Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-Item -LiteralPath $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
+        if ($abiCache.Count -eq 0) { Stop-Release "no CMake cache of the native release build for $abi under android\app\.cxx\RelWithDebInfo" }
+        $cacheLines = Get-Content -LiteralPath $abiCache[0].FullName
+        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit")) {
+            if ($cacheLines -notcontains $expected) { Stop-Release "$($abiCache[0].FullName) lacks $expected" }
+        }
+    }
+    Write-Log "   native release build: DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit (Gradle's log and the CMake cache of $($apkAbis -join ', '))"
     if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
     $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkUnsigned)
     if ($r.ExitCode -ne 0) { Stop-Release "the unsigned APK is not aligned: $($r.Out)$($r.Err)" }
     $apkPath = Join-Path $staging $apkName
-    # (No v4 signature: its .idsig file only serves adb's incremental install.)
-    $signArguments = @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--v4-signing-enabled', 'false', '--out', $apkPath)
+    # APK Signature Scheme v3 only: minSdk 33 (Android 13) checks v3 and never looks at a v1 (JAR) or v2 signature, which
+    # apksigner writes too unless told not to. (No v4 signature: its .idsig file only serves adb's incremental install.)
+    $signArguments = @('sign', '--ks', $Keystore, '--ks-key-alias', $KeyAlias, '--v1-signing-enabled', 'false', '--v2-signing-enabled', 'false',
+        '--v3-signing-enabled', 'true', '--v4-signing-enabled', 'false', '--out', $apkPath)
     $signEnvironment = @{ PATH = "$javaHome\bin;$env:PATH" }
     if ($TestSign) {
         $signArguments += @('--ks-pass', 'pass:android', '--key-pass', 'pass:android')
@@ -837,6 +866,10 @@ try {
     if ($signers.Count -ne 1) { Stop-Release "the APK has $($signers.Count) signers (one expected)" }
     $apkCert = $signers[0]
     $schemes = @([regex]::Matches($r.Out, 'Verified using (v\S+) scheme \([^)]*\): true') | ForEach-Object { $_.Groups[1].Value })
+    if (($schemes -join ',') -ne 'v3') { Stop-Release "apksigner verify: schemes $($schemes -join ', '); expected v3 only" }
+    # (apksigner verify of a minSdk 33 APK reports v3 only even when v1 and v2 are there: the v1 files must be absent.)
+    $jarSignature = @(Get-ZipEntryNames $apkPath | Where-Object { $_ -match '^META-INF/[^/]+\.(SF|RSA|DSA|EC)$' })
+    if ($jarSignature.Count -gt 0) { Stop-Release "the APK carries a v1 (JAR) signature: $($jarSignature -join ', ')" }
     if ($TestSign) {
         if ($apkCert -ne $debugCert) { Stop-Release "TEST: the APK's certificate $apkCert is not the debug key's $debugCert" }
     } else {
@@ -1047,7 +1080,8 @@ try {
     $zipSha = Get-Sha256 $zipPath
     $apkSha = Get-Sha256 $apkPath
     $date = Get-Date
-    $notes = if ($hasChangelog) { (Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource).TrimEnd() } else {
+    # (The committed notes with the day of this run in their first line: the date players read is the release's.)
+    $notes = if ($hasChangelog) { Set-ChangelogDate ((Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource).TrimEnd()) $release $date } else {
         $log = @()
         if ($previous -and $previous.commit) {
             $r = Invoke-Capture 'git' @('-C', $repoRoot, 'log', '--no-merges', '--format=  - %s', "$($previous.commit)..$commit")
@@ -1057,7 +1091,8 @@ try {
             $(if ($log) { @('* Commits since the previous release:') + $log } else { @() })) -join "`r`n"
     }
     $footer = @('', 'Files',
-        "* Windows: $zipName (SHA-256 $zipSha): extract it into your game folder (settings.ini and saves stay); start DW4_PC.exe",
+        "* Windows: $zipName (SHA-256 $zipSha): extract it into your game folder (settings.ini, saves\ and mods\ stay; the zip's",
+        "  lang\de\game.tsv replaces a catalog of your own there: keep a copy of it first); start DW4_PC.exe",
         "  (An older dw4_game.exe in that folder is a version before 0.2.1: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")

@@ -62,12 +62,24 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 
 1. Write the release notes in English as `docs/changelog/<release>.txt`
    (players read them; the style of the server's `CHANGELOG_0.1.x.txt`:
-   `Changelog (dd.mm.yyyy) - DW4_PC <release>` and `*` bullets) and commit them
+   `Changelog (dd.mm.yyyy) - DW4_PC <release>` and `*` bullets; the run
+   writes its own day into that first line, `scripts/release_notes.ps1`, so
+   the draft may keep the placeholder or any date) and commit them
    with the versions: the game's in `CMakeLists.txt` (`project(DW4_PC VERSION
    ...)`, the only place of the game's version) and the server's (the release
    number) in `server/DW4Online/Directory.Build.props`.
-2. From a clean checkout of that commit (the main worktree, where
-   `local/online_pins.txt` and `build/Release/_deps` are):
+2. From a clean checkout whose `HEAD` is that commit: the main worktree on
+   `main`, or the worktree of the release branch (the script takes
+   `local/online_pins.txt` and `build/Release/_deps` from the checkout, else
+   from the main worktree; `dist/release/<release>/` lands in the checkout
+   it runs in). The commit the run builds is the release: `manifest.json`'s
+   `commit` and the `DW4_PC_COMMIT` of every program name it. So afterwards
+   `main` and the tag `v<release>` point at exactly that commit: a run in a
+   branch's worktree is followed by `git merge --ff-only <branch>` on `main`
+   (never a merge commit, which would be another commit), then the tag on
+   that commit, then the push; and its `dist/release/<release>/` is copied
+   to the main worktree's `dist/release/` (a later run finds the previous
+   release there, else it needs `-PreviousManifest`):
 
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
@@ -103,9 +115,9 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 | File | Contents |
 | --- | --- |
 | `DW4_PC-<release>-windows-x64.zip`, `.sha256` | The Windows package (section 1), made by `scripts/package_windows.ps1`, and its `sha256sum -c` line |
-| `DW4_PC-<release>-android-arm64.apk` | The APK: `org.dw4pc.game`, the game's versionName and versionCode, arm64-v8a only, minSdk 33, signed with the release key (APK Signature Scheme v3: apksigner signs a minSdk 33 APK with v3 only) |
+| `DW4_PC-<release>-android-arm64.apk` | The APK: `org.dw4pc.game`, the game's versionName and versionCode, arm64-v8a only, minSdk 33, signed with the release key (APK Signature Scheme v3 only: the run turns apksigner's v1 (JAR) and v2 signatures off, which Android 13 never checks) |
 | `DW4Online-<release>.zip` | The server package of the same commit (`publish.ps1`; not in a `-TestSign` run or with `-SkipServer`) |
-| `CHANGELOG_<release>.txt` | The notes of `docs/changelog/<release>.txt` and a list of the files with their SHA-256, the game's version, the protocols and the commit |
+| `CHANGELOG_<release>.txt` | The notes of `docs/changelog/<release>.txt` (the run's date in the first line) and a list of the files with their SHA-256, the game's version, the protocols and the commit |
 | `manifest.json` | Release number, game version, versionCode, both protocols, commit, data_hash, the packages' SHA-256 and sizes, the APK's certificate, SDK levels, permissions, the det results, the update test, the server's values, the tools' versions (format `dw4pc-release/2`) |
 | `SHA256SUMS.txt` | `sha256sum -c` lines for the packages |
 
@@ -160,7 +172,8 @@ real run):
   `-Emulator`) and `-Device`;
 - the previous release and the server package (above); the output folder must
   not exist (a release is never overwritten);
-- `docs/changelog/<release>.txt` exists.
+- `docs/changelog/<release>.txt` exists and its first line is
+  `Changelog (<anything>) - DW4_PC <release>` (the run writes its date there).
 
 **Windows**: the tests in `build/Release-<release>/tests` from nothing
 (`Release`, `BUILD_TESTING=ON`, `DW4_ONLINE_DEV=OFF`,
@@ -187,22 +200,30 @@ commit and both pins.
 
 **Android**: `android/gradlew-dw4.cmd --offline assembleRelease` with
 `-Pdw4.abis=arm64-v8a`, `-Pdw4.build`, `-Pdw4.commit`, `-Pdw4.pinsFile`,
-`-Pdw4.requirePins=true` and `-Pdw4.depsDir` (the Windows build's values;
-`-Pdw4.onlineDev` stays off; its native release build is `RelWithDebInfo`,
+`-Pdw4.requirePins=true`, `-Pdw4.onlineDev=false` and `-Pdw4.depsDir` (the
+Windows build's values; the command line's `-Pdw4.onlineDev=false` wins over
+a `gradle.properties` of the Gradle user home or the project; Gradle's log
+must say `DW4_ONLINE_DEV: OFF`, and the native build's CMake cache of every
+ABI is read back: `DW4_ONLINE_DEV:BOOL=OFF`, `DW4_ONLINE_REQUIRE_PINS:BOOL=ON`,
+the commit); its native release build is `RelWithDebInfo`,
 stripped in the APK, and is rebuilt from nothing:
 `android/app/.cxx/RelWithDebInfo` and
 `android/app/build/intermediates/cxx/RelWithDebInfo` are removed first, which
 another RelWithDebInfo build of the same checkout, e.g. a profile build, then
 makes again); no download; the unsigned APK must be zip-aligned (4-byte, .so
-on pages); `apksigner sign` with the release key; `apksigner verify
---print-certs`: one signer whose certificate is the one in
+on pages); `apksigner sign` with the release key, v3 only (`--v1-signing-enabled
+false --v2-signing-enabled false`); `apksigner verify --print-certs`: v3 the
+only verified scheme, no JAR signature file (`META-INF/*.SF`, `.RSA`) in the
+APK, one signer whose certificate is the one in
 `android/release_certificate.txt` and none of the refused ones (EmuSaveSync's,
 the machine's debug key, any `CN=Android Debug`); `aapt2 dump badging`:
 `org.dw4pc.game`, the versionCode and versionName (the game's), minSdk 33,
 targetSdk 35, exactly the permissions `INTERNET` and `VIBRATE`, not
 debuggable, `native-code: 'arm64-v8a'` only; the APK's files:
 `lib/arm64-v8a/libmain.so` and `libSDL3.so` only, assets only
-`lang/<code>/language.ini`, `textures.tsv` or `*.po`, no forbidden file;
+`lang/<code>/language.ini`, `textures.tsv`, `game.tsv` (the committed fan
+translation's shipped form, `Test-PackagedLanguage`; `lang/de/game.tsv` is
+required) or `*.po`, no forbidden file;
 `libmain.so` must contain the commit and both pins.
 
 **det gates** (the det pair `4004f056` / `396cb219` of
@@ -292,31 +313,51 @@ an update only when its certificate is the installed app's, so `adb install
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. Once, on that device:
 
 1. Back up the app's folder: `adb pull /sdcard/Android/data/org.dw4pc.game/files
-   <a folder on the PC>` (the saves, settings.ini, `lang/` with a `game.tsv`,
-   `mods/`; the disc copy `data/dw4.iso` is 1.4 GB and can be imported again
-   from the disc image instead). A player without a PC uploads the save
-   (slot A) with F1 > Saves > *Cloud backup* instead. The remembered online
-   login lies in the app's internal folder and is not kept: log in again
+   <a folder on the PC>`. It holds everything that is kept: both save slots
+   and the save states (`saves/`), Data Overflow's progress
+   (`saves/overflow.dat` with its `.bak` and `.economy1`), the offline
+   achievements (`saves/profile.dat`), `settings.ini` and `mods/` (the disc
+   copy `data/dw4.iso` is 1.4 GB and can be imported again instead). A player
+   without a PC uploads the save with F1 > Saves > *Cloud backup* instead,
+   which keeps **slot A only**: slot B, the save states, Data Overflow, the
+   offline achievements and the settings are then lost. Before the backup,
+   play online once if the account plays online, so nothing waits to go up:
+   the app's internal folder (`saves/online`: the remembered login and, per
+   account, the online card cache, `achievements.dat` and the online unlocks
+   not sent yet in `achievements.dat.pending`) is lost with the uninstall
+   and cannot be backed up from a build that is not debuggable (`run-as`
+   needs a debuggable one; the owner's TEST APK is not). Log in again
    afterwards.
-2. Uninstall the debug APK: Settings > Apps > DW4_PC > Uninstall (or `adb
+2. Put a disc image where the new first start can pick it: the original
+   image, or the backed-up `data/dw4.iso`, copied to the device's `Download/`
+   (`adb push <image> /sdcard/Download/`). The new app's own folder cannot
+   take it before its first start (a folder `adb` makes belongs to the shell,
+   below), and an extracted folder cannot be picked on Android.
+3. Uninstall the debug APK: Settings > Apps > DW4_PC > Uninstall (or `adb
    uninstall org.dw4pc.game`). The app declares `hasFragileUserData`, so
    Android asks whether to keep the app's data: answer no. Kept data stays
    bound to the debug key's signature: a differently signed app does not get
    it back, and Android refuses to install one over it until it is removed;
    the backup is what carries the data over.
-3. Install the release APK and start it once (the first start asks for the
-   disc image and imports it).
-4. Put the backup back while the game is not running, then start it again:
-   the save from the cloud backup (F1 > Saves > *Cloud backup*, download),
-   or the files with `adb push` into the app's folder
-   (`/sdcard/Android/data/org.dw4pc.game/files/...`). `run-as` (docs/ANDROID.md,
-   "Putting a game.tsv on the owner's Thor") works only for a debug build. A
-   file pushed into a folder the app made itself (`saves/`, `lang/` after the
-   first start) is readable for it; a folder `adb` makes belongs to the shell
-   and the app cannot enter it until `adb shell chmod 777 <folder>` (its
-   files `666`; docs/ANDROID.md, "Mods, PNG texture packs and offline
-   achievements on Android"). A file manager works only if it can reach
-   `Android/data` (Android 13 hides other apps' folders there from most).
+4. Install the release APK and start it once (the first start asks for the
+   disc image: pick the one in `Download/`, which can be deleted after the
+   import).
+5. Put the backup back while the game is not running, then start it again:
+   the files with `adb push` into the app's folder
+   (`/sdcard/Android/data/org.dw4pc.game/files/...`), or the save from the
+   cloud backup (F1 > Saves > *Cloud backup*, download into slot A). Leave
+   out `lang/de/game.tsv`: 0.2.2 brings the German fan translation (the game
+   copies it into `lang/de` at start), and a catalog of another form put back
+   there (a translator's full catalog with the English column, as the one
+   on the owner's Thor) is kept by the game and hides the shipped one.
+   `run-as` (docs/ANDROID.md, "Putting a game.tsv on the owner's Thor") works
+   only for a debug build. A file pushed into a folder the app made itself
+   (`saves/`, `lang/` after the first start) is readable for it; a folder
+   `adb` makes belongs to the shell and the app cannot enter it until `adb
+   shell chmod 777 <folder>` (its files `666`; docs/ANDROID.md, "Mods, PNG
+   texture packs and offline achievements on Android"). A file manager works
+   only if it can reach `Android/data` (Android 13 hides other apps' folders
+   there from most).
 
 From then on every update is `adb install -r` (never an uninstall).
 
@@ -335,7 +376,7 @@ the live 0.1.9 package; deleting them is the owner's choice).
 
 **The version players see** (decided by the owner for 0.2.1 and 0.2.2): the
 release number follows the server (0.2.2 names the folder, the packages and
-the changelog's first line `Changelog (dd.mm.yyyy) - DW4_PC 0.2.2`), and the
+the changelog's first line `Changelog (<the run's date>) - DW4_PC 0.2.2`), and the
 game shows its own version (0.47.0: the APK's versionName, the start-up line,
 the online client's version). The changelog may name both.
 
@@ -393,8 +434,8 @@ main 12f6a1a8, int-i1b, feat-android-cux 2b8fd054 (its profile build type and
 the same `dw4.abis` block), feat-android-cdet, feat-remaster and feat-l10n: no
 conflict.
 
-**The zip against the hand-filled folder** (`Desktop/DW4-Online/PC`, read
-only, run 3's `-CompareWith`): no file in common. The folder holds
+**The zip against the hand-filled folder** (the owner's delivery folder of
+the PC client, read only, run 3's `-CompareWith`): no file in common. The folder holds
 `dw4_game.exe` and the player's data (`settings.ini` and 19 files in
 `saves/`: the online login, the online card and achievements per account,
 `profile.dat`, `overflow.dat`, `savedata.dat`, `online.log`); the zip holds

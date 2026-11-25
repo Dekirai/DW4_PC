@@ -118,6 +118,9 @@ def jobPoolArguments = nativeJobs > 0
 // reaches through `adb reverse`. Never for players; default off (passed off
 // explicitly, so a build folder of an earlier dev build goes back).
 def onlineDev = ((project.findProperty('dw4.onlineDev') ?: 'false') as String) == 'true'
+// (Named in the build log: scripts/release.ps1 passes -Pdw4.onlineDev=false,
+// which wins over a gradle.properties, and wants this line to say OFF.)
+logger.lifecycle("DW4_ONLINE_DEV: ${onlineDev ? 'ON (a development build of the online client: never for players)' : 'OFF'}")
 
 // The DW4Online server's certificate pins (root CMakeLists.txt, DEPLOY.md
 // 6.1): local/online_pins.txt of this checkout (CMake's default
