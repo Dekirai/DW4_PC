@@ -384,8 +384,57 @@ load gate before every step, idle priority, 4 jobs, no window, no sound):
   session), the save state suite and the F1 pictures (no change there), Data Overflow's bot runs (neither fix touches a
   run); the recount's three pages were checked by `overflow_screens`, not looked at in the game.
 
+## The final review and its fixes (25.11.2026, evening)
+
+The check pass before the signing run on 99996c04 (`build/i22/s7.sh`, 17:55-19:20): builds `rel` / `dev` without
+error (138 / 151 warning lines as before); W7 7 of 7 at the first run (no `revision_conflict`, no 409, no "saved on
+another PC"); W4, join, W10, the save state suite and the recount pictures not run (the machine was busy: the load gate
+gave up). The final review of 99996c04 found eight points; each was checked against the code first, and all eight
+hold. Fixed (this section's commit):
+
+| Finding | Fix |
+| --- | --- |
+| A create whose answer was lost (status 0, 5xx) went again with `If-None-Match: *` and met 409 `character_exists` (the server's replay rule knew only `If-Match`): "saved on another PC or device meanwhile", no uploads for the room session; the same for the room entry's recovered create. Older than a93a6a5d | The server's replay rule answers a create too: the stored record the same outside the story bytes and the live revision the character's creation (its history row `create`, not ended; the revisions go on after a reset, so not "revision 1"). Integration test `Reset_empties_a_story_alone_...` (the create twice: 201 with revision 1; another record: `character_exists`; after the reset the new character's create again: its own revision; after an upload of the very same record: `character_exists`); `online_character_tests` `lost_create_goes_again` |
+| The room entry could not tell this PC's own lost write from another PC's save: a save whose answer never settled it and that did not go again in the session (Android ended the app after `onStop` cut the PUT, the network stayed away, a crash, the leave's wait) left the server at the state's revision + 1; the entry said "saved on another PC or device since this PC's last save", made a backup and a newer pending save stayed in it. Since 0.2.1 | `online_card.state` names that save: `sent=` (`record_digest`: SHA-256 of the record with its story bytes zeroed, as the server keeps an upload outside the story), written when a PUT leaves, cleared by a revision in an answer or a reload, kept after a lost answer or server error and when a resend meets a refused login. `enter()`: the server's revision right after the state's (a create: its revision) holding that record is this PC's own; a newer pending save goes up on it, without one the room is entered silently; another record is another PC's as before. `own_lost_write_at_the_next_entry` (A lost and L pending; the app ended with B in flight; another record; a lost create) |
+| The leave's flush waits 8 s at most, the retry after a lost answer came after 10 s: neither the owed save nor the leaving save went up in that window | `CharacterSync::leaving()` (`OnlineRun::save_on_leave`, before the leaving save): an owed retry (a lost answer, a server error, a lost server race) is due at once, and again 1 s after another lost answer; a rate limit (429) keeps its wait. `the_leave_sends_an_owed_save_at_once` |
+| `replaced()` left a waiting or owed save counted by `idle()`: the leave after it spun its whole 8 s on the main thread (the window froze) though nothing may go up | `idle()` counts a waiting or owed save only while uploads may go (not after a 409, a refused login, a replaced connection). The saves stay as they are, pending in the card cache (the review's idea, resetting them as the 401 branch does, would let a PUT in flight at the replacement write `pending=0` over the newer cached save). `replaced_while_a_save_is_owed` |
+| The branch's history since main (175 commits) still holds what d2decb1e / 51afb735 removed from the tree (an older device serial, a profile path in an earlier `det_android.sh`, notes on the machine's use); the fast-forward and push publish it, and the release commit is built into every program | Not rewritten: the owner decides. RELEASE.md section 2 now says what the push publishes and how to squash before the run (`git switch -c release-<release> origin/main`, `git merge --squash <branch>`, `git commit`, the run there); a squash after the run needs a new run |
+| The changelog's German bullet named "F1 > Settings > Language" for Android too, where the console menu has it under General | "on the PC (F1 > Settings > Language) and on Android (F1 > General > Language)" |
+| The changelog's test-build migration said "put the files back" without the exception of `lang/de/game.tsv` (a catalog put back hides the shipped translation) | "all but lang/de/game.tsv" |
+| RELEASE.md did not say where the GitHub release's text comes from (only `dist/release/<release>/CHANGELOG_<release>.txt` has the date, the files and their SHA-256; the tagged draft keeps `dd.mm.yyyy`) | Step 4: the text is `CHANGELOG_<release>.txt`, the players' assets the zip and its `.sha256`, the APK and `SHA256SUMS.txt` |
+
+Docs: SEAMLESS.md 9 (the state's `sent=`, the entry's own-write rule, the create's replay), the server's README
+(`PUT /online-character`).
+
+**Checks** (`build/i22/s8.sh`, log `logs/s8.log`, 20:00-20:48 on 32625eff / 6a5426f3; the load gate before every
+heavy step (its first try gave up at 19:51: the machine was busy), idle priority, 4 jobs, no window, no sound):
+
+- Builds `rel` (2ee0118d) and `dev` (0d5d8090) of 32625eff: no error, 138 / 151 warning lines as before, none in a
+  changed file.
+- ctest of `dev`: 86 of 86 (`online_character` with the new cases); `tests/test_release_notes.py` 8: OK.
+- det: the pair twice on a copy of `rel` (English, `--mute`): all four runs 4004f056 / 396cb219, math self-test passed.
+- The server's integration tests (`srv.sh it`, own mysqld 3771, ports 61050-61099): 154 passed, 3 skipped as before,
+  1 failed: `Create_update_conflict_and_history` asserted the old answer to the very create sent twice
+  (`character_exists`), which the replay rule changes on purpose; 6a5426f3 wants the replay (201, revision 1) and
+  another record's create as the conflict. The replay test (`Reset_empties_a_story_alone_...`, creates included)
+  passed. The rerun on 6a5426f3 did not run (its load gate gave up at 20:48: the machine was busy).
+- run.py `ui newchars` (two clients make new characters: the create with `If-None-Match: *`, saves at stage changes
+  and in the save room, the leaving save; the server built by run.py; 20:18-20:27 on a copy of `dev`): passed at the
+  first run (a: revisions 1-5, the leaving save 5; b: 1-3); no conflict, no lost answer in the clients' logs.
+- `release.ps1 -DryRun -PreviousProtocol 50` on 6a5426f3 (the tree clean): every check ok, "Dry run: every check
+  passed; nothing was built or written".
+- Not run: `release.ps1 -TestSign` (neither the release script nor Gradle changed), the emulator, the Thor, the W4 /
+  join / W10 batches, the save state suite and the recount pictures (the check pass before, above). No scenario
+  loses an upload's answer on purpose: the new paths are covered by the unit tests only.
+
 ## Left
 
+- Before the signing run, the owner's decision whether the branch's history goes public as it is or is squashed first
+  (the final review above; RELEASE.md section 2); after a squash the run happens on the squashed branch instead.
+- Not run since the check pass before the signing run (the machine was busy): the W4, join and W10 batches, the save
+  state suite (English, 17) and the three recount pictures (`s7.sh builds pics st w4 join w10`, about 85 minutes plus
+  the builds; the pictures' frame numbers are estimates); no scenario loses an upload's answer on purpose (the lost
+  answer, the own-write entry and the leave's flush are covered by `online_character_tests` only).
 - The owner's signing run on this branch's head (RELEASE.md section 2, since the review: the run builds the checkout's
   `HEAD`): in this worktree, `scripts\release.ps1 -DryRun -PreviousProtocol 50`, then the same without `-DryRun` (it
   asks for the password); afterwards the main session fast-forwards main to exactly that commit (`git merge --ff-only
@@ -449,3 +498,9 @@ afterwards; logs and scripts stay.
 The review fixes (25.11): `s6.sh STEP...` (`builds ctest det char dry release emu`, log `logs/s6.log`; `det` the English
 pair, `char` `character_test.py` C3 C2 C1 on mysqld 3772 and ports 61100-61149, `dry` the owner's dry run); `ui
 newchars` through `scen.sh LOG ui newchars --no-build` (log `logs/scen_newchars.log`).
+
+The check pass before the signing run (25.11, 17:55): `s7.sh STEP...` (`builds w4 w7 w10 join st pics`, log
+`logs/s7.log`; `cgrep.sh RUN_DIR` greps a run.py run folder's client logs for conflicts and 409s; `rc/` the recount
+pictures' script, keys and profiles). The final review's fixes (25.11, evening): `s8.sh STEP...` (`builds ctest det it
+newchars dry`, log `logs/s8.log`; `it` = `srv.sh it`, `newchars` = `scen.sh LOG ui newchars` with the server built by
+run.py).
