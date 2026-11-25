@@ -552,21 +552,27 @@ void test_menu() {
     menu.input(a, meta);
     CHECK(menu.screen() == ov::LobbyScreen::choice);
     // An old economy's file (round DO balance option B): after the talk the recount's
-    // two pages, Recount / Keep my steps; B leaves it for the next talk, an answer is sent once.
+    // three pages, Recount / Keep my steps on the last; B leaves it for the next talk, an answer is sent once. The
+    // question names the balance before and after (int-022 review: a recount replaces the whole balance).
     {
         ov::LobbyMeta old = meta;
         old.recount_offer = true;
         old.recount_bits = 1864;
         old.recount_steps = 40;
+        old.sim_bits = 30000;
         menu.open(false, old, run);
         CHECK(menu.screen() == ov::LobbyScreen::talk);
         menu.input(a, old); // (Welcome back)
-        CHECK(menu.screen() == ov::LobbyScreen::recount && menu.pages().size() == 2);
-        CHECK(menu.pages()[1] == "I can recount your Plug Lab: its|40 steps back to 0 for 1864 Sim|Bits. Records stay. Recount?");
+        CHECK(menu.screen() == ov::LobbyScreen::recount && menu.pages().size() == 3);
+        CHECK(menu.pages()[1] == "I can recount your Plug Lab: its|40 steps go back to 0, and your|30000 Sim Bits become 1864.");
+        CHECK(menu.pages()[2] == "Your records and bests stay.|Recount?");
         CHECK(menu.input(a, old).kind == ov::LobbyAction::Kind::none && menu.page() == 1 && menu.cursor() == 0);
+        CHECK(menu.input(down, old).kind == ov::LobbyAction::Kind::none && menu.cursor() == 0); // (no answers before the last page)
+        CHECK(menu.input(a, old).kind == ov::LobbyAction::Kind::none && menu.page() == 2 && menu.cursor() == 0);
         CHECK(menu.input(b, old).kind == ov::LobbyAction::Kind::none && menu.screen() == ov::LobbyScreen::choice); // (later)
         menu.open(false, old, std::nullopt); // (no run: the question at once)
         CHECK(menu.screen() == ov::LobbyScreen::recount);
+        menu.input(a, old);
         menu.input(a, old);
         menu.input(down, old);
         CHECK(menu.cursor() == 1);
@@ -576,6 +582,7 @@ void test_menu() {
         menu.input(a, old);
         CHECK(menu.screen() == ov::LobbyScreen::choice);
         menu.open(false, old, std::nullopt);
+        menu.input(a, old);
         menu.input(a, old);
         const auto yes = menu.input(a, old);
         CHECK(yes.kind == ov::LobbyAction::Kind::recount && yes.stat == 1);
