@@ -293,9 +293,10 @@ private:
     std::uint64_t in_flight_ = 0;     // the PUT in flight (0: none)
     Save flying_{};
     std::optional<Save> waiting_;     // the next save while one is in flight (the newest wins)
-    // The answer to flying_ never came (or a server error) while a newer save waited: the server may have written
-    // flying_, so flying_ goes again first (the server's replay rule answers it with the revision it made) and waiting_
-    // after it; the newer save on the old revision would meet that write as a 409 ("saved on another PC").
+    // The answer to flying_ never came (or a server error): the server may have written flying_, so flying_ goes again
+    // first (the server's replay rule answers it with the revision it made) and a newer save (waiting already, or
+    // coming before the retry) after it; the newer save on the old revision would meet that write as a 409 ("saved on
+    // another PC"). Set until an answer settles it (saved, refused, a conflict, or a 409 at the base revision).
     bool resend_ = false;
     std::optional<CharacterRecord> confirmed_; // the last record the server confirmed (identical saves are skipped)
     std::uint64_t reload_ = 0;        // the GET after a conflict

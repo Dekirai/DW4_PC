@@ -563,7 +563,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         trace(std::string("save (") + why_name(save.why) + ") not uploaded: blocked (" + last_problem_ + ")" + where);
         return;
     }
-    if (confirmed_ && *confirmed_ == save.record && in_flight_ == 0 && !waiting_) {
+    if (confirmed_ && *confirmed_ == save.record && in_flight_ == 0 && !waiting_ && !resend_) {
         trace(std::string("save (") + why_name(save.why) + ") unchanged since revision " + std::to_string(revision_));
         return;
     }
@@ -650,6 +650,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         base_play_ += sent_play_;
         session_play_ -= sent_play_;
         confirmed_ = flying_.record;
+        resend_ = false; // (the server holds flying_ now: a newer save goes on this revision)
         ++uploads_;
         last_problem_.clear();
         races_ = 0;
@@ -672,6 +673,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // with another account's write). The same save goes again shortly.
     if (response.status == 409 && api::current_revision(response) == revision_ && races_ < 3) {
         ++races_;
+        // (The server is still at the save's base revision: it holds no lost earlier write of flying_ either.)
+        resend_ = false;
         if (!waiting_) waiting_ = flying_;
         retry_at_ = now_ + 2.0;
         trace("409 at the same revision " + std::to_string(revision_) + " (a lost race on the server): retry in 2 s");
@@ -694,10 +697,12 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         return true;
     }
     if (response.status == 429 || response.status == 0 || response.status >= 500) {
-        // Busy or unreachable: the same save again later (a newer one wins). Without an answer (0) or after a server
-        // error the server may have written this save: with a newer one waiting, this one goes again first (resend_).
-        if (!waiting_) waiting_ = flying_;
-        else if (response.status != 429) resend_ = true;
+        // Busy or unreachable: a save again later. Without an answer (0) or after a server error the server may have
+        // written this save: it goes again first, on the revision it was based on (resend_, until an answer settles
+        // it), whether a newer save waits already or comes before the retry; the newer one goes after it. A rate limit
+        // (429) wrote nothing: a newer save replaces this one, unless this one is still owed from a lost answer.
+        if (response.status != 429) resend_ = true;
+        else if (!resend_ && !waiting_) waiting_ = flying_;
         retry_at_ = now_ + (response.status == 429 ? 20.0 : 10.0);
         if (last_problem_.empty())
             notice("The online character could not be saved yet (" + text + "); trying again.");
@@ -722,6 +727,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // 422 (the record failed the server's checks) and the rest: this save is
     // refused; the next one may pass.
     last_problem_ = text;
+    resend_ = false;
     notice("The server refused the online character's save: " + text);
     trace("refused (" + std::to_string(response.status) + " " + code + "): " + text);
     if (waiting_) {
@@ -738,8 +744,8 @@ void CharacterSync::tick(double now) {
     now_ = now;
     if (retry_at_ >= 0 && now >= retry_at_ && in_flight_ == 0 && (waiting_ || resend_) && !blocked_ && !auth_blocked_) {
         if (resend_) {
-            // (The save whose answer was lost, on the revision it was based on; waiting_ goes after its answer.)
-            resend_ = false;
+            // (The save whose answer was lost, on the revision it was based on; waiting_ goes after its answer.
+            // resend_ stays until an answer settles it: another lost answer or a rate limit sends it again.)
             const Save again = flying_;
             send(again);
             return;

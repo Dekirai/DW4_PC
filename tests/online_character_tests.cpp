@@ -399,6 +399,83 @@ void lost_answer_with_a_newer_save_waiting() {
     std::filesystem::remove_all(card.folder());
 }
 
+// int-022 review: the answer is lost while NO newer save waits, and the newer save comes only before the retry (a
+// second stage change within the 10 s; Android's onStop ends a PUT with status 0). The lost save must still go again
+// first on its own base revision: the newer one on 3 would meet the server's revision 4 (the lost write) as a 409 and
+// stop the uploads for the room session ("saved on another PC"). A rate limit or another lost answer on the resend
+// keeps it owed; a server error (5xx) counts as a lost answer.
+void newer_save_after_the_lost_answer() {
+    const OnlineCard card(fresh_folder("lost_after"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error);
+    sync.tick(0);
+    const auto first = make_record(8, 5), second = make_record(8, 6);
+    sync.auto_save(first, CharacterSync::Why::stage_change);
+    auto [id, put] = http.take();
+    check(body_record(put) == first && header(put, "If-Match") == "\"3\"", "the first save goes on 3");
+    sync.on_response(id, answer(0, ""));
+    check(http.sent.empty() && !sync.idle(), "nothing waits, the lost save is owed");
+    sync.auto_save(second, CharacterSync::Why::stage_change);
+    check(http.sent.empty(), "the newer save before the retry waits");
+    sync.tick(5);
+    check(http.sent.empty(), "not before the retry time");
+    sync.tick(11);
+    auto [id2, again] = http.take();
+    check(body_record(again) == first && header(again, "If-Match") == "\"3\"", "the lost save goes again first, on 3");
+    // A rate limit on the resend: still owed, it goes again (not the newer one on 3).
+    sync.on_response(id2, answer(429, "{\"code\":\"rate_limited\"}"));
+    sync.tick(32);
+    auto [id3, third] = http.take();
+    check(body_record(third) == first && header(third, "If-Match") == "\"3\"", "after a 429 on the resend the lost save again");
+    // A server error on it: the same.
+    sync.on_response(id3, answer(503, "{\"code\":\"unavailable\"}"));
+    sync.tick(43);
+    auto [id4, fourth] = http.take();
+    check(body_record(fourth) == first && header(fourth, "If-Match") == "\"3\"", "after a server error the lost save again");
+    check(http.sent.empty(), "one at a time");
+    // The server's replay rule: the same record on 3 is answered with the revision the lost write made.
+    sync.on_response(id4, answer(200, "{\"revision\":4}"));
+    auto [id5, next] = http.take();
+    check(body_record(next) == second && header(next, "If-Match") == "\"4\"", "then the newer save on 4");
+    sync.on_response(id5, answer(200, "{\"revision\":5}"));
+    check(sync.idle() && !sync.blocked() && sync.revision() == 5 && !card.state().pending, "both saved, nothing blocked");
+    // A save equal to the last confirmed one while a lost save is owed waits too (the lost one may be on the server).
+    const auto third_record = make_record(8, 7);
+    sync.auto_save(third_record, CharacterSync::Why::stage_change);
+    auto [id6, p6] = http.take();
+    check(body_record(p6) == third_record && header(p6, "If-Match") == "\"5\"", "a third save on 5");
+    sync.on_response(id6, answer(0, ""));
+    sync.auto_save(second, CharacterSync::Why::stage_change); // (revision 5's record)
+    check(http.sent.empty() && !sync.idle(), "it is not skipped as unchanged");
+    sync.tick(60);
+    auto [id7, p7] = http.take();
+    check(body_record(p7) == third_record && header(p7, "If-Match") == "\"5\"", "the lost third save again");
+    sync.on_response(id7, answer(200, "{\"revision\":6}"));
+    auto [id8, p8] = http.take();
+    check(body_record(p8) == second && header(p8, "If-Match") == "\"6\"", "then the save back to revision 5's record, on 6");
+    sync.on_response(id8, answer(200, "{\"revision\":7}"));
+    check(sync.idle() && sync.revision() == 7, "saved");
+    // A 409 at the save's own base revision settles it: the server holds no lost write.
+    sync.auto_save(make_record(8, 9), CharacterSync::Why::stage_change);
+    auto [id9, p9] = http.take();
+    (void)p9;
+    sync.on_response(id9, answer(0, ""));
+    sync.auto_save(make_record(8, 10), CharacterSync::Why::stage_change);
+    sync.tick(80);
+    auto [id10, p10] = http.take();
+    check(body_record(p10) == make_record(8, 9), "the lost save again");
+    sync.on_response(id10, answer(409, "{\"code\":\"revision_conflict\",\"currentRevision\":7}"));
+    check(!sync.blocked(), "a lost race, not another PC");
+    sync.tick(83);
+    auto [id11, p11] = http.take();
+    check(body_record(p11) == make_record(8, 10) && header(p11, "If-Match") == "\"7\"", "the server is at 7: the newest save goes on 7");
+    sync.on_response(id11, answer(200, "{\"revision\":8}"));
+    check(sync.idle() && !sync.blocked() && sync.revision() == 8, "saved, nothing blocked");
+    std::filesystem::remove_all(card.folder());
+}
+
 void new_game_beside_the_online_character() {
     const OnlineCard card(fresh_folder("foreign"));
     FakeHttp http;
@@ -816,6 +893,7 @@ int main() {
         save_room_and_conflict();
         retries_and_recovery();
         lost_answer_with_a_newer_save_waiting();
+        newer_save_after_the_lost_answer();
         new_game_beside_the_online_character();
         the_title_decides_at_the_game_start();
         replaced_by_another_pc();
