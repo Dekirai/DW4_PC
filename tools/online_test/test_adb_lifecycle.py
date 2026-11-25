@@ -73,10 +73,10 @@ FAKE_ADB = textwrap.dedent(r'''
 
 class LifecycleProblemTests(unittest.TestCase):
     def test_no_steps_are_no_problem(self):
-        self.assertIsNone(adb_client.lifecycle_problem([], "1f22804e"))
+        self.assertIsNone(adb_client.lifecycle_problem([], "R5CT000000"))
 
     def test_a_real_device_is_refused(self):
-        self.assertIn("emulator only", adb_client.lifecycle_problem(STEPS, "1f22804e"))
+        self.assertIn("emulator only", adb_client.lifecycle_problem(STEPS, "R5CT000000"))
 
     def test_an_emulator_takes_the_steps(self):
         self.assertIsNone(adb_client.lifecycle_problem(STEPS, "emulator-5594"))
@@ -121,7 +121,7 @@ class LifecycleRunTests(unittest.TestCase):
         return r, calls
 
     def test_a_device_serial_with_steps_touches_nothing(self):
-        r, calls = self.run_client("1f22804e")
+        r, calls = self.run_client("R5CT000000")
         self.assertEqual(r.returncode, 2)
         self.assertIn("emulator only", r.stdout)
         self.assertEqual(calls, [])
