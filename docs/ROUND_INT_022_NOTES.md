@@ -157,7 +157,9 @@ da6f835e) of f260cea0. No error.
   - W4 (`W4 W4b W4bx W4d W4e W4f W4g W4h W4i`, 17:37-18:07): 9 of 9. W10 (`W10b W10c W10d W10s`, 19:21-19:44): 4 of
     4. The join set (`W2 W11 S11a S11b JR JS W5 W5s`, 19:48-20:20): 8 of 8.
   - W7 (`W7 W7b W7c W7d W7e W7f W7g`): not run on 20.11 (its gate gave up three times, 18:07-19:08, while the owner
-    played; the weekly usage limit stopped the pass afterwards); run on 25.11 (below, "The resumed pass").
+    played; the weekly usage limit stopped the pass afterwards). Run on 25.11 on the same builds (code of f260cea0,
+    the head ece8bddd changed these notes only; the gate open after 61 s; 14:41-15:15): 7 of 7 at the first run, no
+    repeat; no fingerprint tick reported by two clients differs.
 
 **The server** (`srv.sh`, idle): the solution's Debug build 0 warnings, 0 errors; unit tests 718 of 718; integration
 tests 155 passed, 3 skipped, 0 failed (own mysqld 3771 from a fresh `build/i22/it-mysql`, test ports 61050-61099,
