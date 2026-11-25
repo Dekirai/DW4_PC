@@ -79,7 +79,13 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    (never a merge commit, which would be another commit), then the tag on
    that commit, then the push; and its `dist/release/<release>/` is copied
    to the main worktree's `dist/release/` (a later run finds the previous
-   release there, else it needs `-PreviousManifest`):
+   release there, else it needs `-PreviousManifest`). The push publishes
+   every commit between the last pushed `main` and the release commit, older
+   states of files included (`git log -p origin/main..HEAD` shows them): when
+   one must not become public, squash the branch before the run, since the
+   run builds the commit into every program and a later squash needs a new
+   run (for example `git switch -c release-<release> origin/main`, `git merge
+   --squash <branch>`, `git commit`, then the run on that branch):
 
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
@@ -108,7 +114,13 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    clients: the zip to the players, the APK as a download for the AYN Thor
    (sideloaded: `adb install -r`, or copied over and opened there; an update
    keeps the app's data; **the first release-signed APK on a device that has
-   a debug APK needs one uninstall with a backup first**, section 4).
+   a debug APK needs one uninstall with a backup first**, section 4). The
+   GitHub release of the tag `v<release>` (README.md sends players to its
+   *Assets*): the text is `dist/release/<release>/CHANGELOG_<release>.txt`
+   (the run's date, the files and their SHA-256), not
+   `docs/changelog/<release>.txt` (the draft keeps its placeholder date in
+   the tagged commit); the players' assets are the zip and its `.sha256`, the
+   APK and `SHA256SUMS.txt`.
 
 `dist/release/<release>/` then holds:
 

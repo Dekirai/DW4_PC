@@ -57,8 +57,11 @@ public sealed class OnlineCharacterService(
         var now = Clock.Now(time);
         var current = await characters.GetAsync(accountId, ct);
         // A save sent again after its answer was lost (the same record on the revision it was based on, the one right after
-        // it): its own revision, not another PC's (the client said "saved on another PC" and stopped saving).
-        if (current is not null && expectedRevision is { } based && current.Revision == based + 1 && SameOutsideStory(current.Record, record))
+        // it; a create: the same record as the character's first revision, with no upload since): its own revision, not
+        // another PC's (the client said "saved on another PC" and stopped saving).
+        if (current is not null && (expectedRevision is { } based
+                ? current.Revision == based + 1 && SameOutsideStory(current.Record, record)
+                : SameOutsideStory(current.Record, record) && await IsCreationAsync(accountId, current.Revision, ct)))
             return new CharacterSaveResult(current.Revision, CharacterSummary.From(RecordCodec.Decode(current.Record)), [], []);
         if (expectedRevision is null && current is not null)
             return DomainError.Conflict("character_exists", "An online character exists; update it with its revision.", Revision(current.Revision));
@@ -178,6 +181,10 @@ public sealed class OnlineCharacterService(
         await audit.WriteAsync("story_restore", accountId, actorId, ip, new { from = revision, revision = restored }, now, ct);
         return restored;
     }
+
+    /// <summary>Whether the live character's revision is the create that made it (no upload or restore since).</summary>
+    private async Task<bool> IsCreationAsync(long accountId, int revision, CancellationToken ct) =>
+        (await characters.ListHistoryAsync(accountId, ct)).FirstOrDefault(h => h.Revision == revision) is { Reason: "create", EndedAt: null };
 
     /// <summary>Two records alike outside the story bytes (the stored one carries the account's own story).</summary>
     private static bool SameOutsideStory(byte[] stored, byte[] upload)
