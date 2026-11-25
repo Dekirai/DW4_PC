@@ -327,14 +327,74 @@ Not run again (the merge does not touch them): the server's tests, the online an
 English save states (English is the det gates' and the menu scripts' default language and passed there). No Thor (not
 connected, and not part of this step).
 
+## The review of int-022 and its fixes (25.11.2026)
+
+Two reviews of 31a1bc8f (the merge of feat-de-022 and the notes) found twelve points; each was checked against the code
+and the files first. Fixed (commits a93a6a5d, 32810524, 51afb735, d2decb1e):
+
+| Finding | Fix |
+| --- | --- |
+| CharacterSync: the answer lost (status 0, 5xx) while no newer save waited left a plain waiting copy; a save in the 10 s before the retry replaced it and went on the old revision: 409, "saved on another PC", no uploads for the room session (6752dea8 covered only a save that waited already) | a93a6a5d: every lost answer and server error marks the save as owed (`resend_`): it goes again first on its base revision (the server's replay rule answers it), the newer one after it; `resend_` stays until an answer settles it (saved, refused, a conflict, a 409 at the base revision), so a 429 or another lost answer on the resend sends it again; a save equal to the confirmed record is not skipped while one is owed. `online_character_tests` `newer_save_after_the_lost_answer` |
+| Data Overflow: a 0.2.1 file without the economy line that earned nothing (only the intro seen) stayed economy 1, so its first economy 2 earnings brought the recount question | 32810524: `parse()` reads such a file (no earned total, no balance, no Plug Lab step) as economy 2; `overflow_profile_tests` (the intro-only file, a run after it, a balance or steps alone stay 1) |
+| The recount question named only the steps ("its N steps back to 0 for M Sim Bits") although a recount replaces the whole balance | 32810524: "... its N steps go back to 0, and your B Sim Bits become M." and a third page "Your records and bests stay. Recount?"; `overflow_screens_tests`; SURVIVAL.md, PLAYER_GUIDE ("Progress from 0.2.1 or earlier", not a date) |
+| The changelog draft's date (20.11.2026) went into CHANGELOG_0.2.2.txt as written | 51afb735: the run writes its own day into the first line (`scripts/release_notes.ps1`, `Set-ChangelogDate`; the preflight checks the line's form); the draft holds `dd.mm.yyyy`; `tests/test_release_notes.py` (8) |
+| Android: nothing kept `dw4.onlineDev` off in a release run (a gradle.properties could switch it on unseen) | 51afb735: `-Pdw4.onlineDev=false` on Gradle's command line, build.gradle logs `DW4_ONLINE_DEV: OFF`, the run reads the native build's CMake cache of every ABI back |
+| "APK Signature Scheme v3 only" was not true: apksigner wrote v1 (META-INF/*.SF, .RSA) and v2 too | 51afb735: `--v1-signing-enabled false --v2-signing-enabled false`; the run wants v3 as the only verified scheme and no JAR signature file |
+| The migration texts left out what an uninstall loses (the cloud backup is slot A only; saves/online with unsent unlocks; the disc image for the new first start) | 51afb735: README, the changelog draft and RELEASE.md section 4: adb pull is the way, play online first, an image in Download/ |
+| RELEASE.md section 4 restored lang/de/game.tsv: the owner's full catalog on the Thor would be kept (`own_catalog`) and hide the shipped one | 51afb735: step 5 leaves it out |
+| Order: notes and RELEASE.md said "sign in the main checkout after the merge", the round's rule "merge after the signing run" | 51afb735: RELEASE.md section 2: the run's checkout is the one whose HEAD is the release commit; a branch's run is followed by `git merge --ff-only` on main, the tag on that commit |
+| Docs: the APK's assets without game.tsv, the zip's update text, PLAYER_GUIDE's date, ANDROID.md | 51afb735 |
+| The Thor's serial in release.ps1 and test_adb_lifecycle.py; notes on what the machine's owner did; a profile folder name | 51afb735 (the example), d2decb1e (the test's serial R5CT000000, "the machine was busy") |
+| ROUND_DET51_NOTES still said 0.2.2 has no Android version | d2decb1e: marked superseded |
+
+**Not changed: the German game.tsv in the repository, the zip and the APK** (the first review's blocker). The owner
+decided on 20.11.2026 that the project's own fan translation ships from 0.2.2 on, in the repository, the PC zip and
+the APK, without Bandai's English column (the old rule "never a game.tsv" stays for every other catalog), and chose
+the in-game import from the player's own PAL disc for the official German text (the repository holds a key-to-place
+table, no text). The round's task text still carried the old rule. README's Legal section now says that the fan
+translation is the one file derived from the game's text.
+
+**Checks** (`build/i22/s6.sh builds ctest det char dry release emu`, log `logs/s6.log`, 16:46-17:30 on d2decb1e; the
+load gate before every step, idle priority, 4 jobs, no window, no sound):
+
+- Builds `rel` (7c928758) and `dev` (da2cf97e): no error; the warnings 138 / 151 as on 20.11 and 25.11, none in a
+  changed file.
+- ctest of `dev`: 86 of 86 (`online_character`, `overflow_profile`, `overflow_screens` among them). Python:
+  `test_release_notes.py` 8, `test_lang_rules.py` 11, `test_adb_lifecycle.py` 10, `test_run_verdicts.py` 15: OK.
+- det: the pair twice on a copy of `rel` (English, `--mute`): all four runs 4004f056 / 396cb219, math self-test passed.
+- `character_test.py` C3, C2, C1: not run. The harness is stale since round I1a: its clients pass `--online-create`,
+  which `--online-play` replaced, and the game refuses the option at once (each client exited with 1 in a second; the
+  same on main). Instead the run.py scenario `ui newchars` (the S2 done-when: two clients make new characters, save at
+  stage changes and in the save room, the leaving save; the server's records checked; 17:41-17:50 on a copy of
+  `dev`): passed at the first run (a: revisions 1-4 at stage changes and 5 when leaving the room, the server at 5;
+  b: 1-3, the server at 3).
+- `release.ps1 -DryRun -PreviousProtocol 50` (the owner's first command): every check ok, the changelog's "its first
+  line gets the date of the run"; the signing check only looks whether the keystore file is there.
+- `release.ps1 -TestSign -TestAbis arm64-v8a,x86_64 -Avd dw4cux33 -Jobs 4` (17:08-17:28, exit 0): "native release
+  build: DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit (Gradle's log and the CMake cache of arm64-v8a,
+  x86_64)", "schemes v3", no `META-INF/*.SF` / `.RSA` in the APK (only `app-metadata.properties` and
+  `version-control-info.textproto`), the manifest's `signature_schemes` `["v3"]`; `CHANGELOG_0.2.2.txt` starts (under
+  the TEST line) with `Changelog (25.11.2026) - DW4_PC 0.2.2`; the det gates (PC four runs, the emulator two)
+  4004f056 / 396cb219, data_hash 1c693d45198dd6c1, commit d2decb1e, protocol 51. Its PC det folders in the main
+  checkout's `work/dref/checks/det/` were removed afterwards.
+- The emulator smoke (`emu_smoke_de.sh`, the AVD read-only): the v3-only TEST APK installed over the image's debug
+  build (460000 -> 470000, "Success"), the self-test passed, the title, F1 opened and closed, `lang/de/game.tsv` md5
+  9e363dbe, no fatal line.
+- Not run: the Thor (`adb devices` listed no device), the scenario batches (the fixes touch neither the relay nor the
+  session), the save state suite and the F1 pictures (no change there), Data Overflow's bot runs (neither fix touches a
+  run); the recount's three pages were checked by `overflow_screens`, not looked at in the game.
+
 ## Left
 
-- The owner's signing run in the main checkout after the merge into main:
-  `scripts\release.ps1 -DryRun -PreviousProtocol 50`, then the same without `-DryRun` (it asks for the password); then
-  DEPLOY.md 9.4 (the server first, then the clients) and the Thor's migration from its debug APK (RELEASE.md section 4:
-  backup, uninstall without keeping the data, install, restore).
-- `docs/changelog/0.2.2.txt` is a draft: its date (20.11.2026) and wording are the main session's / the owner's to
-  check before the run (the run copies it as written).
+- The owner's signing run on this branch's head (RELEASE.md section 2, since the review: the run builds the checkout's
+  `HEAD`): in this worktree, `scripts\release.ps1 -DryRun -PreviousProtocol 50`, then the same without `-DryRun` (it
+  asks for the password); afterwards the main session fast-forwards main to exactly that commit (`git merge --ff-only
+  int-022`, no merge commit), tags it and pushes, and copies `dist/release/0.2.2/` to the main worktree's
+  `dist/release/`. Then DEPLOY.md 9.4 (the server first, then the clients) and the Thor's migration from its debug APK
+  (RELEASE.md section 4: backup, a disc image in `Download/`, uninstall without keeping the data, install, restore
+  without `lang/de/game.tsv`).
+- `docs/changelog/0.2.2.txt`: its wording is the main session's / the owner's to check before the run; the date is the
+  run's own now (the draft holds `dd.mm.yyyy`).
 - The check pass ran the changed pipeline end to end with `-TestSign` (above); not exercised before the real run:
   the server zip (`publish.ps1`, never built in a TEST run), the release key's signing and certificate check, the
   update test. `dist/release/0.2.2-TEST-f260cea0/` in this worktree holds that run's output (its TEST APK is the one
@@ -342,11 +402,15 @@ connected, and not part of this step).
   release.
 - The Thor runs the TEST APK of f260cea0 (debug key, not debuggable; without the German `game.tsv`) since the check
   pass: the owner's migration (RELEASE.md section 4) starts from it as from any debug-key build, and the release APK
-  brings the fan translation; a later test run on the Thor needs a debuggable build installed over it first (same
+  brings the fan translation as long as the restore leaves out `lang/de/game.tsv` (the Thor's own full catalog of
+  13.11 in `files/lang/de`, from the notes, not looked at on the device; the game keeps a catalog of that form); a later test run on the Thor needs a debuggable build installed over it first (same
   key). The merge of feat-de-022 was not checked on the Thor (the emulator smoke and the APK's content were).
 - `docs/changelog/0.2.2.txt`'s German bullet (25.11) is part of the draft the main session / the owner check.
 - `release.ps1`'s PC det gate leaves its run folders (`det_release_<release>_<commit>_1` / `_2`, about 37 MB each) in
   the main checkout's `work/dref/checks/det/`; removed by hand after both TEST runs. A real run leaves them too.
+- `tools/online_test/character_test.py` (C1-C4, P1, K3, K5) is stale since round I1a (`--online-create` /
+  `--online-join` became `--online-play`): every client exits at once, on main c67f77d6 too. Its checks need the new
+  options (or run.py scenarios such as `ui newchars`, which passed here).
 - Data Overflow still calls the host libm (now more places with fix-do-balance): runs are not bit-equal across
   platforms (single player, offline: no desync). Its runs on main are not those fix-do-balance measured: det51's MSL
   math in the shared engine changed some of them (the check pass: two of six compared runs); ROUND_DO_BALANCE_NOTES.md
@@ -381,3 +445,7 @@ The merge of feat-de-022 (25.11): `s5.sh STEP...` (`builds ctest lang det st men
 folder's `lang/de` and its `game.tsv`'s md5). `menu.sh` and `f1cmp.sh` copy `data/lang/de/game.tsv` beside the exe
 since then. The build folders, run folders, the test package and the scenario harness's `.work` were removed
 afterwards; logs and scripts stay.
+
+The review fixes (25.11): `s6.sh STEP...` (`builds ctest det char dry release emu`, log `logs/s6.log`; `det` the English
+pair, `char` `character_test.py` C3 C2 C1 on mysqld 3772 and ports 61100-61149, `dry` the owner's dry run); `ui
+newchars` through `scen.sh LOG ui newchars --no-build` (log `logs/scen_newchars.log`).
