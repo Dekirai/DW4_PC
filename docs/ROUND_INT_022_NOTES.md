@@ -1,7 +1,8 @@
 # Round int-022: the integration of release 0.2.2
 
 Release 0.2.2 (the release number follows the server, DW4Online 0.2.2; the game's own version is 0.47.0, versionCode
-470000; online protocol 51, LAN version 44): PC, server and, for the first time, the Android APK for the AYN Thor.
+470000; online protocol 51, LAN version 44): PC, server and, for the first time, the Android APK for the AYN Thor; the
+German fan translation of the game text comes with the game (in its shipped form, without English text).
 Branch `int-022` from main c67f77d6 (release 0.2.1), worktree `DW4_PC-wt/int022`; not pushed, not tagged, not merged
 into main (the main session does that after the owner's signing run). Checks and logs in `build/i22/` (gitignored;
 "How to run" below).
@@ -9,7 +10,8 @@ into main (the main session does that after the owner's signing run). Checks and
 The owner's decisions this round follows: 0.2.2 ships PC, server and the Android APK (the owner's release key, created
 19.11.2026, kept outside the repository; the real signing run is the owner's); the LAN page and the Data Overflow
 balance (the eased finale and the per-form factors) go into 0.2.2; release numbers follow the server, the game shows
-its own version.
+its own version; stage 1 of "German for everyone" (feat-de-022 at 9a2ec493: the project's own German fan translation
+in the shipped form, in the PC zip and the APK) goes into 0.2.2, the branch's later commits (the PAL import) into 0.2.3.
 
 ## The merges
 
@@ -20,6 +22,7 @@ In this order, `--no-ff`, one merge commit each:
 | 1 | `feat-android-det51` (contains main c67f77d6) | cd3244ae | c9821bc4 | none (main is its ancestor) |
 | 2 | `fix-do-balance` (from main a304d6c9) | 4ff536af | 2342d047 | none |
 | 3 | `feat-android-f` (from the older feat-android line, de4ffe93 / fe2dae4d) | a0b4aeaa | 59d1fc8c | 5 files (below) |
+| 4 | `feat-de-022` at 9a2ec493 only (from f260cea0, 25.11) | 9a2ec493 | 815d1e72 | none (below, "The merge of feat-de-022") |
 
 **Merge 2** (`fix-do-balance`): git merged `CMakeLists.txt` (the director tests' source list), `docs/PLAYER_GUIDE.md`
 and `src/engine/lua_host.cpp` (the late soft defence in `BLPisHitCheck` / the damage call) on its own; checked by
@@ -257,6 +260,73 @@ idle priority; the summaries read by `do/eval.py`):
   minutes of process time summed over the runs: more than the planned 25 minutes (the 39 cell runs took 1:41-4:16
   each at idle priority beside the owner's programs, fix-do-balance's 1:30-1:50).
 
+## The merge of feat-de-022 (25.11.2026)
+
+**Merge 4** (815d1e72, `git merge --no-ff 9a2ec493`): stage 1 of "German for everyone", approved by the owner. The
+branch starts at f260cea0 (this round's merge stage), so git found no conflict; the merged tree is 9a2ec493's plus this
+file's later commits (`git diff 9a2ec493 HEAD`: this file only). Its later commits (89ec0528 on: the PAL import from
+the player's own PS2 disc, for 0.2.3) are not taken (89ec0528 is no ancestor of the head). What it brings:
+
+- `data/lang/de/game.tsv`: the DW4_PC German fan translation in the **shipped form** (L10N.md 2): the header row `id,
+  english_hash, translation, flags`, 4,515 rows, no English text (the English text is Bandai's: `english_hash` names it
+  by the first 16 hex digits of its SHA-256), LF in every checkout (`.gitattributes`), md5 9e363dbe, 336,643 bytes.
+  `dw4_l10n ship` writes it from a translator's full catalog; the engine reads both forms (`game_text.cpp`) and logs
+  "(shipped form)".
+- Packaging: CMake installs and `copy_lang.cmake` copies every committed pack's `game.tsv`; `scripts/lang_rules.ps1`
+  (the one `game.tsv` a package may carry is the committed one in the shipped form, byte for byte), called by
+  `package_windows.ps1` (the staged file against `data/lang`, unchanged against HEAD) and `release.ps1`
+  (`Test-PackagedLanguage`: `lang/de/game.tsv` in the zip and `assets/lang/de/game.tsv` in the APK required and
+  checked); Gradle's `copyLangAssets` takes `game.tsv` and stops on one without the `english_hash` header; Android's
+  `install_bundled_language_packs` copies it into the game's folder but never over a player's own full catalog;
+  `install_dist.ps1` keeps such a file too; d8 expects the full label "Deutsch (Fan-Übersetzung)".
+- The merge of feat-l10n-ps2 (14e73aca): `tools/l10n/ps2_pal_import.py`, its tests and `docs/L10N_PS2.md` (the tool
+  only; no PAL text in the repository).
+- Its docs already tell 0.2.2's truth (README, PLAYER_GUIDE, L10N, LOCALIZATION, RELEASE, DEVELOPMENT, ANDROID,
+  CONSOLE_MENU). The release notes' draft `docs/changelog/0.2.2.txt` did not name German: a bullet added (with these
+  notes).
+
+**The checks of the merged head** (`s5.sh`, the gate before every heavy step, idle / nice 19, -j4, hidden, muted; no
+Thor):
+
+- Builds (`builds.sh`, BLD_N=3) of 815d1e72: `rel` (333b49d8) and `dev` (e2e6fb9d), no error, the same 24 / 26 warning
+  places as on 20.11 (none in a merged file); both put all three `lang/de` files beside the program.
+- ctest in `dev`: 86 of 86. The Python tests the branch added (`python -I`): `tests/test_lang_rules.py` 11 tests OK,
+  `tests/test_ps2_pal_import.py` 18 tests OK.
+- det.sh's pair (its input script, 6000 frames, `DW4_TRACE_FINGERPRINT=300`, the audio dump; with `--mute`) twice on a
+  copy of `rel` with German chosen (`DW4_LANGUAGE=de`, `DW4_LANG_DIR` a copy of the committed `data/lang/de`): all four
+  runs 4004f056 / audio 396cb219, each "language: de: game.tsv 4515 texts, 0 rejected (English), 0 untranslated or
+  repeated, revision 44d775ae069c5db8 (shipped form)".
+- The save state suite in German with the shipped file: 17 of 17 identical after loading with a loaded state, every
+  run on the shipped form.
+- The console menu's scripts d1-d8 (each exe beside all three committed `lang/de` files, as in the release; `menu.sh`
+  copies `game.tsv` now): 0 failed expects; d8's Language row "Deutsch (Fan-Übersetzung)" (no "(pictures only)").
+- The PC's F1 pictures (`rel` beside all three files; `f1cmp.sh` copies `game.tsv` now) against det51's release
+  build's of 20.11 (beside the two files of then): 22 of 22 identical (the pictures show English chosen; the language
+  row's label is the same).
+- `package_windows.ps1 -NoPins` (a test package, `pkg.ps1`, the main checkout's fetched sources): exit 0, 16 files
+  (0.2.1's 15 plus `lang/de/game.tsv`, 336,643 bytes = the committed file), "Server pins: 0 from none (-NoPins)".
+- `release.ps1 -TestSign -TestAbis arm64-v8a,x86_64 -Avd dw4cux33 -Jobs 4` (`s4.sh release`, 15:40-16:00, exit 0; the
+  pins of the main checkout's `local\online_pins.txt` through the script's own lookup, read only; the release key never
+  looked at): every preflight check ok; the Windows test build, ctest 86 of 86, the Python tests,
+  `package_windows.ps1`'s zip (16 files with `lang/de/game.tsv`) and `Test-PackagedLanguage` passed; `assembleRelease` "DW4Online server pins: 2
+  (dw4.pinsFile, required)", `copyLangAssets` took the shipped file; apksigner: the debug key's certificate, scheme v3;
+  the APK 16 files with the assets `lang/de/game.tsv`, `language.ini`, `textures.tsv`; the det gates (the packaged
+  `DW4_PC.exe` twice, `dw4_det` x86_64 on dw4cux33): 4004f056 / 396cb219 in every run, data_hash 1c693d45198dd6c1,
+  version 0.47.0, commit 815d1e72, protocol 51. Output `dist/release/0.2.2-TEST/` (20.11's moved to
+  `dist/release/0.2.2-TEST-f260cea0/` first: its APK is the one installed on the Thor).
+- The packages' language files against HEAD (`git show`): `lang/de/game.tsv` in the zip and `assets/lang/de/game.tsv`
+  in the APK are the committed bytes (9e363dbe). `language.ini` and `textures.tsv` carry the checkout's CRLF
+  (`core.autocrlf`; the same text as committed), as in 0.2.1 and on 20.11; only `game.tsv` is held to LF.
+- The emulator smoke (`emu_smoke_de.sh`: dw4cux33 headless `-read-only`) on this TEST APK over the image's 0.46.0
+  debug build: "DW4_PC 0.47.0, commit 815d1e72..., online protocol 51", "math self-test: passed", "language: 2
+  language pack files from the APK into .../files/lang" (the new `game.tsv` and the changed `language.ini`), the game
+  folder's `lang/de/game.tsv` 336,643 bytes, md5 9e363dbe; the title (stagis08, stagis09); Back opens the console F1
+  (Saves page) and closes it; no fatal line. Nothing kept (the image is read only).
+
+Not run again (the merge does not touch them): the server's tests, the online and LAN scenarios, Data Overflow, the
+English save states (English is the det gates' and the menu scripts' default language and passed there). No Thor (not
+connected, and not part of this step).
+
 ## Left
 
 - The owner's signing run in the main checkout after the merge into main:
@@ -267,11 +337,16 @@ idle priority; the summaries read by `do/eval.py`):
   check before the run (the run copies it as written).
 - The check pass ran the changed pipeline end to end with `-TestSign` (above); not exercised before the real run:
   the server zip (`publish.ps1`, never built in a TEST run), the release key's signing and certificate check, the
-  update test. `dist/release/0.2.2-TEST/` in this worktree holds that run's output (the TEST APK is the one installed
-  on the Thor); it is no release.
-- The Thor runs the TEST APK (debug key, not debuggable) since the check pass: the owner's migration (RELEASE.md
-  section 4) starts from it as from any debug-key build; a later test run on the Thor needs a debuggable build
-  installed over it first (same key).
+  update test. `dist/release/0.2.2-TEST-f260cea0/` in this worktree holds that run's output (its TEST APK is the one
+  installed on the Thor), `dist/release/0.2.2-TEST/` the run of 815d1e72 (with the German `game.tsv`); neither is a
+  release.
+- The Thor runs the TEST APK of f260cea0 (debug key, not debuggable; without the German `game.tsv`) since the check
+  pass: the owner's migration (RELEASE.md section 4) starts from it as from any debug-key build, and the release APK
+  brings the fan translation; a later test run on the Thor needs a debuggable build installed over it first (same
+  key). The merge of feat-de-022 was not checked on the Thor (the emulator smoke and the APK's content were).
+- `docs/changelog/0.2.2.txt`'s German bullet (25.11) is part of the draft the main session / the owner check.
+- `release.ps1`'s PC det gate leaves its run folders (`det_release_<release>_<commit>_1` / `_2`, about 37 MB each) in
+  the main checkout's `work/dref/checks/det/`; removed by hand after both TEST runs. A real run leaves them too.
 - Data Overflow still calls the host libm (now more places with fix-do-balance): runs are not bit-equal across
   platforms (single player, offline: no desync). Its runs on main are not those fix-do-balance measured: det51's MSL
   math in the shared engine changed some of them (the check pass: two of six compared runs); ROUND_DO_BALANCE_NOTES.md
@@ -299,3 +374,10 @@ with one repeat of a batch's failures; the old clients in `old/`); `srv.sh [sln]
 `thor_md5.sh` and `lan_thor_menu.sh`); `s23.sh srv doe doc` (the server; Data Overflow through `do/jobs.sh EXE NAME
 JOBFILE 3` with `do/jobs_e.txt` and `do/jobs_c.txt`, `do/eval.py RUNS_DIR...`); `s3x.sh` (the comparison runs of
 `do/jobs_m.txt` and `do/jobs_r.txt`); `rest.sh STEP...` (a step whose gate gave up, tried again).
+
+The merge of feat-de-022 (25.11): `s5.sh STEP...` (`builds ctest lang det st menu f1 pkg release`, log `logs/s5.log`;
+`lang` copies the committed `data/lang/de` into `build/i22/lang` for `DW4_LANG_DIR`; `pkg` = `pkg.ps1`, `release` =
+`s4.sh release` plus the packages' language files against HEAD); `emu_smoke_de.sh APK` (`emu_smoke.sh` plus the game
+folder's `lang/de` and its `game.tsv`'s md5). `menu.sh` and `f1cmp.sh` copy `data/lang/de/game.tsv` beside the exe
+since then. The build folders, run folders, the test package and the scenario harness's `.work` were removed
+afterwards; logs and scripts stay.
