@@ -76,10 +76,11 @@ inline std::filesystem::path private_root() {
 // their message boxes, SDL's log.
 void route_output_to_logcat();
 // The language packs the APK carries (assets lang/<code>/: the repository's
-// data/lang, language.ini and textures.tsv; never a game.tsv) into
-// lang_root (app_root()/lang, where the PC build puts them next to the
-// program), each file written only when it differs. Other files there (a
-// game.tsv the player copied in) are left alone (platform_android.cpp).
+// data/lang, language.ini, textures.tsv and the shipped fan translation's
+// game.tsv) into lang_root (app_root()/lang, where the PC build puts them
+// next to the program), each file written only when it differs. A game.tsv
+// the player copied in that is not in the shipped form (their own full
+// catalog) stays, and so do other files there (platform_android.cpp).
 void install_bundled_language_packs(const std::filesystem::path& lang_root);
 // A system property (getprop), empty when it is unset or the app may not
 // read it: the AYN Thor's controller style, persist.sys.gamepad.type.

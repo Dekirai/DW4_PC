@@ -62,6 +62,9 @@ together with PCs ([Android](#android-ayn-thor) below).
   with matching button pictures; every control can be rebound.
 - **Online:** an online world on the project's own server, up to four players
   per instance; also direct play over LAN.
+- **German:** the project's own German fan translation of the game text comes
+  with the game (F1 > Settings > *Language* > *Deutsch (Fan-Übersetzung)*);
+  players with different languages play together.
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
   online world), 72 achievements, Discord Rich Presence, name tags, texture

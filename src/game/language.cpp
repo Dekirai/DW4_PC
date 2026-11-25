@@ -99,7 +99,8 @@ bool Languages::load_files(Pack& pack, std::string& message) {
         pack.catalog = parsed.catalog;
         note(code + ": " + pack.info.game_file + " " + std::to_string(parsed.accepted) + " texts, " + std::to_string(parsed.rejected) +
              " rejected (English), " + std::to_string(parsed.skipped) + " untranslated or repeated" +
-             (parsed.revision.empty() ? std::string() : ", revision " + parsed.revision.substr(0, 16)));
+             (parsed.revision.empty() ? std::string() : ", revision " + parsed.revision.substr(0, 16)) +
+             (parsed.shipped ? " (shipped form)" : ""));
         if (!pack.info.revision.empty() && !parsed.revision.empty() && parsed.revision != pack.info.revision)
             note(code + ": game.tsv was made for another English revision than language.ini names (each text is still checked)");
         std::size_t shown = 0;
