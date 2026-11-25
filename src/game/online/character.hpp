@@ -16,7 +16,13 @@
 // Beside it, online_card.state remembers the revision the cache was built
 // from and whether it holds a save the server has not confirmed yet (a crash
 // between a save and its upload): the next room entry uploads it when the
-// server still has that revision.
+// server still has that revision. It also names the save that went up on that
+// revision without an answer that settled it (in flight, its answer lost, a
+// server error): when the server's next revision (a create: its revision) is
+// that very record, it is this PC's own write, not another PC's (int-022
+// review: Android ended the app after onStop cut the PUT, the network stayed
+// away, a crash, the leave's wait ran out), and a newer pending save goes up
+// on it.
 //
 // The uploads (CharacterSync). A save is a 3316-byte record:
 //   - the save room: card_written for the own slot (the box the game wrote);
@@ -124,6 +130,9 @@ struct CardCacheState {
     bool pending = false;          // the cache holds a save the server has not confirmed
     int box = 0;                   // the box of the online character in the cache file
     std::uint32_t unique = 0;      // its UNIQUE (0: unknown)
+    // record_digest of the save sent on `revision` that no answer settled ("": none): the server may hold it as the
+    // revision after `revision` (a create: as its first revision).
+    std::string sent;
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -173,6 +182,10 @@ std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, 
 std::uint32_t record_unique(const CharacterRecord& record);
 bool record_used(const CharacterRecord& record);
 std::string record_name(const CharacterRecord& record);
+// SHA-256 (hex) of the record without its story bytes (zeroed): the server
+// keeps an upload as it came outside the story (it composes the account's own
+// story in), so a record and the server's revision of it agree here.
+std::string record_digest(const CharacterRecord& record);
 
 // ---------------------------------------------------------------------------
 // The uploads
@@ -251,9 +264,16 @@ public:
     bool on_response(std::uint64_t id, const HttpResponse& response);
     // Retries after a network problem or a rate limit.
     void tick(double now);
+    // The member leaves the room now (its short last wait for the uploads,
+    // int-022 review): a save owed after a lost answer or a server error goes
+    // at once, and again 1 s after another one (not 10 s); a rate limit's wait
+    // stays.
+    void leaving();
 
-    // Nothing waiting and nothing in flight.
-    bool idle() const { return in_flight_ == 0 && !waiting_ && !resend_ && !reload_; }
+    // Nothing more goes up: nothing in flight, and nothing waiting or owed
+    // unless the uploads stopped (a 409, a refused login, a replaced
+    // connection: those saves stay pending in the card cache).
+    bool idle() const { return in_flight_ == 0 && !reload_ && (blocked() || (!waiting_ && !resend_)); }
     // The uploads stopped for this room session (409 or a refused account).
     bool blocked() const { return blocked_ || auth_blocked_; }
     int revision() const { return revision_; }
@@ -280,6 +300,8 @@ private:
     void reload();
     void after_reload(const HttpResponse& response);
     void skipped(Why why); // a save of another character than the online one
+    // The card state on revision_ (with flying_'s digest while it is unsettled_).
+    void store_state(bool pending, std::uint32_t unique = 0) const;
 
     Config config_;
     save::StoryBytes own_story_{};    // the account's own story bytes (round G-core)
@@ -294,10 +316,16 @@ private:
     Save flying_{};
     std::optional<Save> waiting_;     // the next save while one is in flight (the newest wins)
     // The answer to flying_ never came (or a server error): the server may have written flying_, so flying_ goes again
-    // first (the server's replay rule answers it with the revision it made) and a newer save (waiting already, or
-    // coming before the retry) after it; the newer save on the old revision would meet that write as a 409 ("saved on
-    // another PC"). Set until an answer settles it (saved, refused, a conflict, or a 409 at the base revision).
+    // first (the server's replay rule answers it with the revision it made; a create too since the int-022 review) and a
+    // newer save (waiting already, or coming before the retry) after it; the newer save on the old revision would meet
+    // that write as a 409 ("saved on another PC"). Set until an answer settles it (saved, refused, a conflict, or a 409 at
+    // the base revision).
     bool resend_ = false;
+    // flying_ went up on revision_ and no answer settled it yet (in flight, lost, a server error; a refused login or a
+    // rate limit on its resend leaves it so): the server may hold it, so the card state names it (CardCacheState::sent).
+    bool unsettled_ = false;
+    bool rate_limited_ = false;       // the due retry waits for a rate limit (429)
+    bool leaving_ = false;            // leaving(): owed saves go at once
     std::optional<CharacterRecord> confirmed_; // the last record the server confirmed (identical saves are skipped)
     std::uint64_t reload_ = 0;        // the GET after a conflict
     bool blocked_ = false;            // 409: the server's character changed; nothing goes up or into the cache
