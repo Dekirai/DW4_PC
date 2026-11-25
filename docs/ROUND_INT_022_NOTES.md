@@ -116,7 +116,144 @@ Machine shared with the user's games: one job at a time, the load gate `gate2.ps
 Not run (light checks only; say so): no Gradle build (no APK, no `assembleRelease`, no NDK compile of the merged tree:
 fix-do-balance's code reaches Android only through the same sources), no emulator or Thor (the Thor was not touched),
 no `-TestSign` run of the pipeline, no `package_windows.ps1` build of this tree, no server unit tests, no online or LAN
-scenario, no save state suite, no Data Overflow bot runs (fix-do-balance's own checks stand: its notes 4.5 / 4.6).
+scenario, no save state suite, no Data Overflow bot runs (fix-do-balance's own checks stand: its notes 4.5 / 4.6). The
+check pass below ran them.
+
+## The release check pass (20.11.2026, on f260cea0)
+
+The checks of the merged head before the owner's signing run, on this worktree (scripts and logs in `build/i22/`,
+"How to run"). The machine was shared with the owner's games all afternoon: the load gate (`gate2.ps1`, processor time
+under 40 % twice, 6 GB free, gives up after 20 minutes) before every heavy step, builds and runs at idle priority with
+4 jobs, at most 3 game processes, no window, no sound; while the owner played (14:40 on, a game with up to 13 GB) the
+gate held the remaining steps back (below). Every check that ran passed at its first run; no code, script or document
+needed a fix, so this section is the only change.
+
+**Builds** (`builds.sh`, BLD_N=2): `rel` (the release game, md5 09199825) and `dev` (`DW4_ONLINE_DEV` with the tests,
+da6f835e) of f260cea0. No error.
+
+**The PC**:
+
+- Save state suite (det51's copy of int-021's suite, `st/run_st.sh`, on a copy of `rel`): 17 of 17 English and 17 of
+  17 German (int-021's local language pack, game.tsv b96952d3, read only), each identical after loading with a
+  loaded state.
+- The console menu's scripts d1-d8 (`menu.sh`: `tools/menu/run.sh d`, each run on its own copy of `rel` beside the
+  committed `lang/de`): 0 failed expects in all eight at the first run.
+- The PC's F1 pictures (`f1cmp.sh`: CONSOLE_MENU.md's P0 set plus the Online tab's LAN section, 22 pictures at 100 %
+  1280x960 with Xbox prompts and 231 % 1920x1080 with the Thor's, frame 240, both exes as `dw4_game.exe` in one
+  folder): det51's `build/i51` release build of f6823b17 (78d8e100, the code of det51's head cd3244ae) against `rel`:
+  22 of 22 bytewise identical. The merges of fix-do-balance and feat-android-f change nothing the F1 menu draws.
+- Scenarios (`scen.sh`: run.py under `python -I`, `--parallel 1`, `DW4_TEST_IDLE`; own mysqld 3770 from this
+  worktree's `tools/online_test/.work`, test ports 61000-61039 and LAN 61045, loopback only; the client a copy of
+  `dev`), all passed at the first run, no repeat:
+  - smoke (`W1 W4c W10 W31 S22b RGJ1`, 32 minutes with the server's build): 6 of 6; fingerprint ticks reported by two
+    or more clients 101 / 68 / 20 / 188 / 234 / 67, none differ.
+  - D51a (det51's stage 1 dev build 28dfae56, online protocol 50, as the 0.2.1 client): "Update required", never in
+    the world.
+  - D51b (run.py `--server-root` of int-021's `server/DW4Online`, its Debug build of 18.11, relay protocol 50,
+    `--server-has-story`): this build is turned away with the protocol text.
+  - W22 (the protocol 48 client e527c2cf): "Update required", `/api/v1/rooms` 410.
+  - `ui lan` (the PC's F1 Online tab, LAN page through ImGui): passed, LAN final fingerprints a and b
+    d75b53dc8b5b5d7 (the same value as det51's stage 8 run).
+  - W4 (`W4 W4b W4bx W4d W4e W4f W4g W4h W4i`, 17:37-18:07): 9 of 9. W10 (`W10b W10c W10d W10s`, 19:21-19:44): 4 of
+    4. The join set (`W2 W11 S11a S11b JR JS W5 W5s`, 19:48-20:20): 8 of 8.
+  - W7 (`W7 W7b W7c W7d W7e W7f W7g`): not run on 20.11 (its gate gave up three times, 18:07-19:08, while the owner
+    played; the weekly usage limit stopped the pass afterwards); run on 25.11 (below, "The resumed pass").
+
+**The server** (`srv.sh`, idle): the solution's Debug build 0 warnings, 0 errors; unit tests 718 of 718; integration
+tests 155 passed, 3 skipped, 0 failed (own mysqld 3771 from a fresh `build/i22/it-mysql`, test ports 61050-61099,
+SQL SHUTDOWN afterwards).
+
+**The release pipeline, end to end** (`s4.sh release`: `scripts\release.ps1 -TestSign -TestAbis arm64-v8a,x86_64
+-Avd dw4cux33 -Jobs 4`, 12:39-12:56, exit 0; the pins of the main checkout's `local\online_pins.txt` through
+release.ps1's own lookup, read only; the release key was never looked at, `-TestSign` uses the SDK's debug key):
+
+- Preflight: every check ok (release 0.2.2, game 0.47.0 / 470000, online 51 / LAN 44, the server's relay 51, no
+  previous manifest; the Play values 0.47.0 / 0.47.0 / 51 / 51).
+- Windows: the test build (`DW4_ONLINE_DEV` OFF, `DW4_ONLINE_REQUIRE_PINS` ON, the commit) 240 s; ctest 86 of 86;
+  the Python tests (unittest discovery, the two CLI tests, `test_run_verdicts.py`) passed; `package_windows.ps1`'s
+  zip `DW4_PC-0.2.2-windows-x64.zip` (141 s): 15 files, 4.9 MB, the same file list as 0.2.1's zip, the commit and
+  both pins in `DW4_PC.exe`, the cache checks (`BUILD_TESTING` and `DW4_GAME_CONSOLE` OFF) passed.
+- Android: `assembleRelease` for arm64-v8a and x86_64, 354 s, offline, no download; "DW4Online server pins: 2
+  (dw4.pinsFile, required)"; zipalign; apksigner (scheme v3, one signer: the debug key's certificate, as a TEST run
+  must); aapt2 (org.dw4pc.game, 470000 / 0.47.0, minSdk 33, targetSdk 35, INTERNET and VIBRATE only, not
+  debuggable, native code arm64-v8a and x86_64); the APK's files: `lib/*/libmain.so` and `libSDL3.so`, the assets
+  `lang/de/language.ini` and `textures.tsv` only (no game.tsv, no pins file), the commit and both pins in each
+  `libmain.so`.
+- det gates: the packaged `DW4_PC.exe` twice (four runs) and `dw4_det` x86_64 on the emulator dw4cux33 (started
+  headless and stopped by the run, port 5580): 4004f056 / 396cb219 in every run; data_hash 1c693d45198dd6c1, version
+  0.47.0, commit f260cea0, protocol 51, math self-test passed in every run.
+- Output `dist/release/0.2.2-TEST/`: the zip, its .sha256, `DW4_PC-0.2.2-android-arm64-x86_64-TESTSIGNED.apk`,
+  `CHANGELOG_0.2.2.txt` (the draft with the TEST header and the files footer), `manifest.json`
+  (`dw4pc-release/2`, version 0.2.2, game_version 0.47.0) and `SHA256SUMS.txt`. The working tree stayed clean.
+- Not exercised by a TEST run: the server zip (`publish.ps1`; a TEST run builds none), the release key's signing and
+  certificate check, `-UpdateTest`.
+
+**The emulator smoke** (`emu_smoke.sh`: dw4cux33 headless `-read-only`, port 5594): the TEST APK installed over the
+image's 0.46.0 debug build (460000 -> 470000, the debug key's signature fits), a player's start (the APK is not
+debuggable: no dw4args): "DW4_PC 0.47.0, commit f260cea0..., online protocol 51", "math self-test: passed", the
+title (stagis08, stagis09), Back opens the console F1 (Saves page) and closes it; no fatal line. Nothing kept (the
+image is read only).
+
+**The AYN Thor** (`thor5.sh`: listed as device; `thor.lock`; the app did not run; awake, no keyguard touched; every
+run muted):
+
+- The md5 snapshot of the app's files first (8 external, 1 internal); `install -r` of the profile APK with the
+  development override (`apk.sh profdev`, arm64-v8a, debuggable, md5 0678ecaa) over the installed debuggable 0.47.0
+  build (det51's): the files unchanged.
+- det_android.sh with this head's `dw4_det` arm64-v8a (`detelf.sh`, cb4881f5): 4004f056 / 396cb219 in both runs,
+  data_hash 1c693d45198dd6c1 (the same as the PC and the emulator), math self-test passed; `/data/local/tmp/dw4c`
+  removed.
+- W4 with the Thor as b (run.py `--android-client b`, adb reverse to the loopback test server, the PC's a a copy of
+  `dev`): passed (186 s; 68 fingerprint ticks, none differ). (Its first start failed in the harness before any
+  scenario ran: `MSYS_NO_PATHCONV` of the Thor script reached run.py's path; fixed in the script, run again.)
+- LAN both ways through the console F1 (`lan_thor_menu.sh` l1 / l2, the PC `rel`): the Thor hosts and the PC joins
+  through adb forward, and the PC hosts and the Thor joins through adb reverse: final fingerprints eba7f1888c0b7fca on
+  both sides each time (det51's value), 0 failed expects.
+- Afterwards the app's files the same as the snapshot (external and internal), `files/` holds only `saves`, no
+  `dw4args.allow`, no `files/dw4test`, nothing in `/data/local/tmp`, no tunnel left; then `install -r` of the TEST
+  APK (the player's APK, signed with the debug key, not debuggable; md5 on the device = the local file): the
+  external files the same as the snapshot again. The TEST APK stays installed; run-as no longer works on it (a later
+  test needs a debuggable build installed over it first, same key).
+
+**Data Overflow** (`s23.sh doe doc`, a copy of `rel`, `do/jobs.sh` as fix-do-balance's `jobs2.sh`, 3 processes at
+idle priority; the summaries read by `do/eval.py`):
+
+- E3, the S0 keys (fix-do-balance's key set with all three form columns `none`): 52e34d6ed1cbaebd (kite Agumon seed
+  1, cleared) and c47b55c29e20d031 (kite Dorumon seed 1, TIME UP): main's hashes, as on fix-do-balance.
+- E2, the same run twice: human Guilmon seed 141 (p0) 96d71cc7ec30eed9 both, 905 Sim Bits (4.5's hash); H7 Dorumon
+  seed 101 (all seven stats full) 31cf8645fea66200 both, TIME UP with LordKnightmon 4 % left, 1,718 Sim Bits. Equal
+  twice, but not 4.5's b8932caf76e2ac2d (TIME UP, 9 % left).
+- **Why**: fix-do-balance's own release build of d2b05ad1 (its `build/do/rel`, the code of its head 4ff536af,
+  copied) gives b8932caf76e2ac2d for that run, and its Data Overflow code is the same in the merge (`git diff
+  4ff536af HEAD` over `src/engine/overflow`, the overflow files of `src/game` and `include`, `combat.cpp`: empty;
+  `lua_host.cpp`: det51's lines only). The run changed with det51's engine: the simulation's math through
+  `dw4::sim` (MSL; `lua_host.cpp`'s number conversions by `sim::to_i32`) instead of the host libm, whose results
+  differ in the last bit for some arguments (ANDROID.md "Determinism across platforms": thousands of 100,000 per
+  routine). fix-do-balance branched from main a304d6c9, before det51, so its measured runs ran on the host libm; a
+  run whose doubles reach such an argument takes another course on the merged build. The same check on 4.6's default
+  runs (H0L seed 141 on this build): Dorumon a1b85543f109f58c and Veemon 82c95e2a48a41cb2 (4.6's), Guilmon
+  2956cffb8760af96 (defeated at 21:50, 1,536 Sim Bits; 4.6: 7fa48ddcebc545ed, cleared at 22:57). Expected (the same
+  reason as CHANGELOG's "save states ... may replay slightly differently"), single player, no desync; but 4.5 / 4.6's
+  per-run hashes of those two runs no longer hold on main. The references on this build: the S0 keys and human
+  Guilmon 141 as before; H7 Dorumon 101 31cf8645fea66200; H0L Dorumon / Veemon / Guilmon 141 a1b85543f109f58c /
+  82c95e2a48a41cb2 / 2956cffb8760af96.
+- **The open cells of 4.6** (all on this build; targets from 3.4):
+
+  | Cell | Seeds | Clears | Other ends | Median end | Target | |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Guilmon K0 (kite, no gear) | 1-20 | 14 of 20 | 6 defeated, all in the finale (21:01-22:48) | 22:24 | B4: at most 70 % (14 of 20) | met, at the limit |
+  | Dorumon H7 (human, seven stats full) | 101-110 | 8 of 10 | seed 101 TIME UP (4 % left), seed 105 defeated at 21:50 | 23:06 | B2: at least 40 % | met |
+  | Dorumon K7L (kite, seven stats full, start gear) | 101-110 | 10 of 10 | none; clears 22:40-24:42 | 23:09 | B4: at least 70 % | met |
+
+  No cell clearly missed its target, so no factor changed. The TIME UP risk: one H7 run of ten (seed 101, the E2
+  run) and no K7L run hit the clock; the latest K7L clear came at 24:42 (seed 106). Guilmon's K0 sits on its limit
+  (M2: 13 of 20 at x 1 throughout); its six defeats all fall in the finale, where Guilmon takes x 1.
+- A1 stays as the owner's earlier sample left it (pooled about 23 %, the start gear's cell about 42 %, accepted); the
+  one newcomer run above that changed course (H0L Guilmon 141, now a defeat) is within that sample's scatter and was
+  not re-sampled.
+- Bot time: 49 runs, 42 minutes of wall-clock time at three processes (E 5, the cells 33, the comparison 5), 118
+  minutes of process time summed over the runs: more than the planned 25 minutes (the 39 cell runs took 1:41-4:16
+  each at idle priority beside the owner's programs, fix-do-balance's 1:30-1:50).
 
 ## Left
 
@@ -126,12 +263,20 @@ scenario, no save state suite, no Data Overflow bot runs (fix-do-balance's own c
   backup, uninstall without keeping the data, install, restore).
 - `docs/changelog/0.2.2.txt` is a draft: its date (20.11.2026) and wording are the main session's / the owner's to
   check before the run (the run copies it as written).
-- A full `-TestSign` run of the changed pipeline (the package_windows path, the server zip in a real run) has not run
-  yet; the first real run is its first end-to-end test of these changes.
+- The check pass ran the changed pipeline end to end with `-TestSign` (above); not exercised before the real run:
+  the server zip (`publish.ps1`, never built in a TEST run), the release key's signing and certificate check, the
+  update test. `dist/release/0.2.2-TEST/` in this worktree holds that run's output (the TEST APK is the one installed
+  on the Thor); it is no release.
+- The Thor runs the TEST APK (debug key, not debuggable) since the check pass: the owner's migration (RELEASE.md
+  section 4) starts from it as from any debug-key build; a later test run on the Thor needs a debuggable build
+  installed over it first (same key).
 - Data Overflow still calls the host libm (now more places with fix-do-balance): runs are not bit-equal across
-  platforms (single player, offline: no desync).
-- `server/DW4Online/README.md` names the live server's address (from before this round; the public repository rule
-  says no server IP in docs).
+  platforms (single player, offline: no desync). Its runs on main are not those fix-do-balance measured: det51's MSL
+  math in the shared engine changed some of them (the check pass: two of six compared runs); ROUND_DO_BALANCE_NOTES.md
+  4.5 / 4.6's hashes of H7 Dorumon 101 and H0L Guilmon 141 no longer hold (the new references above).
+- The live server's address stands in several documents and scripts from before this round (`server/DW4Online/
+  README.md`, `deploy/DEPLOY.md`, `SEAMLESS.md`, the deploy scripts, the server's certificate code); the public
+  repository rule says no server IP in docs: the owner's decision.
 
 ## How to run
 
@@ -142,3 +287,13 @@ Scripts in `build/i22/` (copies adapted from det51's `build/i51/`): `gate2.ps1` 
 `wrapcheck/check.ps1` (release.ps1's package call against a stand-in script). The dry
 runs: `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50` (and with
 `-TestSign`), output in `logs/dryrun*.log`.
+
+The check pass (`build/i22/`, the merge stage's logs moved to `logs/prev/`): `env.sh`; `s1.sh STEP...` (gate before
+each step; `st` = `st/run_st.sh`, `menu` = `menu.sh EXE`, `f1` = `f1cmp.sh shots NAME EXE` / `compare A B` against
+`ref/dw4_det51_rel.exe`, the scenario batches `smoke w4 w7 w10 join d51a d51b w22 uilan` through `scen.sh LOG ARGS...`
+with one repeat of a batch's failures; the old clients in `old/`); `srv.sh [sln] [unit] [it]`; `s4.sh STEP...`
+(`release` = release.ps1 -TestSign -TestAbis arm64-v8a,x86_64 -Avd dw4cux33 -Jobs 4, `emu` = `emu_smoke.sh APK`,
+`profdev` = `apk.sh profdev`, `detarm` = `detelf.sh`); `thor5.sh [1-7]` (the Thor, its rules in the header, with
+`thor_md5.sh` and `lan_thor_menu.sh`); `s23.sh srv doe doc` (the server; Data Overflow through `do/jobs.sh EXE NAME
+JOBFILE 3` with `do/jobs_e.txt` and `do/jobs_c.txt`, `do/eval.py RUNS_DIR...`); `s3x.sh` (the comparison runs of
+`do/jobs_m.txt` and `do/jobs_r.txt`); `rest.sh STEP...` (a step whose gate gave up, tried again).
