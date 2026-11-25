@@ -199,8 +199,8 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   compared, none differ): W1 failed under load, not by the protocol: both clients reached the lobby only after their
   scripts' start times (`epoch>=@80` / `@100` were past when they got there, the machine was slow), so b arrived
   while a's instance was still in its entry scene ("The scene did not end in time; you play this stage on your own.")
-  and hosted its own; its repeat waited at the load gate from 19:54 (the user played: about 7 cores at normal
-  priority) and was moved behind the UI batch.
+  and hosted its own; its repeat waited at the load gate from 19:54 (the machine was busy: about 7 cores at
+  normal priority) and was moved behind the UI batch.
 - **Stopped on 18.11 at about 20:55** (the user's machine lagged under the test load while they played): the
   marathon's UI batch never ran a scenario: `ui/console_goalong/scenario.json` was not valid JSON (`\.` in a pattern),
   so run.py stopped while loading the UI scenarios (fixed in 2504d0fe). The x86_64 APK of c1b4c18f was cut off (its
@@ -221,7 +221,7 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
   audio 396cb219.
 - **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
 - **Scenarios not run** (`marathon1.sh m_d51 m_ui m_w22 m_w1`, `logs/marathon.log`): the load gate gave up twice
-  after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the user played), so no
+  after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the machine was busy), so no
   scenario started and the marathon ended (`scen_m_d51_gate.log`). Not run in this lane:
   D51a (a 0.2.1 client's "Update required" at a 51 server; the server side of it is in the integration tests: 50 is
   refused by the version gate, the status, the login, the world entry and the relay handshake), the UI scenarios
@@ -536,7 +536,7 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
 
 ### Checks of stage 4 (as they ran)
 
-- **The load gate** (`gate2.ps1`) waited 16 minutes at first (the user played: 2 GB free), then opened.
+- **The load gate** (`gate2.ps1`) waited 16 minutes at first (the machine was busy: 2 GB free), then opened.
 - **Builds** at 5dfc4a49 (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_5.log`): no error; `dev` md5
   1278c936, `rel` 37badd04.
 - **ctest** in `dev`: 85 of 85 (`logs/ctest_dev_5.log`; `online_character` 325 checks with the lost answer's,
@@ -788,7 +788,8 @@ on A51b's scenario.json); the harness's tests 30 of 30.
   has no signing configuration; RELEASE.md and the release script are phase F). Not fixable in this stage: phase F
   needs the project's own release key, which the owner makes and keeps outside the repository. The decision written
   down instead (docs/ANDROID.md "Release signing (phase F) and the players", the build types' comment): no release
-  carries an Android version before phase F, 0.2.2 included (README already says the Android version is not released);
+  carries an Android version before phase F, 0.2.2 included (README already says the Android version is not released;
+  superseded: the owner decided that 0.2.2 ships the APK, docs/ROUND_INT_022_NOTES.md);
   the profile APK is the owner's test build. Phase F has to plan the key change: an uninstall, which removes
   `Android/data/org.dw4pc.game` (the disc copy, the saves) unless the system's keep-data question
   (`hasFragileUserData`) is answered yes, so the saves are copied first.
@@ -798,7 +799,9 @@ on A51b's scenario.json); the harness's tests 30 of 30.
   `apk.sh`'s profile with `-Pdw4.requirePins=true` in a checkout that has `local/online_pins.txt`.
 - **The release texts** (written outside the repository at the release, as 0.2.1's): a line that save states made
   with 0.2.1 or before may replay differently in 0.2.2 (the math change; the game says "the replay differs from the
-  saved session"), the game's version 0.47.0 beside the release number 0.2.2, and that 0.2.2 has no Android version.
+  saved session"), the game's version 0.47.0 beside the release number 0.2.2, and that 0.2.2 has no Android version
+  (superseded: 0.2.2 ships the APK, the owner's decision; the release texts are docs/changelog/0.2.2.txt, see
+  docs/ROUND_INT_022_NOTES.md).
 
 ### Checks of stage 6 (as they ran)
 
@@ -918,8 +921,8 @@ merged into main, not pushed.
 
 ### Checks of stage 7 (as they ran)
 
-Each heavy step behind `gate2.ps1`. The gate gave up twice (20:06-20:27 and 20:27-20:48: the owner played, 8.6 GB in
-use by the game, 2.2 GB free) and opened at 20:58; everything below ran after that, except one PC pair (`pc2`, two test
+Each heavy step behind `gate2.ps1`. The gate gave up twice (20:06-20:27 and 20:27-20:48: the machine was busy, 8.6 GB
+in use by another program, 2.2 GB free) and opened at 20:58; everything below ran after that, except one PC pair (`pc2`, two test
 processes for 7 s at 20:27) that my command chained right after a give-up without the gate.
 
 - **Builds** (`p10.sh`, `build/m51/dev` and `rel`, -j4, idle, BLD_N=10): no error; at c2abf045 `dev` efb125a1 and
@@ -999,14 +1002,15 @@ the PC F1 pictures unchanged but the Online tab's new row; d1-d8, ctest 86 of 86
   left for a clean-up.
 - A test run on the Thor without settings.ini puts the menus' confirm on another face button than the virtual pad's
   South (A went back a page): seen, not looked into (the owner's settings decide on the device).
-- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's.
+- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's (int-022 corrected the
+  passages: 0.2.2 ships the APK, the owner's decision).
 
 ### How to run (stage 7)
 
 `build/i51/p10.sh STEP...` (gitignored): `dev` (gate, the dev build with BLD_N=10, the named tests), `rel`, `ctest`,
 `det`; `build/i51/p11.sh STEP...`: `lanpc` (`lan_menu.sh LABEL EXE [FRAMES]`: l1 / l2 on the PC), `ui` (`scen.sh ...
 ui lan`), `f1` (`f1cmp.sh` against stage 6's release, plus the open header), `menu` (d1-d8), `apk` (`apk.sh prof`);
-the Thor: `thor7.sh PC_EXE` (lock, wait while the owner plays, md5, `install -r`, `lan_thor_menu.sh LABEL
+the Thor: `thor7.sh PC_EXE` (lock, wait while the app runs without us, md5, `install -r`, `lan_thor_menu.sh LABEL
 thorhost|pchost PC_EXE [FRAMES]` for both directions on port 61046, `thor_final.sh`). The menu scripts:
 `tools/menu/scripts/l1_lan_host.txt`, `l2_lan_join.txt`; the UI scenario: `tools/online_test/ui/lan`.
 
@@ -1095,4 +1099,5 @@ question with a running game and its *Leave* by l3 / l4, on the PC and against t
   answered at ..." after 10 s); the emulator, the online scenarios, the server's tests, the save state suite, P1.
 - `--join NAME` on the command line still looks names up (its lobby runs before the game loop, nothing freezes).
 - `F1Actions::end_session` / `net_close`: still unused by either menu (stage 7's clean-up).
-- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's.
+- The release signing (phase F) and the passages about 0.2.2 without Android: not this stage's (int-022 corrected the
+  passages: 0.2.2 ships the APK, the owner's decision).

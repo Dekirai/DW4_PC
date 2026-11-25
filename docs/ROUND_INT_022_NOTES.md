@@ -125,9 +125,9 @@ check pass below ran them.
 ## The release check pass (20.11.2026, on f260cea0)
 
 The checks of the merged head before the owner's signing run, on this worktree (scripts and logs in `build/i22/`,
-"How to run"). The machine was shared with the owner's games all afternoon: the load gate (`gate2.ps1`, processor time
+"How to run"). The machine was shared with other work all afternoon: the load gate (`gate2.ps1`, processor time
 under 40 % twice, 6 GB free, gives up after 20 minutes) before every heavy step, builds and runs at idle priority with
-4 jobs, at most 3 game processes, no window, no sound; while the owner played (14:40 on, a game with up to 13 GB) the
+4 jobs, at most 3 game processes, no window, no sound; while the machine was busy (14:40 on, up to 13 GB in use) the
 gate held the remaining steps back (below). Every check that ran passed at its first run; no code, script or document
 needed a fix, so this section is the only change.
 
@@ -159,8 +159,8 @@ da6f835e) of f260cea0. No error.
     d75b53dc8b5b5d7 (the same value as det51's stage 8 run).
   - W4 (`W4 W4b W4bx W4d W4e W4f W4g W4h W4i`, 17:37-18:07): 9 of 9. W10 (`W10b W10c W10d W10s`, 19:21-19:44): 4 of
     4. The join set (`W2 W11 S11a S11b JR JS W5 W5s`, 19:48-20:20): 8 of 8.
-  - W7 (`W7 W7b W7c W7d W7e W7f W7g`): not run on 20.11 (its gate gave up three times, 18:07-19:08, while the owner
-    played; the weekly usage limit stopped the pass afterwards). Run on 25.11 on the same builds (code of f260cea0,
+  - W7 (`W7 W7b W7c W7d W7e W7f W7g`): not run on 20.11 (its gate gave up three times, 18:07-19:08, while the machine
+    was busy; the weekly usage limit stopped the pass afterwards). Run on 25.11 on the same builds (code of f260cea0,
     the head ece8bddd changed these notes only; the gate open after 61 s; 14:41-15:15): 7 of 7 at the first run, no
     repeat; no fingerprint tick reported by two clients differs.
 
