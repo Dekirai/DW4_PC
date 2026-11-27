@@ -568,3 +568,49 @@ on the same discs: byte for byte the expected files, the refusals, a changed
 text left out, a hash mismatch). On the owner's disc `dw4_l10n pal-import`
 wrote the three catalogs byte for byte as `ps2_pal_import.py --ship-out`
 (the map's reference files).
+
+## 9. Checks of the import for 0.2.3 (27.11.2026)
+
+On feat-de-022 after the merge of `main` as released for 0.2.2 (`c26a1f2c`, no
+conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
+
+* **Packaging.** `release.ps1`'s list of the APK's assets refused
+  `assets/lang/pal_map.tsv`, which its own `Test-PackagedLanguage` requires: a
+  release run would have stopped at the APK (fixed in `39f052e3`). What the
+  import writes (`<code>-pal`) is ignored under `data/lang/`, stops the Gradle
+  build when it lies there and is left out by CMake's install. Release.ps1's
+  checks on stand-in zips: the committed `lang/de/game.tsv` with the map
+  passes; a `lang/de-pal/game.tsv` beside them and a zip without the map are
+  refused.
+* **Builds** `rel` (`DW4_ONLINE_DEV` OFF) and `dev` (ON, with the tests): no
+  error, 138 / 151 warning lines as before the merge.
+* **Python tests**: `unittest discover` over `tests/test_*.py` (51, with
+  `DW4_L10N`: the game's import on the synthetic discs, the hash mismatch
+  among them), `cli_tests.py`, `catalog_cli_tests.py`,
+  `test_run_verdicts.py`: passed.
+* **The owner's disc.** `pal_map.py` again: the committed map byte for byte.
+  `dw4_l10n pal-import` and the game's own import (`DW4_PAL_IMPORT`, the F1
+  Settings tab open: "Reading the PAL disc's text... 80 %" with *Cancel the
+  import*, then the outcome as a notice and under the button) wrote
+  `de-pal` / `es-pal` / `it-pal` byte for byte as the tool (md5 `7c652c81` /
+  `312893ea` / `50c49996`), in under a second. Refused in the game, in red
+  under the button: a file of zeros (no ISO 9660 file system), the GameCube
+  USA image ("This is a GameCube disc image..."), a folder (the system's
+  "cannot open" message, in the system's language).
+* **det** (`det.sh`'s runs with `--mute`): English twice and *Deutsch (PAL)*
+  twice, each `4004f056` / `396cb219`. **Save states** with *Deutsch (PAL)*:
+  17 of 17 identical after loading.
+* **F1 pictures** (eight tabs plus Graphics, Second screen and LAN, at 100 %
+  and 231 %) against 0.2.2's release program: 17 of 22 identical (Online
+  among them); Settings differs by the import button and its line, Graphics
+  and Second screen by the scroll bar only (the page is one row longer).
+* **Deutsch (PAL) on screen** (1920x1080): character creation, the status
+  window's techniques, a talk at the Digi-Labor, the menus of the Data
+  manager, Disk, Weapon and Chip shops. Every text inside its box, umlauts
+  drawn, no raw token; the text traces show 16 and 243 texts and no catalog
+  miss. The title menu ("Game Start" / "Option") is a picture of the USA disc
+  and stays English, as with the fan translation.
+* **Not run**: the console menu scripts d1-d8 and e1, `ctest`, the package
+  dry run and the APK build (the load gate gave up), the import on the
+  Android emulator (its x86_64 image needs another native build of the APK,
+  and the system picker cannot be driven there without a window).
