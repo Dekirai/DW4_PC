@@ -613,5 +613,7 @@ endif()
 install(FILES docs/PLAYER_GUIDE.md DESTINATION docs)
 install(FILES tools/verify_game.py DESTINATION tools)
 if(DW4_BUILD_APP)
-  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv" PATTERN "game.tsv" PATTERN "pal_map.tsv")
+  # (Never a pack of the PAL import, <code>-pal: the official text of a player's own disc, docs/L10N_PS2.md 8.)
+  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv" PATTERN "game.tsv" PATTERN "pal_map.tsv"
+          PATTERN "*-pal" EXCLUDE)
 endif()
