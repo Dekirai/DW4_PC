@@ -64,7 +64,10 @@ together with PCs ([Android](#android-ayn-thor) below).
   per instance; also direct play over LAN.
 - **German:** the project's own German fan translation of the game text comes
   with the game (F1 > Settings > *Language* > *Deutsch (Fan-Übersetzung)*);
-  players with different languages play together.
+  players with different languages play together. Owners of the European
+  PlayStation 2 disc can import its official German, Spanish and Italian
+  text from their own disc image (*Import from a PS2 PAL disc...*,
+  [L10N_PS2.md](docs/L10N_PS2.md) 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
   online world), 72 achievements, Discord Rich Presence, name tags, texture
