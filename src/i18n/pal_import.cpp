@@ -85,8 +85,27 @@ std::u16string widen(std::string_view utf8) {
 
 // ---- ISO 9660
 
-void walk(const ImageReader& image, std::uint64_t lba, std::uint64_t size, const std::string& prefix, int depth, std::vector<IsoFile>& out) {
-    if (depth > 8 || size > (16u << 20) || lba * kSector + size > image.size) damaged("a bad ISO 9660 directory");
+constexpr std::uint64_t kMaxDirectoryBytes = 32u << 20;
+
+// One walk's bounds: every directory once, kMaxDirectoryBytes in all, the
+// cancel at each directory (a crafted image of a few KB whose directories
+// all point at the next level would otherwise multiply the work per level).
+struct Walk {
+    const ImageReader& image;
+    const std::atomic<bool>* cancel = nullptr;
+    std::set<std::uint64_t> seen;
+    std::uint64_t bytes = 0;
+    std::vector<IsoFile> out;
+};
+
+void walk(Walk& w, std::uint64_t lba, std::uint64_t size, const std::string& prefix, int depth) {
+    if (w.cancel && w.cancel->load()) throw ImportError("Cancelled.");
+    if (depth > 8 || size > (16u << 20) || lba * kSector + size > w.image.size) damaged("a bad ISO 9660 directory");
+    if (!w.seen.insert(lba).second) damaged("a directory linked twice in the ISO 9660 file system");
+    w.bytes += size;
+    if (w.bytes > kMaxDirectoryBytes) damaged("ISO 9660 directories larger than a disc's");
+    const auto& image = w.image;
+    auto& out = w.out;
     const auto data = read_bytes(image, lba * kSector, size);
     std::size_t i = 0;
     while (i < data.size()) {
@@ -110,7 +129,7 @@ void walk(const ImageReader& image, std::uint64_t lba, std::uint64_t size, const
             if (static_cast<unsigned char>(c) >= 0x80) c = '?';
         if (name.empty() || name.find_first_of("/\\:") != std::string::npos) damaged("a bad ISO 9660 file name");
         if (rec[25] & 2) {
-            walk(image, extent, length, prefix + name + "/", depth + 1, out);
+            walk(w, extent, length, prefix + name + "/", depth + 1);
         } else {
             if (std::uint64_t(extent) * kSector + length > image.size) damaged("a file outside the image: " + name);
             if (out.size() > 100000) damaged("too many files");
@@ -430,33 +449,56 @@ std::optional<std::u16string> apply_edits(std::u16string_view base, std::string_
     return out;
 }
 
-std::vector<IsoFile> iso_files(const ImageReader& image) {
+// A container the game does not read (PCSX2's compressed formats, a raw
+// BIN dump): its name and how to make the plain .iso, else empty.
+std::string container_hint(const ImageReader& image) {
+    if (image.size < 0x20) return {};
+    const auto head = read_bytes(image, 0, 0x20);
+    const auto starts = [&head](std::string_view magic) { return std::memcmp(head.data(), magic.data(), magic.size()) == 0; };
+    using namespace std::string_view_literals;
+    std::string kind;
+    if (starts("MComprHD"sv)) kind = "a CHD image";
+    else if (starts("CISO"sv) && le32(head.data() + 4) <= 0x18) kind = "a CSO image";
+    else if (starts("ZISO"sv)) kind = "a ZSO image";
+    else if (starts("\x1F\x8B"sv)) kind = "a gzip-compressed image";
+    else if (starts("\x00\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x00"sv)) kind = "a raw BIN image (2352-byte sectors)";
+    if (kind.empty()) return {};
+    return "This is " + kind + ", which the game does not read: convert it to a plain .iso first (for example with chdman "
+           "extractdvd for CHD, maxcso --decompress for CSO / ZSO, an unpacker for gzip, a BIN to ISO converter for BIN) and "
+           "choose that.";
+}
+
+std::vector<IsoFile> iso_files(const ImageReader& image, const std::atomic<bool>* cancel) {
+    if (auto hint = container_hint(image); !hint.empty()) throw ImportError(hint);
     if (image.size < 17 * kSector) throw ImportError("This file is not a disc image the game can read (too small for a disc).");
     const auto pvd = read_bytes(image, 16 * kSector, kSector);
     if (pvd[0] != 1 || std::memcmp(pvd.data() + 1, "CD001", 5) != 0)
-        throw ImportError("This file is not a disc image the game can read (no ISO 9660 file system).");
-    std::vector<IsoFile> out;
-    walk(image, le32(pvd.data() + 156 + 2), le32(pvd.data() + 156 + 10), "", 0, out);
-    return out;
+        throw ImportError("This file is not a disc image the game can read (no ISO 9660 file system). Choose a plain .iso of the disc.");
+    Walk w{image, cancel};
+    walk(w, le32(pvd.data() + 156 + 2), le32(pvd.data() + 156 + 10), "", 0);
+    return std::move(w.out);
 }
 
-Identified identify(const ImageReader& image, std::string_view expected_serial) {
+Identified identify(const ImageReader& image, std::string_view expected_serial, const std::atomic<bool>* cancel) {
     Identified result;
     const std::string wanted = display_serial(std::string(expected_serial));
     try {
         if (image.size >= 0x20) {
             const auto head = read_bytes(image, 0, 0x20);
-            const bool rvz = std::memcmp(head.data(), "RVZ\x01", 4) == 0;
+            // (Dolphin's containers too: RVZ, WIA, GCZ and its CISO, whose
+            // block size at 4 tells it from a PlayStation CSO's header size.)
+            const bool dolphin = std::memcmp(head.data(), "RVZ\x01", 4) == 0 || std::memcmp(head.data(), "WIA\x01", 4) == 0 ||
+                                 le32(head.data()) == 0xB10BC001u || (std::memcmp(head.data(), "CISO", 4) == 0 && le32(head.data() + 4) > 0x18);
             const std::uint32_t magic = (std::uint32_t(head[0x1C]) << 24) | (std::uint32_t(head[0x1D]) << 16) |
                                         (std::uint32_t(head[0x1E]) << 8) | head[0x1F];
-            if (rvz || magic == 0xC2339F3Du) {
+            if (dolphin || magic == 0xC2339F3Du) {
                 result.kind = ImageKind::gamecube;
                 result.message = "This is a GameCube disc image. The official German, Spanish and Italian text is on the European "
                                  "PlayStation 2 disc (" + wanted + "): choose that one's image (.iso).";
                 return result;
             }
         }
-        const auto files = iso_files(image);
+        const auto files = iso_files(image, cancel);
         result.dw4 = find_file(files, "NDMW.IGB") && find_file(files, "NDMW.AFS") && find_file(files, "AREA.AFS");
         if (const auto* cnf = find_file(files, "SYSTEM.CNF"); cnf && cnf->size <= 4096) {
             const auto bytes = read_bytes(image, cnf->offset, cnf->size);
@@ -505,13 +547,15 @@ ImportResult import_disc(const ImageReader& image, const ImportOptions& options)
     const auto cancelled = [&] {
         if (options.cancel && options.cancel->load()) throw ImportError("Cancelled.");
     };
-    const auto identified = identify(image, map.disc);
+    const auto identified = identify(image, map.disc, options.cancel);
+    cancelled();
     if (identified.kind != ImageKind::ps2_pal) throw ImportError(identified.message);
     ImportResult result;
     result.revision = map.revision;
+    result.map_hash = hash16(options.map_tsv);
 
     // The catalog (NDMW.IGB) and its archives, by offset in the image.
-    const auto files = iso_files(image);
+    const auto files = iso_files(image, options.cancel);
     const auto* catalog_file = find_file(files, "NDMW.IGB");
     if (!catalog_file || catalog_file->size > kMaxMember) damaged("no usable NDMW.IGB");
     ResourceCatalog catalog;
@@ -622,10 +666,13 @@ ImportResult import_disc(const ImageReader& image, const ImportOptions& options)
                     continue;
                 }
                 std::optional<std::u16string> text;
-                if (hash16(fan_row->text) == row.base_hash) text = apply_edits(widen(fan_row->text), row.edits, place);
+                const bool same_fan = hash16(fan_row->text) == row.base_hash;
+                if (same_fan) text = apply_edits(widen(fan_row->text), row.edits, place);
                 const auto utf8 = text ? utf16_to_utf8(*text) : std::string();
                 if (!text || hash16(utf8) != row.result_hash) {
-                    ++output.failed;
+                    // (Another fan text than the map's keeps its own wording;
+                    // the map's fan text whose glossary term does not fit: the disc's.)
+                    ++(same_fan ? output.failed : output.fan_changed);
                     emit(row.id, row.english_hash, fan_row->text, fan_row->flags);
                 } else {
                     emit(row.id, row.english_hash, utf8, row.flags);
@@ -667,6 +714,7 @@ ImportResult import_disc(const ImageReader& image, const ImportOptions& options)
         output.reference = sha256_hex(tsv) == language.sha256;
         result.notes.push_back(output.code + ": " + std::to_string(output.rows) + " rows (" + std::to_string(output.official) + " official, " +
                                std::to_string(output.fan) + " fan), " + std::to_string(output.failed) + " failed their hashes; " +
+                               (output.fan_changed ? std::to_string(output.fan_changed) + " fan rows not the map's (no glossary term); " : std::string()) +
                                (output.reference ? "the map's reference file byte for byte" : "not the map's reference file"));
         result.languages.push_back(std::move(output));
     }
@@ -674,13 +722,14 @@ ImportResult import_disc(const ImageReader& image, const ImportOptions& options)
     return result;
 }
 
-std::string language_ini(const LanguageOutput& output, std::string_view revision, bool textures) {
+std::string language_ini(const LanguageOutput& output, std::string_view revision, bool textures, std::string_view map_hash) {
     std::string text = "; Written by the game's PAL import (F1 > Settings > Language, docs/L10N_PS2.md 8): game.tsv holds\n"
                        "; the official " + language_title(output.lang) +
                        " text of the player's own PAL PlayStation 2 disc. Derived from the game:\n"
                        "; local only, never share it. Import the disc again to rebuild it.\n"
                        "[language]\ncode=" + output.code + "\nname=" + output.name + "\n";
     if (!revision.empty()) text += "revision=" + std::string(revision) + "\n";
+    if (!map_hash.empty()) text += "pal_map=" + std::string(map_hash) + "\n";
     text += "token_format=1\n\n[files]\ngame=game.tsv\n";
     if (textures) text += "textures=textures.tsv\n";
     return text;
@@ -689,12 +738,19 @@ std::string language_ini(const LanguageOutput& output, std::string_view revision
 void write_languages(const ImportResult& result, const std::filesystem::path& root, const std::filesystem::path& german_textures) {
     const auto write = [](const std::filesystem::path& path, std::string_view text) {
         const auto part = std::filesystem::path(path).concat(".part");
+        std::error_code error;
         {
+            // (Checked after the close: its last flush may be the one that
+            // fails on a full disk, and the rename would put that part over
+            // the good file.)
             std::ofstream out(part, std::ios::binary | std::ios::trunc);
             out.write(text.data(), std::streamsize(text.size()));
-            if (!out) throw ImportError("Writing " + path_to_utf8(path) + " failed (is there enough free space?).");
+            out.close();
+            if (!out) {
+                std::filesystem::remove(part, error);
+                throw ImportError("Writing " + path_to_utf8(path) + " failed (is there enough free space?).");
+            }
         }
-        std::error_code error;
         std::filesystem::rename(part, path, error);
         if (error) {
             std::filesystem::remove(part, error);
@@ -714,8 +770,13 @@ void write_languages(const ImportResult& result, const std::filesystem::path& ro
         const bool with_textures = output.lang == "de" && !textures.empty();
         write(folder / "game.tsv", output.game_tsv);
         if (with_textures) write(folder / "textures.tsv", textures);
-        write(folder / "language.ini", language_ini(output, result.revision, with_textures));
+        write(folder / "language.ini", language_ini(output, result.revision, with_textures, result.map_hash));
     }
+}
+
+bool import_outdated(const LanguageInfo& info, std::string_view map_tsv) {
+    if (info.pal_map.empty()) return info.code.ends_with("-pal");
+    return map_tsv.empty() || info.pal_map != hash16(map_tsv);
 }
 
 } // namespace dw4::i18n::pal

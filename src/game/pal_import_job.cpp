@@ -23,6 +23,15 @@ std::string read_text(const std::filesystem::path& path) {
 } // namespace
 
 pal::ImageReader sdl_image_reader(const std::string& source) {
+    // (A folder: SDL's own message would be the system's, in its language.)
+    bool folder = false;
+    try {
+        std::error_code error;
+        folder = std::filesystem::is_directory(i18n::path_from_utf8(source), error);
+    } catch (const std::exception&) {
+        // (A name the file system cannot take: SDL's open says why.)
+    }
+    if (folder) throw pal::ImportError("This is a folder: choose the disc image file itself (.iso).");
     SDL_IOStream* opened = SDL_IOFromFile(source.c_str(), "rb");
     if (!opened) throw pal::ImportError(std::string("The chosen file cannot be read: ") + SDL_GetError());
     std::shared_ptr<SDL_IOStream> io(opened, [](SDL_IOStream* stream) { SDL_CloseIO(stream); });
@@ -63,14 +72,20 @@ pal::ImportResult run_pal_import(const std::string& source, const PalImportPaths
 
 std::string describe_pal_import(const pal::ImportResult& result) {
     std::string names;
-    std::size_t failed = 0;
+    std::size_t failed = 0, changed = 0;
     for (const auto& language : result.languages) {
         if (!names.empty()) names += ", ";
         names += language.name;
         failed += language.failed;
+        changed += language.fan_changed;
     }
     std::string text = "Imported " + names + ": choose one under Language.";
-    if (failed) text += " " + std::to_string(failed) + " texts did not match the disc and stay as before.";
+    if (failed)
+        text += " " + std::to_string(failed) + " texts on the disc were not the ones the game expects: they show the fan translation "
+                "(German) or English instead.";
+    if (changed)
+        text += " " + std::to_string(changed) + " rows of lang/de/game.tsv are not the game's own (an edited file): they show as "
+                "written there.";
     return text;
 }
 

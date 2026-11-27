@@ -383,6 +383,8 @@ void general_root(Builder& b) {
             r.desc = status.empty() || failed ? "The official German, Spanish and Italian text from your own European PlayStation 2 disc image (SLES-53405)."
                                               : status;
             if (failed) b.info(status, InfoTone::error);
+            else if (const auto outdated = a.languages ? a.languages->outdated_imports() : std::string(); status.empty() && !outdated.empty())
+                b.info(outdated, InfoTone::warn);
         }
     }
     {

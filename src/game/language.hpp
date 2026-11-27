@@ -38,6 +38,7 @@ public:
         std::string code;  // "en" for English
         std::string name;  // in its own language ("English", "Deutsch (Fan-Übersetzung)"), UTF-8
         bool texts = true; // false: the pack has no game.tsv (its pictures only, the text stays English)
+        bool outdated = false; // a PAL import that this version's lang/pal_map.tsv did not make (import again)
         // The F1 menus' name for it (the PC's and the console's alike): a pack
         // without its game.tsv swaps pictures only.
         std::string menu_label() const { return texts ? name : name + " (pictures only)"; }
@@ -46,9 +47,15 @@ public:
     // those the player's PAL import wrote below user_root (data/lang of the
     // game's folder, docs/L10N_PS2.md 8; a code lang_root has wins);
     // English is always the first entry. The selection goes back to
-    // English: the caller selects again.
+    // English: the caller selects again. An imported pack that another map
+    // than lang/pal_map.tsv made (an earlier version's) is listed as
+    // `outdated` and noted: its rows may be stale, the menus ask for a new
+    // import (pal::import_outdated).
     void discover(const std::filesystem::path& lang_root, const std::filesystem::path& user_root = {});
     const std::vector<Entry>& entries() const { return entries_; }
+    // The player's sentence for outdated imports ("Deutsch (PAL) was imported
+    // by an earlier version ..."), empty when there are none.
+    std::string outdated_imports() const;
     bool has_packs() const { return entries_.size() > 1; }
     // What happened (unusable packs, rejected catalog lines, pictures not
     // found), for the log; taken once.
