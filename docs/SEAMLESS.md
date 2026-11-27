@@ -5021,7 +5021,9 @@ if nobody saved since). Before, the first PC's leaving save came after the
 second PC's load and blocked the second PC with a 409 for the session. After
 a 409 the session's later saves go into the backup the conflict made. The
 server: a save sent again after its answer was lost (the same record on the
-revision right before the stored one) is its own revision, not another PC's;
+revision right before the stored one; since the int-022 review a create too:
+the same record as the character's first revision with no upload since) is
+its own revision, not another PC's;
 the reset empties an online story without a character (an owner whose guests
 played); a character the last reset ended does not come back with
 `If-None-Match: *` (the same UNIQUE, name and partner above level 1:
@@ -5044,7 +5046,9 @@ played); a character the last reset ended does not come back with
   `online_card.dat` is the single-file card store of slot A (slot B a file
   that is never written, `Engine::set_card_setting(1, none)` as well),
   `online_card.state` is text (`revision=`, `play_seconds=`, `pending=0|1`,
-  `box=`, `unique=`), `backups/online_card-YYYYMMDD-HHMMSS.dat` keeps a cache
+  `box=`, `unique=`, since the int-022 review `sent=`: the SHA-256 outside
+  the story bytes of the save that went up on `revision` without an answer
+  that settled it), `backups/online_card-YYYYMMDD-HHMMSS.dat` keeps a cache
   a conflict or a reset replaces. `card_with_record(base, record, box,
   keep_others, modified)` writes a record into both data copies (checksum,
   version 4; the entry and the 8 KB header of a valid base stay).
@@ -5052,7 +5056,9 @@ played); a character the last reset ended does not come back with
   0 and nothing else; 404: no file, the new game flow; else the room is not
   entered); a save left `pending` by a crash is uploaded first when the server
   still has the revision it was based on, else kept in `backups/` with a
-  notice. `card_written(box)` uploads the box the save room wrote,
+  notice; the server's next revision (a create: its revision) holding the
+  `sent=` record is this PC's own lost write (int-022 review), and a newer
+  pending save goes up on it. `card_written(box)` uploads the box the save room wrote,
   `auto_save(record, Why::stage_change | leave)` writes the record into the
   cache's character box first. One PUT at a time, the newest waiting save
   wins, a record equal to the last confirmed one is skipped, a record of

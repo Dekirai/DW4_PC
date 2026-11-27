@@ -99,8 +99,10 @@ together with PCs ([Android](#android-ayn-thor) below).
 ### Updating
 
 Extract the new zip into the same folder and replace the files. Your
-`settings.ini`, `saves\` and `mods\` are not in the zip and stay. When the
-online server needs a newer version, the game says *Update required*.
+`settings.ini`, `saves\` and `mods\` are not in the zip and stay. The zip's
+`lang\de\game.tsv` (the German fan translation) replaces a `game.tsv` of your
+own there: copy yours elsewhere first. When the online server needs a newer
+version, the game says *Update required*.
 
 ### Uninstalling
 
@@ -128,15 +130,26 @@ folder with the disc copy and the saves.
 
 **Once, if you had a test build** of the Android version (an APK from before
 0.2.2: those were signed with a debug key, so Android refuses to install the
-release over them): keep your save first. F1 > Saves > *Cloud backup* uploads
-it to your online account; or copy the app's folder to a PC (`adb pull
-/sdcard/Android/data/org.dw4pc.game/files`: the saves, `settings.ini`,
-`lang/`, `mods/`; the disc copy can be imported again). Then uninstall the
-test build and answer *no* when Android asks whether to keep the app's data,
-install the release APK and start it once (it imports the disc again), and
-download the save from the cloud backup (or put the files back:
-[RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
-section 4). Log in to the online account again afterwards.
+release over them, and uninstalling deletes the app's folder):
+
+1. Play online once more if you play online (so no online unlock or save
+   still waits to go up), then copy the app's folder to a PC: `adb pull
+   /sdcard/Android/data/org.dw4pc.game/files`. That keeps everything: both
+   save slots and the save states (`saves/`), Data Overflow's progress
+   (`saves/overflow.dat`), the offline achievements (`saves/profile.dat`),
+   `settings.ini` and `mods/`. F1 > Saves > *Cloud backup* keeps **slot A
+   only**: without a PC it saves that much, and the rest is lost.
+2. Keep a disc image on the Thor for the new first start (your original
+   image, or the pulled `data/dw4.iso`, copied to `Download/`).
+3. Uninstall the test build and answer *no* when Android asks whether to
+   keep the app's data.
+4. Install the release APK and start it once (it imports the disc again).
+5. Put the files back
+   ([RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
+   section 4; not `lang/de/game.tsv`: 0.2.2 brings the German translation),
+   or download slot A from the cloud backup. Then log in to the online
+   account again: the remembered login and the app's internal online folder
+   (unsent online unlocks among it) do not survive the uninstall.
 
 ## First start
 
@@ -364,10 +377,15 @@ Actions, local validation) are in
   ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). The MIT license covers
   this project's code only, not Digimon World 4 or its content.
 - **No game data:** this repository and its releases contain no game data and
-  no part of the original program (no executable bytes, no disassembly); the
-  engine is new C++ source written to behave like the original. You supply
-  your own copy of the game. Please do not share disc images, extracted game
-  files, texture dumps or texture packs made from the game.
+  no part of the original program (no executable bytes, no disassembly, no
+  disc files, pictures or sounds); the engine is new C++ source written to
+  behave like the original. You supply your own copy of the game. One file is
+  derived from the game's text: the German fan translation
+  (`data/lang/de/game.tsv`, in the packages `lang/de/game.tsv`), the
+  project's own German translation of the game's lines. It is not Bandai's
+  German text and holds no English game text (only a hash of each English
+  line, to match it). Please do not share disc images, extracted game files,
+  texture dumps or texture packs made from the game.
 - **Not affiliated:** this is an unofficial fan project, not affiliated with,
   endorsed or sponsored by Bandai Namco, Toei Animation, Nintendo or any other
   rights holder. Digimon and Digimon World 4 are trademarks of their

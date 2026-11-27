@@ -591,6 +591,8 @@ void OnlineRun::replaced() {
 void OnlineRun::save_on_leave(double seconds) {
     if (!character_ || saved_on_leave_) return;
     saved_on_leave_ = true;
+    // (A save owed after a lost answer goes at once, before the leaving save: the 10 s retry outlasted this wait.)
+    character_->leaving();
     save_character(online::CharacterSync::Why::leave);
     const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     const double until = clock() + seconds;

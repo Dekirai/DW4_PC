@@ -54,8 +54,13 @@ public class OnlineCharacterTests
         Assert.Equal("Kev", body.GetProperty("summary").GetProperty("playerName").GetString());
         Assert.Equal(5, body.GetProperty("summary").GetProperty("level").GetInt32());
 
+        // The same create again is its replay (its answer was lost; int-022 review): the first revision, nothing written.
+        // Another record's create is a conflict.
         var again = await client.PutJson("/api/v1/online-character", Upload(character, 600), create: true);
-        Assert.Equal("character_exists", await again.ProblemCode());
+        Assert.Equal(HttpStatusCode.Created, again.StatusCode);
+        Assert.Equal(1, (await again.Json()).GetProperty("revision").GetInt32());
+        var other = await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 600), create: true);
+        Assert.Equal("character_exists", await other.ProblemCode());
 
         var stored = await (await client.GetAsync("/api/v1/online-character")).Json();
         // The story bytes are the account's own online story (none yet: zero), never the uploaded ones (SEAMLESS.md 8.4).
@@ -433,7 +438,8 @@ public class OnlineCharacterTests
     /// <summary>
     /// Round 59 review: (1) an account with an online story but no online character (an owner whose guests played) could not
     /// empty its story itself; (2) a save sent again after its answer was lost got 409 on its own revision; (3) after a
-    /// reset another PC brought the old character back with If-None-Match: *.
+    /// reset another PC brought the old character back with If-None-Match: *. int-022 review: a create sent again after its
+    /// answer was lost got 409 character_exists (the client stopped saving: "saved on another PC").
     /// </summary>
     [DbFact]
     public async Task Reset_empties_a_story_alone_a_repeated_save_is_its_own_and_a_reset_character_stays_gone()
@@ -453,6 +459,12 @@ public class OnlineCharacterTests
 
         var character = Samples.Fresh("Kev");
         Assert.Equal(HttpStatusCode.Created, (await client.PutJson("/api/v1/online-character", Upload(character, 600), create: true)).StatusCode);
+        // int-022 review: the create sent again (its answer was lost) is the character's first revision, not another PC's.
+        var created = await client.PutJson("/api/v1/online-character", Upload(character, 600), create: true);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(1, (await created.Json()).GetProperty("revision").GetInt32());
+        // Another record's create stays a conflict.
+        Assert.Equal("character_exists", await (await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 600), create: true)).ProblemCode());
         character.Level = 8;
         Assert.Equal(HttpStatusCode.OK, (await client.PutJson("/api/v1/online-character", Upload(character, 700), ifMatch: "\"1\"")).StatusCode);
         // The same save again (its answer was lost): its own revision, not another PC's.
@@ -467,6 +479,17 @@ public class OnlineCharacterTests
             (await client.PostAsJsonAsync("/api/v1/online-character/reset", new { currentPassword = "a decent password" })).StatusCode);
         character.Level = 8;
         Assert.Equal("character_was_reset", await (await client.PutJson("/api/v1/online-character", Upload(character, 700), create: true)).ProblemCode());
-        Assert.Equal(HttpStatusCode.Created, (await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 60), create: true)).StatusCode);
+        var ann = await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 60), create: true);
+        Assert.Equal(HttpStatusCode.Created, ann.StatusCode);
+        var annRevision = (await ann.Json()).GetProperty("revision").GetInt32();
+        Assert.True(annRevision > 2, "a new character's revisions go on after the reset one's");
+        // Its create again (the answer lost): the revision it made, not 1.
+        var annAgain = await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 60), create: true);
+        Assert.Equal(HttpStatusCode.Created, annAgain.StatusCode);
+        Assert.Equal(annRevision, (await annAgain.Json()).GetProperty("revision").GetInt32());
+        // After an upload (here of the same record) the create is no replay any more: only a character's creation is.
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 60), ifMatch: $"\"{annRevision}\"")).StatusCode);
+        Assert.Equal("character_exists", await (await client.PutJson("/api/v1/online-character", Upload(Samples.Fresh("Ann"), 60), create: true)).ProblemCode());
     }
 }

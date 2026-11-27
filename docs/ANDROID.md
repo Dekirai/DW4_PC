@@ -3397,11 +3397,13 @@ key: [RELEASE.md](RELEASE.md). What it adds to the Android side:
 - `assembleRelease` offline, arm64-v8a only (`-Pdw4.abis`), the same commit,
   pins and third-party sources as the Windows build (the Gradle properties
   above); its native code is `RelWithDebInfo` (AGP's release default),
-  stripped in the APK. The APK (11 MB) carries `lib/arm64-v8a/libmain.so`,
-  `libSDL3.so` and the language packs' `lang/de/language.ini` and
-  `textures.tsv` only.
-- Signing outside Gradle (apksigner; APK Signature Scheme v3 only, its
-  choice for minSdk 33), the certificate compared with
+  stripped in the APK. The APK (11 MB on 14.11.2026) carries
+  `lib/arm64-v8a/libmain.so`, `libSDL3.so` and the language packs'
+  `lang/de/language.ini` and `textures.tsv` (since 0.2.2 also
+  `lang/de/game.tsv`, the German fan translation in the shipped form).
+- Signing outside Gradle (apksigner; APK Signature Scheme v3 only: since
+  int-022 the run turns apksigner's v1 and v2 signatures off, which it wrote
+  before as well although Android 13 checks v3 only), the certificate compared with
   `android/release_certificate.txt`; the SDK's debug key and EmuSaveSync's
   key are refused.
 - The det gate on Android uses `dw4_det` of the same commit (the release
@@ -3415,8 +3417,8 @@ key: [RELEASE.md](RELEASE.md). What it adds to the Android side:
 - The AOSP x86_64 emulator image has no ARM translation
   (`ro.product.cpu.abilist` is `x86_64`): an arm64-v8a-only APK does not
   install there, so the update test on the emulator uses `-TestAbis
-  arm64-v8a,x86_64` (test runs only). apksigner signs a minSdk 33 APK with
-  scheme v3 only.
+  arm64-v8a,x86_64` (test runs only). The APK is signed with scheme v3 only
+  (`--v1-signing-enabled false --v2-signing-enabled false`).
 
 Checked (14.11.2026, RELEASE.md section 6): three test runs with the debug key;
 both packages from one commit with the same version, commit, protocol and

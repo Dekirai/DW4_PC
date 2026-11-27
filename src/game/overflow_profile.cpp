@@ -421,8 +421,8 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
     if (complete) *complete = false;
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3); // a BOM (an editor's)
     OverflowProfile profile;
-    profile.economy = 1; // (a file without the line: main a304d6c9's economy)
-    bool header = false, ended = false;
+    profile.economy = 1; // (a file without the line: main a304d6c9's economy; one that earned nothing: below)
+    bool header = false, ended = false, economy_line = false;
     // A line this version should read but cannot (a bad value, a wrong
     // shape, damaged bytes): the file is damaged, not complete, so the
     // store prefers the .bak and never makes this file the .bak.
@@ -473,7 +473,8 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
         } else if (kind == "earned_total" && f.size() == 2) {
             if (const auto v = number(f[1])) profile.earned_total = clamp_count(*v), good = true;
         } else if (kind == "economy" && f.size() == 2) {
-            if (const auto v = number(f[1]); v && *v >= 1) profile.economy = int(std::min<std::int64_t>(*v, 1'000'000)), good = true;
+            if (const auto v = number(f[1]); v && *v >= 1)
+                profile.economy = int(std::min<std::int64_t>(*v, 1'000'000)), good = true, economy_line = true;
         } else if (kind == "last" && f.size() == 3) {
             if (plain_key(f[1]) && plain_key(f[2])) profile.last_form = f[1], profile.last_tier = f[2], good = true;
         } else if (kind == "plug" && f.size() >= 2 && f.size() % 2 == 0) {
@@ -558,6 +559,11 @@ std::optional<OverflowProfile> OverflowProfile::parse(std::string_view text, boo
         }
     }
     if (!header) return std::nullopt;
+    // An old file that earned nothing under economy 1 (0.2.1 writes the file at the first talk already: only the
+    // intro seen) has nothing to recount: it is this economy's. Left at 1, its first economy 2 earnings would bring the
+    // recount's question, and a recount would take back what this economy paid.
+    if (!economy_line && profile.earned_total == 0 && profile.sim_bits == 0 && plug_steps_total(profile) == 0)
+        profile.economy = kEconomyVersion;
     if (complete) *complete = ended && !damaged;
     return profile;
 }
