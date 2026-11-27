@@ -49,8 +49,10 @@ single entry point), `dw4_catalog.exe`, `README.md`, `LICENSE`,
 docs only; the development notes stay on GitHub), `tools/verify_game.py` and
 every committed language pack's `lang/<code>/language.ini`, `textures.tsv`
 and `game.tsv` (from 0.2.2 the German fan translation in the shipped form: no
-English text, [L10N.md](L10N.md) 2); no `dw4_inspect`, no PDB, never another
-`game.tsv` (a translator's full catalog, the official PAL text). A player extracts it into the
+English text, [L10N.md](L10N.md) 2) and `lang/pal_map.tsv` (the PAL import's
+map: places and hashes, no text, [L10N_PS2.md](L10N_PS2.md) 8); no
+`dw4_inspect`, no PDB, never another `game.tsv` (a translator's full catalog,
+the official PAL text, which players import from their own disc). A player extracts it into the
 old folder (settings.ini and saves stay, the game finds them next to the
 exe); an old `dw4_game.exe` from before 0.2.1 is deleted (the changelog's
 file list says so). Nothing of a player's folder (settings, saves, logs, the
@@ -182,7 +184,9 @@ pictures, sounds, keys, `online_pins.txt`, `settings.ini`, `saves/`, `mods/`,
 `data/`, logs, PDBs), the required files (`lang/de/game.tsv` among them),
 every `lang/<code>/game.tsv` the committed one in the shipped form
 (`Test-PackagedLanguage`, `scripts/lang_rules.ps1`; the APK's
-`assets/lang/<code>/game.tsv` likewise), and `DW4_PC.exe` must contain the
+`assets/lang/<code>/game.tsv` likewise), `lang/pal_map.tsv` the committed map
+holding only places, positions and hashes (`Test-PackagedPalMap`; the APK's
+`assets/lang/pal_map.tsv` likewise), and `DW4_PC.exe` must contain the
 commit and both pins.
 
 **Android**: `android/gradlew-dw4.cmd --offline assembleRelease` with

@@ -904,6 +904,21 @@ phase B's GLES paths. The changes after it, for Android:
   Without a `game.tsv` the German pack is "pictures only" (two of its three
   pictures come from the player's own disc; the travel dialog's is drawn
   from game.tsv's text).
+- **The official German, Spanish and Italian text (0.2.3).** F1 > General >
+  *Import from a PS2 PAL disc...* (the console menu; the classic F1 has the
+  same button under Language) opens the system picker as the first start's
+  disc import does (`SDL_ShowOpenFileDialog`, all files shown); the picked
+  `content://` URI is read in place through `SDL_IOFromFile` / `SDL_SeekIO`
+  on a worker thread (a provider that gives no size is refused: copy the
+  image to the device first). The packs "Deutsch (PAL)", "Español (PAL)" and
+  "Italiano (PAL)" go into `data/lang/<code>/` of the app's folder
+  (`Android/data/org.dw4pc.game/files`), never into `lang/`, which the APK's
+  copy refreshes; the map comes as the asset `lang/pal_map.tsv` and is
+  copied into `lang/` with the packs. The first start's picker recognises
+  the PS2 PAL image and offers the import before it asks for the GameCube
+  disc (docs/L10N_PS2.md 8). The code is the PC's (`pal_import_job.cpp`,
+  `src/i18n/pal_import.cpp`); checked on the PC on the owner's disc, not yet
+  on a device or the emulator.
 - **Putting a game.tsv on the owner's Thor (a local step).** `adb push`
   into `Android/data/org.dw4pc.game/files` creates folders owned by the
   shell (`drwxrws--- shell ext_data_rw`), which the app (no member of
