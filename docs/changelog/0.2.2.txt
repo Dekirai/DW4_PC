@@ -1,4 +1,4 @@
-Changelog (20.11.2026) - DW4_PC 0.2.2
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.2
 
 The game's own version is 0.47.0. Online protocol 51 and LAN version 44: the server and every client update together.
 A 0.2.1 client (game 0.46.0) gets "Update required" from the 0.2.2 server and cannot join a 0.2.2 LAN game.
@@ -7,13 +7,20 @@ A 0.2.1 client (game 0.46.0) gets "Update required" from the 0.2.2 server and ca
   The same game, saves and settings as on the PC; the first start imports your disc image into the app's folder; the
   F1 menu is a console style menu for the controller and touch (the Back button or the touch menu button opens it);
   the Thor's lower screen shows the Status, Online and Menu panels. Installing and updating: the README's Android
-  section. Only if you had an Android test build: keep your save first (the cloud backup), uninstall the test build,
-  then install the release (Android cannot install it over a test build).
+  section. Only if you had an Android test build (Android cannot install the release over it, and uninstalling
+  deletes the app's folder): copy the app's folder to a PC first (adb pull, the README's Android section: both save
+  slots, the save states, Data Overflow, the offline achievements, the settings; the cloud backup keeps slot A only),
+  keep a disc image on the device, uninstall the test build, install the release and put the files back, all but
+  lang/de/game.tsv (a catalog put back there hides the German translation 0.2.2 brings).
 * PCs and Android play together: the game computes the original's math itself on every machine (checked once at
   start-up), so online play, LAN games and the cloud backup work on Android as on the PC, in the same sessions.
   Remember me keeps the login on Android protected by the device's Android Keystore.
 * LAN game page: F1 > Online > LAN game hosts a LAN game (the port, the players, the addresses to tell the others) or
   joins one by its address, on the PC and on Android.
+* German: the project's own German fan translation of the game text now comes with the game, on the PC (F1 >
+  Settings > Language) and on Android (F1 > General > Language): Deutsch (Fan-Übersetzung); the port's menus stay
+  English. It is not Bandai's German text and needs nothing but your USA disc. Players with different languages play
+  together.
 * Save states saved with 0.2.1 or earlier may replay slightly differently (the new math); the game says so when it
   loads one and plays on from where the replay ended.
 * Data Overflow (survival mode), balance revision 2:
@@ -26,7 +33,8 @@ A 0.2.1 client (game 0.46.0) gets "Update required" from the 0.2.2 server and ca
   * The late run: from 9:00 on, Def., Spirit and Speed from the run's gear, chips, plugs and buffs count less and less
     (full from 15:00); what the Plug Lab bought always counts fully. The finale is eased: LordKnightmon's crowd stays
     at half for the whole finale. Each Rookie has its own late factors, so the four have similar chances.
-  * Progress from an earlier build (which paid far more Sim Bits): Gekomon asks once. Recount the Plug Lab sets every
-    step back to 0 and gives the Sim Bits your runs would earn now (records and bests stay; the old file is kept as
-    saves/overflow.dat.economy1); Keep my steps keeps everything as it is.
+  * Progress from 0.2.1 or earlier (which paid far more Sim Bits): Gekomon asks once, naming your balance now and
+    after a recount. Recount the Plug Lab sets every step back to 0 and replaces the whole balance with the Sim Bits
+    your runs would earn now (records and bests stay; the old file is kept as saves/overflow.dat.economy1); Keep my
+    steps keeps everything as it is. Progress that never earned anything is not asked about.
   * Runs started from the command line with test keys are practice runs: their results are not saved.

@@ -1,6 +1,7 @@
 #include "character.hpp"
 
 #include "api.hpp"
+#include "cloud_save.hpp"
 #include "json.hpp"
 #include "machine_words.hpp"
 
@@ -239,6 +240,7 @@ CardCacheState OnlineCard::state() const {
             else if (key == "pending") s.pending = value == "1";
             else if (key == "box") s.box = std::clamp(std::stoi(value), 0, int(save::kRecordsPerCopy) - 1);
             else if (key == "unique") s.unique = std::uint32_t(std::stoul(value));
+            else if (key == "sent") s.sent = value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos ? value : "";
         } catch (const std::exception&) {
             return CardCacheState{};
         }
@@ -251,6 +253,7 @@ bool OnlineCard::set_state(const CardCacheState& s) const {
     out << "# The online character's card cache (docs/SEAMLESS.md 9); the server is the truth.\n"
         << "revision=" << s.revision << "\nplay_seconds=" << s.play_seconds << "\npending=" << (s.pending ? 1 : 0) << "\nbox=" << s.box
         << "\nunique=" << s.unique << "\n";
+    if (!s.sent.empty()) out << "sent=" << s.sent << "\n";
     const auto text = out.str();
     return save::write_file_atomic(state_file(), std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), false);
 }
@@ -294,6 +297,12 @@ std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, 
 
 std::uint32_t record_unique(const CharacterRecord& r) { return be32(r, kUnique); }
 bool record_used(const CharacterRecord& r) { return r[kUsed] != 0; }
+std::string record_digest(const CharacterRecord& r) {
+    CharacterRecord outside = r;
+    std::fill_n(outside.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, std::uint8_t(0));
+    return sha256_hex(outside);
+}
+
 std::string record_name(const CharacterRecord& r) {
     std::u16string name;
     for (std::size_t i = 0; i < 8; ++i) {
@@ -398,18 +407,29 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         revision_ = server->revision;
         unique_ = record_unique(server->record);
         base_play_ = double(server->play_seconds);
-        if (unsent && state.revision == server->revision && record_unique(*cached_record) == unique_) {
+        // The int-022 review: this PC's own save that went up on the state's revision and whose answer never settled
+        // it (the session ended before it went again: Android ended the app after onStop cut the PUT, the network
+        // stayed away, a crash, the leave's wait ran out). The server's next revision (a create: its revision, as the
+        // revisions go on after a reset) holding that very record is that write, not another PC's save.
+        const bool own_write = !state.sent.empty() && (state.revision == 0 || server->revision == state.revision + 1) &&
+                               record_digest(server->record) == state.sent;
+        const bool same_character = unsent && record_unique(*cached_record) == unique_;
+        if (same_character && own_write && record_digest(*cached_record) == state.sent) {
+            // (The cache's save is that write: nothing newer to upload.)
+            trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
+        } else if (same_character && (state.revision == server->revision || own_write)) {
             // A save of the last session that never reached the server (a
-            // crash or a lost connection): it goes up first.
+            // crash or a lost connection): it goes up first (after an own
+            // write whose answer was lost: on that write's revision).
             box_ = state.box;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
-            trace("enter revision " + std::to_string(revision_) + ": an unsent save of box " + std::to_string(box_) + " goes up");
+            trace("enter revision " + std::to_string(revision_) + ": an unsent save of box " + std::to_string(box_) + " goes up" +
+                  (own_write ? " (the server holds this PC's earlier save, whose answer was lost)" : ""));
             notice("Uploading the online character's last save, which did not reach the server before.");
             request(Save{*cached_record, Why::recovered}, false);
             return true;
-        }
-        if (unsent) {
+        } else if (unsent) {
             if (const auto kept = card.backup())
                 notice(std::string("Your online character was saved on ") + kOtherMachineText + " since " + kThisMachineText +
                        "'s last save; " + kThisMachineText + "'s unsent save was kept in " + kept->generic_string() + ".");
@@ -520,6 +540,8 @@ void CharacterSync::game_started() {
 
 void CharacterSync::replaced() {
     if (!entered_ || auth_blocked_) return;
+    // (A waiting or owed save stays as it is, pending in the card cache: nothing goes up any more, and idle() no longer
+    // counts it, so the leave does not wait for it. int-022 review: the leave waited its whole 8 s, the window frozen.)
     auth_blocked_ = true;
     last_problem_ = std::string("this account went online on ") + kOtherMachineText;
     trace("replaced by another connection of the account: saves stay pending in the card cache");
@@ -563,7 +585,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         trace(std::string("save (") + why_name(save.why) + ") not uploaded: blocked (" + last_problem_ + ")" + where);
         return;
     }
-    if (confirmed_ && *confirmed_ == save.record && in_flight_ == 0 && !waiting_) {
+    if (confirmed_ && *confirmed_ == save.record && in_flight_ == 0 && !waiting_ && !resend_) {
         trace(std::string("save (") + why_name(save.why) + ") unchanged since revision " + std::to_string(revision_));
         return;
     }
@@ -576,7 +598,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         std::string problem;
         if (!card.write(gci, &problem)) trace("the card cache could not be written: " + problem);
     }
-    card.set_state({revision_, play_seconds(), true, box_, unique_ ? unique_ : record_unique(save.record)});
+    store_state(true, record_unique(save.record));
     if (auth_blocked_) {
         // (Pending in the cache: the next room entry, after a new login, uploads it.)
         trace(std::string("save (") + why_name(save.why) + ") kept in the card cache, not uploaded (" + last_problem_ + ")");
@@ -592,10 +614,26 @@ void CharacterSync::request(const Save& given, bool write_cache) {
     send(save);
 }
 
+void CharacterSync::store_state(bool pending, std::uint32_t unique) const {
+    CardCacheState s{revision_, play_seconds(), pending, box_, unique_ ? unique_ : unique};
+    if (unsettled_) s.sent = record_digest(flying_.record);
+    config_.card.set_state(s);
+}
+
+void CharacterSync::leaving() {
+    leaving_ = true;
+    if (retry_at_ >= 0 && !rate_limited_) retry_at_ = now_;
+}
+
 void CharacterSync::send(const Save& save) {
     flying_ = save;
     sent_play_ = session_play_;
     retry_at_ = -1;
+    rate_limited_ = false;
+    // (Named in the card state before it leaves: should no answer settle it, the next room entry knows the server's next
+    // revision as this PC's own write.)
+    unsettled_ = true;
+    store_state(true, record_unique(save.record));
     in_flight_ = config_.submit(character_api::put_request(save.record, revision_, play_seconds(), config_.context));
     trace(std::string("upload (") + why_name(save.why) + ") if-match " + std::to_string(revision_) + " play " + std::to_string(play_seconds()) +
           " box " + std::to_string(box_));
@@ -612,6 +650,7 @@ void CharacterSync::after_reload(const HttpResponse& response) {
         unique_ = record_unique(server->record);
         base_play_ = double(server->play_seconds);
         session_play_ = 0;
+        unsettled_ = false;
         std::copy_n(server->record.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, own_story_.begin());
         const auto before = card.read();
         card.write(card_with_record(before ? &*before : nullptr, server->record, 0, false, card_time_now()));
@@ -622,6 +661,7 @@ void CharacterSync::after_reload(const HttpResponse& response) {
     } else if (response.status == 404) {
         revision_ = 0;
         unique_ = 0;
+        unsettled_ = false;
         own_story_.fill(0);
         std::error_code ec;
         std::filesystem::remove(card.file(), ec);
@@ -650,18 +690,20 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         base_play_ += sent_play_;
         session_play_ -= sent_play_;
         confirmed_ = flying_.record;
+        resend_ = false; // (the server holds flying_ now: a newer save goes on this revision)
+        unsettled_ = false;
         ++uploads_;
         last_problem_.clear();
         races_ = 0;
-        card.set_state({revision_, play_seconds(), waiting_.has_value(), box_, unique_});
+        store_state(waiting_.has_value());
         trace(std::string("saved (") + why_name(flying_.why) + ") revision " + std::to_string(revision_));
         if (flying_.why == Why::save_room) notice("Online character saved.");
         if (waiting_) {
             const Save next = *waiting_;
             waiting_.reset();
-            if (*confirmed_ == next.record) card.set_state({revision_, play_seconds(), false, box_, unique_});
+            if (*confirmed_ == next.record) store_state(false);
             else if (!auth_blocked_) send(next);
-            else card.set_state({revision_, play_seconds(), true, box_, unique_}); // (pending: the next room entry)
+            else waiting_ = next; // (pending in the cache: the next room entry; replaced() came while this one flew)
         }
         return true;
     }
@@ -672,6 +714,9 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // with another account's write). The same save goes again shortly.
     if (response.status == 409 && api::current_revision(response) == revision_ && races_ < 3) {
         ++races_;
+        // (The server is still at the save's base revision: it holds no lost earlier write of flying_ either.)
+        resend_ = false;
+        unsettled_ = false;
         if (!waiting_) waiting_ = flying_;
         retry_at_ = now_ + 2.0;
         trace("409 at the same revision " + std::to_string(revision_) + " (a lost race on the server): retry in 2 s");
@@ -694,15 +739,23 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         return true;
     }
     if (response.status == 429 || response.status == 0 || response.status >= 500) {
-        // Busy or unreachable: the same save again later (a newer one wins). Without an answer (0) or after a server
-        // error the server may have written this save: with a newer one waiting, this one goes again first (resend_).
-        if (!waiting_) waiting_ = flying_;
-        else if (response.status != 429) resend_ = true;
-        retry_at_ = now_ + (response.status == 429 ? 20.0 : 10.0);
+        // Busy or unreachable: a save again later. Without an answer (0) or after a server error the server may have
+        // written this save: it goes again first, on the revision it was based on (resend_, until an answer settles
+        // it), whether a newer save waits already or comes before the retry; the newer one goes after it. A rate limit
+        // (429) wrote nothing: a newer save replaces this one, unless this one is still owed from a lost answer.
+        // Leaving the room (leaving()), the owed save goes again after 1 s: the leave waits a few seconds only.
+        rate_limited_ = response.status == 429;
+        if (!rate_limited_) resend_ = true;
+        else if (!resend_) {
+            unsettled_ = false;
+            if (!waiting_) waiting_ = flying_;
+        }
+        const double wait = rate_limited_ ? 20.0 : leaving_ ? 1.0 : 10.0;
+        retry_at_ = now_ + wait;
         if (last_problem_.empty())
             notice("The online character could not be saved yet (" + text + "); trying again.");
         last_problem_ = text;
-        trace("upload failed (" + std::to_string(response.status) + " " + text + "), retry in " + (response.status == 429 ? "20" : "10") + " s");
+        trace("upload failed (" + std::to_string(response.status) + " " + text + "), retry in " + std::to_string(int(wait)) + " s");
         return true;
     }
     if (response.status == 401 || response.status == 403 || response.status == 426) {
@@ -710,9 +763,12 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         // PC) or the version is too old: the saves go on into the card cache
         // as pending (this one is there already), and the next room entry
         // uploads the newest when the server still has this revision.
+        // (A refused resend leaves the lost write's record named in the card state: the server may hold it.)
         auth_blocked_ = true;
+        if (!resend_) unsettled_ = false;
         waiting_.reset();
         resend_ = false;
+        store_state(true, record_unique(flying_.record));
         last_problem_ = text;
         notice("The online character cannot be uploaded now (" + text + "). It is kept on " + kThisMachineText +
                " and goes up when you play online again.");
@@ -722,6 +778,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // 422 (the record failed the server's checks) and the rest: this save is
     // refused; the next one may pass.
     last_problem_ = text;
+    if (!resend_) unsettled_ = false;
+    resend_ = false;
     notice("The server refused the online character's save: " + text);
     trace("refused (" + std::to_string(response.status) + " " + code + "): " + text);
     if (waiting_) {
@@ -729,7 +787,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         waiting_.reset();
         send(next);
     } else {
-        card.set_state({revision_, play_seconds(), false, box_, unique_});
+        store_state(false);
     }
     return true;
 }
@@ -738,8 +796,8 @@ void CharacterSync::tick(double now) {
     now_ = now;
     if (retry_at_ >= 0 && now >= retry_at_ && in_flight_ == 0 && (waiting_ || resend_) && !blocked_ && !auth_blocked_) {
         if (resend_) {
-            // (The save whose answer was lost, on the revision it was based on; waiting_ goes after its answer.)
-            resend_ = false;
+            // (The save whose answer was lost, on the revision it was based on; waiting_ goes after its answer.
+            // resend_ stays until an answer settles it: another lost answer or a rate limit sends it again.)
             const Save again = flying_;
             send(again);
             return;

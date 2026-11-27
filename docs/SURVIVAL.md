@@ -1287,12 +1287,17 @@ is not part of the cloud backup or the online character.
 **The economy line and the recount** (round DO balance). `economy <n>` says
 which economy the file's Sim Bits were earned under: a file without it is
 1 (main a304d6c9 and before, where one run paid three full Plug Lab
-stats), a new profile is 2. A write keeps the file's own number (an old
+stats), unless it earned nothing (no earned total, no balance, no Plug Lab
+step: 0.2.1 writes the file at the first talk, so a player who only saw the
+intro has one): that file is 2, and its first economy 2 earnings are never
+asked about. A new profile is 2. A write keeps the file's own number (an old
 file stays 1 until its player answers the recount; a later build's 3 is
 never lowered). An economy 1 file with anything earned is asked once,
-after Gekomon's talk: "The simulator was recalibrated! ..." and "I can
-recount your Plug Lab: its N steps back to 0 for M Sim Bits. Records
-stay. Recount?" with "Recount the Plug Lab" / "Keep my steps" (B: asked
+after Gekomon's talk, on three pages: "The simulator was recalibrated!
+...", "I can recount your Plug Lab: its N steps go back to 0, and your B
+Sim Bits become M." (B the balance now: a recount replaces the whole
+balance, unspent bits included) and "Your records and bests stay.
+Recount?" with "Recount the Plug Lab" / "Keep my steps" (B: asked
 again at the next talk). M is what the file's totals pay in economy 2 (40
 a full minute of its seconds, 0.065 a defeat, the Guardians by stage, 500
 a clear); a recount sets every Plug Lab step to 0 and the balance and the

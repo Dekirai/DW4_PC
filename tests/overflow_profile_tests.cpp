@@ -195,8 +195,29 @@ void format() {
         const auto three = ov::OverflowProfile::parse("DW4OVERFLOW 1\nsim_bits 9\neconomy 3\nend\n", &complete);
         check(three && complete && three->economy == 3 && three->serialize().find("\neconomy 3\n") != std::string::npos,
               "a later build's economy 3 is written back as 3, not lowered");
-        const auto bad = ov::OverflowProfile::parse("DW4OVERFLOW 1\neconomy x\nend\n", &complete);
+        const auto bad = ov::OverflowProfile::parse("DW4OVERFLOW 1\nearned_total 5\neconomy x\nend\n", &complete);
         check(bad && !complete && bad->economy == 1, "a bad economy line is damage");
+        // int-022 review: an old file that earned nothing (0.2.1 writes it at the first talk: only the intro seen) is
+        // this economy's: its first economy 2 earnings never bring the recount's question.
+        auto intro = ov::OverflowProfile::parse("DW4OVERFLOW 1\nseen_intro 1\nsim_bits 0\nearned_total 0\nend\n", &complete);
+        check(intro && complete && intro->economy == ov::kEconomyVersion && !ov::recount_offered(*intro) &&
+                  intro->serialize().find("\neconomy 2\n") != std::string::npos,
+              "an old file with nothing earned reads as economy 2");
+        ov::RunReport run;
+        run.form = "p_agumon";
+        run.seconds = 300;
+        run.bits = 200;
+        run.outcome = "defeated";
+        ov::add_run(*intro, run, 20261125);
+        check(intro->earned_total > 0 && !ov::recount_offered(*intro), "and its first run's pay is not asked about");
+        const auto bare = ov::OverflowProfile::parse("DW4OVERFLOW 1\nseen_intro 1\nend\n", &complete);
+        check(bare && complete && bare->economy == ov::kEconomyVersion, "without the bits lines too");
+        const auto bits_only = ov::OverflowProfile::parse("DW4OVERFLOW 1\nsim_bits 40\nend\n", &complete);
+        const auto steps_only = ov::OverflowProfile::parse("DW4OVERFLOW 1\nplug p_agumon str 2\nend\n", &complete);
+        check(bits_only && bits_only->economy == 1 && steps_only && steps_only->economy == 1,
+              "a balance or Plug Lab steps without the earned total stay economy 1");
+        const auto marked = ov::OverflowProfile::parse("DW4OVERFLOW 1\nearned_total 0\neconomy 1\nend\n", &complete);
+        check(marked && marked->economy == 1, "a file's own economy line stays as it is");
     }
     // A new profile writes the minimum and reads back.
     const ov::OverflowProfile fresh;

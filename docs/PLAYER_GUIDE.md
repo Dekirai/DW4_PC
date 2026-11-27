@@ -988,13 +988,16 @@ stays at half for the whole finale, and it falls in two to three minutes to a
 Digimon that hits hard enough. The BIT Board's "bits +10 %" counts on the
 whole run's pay.
 
-**Progress from before 18.11.2026.** Earlier builds paid far more Sim Bits
-(one run could fill three Plug Lab stats). Gekomon notices such a progress
-file once, after its talk, and offers to recount the Plug Lab: *Recount the
-Plug Lab* sets every step back to 0 and gives the Sim Bits your runs would
+**Progress from 0.2.1 or earlier.** The versions before 0.2.2 paid far more
+Sim Bits (one run could fill three Plug Lab stats), whenever you played them.
+Gekomon notices such a progress file once, after its talk, and offers to
+recount the Plug Lab; the question names your balance now and after the
+recount. *Recount the Plug Lab* sets every step back to 0 and replaces your
+whole balance (unspent Sim Bits included) with the Sim Bits your runs would
 have earned now (records and bests stay; the old file is kept as
 `saves/overflow.dat.economy1`); *Keep my steps* keeps everything as it is. B
-leaves the question for the next talk.
+leaves the question for the next talk. A progress file that never earned
+anything (you only met Gekomon) is not asked about.
 
 Nothing of a run reaches the story: the story engine waits and goes on bit for
 bit. The progress file is `saves/overflow.dat` (a `.bak` beside it). F1 >
