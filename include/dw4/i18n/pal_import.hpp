@@ -26,6 +26,10 @@
 #include <string_view>
 #include <vector>
 
+namespace dw4::i18n {
+struct LanguageInfo;
+}
+
 namespace dw4::i18n::pal {
 
 // Random access to a disc image: its size and reads at an offset. `read`
@@ -56,7 +60,8 @@ struct Identified {
     bool dw4 = false;    // the game's files are there (NDMW.IGB and its archives)
     std::string message; // for the player, empty for ps2_pal
 };
-Identified identify(const ImageReader& image, std::string_view expected_serial = "SLES_534.05");
+// (`cancel`: stops a long directory walk with ImportError("Cancelled.").)
+Identified identify(const ImageReader& image, std::string_view expected_serial = "SLES_534.05", const std::atomic<bool>* cancel = nullptr);
 
 // One imported language.
 struct LanguageOutput {
@@ -64,12 +69,15 @@ struct LanguageOutput {
     std::string code;     // "de-pal": the pack's folder and settings.ini code
     std::string name;     // "Deutsch (PAL)"
     std::string game_tsv; // the catalog in the shipped form
-    std::size_t rows = 0, official = 0, fan = 0, failed = 0;
+    std::size_t rows = 0, official = 0, fan = 0;
+    std::size_t failed = 0;      // official texts whose disc text did not match the map (the fan row or English instead)
+    std::size_t fan_changed = 0; // fan rows that are not the ones the map was made with (kept as written, no glossary term)
     bool reference = false; // byte for byte the catalog the map was made with
 };
 struct ImportResult {
     std::vector<LanguageOutput> languages;
     std::string revision;           // the English corpus the map was made for
+    std::string map_hash;           // hash16 of the map (language.ini's pal_map: a later map asks for a new import)
     std::vector<std::string> notes; // for the log
 };
 struct ImportOptions {
@@ -88,15 +96,23 @@ ImportResult import_disc(const ImageReader& image, const ImportOptions& options)
 // each file written beside and renamed over the old one. Throws ImportError.
 void write_languages(const ImportResult& result, const std::filesystem::path& root,
                      const std::filesystem::path& german_textures = {});
-// A pack's language.ini.
-std::string language_ini(const LanguageOutput& output, std::string_view revision, bool textures);
+// A pack's language.ini (`map_hash`: its pal_map key).
+std::string language_ini(const LanguageOutput& output, std::string_view revision, bool textures, std::string_view map_hash = {});
+// An imported pack that an update's map (lang/pal_map.tsv) no longer made:
+// its language.ini names another map (or none: a build before the key).
+// Its rows may be stale (changed fan rows, changed English texts): the
+// player is asked to import the disc again. False for packs of other origin.
+bool import_outdated(const LanguageInfo& info, std::string_view map_tsv);
 
 // ---- Pieces (tests)
 struct IsoFile {
     std::string path; // upper case, "DIR/NAME" below the root, without ";1"
     std::uint64_t offset = 0, size = 0;
 };
-std::vector<IsoFile> iso_files(const ImageReader& image);
+// The image's files. The walk reads each directory once (a directory linked
+// twice is a damaged image) and at most 32 MB of directories in all, so a
+// crafted image cannot keep it busy; `cancel` is checked at every directory.
+std::vector<IsoFile> iso_files(const ImageReader& image, const std::atomic<bool>* cancel = nullptr);
 // A PS2 pack string (UTF-16 up to its first NUL) in the catalog's token
 // form: glyph-slot kanji to their letters, the PAL slash cells to '/'
 // (`dot_slash`: the Spanish and Italian packs' U+30FB too).

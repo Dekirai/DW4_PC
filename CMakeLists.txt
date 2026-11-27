@@ -487,6 +487,12 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The PAL import's host side (pal_import_job.cpp, docs/L10N_PS2.md 8): a UTF-8 path with an umlaut opens
+    # through SDL, a folder is named, the outcome's sentence (no disc needed).
+    add_executable(dw4_pal_import_job_tests tests/pal_import_job_tests.cpp src/game/pal_import_job.cpp)
+    target_include_directories(dw4_pal_import_job_tests PRIVATE src/game)
+    target_link_libraries(dw4_pal_import_job_tests PRIVATE dw4_engine SDL3::SDL3)
+    add_test(NAME pal_import_job COMMAND dw4_pal_import_job_tests)
     # The F1 menu's apply layer: every op against the direct assignment the
     # PC's menu made (settings.ini bytes, side effects), the option tables,
     # the choice and stepper arithmetic (docs/CONSOLE_MENU.md).

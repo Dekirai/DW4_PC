@@ -46,22 +46,59 @@ void put32be(Bytes& b, std::size_t at, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) b[at + i] = std::uint8_t(v >> (8 * (3 - i)));
 }
 
+// An ISO 9660 directory record.
+Bytes record(const std::string& name, std::uint32_t lba, std::uint32_t size, bool dir) {
+    Bytes rec(33 + name.size() + (name.size() % 2 == 0 ? 1 : 0), 0);
+    rec[0] = std::uint8_t(rec.size());
+    put32(rec, 2, lba);
+    put32be(rec, 6, lba);
+    put32(rec, 10, size);
+    put32be(rec, 14, size);
+    rec[25] = dir ? 2 : 0;
+    rec[28] = 1;
+    rec[31] = 1;
+    rec[32] = std::uint8_t(name.size());
+    std::memcpy(rec.data() + 33, name.data(), name.size());
+    return rec;
+}
+
+// The system area, the primary volume descriptor (its root at LBA 18) and
+// the terminator: an image's first 18 sectors.
+Bytes iso_head() {
+    Bytes image(16 * 2048, 0);
+    Bytes pvd(2048, 0);
+    std::memcpy(pvd.data(), "\x01" "CD001" "\x01", 7);
+    const auto root_rec = record(std::string(1, '\0'), 18, 2048, true);
+    std::memcpy(pvd.data() + 156, root_rec.data(), root_rec.size());
+    image.insert(image.end(), pvd.begin(), pvd.end());
+    Bytes terminator(2048, 0);
+    std::memcpy(terminator.data(), "\xff" "CD001" "\x01", 7);
+    image.insert(image.end(), terminator.begin(), terminator.end());
+    return image;
+}
+
+// A crafted tree (the review's 57 KB image): `levels` directories at LBA
+// 18.., each with `fan_out` records of the next one, so a walk that reads a
+// directory per record does fan_out^levels reads; the last holds one file.
+Bytes looped_tree(int levels, int fan_out) {
+    Bytes image = iso_head();
+    for (int level = 0; level < levels; ++level) {
+        Bytes dir;
+        for (const auto& rec : {record(std::string(1, '\0'), 18 + level, 2048, true), record(std::string(1, '\1'), 18, 2048, true)})
+            dir.insert(dir.end(), rec.begin(), rec.end());
+        for (int i = 0; i < (level + 1 < levels ? fan_out : 1); ++i) {
+            const auto rec = level + 1 < levels ? record("D" + std::to_string(100 + i), std::uint32_t(18 + level + 1), 2048, true)
+                                                : record("F100;1", 18, 1, false);
+            dir.insert(dir.end(), rec.begin(), rec.end());
+        }
+        dir.resize(2048, 0);
+        image.insert(image.end(), dir.begin(), dir.end());
+    }
+    return image;
+}
+
 // A one-directory ISO 9660 image of {NAME: bytes} (as the Python tests' iso()).
 Bytes iso(const std::map<std::string, Bytes>& files) {
-    auto record = [](const std::string& name, std::uint32_t lba, std::uint32_t size, bool dir) {
-        Bytes rec(33 + name.size() + (name.size() % 2 == 0 ? 1 : 0), 0);
-        rec[0] = std::uint8_t(rec.size());
-        put32(rec, 2, lba);
-        put32be(rec, 6, lba);
-        put32(rec, 10, size);
-        put32be(rec, 14, size);
-        rec[25] = dir ? 2 : 0;
-        rec[28] = 1;
-        rec[31] = 1;
-        rec[32] = std::uint8_t(name.size());
-        std::memcpy(rec.data() + 33, name.data(), name.size());
-        return rec;
-    };
     std::uint32_t lba = 19;
     std::vector<std::pair<std::string, std::uint32_t>> placed;
     for (const auto& [name, data] : files) {
@@ -76,15 +113,7 @@ Bytes iso(const std::map<std::string, Bytes>& files) {
         root.insert(root.end(), rec.begin(), rec.end());
     }
     root.resize(2048, 0);
-    Bytes image(16 * 2048, 0);
-    Bytes pvd(2048, 0);
-    std::memcpy(pvd.data(), "\x01" "CD001" "\x01", 7);
-    const auto root_rec = record(std::string(1, '\0'), 18, 2048, true);
-    std::memcpy(pvd.data() + 156, root_rec.data(), root_rec.size());
-    image.insert(image.end(), pvd.begin(), pvd.end());
-    Bytes terminator(2048, 0);
-    std::memcpy(terminator.data(), "\xff" "CD001" "\x01", 7);
-    image.insert(image.end(), terminator.begin(), terminator.end());
+    Bytes image = iso_head();
     image.insert(image.end(), root.begin(), root.end());
     for (const auto& [name, at] : placed) {
         const auto& data = files.at(name);
@@ -157,6 +186,55 @@ int main() {
         const Bytes junk(70000, 0x11);
         id = pal::identify(memory_reader(junk));
         check(id.kind == pal::ImageKind::unknown && id.message.find("ISO 9660") != std::string::npos, "no file system");
+        // PCSX2's containers and a raw BIN are named with the way to a plain .iso; Dolphin's are GameCube images.
+        for (const auto& [magic, words] : std::vector<std::pair<std::string, std::string>>{
+                 {"MComprHD", "CHD"}, {std::string("CISO\x18\0\0\0", 8), "CSO"}, {"ZISO", "ZSO"}, {"\x1F\x8B", "gzip"},
+                 {std::string("\0\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\0", 12), "BIN"}}) {
+            Bytes bytes(70000, 0);
+            std::memcpy(bytes.data(), magic.data(), magic.size());
+            id = pal::identify(memory_reader(bytes));
+            check(id.kind == pal::ImageKind::unknown && id.message.find(words) != std::string::npos &&
+                      id.message.find("plain .iso") != std::string::npos,
+                  "a " + words + " image is named with the way to a plain .iso");
+        }
+        for (const auto& magic : {std::string("CISO\0\0\x20\0", 8), std::string("WIA\x01", 4), std::string("\x01\xC0\x0B\xB1", 4)}) {
+            Bytes bytes(70000, 0);
+            std::memcpy(bytes.data(), magic.data(), magic.size());
+            id = pal::identify(memory_reader(bytes));
+            check(id.kind == pal::ImageKind::gamecube, "Dolphin's CISO, WIA and GCZ are GameCube images");
+        }
+        // The crafted tree: every directory read once, so it ends at once
+        // (as damaged); a cancel stops a walk.
+        {
+            const auto tree = looped_tree(8, 50);
+            auto counted = memory_reader(tree);
+            int reads = 0;
+            const auto inner = counted.read;
+            counted.read = [&reads, inner](std::uint64_t offset, std::span<std::uint8_t> out) {
+                ++reads;
+                inner(offset, out);
+            };
+            std::string what;
+            try {
+                pal::iso_files(counted);
+            } catch (const pal::ImportError& error) {
+                what = error.what();
+            }
+            check(what.find("linked twice") != std::string::npos && reads < 20,
+                  "a directory linked twice is refused after a few reads (" + what + ", " + std::to_string(reads) + " reads)");
+            id = pal::identify(counted);
+            check(id.kind == pal::ImageKind::unknown && id.message.find("damaged") != std::string::npos, "the first look names it damaged");
+            const auto one = looped_tree(3, 1);
+            check(pal::iso_files(memory_reader(one)).size() == 1, "a tree of distinct directories is read");
+            std::atomic<bool> stop{true};
+            what.clear();
+            try {
+                pal::iso_files(memory_reader(one), &stop);
+            } catch (const pal::ImportError& error) {
+                what = error.what();
+            }
+            check(what == "Cancelled.", "a cancel stops the walk");
+        }
 
         // The import's refusals: a broken map, another disc than the map's, a damaged one.
         const std::string map = "revision\tabc\ndisc\tSLES_534.05\ndbstage\tstg01\nlanguage\tde\tde-pal\tDeutsch (PAL)\tger\t0\t" +
@@ -219,6 +297,31 @@ int main() {
               "game.tsv, textures.tsv and language.ini, no part file left");
         const auto parsed = dw4::i18n::GameTextCatalog::parse(de.game_tsv);
         check(parsed.shipped && parsed.accepted == 1, "the catalog reads in the shipped form");
+
+        // The map the import used (language.ini's pal_map): an update's other map asks for a new import.
+        const std::string map_text = "revision\t44d775ae\n";
+        result.map_hash = pal::hash16(map_text);
+        pal::write_languages(result, folder / "lang", folder / "src" / "textures.tsv");
+        const auto again = dw4::i18n::discover_languages(folder / "lang", &problems);
+        check(again.size() == 1 && again[0].pal_map == pal::hash16(map_text), "language.ini names the import's map");
+        check(!pal::import_outdated(again[0], map_text), "an import of this map is up to date");
+        check(pal::import_outdated(again[0], map_text + "row\n") && pal::import_outdated(again[0], ""), "another map (or none) asks for a new import");
+        dw4::i18n::LanguageInfo older;
+        older.code = "de-pal";
+        check(pal::import_outdated(older, map_text), "an import without the key (an earlier build's) asks for a new one");
+        older.code = "de";
+        check(!pal::import_outdated(older, map_text), "a pack of other origin is never outdated");
+
+        // A write that fails leaves the good file and no part file.
+        std::filesystem::create_directories(folder / "bad" / "de-pal" / "game.tsv", error);
+        std::string what;
+        try {
+            pal::write_languages(result, folder / "bad");
+        } catch (const pal::ImportError& failure) {
+            what = failure.what();
+        }
+        check(what.find("Writing") != std::string::npos && !std::filesystem::exists(folder / "bad" / "de-pal" / "game.tsv.part"),
+              "a failed write is an ImportError and leaves no part file");
         std::filesystem::remove_all(folder, error);
     }
 

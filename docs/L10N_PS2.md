@@ -441,11 +441,22 @@ program's folder on the PC, `Android/data/org.dw4pc.game/files` on Android),
 never in the program's `lang/`, which an update replaces; the game finds both
 (`Languages::discover(lang_root, user_root)`; a code the program's `lang/`
 has wins). Each pack: `game.tsv` (the shipped form, its first line says what
-it is), `language.ini` (the name, the corpus revision) and, for German, a copy
-of the fan pack's `textures.tsv` (the GameCube disc's German pictures). The
-selection is kept across the import; choose a PAL entry under Language like
-any pack (`settings.ini` `[preferences] language=de-pal`). Importing again
-rebuilds the three packs.
+it is), `language.ini` (the name, the corpus revision, `pal_map=` the first
+16 hex digits of the SHA-256 of the map it was made with) and, for German, a
+copy of the fan pack's `textures.tsv` (the GameCube disc's German pictures).
+The selection is kept across the import; choose a PAL entry under Language
+like any pack (`settings.ini` `[preferences] language=de-pal`). Importing
+again rebuilds the three packs.
+
+An update that brings another map (new or changed fan rows, changed English
+texts, another revision) leaves the imported packs as they are, but they may
+then hold stale fan rows and miss new ones. `Languages::discover` compares each
+imported pack's `pal_map` with the program's `lang/pal_map.tsv`
+(`pal::import_outdated`; a `-pal` pack without the key counts as outdated):
+the log names it and the Language setting (F1 Settings, the console's
+General page) shows "... was imported by an earlier version of the game:
+import the disc again ..." until the player imports once more. The pack stays
+selectable meanwhile (each text is still checked against its English hash).
 
 The first start's disc picker recognises the PAL image too: it offers the
 import ("Import the text" / "Not now"), shows its progress in the game window
@@ -454,18 +465,27 @@ American PS2 release and other PS2 discs are named and refused there.
 
 **Refusals** (nothing is written; the message says which):
 
-* not a disc image (no ISO 9660 file system: a `.bin` / `.cue` rip of raw
-  2,352-byte sectors, an archive, another file);
-* a GameCube image (ISO / GCM / RVZ): the import wants the PS2 disc;
+* not a disc image (no ISO 9660 file system: an archive, another file); a
+  folder; PCSX2's compressed images (CHD, CSO, ZSO), a gzip file and a `.bin`
+  rip of raw 2,352-byte sectors are named with the way to a plain `.iso`
+  (chdman, maxcso, an unpacker, a BIN to ISO converter);
+* a GameCube image (ISO / GCM, Dolphin's RVZ, WIA, GCZ and CISO): the import
+  wants the PS2 disc;
 * the North American PS2 release (`SLUS-...`: its text is English only), a
   PAL release of the game with another serial, a PS2 disc of another game,
   an ISO without `SYSTEM.CNF`;
 * a damaged or cut image (a directory, AFS table or IGB document outside its
-  data, a read that fails);
+  data, a read that fails, a directory linked twice, more than 32 MB of
+  directories: the walk reads every directory once and checks the Cancel at
+  each, so a crafted image cannot keep it, or the first start's picker,
+  busy);
 * a hash mismatch: when more than one text in twenty of a language fails its
   hashes (a modified copy or another version of the disc). Fewer failures
-  are left out one by one (German: the fan row in their place) and counted
-  in the log;
+  are left out one by one (German: the fan row in their place, Spanish and
+  Italian: English) and counted in the log and the outcome's sentence. Fan
+  rows with a glossary term whose fan text is not the map's (an edited
+  `lang/de/game.tsv`) keep their own wording and are counted apart ("fan rows
+  not the map's"): the disc is not blamed for them;
 * a missing map (`lang/pal_map.tsv`: reinstall the game) and Cancel.
 
 ### The map: `data/lang/pal_map.tsv`
@@ -560,7 +580,11 @@ game (exit 1 when a result is not the map's reference file). Test runs:
 output folder.
 
 **Checks.** `tests/pal_import_tests.cpp` (CTest `pal_import`: the decoding,
-the edits, ISO 9660, every refusal, the written packs) and
+the edits, ISO 9660 with a crafted looped tree and the cancel, every refusal
+and the named containers, the written packs, their `pal_map` and
+`import_outdated`, a failed write), `tests/pal_import_job_tests.cpp` (CTest
+`pal_import_job`: a UTF-8 path with an umlaut and kanji opens through SDL, a
+folder is named, the outcome's sentence) and
 `tests/test_pal_map.py` (the map on the synthetic ISO / AFS / IGB discs of
 `test_ps2_pal_import.py`: no disc text in it, the replay's fallbacks; with
 `DW4_L10N=<dw4_l10n.exe>`, as `scripts/release.ps1` sets it, the game's code
@@ -601,16 +625,19 @@ conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
   twice, each `4004f056` / `396cb219`. **Save states** with *Deutsch (PAL)*:
   17 of 17 identical after loading.
 * **F1 pictures** (eight tabs plus Graphics, Second screen and LAN, at 100 %
-  and 231 %) against 0.2.2's release program: 17 of 22 identical (Online
-  among them); Settings differs by the import button and its line, Graphics
-  and Second screen by the scroll bar only (the page is one row longer).
+  and 231 %, and the console menu's General page) against 0.2.2's release
+  program: 17 of 23 identical (Online among them); Settings differs by the
+  import button and its line, Graphics and Second screen by the scroll bar
+  only (the page is one row longer), each at both scales.
 * **Deutsch (PAL) on screen** (1920x1080): character creation, the status
   window's techniques, a talk at the Digi-Labor, the menus of the Data
   manager, Disk, Weapon and Chip shops. Every text inside its box, umlauts
   drawn, no raw token; the text traces show 16 and 243 texts and no catalog
   miss. The title menu ("Game Start" / "Option") is a picture of the USA disc
   and stays English, as with the fan translation.
-* **Not run**: the console menu scripts d1-d8 and e1, `ctest`, the package
-  dry run and the APK build (the load gate gave up), the import on the
-  Android emulator (its x86_64 image needs another native build of the APK,
-  and the system picker cannot be driven there without a window).
+* **Not run**: the console menu scripts d1-d8 and e1 and `ctest` (the load
+  gate gave up); the package dry run, the APK build and `relcheck` (stopped
+  by hand for the stage's time; the package rules were checked on stand-in
+  zips only); the import on the Android emulator (its x86_64 image needs
+  another native build of the APK, and the system picker cannot be driven
+  there without a window).

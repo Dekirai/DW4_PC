@@ -157,11 +157,14 @@ card, card names), *Deutsch (PAL)* shows the fan translation and the other
 two show English. None of this text comes with the game: it is read from
 your own disc and kept in `data\lang\` of the game folder (Android: the
 app's folder), so keep those files to yourself; an update leaves them alone,
-and importing again rebuilds them. The first start's disc picker offers the
-same when you pick the PS2 image (the game itself still plays your GameCube
-USA disc). The import refuses the North American PS2 release (English only),
-a GameCube image, a damaged copy and a disc whose text does not match the
-release the game knows, with a message saying which.
+and importing again rebuilds them (when an update brings a new import map,
+the Language setting says so: import once more then, or the PAL entries may
+show stale or English lines). The import reads a plain `.iso`: a CHD, CSO
+or `.bin` copy is named with the way to convert it. The first start's disc
+picker offers the same when you pick the PS2 image (the game itself still
+plays your GameCube USA disc). The import refuses the North American PS2
+release (English only), a GameCube image, a damaged copy and a disc whose
+text does not match the release the game knows, with a message saying which.
 Details:
 [L10N.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N.md).
 

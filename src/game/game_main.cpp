@@ -700,10 +700,14 @@ std::string prepare_rvz(const std::filesystem::path& rvz, const std::filesystem:
 // folder); the game data itself is still the GameCube disc, which the picker
 // asks for next. Another PS2 disc of the game (the US release) is named.
 // False: not a PS2 image of the game (the caller checks it as game data).
-bool offer_pal_import(const std::string& source, dw4::game::Settings& settings) {
+// (`chosen` goes to SDL as UTF-8: path::string() is the ANSI code page on
+// Windows, which SDL_IOFromFile cannot open for a name like "Jürgen".)
+bool offer_pal_import(const std::filesystem::path& chosen, dw4::game::Settings& settings) {
     namespace pal = dw4::i18n::pal;
     pal::Identified id;
+    std::string source;
     try {
+        source = dw4::i18n::path_to_utf8(chosen);
         id = pal::identify(dw4::game::sdl_image_reader(source));
     } catch (const std::exception&) {
         return false;
@@ -5301,9 +5305,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::PushTextWrapPos(0.0f);
                             bool import_failed = false;
                             const auto import_status = f1.pal_import_status(&import_failed);
+                            const auto outdated = languages.outdated_imports();
                             if (!import_status.empty()) {
                                 if (import_failed) ImGui::TextColored(ImVec4(1, 0.45f, 0.4f, 1), "%s", import_status.c_str());
                                 else ImGui::TextDisabled("%s", import_status.c_str());
+                            } else if (!outdated.empty() && !f1.pal_import_running()) {
+                                ImGui::TextColored(ImVec4(1, 0.8f, 0.35f, 1), "%s", outdated.c_str());
                             } else {
                                 ImGui::TextDisabled("The official German, Spanish and Italian text, read from your own European PlayStation 2 "
                                                     "disc image (SLES-53405) and kept in data/lang/ of the game's folder.");
@@ -6953,7 +6960,7 @@ int main(int argc, char** argv) {
                 auto chosen = choose_game_data();
                 if (chosen.empty()) return 1;
                 // (A PS2 image of the game: its text can be imported; the picker asks again.)
-                if (offer_pal_import(chosen.string(), settings)) continue;
+                if (offer_pal_import(chosen, settings)) continue;
                 std::string problem;
 #ifdef SDL_PLATFORM_ANDROID
                 chosen = import_disc(chosen.string(), settings, problem);

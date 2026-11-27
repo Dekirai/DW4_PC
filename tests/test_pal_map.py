@@ -148,6 +148,30 @@ class GameImportTests(unittest.TestCase):
                 self.assertIn(words, proc.stdout)
                 self.assertFalse((tmp / ("out_" + path.stem)).exists())
 
+    def test_changed_fan_row(self):
+        """A fan row with a glossary term whose fan text was edited keeps its own wording; the disc is not blamed."""
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        gc, image, source, fan = fixtures.build_discs(tmp, spn=SPN)
+        fan = shipped_fan(fan, tmp / "fan_shipped.tsv")
+        terms = tmp / "terms.tsv"
+        terms.write_text("# fan term -> official term\nKatze\tZeile\n", encoding="utf-8")
+        map_path, work = tmp / "pal_map.tsv", tmp / "work"
+        with contextlib.redirect_stdout(io.StringIO()):
+            status = pm.main(["--iso", str(image), "--data", str(gc), "--source", str(source), "--fan", str(fan),
+                              "--out", str(map_path), "--work", str(work), "--langs", "de", "--glossary", "de=" + str(terms)])
+        self.assertEqual(status, 0)
+        self.assertIn("\tFan Zeile\t", (work / "de" / "expected.tsv").read_text(encoding="utf-8"))
+        proc = self.run_tool(image, tmp / "same", fan, map_path)
+        self.assertIn("0 failed their hashes; the map's reference file", proc.stdout)
+        edited = tmp / "fan_edited.tsv"
+        edited.write_text(fan.read_text(encoding="utf-8").replace("\tFan Katze\t", "\tFan Katze!\t"), encoding="utf-8", newline="\n")
+        proc = self.run_tool(image, tmp / "game", edited, map_path)
+        self.assertIn("0 failed their hashes; 1 fan rows not the map's", proc.stdout)
+        self.assertIn("\tFan Katze!\t", (tmp / "game" / "de-pal" / "game.tsv").read_text(encoding="utf-8"))
+        ini = (tmp / "game" / "de-pal" / "language.ini").read_text(encoding="utf-8")
+        self.assertIn("pal_map=" + hashlib.sha256(map_path.read_bytes()).hexdigest()[:16] + "\n", ini)
+
     def test_changed_text(self):
         tmp, image, fan, map_path, work = MapTests.make(self)
         data = bytearray(image.read_bytes())
