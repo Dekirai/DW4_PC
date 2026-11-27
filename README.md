@@ -99,7 +99,8 @@ together with PCs ([Android](#android-ayn-thor) below).
 ### Updating
 
 Extract the new zip into the same folder and replace the files. Your
-`settings.ini`, `saves\` and `mods\` are not in the zip and stay. The zip's
+`settings.ini`, `saves\`, `mods\` and `data\` (the languages imported from
+your PS2 disc among it) are not in the zip and stay. The zip's
 `lang\de\game.tsv` (the German fan translation) replaces a `game.tsv` of your
 own there: copy yours elsewhere first. When the online server needs a newer
 version, the game says *Update required*.

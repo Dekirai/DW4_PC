@@ -239,7 +239,8 @@ debuggable, `native-code: 'arm64-v8a'` only; the APK's files:
 `lib/arm64-v8a/libmain.so` and `libSDL3.so` only, assets only
 `lang/<code>/language.ini`, `textures.tsv`, `game.tsv` (the committed fan
 translation's shipped form, `Test-PackagedLanguage`; `lang/de/game.tsv` is
-required) or `*.po`, no forbidden file;
+required) or `*.po`, and `lang/pal_map.tsv` (required, `Test-PackagedPalMap`),
+no forbidden file;
 `libmain.so` must contain the commit and both pins.
 
 **det gates** (the det pair `4004f056` / `396cb219` of

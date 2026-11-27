@@ -904,7 +904,8 @@ try {
     $apkFiles = Get-ZipEntryNames $apkPath
     Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
-    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)$' })
+    # (assets/lang/pal_map.tsv: the PAL import's map, checked with the packs by Test-PackagedLanguage.)
+    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
     if ($assets -notcontains 'assets/lang/de/game.tsv') { Stop-Release 'the APK lacks assets/lang/de/game.tsv (the fan translation)' }
     [void](Test-PackagedLanguage $apkPath $apkFiles 'assets/' $apkName)
