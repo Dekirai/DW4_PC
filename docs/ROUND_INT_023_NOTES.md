@@ -286,16 +286,20 @@ game processes at a time; Release builds with MSVC and Ninja, `-j4`; local scrip
 checkpoint of tick 1,800, b rebuilt and replayed 721 ticks to its READY at 2,520 (which does not judge), and at 2,580 b
 parted again; the relay marked the checkpoint path suspect (`desync_rebuilt`), resynced b the classic way (READY at
 3,180) and both were equal for the 4,020 ticks after it. The scenario fails on the STATEHASH mismatch at 3,000, which
-fell between the two resyncs. The repeat with the same build passed as in int-022 (READY at 2,520, one differing tick).
-The two runs differ in their play (another state size at 1,800, 80 against 47 fight and drop lines in b's log), so a
-state that the checkpoint does not carry in some fights or drops is the likely cause, the class of round 021's W5s ("the
-checkpoint rebuild's STATEHASH gap ... repeat passed"). Not tick layout 3: its reader and writer lose the same constant
-bytes and apply the same values; J1, PL1J and the ctest rebuilds pass. Players would see "Lost sync with the group -
-catching up again..." once more and play on equal. Left open (7.9).
+fell between the two resyncs. The repeat with the same build passed (READY at 2,520, one differing tick), as JR did in
+int-022, where it passed at its first run: this is the first JR failure seen (section 8.1, finding 4). The two runs
+differ in their play (another state size at 1,800, 80 against 47 fight and drop lines in b's log); a state that the
+checkpoint does not carry in some fights or drops would explain it, as round 021's W5s ("the checkpoint rebuild's
+STATEHASH gap ... repeat passed") was explained, but nothing measured shows it, and the merged branches are not ruled
+out by a run. Not tick layout 3 by reading: its reader and writer lose the same constant bytes and apply the same
+values; J1, PL1J and the ctest rebuilds pass. Players would see "Lost sync with the group - catching up again..." once
+more and play on equal. Left open (7.9; four more runs in 8.3).
 
 Pictures: the LAN guest's, PL1's, two of the import and console runs, one of `ui newchars` looked at; all deleted.
 
 ### 7.8 The owner's next steps
+
+Replaced by 8.4 after the review (the Thor before anything is published, no online round on its test build, the shell).
 
 1. **Sign**, in the worktree of `int-023` (clean, `HEAD` the notes commit after dd55e37c), with the
    history as it is or squashed first (RELEASE.md 2: the push publishes every commit since main):
@@ -321,6 +325,115 @@ Pictures: the LAN guest's, PL1's, two of the import and console runs, one of `ui
   the online batches W*, S*, D51a / D51b and the other J scenarios, the F1 picture comparison, mixed LAN with older
   builds (the pause loadout round's), `release.ps1 -TestSign`.
 - JR's first failure (7.7): an occasional checkpoint resync that parts again; worth a look with the tick-state diff
-  (`DW4_TICKSTATE_DUMP`, `tools/online/tickstate_diff.py`) in a round of its own.
+  (`DW4_TRACE_TICKSTATE_DUMP`, `tools/online/tickstate_diff.py`) in a round of its own (8.3: four more runs passed).
 - `tools/online_test/scenarios/D51a` / `D51b` comments still say "this build (protocol 51)" (scripts the round did not
   run; their expectations are 52 since the pause loadout).
+
+## 8. The review of the release candidate and its fixes
+
+The review of e5790c78 made ten findings; two pairs name the same defect (3 and 5: `SHA256SUMS.txt`; 1 and 8: the
+online round before a test build's uninstall), and two concern the integration report's owner steps rather than a file
+(8 and 9; 8.4 replaces them). Each was checked against the code, the tags and the docs before the fix. Nine are right;
+finding 4 is right in what it says about the notes, and its suspicion (a cause in the merged branches) stays open (8.3).
+
+### 8.1 The findings and their fixes
+
+| Finding | Verified | Fix |
+| --- | --- | --- |
+| 1, 8. README.md and RELEASE.md 4 step 1 (and 7.8 step 5) ask to play online once before a test build's uninstall, so nothing waits to go up; the Thor's build cannot reach the live server at any point | Yes. Android reaches the server only since online protocol 51 (ANDROID.md "The online transport": before it, "no way to reach the DW4Online server at all"); v0.2.1's relay answers every handshake whose protocol is not its own 50 `ERR protocol` (`RelayHub.cs`, `protocol != Wire.WorldProtocol`); after the server update the version gate refuses protocol 51 and the game 0.47.0 (`VersionGate.cs`, 426, "Update required"). One detail the review did not name: v0.2.1's HTTP gate is a floor only, so the Thor's 0.47.0 TEST APK (protocol 51, the server's pins) can log in there and use the cloud backup; but online unlocks come only from rooms (`online_achievements.hpp`) and the online character's saves go up at room entries (SEAMLESS.md), which the relay refuses, so nothing of it waits | README.md step 1 without the online round (no test build could play on the online server, so nothing waits) and step 5 without "unsent online unlocks"; RELEASE.md 4 step 1: why a test build before 0.2.3 has nothing waiting and cannot play online before the uninstall, and that only a later debug build (0.48.0 or newer, with the pins) that played on the public server plays once more first; the GitHub draft's test-build line likewise; 8.4 replaces 7.8 step 5 |
+| 2. DEPLOY.md 8's rollback after a protocol raise names only the two protocol settings; 9.5 (four values) is right | Yes. v0.2.1's `VersionGate.Check` compares `Play:MinimumClientVersion` with the client's version (the file is unchanged since v0.2.1); a "0.48.0" left in the file answers every 0.2.1 client (0.46.0) 426 | Section 8's paragraph: the client versions back to the old release's values as well (note all four before the update), what a left "0.48.0" does, and `/api/v1/status`'s `client` block (`minimumVersion`, `currentVersion`, v0.2.1's `StatusEndpoints.cs`) to check |
+| 3, 5. `SHA256SUMS.txt` always carries the server zip's line, but the GitHub release's assets (RELEASE.md 2 step 4) are the zip, its `.sha256`, the APK and `SHA256SUMS.txt`: `sha256sum -c` beside the downloads fails ("FAILED open or read", exit 1) | Yes: `if ($serverInfo) { $sums += ... }` in `release.ps1`; the unpublished 0.2.2 draft's `SHA256SUMS.txt` (the main worktree, read only) has the third line | At the root, in the script, not by a step around it (the owner signs from the new head anyway): `SHA256SUMS.txt` names the zip and the APK only; the server zip's SHA-256 stays in `manifest.json` (`server.package`) and in the changelog's file list, whose line now reads "Server (the server operator's package, not a download for players): ...". Test `test_the_sums_name_the_players_downloads_only` (`tests/test_release_notes.py`: the script's own lines on made-up packages with the server zip beside them; exactly the two lines, LF ends, every line checkable beside the downloads); it fails on the script before the fix. RELEASE.md step 4 and the file table, the script's head comment; the GitHub draft names the check |
+| 4. 7.7 files JR's first failure under round 021's W5s, "as in int-022"; but int-022's JR passed at its first run, and no online loopback ran between int-022 and this candidate: the first JR failure seen, with the merged branches not ruled out | Right about the notes: int-022's join set passed 8 of 8 at the first run (ROUND_INT_022_NOTES.md 4), and section 5 of these notes ran no online loopback; "the class of W5s" was an argument, not a measurement. (7.7's "as in int-022" meant the repeat's pass, not a failure there.) The cause is not known | No code change (nothing points at a line). 7.7 says it is the first JR failure seen and that its cause is open; JR repeated on the candidate's code with tick-state dumps: 8.3 |
+| 6. The APK 0.48.0 never ran on a device or the emulator (the pause loadout, the quick equip with the Thor's Y picture, the PAL import through `content://`); the real run's det gates start `dw4_det`, never the app; 7.8 puts the Thor's first test after the GitHub release, and ROUND_PAUSE_LOADOUT_NOTES.md 6.4 has no PAL import item | Yes: `release.ps1` runs `dw4_det` by `adb shell` on the emulator (and with `-Device` on a device), no APK UI; ANDROID.md's PAL import line says "not yet on a device or the emulator"; 7.8 step 4 before step 5 | RELEASE.md 2 step 4: before the clients go out, the release APK runs on a real device (the first start with the disc import, what the release changed on Android: for 0.2.3 the PAL import from `Download/` by F1 > General and by the first start's offer, the pause loadout and the quick equip with the Y picture, LAN with a PC; best before the server update, online right after it), since an APK players have cannot be taken back; ANDROID.md's PAL import line points there; 8.4 puts the Thor before the merge, the push and the GitHub release, with the import items added to 6.4's list (the pause-loadout notes stay as written) |
+| 7. Neither the changelog nor the GitHub text says that online play no longer needs AVX2 / FMA3 | Yes: v0.2.1's README "Online play" row ("a CPU with AVX2 and FMA3") and its message "This PC cannot play online: ..." (`online_ui.cpp`, `screen2.cpp`); edcf576c ("online play needs no CPU feature any more") | `docs/changelog/0.2.3.txt`'s "PCs and Android play together" item says so; the GitHub draft has a bullet "Online play on more PCs" |
+| 9. The integration report's owner steps are PowerShell (`*>`, `;`) but say "a console"; in cmd `*` reaches `release.ps1` as `-TestAbis` and the dry run fails | Yes as described (the report's steps, not a committed file; 7.8's own commands use neither `*>` nor `;`). Not repeated here: the review's probe stands | 8.4 says PowerShell, gives one command per line and no redirection for the owner's interactive runs (the console is no pipe; the real run asks for the password there) |
+| 10. DEVELOPMENT.md's "Release packages" table claims `cmake --install`'s exact layout but lacks `lang\pal_map.tsv` | Yes: CMakeLists.txt's install rule (`PATTERN "pal_map.tsv"`, `*-pal` excluded), `package_windows.ps1`'s expected list, RELEASE.md 1; 17 files in the zip | The row `lang\pal_map.tsv` (the committed map byte for byte, no text of the disc), "never a pack of the PAL import", and the package check's `Test-PackagedPalMap` (which `release.ps1` runs on the zip and the APK too) |
+
+Also: the variable of the tick-state dump is `DW4_TRACE_TICKSTATE_DUMP` (7.9 and the integration's open points said
+`DW4_TICKSTATE_DUMP`); 7.9 names it right now.
+
+### 8.2 Checks
+
+On d8b5a7a2 (the fixes' commit), hidden, idle priority, one heavy step at a time behind the load gate (it never gave
+up), at most two game processes at a time; local scripts in the worktree's ignored `build/i23` (`jr.sh`, `rc.sh pkg`,
+`dry.ps1`, `rev/docs_check.py`).
+
+| Check | Result |
+| --- | --- |
+| release tooling's tests | `tests/test_release_notes.py` 14 of 14; the new `test_the_sums_name_the_players_downloads_only` fails on e5790c78's `release.ps1` (its third line, the server zip); `unittest discover -s tests` as `release.ps1` runs it: 58, OK (4 skipped: the ones that need `DW4_L10N`, which this round did not build; nothing they test changed); `unittest discover -s tools/online_test`: 30, OK |
+| dry run | `release.ps1 -DryRun -PreviousProtocol 50 -CompareWith <the main worktree's 0.2.1 zip>` (every stream into a file): every check ok, "Dry run: every check passed"; commit d8b5a7a2, 0.48.0 / 480000, online 52 / LAN 45, previous none (protocol 50), protocol changed 50 -> 52, `DW4Online-0.2.3.zip`, the server values "0.48.0" / "0.48.0" / 52 / 52. The dry run never reaches the output step, so the test above runs the changed lines |
+| package | `package_windows.ps1 -Version 0.2.3 -NoPins` (clean tree): 17 files; `lang/pal_map.tsv`, `lang/de/game.tsv`, `language.ini`, `textures.tsv` byte for byte the committed files; no `-pal`; `README.md` and `docs/PLAYER_GUIDE.md` byte for byte the commit's (the README with the new step 1) |
+| packaged docs | section 6's check of README.md, PLAYER_GUIDE.md and THIRD_PARTY_NOTICES.md (profile-folder rule, links inside the layout and to the repository's docs): no problem |
+| finding 9 | a scratch script with `release.ps1`'s parameter head, called from cmd with `*> out.log`: `TestAbis='*'` arrives, as the review says |
+| JR | 8.3 |
+
+Not run, because nothing they build or read changed (`git diff e5790c78 d8b5a7a2 -- src android data CMakeLists.txt
+cmake tools server/DW4Online/src server/DW4Online/tests` is empty): ctest, det.sh, st, the walks, LAN, the APK and its
+content, the server's tests. DEPLOY.md is a file of the server package's `deploy` folder; the server package was not
+built again (the real run builds it).
+
+### 8.3 JR repeated
+
+JR four times on the candidate's code (the dev game of d8b5a7a2, `DW4_ONLINE_DEV`, whose code is e5790c78's; the
+server of the same worktree, WorldProtocol 52; own mysqld 3779, ports 61200-61239, loopback), as `JRd`: a local,
+untracked copy of the scenario whose two clients also write their tick states at every STATEHASH
+(`DW4_TRACE_TICKSTATE_DUMP`; `DW4_TRACE_TICKSTATE_EVERY=30` wrote nothing, as a checkpoint resync is no join), removed
+after the runs. **4 of 4 passed**, each the same way: the relay's checkpoint of tick 1,800 (88,964 to 90,452 bytes:
+the runs' play differs a little), b's injected desync found at 2,520, b resynced from that checkpoint, READY at 2,520
+with the checkpoint, one differing fingerprint tick before it (allowed), 4,680 equal ticks after it; the twelve
+STATEHASH states of a and b (ticks 692 to 7,200) equal by `tools/online/tickstate_diff.py` in every run; b's log 46 or
+47 fight and drop lines. The failing run of 7.7 took the same checkpoint and READY tick but parted at 2,580, with 80
+such lines: its course did not come back. So on this code JR has failed once in six runs (7.7's two, these four); the
+cause stays open. Not run: JR on aadd6e15 (protocol 51, its own server build) or on main, since a comparison of passing
+runs says nothing about a failure that did not repeat. A round of its own would run JR (and J1, W5s) until a failure
+with the dumps on and compare a's and b's states at the first STATEHASH after the resync. Until then it is a known
+risk of the release: a player whose checkpoint resync parts again sees "Lost sync with the group" a second time, and
+the classic resync repairs it (7.7).
+
+### 8.4 The owner's next steps (replace 7.8)
+
+In PowerShell (not cmd: there `*>` hands `*` to the script as `-TestAbis`, and `;` separates no commands), one command
+per line. The interactive runs need no redirection: the console is no pipe, and the real run asks for the key's
+password in it.
+
+0. **Decide** before signing: the history as it is or squashed (RELEASE.md 2: the push publishes every commit since
+   main, and a later squash needs a new run).
+1. **Sign** in the worktree of `int-023` (clean, `HEAD` the notes commit after d8b5a7a2):
+
+       powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
+       powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
+
+   (optionally `-CompareWith` the main worktree's `dist\DW4_PC-0.2.1-windows-x64.zip`). Output: `dist\release\0.2.3\`;
+   its `SHA256SUMS.txt` has two lines, the zip and the APK.
+2. **The Thor, before anything is published** (RELEASE.md 2 step 4 and 4). Its test build (the 0.47.0 TEST APK,
+   protocol 51) can play online neither now (the live server's relay speaks only 50) nor after step 3 (52 and
+   "0.48.0"), so nothing of it waits to go up: no online round. Back up the app's folder with `adb pull`, put the
+   GameCube disc image and the PS2 PAL image into `Download/`, uninstall (keep no data), install the release APK of
+   step 1. At the first start pick the PS2 PAL image first: the offer to import Deutsch / Español / Italiano (PAL)
+   comes before it asks for the GameCube disc; then the GameCube image. Put the files back without
+   `lang/de/game.tsv`. Then on the device: ROUND_PAUSE_LOADOUT_NOTES.md 6.4 items 1 to 9 (item 8: LAN with the PC's
+   0.2.3 zip) and the PAL import: F1 > General > Language > Deutsch (PAL) shows the official text; F1 > General >
+   *Import from a PS2 PAL disc...* again from `Download/` finishes with its status line; the GameCube image picked
+   there is refused with its sentence. Something wrong: nothing is published yet; a fix is a new commit and a new run.
+3. **The server** (DEPLOY.md 8 and 9.5): note the four current values first (0.2.1's `Play:MinimumProtocol`,
+   `CurrentProtocol`, `MinimumClientVersion`, `CurrentClientVersion`); the backup; 52, 52, "0.48.0", "0.48.0";
+   `DW4Online-0.2.3.zip`; `/api/v1/status` says `"minimumProtocol":52`. The way back is section 8's rollback with all
+   four values.
+4. **Online right after**: the Thor (log in again) and a PC with the 0.2.3 zip in one instance (6.4 item 10).
+5. **Main**, in the main worktree: `git merge --ff-only int-023`, then the tag `v0.2.3` on that commit, then the push of
+   `main` and the tag; copy `dist\release\0.2.3` of the `int-023` worktree into the main worktree's `dist\release\`
+   (the 0.2.2 draft's folder stays; the script skips it).
+6. **The GitHub release** `v0.2.3`: the text `CHANGELOG_0.2.3.txt` or the draft (`build/i23/RELEASE_NOTES_0.2.3.md`,
+   with the website's address for `WEBSITE_ADDRESS_HERE`); the assets the zip, its `.sha256`, the APK and
+   `SHA256SUMS.txt` (not the server zip). Steps 3 to 6 in one go: in between a 0.2.1 player gets "Update required" and
+   finds no newer release.
+
+### 8.5 Not run, left
+
+- JR's failure of 7.7 (8.3): cause open, once in six runs on this code.
+- As 7.9: no Thor, no emulator (the device check is step 2 of 8.4), no det on Android, no update test, no PC-Thor LAN;
+  the server's integration tests, the online batches W*, S*, D51a / D51b and the other J scenarios, the F1 picture
+  comparison, mixed LAN with older builds, `release.ps1 -TestSign`.
+- PL1J (PL1 with a joiner) is still a local scenario (`build/i23/pl1j`), not committed; D51a / D51b's comments still
+  say "protocol 51".
+- The owner's decisions: the history as it is or squashed; the website's address in the GitHub draft.
