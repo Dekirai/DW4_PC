@@ -829,8 +829,9 @@ shown on the server's website with their rarity.
   play is not affected.
 - Online play needs the same game release on every machine: a release older
   than the server's protocol gets "Update required" (since this release the
-  online protocol is 51; release 0.2.1 and earlier play protocol 50 and
-  cannot meet it). The Android version plays online, LAN and the cloud
+  online protocol is 52, since the Weapon Slot of the START menu equips from
+  the Device Folder; release 0.2.1 and earlier play protocol 50 and cannot
+  meet it). The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -935,10 +936,11 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 - Save states are off; a guest that leaves plays on released, a host that
   leaves ends the session for the others (they play on alone).
 - The Android version (released with 0.2.2) computes the game
-  as the PC does since this release (LAN version 44), so a PC and an Android
+  as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
-  game page hosts and joins as the PC's does. A game of LAN version 43 is
-  answered with the update text above.
+  game page hosts and joins as the PC's does. This release plays LAN version
+  45 (the START menu's Weapon Slot equips from the Device Folder); a game of
+  LAN version 43 or 44 is answered with the update text above.
 
 ## Data Overflow (survival mode)
 
