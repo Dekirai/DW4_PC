@@ -651,7 +651,7 @@ void ConsoleMenu::opened(HostView& view, const std::string& tab, const std::stri
     st.nav.set_categories(category_roots(st));
     // One-shots (docs/CONSOLE_MENU.md 2 g).
     std::string target;
-    if (tab == "Settings" || tab == "Gameplay") target = "general";
+    if (tab == "Settings") target = "general";
     else if (tab == "Controls") target = "controls";
     else if (tab == "Saves") target = "saves";
     else if (tab == "Online") target = "online";

@@ -87,7 +87,7 @@ Each player's prompts follow his own pad in the character select (its lines
 are the players' own); the port's menus take the controller's own A / B
 (F1 can make them follow the bindings). Open: the hand tests with the
 owner's controllers (DualSense / DualShock 4, Switch Pro, Switch 2 Pro over
-USB), Data Overflow's own hint texts (paused).
+USB).
 
 ## Requested extensions
 
@@ -100,7 +100,7 @@ USB), Data Overflow's own hint texts (paused).
 - **Difficulty rebalancing:** EXP rate and damage dealt / taken options done.
 - **Bug fixes:** reproductions and regression checks against recovered behavior.
 - **Online four-player co-op:** lockstep sessions done; seamless co-op through the project's server is the current plan (server side done, game client next).
-- **Data Overflow (survival mode):** the user's explicit exception to gate 4's "no new content" (1 November 2026, docs/SURVIVAL.md): rounds O1a (the run) and O1b (Gekomon in the lobby, the screens, the Guardians and the finale, four Rookies, gear, Awakening, `saves/overflow.dat` with Sim Bits, the Plug Lab and the records) are built, offline and single player; the 14.2 balance of the newcomer's runs and rounds O2-O4 remain.
+- **Data Overflow (survival mode):** built in rounds O1a and O1b as the user's exception to gate 4's "no new content" (1 November 2026), then discarded by the owner's decision (2 December 2026) and removed from the game, its tests, tools and docs; players' `saves/overflow.dat` files stay on disk unused (docs/ROUND_REMOVE_DO_NOTES.md).
 
 Keep each increment buildable and publish source progress to this repository.
 Do not distribute the user's ISO, DOL, extracted assets or generated asset packs.

@@ -68,8 +68,7 @@ together with PCs ([Android](#android-ayn-thor) below).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
   online world), 72 achievements, Discord Rich Presence, name tags, texture
-  packs, content mods, and *Data Overflow*, a survival mode that is still a
-  work in progress.
+  packs and content mods.
 
 ## What you need
 
@@ -132,8 +131,9 @@ release over them, and uninstalling deletes the app's folder):
 1. Play online once more if you play online (so no online unlock or save
    still waits to go up), then copy the app's folder to a PC: `adb pull
    /sdcard/Android/data/org.dw4pc.game/files`. That keeps everything: both
-   save slots and the save states (`saves/`), Data Overflow's progress
-   (`saves/overflow.dat`), the offline achievements (`saves/profile.dat`),
+   save slots and the save states (`saves/`), the offline achievements
+   (`saves/profile.dat`; an old `saves/overflow.dat` of the removed Data
+   Overflow mode comes along unused),
    `settings.ini` and `mods/`. F1 > Saves > *Cloud backup* keeps **slot A
    only**: without a PC it saves that much, and the rest is lost.
 2. Keep a disc image on the Thor for the new first start (your original
@@ -364,7 +364,6 @@ Actions, local validation) are in
 | [ROADMAP.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/ROADMAP.md) | For developers: the acceptance gates and the plan |
 | [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md) | The save files and the GameCube save import in depth |
 | [TEXTURES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/TEXTURES.md) | Textures, graphics options, the texture pack format |
-| [SURVIVAL.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SURVIVAL.md) | Data Overflow, the survival mode |
 | [ARCHITECTURE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/ARCHITECTURE.md) | The engine's design |
 
 ## Legal
