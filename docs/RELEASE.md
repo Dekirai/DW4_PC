@@ -326,13 +326,13 @@ an update only when its certificate is the installed app's, so `adb install
 
 1. Back up the app's folder: `adb pull /sdcard/Android/data/org.dw4pc.game/files
    <a folder on the PC>`. It holds everything that is kept: both save slots
-   and the save states (`saves/`), Data Overflow's progress
-   (`saves/overflow.dat` with its `.bak` and `.economy1`), the offline
-   achievements (`saves/profile.dat`), `settings.ini` and `mods/` (the disc
+   and the save states (`saves/`), the offline achievements
+   (`saves/profile.dat`; an old `saves/overflow.dat` of the removed Data
+   Overflow mode comes along unused), `settings.ini` and `mods/` (the disc
    copy `data/dw4.iso` is 1.4 GB and can be imported again instead). A player
    without a PC uploads the save with F1 > Saves > *Cloud backup* instead,
-   which keeps **slot A only**: slot B, the save states, Data Overflow, the
-   offline achievements and the settings are then lost. Before the backup,
+   which keeps **slot A only**: slot B, the save states, the offline
+   achievements and the settings are then lost. Before the backup,
    play online once if the account plays online, so nothing waits to go up:
    the app's internal folder (`saves/online`: the remembered login and, per
    account, the online card cache, `achievements.dat` and the online unlocks
