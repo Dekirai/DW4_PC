@@ -730,6 +730,24 @@ bool SelectCtrlManager::command(Engine& engine, Ram& base, std::string_view comm
         ram.sub = ram.counter = ram.busy = 0;
         return true;
     }
+    if (command == "DECIDE") {
+        // Port (the pause Device Folder's quick equip, docs/ROUND_PAUSE_LOADOUT_NOTES.md
+        // stage 5): an idle cursor takes its line as A does (SQ_LINEON, then
+        // it closes with that line); false while it is not idle.
+        if (!ram.running || ram.state != 1 || ram.sub) {
+            packet.bools.push_back(0);
+            return true;
+        }
+        char buffer[32];
+        std::snprintf(buffer, sizeof buffer, "SQ_LINEON%02d", ram.cursor);
+        ram.sequence = buffer;
+        Packet p;
+        engine.messenger().send(engine, "MODELCTRL", ram.info_name, ram.index, ram.sequence, p);
+        ram.sub = 1;
+        ram.counter = ram.busy = 0;
+        packet.bools.push_back(1);
+        return true;
+    }
     if (command == "FO2TOP") {
         // A new page: an idle cursor returns to the top with the new count
         // and enables (state 10 plays SQ_FO2TOP).

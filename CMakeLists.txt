@@ -223,6 +223,7 @@ if(BUILD_TESTING)
   # the Discord IPC framing with a fake discord-ipc pipe server, the area /
   # form tables, the name tags' projection and the achievement rules.
   add_executable(dw4_port_events_tests tests/port_events_tests.cpp)
+  target_include_directories(dw4_port_events_tests PRIVATE src/game) # (folder_notice.hpp, header only)
   target_link_libraries(dw4_port_events_tests PRIVATE dw4_engine)
   add_test(NAME port_events COMMAND dw4_port_events_tests)
   add_executable(dw4_presence_tests tests/presence_tests.cpp src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp)
@@ -251,6 +252,13 @@ if(BUILD_TESTING)
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
   target_link_libraries(dw4_tick_state_tests PRIVATE dw4_engine)
   add_test(NAME tick_state COMMAND dw4_tick_state_tests "${DW4_TEST_DATA}")
+  # The pause menu's loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md): the Weapon Slot page of the START menu
+  # with scripted pads (game data), and the Digi-Lab's page unchanged; the Device Folder's quick equip also
+  # reads the committed fan translation (data/lang/de/game.tsv).
+  add_executable(dw4_pause_loadout_tests tests/pause_loadout_tests.cpp)
+  target_link_libraries(dw4_pause_loadout_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_pause_loadout_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME pause_loadout COMMAND dw4_pause_loadout_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)

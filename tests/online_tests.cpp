@@ -956,6 +956,11 @@ struct Scenario {
     // engine after every step of the recorded run (A).
     std::function<void(std::uint64_t frame, std::array<PadSample, 4>& pads)> shape;
     std::function<void(Engine& engine, std::uint64_t frame)> observe;
+    // The same change on every engine (the recorded run, the second engine
+    // and the joiner's catch-up and live steps) before the step of a
+    // pre-step frame: what a member brings along, like a weapon in its
+    // Device Folder.
+    std::function<void(Engine& engine, std::uint64_t frame)> edit;
 };
 
 PadSample pad_for(std::uint64_t frame, int slot) {
@@ -1089,6 +1094,7 @@ Recording run_scenario(const std::filesystem::path& data, const Scenario& sc, co
             ++next_plan;
         }
         const auto pads = sc.pads(frame);
+        if (sc.edit) sc.edit(engine, frame);
         host_step(engine, pads, split);
         if (auto s = engine.take_split()) rec.splits.push_back(*s);
         rec.fingerprints[engine.frame()] = engine.net_fingerprint();
@@ -1145,6 +1151,7 @@ Recording run_joiner(const std::filesystem::path& data, const Scenario& sc, cons
         const Planned* split = nullptr;
         for (const auto& applied : a.applied)
             if (applied.frame == frame && sc.plan[applied.planned].kind == Planned::split) split = &sc.plan[applied.planned];
+        if (sc.edit) sc.edit(engine, frame);
         host_step(engine, pads, split);
         (void)engine.take_split();
     }
@@ -1163,6 +1170,7 @@ Recording run_joiner(const std::filesystem::path& data, const Scenario& sc, cons
             else apply_planned(engine, p);
             ++next;
         }
+        if (sc.edit) sc.edit(engine, frame);
         host_step(engine, sc.pads(frame), split);
         (void)engine.take_split();
         rec.fingerprints[engine.frame()] = engine.net_fingerprint();
@@ -1882,6 +1890,104 @@ void data_scenarios(const std::filesystem::path& data) {
         const auto m6 = compare(a6, c6, s6.name + " (joiner)");
         std::cout << "  joiner restored with both windows open: " << m6 << " steps equal after\n";
         check(m6 > 1000, "own menus: the joiner compared the rest of the run");
+    }
+    // 6b. The pause loadout in an own window (round pause loadout, protocol
+    // 52): two members in dng101b1; slot 0 opens its status window and, on
+    // Equipment > Weapon Slot, equips a Device Folder weapon X into socket 3
+    // (its package loads at once, journaled) and swaps sockets 1 and 3 (X in
+    // hand) while slot 1 fights on. A second engine and a joiner restored
+    // after the swap stay equal.
+    {
+        constexpr std::uint64_t open0 = 1500;
+        Scenario s6b;
+        s6b.name = "dng101b1 own Weapon Slot";
+        s6b.stage = "dng101b1";
+        s6b.players = 2;
+        s6b.species = {"p_agumon", "p_dorumon"};
+        s6b.steps = 4000;
+        s6b.identity = 0;
+        s6b.join_at = open0 + 1320;
+        int x = -1;
+        std::string x_model;
+        s6b.edit = [&](Engine& engine, std::uint64_t frame) {
+            if (frame != 600) return;
+            auto* sys = engine.get<GameSystem>();
+            auto* db = engine.get<DatabaseManager>();
+            auto& p = sys->players[0];
+            if (x < 0) {
+                // A weapon Agumon can use, with a model none of its start weapons has and whose package is not loaded.
+                std::vector<std::string> models;
+                for (const auto& d : p.devices) models.push_back(db->text("weapon", d.record, "MODEL"));
+                for (int r = 1; r < db->rows("weapon") && x < 0; ++r) {
+                    const auto soubi = std::uint32_t(db->number("weapon", r, "SOUBI").value_or(0));
+                    const int skill = db->number("weapon", r, "SKILL").value_or(0);
+                    const int need = db->number("weapon", r, "SKILLPOINT").value_or(0);
+                    const std::string model = db->text("weapon", r, "MODEL");
+                    const int level = skill >= 0 && skill < int(p.stats.skill.size()) ? p.stats.skill[std::size_t(skill)] : 0;
+                    if (!model.empty() && r != 276 && (soubi & (1u << p.stats.species)) && level >= need &&
+                        std::find(models.begin(), models.end(), model) == models.end() && !engine.get<WeaponManager>()->labels(model)) {
+                        x = r;
+                        x_model = model;
+                    }
+                }
+            }
+            p.devices.push_back(ItemDevice{0, x, false, 0, 0});
+        };
+        // Slot 0: START, Equipment, Weapon Slot, socket 3, Equip Weapon Unit., X (line 3); socket 1, Equip, X (socket 3's: the
+        // swap); B until the window is closed.
+        s6b.shape = [&](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            namespace b = dw4::pad_button;
+            static constexpr std::pair<std::uint64_t, std::uint32_t> steps[] = {
+                {0, b::start},   {120, b::a},    {220, b::a},     {300, b::down},  {340, b::down}, {400, b::a},
+                {480, b::a},     {560, b::down}, {600, b::down},  {640, b::down},  {720, b::a},    {840, b::up},
+                {880, b::up},    {940, b::a},    {1020, b::a},    {1100, b::down}, {1140, b::down}, {1180, b::down},
+                {1260, b::a},    {1380, b::b},   {1460, b::b},    {1540, b::b},    {1620, b::b},   {1700, b::b},
+                {1780, b::b}};
+            if (frame + 30 < open0 || frame > open0 + 1900) return;
+            pads[0] = PadSample{};
+            pads[0].connected = true;
+            if (frame < open0) return;
+            for (const auto& [at, button] : steps)
+                if (frame - open0 >= at && frame - open0 < at + 3) pads[0].buttons = button;
+        };
+        struct Seen {
+            bool loaded_before{}, equipped{}, loaded{}, swapped{}, in_hand{}, closed{}, one_fought{};
+            std::size_t packages{};
+        } seen;
+        s6b.observe = [&](Engine& engine, std::uint64_t frame) {
+            auto& p = engine.get<GameSystem>()->players[0];
+            auto* weapons = engine.get<WeaponManager>();
+            if (frame == 700) seen.loaded_before = x >= 0 && weapons->labels(x_model) != nullptr;
+            if (frame == open0 + 800) {
+                seen.equipped = p.power_socket == std::vector<int>({0, 1, 3}) && p.devices.size() == 4 && p.devices[3].flag;
+                seen.loaded = weapons->labels(x_model) != nullptr;
+            }
+            if (frame == open0 + 1340) {
+                seen.swapped = p.power_socket == std::vector<int>({3, 1, 0});
+                seen.in_hand = p.weapons[0] == x_model && p.stats.weapon_model == x_model;
+            }
+            if (frame == open0 + 1990) {
+                seen.closed = !engine.own_window_open(0) && engine.busy_slots() == 0;
+                for (const auto& e : engine.topology_journal())
+                    if (e.kind == Engine::TopologyEntry::package && e.frame > open0 && e.frame < open0 + 800) ++seen.packages;
+                const auto* one = engine.get<ModelCtrlManager>()->player(1);
+                seen.one_fought = one && one->control_enabled;
+            }
+        };
+        const auto a6b = run_scenario(data, s6b, nullptr);
+        std::cout << "  " << s6b.name << ": X record " << x << " (" << x_model << "); loaded before " << seen.loaded_before << ", equipped "
+                  << seen.equipped << ", loaded " << seen.loaded << ", swapped " << seen.swapped << ", in hand " << seen.in_hand
+                  << ", journaled packages " << seen.packages << ", closed " << seen.closed << '\n';
+        check(x > 0 && !seen.loaded_before, "own Weapon Slot: X's package is not loaded before");
+        check(seen.equipped && seen.loaded && seen.packages >= 1, "own Weapon Slot: X into socket 3, its package loaded and journaled");
+        check(seen.swapped && seen.in_hand, "own Weapon Slot: sockets 1 and 3 swapped, X in hand");
+        check(seen.closed && seen.one_fought, "own Weapon Slot: the window closes, slot 1 kept its control");
+        const auto b6b = run_scenario(data, s6b, &a6b.applied);
+        check(compare(a6b, b6b, s6b.name) == a6b.fingerprints.size(), "own Weapon Slot: the second engine agrees");
+        const auto c6b = run_joiner(data, s6b, a6b);
+        const auto m6b = compare(a6b, c6b, s6b.name + " (joiner)");
+        std::cout << "  joiner restored after the swap: " << m6b << " steps equal after\n";
+        check(m6b > 1000, "own Weapon Slot: the joiner compared the rest of the run");
     }
     // 7. Own talks wait for each other and trade with the talker's folders;
     // gifts look at the partner's room when given (the round 63 review).

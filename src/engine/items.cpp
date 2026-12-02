@@ -287,14 +287,20 @@ bool ModelCtrlManager::pick_item(Engine& engine, ModelRam& ram, int player) {
     auto* sys = engine.get<GameSystem>();
     if (!sys) return false;
     auto& slot = sys->players[std::size_t(std::clamp(player, 0, 3))];
+    // The original refuses a full folder without a word; the host's
+    // full-folder notice hears of it (observe-only, port_events.hpp).
+    auto refused = [&](int folder) {
+        engine.port_event({PortEvent::Kind::pickup_refused, player, folder, ram.item_record, GameSystem::item_tables[std::clamp(ram.item_table, 0, 6)]});
+        return false;
+    };
     if (ram.item_table == 0) {
         auto& count = slot.disk_count(ram.item_record);
-        if (count >= 9) return false;
+        if (count >= 9) return refused(0);
         ++count;
     } else if (ram.item_table == 2) {
         sys->flag_folder[ram.item_record] = 1;
     } else {
-        if (slot.devices.size() >= 36) return false;
+        if (slot.devices.size() >= 36) return refused(1);
         slot.devices.push_back(ram.item_device);
     }
     std::string name;

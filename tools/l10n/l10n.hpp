@@ -153,8 +153,11 @@ std::string apply_wraps(std::string_view catalog_tsv, const LintReport& report, 
 // the release's lang/<code>/game.tsv has no English text, english_hash
 // stands in its place. expand_shipped puts the source's English text back
 // for every hash (line for line, so the lint's line numbers and wrap's
-// edits fit the shipped file); a hash the source does not know keeps its
-// 16 digits as the "English" text (the lint lists it as not in the corpus).
+// edits fit the shipped file); a hash the source does not know (a text the
+// port composes, a stale row) gets the stand-in "(not in the corpus HASH)"
+// with the translation's own button / icon tokens and START words, so only
+// the checks that need no English text apply (the lint lists it as not in
+// the corpus; the engine checks the rest against the shown text).
 std::string expand_shipped(std::string_view catalog_tsv, const SourceTable& source, std::size_t* unknown = nullptr);
 
 // A glossary rule (dw4_l10n ship --glossary; tools/l10n/ps2_pal_import.py's
