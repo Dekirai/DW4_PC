@@ -1,10 +1,12 @@
 // The engine's observe-only port events (engine/port_events.hpp): nothing is
 // collected while the host asks for none, the hooks report boss defeats,
-// quests, cards and story flags, and collecting changes neither the
-// fingerprint nor any engine state the simulation reads.
+// quests, cards, story flags and pickups refused by a full folder, and
+// collecting changes neither the fingerprint nor any engine state the
+// simulation reads. The host's full-folder notice (folder_notice.hpp).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/lua4.hpp"
+#include "folder_notice.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -135,6 +137,136 @@ void observe_only() {
     check(std::string(port_event_name(PortEvent::Kind::quest_done)) == "quest_done", "event names");
 }
 
+// One drop on the ground (an ITEM model RAM answering DROPITEM, as the item
+// class registers, model_ctrl.cpp) and the A press of a player near it
+// (DROPITEM ACTION1 <player>, pick_item). The row goes with the drop.
+struct Drop {
+    Engine& engine;
+    ModelCtrlManager::ModelRam ram;
+    explicit Drop(Engine& e) : engine(e) {
+        ram.manager = engine.get<ModelCtrlManager>();
+        ram.category = "ITEM";
+        ram.info_name = "i_test";
+        ram.active = true;
+        engine.messenger().add_row("DROPITEM", ram.info_name, 0, &ram);
+    }
+    ~Drop() { engine.messenger().clear(); }
+    Drop(const Drop&) = delete;
+    Drop& operator=(const Drop&) = delete;
+    // The drop of `table` / `record` with `owner`'s name label shown; true
+    // when `player`'s A press picked it up.
+    bool press(int table, int record, int owner, int player) {
+        ram.generated = true;
+        ram.item_table = table;
+        ram.item_record = record;
+        ram.item_label = owner;
+        Packet packet;
+        packet.ints.push_back(player);
+        engine.messenger().send(engine, "DROPITEM", std::nullopt, -1, "ACTION1", packet);
+        return !packet.bools.empty();
+    }
+};
+
+void pickups() {
+    Engine engine{dw4::MountedResources{}};
+    auto* sys = engine.get<GameSystem>();
+    check(sys && engine.get<ModelCtrlManager>(), "the managers");
+    engine.set_port_events(true);
+    Drop drop(engine);
+    auto refusals = [&] {
+        std::vector<PortEvent> found;
+        for (auto& e : engine.take_port_events())
+            if (e.kind == PortEvent::Kind::pickup_refused) found.push_back(std::move(e));
+        return found;
+    };
+    // A disk below 9: picked up, no refusal.
+    sys->players[0].disk_count(3) = 8;
+    check(drop.press(0, 3, 0, 0), "the eighth HP disk is picked up");
+    check(sys->players[0].disk_count(3) == 9 && drop.ram.item_table == -1, "nine now, the drop is taken");
+    check(refusals().empty(), "a pickup is no refusal");
+    // The tenth: the original leaves it lying; the event names the Disk Folder.
+    check(!drop.press(0, 3, 0, 0), "a tenth disk of a kind is refused");
+    check(sys->players[0].disk_count(3) == 9 && drop.ram.item_table == 0 && drop.ram.item_label == 0, "the drop stays, label shown");
+    auto events = refusals();
+    check(events.size() == 1 && events[0].slot == 0 && events[0].value == 0 && events[0].extra == 3 && events[0].text == "conItem",
+          "pickup_refused: slot 0, the Disk Folder, record 3");
+    // Another disk still fits.
+    check(drop.press(0, 4, 0, 0) && sys->players[0].disk_count(4) == 1 && refusals().empty(), "another disk fits");
+    // 36 devices: a weapon of player 2 stays.
+    sys->players[1].devices.assign(36, ItemDevice{});
+    check(!drop.press(3, 25, 1, 1), "a 37th device is refused");
+    check(sys->players[1].devices.size() == 36 && drop.ram.item_table == 3, "the folder and the drop stay");
+    events = refusals();
+    check(events.size() == 1 && events[0].slot == 1 && events[0].value == 1 && events[0].extra == 25 && events[0].text == "weapon",
+          "pickup_refused: slot 1, the Device Folder, weapon 25");
+    check(!drop.press(5, 2, 1, 1) && refusals().size() == 1, "an accessory too (armor2)");
+    // Only the label's owner picks up; another player's press is no refusal.
+    check(!drop.press(3, 25, 1, 0) && refusals().empty(), "player 1 at player 2's drop: nothing");
+    // Key items have no limit.
+    check(drop.press(2, 5, 1, 1) && refusals().empty(), "a key item is always taken");
+    // A device with room: taken.
+    sys->players[1].devices.resize(35);
+    check(drop.press(4, 7, 1, 1) && sys->players[1].devices.size() == 36 && refusals().empty(), "the 36th device is taken");
+    // While the host collects nothing the refusal is the same, without an event.
+    engine.set_port_events(false);
+    check(!drop.press(0, 3, 0, 0) && sys->players[0].disk_count(3) == 9, "refused while not collecting");
+    engine.set_port_events(true);
+    check(refusals().empty(), "no event while not collecting");
+    check(std::string(port_event_name(PortEvent::Kind::pickup_refused)) == "pickup_refused", "its name");
+}
+
+void pickups_observe_only() {
+    // The same presses on two engines, one collecting: the same fingerprint,
+    // folders and drop.
+    Engine quiet{dw4::MountedResources{}};
+    Engine collecting{dw4::MountedResources{}};
+    collecting.set_port_events(true);
+    std::size_t taken[2]{};
+    int n = 0;
+    for (Engine* engine : {&quiet, &collecting}) {
+        auto* sys = engine->get<GameSystem>();
+        sys->players[0].disk_count(6) = 9;
+        sys->players[0].devices.assign(36, ItemDevice{});
+        Drop drop(*engine);
+        for (int i = 0; i < 3; ++i) {
+            taken[n] += drop.press(0, 6, 0, 0) ? 1 : 0;
+            taken[n] += drop.press(3, 40, 0, 0) ? 1 : 0;
+        }
+        ++n;
+    }
+    check(taken[0] == 0 && taken[1] == 0, "every press refused on both");
+    check(collecting.take_port_events().size() == 6 && quiet.take_port_events().empty(), "six events on the collecting engine only");
+    check(quiet.fingerprint() == collecting.fingerprint(), "collecting leaves the fingerprint unchanged");
+    auto& a = quiet.get<GameSystem>()->players[0];
+    auto& b = collecting.get<GameSystem>()->players[0];
+    check(a.disk_count(6) == 9 && b.disk_count(6) == 9 && a.devices.size() == b.devices.size(), "the same folders");
+}
+
+// The host's toast (folder_notice.hpp): local players only, once per 30
+// seconds per player, the folder's own words.
+void folder_notices() {
+    using dw4::game::FolderNotices;
+    FolderNotices notices;
+    const PortEvent device{PortEvent::Kind::pickup_refused, 0, 1, 25, "weapon"};
+    const PortEvent disk{PortEvent::Kind::pickup_refused, 1, 0, 3, "conItem"};
+    check(!notices.observe(device, false, false, 100.0), "another machine's player: no toast");
+    auto notice = notices.observe(device, true, false, 100.0);
+    check(notice && notice->title == "Device Folder is full" && notice->text == "{START} > Folder > Device Folder > an item > Break",
+          "the Device Folder's toast");
+    check(!notices.observe(device, true, false, 110.0) && !notices.observe(device, true, false, 129.9), "quiet for 30 seconds");
+    notice = notices.observe(disk, true, true, 120.0);
+    check(notice && notice->title == "Player 2: Disk Folder: 9 of this disk" && notice->text == "{START} > Folder > Disk Folder > the disk > Break",
+          "player 2's own quiet time; named with several players");
+    check(!notices.observe(disk, true, true, 140.0), "player 2 quiet too");
+    check(notices.observe(device, true, false, 130.0).has_value(), "player 1 again after 30 seconds");
+    notice = notices.observe(disk, true, false, 150.0);
+    check(notice && notice->title == "Disk Folder: 9 of this disk", "player 2 after 30 seconds, one player: no name");
+    check(!notices.observe({PortEvent::Kind::level_up, 0, 5, 0, {}}, true, false, 1000.0), "other events: none");
+    check(!notices.observe({PortEvent::Kind::pickup_refused, -1, 1, 0, {}}, true, false, 1000.0) &&
+              !notices.observe({PortEvent::Kind::pickup_refused, 4, 1, 0, {}}, true, false, 1000.0),
+          "no slot: none");
+}
+
 } // namespace
 
 int main() {
@@ -143,6 +275,9 @@ int main() {
         flags_and_scripts();
         cards_and_cap();
         observe_only();
+        pickups();
+        pickups_observe_only();
+        folder_notices();
         std::cout << checks << " port event checks passed\n";
         return 0;
     } catch (const std::exception& error) {

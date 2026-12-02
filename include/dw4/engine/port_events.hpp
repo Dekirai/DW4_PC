@@ -43,6 +43,12 @@ struct PortEvent {
         quest_done,
         // slot was defeated (its bit capsule is left behind).
         player_defeated,
+        // slot's A press on its item found the folder full, so the item stays
+        // lying (pick_item: 9 of that disk, or 36 devices; the original says
+        // nothing). value: 0 the Disk Folder, 1 the Device Folder; extra: the
+        // item's record; text: its table (conItem, weapon, armor1, ...). The
+        // host's full-folder notice (src/game/folder_notice.hpp) reads it.
+        pickup_refused,
         // slot's hit was critical (BLTisCritical).
         critical_hit,
         // A stage script changed a story flag (FLGset): value the flag,

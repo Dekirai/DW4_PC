@@ -2152,8 +2152,10 @@ int CampaignBot::planned_spend(engine::Engine& engine) const {
 // The equipment (not with the one-hit cheat): the device folder fills with
 // what the enemies drop (weapon, armor1 = boards, armor2 = accessories;
 // DEVICEFOLDER holds 36), and a player puts the strongest on at the Digi-Lab
-// (beNDMWShopCtrl20 "Equip"; the field status menu only reorders the
-// weapons, SlotWindow::action). A device is
+// (beNDMWShopCtrl20 "Equip"; in the original the field status menu only
+// reorders the weapons. The port's START menu has the lab's loadout too,
+// SlotWindow mode 0, but the bot equips at the lab only, CtrlEquip mode 1,
+// which is unchanged). A device is
 // weighed by what it changes in a fight (RECALCPLAYER 8036FDE8: the weapon in
 // use adds TSUYOSA + value, a board MAMORI + value and MAXHP, an accessory its
 // TSUYOSA / MAMORI / MAXHP plus the value on its main stat SHUSEINOURYOKU):

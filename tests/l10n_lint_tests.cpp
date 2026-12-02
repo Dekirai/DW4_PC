@@ -365,9 +365,13 @@ void test_ship() {
     const std::string wide = "# DW4_PC test fan translation\n"
                              "id\tenglish_hash\ttranslation\tflags\n"
                              "\tc3f0dc572636b4b4\tHallo dort, wie{BR}geht es?\t\n"
-                             "\t0123456789abcdef\tUnbekannt\t\n";
+                             "\t0123456789abcdef\tUnbekannt\t\n"
+                             // (A text the port composes, with a button and START.)
+                             "\tfedcba9876543210\t{A} START: Ausrüsten\t\n";
     const auto wide_report = dw4::l10n::lint(source, wide, fonts);
-    check(wide_report.errors == 1 && wide_report.not_in_corpus == 1, "A shipped row too wide is an error, an unknown hash not in the corpus");
+    check(wide_report.errors == 1 && wide_report.not_in_corpus == 2 && wide_report.warnings == 2,
+          "A shipped row too wide is an error, an unknown hash (also one with a button and START) a warning, not in the corpus: " +
+              dw4::l10n::format_report(wide_report, true));
     std::size_t applied = 0;
     const auto wrapped = dw4::l10n::apply_wraps(wide, wide_report, &applied);
     check(applied == 1 && wrapped.find("\tc3f0dc572636b4b4\tHallo dort,{BR}wie geht es?\t\n") != std::string::npos &&

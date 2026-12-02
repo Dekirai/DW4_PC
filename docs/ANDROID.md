@@ -78,6 +78,11 @@ signed from c26a1f2c, is never published, and 0.2.3
 (docs/ROUND_INT_023_NOTES.md) is the first release that brings the APK to
 players.
 
+Round pause loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md) raises both protocols
+again, on Android as on the PC (one source): online protocol 52 and LAN
+protocol 45, because the START menu's Weapon Slot became the Digi-Lab's
+loadout and an older build reads the same input there differently.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby

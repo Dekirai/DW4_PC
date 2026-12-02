@@ -1,0 +1,25 @@
+# PL1 (round pause loadout, protocol 52): a's own status window equips a Device Folder weapon into socket 3 and swaps
+# sockets 1 and 3 in stag0101 while b plays on; both machines hang the dagger on a's player; a's leaving upload passes
+# the server's RecordValidator (nothing refused; scenario.json's db_checks: no character flagged)
+a: online-script: step .* log: together
+a: text STWINFONT11/font002: <2208>Dyno Tooth
+a: online-script: step .* log: equipped
+a: player [0-9] arms w_dagger01
+a: text STWINFONT11/font000: <2208>Dyno Tooth
+a: online-script: step .* log: swapped
+a: online-script: step .* log: closed
+a: online-character: saved \(leaving the room\) revision
+b: online-script: step .* log: together
+b: online-script: step .* log: window open
+b: player [0-9] arms w_dagger01
+b: online-script: step .* log: window closed
+relay: instance_start .*stage=stag0101
+shared: a b >= 3000
+!a: online-script: FAIL
+!b: online-script: FAIL
+!a: This Item cannot be equipped
+!a: online-character: refused
+!a: online-character: conflict
+!a: not uploaded
+!b: online-character: refused
+!b: online-character: conflict

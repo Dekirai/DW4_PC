@@ -66,7 +66,18 @@ namespace dw4::game {
 // 50 client (the host libm) and a 51 client part within a session (r25c's
 // p5 at frame 38,540), so they never meet: the server's version gate and the
 // relay's floor are 51, and a 50 client gets "Update required".
-inline constexpr std::uint32_t kOnlineProtocol = 51;
+// 52 round pause loadout (the owner's decision 5a, with LAN protocol 45):
+// START > Equipment > Weapon Slot is the Digi-Lab's loadout (SlotWindow in
+// mode 0: "Equip Weapon Unit." / "Edit Slot" / "Remove Equipment", the
+// Device Folder list with the swap between sockets, the weapon package
+// loaded at once and journaled), in a member's own status window too; its
+// later stages add the disks' Break and the Device Folder's quick equip.
+// Nothing on the wire changed, but a 51 client walks the original's pause
+// Weapon Slot (the reorder cursor) on the same sealed pads and would part
+// from a 52 client at the first such menu: the server's version gate and
+// the relay's floor are 52 (WorldProtocol.Version), and a 51 client gets
+// "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 52;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

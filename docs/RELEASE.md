@@ -20,6 +20,7 @@ client sends, so the server's `Play:CurrentClientVersion` and
 | --- | --- | --- | --- | --- |
 | 0.2.1 (18.11.2026) | 0.46.0 | 50 | 43 | Windows zip (`scripts/package_windows.ps1`), server zip (`publish.ps1`), by hand |
 | 0.2.2 (not published) | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` (a signed draft) |
+| 0.2.3 (with the pause loadout) | (set at its integration) | 52 | 45 | as 0.2.2 |
 
 0.2.2 was skipped (the owner's decision of 2 December 2026): its draft, signed
 from c26a1f2c, is never published, and players update from 0.2.1 straight to
@@ -130,7 +131,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    locked device) in `/data/local/tmp/dw4c` and removes that folder.
 4. Publish by hand: the server first (DEPLOY.md section 8 and, for 0.2.2,
    section 9.4: the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`
-   51, the server release, `/api/v1/status` checked), the server values of
+   51, the server release, `/api/v1/status` checked; from round pause loadout
+   on section 9.5 with 52), the server values of
    `manifest.json` into the server's `appsettings.Production.json`; then the
    clients: the zip to the players, the APK as a download for the AYN Thor
    (sideloaded: `adb install -r`, or copied over and opened there; an update
@@ -161,7 +163,12 @@ is the game's version (the game's update notice, `lobby.cpp`
 `Play:MinimumClientVersion` the game's version when the protocol changed
 (older clients cannot play anyway), else the previous release's value
 (`-MinimumClientVersion` overrides it). For 0.2.2: 51, 51, 0.47.0 and 0.47.0;
-a 0.2.1 client (0.46.0, protocol 50) gets "Update required".
+a 0.2.1 client (0.46.0, protocol 50) gets "Update required". From round pause
+loadout on (online protocol 52, LAN protocol 45: the START menu's Weapon Slot
+is the Digi-Lab's loadout, so an older build reads the same input differently)
+the protocols are 52 and 52 and the minimum client version is that release's
+game version; every older client gets "Update required"
+(server/DW4Online/deploy/DEPLOY.md section 9.5).
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
 with the previous release's `manifest.json` (the newest in `dist/release/`
@@ -213,6 +220,31 @@ item into `docs/changelog/<release>.txt` and deletes it here):
   F1 > General). None of that text comes with the game: it is read from your
   disc and kept in data/lang of your game folder, which an update leaves
   alone."
+- **The pause loadout** (docs/ROUND_PAUSE_LOADOUT_NOTES.md, docs/PLAYER_GUIDE.md
+  *The START menu: loadout and discards*). The notes' version line names
+  online protocol 52 and LAN version 45; the bullets, for example:
+  - "START menu loadout: START > Equipment > Weapon Slot > a socket now
+    offers the Digi-Lab's menu: Equip Weapon Unit. (a weapon from the Device
+    Folder, or a swap with another socket), Edit Slot and Remove Equipment
+    (sockets 2 and 3). It works alone, in local co-op, in LAN games and
+    online, in your own menu window too; the new weapon is in your
+    Digimon's hand at once with its moves. Digivolution and the lab's HP
+    and MP refill stay in the Digi-Lab."
+  - "Disks can be thrown away: START > Folder > Disk Folder > a disk opens
+    Break / Sort / Give (Sort and Give moved one line down); Break asks How
+    many? when you hold more than one. The B. Pack and the Key Chain stay.
+    Devices are broken as before (START > Folder > Device Folder > an item >
+    Break)."
+  - "Quick equip: in START > Folder > Device Folder, Y on a weapon, an armor
+    board or an accessory opens its slot without the Equipment page (a
+    weapon the socket cursor, a board the Armor Slot, an accessory the Sub
+    Slot): A on a slot equips it there, B goes back without a change. Chips,
+    equipped and unidentified items stay as they are."
+  - "A full folder: when the Device Folder (36 devices) or the Disk Folder
+    (9 of a disk) has no room for a drop, a notice shows the way to Break,
+    at most once every 30 seconds per player. The drop stays, as before."
+  - "The Commander Room's help still describes the old rules (equipping
+    Weapon Units only at the Digi-Lab); the player guide lists its lines."
 
 ## 3. What the run checks
 

@@ -96,12 +96,26 @@ public class WorldDomainTests
     {
         var gate = new VersionGate(new PlayOptions { MinimumProtocol = configured });
         Assert.Equal(WorldProtocol.Version, gate.MinimumProtocol);
-        foreach (var old in new int?[] { null, 1, 46, 47, 48, 49, 50 })
+        foreach (var old in new int?[] { null, 1, 46, 47, 48, 49, 50, 51 })
             Assert.Equal(ErrorKind.Outdated, gate.Check(old, "0.60.0")?.Kind);
-        Assert.Null(gate.Check(51, "0.60.0"));
-        Assert.Null(gate.Check(new PlayContext { Protocol = 51 }));
-        Assert.Equal(51, gate.Check(50, null)!.Extra!["minimumProtocol"]);
+        Assert.Null(gate.Check(52, "0.60.0"));
+        Assert.Null(gate.Check(new PlayContext { Protocol = 52 }));
+        Assert.Equal(52, gate.Check(51, null)!.Extra!["minimumProtocol"]);
         Assert.Equal(60, new VersionGate(new PlayOptions { MinimumProtocol = 60 }).MinimumProtocol);
+    }
+
+    [Fact]
+    public void The_readme_names_the_protocol_floor_in_code()
+    {
+        // The README's /world/enter row (the pause loadout's review: it kept "below 51" after the bump to 52): the
+        // protocol the answer carries and the 426's floor are WorldProtocol.Version.
+        var row = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "docs", "README.md"))
+            .Single(line => line.StartsWith("| `POST /world/enter`", StringComparison.Ordinal));
+        Assert.Contains($"protocol ({WorldProtocol.Version})", row);
+        Assert.Contains($"426 `client_outdated` (a protocol below {WorldProtocol.Version} when one is given)", row);
+        var gate = new VersionGate(new PlayOptions());
+        Assert.Equal(ErrorKind.Outdated, gate.Check(WorldProtocol.Version - 1, "0.60.0")?.Kind);
+        Assert.Null(gate.Check(WorldProtocol.Version, "0.60.0"));
     }
 
     [Fact]
