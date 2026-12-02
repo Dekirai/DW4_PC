@@ -15,7 +15,10 @@
 //    load snapshot, replays the visit's ticks up to the load end, applies the
 //    state of T and runs on with the true pads, equal to the straight run.
 // Arguments after the data: a stage, players, steps, trial spacing (one
-// scenario instead of the set), for development.
+// scenario instead of the set), for development; then the own window's
+// frame, a dump range (its state-safe straight states kept and their
+// canonical and raw XXH64 printed, "state hash F canonical H raw H") and a
+// join frame.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -245,8 +248,13 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
             out.canonical[engine.frame()] = engine.save_tick_state(TickForm::canonical);
         if (out.load_end && engine.frame() > out.load_end && engine.frame() % kHashEvery == 0 && engine.state_safe())
             out.state_hashes[engine.frame()] = engine.tick_state_hash();
-        if (sc.dump_to && engine.frame() >= sc.dump_from && engine.frame() <= sc.dump_to && engine.state_safe())
+        if (sc.dump_to && engine.frame() >= sc.dump_from && engine.frame() <= sc.dump_to && engine.state_safe()) {
             out.states[engine.frame()] = engine.save_tick_state();
+            // The kept states' hashes (canonical = the STATEHASH, raw), one line each: two builds' lists
+            // compare their tick-state bytes for the same run.
+            std::cout << "  state hash " << engine.frame() << " canonical " << std::hex << engine.tick_state_hash() << " raw "
+                      << xxh64(out.states[engine.frame()]) << std::dec << std::endl;
+        }
     }
     engine.set_online(OnlineRules{});
     return out;
