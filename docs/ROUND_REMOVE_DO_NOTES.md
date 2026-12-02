@@ -86,8 +86,9 @@ is discarded too; its branches and drafts are not touched by this round (the own
 - `settings.ini` `[overflow] npc`: no longer read or written; `Ini` keeps unknown sections and keys through a load
   and save (`include/dw4/ini.hpp`) and `Settings::store` sets only named keys, so the line stays unused.
 - A crashed run's temporary card folders (`%TEMP%/dw4_overflow_cards_<pid>_<stamp>`) stay where they are.
-- PLAYER_GUIDE.md (the file table and the settings.ini reference), README.md and RELEASE.md say so. The next
-  version's changelog says it too once the release is decided (not part of this branch).
+- PLAYER_GUIDE.md (the file table and the settings.ini reference), README.md and RELEASE.md say so. The branch has
+  no changelog entry: the line for the players waits in RELEASE.md section 2, *Waiting for the next release notes*,
+  which the release commit moves into the notes of the first release without Data Overflow (section 9).
 
 ## 5. Owner decisions taken (each the plan's recommendation; still open to change)
 
@@ -95,7 +96,8 @@ is discarded too; its branches and drafts are not touched by this round (the own
 2. The F1 tab *Gameplay* held only Data Overflow's two switches: removed (8 tabs become 7; `DW4_MENU_TAB=Gameplay`
    falls back to the default tab, the console menu's one-shot for "Gameplay" is gone).
 3. `settings.ini` `[overflow] npc` of existing players: left as it is (unused).
-4. Players with a `saves/overflow.dat`: told by the docs (and the next changelog) only, no in-game note.
+4. Players with a `saves/overflow.dat`: told by the docs only, no in-game note; the line for the release notes waits
+   in RELEASE.md section 2 (section 9), the branch itself has no changelog entry.
 5. The discarded work (branches `feat-do-r1`, `fix-do-balance`, the worktrees `do-r1`, `dobal`, `_designs`, the
    local Data Overflow check scripts): untouched; the plan's recommendation is to keep them until this removal is
    merged and released, then archive `feat-do-r1` as a local tag and delete the rest. The owner decides.
@@ -112,8 +114,7 @@ is discarded too; its branches and drafts are not touched by this round (the own
 | C6 | docs: the four Data Overflow docs deleted, the living mentions updated, ARCHITECTURE.md "The host view", these notes |
 
 About 18,200 lines of code and tests and 3,700 lines of docs fewer. No changelog entry and no version bump here: both
-belong to the next release commit (its notes: "Data Overflow removed; saves/overflow.dat and settings.ini [overflow]
-stay on disk unused").
+belong to the next release commit; the notes' line waits in RELEASE.md section 2 (section 9).
 
 ## 7. Checks
 
