@@ -1,0 +1,366 @@
+// The pause menu's loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md): with the
+// game data (argument 1 or DW4_TEST_DATA), offline, scripted pads through the
+// START menu's Equipment > Weapon Slot page:
+//  - walk: dng101b1, a Device Folder weapon into socket 3 (its package loads
+//    at once, nothing is hung on the model), a swap of sockets 1 and 3 (the
+//    new weapon in hand: chips off, the "arms" line), Remove of socket 3,
+//    socket 1's Remove refused, the socket-1 weapon greyed while the edited
+//    socket is empty, an unusable weapon refused with call 130; the same pads
+//    twice give the same net fingerprints;
+//  - lab: stagml12, the Digi-Lab's equipment page (CtrlEquip mode 1) as
+//    before: no swaps, no package load, no "arms" line;
+//  - critique: stagml12, a pause equip into socket 3, then the lab's
+//    re-equip permutation and its leave without a change: the leave's
+//    PLAYERARMS finds the weapon's package (the "arms" line).
+#include "dw4/engine/engine.hpp"
+#include "dw4/engine/managers.hpp"
+
+#include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace dw4::engine;
+using dw4::PadSample;
+int checks{};
+void check(bool condition, const std::string& message) {
+    ++checks;
+    if (!condition) throw std::runtime_error(message);
+}
+
+std::filesystem::path card_dir() {
+    auto dir = std::filesystem::temp_directory_path() / "dw4_pause_loadout_tests_cards";
+    std::filesystem::create_directories(dir / "Card A");
+    std::filesystem::create_directories(dir / "Card B");
+    return dir;
+}
+
+// Every engine log line since the last take (the engine keeps the last 400;
+// deque references stay valid across push_back / pop_front).
+struct LogTap {
+    const std::string* seen{};
+    std::vector<std::string> lines;
+    void take(const Engine& engine) {
+        const auto& log = engine.log_lines();
+        auto it = log.begin();
+        if (seen)
+            for (auto at = log.begin(); at != log.end(); ++at)
+                if (&*at == seen) {
+                    it = std::next(at);
+                    break;
+                }
+        for (; it != log.end(); ++it) lines.push_back(*it);
+        if (!log.empty()) seen = &log.back();
+    }
+    bool has(const std::string& part) const {
+        for (const auto& line : lines)
+            if (line.find(part) != std::string::npos) return true;
+        return false;
+    }
+};
+
+struct Rig {
+    std::unique_ptr<Engine> engine;
+    LogTap tap;
+    std::vector<std::uint64_t> prints; // the net fingerprint after every press
+    GameSystem::PlayerSlot& p() { return engine->get<GameSystem>()->players[0]; }
+    void step(std::uint32_t buttons = 0) {
+        std::array<PadSample, 4> pads{};
+        pads[0].connected = true;
+        pads[0].buttons = buttons;
+        engine->step(pads);
+        if (!engine->held()) engine->traverse_scene();
+        tap.take(*engine);
+    }
+    // A press of 3 frames, then `wait` idle frames.
+    void press(std::uint32_t button, int wait = 40) {
+        for (int i = 0; i < 3; ++i) step(button);
+        for (int i = 0; i < wait; ++i) step();
+        prints.push_back(engine->net_fingerprint());
+    }
+    void presses(std::uint32_t button, int n, int wait = 20) {
+        for (int i = 0; i < n; ++i) press(button, wait);
+    }
+    bool window() { return engine->get<SubWindowManager>()->window_open(); }
+};
+
+void start(Rig& rig, const std::filesystem::path& data, const std::string& stage) {
+    rig.engine = std::make_unique<Engine>(data);
+    auto& engine = *rig.engine;
+    engine.set_card_root(card_dir());
+    CardSetting none;
+    none.mode = CardSetting::Mode::none;
+    engine.set_card_setting(0, none);
+    engine.set_card_setting(1, none);
+    engine.cheats() = Cheats{};
+    engine.cheats().fast_loading = true;
+    engine.cheats().god = true;
+    engine.set_port_events(false);
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].digimon = "p_agumon";
+    sys->players[0].joined = true;
+    for (std::size_t slot = 1; slot < sys->players.size(); ++slot) sys->players[slot].joined = false;
+    sys->ninzu = 1;
+    engine.request_stage(stage);
+    auto* models = engine.get<ModelCtrlManager>();
+    int frames = 0;
+    for (; frames < 6000; ++frames) {
+        rig.step();
+        const auto* self = models->player(0);
+        if (!engine.loading() && engine.stage_active() && self && self->generated) break;
+    }
+    check(frames < 6000, stage + ": the player is up");
+    for (int i = 0; i < 240; ++i) rig.step(); // (the stage's start demo)
+}
+
+std::string model_of(Engine& engine, const ItemDevice& d) {
+    return engine.get<DatabaseManager>()->text("weapon", d.record, "MODEL");
+}
+bool loaded(Engine& engine, const std::string& model) { return engine.get<WeaponManager>()->labels(model) != nullptr; }
+
+struct Picks {
+    int usable = -1, unusable = -1, chip = -1;
+};
+// A weapon Agumon (level 1, skill 1) can use whose model differs from the
+// three it starts with, one it cannot use, and a red (WU) chip.
+Picks pick(Rig& rig) {
+    auto& engine = *rig.engine;
+    auto* db = engine.get<DatabaseManager>();
+    auto& p = rig.p();
+    std::vector<std::string> models;
+    for (const auto& d : p.devices) models.push_back(model_of(engine, d));
+    Picks out;
+    const int species = p.stats.species;
+    for (int r = 1; r < db->rows("weapon") && (out.usable < 0 || out.unusable < 0); ++r) {
+        const auto soubi = std::uint32_t(db->number("weapon", r, "SOUBI").value_or(0));
+        const int skill = db->number("weapon", r, "SKILL").value_or(0);
+        const int need = db->number("weapon", r, "SKILLPOINT").value_or(0);
+        const std::string model = db->text("weapon", r, "MODEL");
+        if (model.empty() || r == 276) continue;
+        const bool fits = (soubi & (1u << species)) != 0;
+        const int level = skill >= 0 && skill < int(p.stats.skill.size()) ? p.stats.skill[std::size_t(skill)] : 0;
+        if (out.usable < 0 && fits && level >= need && std::find(models.begin(), models.end(), model) == models.end() &&
+            !loaded(engine, model))
+            out.usable = r;
+        if (out.unusable < 0 && !fits) out.unusable = r;
+    }
+    for (int r = 0; r < db->rows("abChip") && out.chip < 0; ++r)
+        if (db->number("abChip", r, "WU").value_or(0) != 0 && db->number("abChip", r, "TSUYOSA").value_or(0) > 0) out.chip = r;
+    check(out.usable > 0 && out.unusable > 0 && out.chip >= 0, "weapon and chip records to test with");
+    return out;
+}
+
+// The folder of the walk: 0-2 the start weapons (socketed), 3 the usable
+// weapon X, 4 the unusable U, 5 a red chip in socket 1's first pocket.
+Picks set_up(Rig& rig) {
+    const auto picks = pick(rig);
+    auto& p = rig.p();
+    check(p.devices.size() == 3 && p.power_socket == std::vector<int>({0, 1, 2}), "the start weapons in sockets 1-3");
+    p.devices.push_back({0, picks.usable, false, 0, 0});
+    p.devices.push_back({0, picks.unusable, false, 0, 0});
+    p.devices[0].rank = 2;
+    p.devices.push_back({3, picks.chip, true, 0, 0});
+    p.power_pocket[0] = 5;
+    rig.engine->get<GameSystem>()->recalc_player(*rig.engine, 0);
+    return picks;
+}
+
+namespace b = dw4::pad_button;
+
+// START > Equipment > Weapon Slot: the socket cursor on socket 1.
+void open_weapon_slot(Rig& rig) {
+    rig.press(b::start, 120);
+    check(rig.window(), "START opens the status window");
+    rig.press(b::a, 60); // Equipment
+    rig.press(b::a, 60); // Weapon Slot
+}
+
+// The walk of the pause menu; returns the final net fingerprints.
+std::vector<std::uint64_t> walk(const std::filesystem::path& data, bool report) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    const auto picks = set_up(rig);
+    auto& p = rig.p();
+    const std::string x = model_of(engine, p.devices[3]);
+    const std::string w1 = model_of(engine, p.devices[0]);
+    if (report) std::cout << "  walk: X record " << picks.usable << " (" << x << "), U record " << picks.unusable << ", chip " << picks.chip << '\n';
+    check(!loaded(engine, x), "X's package is not loaded before");
+
+    // 1. Socket 3 > Equip Weapon Unit. > X (line 3).
+    open_weapon_slot(rig);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);  // socket 3 > the action menu
+    check(rig.tap.has("Equip Weapon Unit") && rig.tap.has("Remove Equipment"), "the action menu is the lab's call 46");
+    rig.press(b::a, 60);  // Equip Weapon Unit. > the Device Folder
+    rig.presses(b::down, 3);
+    rig.tap.lines.clear();
+    rig.press(b::a, 90);  // X
+    check(p.power_socket == std::vector<int>({0, 1, 3}), "X in socket 3");
+    check(!p.devices[2].flag && p.devices[3].flag, "W3 back in the folder, X equipped");
+    check(loaded(engine, x), "X's package loads at once (socket 3)");
+    check(!rig.tap.has(" arms "), "no PLAYERARMS for socket 3");
+    check(p.stats.weapon_model == w1 && p.power_pocket[0] == 5, "the weapon in hand and its chip unchanged");
+
+    // 2. Socket 1 > Equip > X (socket 3's): the swap.
+    rig.presses(b::up, 2);
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.presses(b::down, 3);
+    rig.tap.lines.clear();
+    rig.press(b::a, 90);
+    check(p.power_socket == std::vector<int>({3, 1, 0}), "sockets 1 and 3 swapped");
+    check(p.devices[0].flag && p.devices[3].flag, "both stay equipped");
+    check(p.power_pocket[0] == -1 && !p.devices[5].flag, "socket 1 changed: its chip is off");
+    check(p.stats.weapon_model == x && p.weapons[0] == x, "X in hand");
+    check(rig.tap.has("player 0 arms " + x + ":"), "X hung on the model (the arms line)");
+
+    // 3. Socket 1 > Remove Equipment is refused; socket 3 > Remove.
+    rig.press(b::a, 40);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);
+    check(p.power_socket[0] == 3, "socket 1 is never removed");
+    rig.press(b::b, 40);  // back to the socket cursor
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 60);
+    check(p.power_socket == std::vector<int>({3, 1, -1}) && !p.devices[0].flag, "W1 removed from socket 3");
+
+    // 4. Socket 3 (empty) > Equip: X (socket 1's) is greyed, U is refused.
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.presses(b::down, 3);
+    rig.press(b::a, 40);
+    check(p.power_socket == std::vector<int>({3, 1, -1}), "socket 1's weapon does not leave socket 1 empty");
+    rig.press(b::down, 20);
+    rig.tap.lines.clear();
+    rig.press(b::a, 60);
+    check(rig.tap.has("cannot be equipped"), "U: \"This Item cannot be equipped.\" (call 130)");
+    check(p.power_socket == std::vector<int>({3, 1, -1}) && !p.devices[4].flag, "U changes nothing");
+    rig.press(b::a, 40);  // the message ends, the list again
+    rig.press(b::b, 60);  // the list closes
+    check(p.power_socket == std::vector<int>({3, 1, -1}), "B in the list changes nothing");
+    for (int i = 0; i < 6 && rig.window(); ++i) rig.press(b::b, 60);
+    check(!rig.window(), "the status window closes");
+    check(p.stats.weapon_model == x, "X still in hand");
+    return rig.prints;
+}
+
+// The Digi-Lab's equipment page: LABO in stagml12, Equipment > Weapon Slot.
+void open_lab_weapon_slot(Rig& rig) {
+    Packet labo;
+    labo.strings = {"LABO"};
+    labo.ints = {0};
+    rig.engine->messenger().send(*rig.engine, "SUBWND", std::nullopt, -1, "GENERATE", labo);
+    for (int i = 0; i < 150; ++i) rig.step();
+    check(rig.window(), "LABO opens the Digi-Lab");
+    rig.press(b::down, 30);
+    rig.press(b::a, 90); // Equipment
+    rig.press(b::a, 60); // Weapon Slot
+}
+
+void lab(const std::filesystem::path& data) {
+    Rig rig;
+    start(rig, data, "stagml12");
+    auto& engine = *rig.engine;
+    set_up(rig);
+    auto& p = rig.p();
+    const std::string x = model_of(engine, p.devices[3]);
+    open_lab_weapon_slot(rig);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);  // Equip Weapon Unit.
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);  // line 0: W1 (socket 1) is not selectable in the lab
+    check(p.power_socket == std::vector<int>({0, 1, 2}), "the lab offers no swaps");
+    rig.presses(b::down, 3);
+    rig.press(b::a, 90);  // X
+    check(p.power_socket == std::vector<int>({0, 1, 3}) && !p.devices[2].flag && p.devices[3].flag, "the lab equips X into socket 3");
+    check(!loaded(engine, x), "the lab loads no package (the stage reload does)");
+    check(!rig.tap.has(" arms "), "the lab sends no PLAYERARMS before its leave");
+}
+
+// The critique's case: the pause equip into socket 3 keeps the stage-load
+// invariant the lab's leave without a change relies on.
+void critique(const std::filesystem::path& data) {
+    Rig rig;
+    start(rig, data, "stagml12");
+    auto& engine = *rig.engine;
+    set_up(rig);
+    auto& p = rig.p();
+    const std::string x = model_of(engine, p.devices[3]);
+    open_weapon_slot(rig);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.presses(b::down, 3);
+    rig.press(b::a, 90);
+    check(p.power_socket == std::vector<int>({0, 1, 3}) && loaded(engine, x), "stagml12: X into socket 3 from the pause menu, loaded");
+    for (int i = 0; i < 6 && rig.window(); ++i) rig.press(b::b, 60);
+    check(!rig.window(), "the status window closes");
+    // The lab (no swaps): Remove X from socket 3, X into socket 1, W1 into
+    // socket 3.
+    open_lab_weapon_slot(rig);
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);  // socket 3
+    rig.presses(b::down, 2);
+    rig.press(b::a, 60);  // Remove Equipment
+    check(p.power_socket == std::vector<int>({0, 1, -1}), "the lab removes X from socket 3");
+    rig.presses(b::up, 2);
+    rig.press(b::a, 40);  // socket 1
+    rig.press(b::a, 60);  // Equip Weapon Unit.
+    rig.presses(b::down, 3);
+    rig.press(b::a, 90);  // X
+    check(p.power_socket == std::vector<int>({3, 1, -1}), "the lab equips X into socket 1");
+    rig.presses(b::down, 2);
+    rig.press(b::a, 40);  // socket 3
+    rig.press(b::a, 60);
+    rig.press(b::a, 90);  // W1 (line 0)
+    check(p.power_socket == std::vector<int>({3, 1, 0}), "the lab's permutation: X, W2, W1");
+    rig.press(b::b, 60);  // the socket cursor ends
+    rig.press(b::b, 90);  // the equipment page ends
+    rig.presses(b::down, 2, 30);
+    rig.tap.lines.clear();
+    rig.press(b::a, 90);  // Exit: no change by the lab's count, the message
+    for (int i = 0; i < 4 && rig.window(); ++i) rig.press(b::a, 90);
+    check(!rig.window(), "the lab closes without a stage change");
+    check(rig.tap.has("player 0 arms " + x + ":"), "the lab's leave hangs X on the model (its package is there)");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const char* env = std::getenv("DW4_TEST_DATA");
+        const std::filesystem::path data = argc > 1 ? argv[1] : env ? env : "";
+        if (data.empty() || !std::filesystem::exists(data)) {
+            std::cout << "pause_loadout: no game data, skipped\n";
+            return 0;
+        }
+        // The text trace (log lines only; the checks read the menu texts).
+#ifdef _WIN32
+        _putenv_s("DW4_TRACE_TEXT", "1");
+#else
+        setenv("DW4_TRACE_TEXT", "1", 1);
+#endif
+        const std::string only = argc > 2 ? argv[2] : "";
+        if (only.empty() || only == "walk") {
+            const auto first = walk(data, true);
+            const auto second = walk(data, false);
+            check(first == second, "the same pads twice: the same net fingerprints");
+            std::cout << "  walk: " << first.size() << " presses, equal fingerprints\n";
+        }
+        if (only.empty() || only == "lab") lab(data);
+        if (only.empty() || only == "critique") critique(data);
+        std::cout << "pause_loadout: " << checks << " checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "pause_loadout FAILED: " << error.what() << '\n';
+        return 1;
+    }
+}
