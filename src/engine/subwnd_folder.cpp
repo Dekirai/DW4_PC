@@ -340,6 +340,15 @@ struct CtrlFlag : Window {
 // ---------------------------------------------------------------------------
 // beNDMWStatusCtrlDisk (80389F0C): the disks, moved within the folder or
 // given to a partner.
+//
+// Port (docs/ROUND_PAUSE_LOADOUT_NOTES.md, stage 3): the disk menu is the
+// device menu's "Break / Sort / Give" (call 67 on the three-line frame; the
+// original's call 65 had "Sort / Give"), and Break throws disks away: none
+// left > "No disk " (call 141), the B. Pack and the Key Chain (records 10 and
+// 11, never in the ten shown slots) > "This Item cannot be damaged." (call
+// 145), one disk > the device menu's "Break Item?" (call 78) and its yes / no
+// (call 79) over the list, more > first "How many?" on the give's one-line
+// frame with its count picker (sub 9). Only original pack strings.
 // ---------------------------------------------------------------------------
 struct CtrlDisk : Window {
     int line{};                     // +84
@@ -347,6 +356,7 @@ struct CtrlDisk : Window {
     int target{};                   // +92
     std::vector<int> target_slots;  // +96: the same disk in each partner's folder
     int amount_max{};               // +104
+    int amount{};                   // port: the disks Break throws away
 
     GameSystem::PlayerSlot::Disk* partner_disk(Engine& engine, int index) {
         if (index < 0 || index >= int(partners.size()) || index >= int(target_slots.size())) return nullptr;
@@ -426,26 +436,26 @@ struct CtrlDisk : Window {
                 line = selection;
             }
             return;
-        case 3: // move / give
+        case 3: // break / move / give (the original: move / give, call 65 on SQ_2LINEOPEN)
             if (step == 0) {
                 marker_at(engine, "i_stcursor04", kOpen[std::clamp(line, 0, 11)], kListCursor);
                 auto& select = add_child<SelectE1>(engine);
-                select.count = 2;
+                select.count = 3;
                 select.position = kMenuCursor;
                 select.initial = 0;
-                select.open_model(engine, "i_stmenu02", 0, "SQ_2LINEOPEN", "SQ_CLOSE");
-                select.text(engine, "STWINFONT26", "font000", " ", "LEFT");
-                select.text(engine, "STWINFONT26", "font001", " ", "LEFT");
+                select.open_model(engine, "i_stmenu02", 0, "SQ_3LINEOPEN", "SQ_CLOSE");
+                for (const char* l : {"font000", "font001", "font002"}) select.text(engine, "STWINFONT26", l, " ", "LEFT");
                 mark();
                 set_step(1);
             }
             if (step == 1) {
-                text_script(engine, "txt_status.lua", 65);
+                text_script(engine, "txt_status.lua", 67);
                 set_step(2);
             }
             if (!child_done()) return;
-            if (selection == 1) set_sub(5);
-            else if (selection == 0) set_sub(4);
+            if (selection == 0) set_sub(8);
+            else if (selection == 1) set_sub(4);
+            else if (selection == 2) set_sub(5);
             else back_to_list(engine);
             return;
         case 4: // move to another slot
@@ -517,6 +527,110 @@ struct CtrlDisk : Window {
             }
             next_state(0);
             set_sub(1);
+            return;
+        case 8: // port: break
+            if (step == 0) {
+                if (own.count < 1) {
+                    add_message(engine, 141);
+                } else if (own.record == 10 || own.record == 11) {
+                    add_message(engine, 145);
+                } else if (own.count > 1) {
+                    set_sub(9);
+                    return;
+                } else {
+                    amount = 1;
+                    add_message(engine, 78);
+                    mark();
+                    set_step(2);
+                    return;
+                }
+                mark();
+                set_step(1);
+                return;
+            }
+            if (step == 1) {
+                if (child_done()) back_to_list(engine);
+                return;
+            }
+            if (confirm_break(engine, own, 2)) back_to_list(engine);
+            return;
+        case 9:
+            break_count(engine, own);
+            return;
+        }
+    }
+    // Port: "Break Item?" (call 78, acknowledged), then "Yes break this
+    // Item." / "No change Item." (call 79), from step `first`; true once
+    // answered, the disks gone on yes. (A gift from a partner can only raise
+    // the count while an own window is open online, SEAMLESS.md 5.3.)
+    bool confirm_break(Engine& engine, GameSystem::PlayerSlot::Disk& own, int first) {
+        if (step == first) {
+            if (!child_done()) return false;
+            auto& ask = add_child<SelectE0>(engine);
+            ask.mode = 79;
+            ask.count = 2;
+            mark();
+            set_step(first + 1);
+            return false;
+        }
+        if (!child_done()) return false;
+        if (selection == 0) own.count -= std::clamp(amount, 0, own.count);
+        return true;
+    }
+    // Port: the count to break on the give's one-line frame (give() steps
+    // 2-7): call 74's "How many?" (its "Give to? " line switched off, the
+    // partner row left empty), the disk's name, the count held and the
+    // count picker (ShopSelect52) from 1 to all.
+    void break_count(Engine& engine, GameSystem::PlayerSlot::Disk& own) {
+        auto* db = engine.get<DatabaseManager>();
+        switch (step) {
+        case 0:
+            model(engine, "i_stcursor04", 0, "SQ_CLOSE");
+            close_models(engine);
+            models.clear();
+            clear_lines(engine);
+            set_step(1);
+            return;
+        case 1:
+            set_step(2);
+            return;
+        case 2: {
+            amount_max = std::clamp(own.count, 1, 9);
+            open_model(engine, "i_stmenu02", 0, partner_frame("ITEM", 1), "SQ_CLOSE");
+            remember("STWINFONT39", "font000");
+            remember("STWINFONT39", "font001");
+            text_script(engine, "txt_status.lua", 74);
+            switch_line(engine, "STWINFONT39", "font000", false);
+            text(engine, "STWINFONT14", "font000", db ? db->text("conItem", own.record, "NAME") : std::string(), "LEFT");
+            text(engine, "STWINFONT38", "font000", digit(own.count), "CENTER");
+            text(engine, "STWINFONT38", "font001", "1", "CENTER");
+            auto& picker = add_child<ShopSelect52>(engine);
+            picker.mode = amount_max;
+            picker.position = {68.0f, -3.0f, 0.0f};
+            mark();
+            set_step(3);
+            last = amount_max - 1;
+            return;
+        }
+        case 3:
+            if (!child_done()) {
+                if (selection >= 0 && selection != last) {
+                    textset(engine, "STWINFONT38", "font001", digit(amount_max - selection));
+                    last = selection;
+                }
+                return;
+            }
+            if (selection < 0 || selection >= amount_max) {
+                set_sub(7);
+                return;
+            }
+            amount = amount_max - selection;
+            add_message(engine, 78);
+            mark();
+            set_step(4);
+            return;
+        default:
+            if (confirm_break(engine, own, 4)) set_sub(7);
             return;
         }
     }
