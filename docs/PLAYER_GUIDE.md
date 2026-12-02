@@ -17,7 +17,10 @@ style menu with the same settings, minus what only a PC has (window sizes,
 fullscreen, the keyboard bindings, Discord, the USB adapters, the command
 line); the GameCube save import is not on Android yet, the cloud backup is.
 Online play, LAN games and the cloud backup work as on the PC, together with
-PCs.
+PCs. An Android test build from before 0.2.3 (signed with a debug key) cannot
+be updated to the release: its owner moves to the release APK once, with a
+backup of the app's folder and an uninstall (the README's *Android* section,
+"Once, if you had a test build"); every later release installs over it.
 
 ## Contents
 
