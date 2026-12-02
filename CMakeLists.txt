@@ -280,6 +280,11 @@ if(BUILD_TESTING)
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
   target_link_libraries(dw4_tick_state_tests PRIVATE dw4_engine)
   add_test(NAME tick_state COMMAND dw4_tick_state_tests "${DW4_TEST_DATA}")
+  # The pause menu's loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md): the Weapon Slot page of the START menu
+  # with scripted pads (game data), and the Digi-Lab's page unchanged.
+  add_executable(dw4_pause_loadout_tests tests/pause_loadout_tests.cpp)
+  target_link_libraries(dw4_pause_loadout_tests PRIVATE dw4_engine)
+  add_test(NAME pause_loadout COMMAND dw4_pause_loadout_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
