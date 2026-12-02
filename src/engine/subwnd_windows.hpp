@@ -422,6 +422,10 @@ struct DeviceList : Window {
     bool unknown_disable{};          // +110 _isUnknownDisable
     bool auto_close = true;          // +111 _isAutoClose
     std::vector<std::uint8_t> decide; // +112 _decideList
+    // Port (the pause menu's loadout, SlotWindow::swap_candidates): folder
+    // indices enabled despite their equipped flag; empty for every list of
+    // the original (the Digi-Lab, shops, the bank).
+    std::vector<int> equipped_enable;
 
     static constexpr const char* lines[12] = {"font000", "font001", "font002", "font003", "font004", "font005",
                                                "font006", "font007", "font008", "font009", "font010", "font011"};
@@ -462,7 +466,9 @@ struct DeviceList : Window {
                     }
                 }
             }
-            if (equip_disable && d.flag) ok = false;
+            if (equip_disable && d.flag &&
+                std::find(equipped_enable.begin(), equipped_enable.end(), 12 * page + i) == equipped_enable.end())
+                ok = false;
             if (unknown_disable && unknown(d)) ok = false;
             if (unknown_enable) ok = unknown(d);
             decide.push_back(ok ? 1 : 0);
