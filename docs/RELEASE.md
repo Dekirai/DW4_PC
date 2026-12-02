@@ -67,7 +67,10 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    the draft may keep the placeholder or any date) and commit them
    with the versions: the game's in `CMakeLists.txt` (`project(DW4_PC VERSION
    ...)`, the only place of the game's version) and the server's (the release
-   number) in `server/DW4Online/Directory.Build.props`.
+   number) in `server/DW4Online/Directory.Build.props`. Lines that wait for
+   the next release's notes stand under *Waiting for the next release notes*
+   at the end of this section; the release commit moves them into the notes
+   and deletes them there.
 2. From a clean checkout whose `HEAD` is that commit: the main worktree on
    `main`, or the worktree of the release branch (the script takes
    `local/online_pins.txt` and `build/Release/_deps` from the checkout, else
@@ -155,6 +158,23 @@ number) other than the previous release's, and no existing
 `dist/DW4Online-<release>.zip` (a published server package is never rebuilt;
 `-SkipServer` when that package is this release's server, e.g. for a `-Build
 N` rebuild of the clients).
+
+**Waiting for the next release notes** (step 1: the release commit moves each
+item into `docs/changelog/<release>.txt` and deletes it here):
+
+- **Data Overflow removed** (docs/ROUND_REMOVE_DO_NOTES.md). The notes of the
+  first release without it say so and tell its players about their files,
+  for example: "Data Overflow (the survival mode) was removed. saves/overflow.dat
+  (with its .bak and .economy1) and the [overflow] line of settings.ini stay
+  on disk unused: the game no longer reads, changes or deletes them; keep or
+  delete them yourself." If that release is 0.2.2 itself, built again from a
+  commit without Data Overflow (the 0.2.2 draft signed from c26a1f2c never
+  published), `docs/changelog/0.2.2.txt` also loses its *Data Overflow
+  (survival mode), balance revision 2* item and the words "Data Overflow" in
+  the Android item's list of the app folder's files. If the signed 0.2.2
+  draft is published as it is (with the mode), the next release raises the
+  game's version above 0.47.0 (step 1), so no two published builds, one with
+  and one without the mode, share a version number.
 
 ## 3. What the run checks
 
