@@ -709,3 +709,63 @@ With a debug APK of this branch or the release candidate:
    stays read-only).
 10. Online only against a server at protocol 52: the live server (protocol
     50) does not take this build until it is updated.
+
+## 7. The review's findings
+
+The review of `1c20e268` named four findings, all minor and all in the
+documents; each was checked against the code first and all four were right.
+The fix is `f0563e0a`; no game or server code changed, only two tests.
+
+### 7.1 The findings and their fixes
+
+1. **PLAYER_GUIDE, *Equip Weapon Unit.***: the guide spoke of "the Device
+   Folder's weapons", but the socket's list (SlotWindow `open_list`, kind 0)
+   is the whole Device Folder as in the Digi-Lab: `DeviceList::page_lines`
+   lists every item of the page and only enables the kind, so boards,
+   accessories and chips stand greyed (CANCELCOLOR, decide 0) between the
+   weapons. The guide now says so. Test: ctest `pause_loadout`'s walk checks
+   that the socket's list sets the red chip's name on its line (font005) and
+   that A on that line changes nothing (no message, sockets, pockets and the
+   chip's flag unchanged, the window open).
+2. **Notes 6.4, points 5 and 8**: 0.2.1 plays LAN 43, not 44, and has no
+   APK (0.2.2 is skipped), so the refusal can only be tried with an older
+   PC build; point 8 now names the texts each side shows (a 0.2.1 host says
+   "Another program version.", which this build turns into "The host's game
+   is older than yours ..."; as the Thor's guest the PC gets the numbered
+   text and the Thor's lobby the refused-player note) and the numbers 43 or
+   44. The B. Pack and the Key Chain are never among the ten shown slots on a
+   normal save (3.1), so point 5 no longer asks the owner to try their
+   refusal; ctest `disks` covers it.
+3. **RELEASE.md, the quick-equip bullet**: it read as if Y put boards and
+   accessories on at once; Y opens the socket cursor, the Armor Slot or the
+   Sub Slot, A there equips and B goes back without a change (`add_quick_equip`,
+   SlotWindow sub 0 with `quick`), as the player guide already said. The
+   bullet now says that. ctest `quick` already checks both (Y on a board opens
+   the Armor Slot, B at the Sub Slot changes nothing).
+4. **Server README, `/world/enter`**: "426 below 51" after the bump to 52;
+   `VersionGate` refuses below `max(MinimumProtocol, WorldProtocol.Version)`
+   = 52. The row says 52 now. Test: `WorldDomainTests
+   .The_readme_names_the_protocol_floor_in_code` reads the README (copied
+   into the test output like the other data files) and ties the row's
+   `protocol (N)` and its 426 floor to `WorldProtocol.Version`, and checks
+   the gate at that number and one below. With the old "below 51" put back
+   for a moment the test failed ("Sub-string not found"), with 52 it passes.
+
+### 7.2 Checks
+
+Behind the load gate, idle priority (`build/pl/fix.sh`, `bldf.cmd`).
+
+- **Server**: the offline restore from the local packages folder and the
+  unit tests: 719 of 719 (718 before, plus the README test).
+- **ctest `pause_loadout`** (a fresh `dev` tree, the test's target only):
+  349 checks passed (345 before: two new checks in each of the walk's two
+  runs), the walk's two runs give the same net fingerprints. The build had
+  no error and no warning in a line of this branch (the fresh tree lists
+  the engine's old `getenv` C4996 warnings and one C4457 in `assets.cpp`).
+  The first run of the new chip check failed on the test itself: the text
+  trace writes the name's Shift-JIS marks as `<hex>`, so the check now looks
+  for the name's longest ASCII run ("PWR Medal").
+- **Not run again**, since no source of the game, the engine or the server
+  changed (only the two test files and documents): the `rel` build, the full
+  ctest, det.sh, st, the scripted walks, LAN and online loopbacks and
+  pictures. The game binary is stage 6's (`f8cfc3cc`).
