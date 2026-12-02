@@ -1033,7 +1033,13 @@ cursors still read the member's pad.
   a separate peek pass after the step's simulation traversal when it has
   something to leave out). The sound effects a scope starts play only on its
   member's machine (`SoundManager::set_listener_slot`; the simulation state
-  stays the same everywhere).
+  stays the same everywhere). So do the sounds of the member's copies: a
+  copy cues the original's SE set (`SoundManager::action_started` looks the
+  set up under the original's name), and the sounds its updates start
+  outside the scope (the models' sound subcommands, the cursors' CURSOR_NG)
+  belong to its member (`SoundManager::OwnSounds`, the slot of the copy's
+  name). Before the fix of 2026-12-02 (docs/ROUND_FIX_OWS_NOTES.md) an own
+  window's cursor, decide and cancel sounds never started.
 - *Membership and exits.* An own window or scene holds up neither LEAVE nor
   JOIN (`membership_safe` counts only the unscoped demo works and the
   original program): a member joins while another has its menu open, and the

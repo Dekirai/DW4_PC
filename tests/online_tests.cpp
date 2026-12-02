@@ -1835,6 +1835,18 @@ void data_scenarios(const std::filesystem::path& data) {
             dw4::engine::Vec3f one_at{};
             std::uint64_t enemies_at{};
         } seen;
+        // Every sound the game starts (fix-own-window-sound), with its first
+        // frame, the member it belongs to (the owners the output's filter
+        // reads, SoundManager::held_sounds) and whether an instance cursor (an
+        // original's, not a member's copy "name@slot") ran then.
+        struct Started {
+            std::uint64_t frame{};
+            std::string name;
+            int owner = -1;
+            bool instance_cursor{};
+        };
+        std::vector<Started> started;
+        std::set<std::uint64_t> started_serials;
         auto enemies = [](Engine& engine) {
             std::uint64_t h = 0;
             if (const auto* models = engine.get<ModelCtrlManager>())
@@ -1844,6 +1856,13 @@ void data_scenarios(const std::filesystem::path& data) {
             return h;
         };
         s6.observe = [&](Engine& engine, std::uint64_t frame) {
+            if (const auto* sound = engine.get<SoundManager>()) {
+                bool instance_cursor = false;
+                if (const auto* selects = engine.get<SelectCtrlManager>())
+                    for (const auto& open : selects->open_selects()) instance_cursor = instance_cursor || Engine::own_copy_slot(open.name) < 0;
+                for (const auto& held : sound->held_sounds())
+                    if (started_serials.insert(held.serial).second) started.push_back({frame, held.name, held.owner, instance_cursor});
+            }
             auto* models = engine.get<ModelCtrlManager>();
             const auto* one = models ? models->player(1) : nullptr;
             if (frame == open0 + 60) {
@@ -1884,6 +1903,57 @@ void data_scenarios(const std::filesystem::path& data) {
         check(seen.both, "own menus: two windows at once");
         check(seen.joined_in_menus && !a6.applied.empty() && a6.applied[0].frame < open1 + 120, "own menus: a member joins while both are open");
         check(seen.closed && seen.control_back, "own menus: both close, both players take their pads again");
+        // The windows' sound effects (fix-own-window-sound, 2026-12-02): the
+        // cues of the window models' SE sets (beSeInfo: the frames' and the
+        // menu's WINDOW_OPEN / WINDOW_CLOSE, the cursor's CURSOR_MOVE /
+        // CURSOR_DECIDE / CURSOR_CANCEL) start for a member's own copies as
+        // for the originals and belong to that member, none of them to the
+        // instance; the output's filter (heard_here, with the owners the game
+        // gave them) plays each on its member's machine alone and every sound
+        // offline. (Before, a copy "name@slot" found no SE set: an own window
+        // was silent on every machine, host, guest and alone.) A cursor sound
+        // of the instance comes only from an instance cursor (here the
+        // joiner's digivolution prompt, the shared overlay i_zzstchgwn).
+        auto names_of = [&](int owner, std::uint64_t from, std::uint64_t to) {
+            std::set<std::string> names;
+            for (const auto& s : started)
+                if (s.owner == owner && s.frame >= from && s.frame < to) names.insert(s.name);
+            return names;
+        };
+        const auto own0 = names_of(0, open0, open0 + 900), own1 = names_of(1, open1, open1 + 900);
+        std::cout << "  window sounds: slot 0";
+        for (const auto& n : own0) std::cout << ' ' << n;
+        std::cout << "; slot 1";
+        for (const auto& n : own1) std::cout << ' ' << n;
+        int cursor_instance = 0, window_sounds = 0;
+        std::cout << "; instance:";
+        for (const auto& s : started) {
+            if (s.owner >= 0) ++window_sounds;
+            if (s.owner < 0 && s.frame >= open0 && s.frame < open1 + 1100 && s.name.starts_with("CURSOR_") && !s.instance_cursor) {
+                ++cursor_instance;
+                std::cout << ' ' << s.name << '@' << s.frame;
+            }
+        }
+        std::cout << "; " << window_sounds << " own sounds, " << cursor_instance << " cursor sounds of the instance without an instance cursor\n";
+        for (const char* cue : {"WINDOW_OPEN", "CURSOR_DECIDE", "CURSOR_CANCEL", "CURSOR_MOVE", "WINDOW_CLOSE"}) {
+            check(own0.contains(cue), std::string("own menus: slot 0's window starts ") + cue + " as slot 0's own");
+            check(own1.contains(cue), std::string("own menus: slot 1's window starts ") + cue + " as slot 1's own");
+        }
+        check(cursor_instance == 0, "own menus: no own window's cursor sound belongs to the instance (heard on every machine)");
+        {
+            SoundManager output;
+            bool filtered = window_sounds > 0;
+            for (const auto& s : started) {
+                if (s.owner < 0) continue;
+                for (int listener = 0; listener < 4; ++listener) {
+                    output.set_listener_slot(listener);
+                    filtered = filtered && output.heard_here(s.owner) == (s.owner == listener) && output.heard_here(-1);
+                }
+                output.set_listener_slot(-1);
+                filtered = filtered && output.heard_here(s.owner);
+            }
+            check(filtered, "own menus: the output plays a window's sounds on its member's machine alone (every sound offline)");
+        }
         const auto b6 = run_scenario(data, s6, &a6.applied);
         check(compare(a6, b6, s6.name) == a6.fingerprints.size(), "own menus: the second engine agrees");
         const auto c6 = run_joiner(data, s6, a6);
