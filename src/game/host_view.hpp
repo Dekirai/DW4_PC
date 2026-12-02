@@ -1,15 +1,12 @@
 #pragma once
 
-// The host's parts that work on any engine (docs/SURVIVAL.md 13.3, round O1a
-// lane A): the window's events, this machine's controllers and keyboard as
-// pads, the sound output, the picture (draw list, smooth motion, the
-// renderer, name tags, films, the kept picture), the ImGui frame around it
-// and the F1 menu's settings sections. game_main's loop calls them with the
-// story engine exactly as before (the statements moved out of run() in
-// their order, nothing else changed); the Data Overflow run loop
-// (overflow_host.hpp) calls the same functions with its own engine, so
-// texture packs, widescreen, smooth motion, name tags and the F1 settings
-// never drift apart between the two loops.
+// The host's shared parts (round O1a lane A; docs/ARCHITECTURE.md "The
+// host view"): the window's events, this machine's controllers and keyboard
+// as pads, the sound output, the picture (draw list, smooth motion, the
+// renderer, name tags, films, the kept picture, the online ghost figures),
+// the ImGui frame around it and the F1 menu's settings sections.
+// game_main's loop calls them with the story engine (the statements moved
+// out of run() in their order, nothing else changed).
 
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
@@ -88,7 +85,7 @@ struct PictureState {
     int last_picture_slot = -1; // Engine::picture_slot of the last picture (smooth motion restarts on a change)
     // A picture's list and shadow with the story's ghost figures in
     // (present_scene's copies; kept here, as the renderer keeps the shadow's
-    // address). Empty in a Data Overflow run.
+    // address).
     std::vector<engine::DrawItem> ghost_items;
     engine::ShadowFrame ghost_shadow;
     // The engine's documents as last handed to the renderer for texture
@@ -100,21 +97,16 @@ struct PictureState {
 
 // The story loop's online presentation for present_scene (round 60's ghost
 // figures, docs/SEAMLESS.md 12): the room members' figures and their presence
-// samples of this pass. A Data Overflow run passes none: nothing online
-// reaches a run (OVERFLOW_HOST.md 3).
+// samples of this pass.
 struct RemotePresentation {
     GhostFigures* ghosts = nullptr;                             // drawn into a copy of the picture's list and shadow
     const std::vector<online::RemoteSample>* samples = nullptr; // the remote tags stand where their figures do
     std::optional<engine::Vec3f> own_position;                  // this machine's player (the figures' camera fade)
     double* cost_max = nullptr;                                 // DW4_TRACE_GHOSTS: the figures' own milliseconds a pass
-    // Data Overflow's lobby (round O1b): the NPC and the dialog's 2D items,
-    // drawn like the figures into the copy at the present's own time.
-    std::function<void(std::vector<engine::DrawItem>&, engine::ShadowFrame*, const engine::FrameCamera&, double)> overlay;
 };
 
 // The window, its renderer, the sound output, the controllers, the F1 menu's
-// state and the pictures' state of the process: one for the story engine
-// and every Data Overflow run.
+// state and the pictures' state of the process (one, for the story engine).
 struct HostView {
     HostView(Settings& host_settings, const DevPresent& host_dev) : settings(host_settings), dev(host_dev) {}
     HostView(const HostView&) = delete;
@@ -135,8 +127,9 @@ struct HostView {
     const char* audio_dump_path = nullptr;
     bool audio_mix = false;
     std::vector<std::int16_t> audio_dump;
-    // The host's own gain on top of the volume setting (the Data Overflow
-    // fades); at 1 the mix is the one before it existed.
+    // The host's own gain on top of the volume setting: 0 mutes the game
+    // (behind Play's loading cover, a focus pause); at 1 the mix is the
+    // volume setting's alone.
     float gain = 1.0f;
 
     // Controllers; after a menu closed the game's pad waits until every

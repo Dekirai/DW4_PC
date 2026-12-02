@@ -480,7 +480,7 @@ void mix_audio(HostView& view, engine::Engine& engine, int frames) {
     // Master volume (settings.ini [audio] volume, percent).
     if (view.settings.volume < 100)
         for (auto& sample : pcm) sample = std::int16_t(int(sample) * view.settings.volume / 100);
-    // The host's fades (Data Overflow); never below 1 otherwise.
+    // The host's mute (HostView::gain: the title's cover, a focus pause).
     if (view.gain < 1.0f) {
         const float gain = std::max(view.gain, 0.0f);
         for (auto& sample : pcm) sample = std::int16_t(float(sample) * gain);
@@ -641,16 +641,6 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         if (remote->cost_max)
             *remote->cost_max =
                 std::max(*remote->cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
-    }
-    if (remote && remote->overlay && engine.presenting()) {
-        if (frame_items != &ghost_items) {
-            ghost_items = items;
-            ghost_shadow = shadow;
-        }
-        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        remote->overlay(ghost_items, &ghost_shadow, camera, now);
-        frame_items = &ghost_items;
-        frame_shadow = &ghost_shadow;
     }
     renderer->set_shadow(frame_shadow);
     int width = 0, height = 0;
