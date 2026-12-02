@@ -845,7 +845,6 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ram.label.clear();
         ram.effects.clear();
         ram.hitboxes.clear();
-        ram.port_hitboxes.clear();
         ram.sounds.clear();
         ++ram.hitbox_generation;
         // beNDMWMdlPEBaseInfoWork (players and enemies, 803398B0) holds the

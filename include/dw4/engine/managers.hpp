@@ -1827,30 +1827,8 @@ public:
             float delay{}, end{}, elapsed{};
             Vec3f offset{}, size{};
             bool started{};
-            // Data Overflow (H6, port_hitbox only): the tag its hits carry
-            // (ModelScriptContext::port_tag) and the aim: the box turned to
-            // the world yaw `yaw` (atan2(dx, dz) of the bearing, radians)
-            // instead of the model's, pushed `shift` units along it.
-            std::int32_t tag{};
-            bool aimed{};
-            float yaw{}, shift{};
-            // A port box strikes each target once (a sequence's box hits again
-            // whenever the target's reaction lets it; `repeat` keeps that, a
-            // PCBA body box's push) and, with max_targets above 0, at most
-            // that many targets (the Art's "pierces").
-            bool repeat{};
-            int max_targets{};
-            std::vector<std::pair<std::string, int>> struck;
-            // The boxes of one Art strike share their struck targets: a
-            // target inside several of them is struck once (null: the box's
-            // own list).
-            std::shared_ptr<std::vector<std::pair<std::string, int>>> shared_struck;
         };
         std::vector<Hitbox> hitboxes;
-        // Data Overflow (H6): the run's port hitboxes (an Art's boxes). They
-        // belong to no sequence: a sequence start keeps them (the Digimon
-        // walks on), a GENERATE drops them. Empty in every other engine.
-        std::vector<Hitbox> port_hitboxes;
         // Effect subcommands (SETEFFECT, 80310B50 / start 80310340).
         struct Effect {
             std::string model, sequence;
