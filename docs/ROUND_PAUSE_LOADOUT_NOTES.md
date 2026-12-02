@@ -182,3 +182,98 @@ German rows already in the fan catalog).
   the release notes.
 - Stage 5: the quick equip with Y in the Device Folder list (one new hint
   string, the Y button's glyph bytes in the game string).
+
+## 2. Stage 2: the protocols
+
+An old and a new build read the same pads differently on START > Equipment >
+Weapon Slot, so the protocols go up together, on the PC and Android alike
+(decision 5a); nothing on the wire changes.
+
+### 2.1 The changes (`e027b767`, `a65a6d46`)
+
+- **LAN protocol 45** (`netplay.cpp` `kProtocol`) and **online protocol 52**
+  (`online_run.hpp` `kOnlineProtocol`), each with its history comment.
+- **The server**: `WorldProtocol.Version` 52 (the version gate's floor in code
+  and the relay's handshake, `Wire.WorldProtocol`), the relay's handshake
+  comment, the production example's `Play:MinimumProtocol` /
+  `CurrentProtocol` 52. The server version and the release numbers are left
+  to the integration.
+- **Tests**: `online_cpu_gate` and `netplay` at LAN 45 (a guest of LAN 44,
+  game 0.47.0, is told to update and the host's waiting line names it; a
+  host of LAN 44 names the versions to this build's guest, a raw socket
+  playing that host byte for byte); the server's protocol tests at 52 (51 is
+  refused by the version gate, the login, `/world/enter` and the relay's
+  handshake); the e2e relay spike test, the WinHTTP test client, `run.py`'s
+  fake world clients, `character_test.py` and the det51 scenarios D51a /
+  D51b at 52.
+- **Online scenario 6b** (`tests/online_tests.cpp`, in process, the online
+  rules): two members in dng101b1; slot 0 opens its own status window and on
+  Equipment > Weapon Slot equips a Device Folder weapon into socket 3 (its
+  package loads at once and is journaled as a topology entry) and swaps
+  sockets 1 and 3 (the weapon in hand changes) while slot 1 plays on; the
+  window closes. A second engine replaying the run and a joiner restored
+  after the swap stay equal. `Scenario` got an `edit` hook: the same change
+  on every engine before a step (here the member's folder weapon).
+- **Docs**: DEPLOY.md section 9.5 (the settings 52, the update order, the
+  way back), the server README, RELEASE.md (the next release's protocols 52
+  and 45), PLAYER_GUIDE's protocol lines, SEAMLESS's old-clients row,
+  ANDROID.md.
+- For the integration: RELEASE.md (`-PreviousProtocol 50` "only for 0.2.2")
+  and DEPLOY.md 9.4 ("The client release 0.2.2") still describe the skipped
+  0.2.2; with 0.2.3 a server goes from 0.2.1's protocol 50 straight to 52,
+  so sections 9.4 and 9.5 apply together.
+
+### 2.2 Checks
+
+Behind the load gate, idle priority, hidden and muted; scripts and logs in
+the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
+
+- **Builds**: `rel` (game md5 `ae535c6b`) and `dev`, no errors.
+- **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
+  `396cb219`. **The save state suite**: 17 of 17.
+- **ctest** (`dev`): 86 of 87 with the first version of scenario 6b, whose
+  joiner check failed only on its own threshold (the join at step 2,820 left
+  780 steps to compare, the check wanted more than 1,000); the run was
+  lengthened to 4,000 steps and `online` passed alone (40,257 checks). Among
+  the 86: `online_cpu_gate`, `netplay`, `pause_loadout`, `tick_state`.
+- **Scenario 6b's numbers**: the folder weapon record 25 (`w_sword01`), its
+  package not loaded before and loaded after the equip, one package entry in
+  the journal, the swap puts it in hand, the window closes; the second
+  engine agrees on every step, the joiner on the 1,180 steps after the swap.
+- **LAN loopback with the equip** (`lan.sh`, two hidden `rel` games on port
+  61161, 4,100 frames; the host starts dng101b1 directly with fast loading,
+  its player 1 plays stage 1's walk script: a folder weapon into socket 3,
+  the swap of sockets 1 and 3, Remove, the refusal "This Item cannot be
+  equipped."; both games with the same `DW4_DEVICES`, the fingerprint trace
+  every 60 frames and the text and select traces): the guest started as
+  player 2; host and guest wrote the same 715 trace lines (no difference),
+  "player 0 arms w_axe01" at frame 2,324 and the refusal at 3,324 on both,
+  68 fingerprint lines identical (md5 `729379e4`), the final fingerprint
+  `f5bff737a46427ad` on both, no desync. Three pictures of the guest (the
+  host's Device Folder list with the preview, the swap candidate, the field
+  with the axe in hand) looked at and deleted.
+- **Mixed protocols** (the baseline `c26a1f2c` game, LAN 44): this host and
+  the old guest: the guest stops with "Rejected: Your game is older than the
+  host's: update it to play together (LAN version 44, the host's 45).", the
+  host's line "Waiting for players: 1 of 2. A player with an older game
+  could not join: it needs an update (LAN version 44, yours 45)." until
+  "Nobody joined in time."; the old host and this guest: the guest stops
+  with "Rejected: The host's game is older than yours: the host needs an
+  update to play together (LAN version 45, the host's 44).", the old host's
+  line "A player with a newer game could not join: update this game to play
+  together (LAN version 45, yours 44).".
+- **The server** (`srv.sh`): restore from the global packages folder only
+  (offline); unit tests 718 of 718; integration tests with an own mysqld
+  (loopback, its own data folder, shut down afterwards): 155 passed, 3
+  skipped (the C++ WinHTTP client and certificate store tests, as in
+  int-022), 0 failed. A first integration run skipped a fourth test, the
+  relay spike test, because its Python path was not set; the second run
+  had it.
+
+### 2.3 Not done in this stage
+
+- The online loopback against a local `DW4_ONLINE_DEV` server (run.py) with
+  the equip at protocol 52: stage 6, as the design plans.
+- Scenarios D51a / D51b (they need a 0.2.1 game or server) and the WinHTTP
+  test client (not built) were only edited, not run.
+- The Android build: stage 6.
