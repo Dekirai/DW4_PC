@@ -3,8 +3,8 @@
 revision	44d775ae069c5db812a68ceee24e2cd373880387a5f7b326363b8af45f49ede4
 disc	SLES_534.05
 dbstage	dng101b1
-fan	de	980b73d0b963eea79d9b9fd8f0828879a7bdee807d021a84cc1857496666cc65
-language	de	de-pal	Deutsch (PAL)	ger	4544	9fd8a5e1eb4c9786016b4435059884538d2c79ddff601905e1fcc435179bb7bb
+fan	de	16019b14a4c9cdeee5c3c814bd5e37e8374ee5beab7d64a4e09ed82aeaa6cba7
+language	de	de-pal	Deutsch (PAL)	ger	4545	6015e3913c2f9378af278ee0709d83e6b291773c5a7cfe6a461bdef5f8e8f305
 language	es	es-pal	Español (PAL)	spn	4328	9183351c9b32cc97d01553ae26f9c75acc5946dd312733b0688e36e74d546f54
 language	it	it-pal	Italiano (PAL)	ita	4400	bdd26b6c261825f1fc48a5e30b36ebb968199b768b1ffec53fbad3c9aee12ee7
 row	lang	id	english_hash	source	base_hash	edits	flags	result_hash	ps2_english_hash
@@ -4552,6 +4552,7 @@ row	de		e2c86f675812d488	fan	-		-	-	-
 row	de		5fba29495fa0be5c	fan	-		-	-	-
 row	de		28186fe612051fb5	fan	-		-	-	-
 row	de		ab6378f0885bfb60	fan	-		-	-	-
+row	de		3d746c6d9dab9278	fan	-		-	-	-
 row	es		aa0fa8b0d4722ac9	dng101b1/mswk62009	-			03088aa8236cca87	=
 row	es		d60f82d5677636dd	dng101b1/mswk67043	-			d97a35c3e4e12b67	=
 row	es		d081659f2c3b44b3	dng101b1/mswk67044	-			46c65142f6cc0cdd	=

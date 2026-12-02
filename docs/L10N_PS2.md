@@ -432,7 +432,7 @@ list has three more entries:
 
 | Entry | Code | Rows (owner's disc) | Where the disc has no usable text |
 | --- | --- | ---: | --- |
-| Deutsch (PAL) | `de-pal` | 4,544: 4,377 official, 167 fan | the DW4_PC fan translation's row (`lang/de/game.tsv`) |
+| Deutsch (PAL) | `de-pal` | 4,545: 4,377 official, 168 fan | the DW4_PC fan translation's row (`lang/de/game.tsv`) |
 | Español (PAL) | `es-pal` | 4,328 official | English |
 | Italiano (PAL) | `it-pal` | 4,400 official | English |
 
@@ -554,11 +554,17 @@ rule, `scripts/lang_rules.ps1` `Test-PackagedPalMap`, checks the same and the
 committed bytes). The map follows the shipped fan translation: after a new
 `data/lang/de/game.tsv` the owner runs it again (a minute).
 
-On the owner's disc (corpus `44d775ae...`, fan file `980b73d0...`, the 5
+On the owner's disc (corpus `44d775ae...`, fan file `16019b14...`, the 5
 overrides and 19 glossary rules of section 7): German 4,377 official rows
-(4,348 texts and 29 id rows) and 167 fan rows, 37 of them with glossary
+(4,348 texts and 29 id rows) and 168 fan rows, 37 of them with glossary
 terms as disc pieces; Spanish 4,328 rows (41 id rows), Italian 4,400 (40);
-the map 898,525 bytes, 13,272 rows.
+the map 898,563 bytes, 13,273 rows. (Release 0.2.3, int-023: the fan file
+of feat-de-022's map, `980b73d0...`, gained the pause Device Folder's hint
+"Select an Item. {Y} Equip", a text the port composes and the disc does not
+have; the map was made again and differs from the earlier one only by the
+`fan` and the German `language` line and that fan row at the German rows'
+end. Spanish and Italian show the English hint, as every text their disc
+lacks. The rows of the earlier map are 4,544 German, 167 of them fan.)
 
 ### The code
 
