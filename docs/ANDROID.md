@@ -528,8 +528,6 @@ Findings for phase B:
   checks them). `dw4_game` also gets
   `-Wno-error=format-security` (the NDK's default error; the F1 menu's
   wrapped text helpers pass literal formats through a variadic lambda).
-- Data Overflow builds unchanged (it reaches the paths through
-  `program_dir()`, which is `app_root()` now).
 
 ### Floating-point environment
 
@@ -1186,9 +1184,8 @@ changed on this branch).
   libraries). Without that, r25c's segment p5 on the emulator left the PC's
   course at frame 3,796 (the player's yaw one float ulp apart after a stick
   from Bionic's `sin` / `cos`), with the steering fixed at frame 138,300.
-- **Not on the MSL path**: Data Overflow (`src/engine/overflow`, paused: 30
-  host libm calls; its runs are not cross-platform equal until they are
-  routed), the renderer and other presentation (the free camera, ghost
+- **Not on the MSL path**: the renderer and other presentation (the free
+  camera, ghost
   figures and their probes, the presence yaw, engine_adapter's replay
   benchmark pads).
 - **`std::hash`** differs between MSVC's STL (FNV-1a) and libc++: the det
@@ -1399,7 +1396,7 @@ are unchanged (their arguments stay below 2e5).
 **Float-to-integer conversions outside the Lua bridge.** Every
 `FloatingToIntegral` conversion of `dw4_core`, `dw4_engine` and `dw4_online`
 from clang's AST (`work/c2/f2i_scan.py`, local: 97 sites; Data Overflow's
-36 left alone, paused). Routed through `sim::to_i32` / `to_i64` (fctiwz:
+36 left alone, the mode since removed). Routed through `sim::to_i32` / `to_i64` (fctiwz:
 truncated, saturated, NaN INT_MIN; the plain cast's result everywhere
 inside the range): the Lua arguments taken as ints (GameSystem's
 `arg_int`, the MAT slot and mask, the exit ports' point, `strfind`'s
@@ -1457,12 +1454,12 @@ stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
   (6.12 in docs/SEAMLESS.md), with the S4 lane's two-machine test kit (the
   cost of the MSL path: measured in lane C2, "Phase C leftovers of the
   determinism").
-- Data Overflow (paused) still calls the host libm in 30 places.
+- Data Overflow's 30 host libm calls: gone with the mode (removed later).
 - `__kernel_rem_pio2` (arguments beyond `2^20 pi / 2`) is not transcribed.
   (Done in lane C2.)
 - Float-to-integer conversions outside the Lua bridge were not audited one
   by one (UBSan found none out of range on the routes above). (Done in lane
-  C2, but Data Overflow's: paused.)
+  C2; Data Overflow's went with the mode.)
 - In-game parity on the Thor (C3), the lower screen (E) and online on
   Android (D) are not part of this branch.
 
@@ -2010,8 +2007,7 @@ lane's `dw4_det` builds and runs with them (checked below).
   not checked yet.
 - The online screens' text size on the Thor (24 px, sized by the window's
   height): the owner's judgement.
-- Determinism leftovers: Data Overflow (paused) still calls the host libm
-  in 30 places; `__kernel_rem_pio2` is not transcribed (an exact IEEE
+- Determinism leftovers: `__kernel_rem_pio2` is not transcribed (an exact IEEE
   remainder instead); float-to-integer conversions outside the Lua bridge
   are not audited one by one (UBSan found none out of range).
 - Not phase C: online on Android (phase D), the lower screen (phase E).
@@ -2141,7 +2137,7 @@ switches and checks. In short:
   (`menu_ops.hpp`, `f1_actions.hpp`): nothing new in settings.ini, saved when
   the menu closes and in the lifecycle as before. Only what makes sense on
   Android: no window size, Discord, keyboard bindings, Wii U / GameCube
-  adapter switches, texture dumps or Data Overflow switches; the GameCube
+  adapter switches or texture dumps; the GameCube
   save import waits for `content://` support.
 - It shows on the top screen and in the lower screen's Menu panel (the same
   page and row on both); the panel's own header has *Close menu*.
@@ -2169,9 +2165,8 @@ switches and checks. In short:
   only; elsewhere the guard does nothing until phase B's platform-neutral
   `FpEnvGuard` (FPCR on AArch64) replaces it. The PC build is unchanged
   (`tests/online_tests.cpp` guards its MXCSR test the same way).
-- Two warnings remain: `src/sndf.cpp:249` (missing field initializer) and
-  `src/engine/overflow/director.cpp:678` (switch without every enumerator;
-  Data Overflow, paused).
+- One warning remains: `src/sndf.cpp:249` (missing field initializer); the
+  second, in Data Overflow's director, went with the mode.
 - The game layer (`src/game`, the 48 sources of `dw4_game`) passes
   `-fsyntax-only` for arm64-v8a against the SDL3, imgui, pl_mpeg, stb and zstd
   headers without errors (warnings: `achievements.cpp:499` switch,
@@ -2327,9 +2322,6 @@ checklist below is open.
   overlay at 250 % on the top screen), and an F1 menu shown on the lower
   screen moves back into the window (`menu: back in the window (no second
   screen)`).
-- **Not drawn during a Data Overflow run** (paused mode; its loop does not
-  call the lower frame): the lower screen keeps its last picture until the
-  story loop runs again.
 
 Test switches (presentation only, listed in `online_presentation_env`):
 `DW4_SCREEN2_OVERLAY=1`, `DW4_SCREEN2_TAB=status|online|menu`,
@@ -2483,7 +2475,6 @@ reading them again after switching Focus Mode tells which key is which
   visibility) was not run against a server (no test server in this lane);
   it reads the same lobby and `RoomLive` facts as F1 > Online. Online on
   Android itself is phase D.
-- The Data Overflow loop (paused) does not draw the lower screen.
 
 ## The player's side integrated (14.11.2026)
 

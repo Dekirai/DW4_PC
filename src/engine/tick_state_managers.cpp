@@ -734,31 +734,19 @@ void hitboxes(TickArchive& a, std::vector<ModelCtrlManager::ModelRam::Hitbox>& b
         a.io(b.offset);
         a.io(b.size);
         a.io(b.started);
-        a.io(b.tag);
-        a.io(b.aimed);
-        a.io(b.yaw);
-        a.io(b.shift);
-        a.io(b.repeat);
-        a.io(b.max_targets);
-        a.io(b.struck);
-        // The shared struck list (one Art strike): the first box that holds
-        // it, -1 none, -2 this box (its contents follow).
-        std::int32_t share = -1;
-        if (!a.reading() && b.shared_struck) {
-            share = -2;
-            for (std::size_t j = 0; j < i; ++j)
-                if (boxes[j].shared_struck == b.shared_struck) {
-                    share = std::int32_t(j);
-                    break;
-                }
-        }
-        a.io(share);
-        if (share == -2) {
-            if (a.reading()) b.shared_struck = std::make_shared<std::vector<std::pair<std::string, int>>>();
-            a.io(*b.shared_struck);
-        } else if (a.reading()) {
-            b.shared_struck = share >= 0 && std::size_t(share) < i ? boxes[std::size_t(share)].shared_struck : nullptr;
-        }
+        // Layout 2's padding (tick_state.cpp, kTickLayout): the 26 bytes of
+        // fields this build no longer has, always their defaults (a tag, the
+        // aim, its yaw and shift, the repeat, the target limit, an empty
+        // struck list, no shared list), so online protocol 51's STATEHASH
+        // and STATE_DATA stay byte for byte; a reader refuses others.
+        a.same(std::int32_t(0), "hitbox padding");
+        a.same(false, "hitbox padding");
+        a.same(0.0f, "hitbox padding");
+        a.same(0.0f, "hitbox padding");
+        a.same(false, "hitbox padding");
+        a.same(std::int32_t(0), "hitbox padding");
+        a.same(std::uint32_t(0), "hitbox padding");
+        a.same(std::int32_t(-1), "hitbox padding");
     }
 }
 } // namespace
@@ -825,7 +813,7 @@ void ModelCtrlManager::tick_state(TickArchive& a) {
         a.io(r.label);
         a.io(r.labels);
         hitboxes(a, r.hitboxes);
-        hitboxes(a, r.port_hitboxes);
+        a.same(std::uint32_t(0), "hitbox padding"); // (layout 2: a second, always empty box list)
         std::uint32_t effects = std::uint32_t(r.effects.size());
         a.io(effects);
         if (a.reading()) {

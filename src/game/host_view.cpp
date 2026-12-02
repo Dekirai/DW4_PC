@@ -480,7 +480,7 @@ void mix_audio(HostView& view, engine::Engine& engine, int frames) {
     // Master volume (settings.ini [audio] volume, percent).
     if (view.settings.volume < 100)
         for (auto& sample : pcm) sample = std::int16_t(int(sample) * view.settings.volume / 100);
-    // The host's fades (Data Overflow); never below 1 otherwise.
+    // The host's mute (HostView::gain: the title's cover, a focus pause).
     if (view.gain < 1.0f) {
         const float gain = std::max(view.gain, 0.0f);
         for (auto& sample : pcm) sample = std::int16_t(float(sample) * gain);
@@ -505,7 +505,7 @@ void trace_textures(HostView& view, const std::string& stage) {
     view.renderer->reset_texture_stats();
 }
 
-bool note_stage(HostView& view, engine::Engine& engine, GhostFigures* ghosts) {
+bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
     auto& picture = view.picture;
     const std::uint64_t serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
     bool changed = false;
@@ -518,7 +518,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures* ghosts) {
         picture.rendered_serial = serial;
         view.interpolator.reset();
         view.labels.reset();
-        if (ghosts) ghosts->clear(); // (a new stage: no figure fades across the load)
+        ghosts.clear(); // (a new stage: no figure fades across the load)
         changed = true;
     }
     // Texture pack streaming: the documents the engine holds (handed over
@@ -607,7 +607,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
 }
 
 PresentedScene present_scene(HostView& view, engine::Engine& engine, double accumulator, bool smooth_blending, bool report_blend,
-                             const RemotePresentation* remote) {
+                             const RemotePresentation& remote) {
     auto& picture = view.picture;
     auto& items = picture.items;
     auto& camera = picture.camera;
@@ -630,27 +630,17 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         ghost_items.clear();
         ghost_shadow = {};
     }
-    if (remote && remote->ghosts && remote->ghosts->active() && engine.presenting()) {
+    if (remote.ghosts && remote.ghosts->active() && engine.presenting()) {
         const auto ghost_draw_start = std::chrono::steady_clock::now();
         ghost_items = items;
         ghost_shadow = shadow;
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        remote->ghosts->draw(ghost_items, &ghost_shadow, camera, remote->own_position, now);
+        remote.ghosts->draw(ghost_items, &ghost_shadow, camera, remote.own_position, now);
         frame_items = &ghost_items;
         frame_shadow = &ghost_shadow;
-        if (remote->cost_max)
-            *remote->cost_max =
-                std::max(*remote->cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
-    }
-    if (remote && remote->overlay && engine.presenting()) {
-        if (frame_items != &ghost_items) {
-            ghost_items = items;
-            ghost_shadow = shadow;
-        }
-        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        remote->overlay(ghost_items, &ghost_shadow, camera, now);
-        frame_items = &ghost_items;
-        frame_shadow = &ghost_shadow;
+        if (remote.cost_max)
+            *remote.cost_max =
+                std::max(*remote.cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
     }
     renderer->set_shadow(frame_shadow);
     int width = 0, height = 0;
@@ -701,10 +691,10 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             tags = labels.blended(smooth_blending ? present_alpha : 1.0f);
             // Remote tags at the presence sample of this pass, the one their
             // ghost figures stand at (no tag trails its figure).
-            if (remote && remote->samples)
+            if (remote.samples)
                 for (auto& tag : tags)
                     if (tag.key >= 0x100)
-                        for (const auto& sample : *remote->samples)
+                        for (const auto& sample : *remote.samples)
                             if (sample.member == tag.key - 0x100) {
                                 tag.feet = {sample.x, sample.y, sample.z};
                                 tag.head = remote_head(tag.feet, sample.species);

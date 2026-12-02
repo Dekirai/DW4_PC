@@ -1,5 +1,5 @@
 // The LAN page's model (src/game/lan_page.hpp): the address and port rules,
-// the locks (online, the machine's refusal, Data Overflow, a game under way),
+// the locks (online, the machine's refusal, a game under way),
 // the question before a running game ends, the requests the loop carries out,
 // the lines of each phase and the trace lines test runs wait for.
 #include "lan_page.hpp"
@@ -109,9 +109,6 @@ void locks_and_requests() {
     refused.refusal = "LAN play is not possible on this computer: its math does not give the game's exact results.";
     page.host(refused);
     check(!page.take_request() && page.error() == refused.refusal, "the machine's refusal first");
-    Facts overflow;
-    overflow.overflow = true;
-    check(page.lock(overflow) == "Leave Data Overflow first.", "Data Overflow");
     Facts busy;
     busy.phase = Phase::hosting;
     page.join(busy);

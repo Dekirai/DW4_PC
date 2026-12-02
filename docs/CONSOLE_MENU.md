@@ -29,9 +29,8 @@ the PC the console menu shows only in a test run with
 
 The style is fixed when F1 opens and stays until it closes:
 
-- Android: the console menu, except a Data Overflow run (its own F1,
-  `overflow_host.cpp`, unchanged), an opening where Developer > *Classic menu*
-  was chosen, or a run with `--env DW4_MENU_STYLE=classic`.
+- Android: the console menu, except an opening where Developer > *Classic
+  menu* was chosen, or a run with `--env DW4_MENU_STYLE=classic`.
 - PC: only a test run with `DW4_MENU_STYLE=console`.
 
 `HostView::console_menu` carries it (host_event needs it). While the console
@@ -45,7 +44,7 @@ Saves, General, Display, Graphics, Controls, Cheats, Achievements, Online,
 and Developer (only with `DW4_MENU_DEVELOPER=1`). Left out on Android: the
 PC's window functions (fullscreen, window size), Discord, the keyboard
 bindings, Wii U Pro support, the GameCube adapter, Dump textures, Open
-folder, the F5 / F9 texts, Data Overflow's switches, and *Import a GameCube
+folder, the F5 / F9 texts, and *Import a GameCube
 save* (`load_import` reads with `std::ifstream`; the `content://` URI of
 Android's file dialog is not readable that way yet). Developer > *Classic
 menu* shows the PC's F1 menu for one opening.
@@ -116,7 +115,7 @@ and carries out the page's requests (one place for both menus).
 
 | Phase | Lines | Rows (console) / items (PC) |
 |---|---|---|
-| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal, "Leave Data Overflow first."), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; an IPv4 address or `address:port`, no host names: their lookup could stop the game), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
+| Idle | what a LAN game is; a lock as a warning ("Go offline first: online play and a LAN game do not run at the same time.", the machine's math self-test refusal), else while a game runs "Your game is running: save in the game first. It ends when the LAN game starts." | Host: *Port* (number keyboard, 1024 to 65535), *Players* (2 to 4), *Host*, the router note; Join: *Address* (a plain field: no suggestions, no capitals; an IPv4 address or `address:port`, no host names: their lookup could stop the game), *Join*; the saves note. The last error in red under the button that met it (the console: the row's extra line, where the focus goes back) |
 | Hosting | "Waiting for players: n of m" (the lobby's line, with a refused older game's note), "Others join with ADDRESS[:PORT]." (`local_addresses()`: the adapters that are up, those with a gateway first; a test run's loopback host 127.0.0.1), the router note | *Cancel* (the focus moves there) |
 | Joining | "Connecting to ADDRESS:PORT...", "Connected to ...; waiting for the host's answer...", "Joined as player n; waiting for the host to start..." | *Cancel* |
 | Playing | "Playing a LAN game as player n of m (input delay 3 steps).", a desync, who plays on alone after a leave; players 3 and 4: no save of their own | *Leave the LAN game* (red; "Leave the LAN game?" with *Leave* in red / *Stay* focused) |
@@ -275,7 +274,8 @@ folder: `tools/menu/run.sh` (the menu scripts in `tools/menu/scripts`, the
 stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
 `tools/menu/menu_layout_check.py`.
 
-- P0, the PC F1 menu unchanged: hidden pictures of its 8 tabs plus Settings
+- P0, the PC F1 menu unchanged: hidden pictures of its 8 tabs (7 since Data
+  Overflow's Gameplay tab was removed) plus Settings
   at Graphics and at Second screen, at 100 % 1280x960 with Xbox prompts and
   at 231 % 1920x1080 with the Thor's (20 pictures), identical to the base
   outside a noise mask (the live frame time graph's box). Taken at K0, K1,

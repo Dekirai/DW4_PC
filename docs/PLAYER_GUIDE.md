@@ -35,7 +35,6 @@ PCs.
 - [Discord Rich Presence](#discord-rich-presence)
 - [Online play](#online-play)
 - [LAN and direct play](#lan-and-direct-play)
-- [Data Overflow (survival mode)](#data-overflow-survival-mode)
 - [Content mods](#content-mods)
 - [Texture packs](#texture-packs)
 - [Command line](#command-line)
@@ -87,7 +86,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\backups\` | Copies of the save made before an import or a cloud download |
 | `saves\states\` | Save states (`state<N>.dw4state`) |
 | `saves\profile.dat` | Achievements |
-| `saves\overflow.dat` | Data Overflow's progress |
+| `saves\overflow.dat` (`.bak`, `.economy1`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
@@ -116,7 +115,6 @@ online session).
 | --- | --- |
 | **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, volume, name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
-| **Gameplay** | *Show the simulator NPC* and *Data Overflow (test)* (see [Data Overflow](#data-overflow-survival-mode)) |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
@@ -940,56 +938,6 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   game page hosts and joins as the PC's does. A game of LAN version 43 is
   answered with the update text above.
 
-## Data Overflow (survival mode)
-
-*Work in progress* ([SURVIVAL.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SURVIVAL.md)). Offline, a Gekomon stands by
-the Home lobby's Outside World Gate once the lobby intro is done and the gate
-leads somewhere; talking to it alone opens the battle simulator (with more
-players it says it takes one Digimon at a time).
-
-Choose one of the four Rookies with a starting armour and chip, then hold out
-on the Violet Ring while the enemies pour in: the Digimon strikes on its own,
-the stick moves it, level-ups offer Forges, Training, gear and Plugs, a
-Guardian comes every five minutes, LordKnightmon at 20:00 under the quest
-timer; beating it clears the run, the timer's 0:00 is TIME UP. The run's Sim
-Bits buy permanent plugs in the Plug Lab, Data Records open more gear.
-
-The first runs are not meant to be won: a new Digimon usually lasts into the
-second half (past 12:30) and only sometimes beats LordKnightmon. A run pays
-Sim Bits for every minute survived (40), for every Guardian (100 / 150 / 200)
-and for the clear (500), plus a few dropped bits: about 900-1,500 for a run
-that ends in the second half, about 2,150 for a clear. Every step in the Plug
-Lab (step n costs 100 x n) makes that Digimon stronger for good: MaxHP, MaxMP,
-Def., Wisdom, Spirit and Speed +5 % of the Digimon's own value per step (it
-grows with the run level), Strength +4 % on all damage it deals; the screen
-shows the factor now and after the next step. A stat with all ten steps costs
-5,500, a whole Digimon 38,500; fully upgraded it wins most Normal runs. From
-9:00 on DEF, Spirit and Speed from the run's gear, chips, plugs and buffs
-count less and less (diminishing returns, full from 15:00); what the Plug Lab
-bought always counts fully. LordKnightmon at 20:00 is the real test: its crowd
-stays at half for the whole finale, and it falls in two to three minutes to a
-Digimon that hits hard enough. The BIT Board's "bits +10 %" counts on the
-whole run's pay.
-
-**Progress from 0.2.1 or earlier.** The versions before 0.2.2 paid far more
-Sim Bits (one run could fill three Plug Lab stats), whenever you played them.
-Gekomon notices such a progress file once, after its talk, and offers to
-recount the Plug Lab; the question names your balance now and after the
-recount. *Recount the Plug Lab* sets every step back to 0 and replaces your
-whole balance (unspent Sim Bits included) with the Sim Bits your runs would
-have earned now (records and bests stay; the old file is kept as
-`saves/overflow.dat.economy1`); *Keep my steps* keeps everything as it is. B
-leaves the question for the next talk. A progress file that never earned
-anything (you only met Gekomon) is not asked about.
-
-Nothing of a run reaches the story: the story engine waits and goes on bit for
-bit. The progress file is `saves/overflow.dat` (a `.bak` beside it). F1 >
-Gameplay *Show the simulator NPC* (settings.ini `[overflow] npc`) hides
-Gekomon, and F1 > Gameplay *Data Overflow (test)* starts a run directly. A run
-started from the command line with test keys (a bot, balance keys, another
-tier) is a practice run: its results say "not saved" and the progress file
-stays as it was.
-
 ## Content mods
 
 A mod is a folder `mods/<id>` (next to the program, else in the working
@@ -1104,7 +1052,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box) |
 | `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
-| `[overflow]` | `npc` (Data Overflow's Gekomon in the lobby) |
+| `[overflow]` | No longer read (Data Overflow was removed); an old `npc` line stays in the file unused |
 | `[mods]` | `textures` (texture pack folder), `dump_textures`, `disabled` (mod ids) |
 | `[data]` | `path` (the game data); `save` / `save_b` (the save files of memory card slots A and B, default `saves/savedata.dat` / `saves/savedata_b.dat`; relative paths are next to the program); `cards` (instead of the save files: a GCI folder root with `Card A` / `Card B`, e.g. Dolphin's `GC/USA` folder to play on its saves); `card_a` / `card_b` (what the slots hold: `none` for an empty slot, `unformatted`, `inserted`, and / or the card's blocks such as `251`; default a 2043-block card in slot A and one in slot B when its file or folder exists); `save_migrated` (set by the one-time copy of an older save) |
 | `[keyboard]` | Up to three key names per control; see [Controls](#controls) |

@@ -31,6 +31,26 @@ determinism reference (`DW4_TRACE_FINGERPRINT`) and the audio dump are the
 same with collecting on and off (`tests/port_events_tests.cpp` checks the
 fingerprint too).
 
+### The host view
+
+`src/game/host_view.{hpp,cpp}` holds the host's shared parts, which
+`game_main.cpp`'s loop calls with the story engine: the window's events
+(`host_event`), this machine's controllers and keyboard as pads
+(`read_live_input`), the sound output (`mix_audio`; `HostView::gain` mutes
+the mix behind Play's loading cover and during a focus pause), the picture
+(`make_picture`, `present_scene`: the draw list, smooth motion, the
+renderer, name tags, films and the kept picture), the present and its
+pacing (`finish_present`, `pace_presents`) and the F1 menu's settings
+sections. `present_scene` also draws the story's online presentation
+(`RemotePresentation`, round 60, docs/SEAMLESS.md 12): the room members'
+ghost figures at the present's own time into a copy of the picture's list
+and shadow (`PictureState::ghost_items` / `ghost_shadow`; the renderer
+keeps the shadow's address) and the remote name tags at this pass's
+presence samples. `GhostFigures`, its loader thread and the presence
+tracks stay the story loop's own; at a stage change `note_stage(view,
+engine, ghosts)` clears the figures after the labels, before the profile
+is saved. Nothing of it reaches the simulation.
+
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on
 (`Cheats::rand_seed` with `rand_enemies` / `rand_zones`, or `drop_seed` for

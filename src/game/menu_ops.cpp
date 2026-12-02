@@ -175,9 +175,4 @@ void set_mod_enabled(Target t, const std::string& id, bool on) {
     t.changed = true;
 }
 
-void set_overflow_npc(Target t, bool on) {
-    t.settings.overflow_npc = on;
-    t.changed = true;
-}
-
 } // namespace dw4::game::ops
