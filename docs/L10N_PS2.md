@@ -641,3 +641,51 @@ conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
   zips only); the import on the Android emulator (its x86_64 image needs
   another native build of the APK, and the system picker cannot be driven
   there without a window).
+
+## 10. The review of feat-de-022 and its fixes (27.11.2026)
+
+The review of `26a536cc` found eight points; all held up when checked (two
+were the same one). Fixed in `6048cc2f`:
+
+* **The first start's path** (twice in the review): `offer_pal_import` got
+  `chosen.string()`, which is the ANSI code page on Windows; SDL opens UTF-8,
+  so an image below a folder like `C:\Users\Jürgen\` never reached the import
+  offer and fell through to the GameCube check. It now takes the path and
+  hands SDL `path_to_utf8` (the F1 row always got UTF-8 from the dialog).
+* **The ISO 9660 walk** had no list of visited directories: a crafted image
+  of a few KB whose directories all point at the next level multiplied the
+  work per level (the import hung at 0 %, its Cancel did nothing, the first
+  start froze). Every directory is read once now (a directory linked twice is
+  a damaged image), 32 MB of directories at most, the Cancel at each one.
+* **write_languages** checked the stream before its last flush; it checks
+  after `close()` now and removes the part file (a full disk could have put
+  an empty `language.ini` over a good one; derived from the code, a failing
+  flush cannot be made here).
+* **An update's other map** left imported packs stale without a word:
+  `language.ini` records `pal_map=` and an outdated import is named in the
+  log, under F1's Language and on the console's General page (section 8).
+* **The outcome's sentence** said "stay as before", which was wrong: the
+  disc's misses show the fan row or English, and edited fan rows with a
+  glossary term are counted apart now (`fan_changed`, "fan rows not the
+  map's").
+* **CHD, CSO, ZSO, gzip and raw BIN images** are named with the way to a
+  plain `.iso` (Dolphin's WIA, GCZ and CISO count as GameCube images); a
+  folder gets the game's own sentence instead of the system's (the small
+  point left from section 9).
+* **Section 9's counts**: 23 F1 pictures, not 22; the package and the APK
+  were stopped for time, not by the load gate.
+
+**Checks** on `6048cc2f`, hidden and muted, at idle priority behind the load
+gate: builds `dev` and `rel` without error (151 / 138 warning lines, as
+before); `ctest` 88 of 88 (with the new `pal_import_job`); Python 52 tests
+(`unittest discover` with `DW4_L10N`, among them the edited glossary fan
+row), `cli_tests.py`, `catalog_cli_tests.py`. The owner's disc: the game's
+own import wrote `de-pal` / `es-pal` / `it-pal` byte for byte as before
+(md5 `7c652c81` / `312893ea` / `50c49996`, each with its `pal_map=`);
+refused with the new sentences: a file of zeros, a CHD stand-in, the
+GameCube image, a folder. The same packs without `pal_map=` (an earlier
+build's) were named in the log and in amber under the F1 button and on the
+console's General page. det with *Deutsch (PAL)* twice `4004f056` /
+`396cb219`; save states with it 17 of 17 identical after loading; the
+console menu scripts d1-d8 and e1 and the General page script with the
+import row focused (new and outdated packs): no failed expect.
