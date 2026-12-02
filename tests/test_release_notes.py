@@ -101,7 +101,8 @@ class ReleaseNotesTest(unittest.TestCase):
     def pick_previous(self, manifests, release='0.2.3', previous_manifest=None):
         """release.ps1's lines from "$previous = $null" to "$protocolChanged" on a made-up dist/release with these
         (version, online protocol) manifests and -PreviousProtocol 50; returns (the previous release's version or
-        'none', the protocol taken as the previous one, the skipped drafts, the failed checks)."""
+        'none', the protocol taken as the previous one, the skipped drafts, the problems: the failed checks and the
+        refusal the preflight's "previous release" line reports)."""
         base = os.path.join(self.folder, 'release')
         for version, protocol in manifests:
             os.makedirs(os.path.join(base, version))
@@ -124,7 +125,8 @@ class ReleaseNotesTest(unittest.TestCase):
             "'PREVIOUS ' + $(if ($previous) { $previous.version } else { 'none' })",
             "'PROTOCOL ' + $previousProtocolValue",
             "'SKIPPED ' + ($skippedDrafts -join ',')",
-            "foreach ($c in $checks) { 'CHECK ' + $c }", ''])
+            "foreach ($c in $checks) { 'CHECK ' + $c }",
+            "if ($previousProblem) { 'CHECK previous release: ' + $previousProblem }", ''])
         result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
                                 input=script.encode('utf-8'), capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
