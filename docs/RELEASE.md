@@ -169,14 +169,27 @@ item into `docs/changelog/<release>.txt` and deletes it here):
   for example: "Data Overflow (the survival mode) was removed. saves/overflow.dat
   (with its .bak and .economy1) and the [overflow] line of settings.ini stay
   on disk unused: the game no longer reads, changes or deletes them; keep or
-  delete them yourself." If that release is 0.2.2 itself, built again from a
-  commit without Data Overflow (the 0.2.2 draft signed from c26a1f2c never
-  published), `docs/changelog/0.2.2.txt` also loses its *Data Overflow
-  (survival mode), balance revision 2* item and the words "Data Overflow" in
-  the Android item's list of the app folder's files. If the signed 0.2.2
-  draft is published as it is (with the mode), the next release raises the
-  game's version above 0.47.0 (step 1), so no two published builds, one with
-  and one without the mode, share a version number.
+  delete them yourself." The owner decided on 2 December 2026 that the 0.2.2
+  draft signed from c26a1f2c (with the mode) is never published and that the
+  next release is 0.2.3 (docs/ROUND_INT_023_NOTES.md). Players therefore update
+  from 0.2.1 straight to 0.2.3: its notes also carry the items of
+  `docs/changelog/0.2.2.txt` for them, without its *Data Overflow (survival
+  mode), balance revision 2* item and the words "Data Overflow" in the Android
+  item's list of the app folder's files, and 0.2.3 raises the game's version
+  above 0.47.0 (step 1), so the signed draft and a published build never share
+  a version number.
+- **The official PAL text from the player's own PS2 disc** (docs/L10N_PS2.md
+  8-10; merged for 0.2.3). F1 > Settings > Language > *Import from a PS2 PAL
+  disc...* (Android: F1 > General) and the first start's disc picker add
+  *Deutsch (PAL)*, *Español (PAL)* and *Italiano (PAL)* from the player's own
+  European PlayStation 2 disc image (SLES-53405); the text stays in
+  `data/lang/` of the game's folder, the packages carry only the map
+  `lang/pal_map.tsv`. For example: "Owners of the European PlayStation 2 disc
+  can import its official German, Spanish and Italian text from their own disc
+  image: F1 > Settings > Language > Import from a PS2 PAL disc... (Android:
+  F1 > General). None of that text comes with the game: it is read from your
+  disc and kept in data/lang of your game folder, which an update leaves
+  alone."
 
 ## 3. What the run checks
 
