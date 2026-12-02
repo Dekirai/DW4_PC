@@ -11,14 +11,24 @@
 //    before: no swaps, no package load, no "arms" line;
 //  - critique: stagml12, a pause equip into socket 3, then the lab's
 //    re-equip permutation and its leave without a change: the leave's
-//    PLAYERARMS finds the weapon's package (the "arms" line).
+//    PLAYERARMS finds the weapon's package (the "arms" line);
+//  - disks: dng101b1, Folder > Disk Folder's "Break / Sort / Give": 3 of 7
+//    broken with the count picker (call 74's "Give to? " line and the
+//    partner row hidden), cancelled at the count and at the question (No and
+//    B), a single disk without the picker, "No disk " for none, the B. Pack
+//    protected, Sort and Give one line down; the records stay a permutation
+//    with counts 0-9 and survive a save record's round trip; the same pads
+//    twice give the same net fingerprints.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/scene_graph.hpp"
+#include "dw4/save_data.hpp"
 
 #include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -332,6 +342,164 @@ void critique(const std::filesystem::path& data) {
     check(!rig.window(), "the lab closes without a stage change");
     check(rig.tap.has("player 0 arms " + x + ":"), "the lab's leave hangs X on the model (its package is there)");
 }
+
+// Whether a text line shows: every switch on the way from the global root to
+// its node has the bit of that branch on (nullopt: the node is not there).
+std::optional<bool> shown_below(const Node* at, const Node* target, int depth) {
+    if (!at || depth > 64) return std::nullopt;
+    if (at == target) return true;
+    for (std::size_t i = 0; i < at->children.size(); ++i)
+        if (auto found = shown_below(at->children[i], target, depth + 1)) return *found && at->child_enabled(i);
+    return std::nullopt;
+}
+bool shown(Rig& rig, const char* layer, const char* line) {
+    auto& engine = *rig.engine;
+    const Node* node = engine.get<TextCtlManager>()->line_node(layer, line);
+    check(node != nullptr, std::string("the text line ") + layer + "/" + line);
+    return shown_below(engine.global_root(), node, 0).value_or(false);
+}
+
+// The disk folder's Break (stage 3); returns the net fingerprints.
+std::vector<std::uint64_t> disks(const std::filesystem::path& data, bool report) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    auto& p = rig.p();
+    // Slots: 0 HP Disk alpha x7, 1 HP Disk beta x1, 2 the B. Pack x3 (an odd
+    // imported order: record 10 among the ten shown slots), 3 MP Disk alpha
+    // x0, 4 MP Disk beta x5; slot 10 holds record 2.
+    for (auto& disk : p.disks) disk.count = 0;
+    std::swap(p.disks[2], p.disks[10]);
+    p.disks[0].count = 7;
+    p.disks[1].count = 1;
+    p.disks[2].count = 3;
+    p.disks[4].count = 5;
+    check(p.disks[2].record == 10 && p.disks[10].record == 2, "the B. Pack in slot 3");
+
+    rig.press(b::start, 120);
+    check(rig.window(), "START opens the status window");
+    rig.press(b::down, 20);
+    rig.press(b::a, 60);  // Folder
+    rig.presses(b::down, 2);
+    rig.press(b::a, 90);  // Disk Folder: the list on slot 1
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);  // HP Disk alpha x7 > the menu
+    check(rig.tap.has("text STWINFONT26/font000: Break") && rig.tap.has("STWINFONT26/font001: Sort") &&
+              rig.tap.has("STWINFONT26/font002: Give"),
+          "the disk menu is the device menu's call 67: Break / Sort / Give");
+
+    // 1. Break 3 of 7: the count frame.
+    rig.tap.lines.clear();
+    rig.press(b::a, 60);  // Break
+    check(rig.tap.has("STWINFONT39/font001: How many?"), "the count frame: \"How many?\" (call 74)");
+    check(rig.tap.has("STWINFONT38/font000: 7") && rig.tap.has("STWINFONT38/font001: 1"), "7 held, 1 to break");
+    check(shown(rig, "STWINFONT39", "font001") && shown(rig, "STWINFONT38", "font000") && shown(rig, "STWINFONT38", "font001") &&
+              shown(rig, "STWINFONT14", "font000"),
+          "the frame shows the name, \"How many?\", the count held and the count to break");
+    check(!shown(rig, "STWINFONT39", "font000"), "call 74's \"Give to? \" line is off");
+    check(!shown(rig, "STWINFONT14", "font001") && !shown(rig, "STWINFONT15", "font001"), "the partner row is empty");
+    rig.tap.lines.clear();
+    rig.presses(b::up, 2);
+    check(rig.tap.has("STWINFONT38/font001: 3"), "up twice: 3");
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);
+    check(rig.tap.has("Break Item?"), "\"Break Item?\" (call 78)");
+    check(p.disks[0].count == 7, "nothing broken before the answer");
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);
+    check(rig.tap.has("Yes break this Item.") && rig.tap.has("No change Item."), "the yes / no of call 79");
+    rig.press(b::a, 90);  // yes
+    check(p.disks[0].count == 4 && p.disks[0].record == 0, "3 of 7 broken: 4 left");
+    check(rig.window(), "back to the disk list");
+
+    // 2. Cancelled at the count (B) and at the question (No, B).
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.press(b::b, 90);
+    check(p.disks[0].count == 4 && rig.window(), "B at the count: nothing broken, the list again");
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.press(b::up, 20);
+    rig.press(b::a, 40);  // 2 > "Break Item?"
+    rig.press(b::a, 40);  // > yes / no
+    rig.press(b::down, 20);
+    rig.press(b::a, 90);  // No
+    check(p.disks[0].count == 4 && rig.window(), "No: nothing broken");
+    rig.press(b::a, 40);
+    rig.press(b::a, 60);
+    rig.press(b::a, 40);
+    rig.press(b::a, 40);
+    rig.press(b::b, 90);  // B at the question
+    check(p.disks[0].count == 4 && rig.window(), "B at the question: nothing broken");
+
+    // 3. HP Disk beta x1: no count picker.
+    rig.press(b::down, 20);
+    rig.press(b::a, 40);
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);  // Break
+    check(rig.tap.has("Break Item?") && !rig.tap.has("How many?"), "one disk: straight to \"Break Item?\"");
+    rig.press(b::a, 40);
+    rig.press(b::a, 90);  // yes
+    check(p.disks[1].count == 0 && p.disks[1].record == 1, "the last HP Disk beta broken, the slot keeps its record");
+
+    // 4. None left: "No disk " (call 141).
+    rig.press(b::a, 40);
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);
+    check(rig.tap.has("STWINFONT29/font000: No disk"), "none left: \"No disk \" (call 141)");
+    rig.press(b::a, 60);
+    check(p.disks[1].count == 0 && rig.window(), "nothing changes");
+
+    // 5. The B. Pack: "This Item cannot be damaged." (call 145).
+    rig.press(b::down, 20);
+    rig.press(b::a, 40);
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);
+    check(rig.tap.has("cannot be damaged"), "the B. Pack: \"This Item cannot be damaged.\" (call 145)");
+    rig.press(b::a, 60);
+    check(p.disks[2].record == 10 && p.disks[2].count == 3, "the B. Pack kept");
+
+    // 6. Sort (line 1): the B. Pack's slot 3 with slot 5 (MP Disk beta x5).
+    rig.press(b::a, 40);
+    rig.press(b::down, 20);
+    rig.press(b::a, 40);  // Sort > the target cursor
+    rig.presses(b::down, 2);
+    rig.press(b::a, 60);
+    check(p.disks[2].record == 4 && p.disks[2].count == 5 && p.disks[4].record == 10 && p.disks[4].count == 3,
+          "Sort (line 1) swaps slots 3 and 5");
+
+    // 7. Give (line 2) with nobody to give to: its message, nothing moves.
+    rig.press(b::a, 40);
+    rig.presses(b::down, 2);
+    rig.tap.lines.clear();
+    rig.press(b::a, 40);
+    check(rig.tap.has("STWINFONT29/font000:"), "Give (line 2): the give's message (nobody to give to)");
+    if (report)
+        for (const auto& line : rig.tap.lines)
+            if (line.find("STWINFONT29/font000") != std::string::npos) std::cout << "  disks: give alone: " << line << '\n';
+    rig.press(b::a, 60);
+    check(p.disks[2].record == 4 && p.disks[2].count == 5, "Give alone changes nothing");
+    for (int i = 0; i < 6 && rig.window(); ++i) rig.press(b::b, 60);
+    check(!rig.window(), "the status window closes");
+
+    // The folder: a permutation of the records 0-11 with counts 0-9.
+    std::array<int, 12> seen{};
+    for (const auto& disk : p.disks) {
+        check(disk.record >= 0 && disk.record < 12 && disk.count >= 0 && disk.count <= 9, "records 0-11, counts 0-9");
+        ++seen[std::size_t(disk.record)];
+    }
+    for (const int n : seen) check(n == 1, "the records stay a permutation");
+    // The save record's round trip keeps slots, records and counts (a count
+    // of 0 keeps its record).
+    auto* sys = engine.get<GameSystem>();
+    const auto before = p.disks;
+    const auto bytes = dw4::save::encode(sys->make_record(engine, 0));
+    sys->apply_record(engine, 0, dw4::save::decode(bytes), false);
+    for (std::size_t i = 0; i < before.size(); ++i)
+        check(rig.p().disks[i].record == before[i].record && rig.p().disks[i].count == before[i].count, "the save round trip keeps every disk slot");
+    if (report) std::cout << "  disks: HP Disk alpha 7 > 4, HP Disk beta 1 > 0, B. Pack kept, " << rig.prints.size() << " presses\n";
+    return rig.prints;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -357,6 +525,11 @@ int main(int argc, char** argv) {
         }
         if (only.empty() || only == "lab") lab(data);
         if (only.empty() || only == "critique") critique(data);
+        if (only.empty() || only == "disks") {
+            const auto first = disks(data, true);
+            const auto second = disks(data, false);
+            check(first == second, "disks: the same pads twice: the same net fingerprints");
+        }
         std::cout << "pause_loadout: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
