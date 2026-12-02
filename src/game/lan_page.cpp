@@ -87,7 +87,6 @@ std::string question_text() {
 std::string LanPage::lock(const Facts& facts) const {
     if (!facts.refusal.empty()) return facts.refusal;
     if (facts.online) return "Go offline first: online play and a LAN game do not run at the same time.";
-    if (facts.overflow) return "Leave Data Overflow first.";
     if (facts.phase != Phase::idle) return "A LAN game is under way.";
     return {};
 }

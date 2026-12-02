@@ -6,9 +6,6 @@
 #include "pad_usb.hpp"
 #include "gl_renderer.hpp"
 #include "host_view.hpp"
-#include "overflow_host.hpp"
-#include "overflow_lobby.hpp"
-#include "overflow_profile.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
 #include "netplay.hpp"
@@ -84,12 +81,6 @@
 // events: the UX line's context loss test had left dw4_det without EGL.)
 #include <EGL/egl.h>
 #include <SDL3/SDL_egl.h>
-#endif
-// (Data Overflow's meta file of lane F, round O1b, once merged: the records
-// page reads its Data Records, SURVIVAL.md 9.2.)
-#if __has_include("overflow_profile.hpp")
-#include "overflow_profile.hpp"
-#define DW4_O1B_HAS_META 1
 #endif
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
@@ -167,10 +158,6 @@ struct Options {
     // [gameplay] loading (test runs: else DW4_FAST_LOADING=1).
     std::optional<bool> fast_loading;
     std::filesystem::path export_art; // --export-presence-art FOLDER
-    // --overflow-run KEY=VALUE ...: a Data Overflow run (overflow_run.hpp's
-    // RunRequest), at once or after story frame at=F.
-    bool overflow_given{};
-    std::vector<std::string> overflow_run;
 };
 
 
@@ -1735,7 +1722,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (renderer) renderer->set_graphics(settings.graphics);
         // The window, the renderer, the sound output, the controllers, the
         // F1 menu and the pictures as the host's shared parts see them
-        // (host_view.hpp: the story and a Data Overflow run use the same).
+        // (host_view.hpp).
         dw4::game::HostView view(settings, dev);
         view.test_run = options.smoke_frames != 0;
         view.controller_log = controller_log ? &*controller_log : nullptr;
@@ -2186,111 +2173,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // run's script (--online-ui).
         dw4::game::OnlineUiState online_ui;
         dw4::game::TitleEntry title_entry; // the title menu's third entry in the picture
-        // Data Overflow (docs/SURVIVAL.md 13.3, overflow_host.hpp): the switch
-        // to a run and back, the F1 dev start's choices, --overflow-run's
-        // request (offline only; without at=F it runs before the story's
-        // first step, and a test run ends with it).
-        // The mode's meta file (docs/SURVIVAL.md 8.5, overflow_profile.hpp):
-        // saves/overflow.dat beside the program; test runs only the file of
-        // DW4_OVERFLOW_PROFILE (none: kept in memory, never written).
-        dw4::game::overflow::meta().open(dw4::game::overflow::profile_path(program_dir(), options.smoke_frames != 0));
-        if (!dw4::game::overflow::meta().load_note().empty()) std::cerr << "overflow: " << dw4::game::overflow::meta().load_note() << '\n';
-        dw4::game::overflow::StorySwitch overflow_switch;
-        dw4::game::overflow::DevStartState overflow_dev;
-        std::optional<dw4::game::overflow::RunRequest> overflow_cli;
-        // Data Overflow in the lobby (round O1b lane D, SURVIVAL.md 3): the
-        // Simulator Keeper Gekomon, its talk and the lobby screens (host
-        // only; the story engine is read, never written). Test runs show it
-        // only with DW4_OVERFLOW=1 (talk) or =show (drawn, no talk);
-        // DW4_OVERFLOW_SCREEN=talk|choice|select|plug_lab|records|help opens
-        // a screen as soon as it is there (the screenshot set).
-        dw4::game::overflow::OverflowLobby overflow_lobby;
-        // (3.2: test runs and input scripts hide it; their script drives the
-        // dialog when DW4_OVERFLOW shows it.)
-        const bool overflow_scripted = options.smoke_frames != 0 || !options.input_script.empty();
-        // (3.3: after the dialog closed, a test script's keys reach the story
-        // only after they were released.)
-        bool overflow_script_latch = false;
-        const auto overflow_npc_test = dw4::game::overflow::npc_test_mode(std::getenv("DW4_OVERFLOW"));
-        if (const char* screen = std::getenv("DW4_OVERFLOW_SCREEN"); screen && options.smoke_frames != 0) {
-            using LS = dw4::game::overflow::LobbyScreen;
-            const std::string name = screen;
-            const LS chosen = name == "choice" ? LS::choice : name == "select" ? LS::select : name == "plug_lab" ? LS::plug_lab
-                              : name == "records" ? LS::records : name == "help" ? LS::help : LS::talk;
-            overflow_lobby.open_test_screen(chosen);
-        }
-        // The lobby's meta from the meta file (lane F): the screens' data, the
-        // first meeting written when it is over.
-        dw4::game::overflow::connect_lobby(overflow_lobby);
-        // (DW4_OVERFLOW_SEEN=1, test runs: the first meeting counts as done; the
-        // meta file of lane F remembers it in play.)
-        if (std::getenv("DW4_OVERFLOW_SEEN") && options.smoke_frames != 0) {
-            dw4::game::overflow::meta().mark_intro_seen();
-            dw4::game::overflow::refresh_lobby(overflow_lobby);
-        }
-        bool overflow_resources_set = false;
-        // A run the lobby's select started (Gekomon's "Welcome back" follows
-        // only such a run, not --overflow-run or the F1 dev start).
-        bool overflow_from_select = false;
-        // (A profile that was locked at the start is read again when the
-        // dialog opens; the screens get the meta anew. Lane F.)
-        overflow_lobby.before_open = [&] {
-            if (dw4::game::overflow::meta().retry_locked())
-                dw4::game::overflow::refresh_lobby(overflow_lobby, dw4::game::overflow::story_forms(engine));
-        };
-        // The select's Yes (SURVIVAL.md 9.2): the switch fades the story out
-        // and the run starts with the chosen form and loadout. Test runs add
-        // DW4_OVERFLOW_TEST_RUN's KEY=VALUE tokens (bot=, frames=, shots=,
-        // ...: a hidden run started from the lobby's screens).
-        auto overflow_lobby_action = [&](const dw4::game::overflow::LobbyAction& action, bool offline) {
-            // The meta file learns the lobby's choices (a Plug Lab purchase, the
-            // started run's loadout, the first meeting; lane F).
-            if (action.kind != dw4::game::overflow::LobbyAction::Kind::none &&
-                (action.kind != dw4::game::overflow::LobbyAction::Kind::start_run || !overflow_switch.busy())) {
-                const auto bought = dw4::game::overflow::lobby_action(overflow_lobby, action, dw4::game::overflow::story_forms(engine));
-                // (The Plug Lab answers every purchase: lane F's four answers.)
-                if (action.kind == dw4::game::overflow::LobbyAction::Kind::buy_plug)
-                    overflow_lobby.answer(dw4::game::overflow::buy_result_text(bought), bought == dw4::game::overflow::BuyResult::bought);
-            }
-            if (action.kind != dw4::game::overflow::LobbyAction::Kind::start_run || overflow_switch.busy()) return;
-            auto request = action.request;
-            request.seed = std::uint32_t(std::chrono::steady_clock::now().time_since_epoch().count() & 0x7FFFFFFF) | 1u;
-            if (const char* keys = std::getenv("DW4_OVERFLOW_TEST_RUN"); keys && options.smoke_frames != 0) {
-                std::vector<std::string> tokens;
-                std::istringstream in(keys);
-                for (std::string token; in >> token;) tokens.push_back(token);
-                for (const auto& token : tokens) {
-                    const auto eq = token.find('=');
-                    if (eq != std::string::npos && token.substr(0, eq) == "form") tokens.clear(); // (the select chose the form)
-                }
-                std::string error;
-                if (auto extra = dw4::game::overflow::parse_run_request(tokens, error)) {
-                    request.bot = extra->bot;
-                    request.frames = extra->frames;
-                    request.shots = extra->shots;
-                    if (extra->seed != 1) request.seed = extra->seed;
-                    for (const auto& [key, value] : extra->options) request.options[key] = value;
-                }
-            }
-            if (dw4::game::overflow::start_refusal(engine, !offline).empty()) {
-                overflow_switch.request(std::move(request));
-                overflow_from_select = true;
-            }
-        };
-        bool overflow_offline = true;
-        bool overflow_quit_after = false;
-        if (options.overflow_given) {
-            std::string error;
-            overflow_cli = dw4::game::overflow::parse_run_request(options.overflow_run, error);
-            if (!overflow_cli) throw std::runtime_error(error);
-            if (net.active() || online || options.online.wanted() || options.net_host || !options.net_join.empty())
-                throw std::runtime_error("--overflow-run: Data Overflow is offline only");
-            if (overflow_cli->at < 0) {
-                overflow_switch.request(std::move(*overflow_cli), true);
-                overflow_cli.reset();
-                overflow_quit_after = options.smoke_frames != 0;
-            }
-        }
         dw4::game::TitleOnline title_online;
         bool title_online_shown = false; // the screens over the title (the last frame)
         bool online_tab_shown = false;   // F1 shows the Online tab (the last frame)
@@ -2452,9 +2334,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {
             auto events = engine.take_port_events();
-            // Data Overflow's talk (SURVIVAL.md 3.3): the talk_box events
-            // leave the list before anything else sees them.
-            overflow_lobby.take_events(events);
             if (trace_events)
                 for (const auto& e : events)
                     std::printf("[%d] event %s slot=%d value=%d extra=%d %s\n", frame, dw4::engine::port_event_name(e.kind), e.slot, e.value,
@@ -3251,7 +3130,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (Online play and LAN never together: a world session, or the
             // online screens starting one.)
             facts.online = online != nullptr || (lobby && (lobby->in_world() || lobby->screen() == dw4::game::online::Screen::starting));
-            facts.overflow = overflow_switch.busy();
             const auto* sys = engine.get<dw4::engine::GameSystem>();
             // (Past the title: a game the session's start ends; the boot,
             // before its first stage, and the title are none.)
@@ -3328,53 +3206,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         load_timing.total_ms, load_timing.longest_ms);
         };
         while (running) {
-            // Data Overflow (SURVIVAL.md 13.3): between two passes, once the
-            // story has faded out, a run takes over until it is over; the
-            // story engine waits untouched and goes on from where it was.
-            if (overflow_switch.due()) {
-                const auto request = overflow_switch.take();
-                std::cout << "overflow: run " << dw4::game::overflow::describe(request) << " at story frame " << frame << " ("
-                          << engine.stage_name() << ")\n";
-                dw4::game::overflow::RunHost run_host;
-                run_host.discord = discord ? &*discord : nullptr;
-                run_host.screenshot = options.screenshot;
-                run_host.test_frames = options.smoke_frames;
-                // (A run's F1 is its own, classic: overflow_host.cpp.)
-                view.console_menu = false;
-                const auto outcome = dw4::game::overflow::run_from_story(view, engine, request, run_host);
-                view.console_menu = console_default;
-                std::printf("overflow: run %s after %llu steps (%s Lv %d), run hash %016llx%s%s\n", dw4::game::overflow::run_end_name(outcome.end),
-                            (unsigned long long)outcome.steps, dw4::game::overflow::form_display_name(outcome.form).c_str(), outcome.level,
-                            (unsigned long long)outcome.run_hash, outcome.error.empty() ? "" : ": ", outcome.error.c_str());
-                // Back in the story (13.3 step 4): the pacing starts over (the
-                // story does not catch up the run's time), the pad waits for
-                // released buttons, the picture and the sound fade in.
-                accumulator = 0;
-                last = std::chrono::steady_clock::now();
-                next_present = view.last_present = last;
-                pad_latch = true;
-                overflow_switch.returned();
-                {
-                    dw4::game::overflow::RunSummary back;
-                    back.end = outcome.end;
-                    back.seconds = outcome.seconds;
-                    back.defeated_by = outcome.defeated_by;
-                    // The run's Sim Bits and records into the lobby's meta (lane F).
-                    dw4::game::overflow::refresh_lobby(overflow_lobby, dw4::game::overflow::story_forms(engine));
-                    if (overflow_from_select && outcome.end != dw4::game::overflow::RunEnd::failed &&
-                        outcome.end != dw4::game::overflow::RunEnd::window_closed)
-                        overflow_lobby.returned(back);
-                    overflow_from_select = false;
-                }
-                state_message = outcome.end == dw4::game::overflow::RunEnd::failed ? "Data Overflow could not run: " + outcome.error
-                                                                                    : std::string("Back from Data Overflow (") +
-                                                                                          dw4::game::overflow::run_end_name(outcome.end) + ")";
-                // A profile that is not saved (locked at the start, a failed write; lane F).
-                if (const auto problem = dw4::game::overflow::meta().save_problem(); !problem.empty()) state_message += " " + problem;
-                message_until = last + std::chrono::seconds(3);
-                if (outcome.end == dw4::game::overflow::RunEnd::window_closed || overflow_quit_after) running = false;
-                continue;
-            }
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
             bool pass_presented = false; // (online.log's pictures per second)
@@ -3412,8 +3243,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // A binding being edited, ImGui, quit, the window size,
                 // controllers, the View button, F1 and F11 (host_view.hpp).
                 if (dw4::game::host_event(view, event)) continue;
-                if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && (event.key.key == SDLK_F5 || event.key.key == SDLK_F9))
-                    overflow_lobby.close(); // (Data Overflow's dialog closes first, SURVIVAL.md 3.3)
                 if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F5) save_state(0);
                 if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F9) load_state(0);
                 if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2) {
@@ -3475,61 +3304,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     dw4::game::menu_log(text);
                 }
             }
-            // (Data Overflow: the story steps with neutral live pads while it
-            // fades out, as with the F1 menu open; its sound fades along.)
-            if (overflow_switch.fading_out()) live = {};
-            // Data Overflow's NPC (SURVIVAL.md 3.2): there or not, from the
-            // story's state (read only); while its dialog is open the pads go
-            // to the dialog and the story steps with neutral ones (as with
-            // the F1 menu open).
-            {
-                if (!overflow_resources_set) {
-                    overflow_lobby.set_resources(engine.resources());
-                    overflow_resources_set = true;
-                }
-                dw4::game::overflow::NpcConditions npc;
-                npc.lobby = dw4::game::same_stage(engine.stage_name(), "stagML11") && engine.presenting() && !engine.loading() &&
-                            engine.stage_snapshot() != nullptr;
-                npc.offline = !(net.active() || net.in_lobby() || online || title_online.active || engine.online().enabled);
-                npc.test_run = overflow_scripted;
-                npc.test = overflow_npc_test;
-                npc.setting = settings.overflow_npc;
-                const auto& story_flags = engine.flags();
-                const auto intro = story_flags.find(501);
-                npc.intro_seen = intro != story_flags.end() && intro->second != 0;
-                npc.gate_open = dw4::game::overflow::gate_open(story_flags);
-                if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
-                    npc.players = 0;
-                    for (const auto& player : sys->players) npc.players += player.joined ? 1 : 0;
-                }
-                overflow_lobby.update(npc, own_position(),
-                                      std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
-#ifdef DW4_O1B_HAS_META
-                // (The records page: lane F's Data Records with their dates and
-                // the per-tier clears, while it is open; 8.4, 9.2.)
-                if (overflow_lobby.menu().screen() == dw4::game::overflow::LobbyScreen::records)
-                    dw4::game::overflow::fill_records(dw4::game::overflow::meta().profile(), dw4::game::overflow::record_table(), overflow_lobby.meta());
-#endif
-                overflow_offline = npc.offline;
-                // (Test runs: the input script drives the dialog, per step below.)
-                // (The lobby sees the live keys also while the dialog is closed,
-                // so the A of the talk is not a new press when it opens; 3.3:
-                // opening and closing latch the story's pad until every
-                // button is up.)
-                if (!overflow_scripted) {
-                    const auto sample = dw4::game::live_pad_sample(live[0]);
-                    const bool was_open = overflow_lobby.dialog_open();
-                    const auto action = overflow_lobby.input(sample.buttons, sample.left.x, sample.left.y);
-                    if (was_open) {
-                        overflow_lobby_action(action, npc.offline);
-                        live = {};
-                    }
-                    if (overflow_lobby.take_story_latch()) {
-                        pad_latch = true;
-                        live = {};
-                    }
-                }
-            }
             // While another window has the focus the game pauses and goes
             // quiet when [menu] pause_unfocused says so (default on Android:
             // the notification shade or the quick settings, Android pauses the
@@ -3544,7 +3318,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 focus_paused_before = focus_paused;
             }
             // (Behind Play's loading screen the title is not heard either.)
-            view.gain = overflow_switch.gain() * (title_driver.covering() || focus_paused ? 0.0f : 1.0f);
+            view.gain = title_driver.covering() || focus_paused ? 0.0f : 1.0f;
             // Fixed-step simulation at the NTSC field rate (59.94 Hz, one
             // original frame per field; Engine::step adds a field of time).
             const auto now = std::chrono::steady_clock::now();
@@ -3787,27 +3561,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // bots. stick_x / stick_y are the main stick in host units
                 // (a live analog stick or movement keys, else a bot's
                 // steering); the bots steer only while it is centred.
-                // (Interactive: the dialog may open after any step of a pass of
-                // several; from then on the pass's steps get neutral pads, as
-                // the next passes do while it is open, SURVIVAL.md 3.3.)
-                if (!overflow_scripted && overflow_lobby.dialog_open()) live = {};
-                std::uint32_t script_buttons = scripted.held(frame);
-                const std::uint32_t script_held = script_buttons; // (the latch below waits for these)
-                if (overflow_scripted && overflow_lobby.dialog_open()) {
-                    // (A test run's script drives Data Overflow's dialog; the
-                    // story gets neutral pads meanwhile, SURVIVAL.md 3.3.)
-                    overflow_lobby_action(overflow_lobby.input(script_buttons, 0, 0), overflow_offline);
-                    script_buttons = 0;
-                } else if (overflow_scripted) {
-                    overflow_lobby.input(script_buttons, 0, 0);
-                }
-                if (overflow_scripted) {
-                    if (overflow_lobby.take_story_latch()) overflow_script_latch = true;
-                    if (overflow_script_latch) {
-                        if (script_held != 0) script_buttons = 0;
-                        else overflow_script_latch = false;
-                    }
-                }
+                const std::uint32_t script_buttons = scripted.held(frame);
                 std::uint32_t input = live[0].buttons | script_buttons | (engine.frame() < ui_pad_until ? ui_pad : 0u);
                 float stick_x = live[0].stick.x, stick_y = live[0].stick.y;
                 if (stick_x == 0 && stick_y == 0) {
@@ -4158,8 +3912,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // Port events only while achievements, the event trace, the
                 // randomizer's bond (new games) or the online character
                 // (card_written) want them.
-                if (const bool collect = achievements_on() || trace_events || (!net.active() && randomizer_settings().active()) || online ||
-                                             overflow_lobby.wants_port_events();
+                if (const bool collect = achievements_on() || trace_events || (!net.active() && randomizer_settings().active()) || online;
                     engine.port_events_enabled() != collect)
                     engine.set_port_events(collect);
                 // Seamless co-op, a defeated local member (SEAMLESS.md 4.1,
@@ -4294,20 +4047,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
                 if (engine.port_events_enabled()) observe_step();
-                {
-                    // (A talk_box reaching the NPC opens the dialog when no
-                    // original talk took the press: player 1 still controls.)
-                    bool control = false;
-                    if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
-                        if (const auto* p = models->player(0)) control = p->control_enabled && p->seq_name.rfind("SQ_DEMO", 0) != 0;
-                    overflow_lobby.stepped(control);
-                    // (Interactive: the pad waits for released buttons from the
-                    // step the dialog opened on, not a pass later.)
-                    if (!overflow_scripted && overflow_lobby.take_story_latch()) {
-                        pad_latch = true;
-                        live = {};
-                    }
-                }
                 if (!net.active() && !online) bind_randomizer();
                 if (net.active() && (frame_base + engine.frame()) % 60 == 0) net.report_fingerprint(frame_base + engine.frame(), engine.fingerprint());
                 // The input since the running stage's load, for save states.
@@ -4350,14 +4089,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const auto& [at, samples] : topups)
                     if (options.smoke_frames && at == frame_base + engine.frame()) mix_audio(samples);
                 ++frame;
-                // Data Overflow: the fades count story steps; --overflow-run
-                // at=F starts the fade out after story frame F, or once a run
-                // may start (the stage has loaded).
-                overflow_switch.story_stepped();
-                if (overflow_cli && overflow_cli->at >= 0 && frame >= overflow_cli->at && dw4::game::overflow::start_refusal(engine, false).empty()) {
-                    overflow_switch.request(std::move(*overflow_cli));
-                    overflow_cli.reset();
-                }
                 if (state_test) {
                     if (state_pass == 1) {
                         if (frame == state_test) state_test_save = true;
@@ -4408,10 +4139,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 std::printf("\n");
                             }
                     }
-                    // DW4_TRACE_NET=1 (Data Overflow's isolation check, SURVIVAL.md
-                    // T3): the net fingerprint (the generator, the models' turns, the
-                    // sound's random value, ...) and the running stage's canonical
-                    // snapshot as well.
+                    // DW4_TRACE_NET=1: the net fingerprint (the generator, the models'
+                    // turns, the sound's random value, ...) and the running stage's
+                    // canonical snapshot as well.
                     if (static const bool trace_net = std::getenv("DW4_TRACE_NET") != nullptr; trace_net)
                         std::printf("[%d] net %016llx canon %016llx\n", frame, static_cast<unsigned long long>(engine.net_fingerprint()),
                                     static_cast<unsigned long long>(
@@ -4936,15 +4666,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 remote_view.samples = &present_remote;
                 if (ghosts.active() && engine.presenting()) remote_view.own_position = own_position();
                 remote_view.cost_max = &ghost_cost_max;
-                if (overflow_lobby.needs_present() && engine.presenting()) {
-                    const auto overflow_own = own_position();
-                    const auto overflow_frame = std::uint64_t(frame);
-                    remote_view.overlay = [&overflow_lobby, overflow_own, overflow_frame](std::vector<dw4::engine::DrawItem>& items,
-                                                                                          dw4::engine::ShadowFrame* shadow,
-                                                                                          const dw4::engine::FrameCamera& camera, double now) {
-                        overflow_lobby.present(items, shadow, camera, overflow_own, now, overflow_frame);
-                    };
-                }
 #ifdef DW4_GHOST_PROBE
                 if (probe_report) ghost_cost_max = 0; // (this pass's figure draw alone, read after present_scene)
 #endif
@@ -5236,8 +4957,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::PopTextWrapPos();
                         }
                         // Display, audio, name tags / Discord / achievements
-                        // (host_view.hpp: a Data Overflow run's F1 shows them too;
-                        // the controls have their own tab).
+                        // (host_view.hpp; the controls have their own tab).
                         dw4::game::settings_display_section(view);
                         {
                             dw4::game::TexturePackPanel panel;
@@ -5316,19 +5036,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (ImGui::BeginTabItem("Controls", nullptr, tab_flags("Controls"))) {
                         dw4::game::settings_controllers_section(view);
                         dw4::game::settings_keyboard_section(view);
-                        ImGui::EndTabItem();
-                    }
-                    if (ImGui::BeginTabItem("Gameplay", nullptr, tab_flags("Gameplay"))) {
-                        // Data Overflow's Simulator Keeper in the lobby (SURVIVAL.md 3.2).
-                        if (bool npc = settings.overflow_npc; ImGui::Checkbox("Show the simulator NPC", &npc))
-                            dw4::game::ops::set_overflow_npc(dw4::game::host_ops(view), npc);
-                        // Data Overflow's dev start (SURVIVAL.md 15.1, round O1a).
-                        const std::string refusal = overflow_switch.busy() ? std::string("A run is starting.")
-                                                                           : dw4::game::overflow::start_refusal(engine, net.active() || net.in_lobby() || online || title_online.active);
-                        if (auto request = dw4::game::overflow::draw_dev_start(overflow_dev, refusal)) {
-                            overflow_switch.request(std::move(*request));
-                            dw4::game::toggle_menu(view);
-                        }
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Saves", nullptr, tab_flags("Saves"))) {
@@ -6048,8 +5755,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     ImGui::PopTextWrapPos();
                     ImGui::End();
                 }
-                // Data Overflow's fade (nothing while no run is near).
-                dw4::game::overflow::draw_fade(overflow_switch.black());
                 // The menu button for touch (Android), over the fade too.
                 dw4::game::draw_touch_menu_button(view);
                 dw4::game::render_ui();
@@ -6552,7 +6257,6 @@ void print_help() {
                  "  --flag N[=V]                 set story flag N (default 1) at the start\n"
                  "  --debug-camera EX,EY,EZ,TX,TY,TZ\n"
                  "                               a fixed camera (eye, target)\n"
-                 "  --overflow-run KEY=VALUE ... a Data Overflow run (form=p_agumon field=stagbs02 seed=N [at=F] [frames=N] ...)\n"
                  "  --env NAME=VALUE             set an environment variable before the run reads any\n"
                  "  --menu-script FILE           the F1 menus driven by a script (with --smoke-test)\n"
                  "  --import-disc PATH           Android debug builds: the first start's import of PATH\n"
@@ -6748,11 +6452,6 @@ int main(int argc, char** argv) {
 #endif
             }
             else if (arg == "--export-presence-art") options.export_art = next();
-            else if (arg == "--overflow-run") {
-                // KEY=VALUE tokens up to the next option (overflow_run.hpp).
-                options.overflow_given = true;
-                while (i + 1 < argc && std::string_view(argv[i + 1]).rfind("--", 0) != 0) options.overflow_run.emplace_back(argv[++i]);
-            }
             else if (arg == "--loading") {
                 const std::string value = next();
                 if (value != "original" && value != "fast") throw std::runtime_error("--loading takes original or fast");

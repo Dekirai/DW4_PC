@@ -80,6 +80,5 @@ void set_pause_in_menu(Target t, bool on);
 void set_pause_unfocused(Target t, bool on);
 void set_skip_intro(Target t, bool on);
 void set_mod_enabled(Target t, const std::string& id, bool on); // at the next start
-void set_overflow_npc(Target t, bool on);
 
 } // namespace dw4::game::ops
