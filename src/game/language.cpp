@@ -4,6 +4,7 @@
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/i18n/pal_import.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/textures.hpp"
 
@@ -44,26 +45,69 @@ std::string lower(std::string text) {
 
 } // namespace
 
-void Languages::discover(const std::filesystem::path& lang_root) {
+void Languages::discover(const std::filesystem::path& lang_root, const std::filesystem::path& user_root) {
     entries_.clear();
     packs_.clear();
     entries_.push_back({"en", "English", true});
-    std::vector<std::string> problems;
-    for (auto& info : i18n::discover_languages(lang_root, &problems)) {
+    std::vector<std::string> problems, user_problems;
+    auto found = i18n::discover_languages(lang_root, &problems);
+    const std::size_t program_packs = found.size();
+    if (!user_root.empty()) {
         std::error_code error;
+        if (std::filesystem::is_directory(user_root, error))
+            for (auto& info : i18n::discover_languages(user_root, &user_problems)) {
+                if (std::any_of(found.begin(), found.end(), [&](const i18n::LanguageInfo& other) { return other.code == info.code; })) {
+                    note("data/lang/" + info.code + ": the program's lang/ has a pack with this code; it is left out");
+                    continue;
+                }
+                found.push_back(std::move(info));
+            }
+    }
+    // (The map the PAL import of this version uses: an import that another
+    // one made may hold stale rows, docs/L10N_PS2.md 8.)
+    std::string map_text, map_problem;
+    if (found.size() > program_packs) {
+        std::error_code error;
+        if (std::filesystem::is_regular_file(lang_root / "pal_map.tsv", error))
+            read_file(lang_root / "pal_map.tsv", "pal_map.tsv", map_text, map_problem);
+    }
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        auto& info = found[i];
+        std::error_code error;
+        bool outdated = false;
+        if (i >= program_packs && i18n::pal::import_outdated(info, map_text)) {
+            outdated = true;
+            note("data/lang/" + info.code + ": imported by an earlier version of the game (another PAL map than lang/pal_map.tsv): "
+                 "import the disc again (F1 > Settings > Language) to bring it up to date");
+        }
         bool texts = false;
         try {
             texts = std::filesystem::is_regular_file(info.folder / i18n::path_from_utf8(info.game_file), error);
         } catch (const std::exception&) {
         }
-        entries_.push_back({info.code, info.name, texts});
+        entries_.push_back({info.code, info.name, texts, outdated});
         Pack pack;
         pack.info = std::move(info);
         packs_.emplace(entries_.back().code, std::move(pack));
     }
     for (auto& problem : problems) note("lang/" + problem);
+    for (auto& problem : user_problems) note("data/lang/" + problem);
     selected_ = "en";
     ++generation_;
+}
+
+std::string Languages::outdated_imports() const {
+    std::string names;
+    int count = 0;
+    for (const auto& entry : entries_)
+        if (entry.outdated) {
+            names += (names.empty() ? "" : ", ") + entry.name;
+            ++count;
+        }
+    if (names.empty()) return {};
+    return names + (count > 1 ? " were" : " was") +
+           " imported by an earlier version of the game: import the disc again to bring it up to date (until then some texts may be "
+           "out of date or English).";
 }
 
 std::vector<std::string> Languages::take_notes() {

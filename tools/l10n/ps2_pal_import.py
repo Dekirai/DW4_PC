@@ -6,7 +6,7 @@ PlayStation 2 release (SLES-53405: English, German, Spanish, Italian).
         --data <extracted GameCube disc> --source work/l10n/source/game_en.tsv \
         --lang de --fan local/lang/de/game_fan.tsv --out local/lang/de/game.tsv \
         --l10n-tool build/Game/dw4_l10n.exe [--overrides FILE] [--glossary FILE] \
-        [--report FILE] [--accept-reworded] [--language-ini NAME] [--low-priority]
+        [--report FILE] [--ship-out FILE] [--accept-reworded] [--language-ini NAME] [--low-priority]
 
 docs/L10N_PS2.md describes the formats and the method; in short:
 
@@ -39,6 +39,10 @@ docs/L10N_PS2.md describes the formats and the method; in short:
   it (never through a hyphenated word), then a squeeze flag where the lint
   asks for one; a text that still does not pass falls back to the fan row.
   The exit status is 1 when the final lint does not pass.
+* --fan takes the full form or the shipped one (data/lang/de/game.tsv: its
+  rows get their English text back from the export by hash). --ship-out
+  writes the result in the shipped form too: byte for byte what the game's
+  own import makes from the map (tools/l10n/pal_map.py, docs/L10N_PS2.md 8).
 
 The notes column says where a row came from (`ps2 <match>` or `fan`); the
 --report file lists every decision. Everything this tool writes is derived
@@ -47,6 +51,7 @@ from the game: keep it local (local/, work/). The tool holds no game text.
 import argparse
 import collections
 import difflib
+import hashlib
 import os
 import re
 import struct
@@ -497,6 +502,16 @@ def mount_iso(f):
     return Mount(Region(f, offset, size).read(0, size), lambda name: Region(f, *find(name)))
 
 
+def iso_serial(f):
+    """The executable SYSTEM.CNF boots ('SLES_534.05'), or None."""
+    found = iso_files(f).get('SYSTEM.CNF')
+    if not found or found[1] > 4096:
+        return None
+    text = Region(f, *found).read(0, found[1]).decode('latin-1')
+    m = re.search(r'BOOT2\s*=\s*cdrom0:\\([^;\r\n]+)', text)
+    return m.group(1).upper() if m else None
+
+
 def mount_folder(root, handles):
     """An extracted GameCube disc: <root>/files/ndmw.igb (or <root>/ndmw.igb) and the archives."""
     data = os.path.join(root, 'files') if os.path.isdir(os.path.join(root, 'files')) else root
@@ -785,6 +800,11 @@ def ratio(a, b):
 
 # ----------------------------------------------------------------------------- reading the discs
 
+def db_stage_of(stages):
+    """The stage whose language packs give the database (the tables are the same in every pack)."""
+    return 'dng101b1' if 'dng101b1' in stages else (stages[0] if stages else None)
+
+
 def read_ps2(mount, variants, log):
     """{variant: {id: token-form text}}, slots {(stage, font info, index): id} (eng),
     unmapped database codes. Pack ids are '<stage>/<name>', database ids 'db:...'."""
@@ -794,7 +814,7 @@ def read_ps2(mount, variants, log):
     db_done = set()
     stages = sorted({m.group(1) for m in map(PACK_PATH.match, mount.files) if m and m.group(1) != 'stag0000'})
     # The database tables are the same in every pack: read them from dng101b1's (or the first) pack.
-    db_stage = 'dng101b1' if 'dng101b1' in stages else (stages[0] if stages else None)
+    db_stage = db_stage_of(stages)
     for stage in stages:
         for v in variants:
             path = '%s/separate/%s_pack.igb' % (stage, v)
@@ -821,7 +841,7 @@ def read_gc(mount, log):
     texts, slots = {}, {}
     unmapped = collections.Counter()
     stages = sorted({m.group(1) for m in map(PACK_PATH.match, mount.files) if m and m.group(1) != 'stag0000'})
-    db_stage = 'dng101b1' if 'dng101b1' in stages else (stages[0] if stages else None)
+    db_stage = db_stage_of(stages)
     for stage in stages:
         path = '%s/separate/usa_pack.igb' % stage
         if path not in mount.files:
@@ -875,6 +895,57 @@ def read_source(path):
             continue
         out.append({'english': cell('english'), 'class': cell('class'), 'where': cell('where')})
     return revision, out
+
+
+def english_hash(text):
+    """The shipped form's key of a token-form text (i18n::english_hash): the first 16 hex digits of
+    the SHA-256 of its UTF-8."""
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+
+
+# A shipped-form fan row whose English text is not in the export keeps its hash under this key.
+UNRESOLVED = '\x00'
+
+
+def read_fan(path, source):
+    """The rows ([id, english, translation, flags, notes...]) of a fan catalog in the full or the
+    shipped form (docs/L10N.md 2). A shipped row gets its English text back from the export by
+    hash; one whose hash the export lacks is kept as UNRESOLVED + hash (it goes into the shipped
+    output only, as it stands)."""
+    _, header, rows = read_tsv(path)
+    if not header or len(header) < 2 or header[1] != 'english_hash':
+        return rows
+    by_hash = {}
+    for row in source:
+        by_hash.setdefault(english_hash(row['english']), row['english'])
+    out = []
+    for cells in rows:
+        if len(cells) < 3:
+            continue
+        out.append([cells[0], by_hash.get(cells[1], UNRESOLVED + cells[1])] + cells[2:4])
+    return out
+
+
+def row_hash(row):
+    return row.english[1:] if row.english.startswith(UNRESOLVED) else english_hash(row.english)
+
+
+def shipped_title(lang, with_fan):
+    """The first line of the shipped catalog the game's PAL import writes (and --ship-out)."""
+    return ("# DW4_PC: the official %s text of the PAL PlayStation 2 release, imported from the player's own disc "
+            "(docs/L10N_PS2.md), %s where the disc has none. Derived from the game: local only, never share it."
+            % (LANGUAGE_NAMES[lang], 'the DW4_PC fan translation' if with_fan else 'English'))
+
+
+def shipped_text(rows, lang, revision, with_fan):
+    """The catalog in the shipped form (id, english_hash, translation, flags): what the game's PAL
+    import writes, byte for byte (src/i18n/pal_import.cpp)."""
+    lines = [shipped_title(lang, with_fan)]
+    if revision:
+        lines.append('# revision=' + revision)
+    lines.append('id\tenglish_hash\ttranslation\tflags')
+    lines.extend('\t'.join((row.id, row_hash(row), row.text, row.flags)) for row in rows)
+    return '\n'.join(lines) + '\n'
 
 
 # ----------------------------------------------------------------------------- alignment
@@ -1085,7 +1156,10 @@ class Builder:
 
 def write_catalog(path, comments, rows):
     lines = list(comments) + ['id\tenglish\ttranslation\tflags\tnotes']
-    for n, row in enumerate(rows):
+    for row in rows:
+        if row.english.startswith(UNRESOLVED):  # (a shipped fan row outside the export: --ship-out only)
+            row.line = 0
+            continue
         row.line = len(lines) + 1
         lines.append('\t'.join(row.cells()))
     with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -1342,14 +1416,17 @@ def settle(aligned, builder, overrides, ps2, lang_variant, lang_code, gc_slots, 
             off.variants = kept
 
 
-def main(argv=None):
+def parser():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--iso', required=True, help="the player's own PAL PS2 image (read in place)")
     ap.add_argument('--data', required=True, help='the extracted GameCube disc (as for dw4_l10n)')
     ap.add_argument('--source', required=True, help='the English corpus (dw4_l10n export)')
     ap.add_argument('--lang', default='de', choices=sorted(LANGS))
-    ap.add_argument('--fan', help='the catalog to keep where the disc has no usable text (never the --out file)')
+    ap.add_argument('--fan', help='the catalog to keep where the disc has no usable text, full or shipped form '
+                    '(never the --out file)')
     ap.add_argument('--out', required=True)
+    ap.add_argument('--ship-out', metavar='FILE', help='also write the result in the shipped form (id, english_hash, '
+                    "translation, flags): what the game's own PAL import writes")
     ap.add_argument('--overrides', metavar='FILE', help='local list: <English text> TAB fan | official | place:<id>')
     ap.add_argument('--glossary', metavar='FILE', help='local list: <regular expression> TAB <replacement>, '
                     'applied to the fan rows that stand in for official texts')
@@ -1359,10 +1436,15 @@ def main(argv=None):
     ap.add_argument('--accept-reworded', action='store_true', help='also take texts the PS2 reworded (fuzzy)')
     ap.add_argument('--language-ini', metavar='NAME', help="write OUT's folder language.ini with this name")
     ap.add_argument('--low-priority', action='store_true', help='run (and run dw4_l10n) at idle priority')
-    args = ap.parse_args(argv)
-    if args.low_priority:
-        low_priority()
-    log = lambda text: print(text, flush=True)
+    return ap
+
+
+class Result:
+    """What run() made: the rows, the exit status and what the map generator (pal_map.py) needs."""
+
+
+def run(args, log=lambda text: print(text, flush=True)):
+    """The import with parsed arguments (parser()); raises FormatError for refused inputs."""
     variant = LANGS[args.lang]
     revision, source = read_source(args.source)
     fan_by_english, fan_order = collections.defaultdict(list), []
@@ -1371,7 +1453,7 @@ def main(argv=None):
         if same_file or (os.path.exists(args.out) and os.path.samefile(args.fan, args.out)):
             raise FormatError('--fan and --out are the same file: the fan rows of the texts the disc covers would '
                               'be lost; keep the fan catalog as its own file and pass that as --fan')
-        _, _, fan_cells = read_tsv(args.fan)
+        fan_cells = read_fan(args.fan, source)
         made = sum(1 for cells in fan_cells if len(cells) > 4 and cells[4].startswith('ps2 '))
         if made:
             raise FormatError('%s has %d rows this tool wrote (notes "ps2 ..."): pass the original fan catalog '
@@ -1387,7 +1469,10 @@ def main(argv=None):
     handles = []
     try:
         with open(args.iso, 'rb') as iso:
-            ps2, ps2_slots, unmapped = read_ps2(mount_iso(iso), ['eng', variant], lambda t: None)
+            serial = iso_serial(iso)
+            mount = mount_iso(iso)
+            ps2, ps2_slots, unmapped = read_ps2(mount, ['eng', variant], lambda t: None)
+            db_stage = db_stage_of(sorted({m.group(1) for m in map(PACK_PATH.match, mount.files) if m and m.group(1) != 'stag0000'}))
         gc_texts, gc_slots = read_gc(mount_folder(args.data, handles), log)
     finally:
         for f in handles:
@@ -1427,6 +1512,10 @@ def main(argv=None):
     else:
         rows = builder.rows()
         write_catalog(args.out, comments, rows)
+    if args.ship_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.ship_out)), exist_ok=True)
+        with open(args.ship_out, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(shipped_text(rows, args.lang, revision, bool(args.fan)))
     if args.language_ini:
         template = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'data', 'lang', args.lang, 'language.ini')
         write_language_ini(os.path.join(out_dir, 'language.ini'), args.lang, args.language_ini, revision, template)
@@ -1449,7 +1538,17 @@ def main(argv=None):
         if 'result: passed' not in report.get('lint_summary', ''):
             print('ps2_pal_import: the final lint did not pass (%s)' % report['lint_path'], file=sys.stderr)
             status = 1
-    return status
+    result = Result()
+    result.rows, result.status, result.revision, result.serial, result.db_stage = rows, status, revision, serial, db_stage
+    result.ps2, result.variant, result.source, result.fan = ps2, variant, source, fan_by_english
+    return result
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    if args.low_priority:
+        low_priority()
+    return run(args).status
 
 
 def write_report(path, args, source, aligned, builder, rows, report, unmapped):

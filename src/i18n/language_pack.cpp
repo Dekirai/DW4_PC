@@ -62,6 +62,7 @@ std::optional<LanguageInfo> parse_language_ini(std::string_view text, std::strin
     info.name = ini.get_or("language", "name", info.code);
     if (info.name.empty() || info.name.size() > 64) info.name = info.code;
     info.revision = ini.get_or("language", "revision", "");
+    info.pal_map = ini.get_or("language", "pal_map", "");
     info.token_format = ini.get_int("language", "token_format", 1);
     if (info.token_format != kTokenFormat)
         return fail("token format " + std::to_string(info.token_format) + " (this build reads " + std::to_string(kTokenFormat) + ")");

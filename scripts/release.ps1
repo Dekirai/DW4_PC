@@ -305,6 +305,13 @@ function Test-PackagedLanguage([string]$Package, [string[]]$Files, [string]$Pref
         $problems = @(Test-PackagedCatalog $bytes ([System.IO.File]::ReadAllBytes((Join-Path $repoRoot $source))) "$What $file")
         if ($problems.Count -gt 0) { Stop-Release ($problems -join '; ') }
     }
+    # The PAL import's map (docs/L10N_PS2.md 8): the committed one, byte for byte, places and hashes only.
+    if (@((Invoke-Git @('ls-files', '--', 'data/lang/pal_map.tsv')) -split "`n" | Where-Object { $_.Trim() }).Count -gt 0) {
+        $map = $Prefix + 'lang/pal_map.tsv'
+        if ($Files -notcontains $map) { Stop-Release "$What lacks $map (the PAL import's map)" }
+        $problems = @(Test-PackagedPalMap (Get-ZipEntryBytes $Package $map) ([System.IO.File]::ReadAllBytes((Join-Path $repoRoot 'data/lang/pal_map.tsv'))) "$What $map")
+        if ($problems.Count -gt 0) { Stop-Release ($problems -join '; ') }
+    }
     return $packaged.Count
 }
 
@@ -763,6 +770,7 @@ try {
     Assert-IdleStep 'win_python' @(
         "set PYTHONIOENCODING=utf-8",
         "set PYTHONDONTWRITEBYTECODE=1",
+        "set DW4_L10N=$(Join-Path $testDir 'dw4_l10n.exe')",
         "cd /d $(ConvertTo-CmdArgument $repoRoot)",
         ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')) + ' || exit /b 1'),
         ((& $pyLine @('tests\cli_tests.py', (Join-Path $testDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
@@ -896,7 +904,8 @@ try {
     $apkFiles = Get-ZipEntryNames $apkPath
     Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
-    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/[a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)$' })
+    # (assets/lang/pal_map.tsv: the PAL import's map, checked with the packs by Test-PackagedLanguage.)
+    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
     if ($assets -notcontains 'assets/lang/de/game.tsv') { Stop-Release 'the APK lacks assets/lang/de/game.tsv (the fan translation)' }
     [void](Test-PackagedLanguage $apkPath $apkFiles 'assets/' $apkName)

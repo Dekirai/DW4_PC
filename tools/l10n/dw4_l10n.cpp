@@ -34,7 +34,17 @@
 //       lint finds too wide or too long where the translation fits without
 //       it takes the lint's squeeze flag (0.90 at least) or else its wrap,
 //       else it is undone. The result is read back and checked row by row.
+//   dw4_l10n pal-import --iso IMAGE --map FILE [--fan FILE] [--textures FILE] --out DIR
+//       The game's own PAL import (docs/L10N_PS2.md 8) outside the game: the
+//       official German, Spanish and Italian text of a PAL PlayStation 2
+//       image (read in place) through the map (data/lang/pal_map.tsv), the
+//       German fan translation (lang/de/game.tsv) where it has none, into
+//       DIR/<code>/ (game.tsv, language.ini). For checking the game's import
+//       against tools/l10n/pal_map.py; the files are derived from the game:
+//       keep them local.
 #include "l10n.hpp"
+
+#include "dw4/i18n/pal_import.hpp"
 
 #include "dw4/igb_document.hpp"
 #include "dw4/resources.hpp"
@@ -53,7 +63,8 @@ int usage() {
                  "       dw4_l10n wrap --source FILE --catalog FILE --data GAME --out FILE\n"
                  "       dw4_l10n measure --data GAME --file FILE [--font NORMAL|MINIMUM]\n"
                  "       dw4_l10n revision --source FILE\n"
-                 "       dw4_l10n ship --catalog FILE --out FILE [--title TEXT] [--glossary FILE --source FILE --data GAME]\n";
+                 "       dw4_l10n ship --catalog FILE --out FILE [--title TEXT] [--glossary FILE --source FILE --data GAME]\n"
+                 "       dw4_l10n pal-import --iso IMAGE --map FILE [--fan FILE] [--textures FILE] --out DIR\n";
     return 2;
 }
 
@@ -258,6 +269,35 @@ int main(int argc, char** argv) {
                   << " untranslated, fuzzy or repeated; glossary: " << result.glossary_rows << " translations changed, " << result.glossary_rewrapped
                   << " of them wrapped again, " << result.glossary_squeezed << " squeezed, " << result.glossary_undone << " undone; revision " << result.revision.substr(0, 16) << " -> " << option("out") << '\n';
         return 0;
+    }
+    if (command == "pal-import") {
+        if (option("iso").empty() || option("map").empty() || option("out").empty()) return usage();
+        std::string map_text, fan_text;
+        if (!read_file(std::filesystem::u8path(option("map")), map_text)) {
+            std::cerr << "pal-import: the map cannot be read\n";
+            return 1;
+        }
+        if (!option("fan").empty() && !read_file(std::filesystem::u8path(option("fan")), fan_text)) {
+            std::cerr << "pal-import: the fan translation cannot be read\n";
+            return 1;
+        }
+        try {
+            namespace pal = dw4::i18n::pal;
+            const auto image = pal::file_reader(std::filesystem::u8path(option("iso")));
+            pal::ImportOptions import_options;
+            import_options.map_tsv = map_text;
+            import_options.fan_tsv = fan_text;
+            const auto result = pal::import_disc(image, import_options);
+            pal::write_languages(result, std::filesystem::u8path(option("out")),
+                                 option("textures").empty() ? std::filesystem::path() : std::filesystem::u8path(option("textures")));
+            for (const auto& note : result.notes) std::cout << "pal-import: " << note << '\n';
+            bool reference = true;
+            for (const auto& language : result.languages) reference = reference && language.reference;
+            return reference ? 0 : 1;
+        } catch (const std::exception& error) {
+            std::cerr << "pal-import: " << error.what() << '\n';
+            return 1;
+        }
     }
     if (command == "revision") {
         std::string source_text;

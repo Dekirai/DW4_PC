@@ -58,6 +58,12 @@ struct F1Actions {
     // ---- General
     const Languages* languages = nullptr;
     std::function<void(const std::string& code)> select_language; // languages.select + [preferences] language, or the state message
+    // The PAL import (docs/L10N_PS2.md 8): the file dialog, then a worker; its
+    // progress or last outcome for the language row (`failed`: an error).
+    std::function<void()> import_pal;
+    std::function<bool()> pal_import_running;
+    std::function<void()> pal_import_cancel;
+    std::function<std::string(bool* failed)> pal_import_status;
     std::function<int()> preset_index;                            // 0 Original, 1 Modernized, 2 Custom
     std::function<void(bool modern)> apply_preset;                // the classic menu's preset block
     std::function<std::vector<InfoLine>()> preset_notes;          // the randomizer's coloured lines under the preset

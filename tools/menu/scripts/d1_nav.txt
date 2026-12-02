@@ -10,6 +10,8 @@ expect page general
 pad a
 expect focus general.language
 pad down
+expect focus general.pal_import
+pad down
 expect focus general.preset
 pad down
 expect focus general.preset_info

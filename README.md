@@ -64,7 +64,10 @@ together with PCs ([Android](#android-ayn-thor) below).
   per instance; also direct play over LAN.
 - **German:** the project's own German fan translation of the game text comes
   with the game (F1 > Settings > *Language* > *Deutsch (Fan-Übersetzung)*);
-  players with different languages play together.
+  players with different languages play together. Owners of the European
+  PlayStation 2 disc can import its official German, Spanish and Italian
+  text from their own disc image (*Import from a PS2 PAL disc...*,
+  [L10N_PS2.md](docs/L10N_PS2.md) 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
   online world), 72 achievements, Discord Rich Presence, name tags, texture
@@ -95,7 +98,8 @@ together with PCs ([Android](#android-ayn-thor) below).
 ### Updating
 
 Extract the new zip into the same folder and replace the files. Your
-`settings.ini`, `saves\` and `mods\` are not in the zip and stay. The zip's
+`settings.ini`, `saves\`, `mods\` and `data\` (the languages imported from
+your PS2 disc among it) are not in the zip and stay. The zip's
 `lang\de\game.tsv` (the German fan translation) replaces a `game.tsv` of your
 own there: copy yours elsewhere first. When the online server needs a newer
 version, the game says *Update required*.
