@@ -783,9 +783,14 @@ void SelectCtrlManager::update(Engine& engine) {
     };
     char buffer[32];
     static const bool trace = std::getenv("DW4_TRACE_SELECT") != nullptr;
+    auto* sounds = engine.get<SoundManager>();
     for (auto& owned : rams_) {
         auto& ram = *owned;
         if (!ram.running) continue;
+        // (Online: a member's own copy of a cursor, "name@slot", updates
+        // outside the member's scope; its sounds are the member's own all the
+        // same, SEAMLESS.md 5.3.)
+        const SoundManager::OwnSounds own(sounds, Engine::own_copy_slot(ram.info_name));
         if (trace && (ram.state != ram.traced_state || ram.sub != ram.traced_sub)) {
             engine.log("select " + ram.info_name + " state " + std::to_string(ram.state) + "/" + std::to_string(ram.sub) +
                        " frame " + std::to_string(engine.frame()));

@@ -363,6 +363,38 @@ public:
     // (inside its scope) are heard only on that member's machine. -1 (offline):
     // every sound plays.
     void set_listener_slot(int slot) { listener_slot_ = slot; }
+    // Whether this machine's output plays a sound of `owner` (the member
+    // whose own window or scene started it, -1 the instance's): every sound
+    // offline, online the instance's and the listener's own (render's filter).
+    bool heard_here(int owner) const { return owner < 0 || listener_slot_ < 0 || owner == listener_slot_; }
+    // The sounds held right now (the streams and sfp entries with a play id)
+    // and the member each belongs to: the owners heard_here reads (tests).
+    struct HeldSound {
+        std::uint64_t serial{};
+        std::string name;
+        int owner = -1;
+    };
+    std::vector<HeldSound> held_sounds() const;
+    // Online: the sounds started while it lives belong to the member `slot`
+    // (-1 changes nothing). A member's own copies of the window models and
+    // cursors update outside its scene scope (ModelCtrlManager's sound
+    // subcommands, SelectCtrlManager's cursors) and start their sounds there,
+    // which are its own window's all the same (SEAMLESS.md 5.3).
+    class OwnSounds {
+    public:
+        OwnSounds(SoundManager* sound, int slot) : sound_(slot >= 0 ? sound : nullptr), saved_(sound_ ? sound_->own_slot_ : -1) {
+            if (sound_) sound_->own_slot_ = slot;
+        }
+        ~OwnSounds() {
+            if (sound_) sound_->own_slot_ = saved_;
+        }
+        OwnSounds(const OwnSounds&) = delete;
+        OwnSounds& operator=(const OwnSounds&) = delete;
+
+    private:
+        SoundManager* sound_;
+        int saved_;
+    };
     // One field of the CRI servers (the stream reads on the simulated drive,
     // decoding, PLAYING; disc_timing.hpp), at the field's VI time (outside a
     // movie the frame's world time), standing for the servers of the next
@@ -554,6 +586,10 @@ private:
     // SOUND PLAY <name> (80314FC8): the play id (the Cri serial of the
     // started sound, 0 if nothing started).
     std::uint64_t play(Engine& engine, const std::string& name);
+    // The member a sound started now belongs to (OwnSounds, else the scene
+    // scope; -1 the instance's, always offline).
+    int sound_owner(const Engine& engine) const;
+    int own_slot_ = -1; // OwnSounds
     // 802F5828: a BGM or ambience start on its channel (0 while the channel
     // still runs: it fades out first).
     std::uint64_t start_bgm_env(Engine& engine, const std::string& name, const SoundData& data);

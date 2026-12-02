@@ -2194,6 +2194,9 @@ void ModelCtrlManager::update_sounds(Engine& engine, ModelRam& ram, std::size_t 
         }
         entry.started = true;
         int type = 0;
+        // (Online: a member's own copy of a window model plays its member's
+        // sounds, SEAMLESS.md 5.3; an original's belong to the instance.)
+        const SoundManager::OwnSounds own(sound, Engine::own_copy_slot(ram.info_name));
         const std::uint64_t id = sound ? sound->play_model_sound(engine, entry.name, type) : 0;
         if (trace)
             engine.log("sound subcommand " + entry.name + " of " + ram.info_name + "#" + std::to_string(ram.index) + " (delay " +
