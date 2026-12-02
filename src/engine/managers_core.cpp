@@ -1725,7 +1725,8 @@ std::uint64_t SoundManager::start_stream(Engine& engine, int channel, const std:
     stream.owner = engine.scene_scope(); // (presentation: heard on that member's machine alone, 5.3)
     if (static const bool trace = std::getenv("DW4_TRACE_SOUND") != nullptr; trace)
         engine.log("stream start slot " + std::to_string(channel) + " " + name + " volume " + std::to_string(stream.out_volume) +
-                   (cri_.handles[std::size_t(channel)].paused ? " (paused)" : "") + " frame " + std::to_string(engine.frame()));
+                   (cri_.handles[std::size_t(channel)].paused ? " (paused)" : "") + " owner " + std::to_string(stream.owner) + " frame " +
+                   std::to_string(engine.frame()));
     return stream.serial;
 }
 
@@ -1893,7 +1894,7 @@ std::uint64_t SoundManager::start_sfp(Engine& engine, const std::string& name, c
         char request[16];
         std::snprintf(request, sizeof request, "%08X", data.request);
         engine.log("sound effect " + name + " from " + bank->name + " at frame " + std::to_string(engine.frame()) + " (entry " +
-                   std::to_string(seq) + ", request " + request + ")" + phase);
+                   std::to_string(seq) + ", request " + request + ", owner " + std::to_string(entry.owner) + ")" + phase);
     }
     return entry.serial;
 }
@@ -2038,7 +2039,15 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         // (A stream or movie the game replaced since waits for its frame.)
         if (!m.on || !stream.decoder || (movie ? !movie_ || movie_->serial != m.serial : stream.serial != m.serial)) continue;
         // (Seamless co-op: another member's own window's sound effect plays on its machine.)
-        if (!movie && stream.owner >= 0 && listener_slot_ >= 0 && stream.owner != listener_slot_) continue;
+        if (!movie && stream.owner >= 0 && listener_slot_ >= 0 && stream.owner != listener_slot_) {
+            // (DW4_TRACE_SOUND: once per sound the output leaves out.)
+            if (trace_audio_ && dropped_streams_[channel] != stream.serial) {
+                dropped_streams_[channel] = stream.serial;
+                audio_trace_.push_back("mix drops stream slot " + std::to_string(channel) + " " + stream.name + " (owner " +
+                                       std::to_string(stream.owner) + ", listener " + std::to_string(listener_slot_) + ")");
+            }
+            continue;
+        }
         // 802A7F34: a stereo stream's channels sit hard left and right (pan
         // 0 / 127, full level on their side), a mono stream in the centre.
         const bool stereo = stream.decoder->header().channels > 1;
@@ -2086,8 +2095,16 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         // (Seamless co-op: another member's own window's sound effect plays on its machine.)
         if (listener_slot_ >= 0) {
             const int entry = int(voice.seq) - kSfpFirstSeq;
-            if (entry >= 0 && entry < int(kSfpEntries) && sfp_[std::size_t(entry)].owner >= 0 && sfp_[std::size_t(entry)].owner != listener_slot_)
+            if (entry >= 0 && entry < int(kSfpEntries) && sfp_[std::size_t(entry)].owner >= 0 && sfp_[std::size_t(entry)].owner != listener_slot_) {
+                // (DW4_TRACE_SOUND: once per sound the output leaves out.)
+                const auto& held = sfp_[std::size_t(entry)];
+                if (trace_audio_ && dropped_sfp_[std::size_t(entry)] != held.serial) {
+                    dropped_sfp_[std::size_t(entry)] = held.serial;
+                    audio_trace_.push_back("mix drops sound effect " + held.name + " (entry " + std::to_string(voice.seq) + ", owner " +
+                                           std::to_string(held.owner) + ", listener " + std::to_string(listener_slot_) + ")");
+                }
                 continue;
+            }
         }
         const std::int64_t first = (frame - (voice.start + 1)) * n;
         if (first < 0) continue;
