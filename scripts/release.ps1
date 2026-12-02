@@ -4,8 +4,8 @@
   gates (docs/RELEASE.md).
 
 .DESCRIPTION
-  The release number follows the server (server\DW4Online\Directory.Build.props, e.g. 0.2.2): it names the folder
-  and the packages. The game keeps its own version (CMakeLists.txt's project version, e.g. 0.47.0): the APK's
+  The release number follows the server (server\DW4Online\Directory.Build.props, e.g. 0.2.3): it names the folder
+  and the packages. The game keeps its own version (CMakeLists.txt's project version, e.g. 0.48.0): the APK's
   versionName and versionCode, the version every program of the release prints at start and the server's
   Play:*ClientVersion values.
 
@@ -90,10 +90,11 @@ param(
     [switch]$UpdateTest,
     # The device for -UpdateTest (default: the det gate's emulator).
     [string]$UpdateSerial = '',
-    # The previous release's manifest.json (default: the newest one in dist\release below this version).
+    # The previous release's manifest.json (default: the newest one in dist\release below this version; a release
+    # that was never published, 0.2.2's signed draft, is skipped there and refused here).
     [string]$PreviousManifest = '',
-    # The previous release's online protocol when there is no previous manifest (the first release by this script:
-    # 50 for 0.2.1).
+    # The previous release's online protocol when there is no previous manifest (the first published release by this
+    # script, 0.2.3: 50 for 0.2.1).
     [int]$PreviousProtocol = 0,
     # Play:MinimumClientVersion for the server (default: the game's version when the protocol changed, else the
     # previous release's value).
@@ -576,14 +577,23 @@ $releaseBase = Join-Path $repoRoot 'dist\release'
 $folderName = $release + $(if ($Build -gt 0) { "-b$Build" } else { '' }) + $(if ($TestSign) { '-TEST' } else { '' })
 $outDir = Join-Path $releaseBase $folderName
 $previous = $null
+# Releases whose signed draft was never published (docs/RELEASE.md, the table): players never had them, so their
+# folder in dist\release (kept by the owner) is never the previous release, and -PreviousManifest may not name one.
+# 0.2.2: skipped by the owner's decision of 2 December 2026; players update from 0.2.1 (protocol 50) to 0.2.3.
+$neverPublished = @('0.2.2')
+$skippedDrafts = @()
 if ($PreviousManifest) {
     $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
+    if ($neverPublished -contains [string]$previous.version) {
+        Add-Check 'previous release' $false "$PreviousManifest is release $($previous.version), which was never published: name the last published release's manifest, or none and -PreviousProtocol"
+    }
 } elseif (Test-Path -LiteralPath $releaseBase) {
     # (Manifests name the release number in "version" since format dw4pc-release/2; the game's in "game_version".)
     $current = [version]"$release.$Build"
     $candidates = foreach ($file in Get-ChildItem -LiteralPath $releaseBase -Directory | ForEach-Object { Join-Path $_.FullName 'manifest.json' } | Where-Object { Test-Path -LiteralPath $_ }) {
         $m = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
         if ([bool]$m.test_signed -ne [bool]$TestSign) { continue }
+        if ($neverPublished -contains [string]$m.version) { $skippedDrafts += [string]$m.version; continue }
         $v = [version]"$($m.version).$($m.android.versionCode % 100)"
         if ($v -lt $current) { [pscustomobject]@{ Version = $v; Manifest = $m; File = $file } }
     }
@@ -602,6 +612,7 @@ if (-not $MinimumClientVersion) {
 $serverPackage = (-not $SkipServer -and -not $TestSign)
 $serverZipInDist = Join-Path $repoRoot "dist\DW4Online-$serverVersion.zip"
 $previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none by this script; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script; -PreviousProtocol names the last one''s protocol, 50 for 0.2.1)' }
+if ($skippedDrafts.Count -gt 0) { $previousText += "; skipped in dist\release: $(($skippedDrafts | Sort-Object -Unique) -join ', ') (never published)" }
 $serverProblem = ''
 if ($serverPackage) {
     if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props, or -SkipServer for a rebuild of the client (-Build N)" }
