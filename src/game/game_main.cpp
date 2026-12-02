@@ -27,6 +27,7 @@
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "ghost_figures.hpp"
+#include "folder_notice.hpp"
 #include "presence_art.hpp"
 #include "presence_data.hpp"
 #include "online_run.hpp"
@@ -2179,6 +2180,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::chrono::steady_clock::time_point until;
         };
         std::deque<Toast> toasts;
+        dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
         bool go_back_b_held = false; // (round I1b: B on a GO's held loading screen, pressed once)
         bool go_back_a_held = false; // (and A on the host's question there)
         // The account and room screens (online_ui.hpp): over the title (its
@@ -2464,6 +2466,22 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (e.kind == dw4::engine::PortEvent::Kind::new_character && e.slot == 0) new_characters.insert(std::uint32_t(e.value));
             // The online character: the save room's card writes go up (SEAMLESS.md 9).
             if (online) online->port_events(events);
+            // The full-folder notice (folder_notice.hpp): a pickup refused to
+            // a player of this machine (offline every player, LAN and online
+            // the own slot) as a toast; test runs print it.
+            if (!engine.replay())
+                for (const auto& e : events) {
+                    if (e.kind != dw4::engine::PortEvent::Kind::pickup_refused) continue;
+                    const bool local = online ? e.slot == std::clamp(own_slot(), 0, 3) : !net.active() || e.slot == net.local_slot();
+                    int joined = 0;
+                    if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                        for (const auto& player : sys->players) joined += player.joined ? 1 : 0;
+                    if (auto notice = folder_notices.observe(e, local, !online && !net.active() && joined > 1, steady_seconds())) {
+                        if (options.smoke_frames)
+                            std::printf("[%d] toast %s: %s\n", frame, notice->title.c_str(), dw4::game::prompt_plain(notice->text).c_str());
+                        toasts.push_back({notice->title, notice->text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
+                    }
+                }
             // The online account's achievements count whatever the local
             // setting says (a player who turned the local ones off got no
             // online ones either); test runs: DW4_ACHIEVEMENTS for both.
@@ -4156,10 +4174,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
                 // Port events only while achievements, the event trace, the
-                // randomizer's bond (new games) or the online character
-                // (card_written) want them.
+                // randomizer's bond (new games), the online character
+                // (card_written) or the full-folder notice (folder_notice.hpp:
+                // every game but a test run) want them.
                 if (const bool collect = achievements_on() || trace_events || (!net.active() && randomizer_settings().active()) || online ||
-                                             overflow_lobby.wants_port_events();
+                                             overflow_lobby.wants_port_events() || !options.smoke_frames;
                     engine.port_events_enabled() != collect)
                     engine.set_port_events(collect);
                 // Seamless co-op, a defeated local member (SEAMLESS.md 4.1,

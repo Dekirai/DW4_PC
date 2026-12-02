@@ -28,6 +28,7 @@ PCs.
 - [Fast loading](#fast-loading)
 - [Controls](#controls)
 - [Controllers and button pictures](#controllers-and-button-pictures)
+- [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Achievements](#achievements)
@@ -396,6 +397,86 @@ settings.ini keeps the choices in `[gamepad]`:
 | `menu_buttons` | `layout` / `bindings` |
 | `gc_adapter` | `true` / `false` |
 | `thor_style` | `auto` / `standard` / `xbox` (the AYN Thor's controller style) |
+
+## The START menu: loadout and discards
+
+Since this release the START menu (the status window) changes the weapons
+in the Weapon Slot, which only the Digi-Lab in the Main Lobby could do
+before, and disks can be thrown away. It works wherever START opens the
+menu: alone, in local co-op, in LAN games and online, also in your own menu
+window in an online field or dungeon, where the world runs on while you
+choose. What changes which Digimon you have stays in the Digi-Lab:
+digivolution (and the strongest weapon it puts on), the Digi-Elf's next
+Rookie, *Select a Digimon.* for another local player, and the lab's HP and
+MP refill when you leave it with a change. The menus use the game's own
+texts, so they read the same in English and in the German translation
+(German words in brackets below).
+
+**Weapons.** START > Equipment > Weapon Slot (*Ausrüstung > Waffen-Slot*),
+then a socket, opens the Digi-Lab's menu:
+
+- *Equip Weapon Unit.* (*Waffeneinheit ausrüsten.*) opens the Device
+  Folder's weapons, twelve a page with the stats preview. A folder weapon
+  goes into the socket. A weapon of one of your other sockets keeps its
+  equipped mark and can be chosen too: the two sockets swap, which replaces
+  the old *Exchange Weapon Unit.* order change. Greyed and not selectable:
+  unidentified weapons, the socket's own weapon, and the weapon of socket 1
+  while the socket you edit is empty (socket 1 is never empty). A weapon your
+  Digimon cannot use (its form or weapon skill) answers *This Item cannot be
+  equipped.* and nothing changes.
+- *Edit Slot* (*Slot bearbeiten*): the chips of socket 1's weapon, as
+  before.
+- *Remove Equipment* (*Ausrüstung ablegen*): sockets 2 and 3 only; the
+  weapon goes back to the Device Folder.
+- When socket 1 changes, its chips come off (they stay in the Device
+  Folder), as in the Digi-Lab, and the new weapon is in your Digimon's hand
+  at once, with its look and its moves.
+
+Armor Slot and Sub Slot work as before (boards, accessories and their
+chips were always in the START menu).
+
+**Throwing items away.** B or *No* on the way changes nothing.
+
+- Devices: START > Folder > Device Folder (*Ordner > Geräteordner*) > an
+  item > *Break* (*Zerstören*), then *Break Item?* > yes. Equipped items
+  and the ten start weapons (the practice weapons such as the Blunt Axe and
+  the Slash Sword) cannot be broken, as in the original.
+- Disks: START > Folder > Disk Folder (*Disk-Ordner*) > a disk opens *Break
+  / Sort / Give* now, as the devices do (the original had only *Sort /
+  Give*, so those two moved one line down). *Break* asks *How many?* when
+  you hold more than one of the disk (up raises the count, from 1 to all),
+  then *Break Item?*. The B. Pack and the Key Chain cannot be broken. A disk
+  whose last copy you break keeps its place in the folder, as when you use
+  the last one.
+
+**A full folder.** The Device Folder holds 36 devices and the Disk Folder
+nine of each disk. When there is no room the original leaves a drop lying
+without a word, and A attacks instead. The game now shows a notice at the
+top right: *Device Folder is full* or *Disk Folder: 9 of this disk*, with
+the way to *Break* in the START menu. It shows at most once every 30
+seconds per player, only on the screen of the machine that player plays on
+(with several local players it names the player), and like every port
+notice it is English. The drop waits for you: alone or in local co-op the
+world stands still while the START menu is open; online in a field it runs
+on, and a drop can vanish meanwhile.
+
+**The game's own help says otherwise.** The help in the Home Server's
+Commander Room (stagML02) keeps the original's words, which describe the
+old rules: lines mswk202835, mswk202974, mswk203002, mswk203804,
+mswk203805, mswk203884, mswk203886 and mswk204232 say that a Weapon Unit
+from the Device Folder can only be equipped into, or taken out of, the
+Weapon Slot at the Digi-Lab, or that the START menu only changes the order
+of the equipped weapons; mswk202973 sends you to the START menu's exchange
+function, which is now the swap in the list above. The rest of that help
+is still right.
+
+**Playing together.** Every machine of a LAN or online game needs this
+release: an older game reads the same button presses in these menus
+differently, so the LAN version (45) and the online protocol (52) went up
+with it (see [LAN and direct play](#lan-and-direct-play) and
+[Requirements and messages](#requirements-and-messages)). Save states saved
+by an older release whose recorded presses walked through these menus may
+replay differently; the game says so when it loads one.
 
 ## Saves
 

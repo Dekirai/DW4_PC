@@ -1044,9 +1044,19 @@ cursors still read the member's pad.
   talk's hit script waits for it, above), the exit port neither makes a
   member in its own window or scene the prompt's owner nor asks it, and the
   quick panel and START refuse only for the member's own panel and window.
-- *Status window actions.* The window's pages are Equipment (the sockets,
-  pockets and slots), Folder (devices: discard, sort, give; key items
-  to look at; disks: move or give; bits: send) and Techniques (to look at).
+- *Status window actions.* The window's pages are Equipment (the Weapon
+  Slot with the Digi-Lab's loadout since round pause loadout: a Device
+  Folder weapon into a socket, two sockets swapped, sockets 2 and 3 emptied,
+  socket 1's chip pockets; the armor and sub slots with their chips), Folder
+  (devices: break, sort, give; key items to look at; disks: break with a
+  count, sort, give; bits: send) and Techniques (to look at). A weapon that
+  reaches a socket loads its package at once if the stage has not
+  (`Engine::load_common_now`, journaled as a topology entry, so joiners and
+  tick-state readers load it too), and a new weapon in hand gets a port-only
+  PLAYERARMS GENERATE, on every machine at the same tick (scenario 6b in
+  `tests/online_tests.cpp`; online protocol 52 and LAN version 45 came with
+  it, docs/ROUND_PAUSE_LOADOUT_NOTES.md). Digivolution and the lab's HP / MP
+  refill stay in the Digi-Lab (the `lobby_only` rule of 9.1.6 is untouched).
   Everything the window does stays deterministic (the simulation runs it on
   every machine) and touches the member's own slot only, a gift also the
   partner's. Equipment changes recalculate the member's own player; its
@@ -1064,7 +1074,10 @@ cursors still read the member's pad.
   143), bits what fits below 9,999,999 (none: back to the amount). The
   review had two members give a partner with 35 devices one each at once:
   37 devices, one more than the save keeps. The status window has no item
-  use, map, retire or quick panel entries.
+  use, map, retire or quick panel entries. A pickup the member's full folder
+  refuses (the drop stays, as in the original) is an observe-only port event
+  (`pickup_refused`); only the member's own machine shows its full-folder
+  notice (`src/game/folder_notice.hpp`), nothing else reads it.
 - *Presentation.* Name tags show "Kim is in the menu" / "Kim is talking" over
   that member's tag for the others; the member's own screen hides the tags as
   the original's window does. A map recorder's floor map (`j_map*`) is the
