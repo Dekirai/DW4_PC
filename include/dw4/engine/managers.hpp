@@ -406,11 +406,6 @@ public:
     // (the /s member's SE sets of those models, the sounds they name with
     // their files, and the sfp banks of those files); returns the banks added.
     std::vector<std::string> add_donor_sounds(Engine& engine, const IgbDocument& preliminary, const std::set<std::string, std::less<>>& models);
-    // Data Overflow (H2): sounds of another stage's sound list by name (its
-    // /s member: the BGM and jingle streams of the run's phases), with their
-    // files and sfp banks; the stage's own of the same name stay. Returns the
-    // names added.
-    std::vector<std::string> add_named_sounds(Engine& engine, const IgbDocument& preliminary, const std::set<std::string, std::less<>>& names);
     // The SE cues of a model's set that could not play: a sound the stage
     // lacks or one no loaded sfp bank holds (randomizer sweep). nullopt: the
     // model has no SE set at all.
@@ -1957,16 +1952,6 @@ public:
 
     const ModelRam* player(int index) const;
     ModelRam* find(std::string_view name, int index);
-    // Data Overflow (H6, SURVIVAL.md 6.3): an Art's box on a generated model
-    // for its frames without a sequence or animation (kind 10000 PCWA, the
-    // delay and length in frames, offset and size as a sequence's HITBOX
-    // Set; end = delay + length). It fires from the model's next update on,
-    // after its own subcommands, with CHKBULLET and the hit scripts as usual;
-    // the hits carry box.tag. Only a run engine's director calls it.
-    void port_hitbox(ModelRam& ram, const ModelRam::Hitbox& box) { ram.port_hitboxes.push_back(box); }
-    // Data Overflow (4.8): invulnerable frames on a model (the MUTEKI
-    // subcommand's count, which a sequence start keeps while positive).
-    void set_muteki(Engine& engine, ModelRam& ram, float frames);
     // A player's DOWNDATA entry or an enemy's DOWN value (0 before its first
     // status command); what GETPEBASEWORK hands the FIGHTCALC paths.
     int down_value(Engine& engine, const ModelRam& ram, int index) const;
@@ -1993,7 +1978,6 @@ private:
     void land_ride(Engine& engine, ModelRam& ram, const Packet& floor);
     void update_hitboxes(Engine& engine, ModelRam& ram);
     void fire_hitbox(Engine& engine, ModelRam& ram, const ModelRam::Hitbox& box);
-    void update_port_hitboxes(Engine& engine, ModelRam& ram); // Data Overflow (H6)
     void update_enemy(Engine& engine, ModelRam& ram);
     void update_ai_map(Engine& engine, ModelRam& ram);
     void update_homing(Engine& engine, ModelRam& ram);
@@ -2477,8 +2461,7 @@ public:
     // 8036F808 / 8036FB80 for a kept species: MHP, MMP, STR, DEF, WIS, SPI and
     // SPD at its BASE_LEVEL with its BASE_UPCNT.
     std::array<int, 7> form_stats(Engine& engine, int slot, int species) const;
-    // The same for any shinka row at `level` with `upcnt` (Data Overflow's late
-    // soft defence: the run form's own values with its Plug Lab points).
+    // The same for any shinka row at `level` with `upcnt`.
     static std::array<int, 7> grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& upcnt);
     // WEAPONEQUIPSTRONG (8036E3B8): only the strongest usable weapon stays socketed.
     void equip_strongest_weapon(Engine& engine, int slot);

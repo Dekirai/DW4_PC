@@ -51,12 +51,6 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp
   src/engine/online_departure.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
-# Data Overflow, the survival mode's run engine rules (docs/SURVIVAL.md 13.4):
-# the hooks' values and the native run scripts; inert without OverflowRules.
-target_sources(dw4_engine PRIVATE src/engine/overflow/rules.cpp src/engine/overflow/player_hit.cpp
-  src/engine/overflow/field_start.cpp src/engine/overflow/donors.cpp src/engine/overflow/director.cpp
-  src/engine/overflow/spawner.cpp src/engine/overflow/abilities.cpp src/engine/overflow/offers.cpp
-  src/engine/overflow/human_bot.cpp src/engine/overflow/guardians.cpp src/engine/overflow/gear.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
 # "Determinism across platforms"): its own line, so branches that add engine
 # sources above do not meet it.
@@ -175,12 +169,6 @@ add_executable(dw4_inspect tools/dw4_inspect.cpp)
 target_link_libraries(dw4_inspect PRIVATE dw4_core)
 add_executable(dw4_catalog tools/dw4_catalog.cpp)
 target_link_libraries(dw4_catalog PRIVATE dw4_core)
-# Data Overflow's O1a spikes (docs/SURVIVAL_O1A.md): a headless run engine probe.
-add_executable(dw4_overflow_probe tools/overflow_probe.cpp)
-target_link_libraries(dw4_overflow_probe PRIVATE dw4_engine)
-if(WIN32)
-  target_link_libraries(dw4_overflow_probe PRIVATE psapi)
-endif()
 # Round I1a's first tasks (docs/SEAMLESS.md 19.25): headless engine probes for
 # the world without rooms (settings at a restore, the stage redirect, HOME and
 # the game over). A development tool, never part of the game.
@@ -275,15 +263,6 @@ if(BUILD_TESTING)
   target_include_directories(dw4_online_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_online_achievements_tests PRIVATE dw4_online)
   add_test(NAME online_achievements COMMAND dw4_online_achievements_tests)
-  # Data Overflow (docs/SURVIVAL.md 13.4, 14.1): the run engine's rules
-  # without data, and with the game data T10 (the native player hit script
-  # and field start against the originals) and the run's hooks.
-  add_executable(dw4_overflow_rules_tests tests/overflow_rules_tests.cpp)
-  target_link_libraries(dw4_overflow_rules_tests PRIVATE dw4_engine)
-  add_test(NAME overflow_rules COMMAND dw4_overflow_rules_tests)
-  add_executable(dw4_overflow_scripts_tests tests/overflow_scripts_tests.cpp)
-  target_link_libraries(dw4_overflow_scripts_tests PRIVATE dw4_engine)
-  add_test(NAME overflow_scripts COMMAND dw4_overflow_scripts_tests "${DW4_TEST_DATA}")
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
