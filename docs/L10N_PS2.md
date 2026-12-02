@@ -564,7 +564,10 @@ of feat-de-022's map, `980b73d0...`, gained the pause Device Folder's hint
 have; the map was made again and differs from the earlier one only by the
 `fan` and the German `language` line and that fan row at the German rows'
 end. Spanish and Italian show the English hint, as every text their disc
-lacks. The rows of the earlier map are 4,544 German, 167 of them fan.)
+lacks. The rows of the earlier map are 4,544 German, 167 of them fan. The
+game's own import with the new map writes `de-pal` / `es-pal` / `it-pal`
+byte for byte as the tool, md5 `6f1d22c8` / `312893ea` / `50c49996`, each
+with `pal_map=60d094d2cfc9db26`; docs/ROUND_INT_023_NOTES.md 7.)
 
 ### The code
 
