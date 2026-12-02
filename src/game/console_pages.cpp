@@ -369,6 +369,24 @@ void general_root(Builder& b) {
         else if (a.languages->selected() != "en")
             r.desc = entries[std::size_t(current)].texts ? "Game text only; the menus stay English." : "Pictures only; the game text and the menus stay English.";
     }
+    if (a.import_pal) {
+        // The official German, Spanish and Italian text from the player's own
+        // PAL PlayStation 2 disc (docs/L10N_PS2.md 8).
+        const bool running = a.pal_import_running && a.pal_import_running();
+        bool failed = false;
+        const std::string status = a.pal_import_status ? a.pal_import_status(&failed) : std::string();
+        if (running) {
+            Row& r = b.action("general.pal_import", "Cancel the PAL import", [&a] { a.pal_import_cancel(); });
+            r.desc = status;
+        } else {
+            Row& r = b.action("general.pal_import", "Import from a PS2 PAL disc...", [&a] { a.import_pal(); });
+            r.desc = status.empty() || failed ? "The official German, Spanish and Italian text from your own European PlayStation 2 disc image (SLES-53405)."
+                                              : status;
+            if (failed) b.info(status, InfoTone::error);
+            else if (const auto outdated = a.languages ? a.languages->outdated_imports() : std::string(); status.empty() && !outdated.empty())
+                b.info(outdated, InfoTone::warn);
+        }
+    }
     {
         const int current = a.preset_index ? a.preset_index() : 2;
         Row& r = b.choice("general.preset", "Preset", {menu::kPresetNames[0], menu::kPresetNames[1], menu::kPresetNames[2]}, current, {});

@@ -90,7 +90,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
-| `data\` | Disc images converted from RVZ |
+| `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
 | `mods\` | Content mods (`mods\<id>`), texture packs (`mods\textures`) and texture dumps (`mods\dump\textures`) |
 | `lang\` | Language packs (`lang\<code>\`) |
 
@@ -143,6 +143,26 @@ your USA disc. A pack without its text catalog says "(pictures only)". A
 `game.tsv` of your own in `lang\de\` replaces the release's (updating the
 release puts its file back; Android keeps a catalog of your own). Players with
 different languages can play together. Without packs the list is greyed out.
+
+**The official German, Spanish and Italian text.** The European PlayStation 2
+release of the game (SLES-53405) has Bandai's own German, Spanish and Italian
+text. If you own that disc, make an image of it (an `.iso`) and choose F1 >
+Settings > Language > *Import from a PS2 PAL disc...*: the game reads the
+image where it is (it keeps running meanwhile; a minute at most) and adds
+*Deutsch (PAL)*, *Español (PAL)* and *Italiano (PAL)* to the list. Where the
+PS2 disc has no usable text (some memory card texts that describe the PS2
+card, card names), *Deutsch (PAL)* shows the fan translation and the other
+two show English. None of this text comes with the game: it is read from
+your own disc and kept in `data\lang\` of the game folder (Android: the
+app's folder), so keep those files to yourself; an update leaves them alone,
+and importing again rebuilds them (when an update brings a new import map,
+the Language setting says so: import once more then, or the PAL entries may
+show stale or English lines). The import reads a plain `.iso`: a CHD, CSO
+or `.bin` copy is named with the way to convert it. The first start's disc
+picker offers the same when you pick the PS2 image (the game itself still
+plays your GameCube USA disc). The import refuses the North American PS2
+release (English only), a GameCube image, a damaged copy and a disc whose
+text does not match the release the game knows, with a message saying which.
 Details:
 [L10N.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N.md).
 

@@ -71,13 +71,19 @@ def copySdlJava = tasks.register('copySdlJava', Sync) {
 // to the program. A game.tsv with an English column (the full form a
 // translator keeps in local/lang, or any other catalog) stops the build:
 // only the shipped form goes into an APK (its header row names
-// english_hash). Other files named game.* are left out.
+// english_hash). Other files named game.* are left out. lang/pal_map.tsv is
+// the PAL import's map (docs/L10N_PS2.md 8: places and hashes, no text);
+// a pack the import wrote (<code>-pal: the official text of a player's own
+// disc) stops the build.
 def assetsDir = layout.buildDirectory.dir('generated/dw4-assets').get().asFile
 def copyLangAssets = tasks.register('copyLangAssets', Sync) {
     from(new File(repoRoot, 'data/lang')) {
-        include '*/*.ini', '*/*.tsv', '*/*.po'
+        include '*/*.ini', '*/*.tsv', '*/*.po', 'pal_map.tsv'
         exclude { it.name.startsWith('game.') && it.name != 'game.tsv' }
         eachFile { details ->
+            if (details.path.split('/')[0].endsWith('-pal')) {
+                throw new GradleException("data/lang/${details.path}: a pack of the PAL import (the official text of a player's own disc, docs/L10N_PS2.md 8) never goes into an APK")
+            }
             if (details.name == 'game.tsv') {
                 def header = details.file.readLines('UTF-8').find { line -> line.trim() && !line.startsWith('#') }
                 def columns = header == null ? [] : header.replace('\uFEFF', '').split('\t')

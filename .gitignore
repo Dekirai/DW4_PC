@@ -46,6 +46,9 @@ __pycache__/
 *.pdb
 *.obj
 *.zip
+# What the game's PAL import writes (docs/L10N_PS2.md 8: Bandai's text from the
+# player's own PS2 disc) never enters the repository.
+/data/lang/*-pal/
 
 # Keys and certificates never enter the repository (the server's TLS keys stay
 # offline, server/DW4Online/deploy/DEPLOY.md 6.1); the client's pins come from

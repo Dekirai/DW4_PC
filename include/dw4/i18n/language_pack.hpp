@@ -28,6 +28,7 @@ struct LanguageInfo {
     std::string code;                // "de" (the folder's name when the ini has none)
     std::string name;                // "Deutsch (Fan-Übersetzung)", UTF-8
     std::string revision;            // the English corpus' SHA-256 the pack was made for
+    std::string pal_map;             // a PAL import's map (hash16 of lang/pal_map.tsv), else empty
     int token_format = 1;
     std::filesystem::path folder;    // lang/<code>
     std::string game_file = "game.tsv";

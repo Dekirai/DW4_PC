@@ -112,6 +112,7 @@ pad l1
 pad l1
 expect page general
 pad down
+pad down
 expect focus general.preset
 pad right
 wait 2

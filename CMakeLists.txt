@@ -55,6 +55,9 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
 # "Determinism across platforms"): its own line, so branches that add engine
 # sources above do not meet it.
 target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
+# The import of the official PAL PlayStation 2 text from the player's own
+# disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
+target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -195,7 +198,7 @@ if(BUILD_TESTING)
   # translation catalog, language packs and font additions, docs/L10N.md)
   # (msl_math: the MSL routines against the DOL's results, dw4::sim's rules and
   # the start-up self-test, docs/ANDROID.md "Determinism across platforms")
-  foreach(suite gekko_math msl_math messenger pad online_cameras i18n)
+  foreach(suite gekko_math msl_math messenger pad online_cameras i18n pal_import)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
@@ -345,7 +348,7 @@ if(DW4_BUILD_APP)
     ${imgui_src_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
   target_include_directories(imgui PUBLIC ${imgui_src_SOURCE_DIR} ${imgui_src_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
-  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
+  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
@@ -427,6 +430,12 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The PAL import's host side (pal_import_job.cpp, docs/L10N_PS2.md 8): a UTF-8 path with an umlaut opens
+    # through SDL, a folder is named, the outcome's sentence (no disc needed).
+    add_executable(dw4_pal_import_job_tests tests/pal_import_job_tests.cpp src/game/pal_import_job.cpp)
+    target_include_directories(dw4_pal_import_job_tests PRIVATE src/game)
+    target_link_libraries(dw4_pal_import_job_tests PRIVATE dw4_engine SDL3::SDL3)
+    add_test(NAME pal_import_job COMMAND dw4_pal_import_job_tests)
     # The F1 menu's apply layer: every op against the direct assignment the
     # PC's menu made (settings.ini bytes, side effects), the option tables,
     # the choice and stepper arithmetic (docs/CONSOLE_MENU.md).
@@ -553,5 +562,7 @@ endif()
 install(FILES docs/PLAYER_GUIDE.md DESTINATION docs)
 install(FILES tools/verify_game.py DESTINATION tools)
 if(DW4_BUILD_APP)
-  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv" PATTERN "game.tsv")
+  # (Never a pack of the PAL import, <code>-pal: the official text of a player's own disc, docs/L10N_PS2.md 8.)
+  install(DIRECTORY data/lang/ DESTINATION lang FILES_MATCHING PATTERN "language.ini" PATTERN "textures.tsv" PATTERN "game.tsv" PATTERN "pal_map.tsv"
+          PATTERN "*-pal" EXCLUDE)
 endif()
