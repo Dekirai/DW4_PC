@@ -747,6 +747,10 @@ private:
     void record(sndf::Mirror::Call call);
     sndf::Mirror mirror_;
     int listener_slot_ = -1; // presentation (set_listener_slot)
+    // DW4_TRACE_SOUND: the serials of the sounds the output left out last
+    // (per stream channel and sfp entry), so each is traced once.
+    std::array<std::uint64_t, 2 + kSeStreams> dropped_streams_{};
+    std::array<std::uint64_t, kSfpEntries> dropped_sfp_{};
     float recorded_master_{-1.0f};
     int recorded_reserved_{-1};
     // MIXUpdateSettings for the streams: a stream's output volume reaches
