@@ -128,5 +128,22 @@ worktree's ignored `build/`); Release builds with MSVC and Ninja, `-j4`.
 | C4 | rel and dev builds (no new warning); ctest 71 of 71 (86 before: the 15 Data Overflow tests are gone); det (the det.sh pair, `newgame_dng101b1`, 6,000 frames, muted) twice: 4004f056 / 396cb219 in all four runs; the tick-state hash lists equal to C1's |
 | C5 | dev build; the tick-state hash lists (canonical and raw, 1,762 states) byte for byte equal to C1's (the 0.2.2 code's): STATEHASH and STATE_DATA unchanged; ctest tick_state, online, port_events |
 
-The end gate on the docs commit (builds, ctest, Python tests, det, the save-state suite, the menu scripts, a LAN
-loopback session, the F1 pictures, the package dry run, the APK and the grep sweep) follows in section 8.
+## 8. The end gate (docs commit a756a1cd)
+
+| Check | Result |
+| --- | --- |
+| builds | rel (Release, DEV=OFF, no tests) and dev (DEV=ON, tests): no errors, no new warning (rel 126 warning lines, 138 at C1: Data Overflow's own are gone) |
+| ctest | 71 of 71 passed |
+| Python | `unittest discover -s tests` (as release.ps1): OK; `test_run_verdicts.py`, `cli_tests.py`, `catalog_cli_tests.py`: exit 0 |
+| det | the det.sh pair twice (rel, English, muted): 20 fingerprint lines 4004f056, audio 396cb219 in all four runs. det.sh does not depend on Data Overflow; nothing in it was changed |
+| st | the save-state suite: 17 of 17 identical after loading |
+| menu scripts | d1-d8 and e1 (console F1, hidden): done, 0 failed expects each |
+| LAN | two game processes on loopback (`tools/menu/scripts/l3_lan_running.txt` hosts on 61048 while its run plays stag0101, `l4_lan_leave.txt` joins, plays about 600 steps together and leaves; the host plays on alone): this build with itself, and a host of the C1 build (the 0.2.2 game code) with this build as the guest. Both: the session started (player 1 and 2 of 2), no desync, no failed expect |
+| F1 pictures | 22 hidden pictures of the C1 build and this one (the classic tabs Settings, Controls, Saves, Online, Cheats, Achievements, Debug, Settings at Graphics and Second screen, Online at LAN, at 100 % 1280x960 and 231 % 1920x1080; the console menu's General page; the console menu with `DW4_MENU_TAB=Gameplay`): the 16 classic tab pictures differ only inside the tab bar's box (the Gameplay tab is gone: 7 tabs), the 4 section pictures and console General are identical, the console menu with `DW4_MENU_TAB=Gameplay` opens the default page now instead of General (the removed one-shot). Pictures deleted after the comparison |
+| package | `scripts/package_windows.ps1 -NoPins` dry run: the same 16 files as 0.2.2's layout (no Data Overflow file); README.md and docs/PLAYER_GUIDE.md name `saves/overflow.dat` and `[overflow]` only as left unused; `DW4_PC.exe` holds none of the strings "Data Overflow", "Simulator Keeper", "overflow.dat", "DW4_OVERFLOW", "overflow-run", "Sim Bits", "Plug Lab" (the C1 build: 43 hits). release.ps1's package checks on the zip and the APK (its own functions): pass |
+| APK | Gradle debug arm64-v8a, offline, 4 native jobs: builds; assets `lang/de` only, `libmain.so` without the strings above; the one native engine warning left is `src/sndf.cpp` (missing field initializer) |
+| grep sweep | `git grep -i -E 'data overflow\|overflow_(run\|host\|lobby\|profile\|text\|screens\|driver\|probe\|director\|rules)\|OverflowRules\|sim_ui\|presentation_actor\|SURVIVAL\|DW4_OVERFLOW\|port_hitbox\|talk_box'` outside docs/ROUND_*_NOTES.md and docs/changelog/: only the removal notes (PLAYER_GUIDE.md, ROADMAP.md, ANDROID.md's records of the determinism and warning lists), ANDROID.md's record of what release 0.2.2 merged (`fix-do-balance`), and words that are not the mode (`campaign.cpp`'s story bot "Survival", research notes' "survival") |
+
+Not run (optional in the plan): a mixed online loopback run (J1 / S1 with a 0.2.2 and a new DEV build on a local
+stack; the tick-state hash lists above show the bytes are the same), det on the Android emulator, det_pal, the
+server's tests (the server is unchanged).
