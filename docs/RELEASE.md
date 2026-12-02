@@ -185,9 +185,10 @@ item into `docs/changelog/<release>.txt` and deletes it here):
     Devices are broken as before (START > Folder > Device Folder > an item >
     Break)."
   - "Quick equip: in START > Folder > Device Folder, Y on a weapon, an armor
-    board or an accessory equips it without the Equipment page (a weapon:
-    choose the socket with A; B goes back). Chips, equipped and unidentified
-    items stay as they are."
+    board or an accessory opens its slot without the Equipment page (a
+    weapon the socket cursor, a board the Armor Slot, an accessory the Sub
+    Slot): A on a slot equips it there, B goes back without a change. Chips,
+    equipped and unidentified items stay as they are."
   - "A full folder: when the Device Folder (36 devices) or the Disk Folder
     (9 of a disk) has no room for a drop, a notice shows the way to Break,
     at most once every 30 seconds per player. The drop stays, as before."
