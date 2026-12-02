@@ -195,7 +195,24 @@ struct SlotWindow : Window {
         bool ok = false;
         if (line >= 0 && line < int(devices->decide.size()) && devices->decide[std::size_t(line)])
             ok = p->devices[std::size_t(hovered)].type == 3 || can_equip(engine, hovered);
-        if (ok) {
+        const int other = &list == &p->power_socket ? swap_socket(*p, hovered) : -1;
+        if (ok && other >= 0) {
+            // Port (the pause menu's loadout): a weapon of another socket
+            // previews the swap equip() makes, chips off when socket 1 changes.
+            if (allowed(engine, hovered)) {
+                const auto chips = p->power_pocket;
+                list[std::size_t(other)] = at(list, slot);
+                list[std::size_t(slot)] = hovered;
+                if (slot == 0 || other == 0) std::fill(p->power_pocket.begin(), p->power_pocket.end(), -1);
+                recalc(engine);
+                subwnd(engine, "ONPREVIEW");
+                list = saved;
+                p->power_pocket = chips;
+                recalc(engine);
+            } else {
+                subwnd(engine, "OFPREVIEW");
+            }
+        } else if (ok) {
             equip_into(engine, list, index, hovered);
             recalc(engine);
             subwnd(engine, "ONPREVIEW");
@@ -316,25 +333,85 @@ struct SlotWindow : Window {
         }
         switch_line(engine, "STWINFONT29", "font000", d != nullptr);
     }
-    // +116: change (or reorder) / chips / remove.
+    // The Digi-Lab's equipment page (CtrlEquip mode 1); the pause menu's is 0.
+    bool lab() const { return parent && parent->mode == 1; }
+    // Port (the pause menu's loadout, docs/ROUND_PAUSE_LOADOUT_NOTES.md): the
+    // pause menu's Power Socket equips from the Device Folder like the
+    // Digi-Lab, and a weapon of another socket swaps with the edited one.
+    bool swaps() const { return kind == kPower && !lab(); }
+    // The other socket that holds device (-1: none, or no swaps).
+    int swap_socket(const GameSystem::PlayerSlot& p, int device) const {
+        if (!swaps() || device < 0 || slot < 0 || slot >= int(p.power_socket.size())) return -1;
+        for (int i = 0; i < int(p.power_socket.size()) && i < 3; ++i)
+            if (i != slot && p.power_socket[std::size_t(i)] == device) return i;
+        return -1;
+    }
+    // The other sockets' weapons the list offers: not the socket-1 weapon
+    // while the edited socket is empty (socket 1 never becomes empty).
+    std::vector<int> swap_candidates(const GameSystem::PlayerSlot& p) const {
+        std::vector<int> out;
+        if (!swaps()) return out;
+        const bool empty = at(p.power_socket, slot) < 0;
+        for (int i = 0; i < int(p.power_socket.size()) && i < 3; ++i) {
+            const int device = p.power_socket[std::size_t(i)];
+            if (i != slot && device >= 0 && !(i == 0 && empty)) out.push_back(device);
+        }
+        return out;
+    }
+    // can_equip, and after a swap the weapon in socket 1 must be usable too
+    // (the lab's rule for every weapon it puts into a socket).
+    bool allowed(Engine& engine, int device) {
+        if (!can_equip(engine, device)) return false;
+        auto* p = player_slot(engine);
+        if (p && swap_socket(*p, device) == 0) {
+            const int mine = at(p->power_socket, slot);
+            return mine >= 0 && can_equip(engine, mine);
+        }
+        return true;
+    }
+    // The MODEL of the weapon in socket 1.
+    std::string hand_model(Engine& engine) {
+        auto* p = player_slot(engine);
+        auto* db = engine.get<DatabaseManager>();
+        const auto* d = p ? p->device(at(p->power_socket, 0)) : nullptr;
+        return d && db ? db->text("weapon", d->record, "MODEL") : std::string();
+    }
+    // Port (the pause menu's loadout): a stage loads the three socketed
+    // weapons' packages (boot.lua SYSgetWeaponName) and the Digi-Lab reloads
+    // the stage after a change, so its leave without a change relies on all
+    // three being loaded. Here every socket weapon without its package gets
+    // it now (journaled online like every load_common_now), and a new weapon
+    // in hand is hung on the model with its sequence labels, the moveset (a
+    // direct start's GENERATE, model_ctrl.cpp). The original never sends
+    // PLAYERARMS here: a port-only send.
+    void commit_weapons(Engine& engine, const std::string& before) {
+        auto* p = player_slot(engine);
+        auto* weapons = engine.get<WeaponManager>();
+        if (!p || !weapons) return;
+        for (const auto& weapon : p->weapons)
+            if (!weapon.empty() && !weapons->labels(weapon)) engine.load_common_now("_common/" + weapon + ".igb");
+        if (p->weapons[0].empty() || p->weapons[0] == before) return;
+        const Messenger::PortOnly port_only(engine.messenger());
+        Packet arms;
+        engine.messenger().send(engine, "PLAYERARMS", p->weapons[0], player, "GENERATE", arms);
+    }
+    // +116: change / chips / remove. (Port: the pause menu's Power Socket has
+    // the Digi-Lab's menu, call 46 "Equip Weapon Unit." / "Edit Slot" /
+    // "Remove Equipment"; the original's pause menu ran call 124 "Exchange
+    // Weapon Unit." / "Edit Slot" and a reorder cursor (its preview 803816B0),
+    // which the swap in the Device Folder list replaces.)
     void open_actions(Engine& engine) {
         auto* p = player_slot(engine);
         if (!p) return;
         auto& menu = add_child<SelectE0>(engine);
-        const bool lab = parent && parent->mode == 1;
-        if (kind == kPower) {
-            menu.mode = lab ? 46 : 124;
-            menu.count = lab ? 3 : 2;
-        } else {
-            menu.mode = 120;
-            menu.count = 3;
-        }
+        menu.mode = kind == kPower ? 46 : 120;
+        menu.count = 3;
         const auto& list = *slots(*p);
         const auto* first = p->device(at(list, 0));
         const bool chips = kind != kSub && last == 0 && first && first->rank > 0;
         const bool occupied = at(list, slot) >= 0;
         menu.enabled = {1, std::uint8_t(chips ? 1 : 0)};
-        if (kind != kPower || lab) menu.enabled.push_back(occupied && (kind != kPower || slot != 0) ? 1 : 0);
+        menu.enabled.push_back(occupied && (kind != kPower || slot != 0) ? 1 : 0);
         for (std::size_t i = 0; i < menu.enabled.size(); ++i)
             textctl(engine, "STWINFONT29", socket_lines[i], menu.enabled[i] ? "DEFAULTCOLOR" : "CANCELCOLOR");
     }
@@ -343,7 +420,7 @@ struct SlotWindow : Window {
         if (selection == 1) {
             set_sub(2);
         } else if (selection == 0) {
-            set_sub(kind == kPower && !(parent && parent->mode) ? 3 : 4);
+            set_sub(4);
         } else if (selection == 2) {
             selection = -1;
             equip(engine);
@@ -364,6 +441,7 @@ struct SlotWindow : Window {
         list.equip_disable = true;
         list.unknown_disable = true;
         list.auto_close = false;
+        if (auto* p = player_slot(engine)) list.equipped_enable = swap_candidates(*p);
     }
     // +128: weapons need the species bit in SOUBI and the SKILL level,
     // boards and accessories the player LEVEL.
@@ -384,12 +462,22 @@ struct SlotWindow : Window {
         return p->stats.level >= db->number(table, d->record, "LVPOINT").value_or(0);
     }
     // +132: selection into the chosen slot; a new first device drops the chips.
+    // (Port: in the pause menu a weapon of another socket swaps with the
+    // chosen slot's, both stay equipped.)
     void equip(Engine& engine) {
         auto* p = player_slot(engine);
         if (!p) return;
+        if (const int other = swap_socket(*p, selection); other >= 0) {
+            auto& list = p->power_socket;
+            list[std::size_t(other)] = at(list, slot);
+            list[std::size_t(slot)] = selection;
+            if (slot == 0 || other == 0) clear_pockets(engine);
+            return;
+        }
         equip_into(engine, *slots(*p), slot, selection);
         if (kind != kSub && slot == 0) clear_pockets(engine);
-        if (kind == kPower && parent && parent->parent) parent->parent->selection = 100;
+        // (The lab's "equipped" mark; StatusCtrl00 would not read it.)
+        if (kind == kPower && lab() && parent->parent) parent->parent->selection = 100;
     }
     // +136: stats preview of the slot (the socket previews the weapon in use).
     void preview_slot(Engine& engine, int arg) {
@@ -531,9 +619,8 @@ struct SlotWindow : Window {
         case 2: // the chip pockets
             pockets_step(engine);
             break;
-        case 3: // reorder the socket
-            reorder_step(engine);
-            break;
+        // (3: the pause menu's socket reorder, preview 803816B0; the port's
+        // pause menu swaps in the Device Folder list instead, change_step.)
         case 4: // change the device
             change_step(engine);
             break;
@@ -627,82 +714,8 @@ struct SlotWindow : Window {
             break;
         }
     }
-    void reorder_step(Engine& engine) {
-        auto* p = player_slot(engine);
-        auto& list = *slots(*p);
-        switch (step) {
-        case 0: {
-            // The chosen slot cannot be picked; the weapon in use swaps only
-            // with a weapon and an empty slot cannot become the weapon in use.
-            auto& select = add_child<SelectE1>(engine);
-            select.count = count;
-            select.position = {-83.0f, 148.0f, 0.0f};
-            select.initial = slot;
-            for (int k = 0; k < count; ++k) select.enabled.push_back(k == slot ? 0 : 1);
-            if (slot) {
-                if (at(list, slot) < 0 && !select.enabled.empty()) select.enabled[0] = 0;
-            } else {
-                if (at(list, 1) < 0 && select.enabled.size() >= 2) select.enabled[1] = 0;
-                if (at(list, 2) < 0 && select.enabled.size() > 2) select.enabled[2] = 0;
-            }
-            mark();
-            set_step(1);
-            break;
-        }
-        case 1:
-            refresh(engine);
-            set_step(2);
-            last = selection;
-            [[fallthrough]];
-        case 2:
-            if (!child_done()) {
-                if (selection != -1 && last != selection) {
-                    preview_swap(engine);
-                    set_step(1);
-                }
-                break;
-            }
-            switch_line(engine, "STWINFONT29", "font000", false);
-            subwnd(engine, "OFPREVIEW");
-            if (selection >= 0 && selection <= 2) {
-                const int a = at(list, selection), b = at(list, slot);
-                if (selection < int(list.size())) list[std::size_t(selection)] = b;
-                if (slot >= 0 && slot < int(list.size())) list[std::size_t(slot)] = a;
-                const bool first = selection == 0 || slot == 0;
-                if (first) clear_pockets(engine);
-                recalc(engine);
-                subwnd(engine, "UPDATE");
-                if (first && !(parent && parent->mode)) {
-                    Packet arms;
-                    engine.messenger().send(engine, "PLAYERARMS", p->stats.weapon_model, player, "GENERATE", arms);
-                }
-                show_pockets(engine);
-            }
-            subwnd(engine, "UPDATE");
-            next_state(0);
-            set_sub(1);
-            break;
-        }
-    }
-    // 803816B0: preview the swap of the chosen slot with the cursor line.
-    void preview_swap(Engine& engine) {
-        auto* p = player_slot(engine);
-        auto& list = *slots(*p);
-        const int a = at(list, slot), b = at(list, selection);
-        if (slot != selection && ((slot && selection) || (a >= 0 && b >= 0))) {
-            auto swap = [&](int first, int second) {
-                if (slot >= 0 && slot < int(list.size())) list[std::size_t(slot)] = first;
-                if (selection >= 0 && selection < int(list.size())) list[std::size_t(selection)] = second;
-            };
-            swap(b, a);
-            recalc(engine);
-            subwnd(engine, "ONPREVIEW");
-            swap(a, b);
-            recalc(engine);
-        } else {
-            subwnd(engine, "OFPREVIEW");
-        }
-    }
+    // (The reorder of the original's pause menu, its preview 803816B0 and
+    // its PLAYERARMS send are gone: see open_actions.)
     void change_step(Engine& engine) {
         switch (step) {
         case 0:
@@ -725,7 +738,7 @@ struct SlotWindow : Window {
                 set_step(10);
             } else if (list->state == 1 && list->sub == 2) {
                 subwnd(engine, "OFPREVIEW");
-                if (can_equip(engine, selection)) {
+                if (allowed(engine, selection)) {
                     set_step(9);
                     list->next_state(2);
                 } else {
@@ -736,12 +749,15 @@ struct SlotWindow : Window {
             }
             break;
         }
-        case 9:
+        case 9: {
+            const std::string before = swaps() ? hand_model(engine) : std::string();
             equip(engine);
             recalc(engine);
             subwnd(engine, "UPDATE");
+            if (swaps()) commit_weapons(engine, before);
             set_step(10);
             break;
+        }
         case 10:
             if (child_done()) {
                 frame(engine, true);
