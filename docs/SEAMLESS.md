@@ -1048,8 +1048,10 @@ cursors still read the member's pad.
   Slot with the Digi-Lab's loadout since round pause loadout: a Device
   Folder weapon into a socket, two sockets swapped, sockets 2 and 3 emptied,
   socket 1's chip pockets; the armor and sub slots with their chips), Folder
-  (devices: break, sort, give; key items to look at; disks: break with a
-  count, sort, give; bits: send) and Techniques (to look at). A weapon that
+  (devices: break, sort, give, and Y's quick equip of a weapon, board or
+  accessory into the socket or slot the member picks; key items to look at;
+  disks: break with a count, sort, give; bits: send) and Techniques (to look
+  at). A weapon that
   reaches a socket loads its package at once if the stage has not
   (`Engine::load_common_now`, journaled as a topology entry, so joiners and
   tick-state readers load it too), and a new weapon in hand gets a port-only

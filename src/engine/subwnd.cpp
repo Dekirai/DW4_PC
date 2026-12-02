@@ -68,6 +68,24 @@ Window& add_status_page(Window& parent, Engine& engine, int mode) {
     return page;
 }
 
+// The slot windows' +128: weapons need the species bit in SOUBI and the
+// SKILL level, boards and accessories the player LEVEL.
+static bool can_equip_device(Engine& engine, const GameSystem::PlayerSlot* p, int device, bool weapon) {
+    auto* db = engine.get<DatabaseManager>();
+    const auto* d = p ? p->device(device) : nullptr;
+    if (!d || !db) return false;
+    const char* table = device_table(*d);
+    if (weapon) {
+        const int species = p->stats.species;
+        const std::uint32_t soubi = std::uint32_t(db->number(table, d->record, "SOUBI").value_or(0));
+        const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
+        const int skill = db->number(table, d->record, "SKILL").value_or(0);
+        const int level = skill >= 0 && skill < int(p->stats.skill.size()) ? p->stats.skill[std::size_t(skill)] : 0;
+        return fits && level >= db->number(table, d->record, "SKILLPOINT").value_or(0);
+    }
+    return p->stats.level >= db->number(table, d->record, "LVPOINT").value_or(0);
+}
+
 // Select00 (80390730): Equipment / Folder / Skill.
 struct Select00 : Select {
     void open(Engine& engine) override {
@@ -92,6 +110,9 @@ struct SlotWindow : Window {
     int slot{};     // +84 _kindListPos
     int count = 1;  // +88 _kindListMax
     int pocket{};   // +92 _pocketPos
+    // Port (the pause Device Folder's quick equip, add_quick_equip): the
+    // folder device chosen in advance; -1 for every window of the original.
+    int quick = -1;
 
     static constexpr const char* socket_lines[3] = {"font000", "font001", "font002"};
     static constexpr const char* pocket_lines[5] = {"font100", "font101", "font102", "font103", "font104"};
@@ -213,23 +234,30 @@ struct SlotWindow : Window {
                 subwnd(engine, "OFPREVIEW");
             }
         } else if (ok) {
-            equip_into(engine, list, index, hovered);
-            recalc(engine);
-            subwnd(engine, "ONPREVIEW");
-            for (int& entry : list) {
-                if (auto* d = entry >= 0 && entry < int(p->devices.size()) ? &p->devices[std::size_t(entry)] : nullptr)
-                    d->flag = false;
-                entry = -1;
-            }
-            for (std::size_t i = 0; i < list.size() && i < saved.size(); ++i) {
-                list[i] = saved[i];
-                if (saved[i] >= 0 && saved[i] < int(p->devices.size())) p->devices[std::size_t(saved[i])].flag = true;
-            }
-            recalc(engine);
+            preview_device(engine, list, index, hovered);
         } else {
             subwnd(engine, "OFPREVIEW");
         }
         last = hovered;
+    }
+    // The stats with device put into list[index], then the list restored.
+    void preview_device(Engine& engine, std::vector<int>& list, int index, int device) {
+        auto* p = player_slot(engine);
+        if (!p) return;
+        const auto saved = list;
+        equip_into(engine, list, index, device);
+        recalc(engine);
+        subwnd(engine, "ONPREVIEW");
+        for (int& entry : list) {
+            if (auto* d = entry >= 0 && entry < int(p->devices.size()) ? &p->devices[std::size_t(entry)] : nullptr)
+                d->flag = false;
+            entry = -1;
+        }
+        for (std::size_t i = 0; i < list.size() && i < saved.size(); ++i) {
+            list[i] = saved[i];
+            if (saved[i] >= 0 && saved[i] < int(p->devices.size())) p->devices[std::size_t(saved[i])].flag = true;
+        }
+        recalc(engine);
     }
     // 80381A30: the i_stcursor04 marker of the chosen slot (-1 hides it).
     void marker(Engine& engine, int line) {
@@ -395,6 +423,28 @@ struct SlotWindow : Window {
         Packet arms;
         engine.messenger().send(engine, "PLAYERARMS", p->weapons[0], player, "GENERATE", arms);
     }
+    // Port (the quick equip): the stats with the chosen device in the first
+    // socket or slot (as the Device Folder lists preview a folder device),
+    // shown while the socket or slot cursor runs.
+    void preview_quick(Engine& engine) {
+        if (auto* p = player_slot(engine)) preview_device(engine, *slots(*p), 0, quick);
+    }
+    // Port (the quick equip): A on a socket or slot puts the chosen device
+    // there with the Equipment page's rules (change_step 9: the chips of a
+    // new first device come off, a weapon's package loads, a new weapon in
+    // hand is hung on the model), then the window closes: back to the list.
+    void quick_equip(Engine& engine) {
+        subwnd(engine, "OFPREVIEW");
+        if (allowed(engine, quick)) {
+            const std::string before = swaps() ? hand_model(engine) : std::string();
+            selection = quick;
+            equip(engine);
+            recalc(engine);
+            subwnd(engine, "UPDATE");
+            if (swaps()) commit_weapons(engine, before);
+        }
+        next_state(2);
+    }
     // +116: change / chips / remove. (Port: the pause menu's Power Socket has
     // the Digi-Lab's menu, call 46 "Equip Weapon Unit." / "Edit Slot" /
     // "Remove Equipment"; the original's pause menu ran call 124 "Exchange
@@ -443,24 +493,9 @@ struct SlotWindow : Window {
         list.auto_close = false;
         if (auto* p = player_slot(engine)) list.equipped_enable = swap_candidates(*p);
     }
-    // +128: weapons need the species bit in SOUBI and the SKILL level,
-    // boards and accessories the player LEVEL.
-    bool can_equip(Engine& engine, int device) {
-        auto* p = player_slot(engine);
-        auto* db = engine.get<DatabaseManager>();
-        const auto* d = p ? p->device(device) : nullptr;
-        if (!d || !db) return false;
-        const char* table = device_table(*d);
-        if (kind == kPower) {
-            const int species = p->stats.species;
-            const std::uint32_t soubi = std::uint32_t(db->number(table, d->record, "SOUBI").value_or(0));
-            const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
-            const int skill = db->number(table, d->record, "SKILL").value_or(0);
-            const int level = skill >= 0 && skill < int(p->stats.skill.size()) ? p->stats.skill[std::size_t(skill)] : 0;
-            return fits && level >= db->number(table, d->record, "SKILLPOINT").value_or(0);
-        }
-        return p->stats.level >= db->number(table, d->record, "LVPOINT").value_or(0);
-    }
+    // +128 (can_equip_device): the Power Socket's weapons by form and skill,
+    // the slots' boards and accessories by the level.
+    bool can_equip(Engine& engine, int device) { return can_equip_device(engine, player_slot(engine), device, kind == kPower); }
     // +132: selection into the chosen slot; a new first device drops the chips.
     // (Port: in the pause menu a weapon of another socket swaps with the
     // chosen slot's, both stay equipped.)
@@ -576,6 +611,7 @@ struct SlotWindow : Window {
         case 0: // the slot cursor
             if (step == 0) {
                 refresh(engine);
+                if (quick >= 0) preview_quick(engine);
                 set_step(1);
             }
             if (step == 1) {
@@ -586,7 +622,11 @@ struct SlotWindow : Window {
             if (!child_done()) {
                 if (selection != -1 && last != selection) set_step(1);
             } else if (selection == -1) {
+                if (quick >= 0) subwnd(engine, "OFPREVIEW");
                 next_state(2);
+            } else if (quick >= 0) {
+                slot = selection;
+                quick_equip(engine);
             } else {
                 chose_slot();
                 slot = selection;
@@ -927,6 +967,24 @@ Window& add_equip_page(Window& parent, Engine& engine, int mode) {
     auto& page = parent.add_child<CtrlEquip>(engine);
     page.mode = mode;
     return page;
+}
+
+bool device_usable(Engine& engine, int player, int device) {
+    auto* sys = engine.get<GameSystem>();
+    const auto* p = sys ? &sys->players[std::size_t(std::clamp(player, 0, 3))] : nullptr;
+    const auto* d = p ? p->device(device) : nullptr;
+    return d && d->type >= 0 && d->type <= 2 && can_equip_device(engine, p, device, d->type == 0);
+}
+
+Window& add_quick_equip(Window& parent, Engine& engine, int device) {
+    auto& window = parent.add_child<SlotWindow>(engine);
+    const auto* p = window.player_slot(engine);
+    const auto* d = p ? p->device(device) : nullptr;
+    const int type = d ? d->type : 0;
+    window.kind = type == 1 ? SlotWindow::kMain : type == 2 ? SlotWindow::kSub : SlotWindow::kPower;
+    if (window.kind == SlotWindow::kPower) window.count = 3; // (CtrlEquip's sockets)
+    window.quick = device;
+    return window;
 }
 } // namespace subwnd
 

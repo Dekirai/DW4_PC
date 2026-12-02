@@ -21,16 +21,30 @@
 //    twice give the same net fingerprints;
 //  - full: dng101b1, a disk drop with 9 held and a weapon drop with 36
 //    devices: the A press leaves them lying and reports pickup_refused (the
-//    host's full-folder notice, port_events.hpp); with room it picks them up.
+//    host's full-folder notice, port_events.hpp); with room it picks them up;
+//  - quick: dng101b1, Y in the Device Folder list (stage 5): the hint with
+//    the Y button's glyph cell; an equipped weapon, a chip, the unidentified
+//    weapon: nothing; an unusable weapon: call 130; a weapon into socket 2
+//    (its package, no "arms"), a board (the old one and its chip off), an
+//    accessory (B first), a weapon from page 2 into socket 1 (chips off, the
+//    "arms" line); the list opens again on its page and line. Once in
+//    English (the hint's glyphs in both game fonts) and once with the
+//    committed German catalog (its row shown, no DW4_L10N_MISSES line): the
+//    same net fingerprints.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/scene_graph.hpp"
+#include "dw4/i18n/game_text.hpp"
 #include "dw4/save_data.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,6 +58,8 @@ void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
 }
+
+std::filesystem::path misses_path() { return std::filesystem::temp_directory_path() / "dw4_pause_loadout_tests_misses.txt"; }
 
 std::filesystem::path card_dir() {
     auto dir = std::filesystem::temp_directory_path() / "dw4_pause_loadout_tests_cards";
@@ -577,6 +593,186 @@ void full(const std::filesystem::path& data) {
     check(refusals().empty(), "full: no refusal for it");
     std::cout << "  full: a disk and a weapon refused, then picked up\n";
 }
+
+// quick (stage 5): Y in the pause Device Folder list. The folder: 0-2 the
+// start weapons (sockets), 3 X (usable), 4 U (unusable), 5 a red chip, 6 a
+// board, 7 an accessory, 8 the unidentified weapon, 9 the board worn (main
+// slot) with 10 a blue chip in its pocket, 11 a red chip in socket 1's
+// pocket, 12 a second usable weapon Z (page 2).
+const char* const kHint = "STWINFONT29/font100: Select an Item.   <2312> Equip";
+const char* const kHintDe = "text shown STWINFONT29/font100: W<00e4>hle ein Item.   <2312> Ausr<00fc>sten";
+
+std::shared_ptr<const dw4::i18n::GameTextCatalog> german() {
+#ifdef DW4_SOURCE_DIR
+    std::ifstream in(std::filesystem::path(DW4_SOURCE_DIR) / "data" / "lang" / "de" / "game.tsv", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto parsed = dw4::i18n::GameTextCatalog::parse(text);
+    check(parsed.shipped && parsed.rejected == 0 && parsed.accepted > 4000, "quick: the committed German catalog reads");
+    return parsed.catalog;
+#else
+    return nullptr;
+#endif
+}
+
+std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_german) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    auto* db = engine.get<DatabaseManager>();
+    const auto picks = pick(rig);
+    auto& p = rig.p();
+    check(p.devices.size() == 3 && p.power_socket == std::vector<int>({0, 1, 2}), "quick: the start weapons in sockets 1-3");
+    std::vector<std::string> models;
+    for (const auto& d : p.devices) models.push_back(model_of(engine, d));
+    models.push_back(db->text("weapon", picks.usable, "MODEL"));
+    auto first = [&](const char* table, auto&& ok) {
+        for (int r = 0; r < db->rows(table); ++r)
+            if (!db->text(table, r, "NAME").empty() && ok(r)) return r;
+        return -1;
+    };
+    const int level = p.stats.level;
+    const int board = first("armor1", [&](int r) { return r != 31 && db->number("armor1", r, "LVPOINT").value_or(0) <= level; });
+    const int accessory = first("armor2", [&](int r) { return r != 44 && db->number("armor2", r, "LVPOINT").value_or(0) <= level; });
+    const int blue = first("abChip", [&](int r) { return db->number("abChip", r, "BLUEAB").value_or(0) != 0; });
+    const int species = p.stats.species;
+    const int z = first("weapon", [&](int r) {
+        const std::string model = db->text("weapon", r, "MODEL");
+        const auto soubi = std::uint32_t(db->number("weapon", r, "SOUBI").value_or(0));
+        const int skill = db->number("weapon", r, "SKILL").value_or(0);
+        const int have = skill >= 0 && skill < int(p.stats.skill.size()) ? p.stats.skill[std::size_t(skill)] : 0;
+        return r != 276 && !model.empty() && (soubi & (1u << species)) != 0 && have >= db->number("weapon", r, "SKILLPOINT").value_or(0) &&
+               std::find(models.begin(), models.end(), model) == models.end() && !loaded(engine, model);
+    });
+    check(board >= 0 && accessory >= 0 && blue >= 0 && z >= 0, "quick: a board, an accessory, a blue chip and a second weapon to test with (" +
+                                                                  std::to_string(board) + ", " + std::to_string(accessory) + ", " +
+                                                                  std::to_string(blue) + ", " + std::to_string(z) + ")");
+    p.devices.push_back({0, picks.usable, false, 0, 0});   // 3 X
+    p.devices.push_back({0, picks.unusable, false, 0, 0}); // 4 U
+    p.devices.push_back({3, picks.chip, false, 0, 0});     // 5
+    p.devices.push_back({1, board, false, 0, 0});          // 6
+    p.devices.push_back({2, accessory, false, 0, 0});      // 7
+    p.devices.push_back({0, 276, false, 0, 0});            // 8
+    p.devices.push_back({1, board, true, 1, 0});           // 9 (worn)
+    p.devices.push_back({3, blue, true, 0, 0});            // 10
+    p.devices.push_back({3, picks.chip, true, 0, 0});      // 11
+    p.devices.push_back({0, z, false, 0, 0});              // 12 Z
+    p.devices[0].rank = 2;
+    p.main_slot[0] = 9;
+    p.main_pocket[0] = 10;
+    p.power_pocket[0] = 11;
+    engine.get<GameSystem>()->recalc_player(engine, 0);
+    const std::string x = model_of(engine, p.devices[3]), zm = model_of(engine, p.devices[12]), w1 = model_of(engine, p.devices[0]);
+    if (in_german) engine.set_display_text(german());
+    const auto before = p.devices;
+    auto flags = [&] {
+        std::vector<bool> out;
+        for (const auto& d : p.devices) out.push_back(d.flag);
+        return out;
+    };
+    auto unchanged = [&](const std::vector<bool>& was) {
+        return flags() == was && p.power_socket == std::vector<int>({0, 1, 2}) && p.main_slot[0] == 9 && p.sub_slot[0] == -1;
+    };
+    const auto start_flags = flags();
+
+    // START > Folder > Device Folder: the hint names the quick equip.
+    rig.press(b::start, 120);
+    check(rig.window(), "quick: START opens the status window");
+    rig.press(b::down, 20);
+    rig.press(b::a, 60);  // Folder
+    rig.tap.lines.clear();
+    rig.press(b::a, 90);  // Device Folder: line 0
+    check(rig.tap.has(std::string("text ") + kHint), "quick: the list's hint, the Y glyph cell (U+2312) and \"Equip\"");
+    if (in_german) check(rig.tap.has(kHintDe), "quick: the German hint from data/lang/de/game.tsv");
+    else check(!rig.tap.has("text shown STWINFONT29/font100"), "quick: English shows the hint as it is");
+
+    // 1. Y on an equipped weapon, a chip and the unidentified weapon: CURSOR_NG, nothing opens.
+    rig.tap.lines.clear();
+    rig.press(b::y, 60);   // line 0: W1 (socket 1)
+    rig.presses(b::down, 5);
+    rig.press(b::y, 60);   // line 5: the red chip
+    rig.presses(b::down, 3);
+    rig.press(b::y, 60);   // line 8: the unidentified weapon
+    check(!rig.tap.has("Select the socket") && !rig.tap.has("cannot be equipped") && unchanged(start_flags) && rig.window(),
+          "quick: Y on an equipped weapon, a chip or an unidentified weapon opens nothing (CURSOR_NG)");
+
+    // 2. U: "This Item cannot be equipped." (call 130), then the list again.
+    rig.presses(b::up, 4);
+    rig.tap.lines.clear();
+    rig.press(b::y, 60);   // line 4: U
+    check(rig.tap.has("cannot be equipped") && unchanged(start_flags), "quick: U gets \"This Item cannot be equipped.\" and changes nothing");
+    rig.tap.lines.clear();
+    rig.press(b::a, 60);
+    check(rig.tap.has(std::string("text ") + kHint), "quick: after the message the list and its hint again");
+
+    // 3. X > socket 2: the package loads, nothing is hung on the model.
+    rig.press(b::up, 20);
+    rig.tap.lines.clear();
+    rig.press(b::y, 90);   // line 3: X > the socket cursor
+    check(rig.tap.has("Select the socket"), "quick: Y on X opens the socket cursor (\"Select the socket.\", call 136)");
+    check(unchanged(start_flags), "quick: nothing changes before A");
+    rig.press(b::down, 20);
+    rig.tap.lines.clear();
+    rig.press(b::a, 120);  // socket 2
+    check(p.power_socket == std::vector<int>({0, 3, 2}) && !p.devices[1].flag && p.devices[3].flag, "quick: X into socket 2, W2 back in the folder");
+    check(loaded(engine, x) && !rig.tap.has(" arms "), "quick: X's package loads at once, no PLAYERARMS for socket 2");
+    check(p.stats.weapon_model == w1 && p.power_pocket[0] == 11 && p.devices[11].flag, "quick: the weapon in hand and its chip unchanged");
+    check(rig.tap.has(std::string("text ") + kHint) && rig.window(), "quick: back to the Device Folder list");
+    // The list opened again on line 3: one down is U.
+    rig.press(b::down, 20);
+    rig.tap.lines.clear();
+    rig.press(b::y, 60);
+    check(rig.tap.has("cannot be equipped"), "quick: the list opened again on X's line (one down: U)");
+    rig.press(b::a, 60);
+
+    // 4. The board: the Armor Slot, its old board and pocket chip come off.
+    rig.presses(b::down, 2);
+    rig.tap.lines.clear();
+    rig.press(b::y, 90);   // line 6
+    check(!rig.tap.has("Select the socket") && p.main_slot[0] == 9, "quick: Y on a board opens the Armor Slot");
+    rig.press(b::a, 120);
+    check(p.main_slot[0] == 6 && p.devices[6].flag && !p.devices[9].flag, "quick: the board equipped, the old one back in the folder");
+    check(p.main_pocket[0] == -1 && !p.devices[10].flag, "quick: the old board's chip comes off");
+
+    // 5. The accessory: B leaves the Sub Slot unchanged, A equips.
+    rig.press(b::down, 20);
+    rig.press(b::y, 90);   // line 7
+    rig.press(b::b, 120);
+    check(p.sub_slot[0] == -1 && !p.devices[7].flag && rig.window(), "quick: B at the Sub Slot changes nothing, the list again");
+    rig.press(b::y, 90);
+    rig.press(b::a, 120);
+    check(p.sub_slot[0] == 7 && p.devices[7].flag, "quick: the accessory equipped");
+
+    // 6. Page 2: Z > socket 1, chips off, Z in hand; the list opens again on page 2.
+    rig.press(b::right, 40);
+    rig.tap.lines.clear();
+    rig.press(b::y, 90);   // page 2, line 0: Z
+    check(rig.tap.has("Select the socket"), "quick: Y on Z (page 2)");
+    rig.tap.lines.clear();
+    rig.press(b::a, 120);  // socket 1
+    check(p.power_socket == std::vector<int>({12, 3, 2}) && p.devices[12].flag && !p.devices[0].flag, "quick: Z into socket 1, W1 back in the folder");
+    check(p.power_pocket[0] == -1 && !p.devices[11].flag, "quick: socket 1 changed: its chip is off");
+    check(loaded(engine, zm) && p.stats.weapon_model == zm && rig.tap.has("player 0 arms " + zm + ":"), "quick: Z in hand (the arms line)");
+    check(rig.tap.has("text STWINFONT23/font000: 2"), "quick: the list opened again on page 2");
+    rig.tap.lines.clear();
+    rig.press(b::y, 60);   // Z is equipped now
+    check(!rig.tap.has("Select the socket"), "quick: Y on the equipped Z opens nothing");
+
+    for (int i = 0; i < 8 && rig.window(); ++i) rig.press(b::b, 60);
+    check(!rig.window(), "quick: the status window closes");
+    check(p.devices.size() == before.size(), "quick: no device gained or lost");
+    if (!in_german) {
+        // The hint's glyphs: every one in the game fonts (bectext.igb).
+        const auto hint = decode_game_text("Select an Item.   \x81\xdc Equip");
+        check(hint == u"Select an Item.   ⌒ Equip", "quick: the hint's glyph bytes are the Y button cell");
+        for (const char* name : {"NORMAL", "MINIMUM"}) {
+            const auto* font = engine.get<TextCtlManager>()->font(name);
+            check(font != nullptr, std::string("quick: the font ") + name);
+            for (const char16_t c : hint) check(font->glyphs.contains(std::uint32_t(c)), std::string("quick: ") + name + " has every glyph of the hint");
+        }
+    }
+    std::cout << "  quick: " << (in_german ? "German" : "English") << ", " << rig.prints.size() << " presses\n";
+    return rig.prints;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -588,10 +784,17 @@ int main(int argc, char** argv) {
             return 0;
         }
         // The text trace (log lines only; the checks read the menu texts).
+        // DW4_L10N_MISSES: the shown texts without a translation (quick's
+        // German run; a fresh file each run).
+        std::error_code gone;
+        std::filesystem::remove(misses_path(), gone);
+        const std::string misses = misses_path().string();
 #ifdef _WIN32
         _putenv_s("DW4_TRACE_TEXT", "1");
+        _putenv_s("DW4_L10N_MISSES", misses.c_str());
 #else
         setenv("DW4_TRACE_TEXT", "1", 1);
+        setenv("DW4_L10N_MISSES", misses.c_str(), 1);
 #endif
         const std::string only = argc > 2 ? argv[2] : "";
         if (only.empty() || only == "walk") {
@@ -608,6 +811,19 @@ int main(int argc, char** argv) {
             check(first == second, "disks: the same pads twice: the same net fingerprints");
         }
         if (only.empty() || only == "full") full(data);
+        if (only.empty() || only == "quick") {
+            const auto english = quick(data, false);
+            const auto in_german = quick(data, true);
+            check(english == in_german, "quick: the same pads in English and German: the same net fingerprints");
+#ifdef DW4_SOURCE_DIR
+            // DW4_L10N_MISSES (set below for the whole run): the German run
+            // found a translation for the hint.
+            std::ifstream misses(misses_path(), std::ios::binary);
+            const std::string text{std::istreambuf_iterator<char>(misses), std::istreambuf_iterator<char>()};
+            check(text.find("{Y} Equip") == std::string::npos, "quick: DW4_L10N_MISSES has no line for the hint");
+            std::cout << "  quick: DW4_L10N_MISSES " << std::count(text.begin(), text.end(), '\n') << " lines, none for the hint\n";
+#endif
+        }
         std::cout << "pause_loadout: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

@@ -81,8 +81,9 @@ What runs today:
   sockets, remove from sockets 2 and 3, with a live weapon package load; chip
   pockets), armor and sub slots, the device folder list with pages,
   level/skill checks and stat previews; the folder page (break, sort and give
-  devices; break with a count, sort and give disks; give bits; a host notice
-  when a full folder refuses a pickup) and the skill page (forms, weapon
+  devices, Y's quick equip from the device list; break with a count, sort and
+  give disks; give bits; a host notice when a full folder refuses a pickup)
+  and the skill page (forms, weapon
   skills, techniques). docs/ROUND_PAUSE_LOADOUT_NOTES.md has the details.
 - Lobby programs: weapon, armor and chip shops with their level-based stock
   and stat previews, the disk shop, selling, the junk shop with bit donations,

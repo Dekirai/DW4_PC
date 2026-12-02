@@ -426,6 +426,14 @@ struct DeviceList : Window {
     // indices enabled despite their equipped flag; empty for every list of
     // the original (the Digi-Lab, shops, the bank).
     std::vector<int> equipped_enable;
+    // Port (the pause Device Folder's quick equip, stage 5 of
+    // docs/ROUND_PAUSE_LOADOUT_NOTES.md; off for every list of the original):
+    // Y on an idle cursor takes the hovered line as A does, with quick = its
+    // folder index, for an identified weapon, board or accessory that is not
+    // equipped; a chip, an equipped or an unidentified device answers
+    // CURSOR_NG. The parent reads quick when the list waits in sub 2.
+    bool quick_equip{};
+    int quick = -1;
 
     static constexpr const char* lines[12] = {"font000", "font001", "font002", "font003", "font004", "font005",
                                                "font006", "font007", "font008", "font009", "font010", "font011"};
@@ -543,6 +551,24 @@ struct DeviceList : Window {
         }
         return true;
     }
+    // Port (quick_equip): Y on the idle cursor's line.
+    void take_quick(Engine& engine, const Select& select) {
+        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))]; // (as turn)
+        if (!(pad.buttons.trigger & pad_button::y)) return;
+        const auto* devices = folder(engine);
+        const int at = hovered();
+        const ItemDevice* d = devices && at >= 0 && at < int(devices->size()) ? &(*devices)[std::size_t(at)] : nullptr;
+        // (Sends of the port alone: the original reads no Y here.)
+        const Messenger::PortOnly port_only(engine.messenger());
+        Packet p;
+        if (d && d->type >= 0 && d->type <= 2 && !d->flag && !unknown(*d)) {
+            engine.messenger().send(engine, "SELECTCTRL", select.cursor, player, "DECIDE", p);
+            if (!p.bools.empty() && p.bools[0]) quick = at;
+            return;
+        }
+        p.strings.emplace_back("CURSOR_NG");
+        engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", p);
+    }
     void add_select(Engine& engine, int initial) {
         auto& select = add_child<SelectE1>(engine);
         select.count = page_lines(engine);
@@ -575,12 +601,21 @@ struct DeviceList : Window {
             text(engine, pages_layer, "font000", " ", "RIGHT");
             text(engine, pages_layer, "font001", " ", "RIGHT");
             text(engine, "STWINFONT29", "font000", " ", "LEFT");
-            add_select(engine, 0);
+            // (Port: a list opened again after a quick equip starts on the
+            // page and line it left, page and last_line; a new list of the
+            // original has 0 and 0.)
+            if (page || last_line) {
+                const auto* devices = folder(engine);
+                const int size = devices ? int(devices->size()) : 0;
+                page = std::clamp(page, 0, size > 0 ? (size - 1) / 12 : 0);
+                last_line = std::clamp(last_line, 0, std::max(0, std::min(11, size - 1 - 12 * page)));
+            }
+            add_select(engine, last_line);
             mark();
             open_model(engine, "i_stfolder", 0, "SQ_AWINONOPEN", "SQ_CLOSE");
             // 8037E6BC: the page arrows.
-            open_model(engine, "i_stcursorleft", 0, "SQ_HIDE", "SQ_CLOSE", {-146.0f, 25.0f, 0.0f});
-            open_model(engine, "i_stcursorright", 0, pages <= 1 ? "SQ_HIDE" : "SQ_SELECT", "SQ_CLOSE", {85.0f, 25.0f, 0.0f});
+            open_model(engine, "i_stcursorleft", 0, page > 0 ? "SQ_SELECT" : "SQ_HIDE", "SQ_CLOSE", {-146.0f, 25.0f, 0.0f});
+            open_model(engine, "i_stcursorright", 0, page >= pages - 1 ? "SQ_HIDE" : "SQ_SELECT", "SQ_CLOSE", {85.0f, 25.0f, 0.0f});
             next_state(1);
         }
         if (sub == 0) {
@@ -596,6 +631,10 @@ struct DeviceList : Window {
                     Packet idle;
                     engine.messenger().send(engine, "SELECTCTRL", select->cursor, player, "ISFO2TOP", idle);
                     if (idle.bools.empty() || idle.bools[0]) return;
+                    if (quick_equip) {
+                        take_quick(engine, *select);
+                        if (quick >= 0) return;
+                    }
                     if (turn(engine, false) || turn(engine, true)) {
                         select->next_state(4);
                         select->count = page_lines(engine);
@@ -713,6 +752,14 @@ void status_panel(Window& parent, Engine& engine, int player, bool shop);
 Window& add_status_page(Window& parent, Engine& engine, int mode);
 // beNDMWStatusCtrlEquip (subwnd.cpp); mode 1 is the Digi-Lab's variant.
 Window& add_equip_page(Window& parent, Engine& engine, int mode);
+// Port (the pause Device Folder's quick equip, subwnd.cpp): whether the
+// player may use the folder device (a weapon by its form and skill, a board
+// or an accessory by the level: the slot windows' rule, their +128), and the
+// slot window of its kind with the device chosen in advance: its socket or
+// slot cursor previews the device, A equips it there with the Equipment
+// page's rules (a weapon's package and PLAYERARMS too), B leaves it.
+bool device_usable(Engine& engine, int player, int device);
+Window& add_quick_equip(Window& parent, Engine& engine, int device);
 
 // The shop programs 1 and 3..10 (subwnd_shop.cpp).
 std::unique_ptr<Window> make_shop_program(int program);
