@@ -685,7 +685,24 @@ own import wrote `de-pal` / `es-pal` / `it-pal` byte for byte as before
 refused with the new sentences: a file of zeros, a CHD stand-in, the
 GameCube image, a folder. The same packs without `pal_map=` (an earlier
 build's) were named in the log and in amber under the F1 button and on the
-console's General page. det with *Deutsch (PAL)* twice `4004f056` /
-`396cb219`; save states with it 17 of 17 identical after loading; the
-console menu scripts d1-d8 and e1 and the General page script with the
-import row focused (new and outdated packs): no failed expect.
+console's General page. det English twice and with *Deutsch (PAL)* twice,
+each `4004f056` / `396cb219`; save states with *Deutsch (PAL)* 17 of 17
+identical after loading; the console menu scripts d1-d8 and e1 and the
+General page script with the import row focused (new and outdated packs):
+no failed expect.
+
+**Packaging** (02.12.2026, on `6048cc2f`, the checkout clean as
+`package_windows.ps1` requires): the dry run `-NoPins` built the zip with
+`lang/de/game.tsv`, `language.ini`, `textures.tsv` and `lang/pal_map.tsv`,
+no `<code>-pal`. The Gradle debug APK (arm64-v8a) carries
+`assets/lang/de/*` and `assets/lang/pal_map.tsv`, nothing else under
+`assets/`, all of them inside `release.ps1`'s list of the APK's assets.
+`release.ps1`'s own `Test-PackageFiles` / `Test-PackagedLanguage` (taken from
+the script) pass both, and refuse a zip with another `lang/de/game.tsv` and
+one carrying `lang/de-pal/game.tsv` (a stand-in text). A stand-in
+`data/lang/zz-pal/game.tsv` stops the Gradle build (`copyLangAssets`: "never
+goes into an APK").
+
+**Not run**: the import on the Android emulator or a device (an x86_64 APK
+and the system picker driven by hand); Deutsch (PAL) in the shops' buy lists
+with prices and in the item list (the tour opens the shops' main menus only).
