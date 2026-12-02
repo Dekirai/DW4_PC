@@ -935,7 +935,8 @@ phase B's GLES paths. The changes after it, for Android:
   the PS2 PAL image and offers the import before it asks for the GameCube
   disc (docs/L10N_PS2.md 8). The code is the PC's (`pal_import_job.cpp`,
   `src/i18n/pal_import.cpp`); checked on the PC on the owner's disc, not yet
-  on a device or the emulator.
+  on a device or the emulator: the device check before the release APK goes
+  out covers it (RELEASE.md section 2 step 4).
 - **Putting a game.tsv on the owner's Thor (a local step).** `adb push`
   into `Android/data/org.dw4pc.game/files` creates folders owned by the
   shell (`drwxrws--- shell ext_data_rw`), which the app (no member of

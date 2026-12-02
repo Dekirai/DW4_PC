@@ -867,9 +867,15 @@ Start-Service DW4Online
 ```
 
 **A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.3: 52 from 0.2.1's 50; the unpublished 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
-`Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9). The old
-release takes the larger of the file's value and its own, so with 50 left in the file it answers every 49 client
-`client_outdated` (426), and its relay speaks only 49: nobody could play. Then check `/api/v1/status` (`"minimumProtocol":49`).
+`Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9), and
+`Play:MinimumClientVersion` and `Play:CurrentClientVersion` back to the old release's values (note all four before the
+update; 0.2.3 sets the client versions to "0.48.0", section 9.5). The old release takes the larger of the file's value and
+its own, so with 50 left in the file it answers every 49 client `client_outdated` (426), and its relay speaks only 49:
+nobody could play. Its version gate checks the client version the same way: with "0.48.0" left in
+`Play:MinimumClientVersion`, 0.2.1 answers every 0.2.1 client (the game 0.46.0) `client_outdated` (426) at the login,
+the unlocks and the character uploads, and a `Play:CurrentClientVersion` above the old clients' version announces an
+update that was withdrawn. Then check `/api/v1/status` (`"minimumProtocol":49`; back on 0.2.1: 50, and its `client`
+block's `minimumVersion` and `currentVersion` the noted values).
 A client release of the new protocol that was published already cannot play on the old server either (`ERR protocol`):
 withdraw it with the rollback. That is why the client release follows the server only after the server runs and was
 checked (section 9.3).

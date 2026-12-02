@@ -133,14 +133,15 @@ folder with the disc copy and the saves.
 0.2.3: those were signed with a debug key, so Android refuses to install the
 release over them, and uninstalling deletes the app's folder):
 
-1. Play online once more if you play online (so no online unlock or save
-   still waits to go up), then copy the app's folder to a PC: `adb pull
+1. Copy the app's folder to a PC: `adb pull
    /sdcard/Android/data/org.dw4pc.game/files`. That keeps everything: both
    save slots and the save states (`saves/`), the offline achievements
    (`saves/profile.dat`; an old `saves/overflow.dat` of the removed Data
    Overflow mode comes along unused),
    `settings.ini` and `mods/`. F1 > Saves > *Cloud backup* keeps **slot A
-   only**: without a PC it saves that much, and the rest is lost.
+   only**: without a PC it saves that much, and the rest is lost. There is
+   no online round to play first: no test build could ever play on the
+   online server, so no online unlock or save of it waits to go up.
 2. Keep a disc image on the Thor for the new first start (your original
    image, or the pulled `data/dw4.iso`, copied to `Download/`).
 3. Uninstall the test build and answer *no* when Android asks whether to
@@ -150,8 +151,7 @@ release over them, and uninstalling deletes the app's folder):
    ([RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
    section 4; not `lang/de/game.tsv`: 0.2.3 brings the German translation),
    or download slot A from the cloud backup. Then log in to the online
-   account again: the remembered login and the app's internal online folder
-   (unsent online unlocks among it) do not survive the uninstall.
+   account again: the remembered login does not survive the uninstall.
 
 ## First start
 
