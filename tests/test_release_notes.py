@@ -1,10 +1,13 @@
 """The release notes' first line (scripts/release_notes.ps1, docs/RELEASE.md 2) on made-up notes.
 
 docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"; the release run writes the day of the
-run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Runs Windows PowerShell
-(skipped without it).
+run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
+the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
+never the previous one. Runs Windows PowerShell (skipped without it).
 """
+import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -94,6 +97,69 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertIn("release_notes.ps1", text)
         self.assertIn('Set-ChangelogDate', text)
         self.assertIn('Get-ChangelogHeadProblem', text)
+
+    def pick_previous(self, manifests, release='0.2.3', previous_manifest=None):
+        """release.ps1's lines from "$previous = $null" to "$protocolChanged" on a made-up dist/release with these
+        (version, online protocol) manifests and -PreviousProtocol 50; returns (the previous release's version or
+        'none', the protocol taken as the previous one, the skipped drafts, the failed checks)."""
+        base = os.path.join(self.folder, 'release')
+        for version, protocol in manifests:
+            os.makedirs(os.path.join(base, version))
+            with open(os.path.join(base, version, 'manifest.json'), 'w', encoding='utf-8') as out:
+                json.dump({'format': 'dw4pc-release/2', 'version': version, 'test_signed': False, 'commit': '0' * 40,
+                           'protocol': {'online': protocol}, 'android': {'versionCode': 480000},
+                           'server': {'version': version}}, out)
+        chosen = os.path.join(base, previous_manifest, 'manifest.json') if previous_manifest else ''
+        script = '\n'.join([
+            "$ErrorActionPreference = 'Stop'",
+            '$checks = @()',
+            'function Add-Check($Name, $Ok, $Detail) { if (-not $Ok) { $script:checks += "$Name`: $Detail" } }',
+            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
+            "$start = $text.IndexOf('$previous = $null')",
+            "$end = $text.IndexOf('$protocolChanged = ')",
+            "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
+            "$releaseBase = '%s'; $release = '%s'; $Build = 0; $TestSign = $false" % (base.replace("'", "''"), release),
+            "$PreviousManifest = '%s'; $PreviousProtocol = 50" % chosen.replace("'", "''"),
+            '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
+            "'PREVIOUS ' + $(if ($previous) { $previous.version } else { 'none' })",
+            "'PROTOCOL ' + $previousProtocolValue",
+            "'SKIPPED ' + ($skippedDrafts -join ',')",
+            "foreach ($c in $checks) { 'CHECK ' + $c }", ''])
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
+                                input=script.encode('utf-8'), capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+        lines = result.stdout.decode('utf-8', 'replace').splitlines()
+        self.assertNotIn('NO SNIPPET', lines)
+        values = dict((line + ' ').split(' ', 1) for line in lines if not line.startswith('CHECK '))
+        return (values['PREVIOUS'].strip(), int(values['PROTOCOL']), values['SKIPPED'].strip(),
+                [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')])
+
+    def test_the_unpublished_draft_is_never_the_previous_release(self):
+        # 0.2.3 in a checkout that keeps the signed 0.2.2 draft's folder: no previous release, -PreviousProtocol 50.
+        self.assertEqual(self.pick_previous([('0.2.2', 51)]), ('none', 50, '0.2.2', []))
+
+    def test_the_last_published_release_below_the_draft_is_taken(self):
+        self.assertEqual(self.pick_previous([('0.2.1', 50), ('0.2.2', 51)]), ('0.2.1', 50, '0.2.2', []))
+
+    def test_a_later_release_takes_0_2_3(self):
+        self.assertEqual(self.pick_previous([('0.2.2', 51), ('0.2.3', 52)], release='0.2.4'), ('0.2.3', 52, '0.2.2', []))
+
+    def test_the_draft_named_by_hand_is_refused(self):
+        previous, _, _, failed = self.pick_previous([('0.2.2', 51)], previous_manifest='0.2.2')
+        self.assertEqual(previous, '0.2.2')
+        self.assertEqual(len(failed), 1)
+        self.assertIn('never published', failed[0])
+
+    def test_every_unpublished_release_is_marked_in_its_notes(self):
+        with open(RELEASE, encoding='utf-8') as f:
+            listed = re.search(r"\$neverPublished = @\(([^)]*)\)", f.read())
+        self.assertIsNotNone(listed)
+        versions = re.findall(r"'([0-9.]+)'", listed.group(1))
+        self.assertIn('0.2.2', versions)
+        for version in versions:
+            with open(os.path.join(ROOT, 'docs', 'changelog', version + '.txt'), encoding='utf-8-sig') as f:
+                second = f.read().splitlines()[1]
+            self.assertTrue(second.startswith('NEVER RELEASED: '), version)
 
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')
