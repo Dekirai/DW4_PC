@@ -36,7 +36,7 @@ original engine are still missing, so you may meet differences or bugs (please
 [known limits](docs/PLAYER_GUIDE.md#known-limits); developers find the plan in
 the [roadmap](https://github.com/Dekirai/DW4_PC/blob/main/docs/ROADMAP.md).
 
-Windows and, since release 0.2.2, Android: the APK is made for the AYN Thor
+Windows and, since release 0.2.3, Android: the APK is made for the AYN Thor
 handheld (Android 13; other Android devices may work but are not supported).
 It plays the same game with the same saves, online, LAN and the cloud backup
 together with PCs ([Android](#android-ayn-thor) below).
@@ -67,7 +67,8 @@ together with PCs ([Android](#android-ayn-thor) below).
   players with different languages play together. Owners of the European
   PlayStation 2 disc can import its official German, Spanish and Italian
   text from their own disc image (*Import from a PS2 PAL disc...*,
-  [L10N_PS2.md](docs/L10N_PS2.md) 8).
+  [L10N_PS2.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N_PS2.md)
+  section 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
   online world), 72 achievements, Discord Rich Presence, name tags, texture
@@ -129,7 +130,7 @@ settings stay. Never uninstall to update: uninstalling deletes the app's
 folder with the disc copy and the saves.
 
 **Once, if you had a test build** of the Android version (an APK from before
-0.2.2: those were signed with a debug key, so Android refuses to install the
+0.2.3: those were signed with a debug key, so Android refuses to install the
 release over them, and uninstalling deletes the app's folder):
 
 1. Play online once more if you play online (so no online unlock or save
@@ -147,7 +148,7 @@ release over them, and uninstalling deletes the app's folder):
 4. Install the release APK and start it once (it imports the disc again).
 5. Put the files back
    ([RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
-   section 4; not `lang/de/game.tsv`: 0.2.2 brings the German translation),
+   section 4; not `lang/de/game.tsv`: 0.2.3 brings the German translation),
    or download slot A from the cloud backup. Then log in to the online
    account again: the remembered login and the app's internal online folder
    (unsent online unlocks among it) do not survive the uninstall.

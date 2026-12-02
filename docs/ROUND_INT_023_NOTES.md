@@ -14,7 +14,8 @@ no protocol change. Nothing is pushed or merged into main.
 | 49b15320 | `git merge --no-ff` of `remove-data-overflow` at e3f6cd72 (docs/ROUND_REMOVE_DO_NOTES.md): the run engine, its hooks, the host files, the F1 Gameplay tab, `--overflow-run`, the test variables, the tests, `dw4_overflow_probe` and the four Data Overflow docs removed; tick layout 2 writes the removed hitbox fields' bytes as constants (online 51 unchanged) |
 | 57bcae70 | `git merge --no-ff` of `feat-de-022` at c84b8e82 (docs/L10N_PS2.md 8-10): the import of the official German, Spanish and Italian text from the player's own PS2 PAL disc (`src/i18n/pal_import.cpp`, `src/game/pal_import_job.cpp`), the map `data/lang/pal_map.tsv`, the F1 and console language rows, the first start's offer, the packaging rules |
 | b78ff586 | docs: RELEASE.md's waiting items (section 2 below) |
-| this commit | docs: these notes; L10N_PS2.md 9's note on the tab count and its console picture |
+| 7353a266 | docs: these notes; L10N_PS2.md 9's note on the tab count and its console picture |
+| after it | docs: the review's fixes (section 6): the player docs name 0.2.3, the skipped 0.2.2 in the developer docs and RELEASE.md's run |
 
 Both branches start at c26a1f2c, so each merge brought only its own commits (11 and 10).
 
@@ -77,7 +78,7 @@ ships as before.
 
 ## 4. Checks on the merged head
 
-On 57bcae70's code (b78ff586 and this commit change docs only), hidden and muted, at idle priority, one heavy step at
+On 57bcae70's code (b78ff586, 7353a266 and the review fixes change docs only), hidden and muted, at idle priority, one heavy step at
 a time behind the load gate (which never gave up), at most two game processes at a time; Release builds with MSVC
 and Ninja, `-j4`; local scripts in the worktree's ignored `build/`.
 
@@ -103,3 +104,31 @@ and Ninja, `-j4`; local scripts in the worktree's ignored `build/`.
   tick state's byte check, which the removal's C5 made).
 - `pal_map.py` again on the owner's disc (the map is feat-de-022's committed file; the import's md5 shows it unchanged
   in use), the Deutsch (PAL) screenshot tour of L10N_PS2.md 9 and `release.ps1 -DryRun`.
+
+## 6. The review of int-023 and its fixes
+
+The review of 7353a266 made four findings, all about the skipped 0.2.2 in the docs. Each was verified before the fix;
+all four are real (the fourth in part, see there). The fixes change docs only: no code, no script, no version, no
+protocol.
+
+| Finding | Verified | Fix |
+| --- | --- | --- |
+| 1. The player docs the zip carries (README.md, docs/PLAYER_GUIDE.md: CMakeLists.txt's `install(FILES)`) present 0.2.2 as a published release ("since release 0.2.2, Android", "0.2.2 brings the German translation", "0.2.2 changed how the game computes its math", "released with 0.2.2"), and neither RELEASE.md's waiting items nor these notes said that they must name 0.2.3 | Yes: README.md 39, 132, 150 and PLAYER_GUIDE.md 11, 465, 955; developer docs alike (ANDROID.md's release record and "Release signing and the players", L10N.md 12 / 59 / 230, CONSOLE_MENU.md's d8 line, LOCALIZATION.md, L10N_PS2.md 9, DEVELOPMENT.md "Release packages", RELEASE.md's table, its first release-signed APK paragraph and section 4 step 5, which the README sends players to) | The six player lines and RELEASE.md section 4 step 5 name 0.2.3. The developer docs keep what happened on 0.2.2 and say that its signed draft was never published and 0.2.3 is the first published release with it; a paragraph under RELEASE.md's table says what "from 0.2.2" means for players. Round records (docs/ROUND_*_NOTES.md, `docs/changelog/0.2.2.txt`, ANDROID.md's phase F list, SEAMLESS.md) stay as written. RELEASE.md's Data Overflow waiting item says the player docs name 0.2.3 already and that the release-number lines (step 4 and the server values with protocol 51, DEPLOY.md 9.4) change with the protocol bump to 52 |
+| 2. PLAYER_GUIDE.md's file table and RELEASE.md's example notes line name `overflow.dat.economy1`, which only 0.2.2's Plug Lab recount writes | Yes: a3b935af (the recount) is not an ancestor of v0.2.1 (`git merge-base --is-ancestor`); v0.2.1's `overflow_profile.cpp` writes `overflow.dat`, `.bak` and `.damaged` only (and the atomic write's temporary file); `git grep economy1 v0.2.1 -- src` finds nothing, c26a1f2c two lines | The file table reads `(.bak, .damaged)`; the example line "(with its .bak, and a .damaged copy if there is one)"; the waiting item says no notes line names a file only the draft wrote |
+| 3. README.md's PAL bullet links `docs/L10N_PS2.md` relatively, a file the zip does not carry | Yes: the only relative README link out of the package layout; every other developer doc is an absolute GitHub link | An absolute link like the others (`.../blob/main/docs/L10N_PS2.md`, on main since before c26a1f2c) |
+| 4. `release.ps1` takes the newest `manifest.json` below its release in `dist/release/` as the previous release; a checkout that keeps the 0.2.2 draft's folder there would make a 0.2.3 run compare with the draft; RELEASE.md did not say to move it | Yes, by running release.ps1's own lines (cut from the script's text) read only: on a `dist/release/` with the draft's manifest, a 0.2.3 run takes 0.2.2 / c26a1f2c / protocol 51 as its previous release, and that manifest wins over `-PreviousProtocol 50`; on an empty folder: none, protocol 50. So `previous_release`, the zip comparison and the fallback notes' commit list would name the draft. Not so: `-UpdateTest` reads nothing from `dist/release/` (it updates whatever APK its device has installed), and the server values come out the same (protocol 52 differs from 50 and 51 alike: the minimum client version is the new game version) | RELEASE.md step 2 and its parameter table: `-PreviousProtocol 50` for 0.2.3 as well (0.2.1 has no manifest), and before the 0.2.3 run the draft's folder leaves `dist/release/` (keeping or deleting it is the owner's choice), or the run uses a worktree without it; the table marks 0.2.2 as not published; the waiting item points to step 2. `release.ps1` is unchanged |
+
+Checks (docs only, so no build, no game process and no package run: the zip installs README.md and PLAYER_GUIDE.md
+byte for byte, and section 4's package dry run holds for the rest):
+
+- A local check of the packaged docs (README.md, docs/PLAYER_GUIDE.md, THIRD_PARTY_NOTICES.md): no "0.2.2", no
+  "economy1", `package_windows.ps1`'s profile-folder rule (ASCII and UTF-16 views), every relative link inside the
+  package layout, and every link to the repository's docs to an existing file and heading. On 7353a266 it reports
+  exactly the findings' eight lines (README.md 39, 70, 132, 150; PLAYER_GUIDE.md 11, 89, 465, 955); on the fixes' commit
+  none.
+- release.ps1's choice of the previous release, as in finding 4.
+- `git grep` of "0.2.2" outside the round notes, the changelog and the release-notes test: what is left names the draft
+  as such, a round's record, the server's current version (`Directory.Build.props`, DEPLOY.md: the bump's lines) or
+  `tools/menu/scripts/d8_touch_fixes.txt`'s comment (a test script, left as it is).
+
+Not run for the fixes: the package dry run and `release.ps1 -DryRun` (section 5).

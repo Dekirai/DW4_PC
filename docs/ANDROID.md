@@ -63,8 +63,8 @@ command line.
 
 **Release 0.2.2** (round int-022, 20.11.2026: branch `int-022` merges
 `feat-android-det51`, the Data Overflow balance `fix-do-balance` and phase
-F's release pipeline `feat-android-f`; docs/ROUND_INT_022_NOTES.md) is the
-first release with the Android APK: `DW4_PC-0.2.2-android-arm64.apk` (the
+F's release pipeline `feat-android-f`; docs/ROUND_INT_022_NOTES.md) was signed
+as the first release with the Android APK: `DW4_PC-0.2.2-android-arm64.apk` (the
 game 0.47.0, versionCode 470000, arm64-v8a, signed with the project's
 release key, whose certificate `android/release_certificate.txt` names)
 next to the Windows zip and the server zip, all three from one commit by
@@ -73,7 +73,10 @@ play (protocol 51), LAN play and the cloud backup work on Android as on the
 PC; a 0.2.1 client gets "Update required" from the 0.2.2 server. A device
 with one of the earlier debug test builds (the owner's Thor) changes to the
 release APK once, with a backup and an uninstall ("Release signing and the
-players" below).
+players" below). The owner skipped 0.2.2 on 2 December 2026: that draft,
+signed from c26a1f2c, is never published, and 0.2.3
+(docs/ROUND_INT_023_NOTES.md) is the first release that brings the APK to
+players.
 
 ## Decisions this port follows
 
@@ -234,8 +237,9 @@ with "No cached version ... available for offline mode"), so
 
 ### Release signing and the players
 
-Release 0.2.2 is the first that ships the APK to players, and only the
-release APK goes to them: `scripts/release.ps1` builds `assembleRelease`
+Release 0.2.3 is the first that ships the APK to players (0.2.2's signed
+draft was never published), and only the release APK goes to them:
+`scripts/release.ps1` builds `assembleRelease`
 (not debuggable, arm64-v8a only, `-Pdw4.requirePins=true`) and signs it with
 apksigner and the project's own release key, kept outside the repository
 and never another project's key; the run compares the APK's certificate with
@@ -3423,7 +3427,8 @@ release key (the owner's), `docs/changelog/<version>.txt` and
 `kSimMathAwaitsProtocolBump` false for a real release; the Thor's det gate and
 an update on the Thor.
 
-**Release 0.2.2** (int-022, 20.11.2026). Since those test runs the owner
+**Release 0.2.2** (int-022, 20.11.2026; its signed draft was never published,
+players get its content with 0.2.3). Since those test runs the owner
 created the release key (19.11.2026; its certificate is the `release:` line
 of `android/release_certificate.txt`), protocol 51 replaced
 `kSimMathAwaitsProtocolBump` (round det51: the math self-test is the only

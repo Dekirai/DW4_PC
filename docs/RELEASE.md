@@ -19,7 +19,14 @@ client sends, so the server's `Play:CurrentClientVersion` and
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
 | 0.2.1 (18.11.2026) | 0.46.0 | 50 | 43 | Windows zip (`scripts/package_windows.ps1`), server zip (`publish.ps1`), by hand |
-| 0.2.2 | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| 0.2.2 (not published) | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` (a signed draft) |
+
+0.2.2 was skipped (the owner's decision of 2 December 2026): its draft, signed
+from c26a1f2c, is never published, and players update from 0.2.1 straight to
+0.2.3 (docs/ROUND_INT_023_NOTES.md). What these docs date "from 0.2.2" (this
+script, the Android APK and its release key, the German fan translation in
+the packages) reaches players with 0.2.3; the player docs (README.md,
+docs/PLAYER_GUIDE.md) name 0.2.3.
 
 ## 1. How the client was released before this script
 
@@ -96,9 +103,18 @@ and `package_windows.ps1` refuses a file that names a profile folder.
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
 
    (`sh scripts/release.sh -DryRun -PreviousProtocol 50` in Git Bash;
-   `-PreviousProtocol 50` only for 0.2.2, the first release by this script:
-   0.2.1 has no `manifest.json`, later releases find the previous one in
-   `dist/release/`.) The dry run prints the values and every check and builds
+   `-PreviousProtocol 50` for 0.2.3, the first published release by this
+   script, as for the 0.2.2 draft before it: 0.2.1 has no `manifest.json`;
+   later releases find the previous one in `dist/release/`. The run takes the
+   newest `manifest.json` there below its own release, and a manifest it
+   finds wins over `-PreviousProtocol`: in a checkout whose `dist/release/`
+   still holds the 0.2.2 draft's folder, a 0.2.3 run would take the draft
+   (never published) as its previous release, and `manifest.json`'s
+   `previous_release`, the zip comparison and the fallback notes' commit list
+   would name the draft instead of 0.2.1, what players have. So before the
+   0.2.3 run, move that folder out of `dist/release/` (keeping or deleting it
+   is the owner's choice), or run in a worktree whose `dist/release/` has
+   none.) The dry run prints the values and every check and builds
    nothing (it asks for no password and never opens the key). The real run
    asks for the keystore's password at its start, in the preflight (or reads
    it from the environment variable named by `-KeystorePasswordEnv`), and
@@ -167,17 +183,24 @@ item into `docs/changelog/<release>.txt` and deletes it here):
 - **Data Overflow removed** (docs/ROUND_REMOVE_DO_NOTES.md). The notes of the
   first release without it say so and tell its players about their files,
   for example: "Data Overflow (the survival mode) was removed. saves/overflow.dat
-  (with its .bak and .economy1) and the [overflow] line of settings.ini stay
-  on disk unused: the game no longer reads, changes or deletes them; keep or
-  delete them yourself." The owner decided on 2 December 2026 that the 0.2.2
-  draft signed from c26a1f2c (with the mode) is never published and that the
+  (with its .bak, and a .damaged copy if there is one) and the [overflow] line
+  of settings.ini stay on disk unused: the game no longer reads, changes or
+  deletes them; keep or delete them yourself." The owner decided on 2 December
+  2026 that the 0.2.2 draft signed from c26a1f2c (with the mode) is never published and that the
   next release is 0.2.3 (docs/ROUND_INT_023_NOTES.md). Players therefore update
   from 0.2.1 straight to 0.2.3: its notes also carry the items of
   `docs/changelog/0.2.2.txt` for them, without its *Data Overflow (survival
   mode), balance revision 2* item and the words "Data Overflow" in the Android
   item's list of the app folder's files, and 0.2.3 raises the game's version
   above 0.47.0 (step 1), so the signed draft and a published build never share
-  a version number.
+  a version number. Nothing of the draft is a fact for players: no notes line
+  names a file only the draft wrote (`overflow.dat.economy1` of its Plug Lab
+  recount, which 0.2.1 never made). The player docs (README.md,
+  docs/PLAYER_GUIDE.md) already name 0.2.3 where they named 0.2.2 (Android,
+  the German translation, the math change); the server and protocol lines
+  (step 4's DEPLOY.md 9.4 and the server values' "For 0.2.2" line, protocol
+  51) change with the protocol bump to 52, and the run needs the draft's
+  folder out of `dist/release/` (step 2).
 - **The official PAL text from the player's own PS2 disc** (docs/L10N_PS2.md
   8-10; merged for 0.2.3). F1 > Settings > Language > *Import from a PS2 PAL
   disc...* (Android: F1 > General) and the first start's disc picker add
@@ -355,8 +378,9 @@ colons, in lower case).
 3. Check each copy once: `keytool -list -v -keystore <copy> -alias dw4pc` must
    print the same `SHA256:` as the original.
 
-**The first release-signed APK on a device with a debug APK** (0.2.2 on
-the owner's Thor: every APK before 0.2.2 was a debug or profile test build;
+**The first release-signed APK on a device with a debug APK** (for players
+0.2.3, the first published release with the APK: every APK before 0.2.2 was a
+debug or profile test build, and the 0.2.2 draft was never published;
 players who never had one install the release APK directly). Android installs
 an update only when its certificate is the installed app's, so `adb install
 -r` of the first release-signed APK over a debug one fails with
@@ -396,7 +420,7 @@ an update only when its certificate is the installed app's, so `adb install
    the files with `adb push` into the app's folder
    (`/sdcard/Android/data/org.dw4pc.game/files/...`), or the save from the
    cloud backup (F1 > Saves > *Cloud backup*, download into slot A). Leave
-   out `lang/de/game.tsv`: 0.2.2 brings the German fan translation (the game
+   out `lang/de/game.tsv`: 0.2.3 brings the German fan translation (the game
    copies it into `lang/de` at start), and a catalog of another form put back
    there (a translator's full catalog with the English column, as the one
    on the owner's Thor) is kept by the game and hides the shipped one.
@@ -444,7 +468,7 @@ the online client's version). The changelog may name both.
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
-| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.2: `-PreviousProtocol 50`) |
+| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.2's draft and 0.2.3: `-PreviousProtocol 50`, and for 0.2.3 no draft folder in `dist/release/`) |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |
