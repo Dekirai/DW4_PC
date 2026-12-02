@@ -447,3 +447,125 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
   notes* heading at the same place with its Data Overflow item: keep the
   heading once and both items.
 - The release notes need a bullet for stage 5's quick equip when it ships.
+
+## 5. Stage 5: the quick equip with Y
+
+### 5.1 The change (`7d8ba38d`, `3075fd4b`)
+
+- **Where**: START > Folder > Device Folder only (`CtrlFolder::devices`);
+  the bank, the shops, the give lists, the Equipment page's lists and the
+  Digi-Lab are unchanged (`DeviceList::quick_equip` is off for them).
+- **Y on the hovered line** (read like the page turns, the window owner's
+  pad, only while the cursor is idle):
+  - an identified weapon, board or accessory that is not equipped: the
+    cursor takes the line as A does (a port-only SELECTCTRL command
+    `DECIDE`: A's `SQ_LINEON`, then the cursor closes with that line), and
+    the folder page reads the list's `quick` index;
+  - a chip, an equipped device or an unidentified device: CURSOR_NG, the
+    cursor stays (chips keep their place in Equipment > Edit Slot);
+  - a device the player cannot use (a weapon by form and skill, a board or an
+    accessory by the level: the slot windows' rule, now `can_equip_device`):
+    the Equipment page's "This Item cannot be equipped." (call 130) until A,
+    then the list's cursor returns on the same line.
+- **The slot window of the device's kind** (`add_quick_equip`, a
+  `SlotWindow` with `quick` set) replaces the list (it closes, as the
+  Equipment page closes its frame for its list): a weapon the Power Socket's
+  three sockets ("Select the socket.", call 136), a board the Armor Slot, an
+  accessory the Sub Slot ("Select the slot.", call 137). Its cursor shows the
+  stats with the device as the first device (the lists' preview of a folder
+  device: a weapon in hand); A puts it into the chosen socket or slot with
+  the Equipment page's rules (`equip`: the old device back to the folder, the
+  chips of a new first device off; for a weapon `commit_weapons`: its package
+  loaded at once, a new weapon in hand hung on the model by the port-only
+  PLAYERARMS), B leaves it unchanged. Then the Device Folder opens again on
+  the page and line Y was pressed on (`DeviceList` opens on `page` /
+  `last_line`, 0 / 0 for every list of the original).
+- **A** still opens "Break / Sort / Give".
+- **The hint** (STWINFONT29 font100, after call 43): "Select an Item.   " +
+  the Y button's glyph bytes (SJIS 81DC, U+2312) + " Equip", a game font
+  line without ASCII braces, '/' or ';' (the design critique's fix). Its
+  width in the line's MINIMUM font: 1.80 English, 2.15 German (the box's
+  widest English line 3.59, its field 5.80).
+- **The German row** (data/lang/de/game.tsv, the shipped form): made as the
+  docs say, by `dw4_l10n ship` (with the 0.2.2 glossary) from a copy of the
+  translators' full catalog plus one row (`Select an Item.   {Y} Equip`,
+  `Wähle ein Item.   {Y} Ausrüsten`, same tokens in the same order). The copy
+  without the row shipped byte for byte to the committed file; with it the
+  only difference is the new last row (`3d746c6d9dab9278`, 4,516 rows). The
+  owner's local full catalog (git-ignored, not touched) needs the same row
+  before its next `ship`, and the PAL import's `--fan` catalog too (it
+  carries fan rows outside the export).
+- **The lint** (`tools/l10n`): `dw4_l10n lint` on the shipped file gave an
+  ERROR for the new row ("the button / icon tokens differ"): a hash the
+  export lacks kept the bare hash as its English text, which has no tokens.
+  Such a row now gets the stand-in "(not in the corpus HASH)" with the
+  translation's own tokens and START words, so it is a WARNING, as in the
+  full form (docs/L10N.md 2, the `l10n_lint` test).
+- **Protocols**: unchanged. LAN 45 and online 52 already name the quick
+  equip in their history comments (stage 2); nothing on the wire.
+- **Docs**: PLAYER_GUIDE (*Quick equip with Y*), RELEASE.md section 2's
+  waiting release notes (a bullet; 4.4's last point), SEAMLESS 5.3,
+  DEVELOPMENT's feature list, L10N.md 2 (the lint's stand-in, how a port
+  game-font text gets its row).
+
+### 5.2 Checks
+
+Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
+`pl5b`, `pl5c`, the picture walk `walk/quick.sh` with `walk/quick.txt`).
+
+- **Builds**: `dev` and `rel` (game md5 `89b1c6e8` at `7d8ba38d`,
+  `f8cfc3cc` at `3075fd4b`), no errors; the warnings are the old `getenv`
+  ones of the recompiled files.
+- **ctest** (`dev`, one test at a time): 87 of 87 at `7d8ba38d` and again at
+  `3075fd4b`, among them `pause_loadout`, `online` (own_gifts, scenarios 6
+  and 6b), `tick_state`, `i18n` (161 checks: the committed catalog reads,
+  every row accepted), `l10n_lint` (81 checks).
+- **`pause_loadout` case `quick`** (dng101b1, game data; 116 checks, the
+  whole suite 345): the hint with `<2312>`; Y on the equipped socket-1
+  weapon, a chip and the unidentified weapon opens nothing; the unusable
+  weapon gets call 130 and the list again; a weapon into socket 2 (W2 back
+  in the folder, its package loaded, no "arms" line, the weapon in hand and
+  its chip unchanged), the list again on the same line; a board (the worn
+  board and its blue chip off); an accessory (B first: nothing); a weapon
+  from page 2 into socket 1 (socket 1's chip off, the "arms" line, the list
+  again on page 2); Y on it then opens nothing; the window closes. Run in
+  English (the hint's glyphs, U+2312 among them, in both game fonts of
+  bectext.igb) and with the committed German catalog (the "text shown" line
+  "Wähle ein Item.   <2312> Ausrüsten"; `DW4_L10N_MISSES` no line): the same
+  net fingerprints after each of the 44 presses.
+- **The catalog lint** (`dw4_l10n lint` with a copy of the English export):
+  the full catalog with the row passed (4 warnings, the new row "not in the
+  corpus" among them, as the design expected); the shipped file passed with
+  the tool fix (4 warnings, 0 errors; before it 1 error).
+- **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
+  `396cb219`. **The save state suite**: 17 of 17.
+- **Pictures** (`rel`, `DW4_DEVICES=0:0:0:0,0:251:0:0,1:0:0:0,2:0:0:0`:
+  Battle Hawk alpha, Light Bringer, Brave Core alpha, Achilles Board alpha;
+  eight English and two German pictures, looked at and deleted): the list
+  with "Select an Item. [Y picture] Equip"; "This Item cannot be equipped."
+  with the list's cursor gone; the Weapon Slot on socket 1 with the preview
+  (Strength 112 to 148) and "Select the socket."; socket 2 hovered; the
+  list again on Battle Hawk alpha's line, now marked, the Shot Pistol not;
+  the Armor Slot with the board's preview and "Select the slot."; the Sub
+  Slot; the list with both marks. German: "Wähle ein Item. [Y] Ausrüsten"
+  and the socket page ("Waffen-Slot", "Wähle den Sockel."); the game's log
+  "game.tsv 4516 texts, 0 rejected (shipped form)", `DW4_L10N_MISSES` empty.
+  The first English run showed line 0's description for one frame after the
+  list opened again: fixed in `3075fd4b`; the second run had the right line
+  at once.
+
+### 5.3 Not done in this stage
+
+- No LAN or online loopback with the quick equip: it runs the same windows
+  and commit as the Weapon Slot (stage 2's loopbacks) and needs no protocol
+  change; stage 6's online loopback can include it.
+- No real controller's picture checked: the hidden runs draw the prompt's
+  Y picture without a pad; the Android build and its glyph are stage 6.
+- The stats preview on sockets 2 and 3 shows the weapon in hand, as the
+  Equipment page's list and the Digi-Lab do; equipping there does not change
+  the stats.
+
+### 5.4 For the integration
+
+- The owner's local full catalog and the PAL import's fan catalog need the
+  hint's row (5.1).
