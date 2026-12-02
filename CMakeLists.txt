@@ -242,6 +242,7 @@ if(BUILD_TESTING)
   # the Discord IPC framing with a fake discord-ipc pipe server, the area /
   # form tables, the name tags' projection and the achievement rules.
   add_executable(dw4_port_events_tests tests/port_events_tests.cpp)
+  target_include_directories(dw4_port_events_tests PRIVATE src/game) # (folder_notice.hpp, header only)
   target_link_libraries(dw4_port_events_tests PRIVATE dw4_engine)
   add_test(NAME port_events COMMAND dw4_port_events_tests)
   add_executable(dw4_presence_tests tests/presence_tests.cpp src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp)

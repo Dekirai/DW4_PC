@@ -589,6 +589,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the randomizer's bond, game_main)
         case Kind::character_called:
             break; // (the online character's Game Start, online_run)
+        case Kind::pickup_refused:
+            break; // (the full-folder notice, folder_notice.hpp)
         }
     }
 

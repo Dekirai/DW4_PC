@@ -68,7 +68,10 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    the draft may keep the placeholder or any date) and commit them
    with the versions: the game's in `CMakeLists.txt` (`project(DW4_PC VERSION
    ...)`, the only place of the game's version) and the server's (the release
-   number) in `server/DW4Online/Directory.Build.props`.
+   number) in `server/DW4Online/Directory.Build.props`. Lines that wait for
+   the next release's notes stand under *Waiting for the next release notes*
+   at the end of this section; the release commit moves them into the notes
+   and deletes them there.
 2. From a clean checkout whose `HEAD` is that commit: the main worktree on
    `main`, or the worktree of the release branch (the script takes
    `local/online_pins.txt` and `build/Release/_deps` from the checkout, else
@@ -162,6 +165,30 @@ number) other than the previous release's, and no existing
 `dist/DW4Online-<release>.zip` (a published server package is never rebuilt;
 `-SkipServer` when that package is this release's server, e.g. for a `-Build
 N` rebuild of the clients).
+
+**Waiting for the next release notes** (step 1: the release commit moves each
+item into `docs/changelog/<release>.txt` and deletes it here):
+
+- **The pause loadout** (docs/ROUND_PAUSE_LOADOUT_NOTES.md, docs/PLAYER_GUIDE.md
+  *The START menu: loadout and discards*). The notes' version line names
+  online protocol 52 and LAN version 45; the bullets, for example:
+  - "START menu loadout: START > Equipment > Weapon Slot > a socket now
+    offers the Digi-Lab's menu: Equip Weapon Unit. (a weapon from the Device
+    Folder, or a swap with another socket), Edit Slot and Remove Equipment
+    (sockets 2 and 3). It works alone, in local co-op, in LAN games and
+    online, in your own menu window too; the new weapon is in your
+    Digimon's hand at once with its moves. Digivolution and the lab's HP
+    and MP refill stay in the Digi-Lab."
+  - "Disks can be thrown away: START > Folder > Disk Folder > a disk opens
+    Break / Sort / Give (Sort and Give moved one line down); Break asks How
+    many? when you hold more than one. The B. Pack and the Key Chain stay.
+    Devices are broken as before (START > Folder > Device Folder > an item >
+    Break)."
+  - "A full folder: when the Device Folder (36 devices) or the Disk Folder
+    (9 of a disk) has no room for a drop, a notice shows the way to Break,
+    at most once every 30 seconds per player. The drop stays, as before."
+  - "The Commander Room's help still describes the old rules (equipping
+    Weapon Units only at the Digi-Lab); the player guide lists its lines."
 
 ## 3. What the run checks
 

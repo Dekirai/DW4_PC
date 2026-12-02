@@ -76,10 +76,14 @@ What runs today:
   floating item name per player, and only that item is picked up).
 - Quick panels (L disks, R techniques, Z status, Y emergency heal), MP
   techniques with magic damage, and the START status window with its equipment
-  page: weapon socket (reorder, chip pockets), armor and sub slots, the device
-  folder list with pages, level/skill checks and stat previews; the folder
-  page (discard, sort, give devices, disks and bits) and the skill page (forms,
-  weapon skills, techniques).
+  page: weapon sockets (the original only reordered them; the port gives the
+  START menu the Digi-Lab's loadout: equip from the device folder, swap two
+  sockets, remove from sockets 2 and 3, with a live weapon package load; chip
+  pockets), armor and sub slots, the device folder list with pages,
+  level/skill checks and stat previews; the folder page (break, sort and give
+  devices; break with a count, sort and give disks; give bits; a host notice
+  when a full folder refuses a pickup) and the skill page (forms, weapon
+  skills, techniques). docs/ROUND_PAUSE_LOADOUT_NOTES.md has the details.
 - Lobby programs: weapon, armor and chip shops with their level-based stock
   and stat previews, the disk shop, selling, the junk shop with bit donations,
   the bank (devices and bits), the X data keeper (stats and chip upgrades), the
