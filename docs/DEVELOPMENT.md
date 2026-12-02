@@ -200,8 +200,8 @@ CMake options:
 | `BUILD_TESTING` | CTest targets (default ON) |
 
 Targets besides the game: `dw4_inspect`, `dw4_catalog`, `dw4_texpack`,
-`dw4_l10n` (language pack tool, [L10N.md](L10N.md)), `dw4_overflow_probe`,
-`dw4_world_probe` and the test programs.
+`dw4_l10n` (language pack tool, [L10N.md](L10N.md)), `dw4_world_probe` and
+the test programs.
 
 ## Local validation
 
@@ -629,13 +629,6 @@ unlocks in test runs or while the campaign bot or a scripted walk plays.
 Test runs: `DW4_ACHIEVEMENTS=1` (with `DW4_PROFILE=<file>` to keep the
 profile) and `DW4_TRACE_EVENTS=1` (every event as it happens).
 
-### Data Overflow
-
-Test runs: `--overflow-run form=p_agumon field=stagbs02 seed=1 bot=kite
-summary=<file>` ([OVERFLOW_DIRECTOR.md](OVERFLOW_DIRECTOR.md),
-[OVERFLOW_HOST.md](OVERFLOW_HOST.md)); the design is
-[SURVIVAL.md](SURVIVAL.md).
-
 ### Graphics options
 
 Test runs read no settings.ini and take `DW4_TEXTURE_QUALITY`,
@@ -835,6 +828,5 @@ builds the Android APK and the server zip from the same commit.
 | [TEXTURES.md](TEXTURES.md) | Texture decoding, graphics options, texture pack format 2, `dw4_texpack` |
 | [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
 | [SEAMLESS.md](SEAMLESS.md) | The online co-op design |
-| [SURVIVAL.md](SURVIVAL.md) | Data Overflow (survival mode) |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |
 | [research/](research/) | Reverse-engineering notes (DOL addresses, recovered behavior) |
