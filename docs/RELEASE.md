@@ -141,7 +141,17 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    sections 9.4 and 9.5 together: its server goes from 0.2.1's protocol 50
    straight to 52; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`
    52, the server release, `/api/v1/status` checked), the server values of
-   `manifest.json` into the server's `appsettings.Production.json`; then the
+   `manifest.json` into the server's `appsettings.Production.json`. Before
+   the clients go out, the release APK runs on a real device (the owner's
+   Thor, after section 4's one-time change from its test build): the first
+   start with the disc import, what the release changed on Android (for
+   0.2.3: the PAL import of a PS2 PAL image from `Download/` by F1 > General
+   and by the first start's offer, the pause loadout and the quick equip with
+   the device's Y picture, LAN with a PC; docs/ROUND_INT_023_NOTES.md 8.4),
+   best before the server update, and online play right after it. The run's
+   det gates start `dw4_det` on the emulator, never the app, and an APK
+   players have cannot be taken back: a problem found here is fixed by a new
+   commit and a new run before anything goes to the players. Then the
    clients: the zip to the players, the APK as a download for the AYN Thor
    (sideloaded: `adb install -r`, or copied over and opened there; an update
    keeps the app's data; **the first release-signed APK on a device that has
@@ -151,7 +161,10 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    (the run's date, the files and their SHA-256), not
    `docs/changelog/<release>.txt` (the draft keeps its placeholder date in
    the tagged commit); the players' assets are the zip and its `.sha256`, the
-   APK and `SHA256SUMS.txt`.
+   APK and `SHA256SUMS.txt`, whose lines name exactly the zip and the APK, so
+   `sha256sum -c SHA256SUMS.txt` beside the downloads checks every line. The
+   server zip is no asset (the server operator's package; its SHA-256 is in
+   `manifest.json` and the changelog's file list).
 
 `dist/release/<release>/` then holds:
 
@@ -162,7 +175,7 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 | `DW4Online-<release>.zip` | The server package of the same commit (`publish.ps1`; not in a `-TestSign` run or with `-SkipServer`) |
 | `CHANGELOG_<release>.txt` | The notes of `docs/changelog/<release>.txt` (the run's date in the first line) and a list of the files with their SHA-256, the game's version, the protocols and the commit |
 | `manifest.json` | Release number, game version, versionCode, both protocols, commit, data_hash, the packages' SHA-256 and sizes, the APK's certificate, SDK levels, permissions, the det results, the update test, the server's values, the tools' versions (format `dw4pc-release/2`) |
-| `SHA256SUMS.txt` | `sha256sum -c` lines for the packages |
+| `SHA256SUMS.txt` | `sha256sum -c` lines for the players' packages, the zip and the APK (until 0.2.3's review also the server zip, which is no asset: the 0.2.2 draft's file has that third line) |
 
 **The server values** (`manifest.json` `server`): `Play:CurrentClientVersion`
 is the game's version (the game's update notice, `lobby.cpp`
@@ -381,14 +394,23 @@ an update only when its certificate is the installed app's, so `adb install
    copy `data/dw4.iso` is 1.4 GB and can be imported again instead). A player
    without a PC uploads the save with F1 > Saves > *Cloud backup* instead,
    which keeps **slot A only**: slot B, the save states, the offline
-   achievements and the settings are then lost. Before the backup,
-   play online once if the account plays online, so nothing waits to go up:
-   the app's internal folder (`saves/online`: the remembered login and, per
-   account, the online card cache, `achievements.dat` and the online unlocks
-   not sent yet in `achievements.dat.pending`) is lost with the uninstall
-   and cannot be backed up from a build that is not debuggable (`run-as`
-   needs a debuggable one; the owner's TEST APK is not). Log in again
-   afterwards.
+   achievements and the settings are then lost. The app's internal folder
+   (`saves/online`: the remembered login and, per account, the online card
+   cache, `achievements.dat` and the online unlocks not sent yet in
+   `achievements.dat.pending`) is lost with the uninstall and cannot be
+   backed up from a build that is not debuggable (`run-as` needs a
+   debuggable one; the owner's TEST APK is not). Log in again afterwards.
+   A test build from before 0.2.3 (the game 0.47.0 or older; the owner's
+   Thor has the TEST APK of 0.47.0, online protocol 51) has nothing in it
+   that waits to go up, and it cannot play online before the uninstall
+   either: Android reaches the server only since online protocol 51 (its
+   HTTPS transport), the public server ran 0.2.1's protocol 50 until 0.2.3
+   (its relay answers every other protocol `ERR protocol`), and since 0.2.3
+   it wants protocol 52 and the game 0.48.0 ("Update required"). So such a
+   build never played in the public server's world: skip the online round.
+   Only a later debug build (0.48.0 or newer, with the server's pins) that
+   played on the public server plays online once more before the backup, so
+   nothing waits to go up.
 2. Put a disc image where the new first start can pick it: the original
    image, or the backed-up `data/dw4.iso`, copied to the device's `Download/`
    (`adb push <image> /sdcard/Download/`). The new app's own folder cannot

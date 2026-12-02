@@ -15,7 +15,9 @@ A 0.2.1 client (game 0.46.0) gets "Update required" from the 0.2.3 server and ca
   lang/de/game.tsv (a catalog put back there hides the German translation 0.2.3 brings).
 * PCs and Android play together: the game computes the original's math itself on every machine (checked once at
   start-up), so online play, LAN games and the cloud backup work on Android as on the PC, in the same sessions.
-  Remember me keeps the login on Android protected by the device's Android Keystore.
+  Online play no longer needs a CPU with AVX2 and FMA3: a PC that 0.2.1 turned away with "This PC cannot play online"
+  (some Pentium, Celeron and Atom models, older Intel and AMD CPUs) plays online now. Remember me keeps the login on
+  Android protected by the device's Android Keystore.
 * LAN game page: F1 > Online > LAN game hosts a LAN game (the port, the players, the addresses to tell the others) or
   joins one by its address, on the PC and on Android.
 * German: the project's own German fan translation of the game text now comes with the game, on the PC (F1 >

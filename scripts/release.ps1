@@ -38,7 +38,8 @@
    7. dist\release\<release>\: the zip and its .sha256, the APK, the server zip, CHANGELOG_<release>.txt (English,
       from docs\changelog\<release>.txt with the run's date in its first line), manifest.json (release, game
       version, protocols, commit, SHA-256 of the
-      packages, the APK certificate, the det results, the server's Play values) and SHA256SUMS.txt.
+      packages, the APK certificate, the det results, the server's Play values) and SHA256SUMS.txt (the zip and the
+      APK only: the players' downloads; the server zip's SHA-256 is in the manifest and the changelog).
 
   -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written, and no
   password is asked.
@@ -1117,7 +1118,7 @@ try {
         "  (An older dw4_game.exe in that folder is a version before 0.2.1: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")
-    if ($serverInfo) { $footer += "* Server: DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
+    if ($serverInfo) { $footer += "* Server (the server operator's package, not a download for players): DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$release.txt"
     Write-TextFile (Join-Path $staging $changelogName) ((($header + ($notes -split "`r?`n") + $footer) -join "`r`n") + "`r`n")
@@ -1149,9 +1150,11 @@ try {
             jdk = $javaVersion; gradle = $gradleVersion; agp = $agpVersion }
     }
     Write-TextFile (Join-Path $staging 'manifest.json') (($manifest | ConvertTo-Json -Depth 8) + "`n")
+    # SHA256SUMS.txt names the players' downloads only, the zip and the APK: the GitHub release's assets are these two,
+    # the zip's .sha256 and this file (docs/RELEASE.md 2 step 4), so `sha256sum -c SHA256SUMS.txt` beside them checks
+    # every line. The server zip is the server operator's, never an asset: its SHA-256 is in manifest.json
+    # (server.package) and in the changelog's file list. (LF line ends: sha256sum -c reads a CR as part of the name.)
     $sums = @("$zipSha  $zipName", "$apkSha  $apkName")
-    if ($serverInfo) { $sums += "$($serverInfo.sha256)  $($serverInfo.file)" }
-    # (LF line ends: sha256sum -c reads a CR as part of the file name.)
     Write-TextFile (Join-Path $staging 'SHA256SUMS.txt') (($sums -join "`n") + "`n")
 
     if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }

@@ -786,8 +786,11 @@ version (0.46.0, 0.47.0, 0.48.0).
 | `docs\PLAYER_GUIDE.md` | the player docs only; README and the guide link every other doc on GitHub |
 | `tools\verify_game.py` | the copy check of PLAYER_GUIDE "Game data" |
 | `lang\<code>\language.ini`, `textures.tsv`, `game.tsv` | every pack in `data/lang`; `game.tsv` only as the committed fan translation in the shipped form (no English text, [L10N.md](L10N.md) 2) |
+| `lang\pal_map.tsv` | the PAL import's map, `data/lang/pal_map.tsv` byte for byte: places, positions and hashes, no text of the disc ([L10N_PS2.md](L10N_PS2.md) 8) |
 
-No `dw4_inspect`, no developer docs, no PDB. The zip is made by
+No `dw4_inspect`, no developer docs, no PDB, never a pack of the PAL import
+(`data/lang/<code>-pal`: the official text a player imports from their own
+disc). The zip is made by
 
 ```bat
 powershell -ExecutionPolicy Bypass -File scripts\package_windows.ps1 -Version 0.2.1
@@ -807,7 +810,10 @@ files above (the language files must be tracked in git), a `game.tsv` only
 as the committed fan translation's shipped form, byte for byte
 (`scripts/lang_rules.ps1`: its title line, the header row `id, english_hash,
 translation, flags`, no English or notes column, no comment after the header,
-the bytes of `data/lang/<code>/game.tsv` as committed), no
+the bytes of `data/lang/<code>/game.tsv` as committed), `lang/pal_map.tsv`
+as the committed map, byte for byte and of map rows only
+(`Test-PackagedPalMap`; `release.ps1` checks the zip and the APK with it
+too), no
 PDB / ILK / EXP / LIB, no file that names a profile folder (`Users/` or
 `Users\`, ASCII or UTF-16) or a PDB path, `DW4_PC.exe` a Windows program (PE
 subsystem 2) without a C++ runtime DLL (`dumpbin /dependents`) that holds

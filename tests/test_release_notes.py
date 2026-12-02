@@ -3,8 +3,10 @@
 docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"; the release run writes the day of the
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
-never the previous one. Runs Windows PowerShell (skipped without it).
+never the previous one; and its SHA256SUMS.txt on made-up packages: the players' downloads only, every line checkable
+beside them. Runs Windows PowerShell (skipped without it).
 """
+import hashlib
 import json
 import os
 import re
@@ -151,6 +153,56 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(previous, '0.2.2')
         self.assertEqual(len(failed), 1)
         self.assertIn('never published', failed[0])
+
+    def write_sums(self, assets, server_zip):
+        """release.ps1's lines from "$sums = @(" to its SHA256SUMS.txt write (with its own Write-TextFile) on made-up
+        packages in one folder; the server zip lies beside them as in dist/release/<release>/. Returns the file's
+        bytes and the packages' SHA-256."""
+        folder = os.path.join(self.folder, 'out')
+        os.makedirs(folder)
+        digests = {}
+        for name in list(assets) + [server_zip]:
+            data = ('made-up ' + name).encode('ascii')
+            with open(os.path.join(folder, name), 'wb') as out:
+                out.write(data)
+            digests[name] = hashlib.sha256(data).hexdigest()
+        zip_name, apk_name = assets
+        script = '\n'.join([
+            "$ErrorActionPreference = 'Stop'",
+            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
+            "$writer = [regex]::Match($text, '(?m)^function Write-TextFile.*$').Value",
+            "$start = $text.IndexOf('$sums = @(')",
+            "$end = $text.IndexOf([char]10, $text.IndexOf(\"'SHA256SUMS.txt')\"))",
+            "if (-not $writer -or $start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
+            "$staging = '%s'" % folder.replace("'", "''"),
+            "$zipName = '%s'; $zipSha = '%s'; $apkName = '%s'; $apkSha = '%s'" % (zip_name, digests[zip_name], apk_name,
+                                                                              digests[apk_name]),
+            "$serverInfo = [ordered]@{ file = '%s'; sha256 = '%s'; size = 1 }" % (server_zip, digests[server_zip]),
+            '. ([scriptblock]::Create($writer + "`n" + $text.Substring($start, $end - $start)))',
+            "'DONE'", ''])
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
+                                input=script.encode('utf-8'), capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+        lines = result.stdout.decode('utf-8', 'replace').splitlines()
+        self.assertNotIn('NO SNIPPET', lines)
+        self.assertIn('DONE', lines)
+        with open(os.path.join(folder, 'SHA256SUMS.txt'), 'rb') as f:
+            return f.read(), digests
+
+    def test_the_sums_name_the_players_downloads_only(self):
+        # The GitHub release's assets (docs/RELEASE.md 2 step 4): the zip, its .sha256, the APK and SHA256SUMS.txt. A
+        # line for the server zip, which is no asset, made `sha256sum -c` fail beside the downloads ("FAILED open or read").
+        assets = ('DW4_PC-0.2.3-windows-x64.zip', 'DW4_PC-0.2.3-android-arm64.apk')
+        data, digests = self.write_sums(assets, 'DW4Online-0.2.3.zip')
+        self.assertNotIn(b'\r', data)
+        self.assertTrue(data.endswith(b'\n'))
+        lines = data.decode('ascii').splitlines()
+        self.assertEqual(lines, ['%s  %s' % (digests[name], name) for name in assets])
+        # What `sha256sum -c` does in a folder that holds only the downloads: every named file is there and matches.
+        for line in lines:
+            digest, name = line.split('  ', 1)
+            self.assertIn(name, assets)
+            self.assertEqual(digest, digests[name])
 
     def test_every_unpublished_release_is_marked_in_its_notes(self):
         with open(RELEASE, encoding='utf-8') as f:
