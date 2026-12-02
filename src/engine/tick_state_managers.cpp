@@ -734,19 +734,6 @@ void hitboxes(TickArchive& a, std::vector<ModelCtrlManager::ModelRam::Hitbox>& b
         a.io(b.offset);
         a.io(b.size);
         a.io(b.started);
-        // Layout 2's padding (tick_state.cpp, kTickLayout): the 26 bytes of
-        // fields this build no longer has, always their defaults (a tag, the
-        // aim, its yaw and shift, the repeat, the target limit, an empty
-        // struck list, no shared list), so online protocol 51's STATEHASH
-        // and STATE_DATA stay byte for byte; a reader refuses others.
-        a.same(std::int32_t(0), "hitbox padding");
-        a.same(false, "hitbox padding");
-        a.same(0.0f, "hitbox padding");
-        a.same(0.0f, "hitbox padding");
-        a.same(false, "hitbox padding");
-        a.same(std::int32_t(0), "hitbox padding");
-        a.same(std::uint32_t(0), "hitbox padding");
-        a.same(std::int32_t(-1), "hitbox padding");
     }
 }
 } // namespace
@@ -813,7 +800,6 @@ void ModelCtrlManager::tick_state(TickArchive& a) {
         a.io(r.label);
         a.io(r.labels);
         hitboxes(a, r.hitboxes);
-        a.same(std::uint32_t(0), "hitbox padding"); // (layout 2: a second, always empty box list)
         std::uint32_t effects = std::uint32_t(r.effects.size());
         a.io(effects);
         if (a.reading()) {

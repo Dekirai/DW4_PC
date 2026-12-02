@@ -76,7 +76,10 @@ namespace dw4::game {
 // Weapon Slot (the reorder cursor) on the same sealed pads and would part
 // from a 52 client at the first such menu: the server's version gate and
 // the relay's floor are 52 (WorldProtocol.Version), and a 51 client gets
-// "Update required".
+// "Update required". Release 0.2.3 (int-023) ships 52 together with tick
+// layout 3 (tick_state.cpp): the checkpoint's models' section without the
+// constant bytes the removed Data Overflow hitbox fields left in layout 2;
+// a 51 client's checkpoint (layout 2) is refused in the header anyway.
 inline constexpr std::uint32_t kOnlineProtocol = 52;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):

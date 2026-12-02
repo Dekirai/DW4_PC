@@ -32,10 +32,11 @@ namespace {
 // The version: the snapshot's (it rises with every simulation change, 6.12)
 // times 1000 plus this layout's own number.
 // 2: every compiled chunk's label in the Lua section (lane jready's review).
-// Layout 2 still carries 26 constant bytes per MODELCTRL hitbox and an empty
-// second box list per model RAM (tick_state_managers.cpp, "hitbox padding"):
-// kept for online protocol 51; drop them with the next layout bump.
-constexpr std::uint32_t kTickLayout = 2;
+// 3 (online protocol 52, release 0.2.3): the models' section without the
+// bytes of the removed Data Overflow hitbox fields (layout 2 wrote 26
+// constant bytes per MODELCTRL hitbox and an empty second box list per model
+// RAM for protocol 51; docs/ROUND_REMOVE_DO_NOTES.md 3).
+constexpr std::uint32_t kTickLayout = 3;
 constexpr std::uint32_t kMagic = 0x54345744; // "DW4T"
 
 // Section tags (fixed order).
