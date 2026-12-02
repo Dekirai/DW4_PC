@@ -5,8 +5,9 @@
 //    at once, nothing is hung on the model), a swap of sockets 1 and 3 (the
 //    new weapon in hand: chips off, the "arms" line), Remove of socket 3,
 //    socket 1's Remove refused, the socket-1 weapon greyed while the edited
-//    socket is empty, an unusable weapon refused with call 130; the same pads
-//    twice give the same net fingerprints;
+//    socket is empty, an unusable weapon refused with call 130, a chip listed
+//    in the socket's Device Folder list but greyed; the same pads twice give
+//    the same net fingerprints;
 //  - lab: stagml12, the Digi-Lab's equipment page (CtrlEquip mode 1) as
 //    before: no swaps, no package load, no "arms" line;
 //  - critique: stagml12, a pause equip into socket 3, then the lab's
@@ -262,8 +263,32 @@ std::vector<std::uint64_t> walk(const std::filesystem::path& data, bool report) 
     check(p.power_socket == std::vector<int>({3, 1, -1}) && !p.devices[0].flag, "W1 removed from socket 3");
 
     // 4. Socket 3 (empty) > Equip: X (socket 1's) is greyed, U is refused.
+    // The list is the whole Device Folder (kind 0 only enables weapons): the
+    // red chip (folder line 5, off since the swap) is listed, greyed.
     rig.press(b::a, 40);
+    rig.tap.lines.clear();
     rig.press(b::a, 60);
+    // (The name's longest ASCII run: the text trace writes its Shift-JIS
+    // marks as <hex>.)
+    std::string chip_name;
+    {
+        const std::string sjis = engine.get<DatabaseManager>()->text("abChip", picks.chip, "NAME");
+        std::string run;
+        for (std::size_t i = 0; i < sjis.size(); ++i) {
+            const auto c = static_cast<unsigned char>(sjis[i]);
+            if (c >= 0x20 && c < 0x7F) {
+                run.push_back(char(c));
+            } else {
+                if ((c >= 0x81 && c <= 0x9F) || c >= 0xE0) ++i; // (a lead byte: its trail byte too)
+                run.clear();
+            }
+            if (run.size() > chip_name.size()) chip_name = run;
+        }
+    }
+    const bool chip_listed = std::any_of(rig.tap.lines.begin(), rig.tap.lines.end(), [&](const std::string& line) {
+        return line.rfind("text STWINFONT14/font005: ", 0) == 0 && line.find(chip_name) != std::string::npos;
+    });
+    check(chip_name.size() >= 3 && chip_listed, "the socket's list shows the folder's chip too (line 5: " + chip_name + ")");
     rig.presses(b::down, 3);
     rig.press(b::a, 40);
     check(p.power_socket == std::vector<int>({3, 1, -1}), "socket 1's weapon does not leave socket 1 empty");
@@ -273,6 +298,12 @@ std::vector<std::uint64_t> walk(const std::filesystem::path& data, bool report) 
     check(rig.tap.has("cannot be equipped"), "U: \"This Item cannot be equipped.\" (call 130)");
     check(p.power_socket == std::vector<int>({3, 1, -1}) && !p.devices[4].flag, "U changes nothing");
     rig.press(b::a, 40);  // the message ends, the list again
+    rig.press(b::down, 20);  // the chip (line 5)
+    rig.tap.lines.clear();
+    rig.press(b::a, 60);
+    check(!rig.tap.has("cannot be equipped") && p.power_socket == std::vector<int>({3, 1, -1}) && !p.devices[5].flag &&
+              p.power_pocket[0] == -1 && rig.window(),
+          "the chip is greyed in the socket's list: A on it changes nothing (CURSOR_NG, no message)");
     rig.press(b::b, 60);  // the list closes
     check(p.power_socket == std::vector<int>({3, 1, -1}), "B in the list changes nothing");
     for (int i = 0; i < 6 && rig.window(); ++i) rig.press(b::b, 60);

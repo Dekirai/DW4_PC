@@ -415,13 +415,15 @@ texts, so they read the same in English and in the German translation
 **Weapons.** START > Equipment > Weapon Slot (*Ausrüstung > Waffen-Slot*),
 then a socket, opens the Digi-Lab's menu:
 
-- *Equip Weapon Unit.* (*Waffeneinheit ausrüsten.*) opens the Device
-  Folder's weapons, twelve a page with the stats preview. A folder weapon
-  goes into the socket. A weapon of one of your other sockets keeps its
-  equipped mark and can be chosen too: the two sockets swap, which replaces
-  the old *Exchange Weapon Unit.* order change. Greyed and not selectable:
-  unidentified weapons, the socket's own weapon, and the weapon of socket 1
-  while the socket you edit is empty (socket 1 is never empty). A weapon your
+- *Equip Weapon Unit.* (*Waffeneinheit ausrüsten.*) opens the whole Device
+  Folder as the Digi-Lab shows it, twelve items a page with the stats
+  preview; only weapons can be chosen. A folder weapon goes into the socket.
+  A weapon of one of your other sockets keeps its equipped mark and can be
+  chosen too: the two sockets swap, which replaces the old *Exchange Weapon
+  Unit.* order change. Greyed and not selectable: the boards, accessories
+  and chips between the weapons, unidentified weapons, the socket's own
+  weapon, and the weapon of socket 1 while the socket you edit is empty
+  (socket 1 is never empty). A weapon your
   Digimon cannot use (its form or weapon skill) answers *This Item cannot be
   equipped.* and nothing changes.
 - *Edit Slot* (*Slot bearbeiten*): the chips of socket 1's weapon, as

@@ -686,14 +686,25 @@ With a debug APK of this branch or the release candidate:
    Sort / Give".
 5. START > Folder > Disk Folder > a disk held twice or more > Break: "How
    many?" with the count (up raises it), then "Break Item?" yes; the frame's
-   title tab stays empty (no "Give to?"); B. Pack / Key Chain refused.
+   title tab stays empty (no "Give to?"). (The B. Pack and the Key Chain
+   are never among the ten slots the list shows on a normal save, 3.1, so
+   their refusal cannot be tried here; ctest `pause_loadout` case `disks`
+   covers it with a rearranged folder.)
 6. With 36 devices, A at a dropped weapon: the drop stays and the toast
    "Device Folder is full" with the START picture shows (at most once per 30
    seconds).
 7. German (F1 > General > Language): "Wähle ein Item. [Y] Ausrüsten".
 8. LAN with the PC on this build: the Thor swaps weapons mid-stage, no desync
-   message; a 0.2.1 build on either side is turned away with the update text
-   (LAN 45 against 44).
+   message. An older build exists only on the PC (0.2.1 had no APK and 0.2.2
+   is skipped), so the refusal is tried with the 0.2.1 zip (LAN 43) on the
+   PC: as its guest the Thor ends with "Rejected: The host's game is older
+   than yours: the host needs an update to play together." (0.2.1 says only
+   "Another program version.", which this build translates, without the
+   numbers); as the Thor's guest the PC ends with "Rejected: Your game is
+   older than the host's: update it to play together (LAN version 43, the
+   host's 45)." and the Thor's lobby shows "A player with an older game could
+   not join: it needs an update (LAN version 43, yours 45).". A PC build of
+   main (0.47.0, LAN 44) gives the numbered texts both ways, with 44.
 9. The console F1 menu and the lower screen's Status tab as before (the tab
    stays read-only).
 10. Online only against a server at protocol 52: the live server (protocol

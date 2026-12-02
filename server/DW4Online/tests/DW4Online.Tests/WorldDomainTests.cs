@@ -105,6 +105,20 @@ public class WorldDomainTests
     }
 
     [Fact]
+    public void The_readme_names_the_protocol_floor_in_code()
+    {
+        // The README's /world/enter row (the pause loadout's review: it kept "below 51" after the bump to 52): the
+        // protocol the answer carries and the 426's floor are WorldProtocol.Version.
+        var row = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "docs", "README.md"))
+            .Single(line => line.StartsWith("| `POST /world/enter`", StringComparison.Ordinal));
+        Assert.Contains($"protocol ({WorldProtocol.Version})", row);
+        Assert.Contains($"426 `client_outdated` (a protocol below {WorldProtocol.Version} when one is given)", row);
+        var gate = new VersionGate(new PlayOptions());
+        Assert.Equal(ErrorKind.Outdated, gate.Check(WorldProtocol.Version - 1, "0.60.0")?.Kind);
+        Assert.Null(gate.Check(WorldProtocol.Version, "0.60.0"));
+    }
+
+    [Fact]
     public void Ticket_roles_come_from_the_account_role()
     {
         Assert.Equal(WorldRoles.Member, WorldRoles.Of(Roles.Player));
