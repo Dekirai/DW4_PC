@@ -1,0 +1,31 @@
+# OWS2, a (k5) alone: the status window in the lobby (a hub stage: the original window, opened and worked with plain
+# presses), then alone in stag0101 (a one-member instance: its own window).
+campaign until stage=stagml11,control
+idle until frames>=60
+log hub window
+press START
+idle until frames>=120
+press DOWN
+idle until frames>=60
+press DOWN
+idle until frames>=60
+press UP
+idle until frames>=60
+press A
+idle until frames>=150
+press B
+idle until frames>=90
+press B
+idle until frames>=150
+log hub window done
+idle until control
+explore mate00 yes until stage=stag0101,control
+log a in stag0101
+wander -150 -60 20 until frames>=300
+idle until control
+menu until menu=1
+log solo window open
+browse until frames>=600
+menu close until menu=0
+log solo window closed
+idle until frames>=120

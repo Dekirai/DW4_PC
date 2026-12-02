@@ -1,0 +1,21 @@
+# OWS1, b (k5, the instance's guest): takes the gate 2 s after a and stays beside it while a's own status window runs;
+# then its own window the same way.
+campaign until stage=stagml11,control
+idle until epoch>=@102
+explore mate00 yes until stage=stag0101,control
+log b in stag0101
+follow 40 until present=2,sealed>=600 fail stagechange
+log together
+follow 40 until menus>=1 fail stagechange
+log host window open
+follow 40 until menus=0 fail stagechange
+log host window closed
+follow 30 until frames>=120 fail stagechange
+idle until control
+menu until menu=1
+log guest window open
+browse until frames>=600
+menu close until menu=0
+log guest window closed
+follow 40 until frames>=300 fail stagechange
+idle until frames>=60

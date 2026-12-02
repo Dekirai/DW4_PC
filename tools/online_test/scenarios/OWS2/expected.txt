@@ -1,0 +1,13 @@
+# OWS2 (fix-own-window-sound): a alone; the lobby's status window is the original (a hub stage: the instance's sounds,
+# "owner -1", "of i_stcursor02#"), the window alone in stag0101 is a's own ("of i_stcursor02@N", owner a's slot); this
+# machine's output plays both (no "mix drops").
+a: online-script: step .* log: hub window
+a: sound subcommand queued CURSOR_MOVE of i_stcursor02#
+a: sound effect CURSOR_MOVE .*owner -1\)
+a: online-script: step .* log: hub window done
+a: online-script: step .* log: solo window open
+a: sound subcommand queued CURSOR_MOVE of i_stcursor02@
+a: sound effect CURSOR_MOVE .*owner [0-3]\)
+a: online-script: step .* log: solo window closed
+!a: mix drops
+!a: online-script: FAIL

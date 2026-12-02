@@ -1,0 +1,23 @@
+# OWS1 (fix-own-window-sound): the host's (a's) and then the guest's (b's) own status window in stag0101; each window's
+# sound effects start for its member's own copies (the original's SE sets: "of i_stcursor02@N"), belong to that member
+# and play on its machine alone: the other machine's output leaves them out ("mix drops"), its own never.
+a: online-script: step .* log: together
+a: sound subcommand queued WINDOW_OPEN of i_stbase@
+a: sound subcommand queued CURSOR_MOVE of i_stcursor02@
+a: sound effect CURSOR_DECIDE .*owner [0-3]\)
+a: sound subcommand queued CURSOR_CANCEL of i_stcursor02@
+a: online-script: step .* log: host window closed
+a: mix drops sound effect CURSOR_MOVE .*owner [0-3], listener [0-3]\)
+a: online-script: step .* log: guest window closed
+b: online-script: step .* log: together
+b: mix drops sound effect CURSOR_MOVE .*owner [0-3], listener [0-3]\)
+b: online-script: step .* log: host window closed
+b: sound subcommand queued CURSOR_MOVE of i_stcursor02@
+b: sound effect CURSOR_DECIDE .*owner [0-3]\)
+b: online-script: step .* log: guest window closed
+shared: a b >= 3000
+!a: mix drops .*owner (\d), listener \1\)
+!b: mix drops .*owner (\d), listener \1\)
+!a: online-script: FAIL
+!b: online-script: FAIL
+!relay: statehash_mismatch
