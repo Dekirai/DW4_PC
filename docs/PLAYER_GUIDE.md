@@ -8,7 +8,7 @@ The release's program is `DW4_PC.exe`. A build made from the source code
 calls the same program `dw4_game.exe`; the command lines below use
 `DW4_PC.exe`.
 
-**Android.** Since release 0.2.2 the same game runs on the AYN Thor as an APK
+**Android.** Since release 0.2.3 the same game runs on the AYN Thor as an APK
 (installing and updating it: the README's *Android* section). Its files
 (`settings.ini`, `saves/`, `lang/`, `mods/` and the imported disc copy
 `data/dw4.iso`) are in `Android/data/org.dw4pc.game/files`. The *Back* button
@@ -86,7 +86,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\backups\` | Copies of the save made before an import or a cloud download |
 | `saves\states\` | Save states (`state<N>.dw4state`) |
 | `saves\profile.dat` | Achievements |
-| `saves\overflow.dat` (`.bak`, `.economy1`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
+| `saves\overflow.dat` (`.bak`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
@@ -462,7 +462,7 @@ input since, replayed on a new engine (a few hundred steps per second of play
 load in well under a second); the game is deterministic, so the loaded state
 matches the saved one exactly. They work after the title screens. Save states
 are off in online sessions. A state saved with another version of the game
-may replay differently in this one (0.2.2 changed how the game computes its
+may replay differently in this one (0.2.3 changed how the game computes its
 math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended.
@@ -952,7 +952,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   Players 3 and 4 play without a save of their own.
 - Save states are off; a guest that leaves plays on released, a host that
   leaves ends the session for the others (they play on alone).
-- The Android version (released with 0.2.2) computes the game
+- The Android version (released with 0.2.3) computes the game
   as the PC does since this release (LAN version 44), so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does. A game of LAN version 43 is

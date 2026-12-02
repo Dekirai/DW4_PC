@@ -144,8 +144,9 @@ loaded resource graph cannot retain a mixture of languages.
 
 The port's own German option is a fan translation laid over the USA text
 ([L10N.md](L10N.md)), named "Deutsch (Fan-Übersetzung)" in the selector; it does
-not claim an original German version of this revision. From 0.2.2 the release
-carries it (`lang/de/game.tsv` in the shipped form, without the English text);
+not claim an original German version of this revision. From 0.2.2 (published
+first with 0.2.3) the release carries it (`lang/de/game.tsv` in the shipped
+form, without the English text);
 the official German of the PAL PlayStation 2 release is never part of the
 repository or a package.
 

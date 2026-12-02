@@ -595,8 +595,9 @@ wrote the three catalogs byte for byte as `ps2_pal_import.py --ship-out`
 
 ## 9. Checks of the import for 0.2.3 (27.11.2026)
 
-On feat-de-022 after the merge of `main` as released for 0.2.2 (`c26a1f2c`, no
-conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
+On feat-de-022 after the merge of `main` as signed for 0.2.2 (`c26a1f2c`, a
+draft never published; no conflict), at `39f052e3`, hidden and muted, at idle
+priority behind a load gate:
 
 * **Packaging.** `release.ps1`'s list of the APK's assets refused
   `assets/lang/pal_map.tsv`, which its own `Test-PackagedLanguage` requires: a
@@ -625,8 +626,9 @@ conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
   twice, each `4004f056` / `396cb219`. **Save states** with *Deutsch (PAL)*:
   17 of 17 identical after loading.
 * **F1 pictures** (eight tabs plus Graphics, Second screen and LAN, at 100 %
-  and 231 %, and the console menu's General page) against 0.2.2's release
-  program: 17 of 23 identical (Online among them); Settings differs by the
+  and 231 %, and the console menu's General page) against the 0.2.2 draft's
+  program (never published): 17 of 23 identical (Online among them); Settings
+  differs by the
   import button and its line, Graphics and Second screen by the scroll bar
   only (the page is one row longer), each at both scales. (Seven tabs since
   Data Overflow's Gameplay tab was removed; the "General page" picture,

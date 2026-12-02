@@ -814,7 +814,8 @@ tracked files (`-AllowDirty`) and an existing zip (`-Force`); `-CMakeArgs`
 passes more configure options (for example `FETCHCONTENT_SOURCE_DIR_*` to
 build without downloads), `-Jobs N` the build's parallel jobs.
 
-Since release 0.2.2 a release is made by `scripts\release.ps1`
+Since 0.2.2 (its signed draft; 0.2.3 is the first published release made this
+way) a release is made by `scripts\release.ps1`
 ([RELEASE.md](RELEASE.md)): it calls `package_windows.ps1` for this zip (the
 same layout and content rules, with the release's commit compiled in) and
 builds the Android APK and the server zip from the same commit.
