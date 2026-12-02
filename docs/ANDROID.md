@@ -83,6 +83,15 @@ again, on Android as on the PC (one source): online protocol 52 and LAN
 protocol 45, because the START menu's Weapon Slot became the Digi-Lab's
 loadout and an older build reads the same input there differently.
 
+**Release 0.2.3** (round int-023, docs/ROUND_INT_023_NOTES.md: 0.2.2's
+content without Data Overflow, the PAL import and the pause loadout) is the
+first published release with the APK: `DW4_PC-0.2.3-android-arm64.apk`, the
+game 0.48.0, versionCode 480000, arm64-v8a, online protocol 52 and LAN
+protocol 45, signed with the same release key as the 0.2.2 draft. The
+owner's Thor, which has debug test builds, changes to it once with a backup
+and an uninstall (RELEASE.md section 4, README's *Android* section: "Once, if
+you had a test build"); every later release installs over it as an update.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
@@ -171,11 +180,12 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
-N`) for a rebuild of the same version. 0.47.0 is 470000. Any change of the
-version happens in `CMakeLists.txt` only. The release number of the packages
-follows the server (`server/DW4Online/Directory.Build.props`, 0.2.2: the
-APK is `DW4_PC-0.2.2-android-arm64.apk`), the game shows its own version
-(0.47.0: the versionName, the start-up line, the online client's version).
+N`) for a rebuild of the same version. 0.48.0 is 480000 (0.47.0, the
+unpublished 0.2.2 draft's, was 470000). Any change of the version happens in
+`CMakeLists.txt` only. The release number of the packages follows the server
+(`server/DW4Online/Directory.Build.props`, 0.2.3: the APK is
+`DW4_PC-0.2.3-android-arm64.apk`), the game shows its own version (0.48.0:
+the versionName, the start-up line, the online client's version).
 
 ## Building
 
