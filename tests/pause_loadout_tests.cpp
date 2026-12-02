@@ -18,7 +18,10 @@
 //    B), a single disk without the picker, "No disk " for none, the B. Pack
 //    protected, Sort and Give one line down; the records stay a permutation
 //    with counts 0-9 and survive a save record's round trip; the same pads
-//    twice give the same net fingerprints.
+//    twice give the same net fingerprints;
+//  - full: dng101b1, a disk drop with 9 held and a weapon drop with 36
+//    devices: the A press leaves them lying and reports pickup_refused (the
+//    host's full-folder notice, port_events.hpp); with room it picks them up.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/scene_graph.hpp"
@@ -500,6 +503,80 @@ std::vector<std::uint64_t> disks(const std::filesystem::path& data, bool report)
     if (report) std::cout << "  disks: HP Disk alpha 7 > 4, HP Disk beta 1 > 0, B. Pack kept, " << rig.prints.size() << " presses\n";
     return rig.prints;
 }
+
+// full (stage 4): a drop at the player's feet (the drop model g_000item,
+// generated as a hit script does: FIND_SPACE, GENERATE with the place and
+// I<record>/I<table>; port-only sends, the test's own). Its name label goes
+// to player 1; with no room in the folder the A press leaves it lying and
+// reports pickup_refused (the host's full-folder notice); with room the same
+// press picks it up, without the event.
+void full(const std::filesystem::path& data) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    engine.set_port_events(true);
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* self = models->player(0);
+    check(self && self->node, "full: the player");
+    const Vec3f at{self->node->matrix(3, 0), self->node->matrix(3, 1), self->node->matrix(3, 2)};
+    auto drop = [&](int record, int table) -> const ModelCtrlManager::ModelRam* {
+        const Messenger::PortOnly scope(engine.messenger());
+        Packet find;
+        engine.messenger().send(engine, "MODELCTRL", std::string_view("g_000item"), -1, "FIND_SPACE", find);
+        check(!find.ints.empty(), "full: a free g_000item RAM");
+        Packet generate;
+        generate.vectors.push_back({at.x + 0.5f, at.y, at.z});
+        generate.ints = {record, table};
+        engine.messenger().send(engine, "MODELCTRL", std::string_view("g_000item"), find.ints[0], "GENERATE", generate);
+        const ModelCtrlManager::ModelRam* made = nullptr;
+        for (const auto& r : models->rams())
+            if (r->info_name == "g_000item" && r->index == find.ints[0]) made = r.get();
+        check(made && made->generated && made->item_table == table && made->item_record == record, "full: the drop is made");
+        for (int i = 0; i < 60 && made->item_label != 0; ++i) rig.step();
+        check(made->item_label == 0, "full: its label goes to player 1");
+        engine.take_port_events();
+        return made;
+    };
+    auto refusals = [&] {
+        std::vector<PortEvent> found;
+        for (auto& e : engine.take_port_events())
+            if (e.kind == PortEvent::Kind::pickup_refused) found.push_back(std::move(e));
+        return found;
+    };
+    // A disk: HP Disk alpha (record 0) at 9.
+    rig.p().disk_count(0) = 9;
+    const auto* disk = drop(0, 0);
+    rig.press(b::a, 30);
+    auto events = refusals();
+    check(events.size() == 1 && events[0].slot == 0 && events[0].value == 0 && events[0].extra == 0 && events[0].text == "conItem",
+          "full: a tenth HP Disk alpha reports pickup_refused (" + std::to_string(events.size()) + ")");
+    check(rig.p().disk_count(0) == 9 && disk->item_table == 0 && disk->generated, "full: the disk stays lying, 9 held");
+    check(!rig.tap.has("player 0 picked up"), "full: nothing picked up");
+    // Room again (a disk used): the same press picks it up.
+    rig.p().disk_count(0) = 8;
+    for (int i = 0; i < 60 && disk->item_label != 0; ++i) rig.step();
+    rig.press(b::a, 30);
+    check(rig.p().disk_count(0) == 9 && disk->item_table == -1 && rig.tap.has("player 0 picked up"), "full: with room it is picked up");
+    check(refusals().empty(), "full: a pickup is no refusal");
+    // A device with 36 in the folder: a weapon drop (record 25).
+    auto& devices = rig.p().devices;
+    ItemDevice filler; // (a Blunt Axe, unequipped)
+    filler.record = 266;
+    while (devices.size() < 36) devices.push_back(filler);
+    const auto* weapon = drop(25, 3);
+    rig.press(b::a, 30);
+    events = refusals();
+    check(events.size() == 1 && events[0].slot == 0 && events[0].value == 1 && events[0].extra == 25 && events[0].text == "weapon",
+          "full: a 37th device reports pickup_refused");
+    check(devices.size() == 36 && weapon->item_table == 3, "full: the weapon stays lying, 36 held");
+    devices.pop_back();
+    for (int i = 0; i < 60 && weapon->item_label != 0; ++i) rig.step();
+    rig.press(b::a, 30);
+    check(devices.size() == 36 && weapon->item_table == -1 && devices.back().type == 0 && devices.back().record == 25,
+          "full: with room the weapon is picked up");
+    check(refusals().empty(), "full: no refusal for it");
+    std::cout << "  full: a disk and a weapon refused, then picked up\n";
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -530,6 +607,7 @@ int main(int argc, char** argv) {
             const auto second = disks(data, false);
             check(first == second, "disks: the same pads twice: the same net fingerprints");
         }
+        if (only.empty() || only == "full") full(data);
         std::cout << "pause_loadout: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {
