@@ -46,7 +46,6 @@ struct Facts {
     int slot = 0, players = 0, delay = 0;   // a running session: the own slot (0-based), the players, the input delay
     std::optional<std::uint64_t> desync;    // the step of a desync
     bool online = false;                    // a world session runs, or the online screens start one
-    bool overflow = false;                  // a Data Overflow run
     bool game_running = false;              // an offline game past the title: the session's start ends it
     std::string refusal;                    // this machine cannot play LAN (online::lan_refusal: the math self-test)
 };
