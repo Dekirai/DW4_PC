@@ -628,7 +628,10 @@ conflict), at `39f052e3`, hidden and muted, at idle priority behind a load gate:
   and 231 %, and the console menu's General page) against 0.2.2's release
   program: 17 of 23 identical (Online among them); Settings differs by the
   import button and its line, Graphics and Second screen by the scroll bar
-  only (the page is one row longer), each at both scales.
+  only (the page is one row longer), each at both scales. (Seven tabs since
+  Data Overflow's Gameplay tab was removed; the "General page" picture,
+  taken with `DW4_MENU_TAB=General`, which is no one-shot, showed the
+  default Saves page: docs/ROUND_INT_023_NOTES.md 4 compares the real one.)
 * **Deutsch (PAL) on screen** (1920x1080): character creation, the status
   window's techniques, a talk at the Digi-Labor, the menus of the Data
   manager, Disk, Weapon and Chip shops. Every text inside its box, umlauts
