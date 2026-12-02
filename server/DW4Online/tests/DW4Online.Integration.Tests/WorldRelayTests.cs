@@ -36,8 +36,8 @@ public class WorldRelayTests
         var (host, port) = await StartAsync();
         await using var scope = host;
         var (_, _, id) = await host.RegisterAsync("FloorPlayer");
-        // (Protocol 51 since round det51: 50, 49 and 48 are refused.)
-        foreach (var older in new[] { 48, 49, 50 })
+        // (Protocol 52 since round pause loadout: 51, 50, 49 and 48 are refused.)
+        foreach (var older in new[] { 48, 49, 50, 51 })
             await using (var old = await RelayConnection.OpenAsync(port, $"DW4R2 {Ticket(host, id)} {older} 1 0"))
                 Assert.Equal("ERR protocol", await old.ReadLineAsync());
         var tickets = host.App.Services.GetRequiredService<RelayTickets>();

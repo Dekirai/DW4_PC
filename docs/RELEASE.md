@@ -20,6 +20,7 @@ client sends, so the server's `Play:CurrentClientVersion` and
 | --- | --- | --- | --- | --- |
 | 0.2.1 (18.11.2026) | 0.46.0 | 50 | 43 | Windows zip (`scripts/package_windows.ps1`), server zip (`publish.ps1`), by hand |
 | 0.2.2 | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| the pause loadout's release | (set at its integration) | 52 | 45 | as 0.2.2 |
 
 ## 1. How the client was released before this script
 
@@ -109,7 +110,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    locked device) in `/data/local/tmp/dw4c` and removes that folder.
 4. Publish by hand: the server first (DEPLOY.md section 8 and, for 0.2.2,
    section 9.4: the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`
-   51, the server release, `/api/v1/status` checked), the server values of
+   51, the server release, `/api/v1/status` checked; from round pause loadout
+   on section 9.5 with 52), the server values of
    `manifest.json` into the server's `appsettings.Production.json`; then the
    clients: the zip to the players, the APK as a download for the AYN Thor
    (sideloaded: `adb install -r`, or copied over and opened there; an update
@@ -140,7 +142,12 @@ is the game's version (the game's update notice, `lobby.cpp`
 `Play:MinimumClientVersion` the game's version when the protocol changed
 (older clients cannot play anyway), else the previous release's value
 (`-MinimumClientVersion` overrides it). For 0.2.2: 51, 51, 0.47.0 and 0.47.0;
-a 0.2.1 client (0.46.0, protocol 50) gets "Update required".
+a 0.2.1 client (0.46.0, protocol 50) gets "Update required". From round pause
+loadout on (online protocol 52, LAN protocol 45: the START menu's Weapon Slot
+is the Digi-Lab's loadout, so an older build reads the same input differently)
+the protocols are 52 and 52 and the minimum client version is that release's
+game version; every older client gets "Update required"
+(server/DW4Online/deploy/DEPLOY.md section 9.5).
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
 with the previous release's `manifest.json` (the newest in `dist/release/`
