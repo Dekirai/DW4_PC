@@ -277,3 +277,73 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
 - Scenarios D51a / D51b (they need a 0.2.1 game or server) and the WinHTTP
   test client (not built) were only edited, not run.
 - The Android build: stage 6.
+
+## 3. Stage 3: disks broken with a count
+
+### 3.1 The change (`da2ade16`)
+
+`src/engine/subwnd_folder.cpp` (CtrlDisk), with original pack strings only:
+
+- **The menu**: START > Folder > Disk Folder > a disk opens the device menu's
+  "Break / Sort / Give" (call 67 on `i_stmenu02 SQ_3LINEOPEN`, the cursor on
+  Break) instead of the original's "Sort / Give" (call 65 on
+  `SQ_2LINEOPEN`). Sort and Give work as before, one line lower.
+- **Break**:
+  - no disk left in the slot: "No disk " (call 141, the give's message);
+  - the B. Pack or the Key Chain (records 10 and 11; the list's cursor
+    reaches only the first ten slots, where they never are unless an odd save
+    put them there): "This Item cannot be damaged." (call 145);
+  - one disk: the device menu's "Break Item?" (call 78, acknowledged with A)
+    and "Yes break this Item." / "No change Item." (call 79) over the list;
+  - two or more: the give's one-line frame (`SQ_1ITEMOPEN`) with call 74's
+    "How many?", the disk's name, the count held and the give's count picker
+    (`ShopSelect52`, 1 to all, up raises it), then the same question. The
+    design critique's fix: call 74 also writes "Give to? " on STWINFONT39
+    font000, which is switched off at once; the partner row (STWINFONT14 /
+    STWINFONT15 font001) is never set, so it stays empty.
+  - Yes lowers the count by the chosen number; No, B at the question or B at
+    the count change nothing. Back to the list on the same line, the counts
+    refreshed.
+- A count of 0 keeps the slot's record (as using the last disk from the quick
+  panel), so the folder stays a permutation of the records 0-11 with counts
+  0-9 and the save format does not change. No RNG, nothing on the wire; the
+  protocol bumps of stage 2 cover the new pads (their history comments name
+  the disks' Break already).
+
+### 3.2 Checks
+
+Behind the load gate, idle priority, hidden and muted (`pl.sh pl3a`,
+`pl.sh pl3`, the picture walk `walk/disk.sh` with `walk/disk.txt`).
+
+- **Builds**: `rel` (game md5 `9d6ef97b`) and `dev`, no errors, no warnings.
+- **ctest `pause_loadout`, new case `disks`** (dng101b1, scripted pads; an
+  odd folder order puts the B. Pack into the third slot): the menu's three
+  call 67 lines; 3 of 7 HP Disk alpha broken through the count frame (the
+  frame's "How many?", name and counts shown, "Give to? " and the partner row
+  not shown, read from the scene's switches; up twice gives 3; nothing
+  broken before the answer); B at the count, No and B at the question change
+  nothing; the single HP Disk beta goes straight to "Break Item?" and to 0
+  (its record stays); "No disk " for it then; the B. Pack refused with call
+  145; Sort (line 1) swaps two slots; Give (line 2) alone shows "No one to
+  give disk to."; the window closes; the records stay a permutation with
+  counts 0-9; a save record's encode and decode and `apply_record` keep
+  every slot. The whole walk twice: the same net fingerprints after each of
+  the 54 presses. 143 checks for the case, `pause_loadout` 1.5 s in ctest.
+- **Pictures** (the `rel` game, `DW4_DISKS=0:7,1:1,4:5`, eight pictures,
+  looked at and deleted): the menu "Break / Sort / Give" beside the list;
+  the count frame with "HP Disk alpha" in the upper box (its title tab
+  empty: "Give to? " is off, no partner row, no stray line) and "How many?
+  7 > > 1" in the lower one; the picker at 3; "Break Item?" and the yes / no
+  in the message window under the frame; the list again with 4; the single
+  disk's "Break Item?" and yes / no over the list. The frame looks right, so
+  the design's fallback (one disk per confirm) is not needed.
+- **ctest** (`dev`, one test at a time): 87 of 87, among them `online`
+  (own_gifts and scenario 6's status window walk), `tick_state`,
+  `save_data`, `netplay`, `online_cpu_gate`.
+- **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
+  `396cb219`. **The save state suite**: 17 of 17.
+
+### 3.3 Left
+
+- Stage 4 explains the disks' Break in the player guide with the rest of the
+  feature.
