@@ -569,3 +569,132 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
 
 - The owner's local full catalog and the PAL import's fan catalog need the
   hint's row (5.1).
+
+## 6. Stage 6: the full checks
+
+On `c9b96adb` (the checks) and `4ead8408` (the scenario PL1, the package and
+the APK). Behind the load gate, idle priority, hidden and muted, one game at a
+time (two for the LAN and online loopbacks); det.sh's two runs one after the
+other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
+`pl6p`, `walk/walks6.sh`, `lan.sh`, `online.sh`, `on6.sh`, `pkg.ps1`,
+`apk.sh`).
+
+### 6.1 The change (`4ead8408`)
+
+- **Online scenario PL1** (`tools/online_test/scenarios/PL1`, run.py with
+  real hidden `DW4_ONLINE_DEV` clients): a and b (the r25c card k5, Veemon:
+  sockets Slash Sword, Shot Pistol, Crush Arm; Device Folder line 3 Dyno
+  Tooth alpha) take the gate to stag0101 together; a opens its own status
+  window, equips Dyno Tooth alpha into socket 3 on Equipment > Weapon Slot
+  and swaps sockets 1 and 3 while b follows it; b takes a picture after the
+  window closed. Checked: the socket texts, `player N arms w_dagger01` on
+  both machines, a's leaving upload saved, nothing refused or in conflict,
+  and in the scenario's database one instance, both online characters
+  unflagged and no `character_flagged` audit row (the server's
+  `RecordValidator`). The online script tests parse it.
+
+### 6.2 Checks
+
+- **Builds** (`c9b96adb`): `rel` (game md5 `f8cfc3cc`, stage 5's: the notes
+  commit changed no source) and `dev`, no errors, no warnings.
+- **ctest** (`dev`, one test at a time): 87 of 87.
+- **Python tests**: `unittest discover tests` 43 tests, `cli_tests.py` 8,
+  `catalog_cli_tests.py` 5, `test_run_verdicts.py` 15, `unittest discover
+  tools/online_test` 30: all OK.
+- **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
+  `396cb219`. **The save state suite**: 17 of 17.
+- **The console menu's scripts** d1-d8 and e1 (`tools/menu/run.sh`, Android's
+  rules on the PC, each on a copy of `rel` beside the committed `lang/de`):
+  every script done, 0 failed expects; their 36 pictures looked at (contact
+  sheets) and deleted: the menu as before. No file of `android/` or of the
+  console menu changed on the branch.
+- **The stage walks** (`walk/walks6.sh`, `rel`, no pictures), their text,
+  select and arms traces against the earlier stages' runs of the same input:
+  stage 1's Weapon Slot walk 839 lines, stage 3's disk Break 346, stage 5's
+  quick equip 565 (English) and 669 (the committed German catalog, misses
+  file empty, "4516 texts, 0 rejected"): 0 differing lines each. The
+  Digi-Lab walk: fingerprints 75 lines md5 `b89c75d4` and texts 316 lines md5
+  `c65519db`, the baseline's (`c26a1f2c`) values, 0 differing text lines.
+- **LAN loopback** (`lan.sh`, two hidden `rel` games, the host's player 1
+  plays the script, the guest as player 2):
+  - the Weapon Slot walk (equip into socket 3, the swap 1 <-> 3 mid-stage,
+    Remove, the refusal): fingerprints 68 lines md5 `729379e4` on both (stage
+    2's), traces 839 lines equal, `player 0 arms w_axe01` at frame 2,324 on
+    both, final fingerprint `f5bff737a46427ad` on both; two pictures of the
+    guest looked at and deleted (the host's list with the swap's preview,
+    Strength 148; the field with the axe in Agumon's hand);
+  - the quick equip with Y: 58 fingerprint lines equal, 565 trace lines
+    equal, final `3fee16794bbc5158` on both;
+  - the disks' Break: 50 fingerprint lines equal, 346 trace lines equal,
+    final `2a674adf2fe7a805` on both. No desync in any of them.
+- **Online loopback** (`online.sh PL1`: the server of this worktree built
+  with `--no-restore`, run.py `--no-build`, its own mysqld and test ports on
+  loopback): PL1 passed at protocol 52 ("online protocol 52" in both logs).
+  b saw a's window open at tick 1,384 and closed at 3,142; Dyno Tooth alpha
+  went into socket 3 (the socket texts), then the swap: the line
+  `[9136] player 0 arms w_dagger01` in a's log and in b's; a and b shared
+  4,020 ticks with equal fingerprints (68 compared ticks, 0 differ), no
+  desync, no resync; a's `saved (leaving the room) revision 2` after the
+  swap (b: unchanged since revision 1); database: `2 0` flagged, no audit
+  row; the server log has no warning. b's picture (looked at and deleted):
+  a's Veemon with the short blade beside b's Veemon with the Slash Sword.
+- **The package dry run** (`package_windows.ps1 -Version 0.2.3 -NoPins`,
+  `4ead8408`): the zip with its 16 files and the content rules passed;
+  `lang/de/game.tsv` is the committed file byte for byte (with stage 5's row),
+  `docs/PLAYER_GUIDE.md` the committed guide, `DW4_PC.exe` holds the hint's
+  bytes and the notice's title.
+- **The debug APK** (arm64-v8a, Gradle offline in DW4_PC's own Gradle user
+  home, 4 native jobs, one worker, the online override off; `4ead8408`):
+  built (26,529,328 bytes); its `assets/lang/de/game.tsv` is the committed
+  file byte for byte, `libmain.so` holds the hint's bytes and the notice's
+  title; the compiler's warnings are the old ones (none in a line of this
+  branch). The console F1 menu on Android is untouched: no file of `android/`
+  or of the console menu changed, and d1-d8 / e1 above run its Android rules.
+
+### 6.3 Not done in this stage
+
+- No Thor run (the owner tests on the device, 6.4) and so no commit-frame
+  time of the package load on Android (design risk 2), no LAN between the PC
+  and the Thor and no look at the Thor's Y picture in the hint.
+- No emulator run: nothing here needed the AVD.
+- No r25c campaign segment (the design's stage 6 named one; the campaign bot
+  still equips at the Digi-Lab only, which the lab walk above shows
+  unchanged).
+- No toast picture in a real game (stage 4's reason: no scripted run reaches
+  a refused pickup).
+- The other online scenarios were not run again at protocol 52 (stage 2 ran
+  the server's unit and integration tests at 52; PL1 covers the gate, a
+  co-arrival, a field instance and the uploads).
+
+### 6.4 For the owner's Thor test
+
+With a debug APK of this branch or the release candidate:
+
+1. START > Equipment > Weapon Slot > socket 3 > "Equip Weapon Unit." > a
+   Device Folder weapon: it goes into socket 3; no stutter when its package
+   loads (logcat: no package error).
+2. Socket 1 > "Equip Weapon Unit." > the socket-3 weapon (selectable, marked
+   as equipped): the sockets swap, the model in hand changes at once
+   (logcat: `player 0 arms ...`), socket 1's chips come off.
+3. "Remove Equipment" on socket 3; then socket 1's weapon is greyed in socket
+   3's list (socket 1 never empty); an unusable weapon gives "This Item
+   cannot be equipped.".
+4. START > Folder > Device Folder: the hint "Select an Item. [Y] Equip" with
+   the Thor's Y picture; Y on a weapon opens "Select the socket." with the
+   preview, A equips; Y on a board (Armor Slot) and an accessory (Sub Slot);
+   Y on a chip or an equipped device does nothing; A still opens "Break /
+   Sort / Give".
+5. START > Folder > Disk Folder > a disk held twice or more > Break: "How
+   many?" with the count (up raises it), then "Break Item?" yes; the frame's
+   title tab stays empty (no "Give to?"); B. Pack / Key Chain refused.
+6. With 36 devices, A at a dropped weapon: the drop stays and the toast
+   "Device Folder is full" with the START picture shows (at most once per 30
+   seconds).
+7. German (F1 > General > Language): "Wähle ein Item. [Y] Ausrüsten".
+8. LAN with the PC on this build: the Thor swaps weapons mid-stage, no desync
+   message; a 0.2.1 build on either side is turned away with the update text
+   (LAN 45 against 44).
+9. The console F1 menu and the lower screen's Status tab as before (the tab
+   stays read-only).
+10. Online only against a server at protocol 52: the live server (protocol
+    50) does not take this build until it is updated.
