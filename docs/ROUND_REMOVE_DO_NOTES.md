@@ -168,4 +168,4 @@ Checks of dcbee4f5 (the same local scripts as section 8, hidden, muted, idle pri
 | st | 17 of 17 identical after loading |
 | menu scripts | d1-d8 and e1 (hidden; they draw pictures, so `present_scene` and `finish_present` ran): done, 0 failed expects each. Pictures deleted |
 
-Not run again: LAN loopback, F1 picture comparison, package dry run and APK (no change to the LAN code, the F1 menu or the packaged files; the APK compiles the same three files with clang).
+Not run again: LAN loopback, F1 picture comparison, package dry run and the APK build (no change to the LAN code, the F1 menu or the packaged files; the APK's clang build of the same plain C++ signature change was not run here).
