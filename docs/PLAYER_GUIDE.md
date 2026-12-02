@@ -435,6 +435,27 @@ then a socket, opens the Digi-Lab's menu:
 Armor Slot and Sub Slot work as before (boards, accessories and their
 chips were always in the START menu).
 
+**Quick equip with Y.** In START > Folder > Device Folder the hint line
+reads *Select an Item. Y Equip* (*Wähle ein Item. Y Ausrüsten*), with the
+picture of your controller's Y button (keyboard I, see
+[Controls](#controls)). Y on an item puts it on without the Equipment
+page:
+
+- a weapon opens the socket cursor (*Select the socket.*) with the stats of
+  the weapon in hand; A on a socket equips it there (the socket's weapon
+  goes back to the Device Folder; in socket 1 the chips come off and the
+  weapon is in your Digimon's hand at once), B goes back;
+- an armor board opens the Armor Slot, an accessory the Sub Slot; A equips
+  it (the old board goes back to the folder and its chips come off), B goes
+  back;
+- afterwards the list is back on the same page and line;
+- chips (they go into a weapon or board with Equipment > Edit Slot, as
+  before), equipped items and unidentified items answer with the error
+  sound; an item your Digimon cannot use yet answers *This Item cannot be
+  equipped.*
+
+A on an item still opens *Break / Sort / Give*.
+
 **Throwing items away.** B or *No* on the way changes nothing.
 
 - Devices: START > Folder > Device Folder (*Ordner > Geräteordner*) > an

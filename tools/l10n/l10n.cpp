@@ -755,8 +755,23 @@ std::string expand_shipped(std::string_view catalog_tsv, const SourceTable& sour
             }
         } else if (columns.size() > 1) {
             const auto found = english_of.find(std::string(columns[1]));
-            if (found != english_of.end()) english = found->second;
-            else ++missing;
+            if (found != english_of.end()) {
+                english = found->second;
+            } else {
+                ++missing;
+                // (A hash the source does not know: a text the port composes
+                // or a stale row. Without its English text the checks that
+                // need it - the same button / icon tokens and START words,
+                // which the engine runs against the shown text - cannot be
+                // made, so the stand-in carries the translation's own; the
+                // row is listed as not in the corpus.)
+                english = "(not in the corpus " + std::string(columns[1]) + ")";
+                if (columns.size() > 2)
+                    if (const auto text = i18n::decode_tokens(columns[2])) {
+                        for (const char16_t code : i18n::glyph_codes(*text)) english += " " + i18n::encode_tokens(std::u16string(1, code));
+                        for (int n = i18n::start_words(*text); n > 0; --n) english += " START";
+                    }
+            }
         }
         if (!english.empty()) columns[1] = english;
         for (std::size_t c = 0; c < columns.size(); ++c) out += (c ? "\t" : "") + std::string(columns[c]);

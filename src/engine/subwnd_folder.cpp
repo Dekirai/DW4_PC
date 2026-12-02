@@ -1,6 +1,7 @@
 #include "subwnd_windows.hpp"
 
 #include <numeric>
+#include <utility>
 
 namespace dw4::engine::subwnd {
 namespace {
@@ -34,6 +35,12 @@ constexpr const char* kOpen[12] = {"SQ_OPEN00", "SQ_OPEN01", "SQ_OPEN02", "SQ_OP
 const Vec3f kListCursor{-121.0f, 128.0f, 0.0f};   // 8045A270 / 8045A274
 const Vec3f kPartnerCursor{-121.0f, 109.0f, 0.0f}; // 8045A270 / 8045A3EC
 const Vec3f kMenuCursor{115.0f, 145.0f, 0.0f};     // 8045A368 / 8045A36C
+// Port (the pause Device Folder's quick equip, docs/ROUND_PAUSE_LOADOUT_NOTES.md
+// stage 5): the list's hint after call 43's "Select an Item.". A game font
+// line: the Y button is the font's glyph cell (SJIS 81DC, U+2312; the
+// catalog's token {Y}, docs/L10N.md), and the font has no '/', ';' or
+// braces. Its German row is in data/lang/de/game.tsv.
+constexpr const char* kQuickEquipHint = "Select an Item.   \x81\xdc Equip";
 
 // The i_stmenu02 frame for one to three partners (SQ_1xOPEN .. SQ_3xOPEN).
 std::string partner_frame(const char* kind, std::size_t partners) {
@@ -944,6 +951,10 @@ struct CtrlBit : Window {
 // ---------------------------------------------------------------------------
 struct CtrlFolder : Window {
     int last_menu{}; // +84
+    // Port (the quick equip): the slot window of the device Y chose, and the
+    // page and line the Device Folder list opens on again after it.
+    std::shared_ptr<Window> quick_window;
+    int quick_page{}, quick_line{};
     void update(Engine& engine) override {
         if (close_states(engine)) return;
         if (state == 0) {
@@ -979,13 +990,17 @@ struct CtrlFolder : Window {
     }
     void devices(Engine& engine) {
         if (step == 0) {
-            add_child<DeviceList>(engine).auto_close = false;
+            auto& list = add_child<DeviceList>(engine);
+            list.auto_close = false;
+            list.quick_equip = true; // (port)
             mark();
             set_step(1);
         }
         if (step == 1) {
             if (!last) {
                 text_script(engine, "txt_status.lua", 43);
+                // (Port: the hint names the quick equip.)
+                textset(engine, "STWINFONT29", "font100", kQuickEquipHint);
                 last = 1;
             }
             auto* list = find_child<DeviceList>();
@@ -994,6 +1009,8 @@ struct CtrlFolder : Window {
                 switch_line(engine, "STWINFONT29", "font100", false);
                 list->next_state(2);
                 set_step(3);
+            } else if (list->state == 1 && list->sub == 2 && list->quick >= 0) {
+                quick(engine, *list);
             } else if (list->state == 1 && list->sub == 2) {
                 switch_line(engine, "STWINFONT29", "font100", false);
                 auto& menu = add_child<DeviceMenu>(engine);
@@ -1029,6 +1046,55 @@ struct CtrlFolder : Window {
             return;
         }
         if (step == 4 && child_done()) set_step(0);
+        if (step == 5) {
+            // "This Item cannot be equipped." until A; then the list gets its
+            // cursor back on the same line (as after the item menu).
+            if (!child_done()) return;
+            switch_line(engine, "STWINFONT29", "font000", false);
+            selection = 0; // (the message's cursor wrote its -1 or 0 here)
+            if (auto* list = find_child<DeviceList>()) {
+                list->step = 1;
+                list->last = 0;
+            }
+            set_step(1);
+            return;
+        }
+        if (step == 6) {
+            // The slot window ran; once the old list has closed too, the
+            // Device Folder opens again on the page and line Y was pressed.
+            if ((quick_window && quick_window->running) || find_child<DeviceList>()) return;
+            quick_window.reset();
+            auto& list = add_child<DeviceList>(engine);
+            list.auto_close = false;
+            list.quick_equip = true;
+            list.page = quick_page;
+            list.last_line = quick_line;
+            selection = 0;
+            mark();
+            set_step(1);
+        }
+    }
+    // Port (stage 5 of docs/ROUND_PAUSE_LOADOUT_NOTES.md): Y took a weapon,
+    // a board or an accessory (DeviceList::take_quick). One the player
+    // cannot use gets the Equipment page's "This Item cannot be equipped."
+    // (call 130) over the list; otherwise the list closes and the slot
+    // window of its kind opens with it (add_quick_equip).
+    void quick(Engine& engine, DeviceList& list) {
+        const int device = std::exchange(list.quick, -1);
+        switch_line(engine, "STWINFONT29", "font100", false);
+        if (!device_usable(engine, player, device)) {
+            add_child<ShopSelect00>(engine);
+            text_script(engine, "txt_status.lua", 130);
+            mark();
+            set_step(5);
+            return;
+        }
+        quick_page = list.page;
+        quick_line = list.last_line;
+        list.next_state(2);
+        quick_window = shared_child(&add_quick_equip(*this, engine, device));
+        mark();
+        set_step(6);
     }
     void page(Engine& engine) {
         if (step == 0) {
