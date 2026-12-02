@@ -2957,6 +2957,13 @@ the same release.
 decoder refuses another. Each serialized struct gets a size guard next to its
 `io()` (`static_assert(sizeof(ModelRam) == 1752, "tick state: update io()")`):
 a new field fails the build until the serializer and the version follow.
+As built: `tick_state_version()` is the snapshot version times 1000 plus the
+tick layout's own number (`kTickLayout`, `tick_state.cpp`). Layout 2 (lane
+jready's review) labels every compiled chunk; layout 3 (online protocol 52,
+release 0.2.3) drops the bytes the removed Data Overflow hitbox fields left in
+the models' section, which layout 2 still wrote as constants for protocol 51
+(26 per MODELCTRL hitbox and an empty second box list per model RAM,
+docs/ROUND_REMOVE_DO_NOTES.md 3): 44003 since then, 44002 before.
 
 **Cost** (estimates from the prototype, measured in round J's first task):
 encode 1.5-2 ms, hash 0.1-0.2 ms, zstd 1-2 ms, apply 2-4 ms on the

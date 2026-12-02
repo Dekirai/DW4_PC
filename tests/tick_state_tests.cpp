@@ -1,9 +1,10 @@
 // The tick state's completeness (docs/SEAMLESS.md 6.13.3, round J).
 //
 // Without game data: XXH64's reference values, the header and section
-// layout, refusals of foreign bytes. With the game data (argument 1 or
-// DW4_TEST_DATA): in real stages, online with one to four players walking,
-// attacking and jumping, at state-safe ticks after the load end
+// layout, refusals of foreign bytes and of another layout's version. With
+// the game data (argument 1 or DW4_TEST_DATA): in real stages, online with
+// one to four players walking, attacking and jumping, at state-safe ticks
+// after the load end
 //  - idempotence: the state applied into the engine it was taken from saves
 //    the same bytes again;
 //  - divergence trials: the state saved at T, 1-60 steps with random wrong
@@ -28,6 +29,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -76,6 +78,29 @@ void refusals() {
         threw = e.section() == "header";
     }
     check(threw, "foreign bytes are refused in the header");
+    // The version: tick layout 3 since online protocol 52 (release 0.2.3: the
+    // models' section without the removed Data Overflow hitbox fields' bytes,
+    // which layout 2 wrote as constants for protocol 51). A header of this
+    // build decodes; one of layout 2 (a protocol 51 peer's checkpoint) is
+    // refused in the header, so it never reaches a section reader.
+    check(tick_state_version() == snapshot_version() * 1000u + 3u, "tick layout 3 (online protocol 52)");
+    auto header = [](std::uint32_t version) {
+        std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
+        const std::uint32_t words[2] = {0x54345744u, version}; // "DW4T", the version (little endian)
+        std::memcpy(bytes.data(), words, sizeof(words));
+        return bytes;
+    };
+    const auto mine = decode_tick_header(header(tick_state_version()));
+    check(mine.version == tick_state_version() && mine.sections == 0, "a header of this layout decodes");
+    for (const std::uint32_t old : {snapshot_version() * 1000u + 2u, snapshot_version() * 1000u + 4u}) {
+        threw = false;
+        try {
+            (void)decode_tick_header(header(old));
+        } catch (const TickStateError& e) {
+            threw = e.section() == "header" && std::string(e.what()).find("another version") != std::string::npos;
+        }
+        check(threw, "a tick state of layout " + std::to_string(old % 1000) + " is refused in the header");
+    }
 }
 
 PadSample pad_for(std::uint64_t frame, int slot) {
