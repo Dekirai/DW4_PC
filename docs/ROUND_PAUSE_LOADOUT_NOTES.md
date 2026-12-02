@@ -347,3 +347,103 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl3a`,
 
 - Stage 4 explains the disks' Break in the player guide with the rest of the
   feature.
+
+## 4. Stage 4: the full-folder notice and the docs
+
+### 4.1 The change (`c76e16b2`, `03c90ac4`)
+
+- **The event**: `pick_item` (`src/engine/items.cpp`) reports a new
+  observe-only port event, `PortEvent::Kind::pickup_refused`, on both of
+  its full returns: 9 of that disk (value 0, the Disk Folder) and 36
+  devices (value 1, the Device Folder); slot the pressing player, extra the
+  drop's record, text its table (`conItem`, `weapon`, ...). The refusal
+  itself is unchanged (the drop stays, the A press attacks). Like every port
+  event it is collected only while the host asks (`Engine::set_port_events`,
+  never during a replay) and is neither in the fingerprint nor in a
+  snapshot. The new kind sits after `player_defeated`, away from
+  `talk_box`, which the Data Overflow removal deletes.
+- **The toast** (`src/game/folder_notice.hpp`, header only, and
+  `observe_step` in `game_main.cpp`): a refused pickup of a player of this
+  machine (offline every player, LAN `net.local_slot()`, online the own
+  slot) becomes a toast at the top right, at most once per 30 seconds per
+  player (a steady clock), never from a replay: "Device Folder is full" /
+  "{START} > Folder > Device Folder > an item > Break", or "Disk Folder: 9
+  of this disk" / "{START} > Folder > Disk Folder > the disk > Break"; with
+  more than one joined player offline the title starts with "Player N: ".
+  Port UI in English, drawn by ImGui in the host font (the toast's
+  `prompt_text` draws {START} as the controller's picture), so the game
+  font's rules do not apply and no catalog row is needed; the texts have no
+  '/' all the same. Test runs print `[frame] toast TITLE: TEXT`.
+- **Collecting**: a real game now always collects port events (the toast
+  needs them even with achievements off); test runs (`--smoke-test`) only
+  as before (achievements test, the event trace, the randomizer, online),
+  so det.sh, st and every scripted run see no difference. The achievement
+  tracker's switch names the new kind (no rule).
+- **Docs**: PLAYER_GUIDE's new section "The START menu: loadout and
+  discards" (the Weapon Slot, Break for devices and disks with the count,
+  the notice, LAN 45 / online 52, and the stagML02 help: mswk202835,
+  202973, 202974, 203002, 203804, 203805, 203884, 203886 and 204232 named
+  as outdated, the original lines kept, decision 7a); SEAMLESS 5.3's status
+  window actions (the loadout, the journaled package load, the port-only
+  PLAYERARMS, the notice); DEVELOPMENT's feature list; the campaign bot's
+  equip comment (`campaign.cpp`, the bot still equips at the lab only);
+  RELEASE.md section 2 "Waiting for the next release notes" with the
+  release notes' bullets (the same section and step 1 sentence the removal
+  branch adds; see 4.4). CONSOLE_MENU.md names no part of the status
+  window, so it is unchanged.
+
+### 4.2 Checks
+
+Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
+`pl4b`, `pl4`).
+
+- **Builds**: `dev` (incremental after a first try that stopped on a const
+  error in the new test) and `rel` (game md5 `bc9ad532`), no errors; the
+  warning lines are the old ones (`rel` 138 as the baseline's full build;
+  `dev` 6, all C4244 in `button_art.cpp`, recompiled through the header).
+- **ctest** (`dev`, one test at a time): 87 of 87, among them
+  `port_events`, `online`, `tick_state`, `pause_loadout`.
+- **`port_events`** (no game data): 68 checks. New: pickups through a
+  DROPITEM row (the eighth disk taken, the tenth refused with the event,
+  another disk fits, a 37th weapon and an accessory refused, another
+  player's press at a foreign label and a key item give no event, the 36th
+  device taken, a refusal while not collecting gives none); the same
+  presses on a quiet and a collecting engine (six events on one, the same
+  fingerprint and folders); the toast rules (another machine's player
+  none, 30 seconds per player, the titles, texts and the player's name).
+- **`pause_loadout` case `full`** (dng101b1, game data): a g_000item drop
+  at the player's feet (FIND_SPACE and GENERATE as a hit script sends
+  them, port-only); its label goes to player 1; with 9 HP Disk alpha the A
+  press leaves it lying and reports the event (slot 0, value 0, record 0,
+  `conItem`), with 8 the same press picks it up; a weapon drop with 36
+  devices the same way (value 1, record 25, `weapon`), then picked up as
+  the 36th. 17 checks; the whole `pause_loadout` 229.
+- **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
+  `396cb219`. **The save state suite**: 17 of 17.
+- **Hidden game runs with full folders** (`walk/full.sh`: every disk at 9,
+  36 devices, the event trace): det.sh's new-game script and det_walk3
+  (22,100 frames into dng102b1) press A near no drop of their own, so they
+  showed no refusal and no toast (only story flags and the new character).
+  The engine path is covered by `full` above.
+
+### 4.3 Not done in this stage
+
+- No picture of the toast: no scripted game run reaches a refused pickup
+  (input scripts cannot place a drop), and the toast draws through the
+  existing toast window and `prompt_text` like "Press {START} to play your
+  online character.". The game's glue (local slot, quiet time, the test
+  run's print) is compiled and reviewed, not run.
+- No LAN or online loopback for the notice: it is host-only and reads the
+  same events on every machine.
+- No Android build (stage 6).
+
+### 4.4 For the integration
+
+- `game_main.cpp`'s collect expression (`|| !options.smoke_frames`) and the
+  removal branch's (drops `overflow_lobby.wants_port_events()`) touch the
+  same line: keep `!options.smoke_frames`, drop the overflow part.
+- RELEASE.md section 2: the removal branch adds the same step 1 sentence
+  (identical, merges cleanly) and the same *Waiting for the next release
+  notes* heading at the same place with its Data Overflow item: keep the
+  heading once and both items.
+- The release notes need a bullet for stage 5's quick equip when it ships.
