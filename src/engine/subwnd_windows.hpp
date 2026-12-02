@@ -609,6 +609,7 @@ struct DeviceList : Window {
                 const int size = devices ? int(devices->size()) : 0;
                 page = std::clamp(page, 0, size > 0 ? (size - 1) / 12 : 0);
                 last_line = std::clamp(last_line, 0, std::max(0, std::min(11, size - 1 - 12 * page)));
+                selection = last_line; // (the first description is that line's)
             }
             add_select(engine, last_line);
             mark();
