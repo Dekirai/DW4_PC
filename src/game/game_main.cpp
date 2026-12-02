@@ -4591,7 +4591,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 engine.stage_name().c_str());
                 }
             }
-            if (dw4::game::note_stage(view, engine, &ghosts)) save_profile();
+            if (dw4::game::note_stage(view, engine, ghosts)) save_profile();
             // Smooth motion: the picture is drawn between the previous step
             // and this one (MotionInterpolator::blend below).
             const bool smooth_blending = view.smooth_blending();
@@ -4677,7 +4677,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const auto notice = view.switch2.current(); switch2_reader && !options.smoke_frames && switch2_noted.insert(notice).second)
                     if (const std::string text = dw4::game::switch2_toast_text(notice); !text.empty())
                         toasts.push_back({"Controllers", text, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
-                const auto scene = dw4::game::present_scene(view, engine, accumulator, smooth_blending, report_blend, &remote_view);
+                const auto scene = dw4::game::present_scene(view, engine, accumulator, smooth_blending, report_blend, remote_view);
 #ifdef DW4_GHOST_PROBE
                 const double probe_draw_ms = probe_report ? ghost_cost_max : 0.0;
 #endif

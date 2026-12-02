@@ -279,13 +279,13 @@ void mix_audio(HostView& view, engine::Engine& engine, int frames);
 // ---- The picture of a pass
 // Every stage load, also of the same stage (the texture cache is keyed by
 // document addresses, which a new load may reuse): the renderer's cache,
-// smooth motion, the name tags and the story's ghost figures (`ghosts`; none
-// in a run) start over. True when it did. Every pass it also hands the
-// renderer the engine's documents for texture pack streaming (scanned and
-// read ahead while a stage loads) and lets it upload what was read
+// smooth motion, the name tags and the story loop's online ghost figures
+// start over. True when it did. Every pass it also hands the renderer the
+// engine's documents for texture pack streaming (scanned and read ahead
+// while a stage loads) and lets it upload what was read
 // (GlRenderer::stream_textures). DW4_TRACE_TEXTURES=1: a line per stage
 // with its texture memory and streaming figures.
-bool note_stage(HostView& view, engine::Engine& engine, GhostFigures* ghosts = nullptr);
+bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts);
 // DW4_TRACE_TEXTURES=1: the texture line of `stage` (note_stage prints it
 // at every stage change, the story loop once more at its end).
 void trace_textures(HostView& view, const std::string& stage);
@@ -311,9 +311,9 @@ struct PresentedScene {
 // playing film, the kept picture (after a stage change the last picture
 // stays until the loader draws). `remote` (the story loop online): the ghost
 // figures at the present's own time in a copy of the list and shadow, the
-// remote tags at their presence samples.
+// remote tags at their presence samples (none offline).
 PresentedScene present_scene(HostView& view, engine::Engine& engine, double accumulator, bool smooth_blending, bool report_blend,
-                             const RemotePresentation* remote = nullptr);
+                             const RemotePresentation& remote);
 // ImGui's keyboard and controller navigation while a menu takes the input
 // (never while the game reads the pad); `cursor_always`: the cursor shows at
 // once (the game's own menus do).
@@ -358,7 +358,7 @@ void write_bmp(const std::string& path, int width, int height, const std::vector
 // swap (`swapped` right after it: the story loop's online session notes the
 // present), a minimized or covered window's 4 ms pause (its swap does not
 // wait for the display), the present interval and the F1 frame time graph.
-void finish_present(HostView& view, engine::Engine& engine, const std::function<void()>& swapped = {});
+void finish_present(HostView& view, engine::Engine& engine, const std::function<void()>& swapped);
 // Frame limit (settings.ini fps_limit): presents are spaced out; the
 // simulation keeps its fixed 60 Hz steps.
 void pace_presents(HostView& view);

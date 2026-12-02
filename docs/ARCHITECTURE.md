@@ -48,7 +48,7 @@ and shadow (`PictureState::ghost_items` / `ghost_shadow`; the renderer
 keeps the shadow's address) and the remote name tags at this pass's
 presence samples. `GhostFigures`, its loader thread and the presence
 tracks stay the story loop's own; at a stage change `note_stage(view,
-engine, &ghosts)` clears the figures after the labels, before the profile
+engine, ghosts)` clears the figures after the labels, before the profile
 is saved. Nothing of it reaches the simulation.
 
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
