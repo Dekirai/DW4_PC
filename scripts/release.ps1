@@ -582,10 +582,11 @@ $previous = $null
 # 0.2.2: skipped by the owner's decision of 2 December 2026; players update from 0.2.1 (protocol 50) to 0.2.3.
 $neverPublished = @('0.2.2')
 $skippedDrafts = @()
+$previousProblem = ''
 if ($PreviousManifest) {
     $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
     if ($neverPublished -contains [string]$previous.version) {
-        Add-Check 'previous release' $false "$PreviousManifest is release $($previous.version), which was never published: name the last published release's manifest, or none and -PreviousProtocol"
+        $previousProblem = "-PreviousManifest names release $($previous.version), which was never published: name the last published release's manifest, or none and -PreviousProtocol"
     }
 } elseif (Test-Path -LiteralPath $releaseBase) {
     # (Manifests name the release number in "version" since format dw4pc-release/2; the game's in "game_version".)
@@ -618,7 +619,7 @@ if ($serverPackage) {
     if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props, or -SkipServer for a rebuild of the client (-Build N)" }
     elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
 }
-Add-Check 'previous release' ($serverProblem -eq '') "$previousText$(if ($serverProblem) { ": $serverProblem" })"
+Add-Check 'previous release' ($serverProblem -eq '' -and $previousProblem -eq '') "$previousText$(if ($previousProblem) { ": $previousProblem" } elseif ($serverProblem) { ": $serverProblem" })"
 if ($TestSign -and -not $SkipServer) { Add-Check 'server (TEST)' $true "a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
 if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
 if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
