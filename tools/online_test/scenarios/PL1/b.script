@@ -1,0 +1,16 @@
+# PL1, b (k5): takes the gate 2 s after a and stays beside it while a's own status window swaps its weapons; a picture
+# of its view once a's window closed (a with the dagger in hand).
+campaign until stage=stagml11,control
+idle until epoch>=@102
+explore mate00 yes until stage=stag0101,control
+log b in stag0101
+follow 40 until present=2,sealed>=600 fail stagechange
+log together
+follow 40 until menus>=1 fail stagechange
+log window open
+follow 40 until menus=0 fail stagechange
+log window closed
+follow 30 until frames>=120
+shot pl1_b_after_swap
+follow 40 until sealed>=4000 fail stagechange
+idle until frames>=60

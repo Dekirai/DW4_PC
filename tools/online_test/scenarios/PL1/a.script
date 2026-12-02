@@ -1,0 +1,54 @@
+# PL1, a (k5: Veemon; sockets Slash Sword, Shot Pistol, Crush Arm; Device Folder line 3 Dyno Tooth alpha): the gate to
+# stag0101 with b, then its own status window: Equipment > Weapon Slot > socket 3 > Equip Weapon Unit. > line 3 (Dyno
+# Tooth alpha into socket 3), socket 1 > Equip Weapon Unit. > line 3 (the swap: the dagger in hand), the window closed.
+campaign until stage=stagml11,control
+idle until epoch>=@100
+explore mate00 yes until stage=stag0101,control
+log a in stag0101
+wander -150 -60 20 until present=2,sealed>=600 fail stagechange
+log together
+idle until control
+menu until menu=1
+idle until frames>=150
+press A                     # Equipment
+idle until frames>=84
+press A                     # Weapon Slot
+idle until frames>=84
+press DOWN
+idle until frames>=24
+press DOWN                  # socket 3
+idle until frames>=54
+press A                     # its action menu
+idle until frames>=94
+press A                     # Equip Weapon Unit.
+idle until frames>=94
+press DOWN
+idle until frames>=24
+press DOWN
+idle until frames>=24
+press DOWN                  # line 3: Dyno Tooth alpha
+idle until frames>=114
+press A                     # into socket 3
+idle until frames>=144
+log equipped
+press UP
+idle until frames>=24
+press UP                    # socket 1
+idle until frames>=54
+press A
+idle until frames>=84
+press A                     # Equip Weapon Unit.
+idle until frames>=94
+press DOWN
+idle until frames>=24
+press DOWN
+idle until frames>=24
+press DOWN                  # line 3: socket 3's Dyno Tooth alpha, the swap candidate
+idle until frames>=104
+press A                     # the swap: sockets 1 and 3
+idle until frames>=194
+log swapped
+menu close until menu=0
+log closed
+follow 40 until sealed>=4000 fail stagechange
+idle until frames>=60

@@ -1,0 +1,50 @@
+{
+  "desc": "the pause loadout online (round pause loadout, protocol 52): a and b (k5, Veemon) take the gate to stag0101 together; there a opens its own status window and on Equipment > Weapon Slot equips the Device Folder's Dyno Tooth alpha into socket 3 (its package loads at once), then swaps sockets 1 and 3 (the dagger in hand) while b plays on beside it; both machines hang w_dagger01 on a's player, the instance stays equal (a picture of b's view after the swap: pl1_b_after_swap); a's upload when it leaves the room passes the server's RecordValidator: nothing refused, no character flagged",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 60000,
+  "timeout": 1000,
+  "min_shared_ticks": 0,
+  "db_checks": [
+    {
+      "name": "one instance",
+      "sql": "SELECT COUNT(*) FROM instance_history",
+      "expect": "^1$"
+    },
+    {
+      "name": "no online character flagged",
+      "sql": "SELECT COUNT(*), SUM(flagged) FROM online_characters",
+      "expect": "^2\t0$"
+    },
+    {
+      "name": "no plausibility warning in the audit log",
+      "sql": "SELECT COUNT(*) FROM audit_log WHERE event = 'character_flagged'",
+      "expect": "^0$"
+    },
+    {
+      "name": "uploads after the creations",
+      "sql": "SELECT COUNT(*) > 0 FROM online_character_history WHERE reason = 'upload'",
+      "expect": "^1$"
+    }
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0,
+      "env": {
+        "DW4_TRACE_TEXT": "1"
+      }
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k5",
+      "start": 3,
+      "seed_story": true,
+      "shots": true
+    }
+  ]
+}
