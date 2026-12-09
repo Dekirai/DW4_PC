@@ -333,19 +333,24 @@ private:
 // the host's queue: a top-up of 1600 samples delays it by 6 AX frames),
 // nothing is played twice. While the audio keeps pace with the game the copy
 // goes through exactly the game driver's states.
+//
+// Presentation (seamless co-op, docs/SEAMLESS.md 5.3): the sound a sequence's
+// request belongs to, the game's play id and the member whose own window or
+// scene started it (-1: the instance's). A set call carries it to its
+// sequence; every voice keeps the tag its sequence had when the voice started,
+// so a tail that still rings after the game gave the sequence to another sound
+// (or after the voice left it, 0xB038) stays its own sound's. Nothing of it
+// reaches the copy's driver. (At namespace scope, Mirror::Tag: clang refuses a
+// nested class's member initializers in the enclosing class's default
+// arguments and members, the Android build.)
+struct MirrorTag {
+    std::uint64_t serial{};
+    int owner = -1;
+};
+
 class Mirror {
 public:
-    // Presentation (seamless co-op, docs/SEAMLESS.md 5.3): the sound a
-    // sequence's request belongs to, the game's play id and the member whose
-    // own window or scene started it (-1: the instance's). A set call carries
-    // it to its sequence; every voice keeps the tag its sequence had when the
-    // voice started, so a tail that still rings after the game gave the
-    // sequence to another sound (or after the voice left it, 0xB038) stays
-    // its own sound's. Nothing of it reaches the copy's driver.
-    struct Tag {
-        std::uint64_t serial{};
-        int owner = -1;
-    };
+    using Tag = MirrorTag;
     struct Call {
         enum class Kind { set, play, stop, volume, free_loops, master, reserved } kind{};
         std::int64_t after{};   // the game driver's last tick when the call was made
