@@ -1,0 +1,16 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.4
+
+The game's own version is 0.49.0. Online protocol 53: the server and every client update together; a 0.2.3 game
+(0.48.0) gets "Update required" from the 0.2.4 server. LAN stays version 45: 0.2.3 and 0.2.4 still play LAN games
+together.
+
+* Online sound in your own windows: online, the menu windows only you see play their sounds again: the START menu
+  (opening, the cursor, choosing, going back, closing), the NPC talks and the map recorder. As the windows themselves,
+  their sounds are yours alone: you hear them, the other players in your instance do not, and you do not hear theirs.
+  These windows had been silent online since they became your own in November 2026 (online server 0.1.4), so 0.2.1
+  and 0.2.3 have the bug; alone offline, in local co-op, in LAN games and in the online lobby the windows always had
+  their sounds.
+* Your window's sound is no longer lost when another player's window plays the same sound at the same moment, and it
+  no longer swallows the same sound of the game around you, which the others hear.
+* Android: 0.2.4 installs over 0.2.3 and keeps your files (the same release key): adb install -r, or open the APK on
+  the device. Never uninstall to update.

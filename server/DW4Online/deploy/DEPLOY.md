@@ -832,14 +832,14 @@ re-encodes the text and silently turns every non-ASCII character into `?` (the r
    before the start: an update from release 0.1.0 (its example file had 43) sets `Play:MinimumProtocol` and
    `Play:CurrentProtocol` to the game client's protocol (45 since round S2, 46 since round 63, 47 since round G-core,
    48 since release 0.1.6: the READY check at the check tick of round J's joins, 49 since release 0.1.7, the online world, section 9.2,
-   50 since release 0.2.0, round I1b, section 9.3, 51 since round det51, section 9.4 (its release 0.2.2 was never published), 52 since release 0.2.3, round pause loadout, section 9.5: the code refuses anything below the current floor whatever the file says); the room story settings work with
+   50 since release 0.2.0, round I1b, section 9.3, 51 since round det51, section 9.4 (its release 0.2.2 was never published), 52 since release 0.2.3, round pause loadout, section 9.5, 53 since release 0.2.4, the own windows' sounds, section 9.6: the code refuses anything below the current floor whatever the file says); the room story settings work with
    their defaults (section 10). A release that raises the protocol goes on the server first and the game client after
    it: an older relay (0.1.5, minimum 47) admits a 48 client but checks its READY at the check tick only when the
    donor's report happens to be there already; a relay with `Play:MinimumProtocol` 48 asks older clients to update.
    Release 0.1.7 (the world, protocol 49) is different: its relay speaks only 49, so a 48 client cannot play until the
    players have the new game client (section 9.2: the server first, the client release right after it). Release 0.2.0
-   (protocol 50, section 9.3) is the same: its relay speaks only 50; and so are protocols 51 (section 9.4) and 52
-   (section 9.5).
+   (protocol 50, section 9.3) is the same: its relay speaks only 50; and so are protocols 51 (section 9.4), 52
+   (section 9.5) and 53 (section 9.6).
 
 Rollback: stop the service, swap `app` and `app.previous` back; if the update applied a migration (or one failed half
 way), restore the backup from step 2 into `dw4online` first (the old build refuses a database that is newer than
@@ -866,16 +866,17 @@ powershell -ExecutionPolicy Bypass -File app\deploy\restore-db.ps1 -Backup backu
 Start-Service DW4Online
 ```
 
-**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.3: 52 from 0.2.1's 50; the unpublished 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
-`Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9), and
-`Play:MinimumClientVersion` and `Play:CurrentClientVersion` back to the old release's values (note all four before the
-update; 0.2.3 sets the client versions to "0.48.0", section 9.5). The old release takes the larger of the file's value and
-its own, so with 50 left in the file it answers every 49 client `client_outdated` (426), and its relay speaks only 49:
-nobody could play. Its version gate checks the client version the same way: with "0.48.0" left in
-`Play:MinimumClientVersion`, 0.2.1 answers every 0.2.1 client (the game 0.46.0) `client_outdated` (426) at the login,
-the unlocks and the character uploads, and a `Play:CurrentClientVersion` above the old clients' version announces an
-update that was withdrawn. Then check `/api/v1/status` (`"minimumProtocol":49`; back on 0.2.1: 50, and its `client`
-block's `minimumVersion` and `currentVersion` the noted values).
+**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.3: 52 from 0.2.1's 50, 0.2.4: 53 from 0.2.3's 52; the unpublished 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
+`Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9, 52 for
+0.2.3), and `Play:MinimumClientVersion` and `Play:CurrentClientVersion` back to the old release's values (note all four
+before the update; 0.2.3 sets the client versions to "0.48.0", section 9.5, and 0.2.4 to "0.49.0", section 9.6). The old
+release takes the larger of the file's value and its own, so with 50 left in the file it answers every 49 client
+`client_outdated` (426), and its relay speaks only 49: nobody could play. Its version gate checks the client version the
+same way: with "0.48.0" left in `Play:MinimumClientVersion`, 0.2.1 answers every 0.2.1 client (the game 0.46.0)
+`client_outdated` (426) at the login, the unlocks and the character uploads (back on 0.2.3, "0.49.0" left there does the
+same to every 0.2.3 client, the game 0.48.0), and a `Play:CurrentClientVersion` above the old clients' version announces
+an update that was withdrawn. Then check `/api/v1/status` (`"minimumProtocol":49`; back on 0.2.1: 50, back on 0.2.3: 52,
+and its `client` block's `minimumVersion` and `currentVersion` the noted values).
 A client release of the new protocol that was published already cannot play on the old server either (`ERR protocol`):
 withdraw it with the rollback. That is why the client release follows the server only after the server runs and was
 checked (section 9.3).
@@ -1198,6 +1199,37 @@ release of protocol 52 that went out already is withdrawn with it (it cannot pla
 protocol 52 and LAN protocol 45; a 0.2.1 client (0.46.0, protocol 50) gets "Update required" from this server and cannot
 join a 0.2.3 LAN game.
 
+### 9.6 Protocol 53 (DW4Online 0.2.4): the own windows' sounds, no migration
+
+Release 0.2.4 fixes the sounds of a member's own windows online (the START menu's status window, NPC talks and map
+recorders, SEAMLESS.md 5.3): they play again, heard on that member's machine alone (docs/ROUND_FIX_OWS_NOTES.md). Nothing
+on the wire changes, but a client of protocol 52 (0.2.3) keeps those windows silent and so holds another tick state than a
+53 client after the first such sound: the relay would count statehash mismatches and mark the instance's checkpoints
+suspect. So the relay speaks only protocol **53** and the version gate refuses 52 and older: a 0.2.3 player's game says
+"Update required". There is no migration (the schema stays 14: no SQL file since 0014 of release 0.2.0), and nothing
+else of the server changes (the protocol constant and the version).
+
+**The settings.** In `config\appsettings.Production.json`, before the start: `Play:MinimumProtocol` to **53** and
+`Play:CurrentProtocol` to **53** (the server refuses anything below 53 anyway; set it so the file says what happens), and
+`Play:CurrentClientVersion` and `Play:MinimumClientVersion` to **"0.49.0"** (the game's version, not the release number;
+the values of the release's `manifest.json`, docs/RELEASE.md "The server values"). Note the four values the file had
+before (0.2.3's: 52, 52, "0.48.0", "0.48.0") for the way back.
+
+**The update** is section 8 with section 9.3's order: (1) the backup (section 7), (2) the settings above, (3) the server
+release `DW4Online-0.2.4.zip` (`migrate` prints "The database schema is current."; `/api/v1/status` says
+`"version":"0.2.4"` and `"minimumProtocol":53`), (4) only then the client release for the players. Between (3) and (4) a
+0.2.3 player gets "Update required" and finds no newer release yet: keep the steps together. The way back is section 8's
+rollback (swap `app` and `app.previous`; no restore, no migration ran) **with the four settings back to 0.2.3's values**
+(52, 52, "0.48.0", "0.48.0") before the start, then `/api/v1/status` `"minimumProtocol":52`; a client release of protocol
+53 that went out already is withdrawn with it (it cannot play on the 0.2.3 server: `ERR protocol`).
+
+**The client release 0.2.4** goes with this server, built from the same commit by `scripts/release.ps1`
+(docs/RELEASE.md): the Windows zip `DW4_PC-0.2.4-windows-x64.zip` and the Android APK `DW4_PC-0.2.4-android-arm64.apk`
+(signed with the same release key as 0.2.3's, so it installs over it with `adb install -r`). Both are the game version
+0.49.0 with online protocol 53 and LAN protocol 45: a 0.2.3 client (0.48.0, protocol 52) gets "Update required" from this
+server, but still plays LAN games with 0.2.4 (no LAN session has own windows; the LAN simulation is 0.2.3's,
+docs/ROUND_INT_024_NOTES.md).
+
 ## 10. Operating notes
 
 - The online world (section 9.2, SEAMLESS.md 19): `World:DataHashes` (empty: any game data plays), `World:RankedDataHashes`
@@ -1227,8 +1259,9 @@ join a 0.2.3 LAN game.
   member's own menus, 47 since round G-core: flag 503 as story and the reason queued, 48 since the READY check of a join
   from a checkpoint at its check tick, SEAMLESS.md 6.13.5, 49 since release 0.1.7: the online world, section 9.2): older
   clients are asked to update. From 49 on the code refuses anything below 49 whatever the file says (`/api/v1/status`
-  announces the effective minimum); keep both at the production example's values (52 since release 0.2.3, round pause
-  loadout, section 9.5; 51 in round det51, section 9.4, never on a server) until a release names a higher one.
+  announces the effective minimum); keep both at the production example's values (53 since release 0.2.4, the own
+  windows' sounds, section 9.6; 52 in release 0.2.3, round pause loadout, section 9.5; 51 in round det51, section 9.4,
+  never on a server) until a release names a higher one.
 - Friends and blocks (section 9.1, SEAMLESS.md 19.11): the limits per account in `Friends:*` (`RequestsPerHour` 20,
   `RequestsPerDay` 100, `MaxPendingOut` 50, `MaxPendingIn` 100, `MaxFriends` 200, `MaxBlocks` 500, `RequestDays` 30)
   and `RateLimits:SocialPerMinute` (60), `FriendListSeconds` (one `GET /friends` per 2 s), `WebSocialPerMinute` (60)

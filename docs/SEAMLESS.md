@@ -1046,7 +1046,10 @@ cursors still read the member's pad.
   its own. The output decides per voice of the audio's SNDF copy, by the
   sound the voice started for (`sndf::Mirror::Tag`, given with SEQ_SET), so a
   tail that rings on after its sfp entry went to another member's sound
-  keeps its own member.
+  keeps its own member. The fix changes the tick state's values (the play
+  serials, the sfp entries, the locks), not its layout: release 0.2.4 ships it
+  with online protocol 53 (a 0.2.3 client of 52 would disagree on the state
+  hash after the first own-window sound; docs/ROUND_INT_024_NOTES.md).
 - *Membership and exits.* An own window or scene holds up neither LEAVE nor
   JOIN (`membership_safe` counts only the unscoped demo works and the
   original program): a member joins while another has its menu open, and the
@@ -11432,7 +11435,7 @@ a hundred requests are one toast, not two hundred seconds of them).
 | A modified host client writes into guests' stories through the mirror | the mirror copies only what the guest's own STORY of the same visit also reported (19.8.6) |
 | A removed guest's modified client keeps sending STORY | its owner switches at the removal, its stage group is detached (19.6.6) |
 | Cheated characters among strangers | the Cheats tab fix before round I1 (19.25); round D's server character later; *Report player* from round I1b |
-| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md; 52 since round pause loadout: the START menu's Weapon Slot is the Digi-Lab's loadout, docs/ROUND_PAUSE_LOADOUT_NOTES.md), 410 on `/rooms*` (19.18) |
+| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md; 52 since round pause loadout: the START menu's Weapon Slot is the Digi-Lab's loadout, docs/ROUND_PAUSE_LOADOUT_NOTES.md; 53 since release 0.2.4: the own windows' sounds and their repeat lock per member, docs/ROUND_FIX_OWS_NOTES.md), 410 on `/rooms*` (19.18) |
 | Free text | none anywhere; quick chat (I6) uses fixed phrases; reports pick a reason from a fixed list |
 
 ### 19.17 Server
