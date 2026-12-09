@@ -104,8 +104,8 @@ passed PL1 at the first run.
 - No Thor, no emulator: the APK was only built and its content checked; no det on Android, no update test (0.2.4
   over 0.2.3 with the same key), no PC-Thor LAN, no listen on real speakers of two machines in one instance. These are
   the owner's device check (RELEASE.md 2 step 4, section 6 steps 2 and 4: before the publication).
-- Not run: the server's integration tests (the server changed only its protocol constant and version), the online
-  batches W*, S*, JR, D51b and the other J scenarios, the F1 picture comparison, `release.ps1 -TestSign`.
+- Not run: the online batches W*, S*, JR, D51b and the other J scenarios, the F1 picture comparison,
+  `release.ps1 -TestSign`. (The server's integration tests ran after the review: section 7.)
 - D51a's and D51b's descriptions still tell their round's story (release 0.2.1, protocols 50 / 51); their checks
   expect 53 now.
 - Two failures under load, both passed on the repeat: PL1 (section 4) and the server's wall-clock test
@@ -153,3 +153,40 @@ password in the console).
    of `main` and the tag; copy `dist\release\0.2.4` of the `int-024` worktree into the main worktree's
    `dist\release\`. The GitHub release `v0.2.4`: the text `CHANGELOG_0.2.4.txt` or the draft; the assets the zip, its
    `.sha256`, the APK and `SHA256SUMS.txt` (not the server zip).
+
+## 7. The review of the release candidate and its fixes
+
+The review of b433271c had four findings; each was checked before anything changed, and all four are real. Two of
+them are one defect (the device check's place). The fix is a120b348 (docs only) and this section; no code, script,
+test or server file changed, so builds, ctest, det, the LAN proof and the online scenarios of section 4 stand.
+
+| Finding | Checked | Fix |
+| --- | --- | --- |
+| The Thor's check came after the publication (section 6 had it as step 4, after step 3's tag, push and GitHub release), against RELEASE.md 2 step 4 ("before the clients go out ... a problem found here is fixed by a new commit and a new run before anything goes to the players"); the offered alternative "right after step 1" included the online part | real: before the server update a 0.2.4 game cannot play online. The live 0.2.3 server's relay takes only its own protocol (RelayHub's handshake: `protocol != Wire.WorldProtocol` answers `ERR protocol`), and the game shows "The server runs another version of the game's online protocol (this game's is 53)" (session.cpp). The arm64 code has run nowhere yet, so this check is the release's only test on real hardware and of the fix by ear | section 6: 1 sign; 2 the Thor's update (files kept), its play and LAN with the signed PC zip, while the server is still 0.2.3's; 3 the server; 4 the online check PC + Thor with the signed, unpublished builds; 5 the publication. A problem in 2 stops the release with nothing public and the server untouched, one in 4 takes step 3's way back. RELEASE.md's 0.2.4 line names the same order. (Reported twice by the review: both entries are this row) |
+| The integration tests changed by 7dc8cfe6 (`Status_health_and_version_gate`: 52's login gets 426 `client_outdated`; `Enter_refuses_old_clients_maintenance_a_missing_relay_and_foreign_game_data`: 46-52 get 426 with `minimumProtocol` 53 at world/enter and at the login; `The_handshake_takes_only_world_tickets_at_the_worlds_protocol`: 48-52 get `ERR protocol` at the relay; `The_production_example_refuses_a_room_client`: the example's CurrentProtocol 53) were never built or run | real: section 4 ran the unit tests only, and `release.ps1` builds neither test project | run now (below): built without a warning, 155 passed, 3 skipped, 0 failed; the four tests above among the passed |
+| The changelog, the GitHub draft, RELEASE.md, these notes (the introduction and section 6) and PLAYER_GUIDE.md counted the map recorder among the windows whose sounds only their member hears | real: the fix round measured otherwise (docs/ROUND_FIX_OWS_NOTES.md 8, "Own talks", and the ctest's `talk_sounds` in tests/online_tests.cpp): the talk window's sounds (`i_talkwn@N`, `i_talkky@N`, the portrait and the floor map copies) are the member's; the recorder's own WINDOW_OPEN2 / WINDOW_CLOSE2 (the model `n_recorder`) and the strike PC_SUBURI are the instance's and play on every machine, as in 0.2.3. The device check would have taken them for a failure | the texts name the talk window of an NPC talk or a map recorder and say that the recorder's own opening and closing and the strike that starts a talk stay everyone's: `docs/changelog/0.2.4.txt`, RELEASE.md 2 step 4, PLAYER_GUIDE.md (online play, "Menus do not pause"), these notes, the draft `build/ows/RELEASE_NOTES_0.2.4.md` (ignored). DEPLOY.md 9.6 and `WorldProtocol`'s comment speak of "the own windows" of talks and recorders, which is right as written: unchanged |
+
+**Checks after the fix** (local scripts in `build/ows/i24`: `it.sh`, `pkg2.sh`, `relcheck_zip.ps1`; idle priority,
+the load gate before each heavy step, which opened after 5 and 1 minutes):
+
+- **The server's integration tests** (`it.sh`, on a120b348, the server's code that of b433271c): `dotnet test
+  tests/DW4Online.Integration.Tests --no-restore` against an own mysqld on 3783 (its own data folder, loopback only,
+  shut down by SQL SHUTDOWN afterwards), `DW4ONLINE_TEST_PORTS` 61200-61239, the test collections one after the other
+  (40 ports: in parallel the suite once ran out of ports a minute old, ROUND_DET51_NOTES.md, the checks of stage 2):
+  155 passed, 3 skipped (`EndToEndTests`: two need the built C++ WinHTTP client, one the certificate store; the
+  same three as in the pause loadout's run), 0 failed, 3 min 9 s. The build of the three changed files: no warning,
+  no error.
+- **The package dry run** (`pkg2.sh`: `package_windows.ps1 -Version 0.2.4 -NoPins` from an empty tree, -j4, a clean
+  a120b348): exit 0, 17 files, the names of cf114db5's package; only `docs/PLAYER_GUIDE.md` changed in size (72,883 ->
+  73,020 bytes); `README.md` and `docs/PLAYER_GUIDE.md` the commit's bytes; `DW4_PC.exe` names 0.49.0 once and 0.48.0
+  never. release.ps1's zip rules (`relcheck_zip.ps1`, section 4's `relcheck.ps1` without the APK): the zip passes, the
+  wrong `game.tsv`, the `de-pal` pack and the zip without the map are refused. The APK was not built again: its
+  assets are the language files only, which the fix does not touch.
+- **`release.ps1 -DryRun`** (every stream into a file), with `-CompareWith` the published 0.2.3 zip, plain and with
+  `-PreviousManifest`, on a120b348 and again on this section's commit: every check ok, "Dry run: every check passed";
+  0.49.0 / 490000, online 53 / LAN 45, the previous release 0.2.3 (protocol 52, a5c9cc1f) from
+  `dist/release/0.2.3/manifest.json`, protocol changed yes (52 -> 53), the changelog's first line gets the run's date.
+
+**Left after the review**: the open points of section 5 (no Thor, no emulator; the batches W*, S*, JR, D51b, the other
+J scenarios, the F1 comparison and `-TestSign` not run; D51a / D51b's descriptions; the two timing-bound failures that
+passed on the repeat; the draft release text; the changelog's placeholder date), the integration tests excepted.
