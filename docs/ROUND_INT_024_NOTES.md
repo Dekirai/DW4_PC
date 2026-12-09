@@ -2,8 +2,8 @@
 
 Branch `int-024` from main a5c9cc1f (release 0.2.3, published: game 0.48.0, online protocol 52, LAN 45, DW4Online
 0.2.3, schema 14). Release 0.2.4 is 0.2.3 with the own-window sound fix of `fix-own-window-sound`
-(docs/ROUND_FIX_OWS_NOTES.md): online, a member's own windows (the START menu, the NPC talks, the map recorder) play
-their sounds again, on that member's machine alone. Nothing is pushed, tagged or merged into main; the owner signs.
+(docs/ROUND_FIX_OWS_NOTES.md): online, a member's own windows (the START menu, the talk window of an NPC talk or a map
+recorder) play their sounds again, on that member's machine alone. Nothing is pushed, tagged or merged into main; the owner signs.
 
 ## 1. Commits
 
@@ -103,7 +103,7 @@ passed PL1 at the first run.
 
 - No Thor, no emulator: the APK was only built and its content checked; no det on Android, no update test (0.2.4
   over 0.2.3 with the same key), no PC-Thor LAN, no listen on real speakers of two machines in one instance. These are
-  the owner's device check (RELEASE.md 2 step 4, section 6 step 4).
+  the owner's device check (RELEASE.md 2 step 4, section 6 steps 2 and 4: before the publication).
 - Not run: the server's integration tests (the server changed only its protocol constant and version), the online
   batches W*, S*, JR, D51b and the other J scenarios, the F1 picture comparison, `release.ps1 -TestSign`.
 - D51a's and D51b's descriptions still tell their round's story (release 0.2.1, protocols 50 / 51); their checks
@@ -129,17 +129,27 @@ password in the console).
    Output: `dist\release\0.2.4\` (the zip, its `.sha256`, the APK, `SHA256SUMS.txt`, `manifest.json`,
    `CHANGELOG_0.2.4.txt`) and the server's `DW4Online-0.2.4.zip`. The history as it is or squashed is the owner's
    decision before this step (the push publishes every commit since main).
-2. **The server** (DEPLOY.md 8 and 9.6): note the four current values (0.2.3's 52, 52, "0.48.0", "0.48.0"); the
+2. **The Thor, offline and LAN** (RELEASE.md 2 step 4: before anything goes to the players; the server is still
+   0.2.3's): `adb install -r dist\release\0.2.4\DW4_PC-0.2.4-android-arm64.apk` (or open the APK on the device), never
+   uninstall: the same release key, the app's folder stays. Check that the files are still there (the disc copy, both
+   save slots, the save states, the settings) and that the game plays; then LAN with the PC running the signed
+   `DW4_PC-0.2.4-windows-x64.zip` of the same run (and, if wanted, with a 0.2.3 PC: LAN stays 45). The online part
+   waits for step 3: the live 0.2.3 server admits protocol 52 only (its relay answers a 53 game with `ERR protocol`,
+   the game says "The server runs another version of the game's online protocol (this game's is 53)"). A problem here
+   stops the release: nothing is public and the server is untouched; the fix is a new commit and a new run of step 1.
+3. **The server** (DEPLOY.md 8 and 9.6): note the four current values (0.2.3's 52, 52, "0.48.0", "0.48.0"); the
    backup; `Play:MinimumProtocol` / `CurrentProtocol` 53, `Play:MinimumClientVersion` / `CurrentClientVersion`
    "0.49.0"; `DW4Online-0.2.4.zip`; no migration (schema 14); `/api/v1/status` says `"minimumProtocol":53`. The way
-   back: the four noted values and 0.2.3's server zip.
-3. **Publish**, right after it (in between a 0.2.3 player gets "Update required" and finds no newer release): in the
-   main worktree `git merge --ff-only int-024`, the tag `v0.2.4`, the push of `main` and the tag; copy
-   `dist\release\0.2.4` of the `int-024` worktree into the main worktree's `dist\release\`. The GitHub release
-   `v0.2.4`: the text `CHANGELOG_0.2.4.txt` or the draft; the assets the zip, its `.sha256`, the APK and
-   `SHA256SUMS.txt` (not the server zip).
-4. **The Thor**: `adb install -r DW4_PC-0.2.4-android-arm64.apk` (or open the APK on the device), never uninstall:
-   the same release key, the app's folder stays. Then the files are still there, LAN with a PC's 0.2.4 (or 0.2.3), and
-   online with a PC in one instance: each one's START menu, an NPC talk and a map recorder sound on its own machine
-   and not on the other. RELEASE.md 2 step 4 would have this device check before the clients go out: it can come
-   right after step 1, before the server update.
+   back: the four noted values and 0.2.3's server zip. From here until step 5 a 0.2.3 player gets "Update required"
+   and finds no newer release: steps 4 and 5 follow at once.
+4. **The online check**, right after the server update and before the publication, with the signed builds of step 1
+   (the PC's zip of step 2, the Thor's installed APK): both in one instance of a field (not the lobby, whose windows
+   are the original's). Each one's START menu (opening, the cursor, choosing, going back, closing) and the talk window
+   of an NPC talk and of a map recorder sound on its own machine and not on the other. Not a failure: the map
+   recorder's own opening and closing and the strike that starts a talk are the instance's sounds and play on both
+   machines, as in 0.2.3 (docs/ROUND_FIX_OWS_NOTES.md 8, "Own talks"). A problem here: the way back of step 3, and
+   nothing is public yet.
+5. **Publish**, right after step 4: in the main worktree `git merge --ff-only int-024`, the tag `v0.2.4`, the push
+   of `main` and the tag; copy `dist\release\0.2.4` of the `int-024` worktree into the main worktree's
+   `dist\release\`. The GitHub release `v0.2.4`: the text `CHANGELOG_0.2.4.txt` or the draft; the assets the zip, its
+   `.sha256`, the APK and `SHA256SUMS.txt` (not the server zip).
