@@ -335,6 +335,17 @@ private:
 // goes through exactly the game driver's states.
 class Mirror {
 public:
+    // Presentation (seamless co-op, docs/SEAMLESS.md 5.3): the sound a
+    // sequence's request belongs to, the game's play id and the member whose
+    // own window or scene started it (-1: the instance's). A set call carries
+    // it to its sequence; every voice keeps the tag its sequence had when the
+    // voice started, so a tail that still rings after the game gave the
+    // sequence to another sound (or after the voice left it, 0xB038) stays
+    // its own sound's. Nothing of it reaches the copy's driver.
+    struct Tag {
+        std::uint64_t serial{};
+        int owner = -1;
+    };
     struct Call {
         enum class Kind { set, play, stop, volume, free_loops, master, reserved } kind{};
         std::int64_t after{};   // the game driver's last tick when the call was made
@@ -343,6 +354,7 @@ public:
         std::int64_t time{};
         float gain{};
         std::vector<std::shared_ptr<const BankData>> banks; // free_loops: the loops of these banks go
+        Tag tag{};              // set: the sound the request belongs to
     };
     bool live() const { return live_; }
     // The copy of `game` (its rand() state `random`), whose last tick (game
@@ -351,8 +363,10 @@ public:
     // f plays game frame f - delta), so they go on at the sample they reached
     // and run out when they run out in the game, whatever the mapping is when
     // the copy is made (the first render after a restore, a copy made afresh
-    // after a long run without ticks).
-    void start(const Driver& game, std::uint32_t random, std::int64_t game_ticked, std::int64_t delta);
+    // after a long run without ticks). `seq_tags`: the sequences' sounds as
+    // the game holds them now (the running voices take their sequence's).
+    void start(const Driver& game, std::uint32_t random, std::int64_t game_ticked, std::int64_t delta,
+               const std::array<Tag, Driver::kSeqs>& seq_tags = {});
     // Calls are kept only while live; a long run without ticks (a host that
     // stopped rendering) drops the copy, made afresh at the next start.
     void record(Call call);
@@ -365,20 +379,29 @@ public:
             const std::int64_t game = ticked_ - delta;
             replay(game);
             driver_.tick(ticked_, frame_time(game), banks, random_);
+            tag_voices();
         }
     }
     const Driver& driver() const { return driver_; }
     std::int64_t ticked() const { return ticked_; }
     std::uint32_t random() const { return random_; }
     std::size_t pending() const { return calls_.size(); }
+    // The sound voice `index` of driver() plays (Tag).
+    const Tag& voice_tag(int index) const { return voice_tags_[std::size_t(index)]; }
 
 private:
     void replay(std::int64_t game);
+    // The voices that started since the last look take their sequence's tag.
+    void tag_voices();
     Driver driver_;
     std::uint32_t random_{};
     std::int64_t ticked_{};
     bool live_{};
     std::vector<Call> calls_;
+    std::array<Tag, Driver::kSeqs> seq_tags_{};
+    std::array<Tag, Driver::kVoices> voice_tags_{};
+    std::array<std::uint32_t, Driver::kVoices> tagged_ids_{}; // the allocation (Voice::id) each tag is for
+    std::array<bool, Driver::kVoices> tagged_{};
 };
 
 } // namespace dw4::sndf

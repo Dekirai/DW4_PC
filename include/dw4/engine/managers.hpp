@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4::save {
@@ -375,6 +376,20 @@ public:
         int owner = -1;
     };
     std::vector<HeldSound> held_sounds() const;
+    // Test tool (presentation): with keep set, render()'s mixer notes every
+    // sound it meets, once per verdict, on the path the sound takes: the play
+    // id (a stream's, or the sfp sound a voice plays, sndf::Mirror::Tag), the
+    // member it took the sound for, and `heard`: its samples went into this
+    // machine's mix, or the filter left it out (heard_here). A sound noted
+    // both ways was left out and mixed all the same. take_output_sounds hands
+    // the notes over.
+    struct OutputSound {
+        std::uint64_t serial{};
+        int owner = -1;
+        bool heard{};
+    };
+    void keep_output_sounds(bool keep) { keep_output_ = keep; }
+    std::vector<OutputSound> take_output_sounds() { return std::exchange(output_sounds_, {}); }
     // Online: the sounds started while it lives belong to the member `slot`
     // (-1 changes nothing). A member's own copies of the window models and
     // cursors update outside its scene scope (ModelCtrlManager's sound
@@ -647,8 +662,9 @@ private:
     // else of every SE list entry of that name (the sfp entries too).
     void fade_named(std::string_view name, float from, float to, float frames);
     // The game's calls into its SNDF (driver_), also replayed on the audio's
-    // copy (audio_driver_) between the same ticks.
-    bool seq_set(int seq, std::uint32_t request, std::int64_t time);
+    // copy (audio_driver_) between the same ticks; a set names the sound the
+    // request belongs to for the audio's copy (presentation, Mirror::Tag).
+    bool seq_set(int seq, std::uint32_t request, std::int64_t time, sndf::Mirror::Tag tag = {});
     bool seq_play(int seq, std::int64_t time);
     bool seq_stop(int seq, std::int64_t time);
     void seq_volume(int seq, int volume, std::int64_t time);
@@ -783,10 +799,19 @@ private:
     void record(sndf::Mirror::Call call);
     sndf::Mirror mirror_;
     int listener_slot_ = -1; // presentation (set_listener_slot)
-    // DW4_TRACE_SOUND: the serials of the sounds the output left out last
-    // (per stream channel and sfp entry), so each is traced once.
-    std::array<std::uint64_t, 2 + kSeStreams> dropped_streams_{};
-    std::array<std::uint64_t, kSfpEntries> dropped_sfp_{};
+    // The output's verdict on a sound it meets (`what`: "stream slot N name"
+    // or "sound effect name", `entry`: an sfp voice's sequence, -1 none):
+    // DW4_TRACE_SOUND traces each sound it leaves out ("mix drops"),
+    // keep_output_sounds notes each sound.
+    void note_output(std::uint64_t serial, int owner, bool heard, const std::string& what, int entry);
+    // The name of the sound with play id `serial` the game still holds ("" none).
+    std::string held_name(std::uint64_t serial) const;
+    bool keep_output_{};
+    std::vector<OutputSound> output_sounds_;
+    // What each stream channel and sfp voice noted last (play id * 2 + 1 if
+    // played), so each sound is noted (and traced) once per verdict.
+    std::array<std::uint64_t, 2 + kSeStreams> noted_streams_{};
+    std::array<std::uint64_t, sndf::Driver::kVoices> noted_voices_{};
     float recorded_master_{-1.0f};
     int recorded_reserved_{-1};
     // MIXUpdateSettings for the streams: a stream's output volume reaches
