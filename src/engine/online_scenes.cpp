@@ -70,6 +70,17 @@ Node* parent_of(Node* from, const Node* child, int depth = 0) {
 
 bool Engine::scenes_scoped() const { return online_.enabled && !hub_stage(stage_name_); }
 
+int Engine::own_copy_slot(std::string_view name) {
+    // (copy_name's form: no original name of the game ends in "@" and a digit.)
+    if (name.size() < 3 || name[name.size() - 2] != '@') return -1;
+    const char c = name.back();
+    return c >= '0' && c <= '3' ? c - '0' : -1;
+}
+
+std::string_view Engine::own_copy_source(std::string_view name) {
+    return own_copy_slot(name) >= 0 ? name.substr(0, name.size() - 2) : name;
+}
+
 Engine::SceneScope::SceneScope(Engine& engine, int slot)
     : engine_(engine), saved_scope_(engine.scene_scope_), saved_trigger_(engine.trigger_slot_) {
     const int scope = slot >= 0 && slot < 4 ? slot : -1;

@@ -576,13 +576,28 @@ void Driver::shift_frames(std::int64_t delta) {
     }
 }
 
-void Mirror::start(const Driver& game, std::uint32_t random, std::int64_t game_ticked, std::int64_t delta) {
+void Mirror::start(const Driver& game, std::uint32_t random, std::int64_t game_ticked, std::int64_t delta,
+                   const std::array<Tag, Driver::kSeqs>& seq_tags) {
     driver_ = game;
     driver_.shift_frames(delta);
     random_ = random;
     ticked_ = game_ticked + delta;
     calls_.clear();
     live_ = true;
+    seq_tags_ = seq_tags;
+    tagged_ = {};
+    tag_voices();
+}
+
+void Mirror::tag_voices() {
+    for (int i = 0; i < Driver::kVoices; ++i) {
+        const auto& v = driver_.voices()[std::size_t(i)];
+        const auto at = std::size_t(i);
+        if (!v.used || (tagged_[at] && tagged_ids_[at] == v.id)) continue;
+        tagged_[at] = true;
+        tagged_ids_[at] = v.id;
+        voice_tags_[at] = seq_tags_[std::size_t(v.seq)];
+    }
 }
 
 void Mirror::record(Call call) {
@@ -599,7 +614,10 @@ void Mirror::replay(std::int64_t game) {
     for (; used < calls_.size() && calls_[used].after < game; ++used) {
         const auto& call = calls_[used];
         switch (call.kind) {
-        case Call::Kind::set: driver_.seq_set(call.seq, call.request, call.time); break;
+        case Call::Kind::set:
+            driver_.seq_set(call.seq, call.request, call.time);
+            if (call.seq >= 0 && call.seq < Driver::kSeqs) seq_tags_[std::size_t(call.seq)] = call.tag;
+            break;
         case Call::Kind::play: driver_.seq_play(call.seq, call.time); break;
         case Call::Kind::stop: driver_.seq_stop(call.seq, call.time); break;
         case Call::Kind::volume: driver_.seq_volume(call.seq, call.value, call.time); break;

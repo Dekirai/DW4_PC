@@ -20,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4::save {
@@ -363,6 +364,52 @@ public:
     // (inside its scope) are heard only on that member's machine. -1 (offline):
     // every sound plays.
     void set_listener_slot(int slot) { listener_slot_ = slot; }
+    // Whether this machine's output plays a sound of `owner` (the member
+    // whose own window or scene started it, -1 the instance's): every sound
+    // offline, online the instance's and the listener's own (render's filter).
+    bool heard_here(int owner) const { return owner < 0 || listener_slot_ < 0 || owner == listener_slot_; }
+    // The sounds held right now (the streams and sfp entries with a play id)
+    // and the member each belongs to: the owners heard_here reads (tests).
+    struct HeldSound {
+        std::uint64_t serial{};
+        std::string name;
+        int owner = -1;
+    };
+    std::vector<HeldSound> held_sounds() const;
+    // Test tool (presentation): with keep set, render()'s mixer notes every
+    // sound it meets, once per verdict, on the path the sound takes: the play
+    // id (a stream's, or the sfp sound a voice plays, sndf::Mirror::Tag), the
+    // member it took the sound for, and `heard`: its samples went into this
+    // machine's mix, or the filter left it out (heard_here). A sound noted
+    // both ways was left out and mixed all the same. take_output_sounds hands
+    // the notes over.
+    struct OutputSound {
+        std::uint64_t serial{};
+        int owner = -1;
+        bool heard{};
+    };
+    void keep_output_sounds(bool keep) { keep_output_ = keep; }
+    std::vector<OutputSound> take_output_sounds() { return std::exchange(output_sounds_, {}); }
+    // Online: the sounds started while it lives belong to the member `slot`
+    // (-1 changes nothing). A member's own copies of the window models and
+    // cursors update outside its scene scope (ModelCtrlManager's sound
+    // subcommands, SelectCtrlManager's cursors) and start their sounds there,
+    // which are its own window's all the same (SEAMLESS.md 5.3).
+    class OwnSounds {
+    public:
+        OwnSounds(SoundManager* sound, int slot) : sound_(slot >= 0 ? sound : nullptr), saved_(sound_ ? sound_->own_slot_ : -1) {
+            if (sound_) sound_->own_slot_ = slot;
+        }
+        ~OwnSounds() {
+            if (sound_) sound_->own_slot_ = saved_;
+        }
+        OwnSounds(const OwnSounds&) = delete;
+        OwnSounds& operator=(const OwnSounds&) = delete;
+
+    private:
+        SoundManager* sound_;
+        int saved_;
+    };
     // One field of the CRI servers (the stream reads on the simulated drive,
     // decoding, PLAYING; disc_timing.hpp), at the field's VI time (outside a
     // movie the frame's world time), standing for the servers of the next
@@ -554,6 +601,10 @@ private:
     // SOUND PLAY <name> (80314FC8): the play id (the Cri serial of the
     // started sound, 0 if nothing started).
     std::uint64_t play(Engine& engine, const std::string& name);
+    // The member a sound started now belongs to (OwnSounds, else the scene
+    // scope; -1 the instance's, always offline).
+    int sound_owner(const Engine& engine) const;
+    int own_slot_ = -1; // OwnSounds
     // 802F5828: a BGM or ambience start on its channel (0 while the channel
     // still runs: it fades out first).
     std::uint64_t start_bgm_env(Engine& engine, const std::string& name, const SoundData& data);
@@ -611,8 +662,9 @@ private:
     // else of every SE list entry of that name (the sfp entries too).
     void fade_named(std::string_view name, float from, float to, float frames);
     // The game's calls into its SNDF (driver_), also replayed on the audio's
-    // copy (audio_driver_) between the same ticks.
-    bool seq_set(int seq, std::uint32_t request, std::int64_t time);
+    // copy (audio_driver_) between the same ticks; a set names the sound the
+    // request belongs to for the audio's copy (presentation, Mirror::Tag).
+    bool seq_set(int seq, std::uint32_t request, std::int64_t time, sndf::Mirror::Tag tag = {});
     bool seq_play(int seq, std::int64_t time);
     bool seq_stop(int seq, std::int64_t time);
     void seq_volume(int seq, int volume, std::int64_t time);
@@ -747,6 +799,19 @@ private:
     void record(sndf::Mirror::Call call);
     sndf::Mirror mirror_;
     int listener_slot_ = -1; // presentation (set_listener_slot)
+    // The output's verdict on a sound it meets (`what`: "stream slot N name"
+    // or "sound effect name", `entry`: an sfp voice's sequence, -1 none):
+    // DW4_TRACE_SOUND traces each sound it leaves out ("mix drops"),
+    // keep_output_sounds notes each sound.
+    void note_output(std::uint64_t serial, int owner, bool heard, const std::string& what, int entry);
+    // The name of the sound with play id `serial` the game still holds ("" none).
+    std::string held_name(std::uint64_t serial) const;
+    bool keep_output_{};
+    std::vector<OutputSound> output_sounds_;
+    // What each stream channel and sfp voice noted last (play id * 2 + 1 if
+    // played), so each sound is noted (and traced) once per verdict.
+    std::array<std::uint64_t, 2 + kSeStreams> noted_streams_{};
+    std::array<std::uint64_t, sndf::Driver::kVoices> noted_voices_{};
     float recorded_master_{-1.0f};
     int recorded_reserved_{-1};
     // MIXUpdateSettings for the streams: a stream's output volume reaches

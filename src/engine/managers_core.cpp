@@ -1300,7 +1300,9 @@ void SoundManager::clear_stage(Engine& engine) {
 // update_sounds), and the subcommand cleanup of the model's next sequence
 // start fades a type 4 sound (803106C0).
 void SoundManager::action_started(Engine& engine, const std::string& model, int index, std::string_view action) {
-    const auto set = se_sets_.find(model);
+    // (Online: a member's own copy of a window model, "name@slot", has the
+    // original's SE set; the copy queues the sounds, SEAMLESS.md 5.3.)
+    const auto set = se_sets_.find(Engine::own_copy_source(model));
     if (set == se_sets_.end()) return;
     for (const auto& cue : set->second) {
         if (cue.action != action) continue;
@@ -1518,8 +1520,10 @@ void SoundManager::sfp_volume(const SfpEntry& entry, int volume, std::int64_t no
 }
 
 // The game's SNDF calls (803C2AC4), each also noted for the audio's copy.
-bool SoundManager::seq_set(int seq, std::uint32_t request, std::int64_t time) {
-    record({sndf::Mirror::Call::Kind::set, 0, seq, 0, request, time});
+bool SoundManager::seq_set(int seq, std::uint32_t request, std::int64_t time, sndf::Mirror::Tag tag) {
+    sndf::Mirror::Call call{sndf::Mirror::Call::Kind::set, 0, seq, 0, request, time};
+    call.tag = tag;
+    record(std::move(call));
     return driver_.seq_set(seq, request, time);
 }
 bool SoundManager::seq_play(int seq, std::int64_t time) {
@@ -1630,7 +1634,7 @@ std::uint64_t SoundManager::play(Engine& engine, const std::string& name) {
     const SoundData data = found->second;
     // Seamless co-op: a member's own window or scene does not change the
     // instance's music or ambience (docs/SEAMLESS.md 5.3).
-    if ((data.type == 1 || data.type == 2) && engine.scene_scope() >= 0) return 0;
+    if ((data.type == 1 || data.type == 2) && sound_owner(engine) >= 0) return 0;
     if (data.type == 1 || data.type == 2) {
         if (data.type == 1 && !current_bgm_.empty() && current_bgm_ == name) return 0;
         const auto id = start_bgm_env(engine, name, data);
@@ -1646,10 +1650,48 @@ std::uint64_t SoundManager::play(Engine& engine, const std::string& name) {
         return id;
     }
     const std::int64_t now = engine.time();
-    if (const auto recent = se_recent_.find(name); recent != se_recent_.end() && now < recent->second) return 0;
+    auto recent = [&](std::string_view key) {
+        const auto found = se_recent_.find(key);
+        return found != se_recent_.end() && now < found->second;
+    };
+    // (Seamless co-op, 5.3: a member's own sound effect has its own lock,
+    // "name@slot", so it never swallows another member's sound of that name
+    // or the instance's, which the other machines hear. It still waits for
+    // the instance's lock: that sound plays on its machine too. The
+    // instance's sounds, the only ones offline, in LAN and in the hubs, keep
+    // the original's lock by the plain name.)
+    const int owner = sound_owner(engine);
+    const std::string own_key = owner >= 0 ? name + '@' + char('0' + owner) : std::string();
+    if (recent(name) || (owner >= 0 && recent(own_key))) return 0;
     const auto id = start_effect(engine, name, data);
-    if (id) se_recent_[name] = now + 49999998; // 803152C4..803152D0: 0x2FB0000 - 0xF82
+    if (id) se_recent_[owner >= 0 ? own_key : name] = now + 49999998; // 803152C4..803152D0: 0x2FB0000 - 0xF82
     return id;
+}
+
+int SoundManager::sound_owner(const Engine& engine) const { return own_slot_ >= 0 ? own_slot_ : engine.scene_scope(); }
+
+void SoundManager::note_output(std::uint64_t serial, int owner, bool heard, const std::string& what, int entry) {
+    if (keep_output_) output_sounds_.push_back({serial, owner, heard});
+    if (trace_audio_ && !heard)
+        audio_trace_.push_back("mix drops " + what + " (" + (entry >= 0 ? "entry " + std::to_string(entry) + ", " : std::string()) + "owner " +
+                               std::to_string(owner) + ", listener " + std::to_string(listener_slot_) + ")");
+}
+
+std::string SoundManager::held_name(std::uint64_t serial) const {
+    for (const auto& entry : sfp_)
+        if (entry.serial == serial) return entry.name;
+    for (const auto& stream : streams_)
+        if (stream.serial == serial) return stream.name;
+    return {};
+}
+
+std::vector<SoundManager::HeldSound> SoundManager::held_sounds() const {
+    std::vector<HeldSound> out;
+    for (const auto& stream : streams_)
+        if (stream.serial) out.push_back({stream.serial, stream.name, stream.owner});
+    for (const auto& entry : sfp_)
+        if (entry.serial) out.push_back({entry.serial, entry.name, entry.owner});
+    return out;
 }
 
 // 802F5828: the BGM channel (Cri +0x20) or the ambience channel (+0x24).
@@ -1722,10 +1764,11 @@ std::uint64_t SoundManager::start_stream(Engine& engine, int channel, const std:
     stream.serial = ++serial_;
     stream.name = name;
     stream.type = data.type; // entry +32
-    stream.owner = engine.scene_scope(); // (presentation: heard on that member's machine alone, 5.3)
+    stream.owner = sound_owner(engine); // (presentation: heard on that member's machine alone, 5.3)
     if (static const bool trace = std::getenv("DW4_TRACE_SOUND") != nullptr; trace)
         engine.log("stream start slot " + std::to_string(channel) + " " + name + " volume " + std::to_string(stream.out_volume) +
-                   (cri_.handles[std::size_t(channel)].paused ? " (paused)" : "") + " frame " + std::to_string(engine.frame()));
+                   (cri_.handles[std::size_t(channel)].paused ? " (paused)" : "") + " owner " + std::to_string(stream.owner) + " frame " +
+                   std::to_string(engine.frame()));
     return stream.serial;
 }
 
@@ -1865,7 +1908,10 @@ std::uint64_t SoundManager::start_sfp(Engine& engine, const std::string& name, c
     // (802F5E94). (Every request takes a new entry, a type 4 sound that
     // sounds already too: 802F5DD4..802F5E94 have no such test.)
     const int seq = kSfpFirstSeq + index;
-    const bool started = seq_set(seq, data.request, now) && seq_play(seq, now);
+    // (The audio's copy learns the sound its voices play: the play id below
+    // and its member, for the output's filter, 5.3.)
+    const sndf::Mirror::Tag tag{serial_ + 1, sound_owner(engine)};
+    const bool started = seq_set(seq, data.request, now, tag) && seq_play(seq, now);
     if (started) {
         entry.seq = seq;
         entry.request = data.request;
@@ -1876,8 +1922,8 @@ std::uint64_t SoundManager::start_sfp(Engine& engine, const std::string& name, c
     pause_next_ = false;
     if (!started) return 0;
     // 802F5F14: the Cri serial + 1 becomes the entry's play id.
-    entry.serial = ++serial_;
-    entry.owner = engine.scene_scope(); // (presentation: heard on that member's machine alone, 5.3)
+    entry.serial = ++serial_; // (== tag.serial)
+    entry.owner = tag.owner; // (presentation: heard on that member's machine alone, 5.3)
     entry.type = data.type;
     entry.name = name;
     entry.priority = data.priority;
@@ -1893,7 +1939,7 @@ std::uint64_t SoundManager::start_sfp(Engine& engine, const std::string& name, c
         char request[16];
         std::snprintf(request, sizeof request, "%08X", data.request);
         engine.log("sound effect " + name + " from " + bank->name + " at frame " + std::to_string(engine.frame()) + " (entry " +
-                   std::to_string(seq) + ", request " + request + ")" + phase);
+                   std::to_string(seq) + ", request " + request + ", owner " + std::to_string(entry.owner) + ")" + phase);
     }
     return entry.serial;
 }
@@ -1978,10 +2024,36 @@ void SoundManager::render(std::int16_t* out, std::size_t frames) {
 void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmix::Output::Part* part) {
     constexpr int n = axmix::kFrameSamples;
     const std::int64_t game = frame - audio_delta_;
-    // The audio's SNDF up to the AX callback of the frame before.
-    if (!mirror_.live()) mirror_.start(driver_, random_, driver_frame_, audio_delta_);
+    // The audio's SNDF up to the AX callback of the frame before (a fresh copy
+    // with the sounds the sfp entries hold, and held last: an entry keeps its
+    // member after it was freed, as the tail of its sound may ring on).
+    if (!mirror_.live()) {
+        std::array<sndf::Mirror::Tag, sndf::Driver::kSeqs> tags{};
+        for (std::size_t i = 0; i < kSfpEntries; ++i) tags[std::size_t(kSfpFirstSeq) + i] = {sfp_[i].serial, sfp_[i].owner};
+        mirror_.start(driver_, random_, driver_frame_, audio_delta_, tags);
+    }
     if (mirror_.ticked() < frame - 1)
         mirror_.advance(frame - 1, audio_delta_, driver_banks(), [&](std::int64_t g) { return ax_frame_ticks(g); });
+    // (DW4_TRACE_SOUND, keep_output_sounds: the output's verdict on each sound,
+    // noted on the path it takes, left out where the filter skips it, played
+    // where its samples went into the mix; once per sound and verdict. A
+    // voice is the sound it started for, Mirror::Tag.)
+    const bool noting = trace_audio_ || keep_output_;
+    auto note_stream = [&](std::size_t channel, const Stream& stream, bool heard) {
+        const std::uint64_t key = stream.serial << 1 | (heard ? 1u : 0u);
+        if (!noting || noted_streams_[channel] == key) return;
+        noted_streams_[channel] = key;
+        note_output(stream.serial, stream.owner, heard, "stream slot " + std::to_string(channel) + " " + stream.name, -1);
+    };
+    auto note_voice = [&](int index, int seq, bool heard) {
+        const auto& tag = mirror_.voice_tag(index);
+        const std::uint64_t key = tag.serial << 1 | (heard ? 1u : 0u);
+        if (!noting || !tag.serial || noted_voices_[std::size_t(index)] == key) return;
+        // (Once per sound: another of its voices may have noted it.)
+        const bool noted = std::find(noted_voices_.begin(), noted_voices_.end(), key) != noted_voices_.end();
+        noted_voices_[std::size_t(index)] = key;
+        if (!noted) note_output(tag.serial, tag.owner, heard, "sound effect " + held_name(tag.serial), seq);
+    };
     std::array<float, 2 * n> main{};
     std::array<float, 2 * n> sends{};
     // The streams and the movie's sound. The state the game's last update
@@ -2038,7 +2110,10 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         // (A stream or movie the game replaced since waits for its frame.)
         if (!m.on || !stream.decoder || (movie ? !movie_ || movie_->serial != m.serial : stream.serial != m.serial)) continue;
         // (Seamless co-op: another member's own window's sound effect plays on its machine.)
-        if (!movie && stream.owner >= 0 && listener_slot_ >= 0 && stream.owner != listener_slot_) continue;
+        if (!movie && !heard_here(stream.owner)) {
+            note_stream(channel, stream, false);
+            continue;
+        }
         // 802A7F34: a stereo stream's channels sit hard left and right (pan
         // 0 / 127, full level on their side), a mono stream in the centre.
         const bool stereo = stream.decoder->header().channels > 1;
@@ -2074,6 +2149,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
                 (*part)[std::size_t(j)][1] += right;
             }
         }
+        if (!movie) note_stream(channel, stream, true);
         // (A one-shot that ran out falls silent; the game never reads the decoder.)
         if (ended) stream.decoder.reset();
     }
@@ -2081,16 +2157,20 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
     // SRC from the voice's first frame on, the level ramping across the frame
     // from the last frame's (MIXUpdateSettings), into the main bus and, at the
     // split's send level, the AUX A bus.
-    for (const auto& voice : mirror_.driver().voices()) {
+    const auto& voices = mirror_.driver().voices();
+    for (int index = 0; index < sndf::Driver::kVoices; ++index) {
+        const auto& voice = voices[std::size_t(index)];
         if (!voice.used || !voice.bank || std::size_t(voice.sample) >= voice.bank->pcm.size()) continue;
-        // (Seamless co-op: another member's own window's sound effect plays on its machine.)
-        if (listener_slot_ >= 0) {
-            const int entry = int(voice.seq) - kSfpFirstSeq;
-            if (entry >= 0 && entry < int(kSfpEntries) && sfp_[std::size_t(entry)].owner >= 0 && sfp_[std::size_t(entry)].owner != listener_slot_)
-                continue;
-        }
         const std::int64_t first = (frame - (voice.start + 1)) * n;
         if (first < 0) continue;
+        // (Seamless co-op: another member's own window's sound effect plays on
+        // its machine. A voice is the sound it started for, the tag its
+        // sequence had then: a tail keeps its member when the game gives the
+        // sfp entry to another sound, or the voice leaves the sequence.)
+        if (!heard_here(mirror_.voice_tag(index).owner)) {
+            note_voice(index, int(voice.seq), false);
+            continue;
+        }
         const auto& pcm = voice.bank->pcm[std::size_t(voice.sample)];
         const std::size_t loop = voice.bank->loop_start[std::size_t(voice.sample)];
         const bool aux = voice.aux_left != 0.0f || voice.aux_right != 0.0f;
@@ -2104,6 +2184,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
                 sends[std::size_t(2 * j + 1)] += value * voice.aux_right;
             }
         }
+        note_voice(index, int(voice.seq), true);
     }
 
     // AUX A: the callback ran on the buffer of the frame before (the frame

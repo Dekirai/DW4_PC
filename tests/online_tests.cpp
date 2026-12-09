@@ -961,6 +961,10 @@ struct Scenario {
     // pre-step frame: what a member brings along, like a weapon in its
     // Device Folder.
     std::function<void(Engine& engine, std::uint64_t frame)> edit;
+    // After every step of run_scenario's runs (the recorded run and the
+    // second engine; not the joiner): that machine's presentation, its view
+    // slot run_scenario's `view_slot` (its sound output, Listening).
+    std::function<void(Engine& engine)> listen;
 };
 
 PadSample pad_for(std::uint64_t frame, int slot) {
@@ -1050,7 +1054,8 @@ void host_step(Engine& engine, const std::array<PadSample, 4>& pads, const Plann
 
 // `replayed`: the applied events of an earlier run to repeat at their frames
 // (B and the joiner), else the plan decides by the predicates (A).
-Recording run_scenario(const std::filesystem::path& data, const Scenario& sc, const std::vector<Applied>* replayed) {
+// `view_slot`: the member whose machine this engine is (presentation only).
+Recording run_scenario(const std::filesystem::path& data, const Scenario& sc, const std::vector<Applied>* replayed, int view_slot = 0) {
     Recording rec;
     const auto t0 = std::chrono::steady_clock::now();
     Engine engine(data);
@@ -1066,6 +1071,7 @@ Recording run_scenario(const std::filesystem::path& data, const Scenario& sc, co
     rules.present = std::uint8_t((1u << sc.players) - 1u);
     engine.set_online(rules);
     engine.set_split_identity(sc.identity);
+    engine.set_view_slot(view_slot);
     engine.request_stage(sc.stage);
     std::size_t next_plan = 0, next_replay = 0;
     std::uint64_t log_serial = 0;
@@ -1099,6 +1105,7 @@ Recording run_scenario(const std::filesystem::path& data, const Scenario& sc, co
         if (auto s = engine.take_split()) rec.splits.push_back(*s);
         rec.fingerprints[engine.frame()] = engine.net_fingerprint();
         if (!replayed && sc.observe) sc.observe(engine, engine.frame());
+        if (sc.listen) sc.listen(engine);
         rec.rebooted = rec.rebooted || engine.rebooting();
         if (const auto* models = engine.get<ModelCtrlManager>()) {
             int generated = 0;
@@ -1310,6 +1317,77 @@ void barrier_point(const std::filesystem::path& data) {
 }
 
 // ---------------------------------------------------------------------------
+// A machine's sound (SEAMLESS.md 5.3, fix-own-window-sound): after every step
+// the engine's audio is rendered as the online client renders it
+// (GameEngineLink's advance_music: one field of samples through
+// SoundManager::render, so the real mixer and its filter run, with the owners
+// the run gave the sounds and this engine's listener, its view slot), and
+// every sound is noted: its first frame, name and member (held_sounds) and
+// the output's verdict (keep_output_sounds: the member the mixer took it for,
+// played or left out).
+// ---------------------------------------------------------------------------
+struct Listening {
+    struct Sound {
+        std::uint64_t frame{};
+        std::string name;
+        int owner = -1;
+        bool held{};                // the game held it (held_sounds)
+        bool heard{}, dropped{};    // the output played it / left it out
+        int output_owner = -2;      // the member the output took it for
+    };
+    std::map<std::uint64_t, Sound> sounds; // by play id
+    int listener = -1;
+    std::vector<std::int16_t> pcm;
+    // After a step (`frame`: the engine's frame after it).
+    void step(Engine& engine) {
+        auto* sound = engine.get<SoundManager>();
+        if (!sound) return;
+        sound->keep_output_sounds(true);
+        listener = engine.online().enabled ? engine.view_slot() : -1;
+        for (const auto& held : sound->held_sounds()) {
+            auto& s = sounds[held.serial];
+            if (!s.held) s = {engine.frame(), held.name, held.owner, true};
+        }
+        constexpr std::uint64_t rate = SoundManager::kOutputRate;
+        const auto upto = [](std::uint64_t f) { return f * rate * 1001 / 60000; };
+        const std::uint64_t f = engine.frame();
+        const std::size_t n = std::size_t(upto(f) - upto(f ? f - 1 : 0));
+        pcm.resize(n * 2);
+        if (!engine.rebooting()) sound->render(pcm.data(), n);
+        for (const auto& o : sound->take_output_sounds()) {
+            auto& s = sounds[o.serial];
+            (o.heard ? s.heard : s.dropped) = true;
+            s.output_owner = o.owner;
+        }
+    }
+    // The output's filter on this machine: every sound it met went by the
+    // member the game gave it (a removed or wrong filter, a sound the output
+    // took for another member, fails), played if it is the instance's or the
+    // listener's own, left out if another member's.
+    std::string verdicts(int& own_heard, int& other_dropped, int& instance_heard) const {
+        std::string wrong;
+        own_heard = other_dropped = instance_heard = 0;
+        for (const auto& [serial, s] : sounds) {
+            if (!s.heard && !s.dropped) continue;
+            const bool should = s.owner < 0 || s.owner == listener;
+            const bool right = s.held && s.output_owner == s.owner && (should ? s.heard && !s.dropped : s.dropped && !s.heard);
+            if (!right)
+                wrong += " " + s.name + "#" + std::to_string(serial) + "@" + std::to_string(s.frame) + " (owner " + std::to_string(s.owner) +
+                         ", output's " + std::to_string(s.output_owner) + (s.heard ? ", played" : "") + (s.dropped ? ", left out" : "") + ")";
+            if (s.owner >= 0 && s.owner == listener && s.heard) ++own_heard;
+            if (s.owner >= 0 && s.owner != listener && s.dropped) ++other_dropped;
+            if (s.owner < 0 && s.heard) ++instance_heard;
+        }
+        return wrong;
+    }
+    void print(std::uint64_t from, std::uint64_t to) const {
+        for (const auto& [serial, s] : sounds)
+            if (s.held && s.frame >= from && s.frame < to)
+                std::cout << ' ' << s.name << '@' << s.frame << '/' << s.owner << (s.heard ? "+" : "") << (s.dropped ? "-" : "");
+    }
+};
+
+// ---------------------------------------------------------------------------
 // Own talks and gifts (SEAMLESS.md 5.3, the round 63 review): members of one
 // online instance in a stage, driven by `act` before every step (their pads,
 // port-only sends); the net fingerprints of every step.
@@ -1382,6 +1460,60 @@ struct TalkTracker {
     }
 };
 
+// The sounds of own talks (fix-own-window-sound review, SEAMLESS.md 5.3): a
+// talk or map recorder is the talking member's own scene; the sounds of its
+// window copies (i_talkwn@N, i_talkky@N, the portrait n_*ic@N, the floor map
+// j_map*@N) and its scripts belong to that member, start while its talk runs
+// and play on its machine alone; the instance's sounds play everywhere. `ear`
+// listened on the machine of its view slot.
+void talk_sounds(const Listening& ear, const TalkTracker& talks, std::uint8_t talkers, const std::string& what) {
+    constexpr std::uint64_t kAfter = 40; // a talk's closing sounds after its scene ended
+    std::cout << "  " << what << " sounds (name@frame/owner, + played, - left out on machine " << ear.listener << "):";
+    for (int s = 0; s < 2; ++s)
+        if (talkers & (1u << s)) {
+            std::cout << " talk " << s << ":";
+            ear.print(talks.started[std::size_t(s)], talks.ended[std::size_t(s)] + kAfter);
+        }
+    std::cout << '\n';
+    std::string strays;
+    std::array<int, 4> own{};
+    std::array<std::set<std::string>, 4> own_names;
+    for (const auto& [serial, s] : ear.sounds) {
+        if (!s.held || s.owner < 0) continue;
+        const auto o = std::size_t(s.owner);
+        const bool talking = o < 4 && (talkers & (1u << o)) && talks.started[o] && s.frame + 2 >= talks.started[o] &&
+                             s.frame <= talks.ended[o] + kAfter;
+        if (talking) {
+            ++own[o];
+            own_names[o].insert(s.name);
+        } else {
+            strays += " " + s.name + "@" + std::to_string(s.frame) + "/" + std::to_string(s.owner);
+        }
+    }
+    // (An own talk's sound the instance plays instead: a name the talk's own
+    // sounds have, started by the instance while that talk ran.)
+    std::string leaked;
+    for (const auto& [serial, s] : ear.sounds)
+        for (std::size_t o = 0; o < 4; ++o)
+            if (s.held && s.owner < 0 && own_names[o].contains(s.name) && talks.started[o] && s.frame >= talks.started[o] &&
+                s.frame <= talks.ended[o] + kAfter)
+                leaked += " " + s.name + "@" + std::to_string(s.frame);
+    for (int s = 0; s < 2; ++s)
+        if (talkers & (1u << s))
+            check(own[std::size_t(s)] > 0, what + ": slot " + std::to_string(s) + "'s talk starts sounds as its own");
+    check(strays.empty(), what + ": every own sound belongs to its member's talk, started while it ran:" + strays);
+    check(leaked.empty(), what + ": no own talk's sound is the instance's (heard on every machine):" + leaked);
+    int own_heard = 0, other_dropped = 0, instance_heard = 0;
+    const auto wrong = ear.verdicts(own_heard, other_dropped, instance_heard);
+    check(wrong.empty(), what + ": the output on machine " + std::to_string(ear.listener) +
+                             " plays the instance's sounds and its member's own, leaves out the other's:" + wrong);
+    const bool talked_here = ear.listener >= 0 && (talkers & (1u << ear.listener));
+    const bool talked_elsewhere = (talkers & ~(1u << std::max(ear.listener, 0)) & 0x3u) != 0;
+    check((!talked_here || own_heard > 0) && (!talked_elsewhere || other_dropped > 0) && instance_heard > 0,
+          what + ": machine " + std::to_string(ear.listener) + " played " + std::to_string(own_heard) + " own and " +
+              std::to_string(instance_heard) + " instance sounds, left out " + std::to_string(other_dropped) + " of the other member");
+}
+
 void own_talks(const std::filesystem::path& data) {
     // a) stag0101: slot 0 before the field recorder n_recorder#1, slot 1
     // before n_recorder#0 across the field; both strike theirs in the same
@@ -1390,12 +1522,16 @@ void own_talks(const std::filesystem::path& data) {
     // n_recorder#0 back and slot 0's scene never ended. Now talks wait for
     // each other (the original's one talk at a time): one starts, the other
     // member's strike only hits, and its talk runs after the first ended.
+    // Their sounds: the first run listens on slot 0's machine, the second on
+    // slot 1's (talk_sounds).
     {
         TalkTracker talks;
         std::uint64_t idle_at = 0;
         std::string seq0, seq1;
         bool idle = false;
+        Listening ear0, ear1;
         const auto act = [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            if (frame) ear0.step(engine);
             if (frame == 900) {
                 place_member(engine, 0, "V<482,50,136>/V<0,180,0>");
                 place_member(engine, 1, "V<-380,57,-209>/V<0,180,0>");
@@ -1420,13 +1556,17 @@ void own_talks(const std::filesystem::path& data) {
         check(seq0 == "SQ_WAIT" && seq1 == "SQ_WAIT" && idle, "own talks: both recorders back in SQ_WAIT, no scene and no hold left");
         TalkTracker again;
         const auto b = run_members(data, "stag0101", 2, 3200, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            if (!frame) engine.set_view_slot(1); // (presentation: slot 1's machine)
+            else ear1.step(engine);
             if (frame == 900) {
                 place_member(engine, 0, "V<482,50,136>/V<0,180,0>");
                 place_member(engine, 1, "V<-380,57,-209>/V<0,180,0>");
             }
             again.press(engine, frame, pads, 0b0011, 960);
         });
-        check(a == b, "own talks: a second engine agrees");
+        check(a == b, "own talks: a second engine agrees (on slot 1's machine)");
+        talk_sounds(ear0, talks, 0b0011, "own talks (recorders, slot 0's machine)");
+        talk_sounds(ear1, again, 0b0011, "own talks (recorders, slot 1's machine)");
     }
     // b) dngq5b1v (Trader Hole, very hard), the common FLAGFOLDER holds the
     // Strange Figurine (11) that Agumon#0 trades for a Mighty Talon (weapon
@@ -1435,9 +1575,11 @@ void own_talks(const std::filesystem::path& data) {
     // device folder, not slot 0's (the scripts name player 0: online that is
     // the talking member). Then slot 0 at Agumon and slot 1 at Guilmon at
     // once: one trade, the other talk after it finds no figurine any more.
+    // (The NPC talks' sounds: the run listens on the machine of `view`, talk_sounds.)
     const auto trader = [&](std::uint8_t talkers, const char* where1, std::array<std::size_t, 2>& devices, bool& got175_0, bool& got175_1,
-                            bool& figurine, bool& both) {
+                            bool& figurine, bool& both, int view, const std::string& what) {
         TalkTracker talks;
+        Listening ear;
         std::array<std::size_t, 2> before{};
         bool measured = false;
         run_members(
@@ -1448,6 +1590,8 @@ void own_talks(const std::filesystem::path& data) {
                 sys->flag_folder[11] = 1;
             },
             [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+                if (!frame) engine.set_view_slot(view);
+                else ear.step(engine);
                 auto* sys = engine.get<GameSystem>();
                 // The quest's opening message (slot 0, the leader's pad).
                 if (frame >= 320 && frame <= 640 && (frame - 320) % 80 < 3) pads[0].buttons = dw4::pad_button::a;
@@ -1471,12 +1615,14 @@ void own_talks(const std::filesystem::path& data) {
                 }
             });
         both = talks.both;
+        talk_sounds(ear, talks, talkers, what);
         return measured;
     };
     {
         std::array<std::size_t, 2> added{};
         bool got0 = false, got1 = false, figurine = true, both = false;
-        const bool ran = trader(0b0010, "V<-80,10,26>/V<0,180,0>", added, got0, got1, figurine, both);
+        const bool ran = trader(0b0010, "V<-80,10,26>/V<0,180,0>", added, got0, got1, figurine, both, 0,
+                                "own talks (NPC, slot 1 alone, slot 0's machine)");
         std::cout << "  dngq5b1v slot 1 trades alone: devices +" << added[0] << " / +" << added[1] << ", Mighty Talon " << got0 << " / " << got1
                   << ", figurine left " << figurine << '\n';
         check(ran && added[0] == 0 && added[1] == 1 && !got0 && got1 && !figurine,
@@ -1485,11 +1631,51 @@ void own_talks(const std::filesystem::path& data) {
     {
         std::array<std::size_t, 2> added{};
         bool got0 = false, got1 = false, figurine = true, both = false;
-        const bool ran = trader(0b0011, "V<80,10,26>/V<0,180,0>", added, got0, got1, figurine, both);
+        const bool ran = trader(0b0011, "V<80,10,26>/V<0,180,0>", added, got0, got1, figurine, both, 1,
+                                "own talks (NPC, both, slot 1's machine)");
         std::cout << "  dngq5b1v Agumon and Guilmon at once: devices +" << added[0] << " / +" << added[1] << ", at once " << both
                   << ", figurine left " << figurine << '\n';
         check(ran && !both && added[0] + added[1] == 1 && !figurine, "own talks: one figurine, one exchange (the talks wait for each other)");
     }
+}
+
+// SOUND PLAY's repeat lock online (803151B0: a sound effect of a name started
+// less than 49 999 998 ns of world time ago is ignored; fix-own-window-sound's
+// review): a member's own sound effect (started inside its scope, like its
+// window's) has its own lock, so it swallows neither another member's sound
+// of that name nor the instance's, which the other machines hear; it waits
+// for its own lock and the instance's (that sound plays on its machine too).
+// Two members in stag0101; CURSOR_MOVE played by slot 0's scope, slot 1's
+// scope and the instance (-1) at frame 600, each once more in that frame;
+// the instance and both scopes at 606; both scopes at 612. ('+' started.)
+void own_sound_locks(const std::filesystem::path& data) {
+    std::string got;
+    run_members(data, "stag0101", 2, 620, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>&) {
+        auto play = [&](int scope) {
+            auto* sound = engine.get<SoundManager>();
+            std::set<std::uint64_t> before;
+            for (const auto& held : sound->held_sounds()) before.insert(held.serial);
+            {
+                const Engine::SceneScope in(engine, scope);
+                const Messenger::PortOnly port(engine.messenger());
+                Packet packet;
+                packet.strings.emplace_back("CURSOR_MOVE");
+                engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", packet);
+            }
+            for (const auto& held : sound->held_sounds())
+                if (!before.contains(held.serial) && held.name == "CURSOR_MOVE" && held.owner == scope) return '+';
+            return '.';
+        };
+        std::vector<int> order;
+        if (frame == 600) order = {0, 1, -1, 0, 1, -1};
+        if (frame == 606) order = {-1, 0, 1};
+        if (frame == 612) order = {0, 1};
+        for (const int scope : order) got += play(scope);
+        if (!order.empty()) got += ' ';
+    });
+    std::cout << "  stag0101 repeat lock (slot 0, slot 1, instance): " << got << '\n';
+    check(got.starts_with("+++"), "own sound locks: a member's own sound swallows neither another member's nor the instance's (" + got + ")");
+    check(got == "+++... +.. ++ ", "own sound locks: each waits for its own lock, an own sound for the instance's too (" + got + ")");
 }
 
 // Gifts look at the partner's room when they are given (the review: two
@@ -1814,27 +2000,47 @@ void data_scenarios(const std::filesystem::path& data) {
         j.carry = carry_of("p_vmon", 4, "");
         j.point = 0;
         s6.plan = {j};
-        // A member's menu: still, START, then A (Equipment) / B / DOWN / A
-        // (Folder) / B / B (close), 120 frames apart.
-        auto menu_pad = [](std::uint64_t frame, std::uint64_t open, PadSample& pad) {
+        // A member's menu: still, then a press every 120 frames. Slot 0:
+        // START, A (Equipment), B, DOWN, A (Folder), B, B (close), B; slot 1
+        // another sequence (fix-own-window-sound's review: its window's sounds
+        // must not pass for slot 0's): START, DOWN, UP, DOWN, A (Folder), B, B
+        // (close), B. Slot 1's presses fall 80 frames after and 40 before slot 0's.
+        namespace pb = dw4::pad_button;
+        static constexpr std::array<std::uint32_t, 8> presses0 = {pb::start, pb::a, pb::b, pb::down, pb::a, pb::b, pb::b, pb::b};
+        static constexpr std::array<std::uint32_t, 8> presses1 = {pb::start, pb::down, pb::up, pb::down, pb::a, pb::b, pb::b, pb::b};
+        auto menu_pad = [](std::uint64_t frame, std::uint64_t open, const std::array<std::uint32_t, 8>& presses, PadSample& pad) {
             if (frame + 30 < open || frame > open + 900) return;
             pad = PadSample{};
             pad.connected = true;
-            static constexpr std::uint32_t presses[] = {dw4::pad_button::start, dw4::pad_button::a, dw4::pad_button::b, dw4::pad_button::down,
-                                                        dw4::pad_button::a,     dw4::pad_button::b, dw4::pad_button::b, dw4::pad_button::b};
             if (frame < open) return;
             const std::uint64_t t = frame - open;
-            if (t % 120 < 3 && t / 120 < std::size(presses)) pad.buttons = presses[t / 120];
+            if (t % 120 < 3 && t / 120 < presses.size()) pad.buttons = presses[t / 120];
         };
         s6.shape = [&](std::uint64_t frame, std::array<PadSample, 4>& pads) {
-            menu_pad(frame, open0, pads[0]);
-            menu_pad(frame, open1, pads[1]);
+            menu_pad(frame, open0, presses0, pads[0]);
+            menu_pad(frame, open1, presses1, pads[1]);
         };
+        // Each machine's sound: the recorded run is slot 0's, the second
+        // engine slot 1's (run_scenario's view slot).
+        std::array<Listening, 2> ears;
+        s6.listen = [&](Engine& engine) { ears[std::size_t(engine.view_slot() & 1)].step(engine); };
         struct Seen {
             bool own0{}, both{}, joined_in_menus{}, closed{}, control_back{}, one_moved{}, enemies_ran{}, copies{};
             dw4::engine::Vec3f one_at{};
             std::uint64_t enemies_at{};
         } seen;
+        // Every sound the game starts (fix-own-window-sound), with its first
+        // frame, the member it belongs to (the owners the output's filter
+        // reads, SoundManager::held_sounds) and whether an instance cursor (an
+        // original's, not a member's copy "name@slot") ran then.
+        struct Started {
+            std::uint64_t frame{};
+            std::string name;
+            int owner = -1;
+            bool instance_cursor{};
+        };
+        std::vector<Started> started;
+        std::set<std::uint64_t> started_serials;
         auto enemies = [](Engine& engine) {
             std::uint64_t h = 0;
             if (const auto* models = engine.get<ModelCtrlManager>())
@@ -1844,6 +2050,13 @@ void data_scenarios(const std::filesystem::path& data) {
             return h;
         };
         s6.observe = [&](Engine& engine, std::uint64_t frame) {
+            if (const auto* sound = engine.get<SoundManager>()) {
+                bool instance_cursor = false;
+                if (const auto* selects = engine.get<SelectCtrlManager>())
+                    for (const auto& open : selects->open_selects()) instance_cursor = instance_cursor || Engine::own_copy_slot(open.name) < 0;
+                for (const auto& held : sound->held_sounds())
+                    if (started_serials.insert(held.serial).second) started.push_back({frame, held.name, held.owner, instance_cursor});
+            }
             auto* models = engine.get<ModelCtrlManager>();
             const auto* one = models ? models->player(1) : nullptr;
             if (frame == open0 + 60) {
@@ -1884,8 +2097,93 @@ void data_scenarios(const std::filesystem::path& data) {
         check(seen.both, "own menus: two windows at once");
         check(seen.joined_in_menus && !a6.applied.empty() && a6.applied[0].frame < open1 + 120, "own menus: a member joins while both are open");
         check(seen.closed && seen.control_back, "own menus: both close, both players take their pads again");
-        const auto b6 = run_scenario(data, s6, &a6.applied);
-        check(compare(a6, b6, s6.name) == a6.fingerprints.size(), "own menus: the second engine agrees");
+        // The windows' sound effects (fix-own-window-sound, 2026-12-02, and
+        // its review): the cues of the window models' SE sets (beSeInfo: the
+        // frames' and the menu's WINDOW_OPEN / WINDOW_CLOSE, the cursor's
+        // CURSOR_MOVE / CURSOR_DECIDE / CURSOR_CANCEL) start for a member's own
+        // copies as for the originals and belong to that member, none of them
+        // to the instance. (Before, a copy "name@slot" found no SE set: an own
+        // window was silent on every machine, host, guest and alone.) A cursor
+        // sound of the instance comes only from an instance cursor (here the
+        // joiner's digivolution prompt, the shared overlay i_zzstchgwn).
+        // Each own sound answers a press of its own member: it starts within
+        // kReact frames after one (the two members' presses lie 40 frames
+        // apart at least, so a sound given to the other member fails), and
+        // each window moves its cursor as often as its member pressed DOWN or
+        // UP (slot 0 once, slot 1 three times).
+        constexpr std::uint64_t kReact = 36;
+        const std::array<std::uint64_t, 2> opens{open0, open1};
+        const std::array<const std::array<std::uint32_t, 8>*, 2> sequences{&presses0, &presses1};
+        auto answers = [&](int slot, std::uint64_t frame) {
+            const auto open = opens[std::size_t(slot)];
+            for (std::uint64_t k = 0; k < 8; ++k)
+                if (frame > open + 120 * k && frame <= open + 120 * k + kReact) return true;
+            return false;
+        };
+        std::array<int, 2> moves{};
+        for (int s = 0; s < 2; ++s)
+            for (const auto b : *sequences[std::size_t(s)]) moves[std::size_t(s)] += (b == pb::down || b == pb::up) ? 1 : 0;
+        std::array<std::set<std::string>, 2> own_names;
+        std::array<int, 2> own_moves{};
+        std::string strays;
+        int cursor_instance = 0, window_sounds = 0;
+        for (const auto& s : started) {
+            if (s.owner >= 0) {
+                ++window_sounds;
+                if (s.owner < 2 && answers(s.owner, s.frame)) {
+                    own_names[std::size_t(s.owner)].insert(s.name);
+                    if (s.name == "CURSOR_MOVE") ++own_moves[std::size_t(s.owner)];
+                } else {
+                    strays += " " + s.name + "@" + std::to_string(s.frame) + "/" + std::to_string(s.owner);
+                }
+            }
+            if (s.owner < 0 && s.frame >= open0 && s.frame < open1 + 1100 && s.name.starts_with("CURSOR_") && !s.instance_cursor) ++cursor_instance;
+        }
+        std::cout << "  window sounds (name@frame/owner):";
+        for (const auto& s : started)
+            if (s.frame >= open0 && s.frame < open1 + 1100 && (s.owner >= 0 || s.name.starts_with("CURSOR_") || s.name.starts_with("WINDOW_")))
+                std::cout << ' ' << s.name << '@' << s.frame << '/' << s.owner;
+        std::cout << "; " << window_sounds << " own sounds, " << cursor_instance << " cursor sounds of the instance without an instance cursor; moves "
+                  << own_moves[0] << " / " << own_moves[1] << '\n';
+        for (const char* cue : {"WINDOW_OPEN", "CURSOR_DECIDE", "CURSOR_CANCEL", "CURSOR_MOVE", "WINDOW_CLOSE"}) {
+            check(own_names[0].contains(cue), std::string("own menus: slot 0's window starts ") + cue + " as slot 0's own");
+            check(own_names[1].contains(cue), std::string("own menus: slot 1's window starts ") + cue + " as slot 1's own");
+        }
+        check(strays.empty(), "own menus: every own sound answers a press of its own member:" + strays);
+        check(own_moves == moves, "own menus: each window's cursor sounds follow its own member's presses (" + std::to_string(own_moves[0]) + " / " +
+                                      std::to_string(own_moves[1]) + " CURSOR_MOVE, pressed " + std::to_string(moves[0]) + " / " +
+                                      std::to_string(moves[1]) + ")");
+        check(cursor_instance == 0, "own menus: no own window's cursor sound belongs to the instance (heard on every machine)");
+        // The second engine is slot 1's machine (another view slot and
+        // listener: presentation only, the simulation stays equal).
+        const auto b6 = run_scenario(data, s6, &a6.applied, 1);
+        check(compare(a6, b6, s6.name) == a6.fingerprints.size(), "own menus: the second engine (slot 1's machine) agrees");
+        // Each machine's output (the real mixer, render -> mix_frame, with the
+        // owners the runs gave): slot 0's machine plays slot 0's window and the
+        // instance's sounds and leaves out slot 1's window, slot 1's the other
+        // way round; the window sounds each machine plays answer its own
+        // member's presses, its cursor moves as many as its member made. (A
+        // filter removed, or the members' sounds swapped, fails.)
+        for (int machine = 0; machine < 2; ++machine) {
+            const auto& ear = ears[std::size_t(machine)];
+            int own_heard = 0, other_dropped = 0, instance_heard = 0, heard_moves = 0;
+            const auto wrong = ear.verdicts(own_heard, other_dropped, instance_heard);
+            std::string foreign;
+            for (const auto& [serial, s] : ear.sounds) {
+                if (!s.heard || s.owner < 0) continue;
+                if (!answers(machine, s.frame)) foreign += " " + s.name + "@" + std::to_string(s.frame);
+                if (s.name == "CURSOR_MOVE") ++heard_moves;
+            }
+            const std::string m = "own menus: slot " + std::to_string(machine) + "'s machine";
+            std::cout << "  " << m << " (listener " << ear.listener << "): played " << own_heard << " own window sounds (" << heard_moves
+                      << " CURSOR_MOVE) and " << instance_heard << " of the instance, left out " << other_dropped << " of the other window\n";
+            check(ear.listener == machine, m + " listens as its member");
+            check(wrong.empty(), m + ": the output plays the instance's sounds and its own window's, leaves out the other's:" + wrong);
+            check(own_heard >= 5 && other_dropped >= 5 && instance_heard > 0, m + ": both windows' sounds reached its output");
+            check(foreign.empty(), m + ": every window sound it plays answers its own member's presses:" + foreign);
+            check(heard_moves == moves[std::size_t(machine)], m + ": it plays its own window's cursor moves (" + std::to_string(heard_moves) + ", pressed " +
+                                                                   std::to_string(moves[std::size_t(machine)]) + ")");
+        }
         const auto c6 = run_joiner(data, s6, a6);
         const auto m6 = compare(a6, c6, s6.name + " (joiner)");
         std::cout << "  joiner restored with both windows open: " << m6 << " steps equal after\n";
@@ -1993,6 +2291,7 @@ void data_scenarios(const std::filesystem::path& data) {
     // gifts look at the partner's room when given (the round 63 review).
     own_talks(data);
     own_gifts(data);
+    own_sound_locks(data);
 
     // 8. The transition steps take the pads of the barrier tick.
     transition_pads(data);

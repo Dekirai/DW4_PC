@@ -698,6 +698,12 @@ public:
     bool scenes_scoped() const;
     // The slot whose own window or scene runs right now (-1: none).
     int scene_scope() const { return scene_scope_; }
+    // The member whose own copy a window model's, cursor's or action's RAM
+    // name is ("name@slot", make_window_copy; -1: an original's name).
+    static int own_copy_slot(std::string_view name);
+    // The original's name of a copy's ("name@slot" -> "name"); an original's
+    // name as it is.
+    static std::string_view own_copy_source(std::string_view name);
     class SceneScope {
     public:
         // `slot` -1 leaves the scope (an unscoped delivery inside a scoped one).

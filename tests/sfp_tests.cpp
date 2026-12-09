@@ -13,6 +13,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -686,6 +687,78 @@ void mirror_restart() {
     check(same_sample, "The copied voice goes on at the sample it reached");
     check(same_end, "The copied voice runs out with the game's");
 }
+
+// The sound each voice of the audio's copy plays (Mirror::Tag, seamless co-op
+// 5.3: the output's filter by member): a copy made while a voice runs gives it
+// its sequence's tag; the game gives the sequence to another member's sound
+// while the first one's voice still rings out (SEQ_SET of a running sequence:
+// 0xB038 keys it off and takes it out of the sequence): that tail keeps the
+// first sound's tag, the new voice takes the new one.
+void mirror_tags() {
+    auto bytes = bank();
+    put16(bytes, 0x2f0 + 0x12, 0xFFF6); // request 1's split: a slow release (-1 dB per AX frame)
+    auto data = std::make_shared<sndf::BankData>();
+    data->bank = std::make_unique<sfp::Bank>(bytes);
+    for (std::size_t i = 0; i < data->bank->sample_count(); ++i) {
+        std::uint32_t loop = 0;
+        data->pcm.push_back(data->bank->decode(i, &loop));
+        data->loop_start.push_back(loop);
+    }
+    data->pcm[0].assign(6000, 0); // the one-shot of request 1: about 50 AX frames
+    const std::shared_ptr<const sndf::BankData> shared = data;
+    const sndf::Driver::Banks banks{shared};
+    constexpr std::int64_t kFrame = 2427840, kPhase = 1099812;
+    auto frame_time = [](std::int64_t g) { return kPhase + g * kFrame; };
+    sndf::Driver game;
+    std::uint32_t random = 1;
+    game.seq_set(4, 0xa9050100u, frame_time(1));
+    game.seq_play(4, frame_time(1));
+    std::int64_t g = 0;
+    for (; g <= 4; ++g) game.tick(g, frame_time(g), banks, random);
+    std::array<sndf::Mirror::Tag, sndf::Driver::kSeqs> tags{};
+    tags[4] = {7, 0};
+    sndf::Mirror mirror;
+    mirror.start(game, random, g - 1, 0, tags);
+    int first = -1;
+    for (int i = 0; i < sndf::Driver::kVoices; ++i)
+        if (mirror.driver().voices()[std::size_t(i)].used) first = i;
+    check(first >= 0 && mirror.voice_tag(first).serial == 7 && mirror.voice_tag(first).owner == 0,
+          "A copy made while a voice runs gives it its sequence's sound");
+    const std::uint32_t first_id = first >= 0 ? mirror.driver().voices()[std::size_t(first)].id : 0;
+    // The game gives sequence 4 to member 1's sound (play id 8).
+    sndf::Mirror::Call set{sndf::Mirror::Call::Kind::set, g - 1, 4, 0, 0xa9050100u, frame_time(g)};
+    set.tag = {8, 1};
+    mirror.record(set);
+    mirror.record({sndf::Mirror::Call::Kind::play, g - 1, 4, 0, 0, frame_time(g)});
+    game.seq_set(4, 0xa9050100u, frame_time(g));
+    game.seq_play(4, frame_time(g));
+    int both = 0, tails = 0, news = 0;
+    bool kept = true, taken = true;
+    for (; g <= 40; ++g) {
+        game.tick(g, frame_time(g), banks, random);
+        mirror.advance(g, 0, banks, frame_time);
+        bool old_rings = false, new_rings = false;
+        for (int i = 0; i < sndf::Driver::kVoices; ++i) {
+            const auto& v = mirror.driver().voices()[std::size_t(i)];
+            if (!v.used) continue;
+            const auto& tag = mirror.voice_tag(i);
+            if (v.id == first_id) {
+                old_rings = true;
+                ++tails;
+                kept = kept && tag.serial == 7 && tag.owner == 0 && v.seq == 0;
+            } else {
+                new_rings = true;
+                ++news;
+                taken = taken && tag.serial == 8 && tag.owner == 1 && v.seq == 4;
+            }
+        }
+        if (old_rings && new_rings) ++both;
+    }
+    std::cout << "  mirror tags: the tail and the new voice ring together in " << both << " frames\n";
+    check(both > 3 && tails > 3 && news > 3, "The first sound's tail rings beside the new sound");
+    check(kept, "The tail keeps the first sound's tag after its sequence went to another sound");
+    check(taken, "The new voice takes the new sound's tag");
+}
 } // namespace
 
 int main() {
@@ -703,6 +776,7 @@ int main() {
         ax_output();
         audio_timeline();
         mirror_restart();
+        mirror_tags();
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';
         return 1;
