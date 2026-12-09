@@ -7,14 +7,17 @@ namespace DW4Online.Domain.World;
 /// </summary>
 public static class WorldProtocol
 {
-    /// <summary>Round pause loadout's protocol: 52 (the client's START menu Weapon Slot is the Digi-Lab's loadout, with the swap
-    /// between sockets and the weapon package loaded at once, in a member's own status window too; the wire is round I1b's, but a
-    /// 51 client walks the original's pause Weapon Slot on the same sealed pads and would part from a 52 client, so the floor
-    /// refuses it with "Update required"). Round det51's was 51 (the client's simulation math is the original's MSL routines and
+    /// <summary>Release 0.2.4's protocol: 53 (round fix-ows: a member's own windows, the START menu's status window, NPC talks
+    /// and map recorders, play their sounds again as that member's own, with a repeat lock per member; the wire is round I1b's,
+    /// but a 52 client's tick state differs from a 53 client's after the first own-window sound, which the relay would count as
+    /// statehash mismatches, so the floor refuses it with "Update required"). Round pause loadout's was 52 (the client's START
+    /// menu Weapon Slot is the Digi-Lab's loadout, with the swap between sockets and the weapon package loaded at once, in a
+    /// member's own status window too; a 51 client walks the original's pause Weapon Slot on the same sealed pads; release
+    /// 0.2.3). Round det51's was 51 (the client's simulation math is the original's MSL routines and
     /// the Gekko arithmetic on every platform, so PCs and Android devices share an instance; a 50 client computes with its host
     /// libm), round I1b's 50 (the arrival prompt, go along, REPORT, HEADING's asked byte and the client's snapshot version 44;
     /// DW4Online 0.2.0), round I1's 49, round J's READY check 48.</summary>
-    public const int Version = 52;
+    public const int Version = 53;
 }
 
 /// <summary>The visibility of an instance (19.6.2): who may see and join it.</summary>

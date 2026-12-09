@@ -27,7 +27,7 @@ FAILURES = []
 INPUT, HEADING, BARRIER, SNAPSHOT, SNAPHASH, PONG, BYE = 0x01, 0x03, 0x04, 0x07, 0x08, 0x12, 0x13
 WELCOME, SEALED, BARRIER_OK, BARRIER_WAIT, STATE_DATA, PING = 0x80, 0x81, 0x84, 0x85, 0x86, 0x8B
 INSTANCE_INFO, WORLD_NOTICE = 0x95, 0x96
-PROTOCOL = 52  # the world's (SEAMLESS.md 19.18; 52 since round pause loadout, 51 since round det51, 50 since round I1b)
+PROTOCOL = 53  # the world's (SEAMLESS.md 19.18; 53 since release 0.2.4, 52 since round pause loadout, 51 since round det51, 50 since round I1b)
 # The settings block of protocol 49 (11 bytes): difficulty, camera, light, fast loading, rand seed u32, drops, enemies, zones.
 OWN_SETTINGS = bytes([0, 0, 1, 0]) + struct.pack("<I", 0) + bytes([0, 0, 0])
 

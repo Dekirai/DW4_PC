@@ -80,7 +80,17 @@ namespace dw4::game {
 // layout 3 (tick_state.cpp): the checkpoint's models' section without the
 // constant bytes the removed Data Overflow hitbox fields left in layout 2;
 // a 51 client's checkpoint (layout 2) is refused in the header anyway.
-inline constexpr std::uint32_t kOnlineProtocol = 52;
+// 53 release 0.2.4 (round fix-ows, docs/ROUND_FIX_OWS_NOTES.md): a member's
+// own windows (the START menu's status window, NPC talks, map recorders)
+// start their sounds again, as that member's own sounds, and SOUND PLAY's
+// 50 ms repeat lock is one per member for them (`CURSOR_MOVE@0`). Nothing on
+// the wire, in the tick layout (3) or in the snapshot changed, but the tick
+// state of a 52 client (its own windows silent, one lock for the instance)
+// differs from a 53 client's after the first own-window sound, which the
+// relay counts as statehash mismatches and suspect checkpoints: the server's
+// version gate and the relay's floor are 53, and a 52 client (0.2.3) gets
+// "Update required". LAN keeps 45: no LAN session has own windows.
+inline constexpr std::uint32_t kOnlineProtocol = 53;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

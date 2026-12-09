@@ -14,7 +14,7 @@
       "at": "after",
       "as": "admin",
       "path": "/api/v1/status",
-      "expect": "\"minimumProtocol\": ?52"
+      "expect": "\"minimumProtocol\": ?53"
     }
   ],
   "clients": [

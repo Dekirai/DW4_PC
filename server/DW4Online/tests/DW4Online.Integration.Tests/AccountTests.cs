@@ -454,13 +454,13 @@ public class AccountTests
     [DbFact]
     public async Task Status_health_and_version_gate()
     {
-        // (Play:MinimumProtocol 41 configured: the world's floor in code, 52 since round pause loadout, is what counts and what /status announces.)
+        // (Play:MinimumProtocol 41 configured: the world's floor in code, 53 since release 0.2.4, is what counts and what /status announces.)
         await using var host = await TestHost.StartAsync(new() { ["Play:MinimumProtocol"] = "41", ["Play:CurrentProtocol"] = "41", ["Service:Motd"] = "Hello" });
         var status = await (await host.Client().GetAsync("/api/v1/status")).Json();
         Assert.Equal("DW4Online", status.GetProperty("service").GetString());
         Assert.Equal(PropsVersion(), status.GetProperty("version").GetString()); // what the operator checks after an update
-        Assert.Equal(52, status.GetProperty("client").GetProperty("minimumProtocol").GetInt32());
-        Assert.Equal(52, status.GetProperty("client").GetProperty("currentProtocol").GetInt32());
+        Assert.Equal(53, status.GetProperty("client").GetProperty("minimumProtocol").GetInt32());
+        Assert.Equal(53, status.GetProperty("client").GetProperty("currentProtocol").GetInt32());
         Assert.Equal("Hello", status.GetProperty("motd").GetString());
         var health = await (await host.Client().GetAsync("/health")).Json();
         Assert.Equal(DW4Online.Data.Migrations.Migrator.LoadEmbedded()[^1].Version, health.GetProperty("schema").GetInt32());
@@ -477,7 +477,11 @@ public class AccountTests
         var unreleased = await host.Client().PostAsJsonAsync("/api/v1/auth/login", new { username = "Oldie", password = "a decent password", protocol = 51 });
         Assert.Equal(HttpStatusCode.UpgradeRequired, unreleased.StatusCode);
         Assert.Equal("client_outdated", await unreleased.ProblemCode());
-        var current = await host.Client().PostAsJsonAsync("/api/v1/auth/login", new { username = "Oldie", password = "a decent password", protocol = 52 });
+        // (Release 0.2.4: a 0.2.3 client, protocol 52, too.)
+        var published = await host.Client().PostAsJsonAsync("/api/v1/auth/login", new { username = "Oldie", password = "a decent password", protocol = 52 });
+        Assert.Equal(HttpStatusCode.UpgradeRequired, published.StatusCode);
+        Assert.Equal("client_outdated", await published.ProblemCode());
+        var current = await host.Client().PostAsJsonAsync("/api/v1/auth/login", new { username = "Oldie", password = "a decent password", protocol = 53 });
         Assert.Equal(HttpStatusCode.OK, current.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await host.Client().GetAsync("/")).StatusCode); // the website renders
     }

@@ -96,11 +96,11 @@ public class WorldDomainTests
     {
         var gate = new VersionGate(new PlayOptions { MinimumProtocol = configured });
         Assert.Equal(WorldProtocol.Version, gate.MinimumProtocol);
-        foreach (var old in new int?[] { null, 1, 46, 47, 48, 49, 50, 51 })
+        foreach (var old in new int?[] { null, 1, 46, 47, 48, 49, 50, 51, 52 })
             Assert.Equal(ErrorKind.Outdated, gate.Check(old, "0.60.0")?.Kind);
-        Assert.Null(gate.Check(52, "0.60.0"));
-        Assert.Null(gate.Check(new PlayContext { Protocol = 52 }));
-        Assert.Equal(52, gate.Check(51, null)!.Extra!["minimumProtocol"]);
+        Assert.Null(gate.Check(53, "0.60.0"));
+        Assert.Null(gate.Check(new PlayContext { Protocol = 53 }));
+        Assert.Equal(53, gate.Check(52, null)!.Extra!["minimumProtocol"]);
         Assert.Equal(60, new VersionGate(new PlayOptions { MinimumProtocol = 60 }).MinimumProtocol);
     }
 
