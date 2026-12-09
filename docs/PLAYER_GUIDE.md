@@ -515,9 +515,9 @@ function, which is now the swap in the list above. The rest of that help
 is still right.
 
 **Playing together.** Every machine of a LAN or online game needs this
-release: an older game reads the same button presses in these menus
-differently, so the LAN version (45) and the online protocol (52) went up
-with it (see [LAN and direct play](#lan-and-direct-play) and
+release or a newer one: an older game reads the same button presses in these
+menus differently, so the LAN version (45) and the online protocol (52) went
+up with it in 0.2.3 (the online protocol is 53 since 0.2.4; see [LAN and direct play](#lan-and-direct-play) and
 [Requirements and messages](#requirements-and-messages)). Save states saved
 by an older release whose recorded presses walked through these menus may
 replay differently; the game says so when it loads one.
@@ -911,7 +911,9 @@ and returns to the title.
 **Menus do not pause.** Everyone plays for themselves as in an online game:
 the status window (START), NPC talks and the map recorders in fields and
 dungeons are the member's own - they open on that member's screen only (the
-others see "Kim is in the menu" or "Kim is talking" over the name tag),
+others see "Kim is in the menu" or "Kim is talking" over the name tag), their
+sounds (the cursor, choosing, opening and closing) play on that member's
+machine only (since 0.2.4; before, these windows were silent online),
 several members can have their menus open at once, and they pause nothing:
 enemies, generators, the other members, timers and music run on, and a member
 in a menu stands still and can be hit. Only one NPC talk runs in a stage
@@ -953,10 +955,11 @@ shown on the server's website with their rarity.
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
 - Online play needs the same game release on every machine: a release older
-  than the server's protocol gets "Update required" (since this release the
-  online protocol is 52, since the Weapon Slot of the START menu equips from
-  the Device Folder; release 0.2.1 and earlier play protocol 50 and cannot
-  meet it). The Android version plays online, LAN and the cloud
+  than the server's protocol gets "Update required" (since this release,
+  0.2.4, the online protocol is 53, since your own windows online play their
+  sounds; 0.2.3 played 52, since the Weapon Slot of the START menu equips
+  from the Device Folder, and 0.2.1 and earlier protocol 50: none of them
+  can meet it). The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -1064,8 +1067,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does. This release plays LAN version
-  45 (the START menu's Weapon Slot equips from the Device Folder); a game of
-  LAN version 43 or 44 is answered with the update text above.
+  45 (the START menu's Weapon Slot equips from the Device Folder), as 0.2.3
+  does: 0.2.3 and 0.2.4 play LAN games together. A game of LAN version 43 or
+  44 is answered with the update text above.
 
 ## Content mods
 

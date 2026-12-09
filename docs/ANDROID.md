@@ -92,6 +92,14 @@ owner's Thor, which has debug test builds, changes to it once with a backup
 and an uninstall (RELEASE.md section 4, README's *Android* section: "Once, if
 you had a test build"); every later release installs over it as an update.
 
+**Release 0.2.4** (round int-024, docs/ROUND_INT_024_NOTES.md: the own
+windows' sounds online, docs/ROUND_FIX_OWS_NOTES.md) is the first update of
+the published APK: `DW4_PC-0.2.4-android-arm64.apk`, the game 0.49.0,
+versionCode 490000, arm64-v8a, online protocol 53 and LAN protocol 45 (as
+0.2.3: the LAN simulation is unchanged), signed with the same release key,
+so it installs over 0.2.3 with `adb install -r` (or opened on the device) and
+keeps the app's folder; never an uninstall.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
@@ -180,12 +188,13 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
-N`) for a rebuild of the same version. 0.48.0 is 480000 (0.47.0, the
-unpublished 0.2.2 draft's, was 470000). Any change of the version happens in
-`CMakeLists.txt` only. The release number of the packages follows the server
-(`server/DW4Online/Directory.Build.props`, 0.2.3: the APK is
-`DW4_PC-0.2.3-android-arm64.apk`), the game shows its own version (0.48.0:
-the versionName, the start-up line, the online client's version).
+N`) for a rebuild of the same version. 0.49.0 is 490000 (0.48.0, release
+0.2.3's, was 480000; 0.47.0, the unpublished 0.2.2 draft's, 470000). Any
+change of the version happens in `CMakeLists.txt` only. The release number of
+the packages follows the server (`server/DW4Online/Directory.Build.props`,
+0.2.4: the APK is `DW4_PC-0.2.4-android-arm64.apk`), the game shows its own
+version (0.49.0: the versionName, the start-up line, the online client's
+version).
 
 ## Building
 
