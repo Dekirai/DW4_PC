@@ -165,9 +165,12 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    import, the PAL import of a PS2 PAL image from `Download/` by F1 > General
    and by the first start's offer, the pause loadout and the quick equip with
    the device's Y picture, LAN with a PC; docs/ROUND_INT_023_NOTES.md 8.4; for
-   0.2.4: the update keeps the app's files, LAN with a PC, then online with a
-   PC in one instance: each one's START menu, an NPC talk and a map recorder
-   sound on its own machine and not on the other; docs/ROUND_INT_024_NOTES.md),
+   0.2.4: the update keeps the app's files and LAN with a PC before the
+   server update; online with a PC in one instance right after it, before
+   the GitHub release: each one's START menu and the talk window of an NPC
+   talk and of a map recorder sound on its own machine and not on the other,
+   while the recorder's own opening and closing and the strike that starts a
+   talk are the instance's, heard on both; docs/ROUND_INT_024_NOTES.md 6),
    best before the server update, and online play right after it. The run's
    det gates start `dw4_det` on the emulator, never the app, and an APK
    players have cannot be taken back: a problem found here is fixed by a new

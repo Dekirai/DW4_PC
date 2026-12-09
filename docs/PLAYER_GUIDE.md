@@ -913,7 +913,9 @@ the status window (START), NPC talks and the map recorders in fields and
 dungeons are the member's own - they open on that member's screen only (the
 others see "Kim is in the menu" or "Kim is talking" over the name tag), their
 sounds (the cursor, choosing, opening and closing) play on that member's
-machine only (since 0.2.4; before, these windows were silent online),
+machine only (since 0.2.4; before, these windows were silent online; a map
+recorder's own opening and closing and the strike that starts a talk are the
+stage's sounds, which everyone in the instance hears),
 several members can have their menus open at once, and they pause nothing:
 enemies, generators, the other members, timers and music run on, and a member
 in a menu stands still and can be hit. Only one NPC talk runs in a stage
