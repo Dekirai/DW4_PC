@@ -10,7 +10,9 @@ into main.
 | --- | --- |
 | 8e276201 | trace only: DW4_TRACE_SOUND names every started sound's owner ("owner N", -1 the instance's) and logs once per sound when this machine's output leaves one out ("mix drops ..."); the build of this commit is the "before" build of every comparison below |
 | bc3e83e7 | the fix (section 3), the ctest, SEAMLESS.md 5.3's picture-and-sound paragraph |
-| after it | the online scenarios OWS1 and OWS2, these notes |
+| ad138309 | the online scenarios OWS1 and OWS2, these notes |
+| 3f8e9535 | the review's findings (section 8): a repeat lock per member, the output's filter by the sound a voice started for (`sndf::Mirror::Tag`), the tests through the real mixer |
+| after it | section 8 of these notes |
 
 ## 2. The reproduction
 
@@ -154,9 +156,86 @@ ship with it (the drafts rebuilt) without a protocol bump.
 - The sfp voice filter reads the game's current sfp entry, while the audio's copy of the SNDF plays a few frames
   behind: the tail of a sound whose entry the game already freed keeps that entry's last owner (correct, seen as the
   two extra drops in OWS1), but a tail whose entry a new sound of another owner took at once follows the new owner for
-  those frames. Inaudible in the runs; the exact fix would carry the owner through `sndf::Mirror`'s calls.
+  those frames. Inaudible in the runs; the exact fix would carry the owner through `sndf::Mirror`'s calls. (Done in
+  3f8e9535, section 8.)
 - The repeat guard of SOUND PLAY (a sound effect of the same name within 50 ms is ignored, `se_recent_`) is one for the
   whole instance: two members' windows playing the same sound within three frames give the second member none. As the
-  original (one window at a time); not changed.
+  original (one window at a time); not changed. (Changed in 3f8e9535, section 8: a lock per member.)
 - NPC talks and map recorders (own scenes) take the same code path; no run of one here. The Android build carries
-  the same engine code; no APK was built (no device test here).
+  the same engine code; no APK was built (no device test here). (Both tested in the ctest since 3f8e9535, section 8.)
+
+## 8. The review's findings (3f8e9535)
+
+Each finding was checked against the code before a change; all four are real, none was skipped.
+
+| Finding | Verdict | Fix |
+| --- | --- | --- |
+| a. The ctest does not test the output: it fed `heard_here` the owners itself, so a swapped slot or a removed filter in `mix_frame` passed | real: scenario 6 called `heard_here` directly, no test ran `mix_frame` online | the tests render through the real mixer (below) |
+| b. SOUND PLAY's 50 ms repeat lock (`se_recent_`) is one for the instance | real (section 7 had left it): two members' sounds of one name within three frames gave the second none, and an own sound swallowed an instance sound the other machines hear | a lock per member |
+| c. No test of the NPC talks and map recorders | real: no run of either | ctest cases for both |
+| d. The filter should carry the owner through `sndf::Mirror` | real, and worse than section 7 said: a SEQ_SET of a running sequence (0xB038) keys its voices off and sets their sequence to 0, so the filter (which looked at sequences 4.. only) played every such tail on every machine; a tail whose sfp entry another member's sound took followed the new owner | `sndf::Mirror::Tag` |
+
+**b. The repeat lock** (`SoundManager::play`, src/engine/managers_core.cpp): a member's own sound effect (started inside
+its scope or for its own copies, `sound_owner` >= 0) is locked under `name@slot`; it waits for the instance's lock of
+the name (that sound plays on its machine too) and its own, and never swallows another member's sound or the
+instance's. The instance's sounds keep the original's lock by the plain name, so offline, LAN and the hubs (no own
+sounds there) are bit for bit as before (det.sh, the repro, the LAN loopback below). `se_recent_` is already a map by
+string in the tick state, so the **tick layout stays 3**. Online the tick state changes after the first own sound
+(`CURSOR_MOVE@0` instead of `CURSOR_MOVE`), so a build with it and one without disagree on the state hash: protocol 53
+in the next stage (no protocol or version bump here).
+
+**d. The sound of a voice** (include/dw4/sndf.hpp, src/sndf.cpp): `Mirror::Call` carries a `Tag` (the play id and the
+member) with each recorded SEQ_SET; the copy keeps each sequence's tag and every voice takes the tag its sequence had
+when the voice started (by `Voice::id`, the allocation), and keeps it to its end. A fresh copy takes the tags of the
+sfp entries the game holds (a freed entry keeps its owner). `mix_frame` decides per voice by the voice's tag. Only the
+audio's copy reads the tags; the game's driver, the tick state and the wire are unchanged.
+
+**a and c. The tests** (tests/online_tests.cpp, tests/sfp_tests.cpp):
+
+- `Listening`: after every step the engine's audio is rendered as the online client renders it (one field of samples
+  through `SoundManager::render`, as `GameEngineLink::advance_music`), with the owners the run gave and the engine's
+  view slot as the listener. `SoundManager::keep_output_sounds` notes the output's verdict on each sound where it is
+  made: "played" after its samples went into the mix, "left out" where the filter skips it. Every sound must be
+  played on its member's machine (and the instance's everywhere) and left out on the other's, never both.
+- Own menus (scenario 6): slot 0 presses START A B DOWN A B B B from frame 1500, slot 1 START DOWN UP DOWN A B B B
+  from 1700, 120 frames apart, so the windows differ in sequence and timing. Each own sound must answer a press of its
+  own member within 36 frames (the cursor moves 1 / 3). The run is made twice, heard from slot 0's machine and from
+  slot 1's (rendering is presentation: the fingerprints of both runs agree). Slot 0's machine plays 18 own window
+  sounds (1 CURSOR_MOVE) and 256 of the instance and leaves out 14 of the other window; slot 1's machine 14 (3
+  CURSOR_MOVE), 256, and leaves out 18.
+- Own talks: the two map recorders of stag0101 (talks 1021-1304 and 1321-1544), heard from both machines: each talk's
+  WINDOW_OPEN, CURSOR_DECIDE (4 / 3) and WINDOW_CLOSE are its member's, played on its machine and left out on the other;
+  the recorder's own WINDOW_OPEN2 / WINDOW_CLOSE2 and the PC_SUBURI sounds are the instance's and played on both. The
+  NPC trades of dngq5b1v: slot 1 trading alone, heard from slot 0's machine (its 6 left out), and both members at
+  once, heard from slot 1's machine (slot 0's 6 left out, slot 1's 4 played). No own sound outside its member's talk.
+- `own_sound_locks`: CURSOR_MOVE played by slot 0's scope, slot 1's scope and the instance at one frame (each twice),
+  again 6 frames later (instance first) and again 6 frames after that: `+++... +.. ++` (each starts once; an own sound
+  waits for the instance's lock; after the 50 ms both own locks are free).
+- sfp `mirror_tags`: a long sound of entry 4 tagged {7, slot 0}, then the game gives sequence 4 a new sound {8, slot
+  1}: the tail keeps {7, 0} with sequence 0 beside the new voices' {8, 1} for 36 frames.
+- Mutation checks (local, each mutant built, run and restored): the member's slot swapped in `sound_owner` fails 25
+  checks; the filter removed (streams and voices) 16; a filter that notes "left out" but mixes all the same 10; the
+  lock by name only 2; a tail that takes its sequence's current tag fails the sfp test.
+
+**Checks (3f8e9535)**:
+
+- **Builds**: `rel` (game md5 `84ec1a7b`) and `dev` (`327b7b52`), no errors; no new warning (C4996 getenv,
+  assets.cpp's C4457 and button_art.cpp's C4244 as before).
+- **ctest** (`dev`, `-j1`): 74 of 74; online 40,294 checks, sfp 3,320 checks.
+- **det.sh** twice (`rel`): every run 20 lines, md5 `4004f056`, audio `396cb219`.
+- **The repro** (section 2, the dev build): the sound traces and fingerprints of off, solo, duo0, duo1 and hub are
+  line for line those of bc3e83e7; audio off / solo / duo0 `75d55e30`, duo1 `14fc9239` as before.
+- **LAN loopback** (`lan_ows.sh`): 40 fingerprint lines md5 `4d17168b` on host and guest, final fingerprint
+  `cba8128773cc91ce`, 52 sound lines each, 0 differing from the first fix's run, audio `74784727` on both, no drop.
+- **Online loopback** (`DW4_TRACE_SOUND`, `DW4_AUDIO_MIX`, protocol 52): **OWS1, OWS2 and PL1 passed** (3 of 3).
+  OWS1: each machine starts a's 19 window sounds (owner 0) and b's 19 (owner 1); a's output leaves out b's 19, b's
+  output a's 19, each once and named, none of its own (the two extra tail drops of section 5 are gone: a tail is its
+  sound's); a+b 3180 ticks with equal fingerprints. OWS2: a's 19 own sounds, nothing left out. PL1: a's 41 own window
+  sounds, none left out on a, all 41 left out on b; 4020 ticks equal. No statehash mismatch.
+
+**0.2.1**: both bugs of b and d are in 0.2.1 already (`se_recent_[name]` and the filter by the entry's current owner,
+v0.2.1 managers_core.cpp:1648 / 2084), for the sounds started inside an own scene (talks, recorders); the window sounds
+themselves were silent there (section 6).
+
+**Left**: protocol 53 (server and client) for the tick state change of b, next stage. A real-hardware listen with two
+machines (the loopback runs are hidden and muted, the output checked by traces and dumps).
