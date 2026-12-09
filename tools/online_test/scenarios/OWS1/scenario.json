@@ -1,0 +1,28 @@
+{
+  "desc": "the own window's sound effects (fix-own-window-sound): a (the instance's host: first into stag0101) and b (its guest) together in stag0101; a opens its own status window, moves the cursor and opens and leaves pages while b plays on beside it, then b does the same while a plays on; DW4_TRACE_SOUND on both machines shows which sound effects the windows start and whether this machine's mixer plays them (DW4_AUDIO_MIX: the mixer runs without a device): every window's sounds on its own member's machine, none on the other's",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 60000,
+  "timeout": 1000,
+  "min_shared_ticks": 0,
+  "env": {
+    "DW4_TRACE_SOUND": "1",
+    "DW4_AUDIO_MIX": "1"
+  },
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k5",
+      "start": 3,
+      "seed_story": true
+    }
+  ]
+}

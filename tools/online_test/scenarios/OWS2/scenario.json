@@ -1,0 +1,21 @@
+{
+  "desc": "the own window's sound effects alone (fix-own-window-sound): a opens its status window in the lobby (a hub stage: the original window) and then alone in stag0101 (a one-member instance: its own window), moving the cursor and opening and leaving pages each time; DW4_TRACE_SOUND shows the sound effects and whether the mixer plays them (DW4_AUDIO_MIX)",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 40000,
+  "timeout": 800,
+  "min_shared_ticks": 0,
+  "env": {
+    "DW4_TRACE_SOUND": "1",
+    "DW4_AUDIO_MIX": "1"
+  },
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0
+    }
+  ]
+}
