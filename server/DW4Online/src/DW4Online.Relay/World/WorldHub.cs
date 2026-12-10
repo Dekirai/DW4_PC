@@ -57,6 +57,13 @@ public sealed partial class RoomHub
     public Action<ReportRequest>? Reports { get; set; }
     /// <summary>Runs the computation of the presence selection off the lock (the relay: the thread pool); null: at once (tests).</summary>
     public Func<Func<Dictionary<HubMember, PresenceChoice>>, Task<Dictionary<HubMember, PresenceChoice>>>? SelectionRunner { get; set; }
+    /// <summary>The planned stop's seconds left when a member connects (DW4Online 0.2.5, the server's PlannedStop): 1..600 sends that
+    /// member one WORLD_NOTICE server restart after its INSTANCE_INFO; null or anything else sends nothing. Called under the hub lock:
+    /// it must not wait for the hub (it takes only the planned stop's own lock).</summary>
+    public Func<uint?>? RestartIn { get; set; }
+
+    /// <summary>The longest countdown a member is told about in the game ("Server restart in 600 s."): the client prints seconds.</summary>
+    public const uint MaxRestartNoticeSeconds = 600;
 
     public WorldHubOptions WorldOptions => _world;
     /// <summary>This hub's run (16 hex digits, random): wids count from 1 again in every run (a server restart, a rebuilt hub), so the
@@ -194,9 +201,33 @@ public sealed partial class RoomHub
             MarkInfoDirty(world);
         }
         SendInfo(m, now);
+        // A member that connects (or reconnects) during a planned stop's countdown hears how long is left (DW4Online 0.2.5).
+        if (RestartIn?.Invoke() is { } rest and > 0 and <= MaxRestartNoticeSeconds)
+            peer.Send(Notice(m, WorldNoticeKind.ServerRestart, null, rest, ""));
         Note("connect", inst, ("member", m.Id), ("account", m.AccountId), ("resumed", resumable), ("wid", m.World?.Wid ?? 0));
         return m;
     }
+
+    /// <summary>
+    /// The planned stop's notice (DW4Online 0.2.5): WORLD_NOTICE server restart (kind 12, member 0, argument = seconds left) to every
+    /// connected member, wherever it is (title, home, an instance); every 0.2.x client shows "Server restart in N s." for 5 s. Members
+    /// without a connection get nothing and nothing is kept for them (a reconnect during the countdown hears the rest from
+    /// <see cref="RestartIn"/>). Returns how many were told.
+    /// </summary>
+    public int TellRestart(uint seconds)
+    {
+        var told = 0;
+        foreach (var m in _members.Values)
+        {
+            if (m.Peer is not { } peer) continue;
+            peer.Send(Notice(m, WorldNoticeKind.ServerRestart, null, seconds, ""));
+            told++;
+        }
+        return told;
+    }
+
+    /// <summary>The members connected now (the planned stop warns only when there are any).</summary>
+    public int ConnectedMembers => _members.Values.Count(m => m.Peer is not null);
 
     private void ApplyAdmit(HubMember m, HubAdmit a)
     {

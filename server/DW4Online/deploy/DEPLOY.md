@@ -802,6 +802,17 @@ re-encodes the text and silently turns every non-ASCII character into `?` (the r
    with `server_restart` at the next start). The service reads its settings only when it starts, so `Service:Motd` or
    `Service:Maintenance` (no new rooms) take effect only after a restart: announce elsewhere, or set them for a
    restart some time before the update.
+
+   **The players are warned in the game** (since release 0.2.5, section 9.7): with players online, `Stop-Service
+   DW4Online` (and `Restart-Service`) tells them "Server restart in 60 s." (then 30 s and 10 s) and stops 60 s later
+   (`Service:StopWarningSeconds`, section 10); `Stop-Service` waits for it and prints `WARNING: Waiting for service
+   'DW4Online (DW4Online)' to stop...` meanwhile. With nobody online it stops at once, as before. For a longer warning,
+   announce the stop on the website a while before: *Admin > Server* (admins only), *Announce stop* with the minutes (1
+   to 60). Every page of the website then shows the time, the players see "Server restart in N s." from 600 s on, new
+   players cannot enter during the last minute, and at that time the service stops by itself and stays stopped (it is
+   not restarted by the service's restart actions). `(Get-Service DW4Online).WaitForStatus('Stopped')` waits for it; the
+   `Stop-Service` line below then finds it stopped. *Cancel the stop* on the same page takes an announcement back (the
+   players are not told; the website's banner goes). Release 0.2.4 and older have no warning: their stop cuts at once.
 2. In an elevated PowerShell, with the new zip on the server (for example `C:\Users\Administrator\Desktop\DW4Online-<version>.zip`;
    XAMPP's MariaDB: add `-MariaDbBin <XAMPP>\mysql\bin -DumpExe mysqldump.exe` to the backup line; HTTPS on 8443: the
    last line with `:8443`):
@@ -1230,7 +1241,59 @@ rollback (swap `app` and `app.previous`; no restore, no migration ran) **with th
 server, but still plays LAN games with 0.2.4 (no LAN session has own windows; the LAN simulation is 0.2.3's,
 docs/ROUND_INT_024_NOTES.md).
 
+### 9.7 Release 0.2.5 (server only): the restart warning, no protocol change, no migration
+
+Release 0.2.5 is a server release alone: the game stays at 0.2.4 (the game 0.49.0, online protocol 53, LAN protocol 45),
+there is no new Windows zip or APK, and players update nothing. The 0.2.4 game already shows the relay's restart notice
+("Server restart in N s.", the toast of every notice); until now no server sent it. What 0.2.5 adds (section 8 step 1,
+section 10, the server README's "Planned stops"):
+
+- A service STOP while players are online warns them first: `Service:StopWarningSeconds` (60; 0 = stop at once as
+  before; at most 600). Nobody online, or a Windows restart: at once, as before.
+- *Admin > Server* on the website (admins only) and its API twin `GET /api/v1/admin/server`, `POST` / `DELETE
+  /api/v1/admin/server/stop`: a stop in 1 to 60 minutes; at that time the service stops in order and stays stopped
+  until `Start-Service`. Audited (`server_stop_announced`, `server_stop_cancelled`, in *Admin > Audit*).
+- During a countdown: the in-game notices at 600, 300, 120, 60, 30 and 10 s (and the rest to a player who connects
+  meanwhile), a banner on every website page, `"restart": {"at": ..., "seconds": ...}` in `/api/v1/status`, and in the
+  last 60 s *Play* answers "The server restarts in a moment. Try again in a few minutes." (a player who lost his
+  connection still reconnects).
+- At the stop itself nothing changes: the relay closes the connections (the games reconnect when the server is back and
+  go home from a field with "The instance has ended.", or "The server restarted. Back on your own story." when the new
+  process gave the game another member number), the stories are saved, then STOPPED. Online characters are saved by
+  the games at a stage change, a save or when leaving: the warning gives the players the time to reach an exit or the
+  save room. A co-op player still waits with "Connection lost, reconnecting..." until the server is back (a game change
+  for the next client release).
+
+**The settings.** Nothing to change: `Play:MinimumProtocol` and `Play:CurrentProtocol` stay **53**,
+`Play:CurrentClientVersion` and `Play:MinimumClientVersion` stay **"0.49.0"** (0.2.4's values, section 9.6). There is no
+migration (the schema stays 14). `Service:StopWarningSeconds` is needed in `config\appsettings.Production.json` only for
+another value than 60 (the production example lists it).
+
+**The update** is section 8 with the zip `DW4Online-0.2.5.zip`. The running 0.2.4 cannot warn yet, so this one stop
+cuts at once: announce it elsewhere beforehand (Discord), or pick a moment with nobody online (*Admin > Instances*). After
+the start: `migrate` printed "The database schema is current.", `/api/v1/status` says `"version":"0.2.5"`,
+`"minimumProtocol":53` and `"restart":null`. A check that stops nothing: *Admin > Server* shows "Players online: N.";
+*Announce stop* with 60 minutes shows the banner on the home page (no player sees anything in the game before the last
+600 s), then *Cancel the stop* removes it; *Admin > Audit* lists both rows.
+
+**The way back** is section 8's rollback: swap `app` and `app.previous` (no restore: no migration ran) and start. The
+settings stay as they are (0.2.4 ignores `Service:StopWarningSeconds`); the audit rows of 0.2.5's announcements stay in
+the database and do not show in 0.2.4's audit list. Back on 0.2.4 a stop cuts at once again.
+
 ## 10. Operating notes
+
+- Planned stops (section 9.7, since release 0.2.5): `Service:StopWarningSeconds` (60) is the warning of a service STOP
+  while players are online. `Stop-Service` and `Restart-Service` wait for it (`Restart-Service` then starts the service
+  again); `sc.exe stop` returns at once with STOP_PENDING while the countdown runs; `net stop` and the Services console
+  may report that the service did not stop in time although the countdown goes on and the service stops at its end
+  (`Get-Service DW4Online` shows `StopPending`, then `Stopped`). A second STOP during the countdown changes nothing.
+  `0` restores the instant stop. A Windows restart (Windows Update) does not wait; a restart in the middle of a
+  countdown ends the process without the ordered stop, and the games reconnect afterwards as after a crash. The
+  website's *Admin > Server* announces a stop in 1 to 60 minutes, replaces an announcement or cancels it; a `Stop-Service`
+  countdown cannot be cancelled, and a STOP during an announcement takes the sooner of its 60 s and the announced time.
+  At an announced time the service stops in order and stays stopped (the restart actions do not run): `Start-Service
+  DW4Online` after the update. The log shows `Planned stop announced by account N ...`, `Service control STOP: warning
+  60 s (N players online)` and `Planned stop: stopping now`; the website's *Admin > Audit* the announcements.
 
 - The online world (section 9.2, SEAMLESS.md 19): `World:DataHashes` (empty: any game data plays), `World:RankedDataHashes`
   (empty: every game data counts for achievements), `World:HistoryDays` (90: how long `instance_history` keeps an
@@ -1260,7 +1323,7 @@ docs/ROUND_INT_024_NOTES.md).
   from a checkpoint at its check tick, SEAMLESS.md 6.13.5, 49 since release 0.1.7: the online world, section 9.2): older
   clients are asked to update. From 49 on the code refuses anything below 49 whatever the file says (`/api/v1/status`
   announces the effective minimum); keep both at the production example's values (53 since release 0.2.4, the own
-  windows' sounds, section 9.6; 52 in release 0.2.3, round pause loadout, section 9.5; 51 in round det51, section 9.4,
+  windows' sounds, section 9.6, kept by the server release 0.2.5, section 9.7; 52 in release 0.2.3, round pause loadout, section 9.5; 51 in round det51, section 9.4,
   never on a server) until a release names a higher one.
 - Friends and blocks (section 9.1, SEAMLESS.md 19.11): the limits per account in `Friends:*` (`RequestsPerHour` 20,
   `RequestsPerDay` 100, `MaxPendingOut` 50, `MaxPendingIn` 100, `MaxFriends` 200, `MaxBlocks` 500, `RequestDays` 30)

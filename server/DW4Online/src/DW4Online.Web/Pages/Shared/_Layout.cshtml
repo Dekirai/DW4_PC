@@ -1,4 +1,5 @@
 @inject ServiceOptions Service
+@inject DW4Online.Domain.Abstractions.IServerStop ServerStop
 @{
     var session = Context.WebSession();
     var title = ViewData["Title"] as string;
@@ -41,6 +42,12 @@
         </div>
     </header>
     <main class="page">
+        @if (ServerStop.Current is { } stop)
+        {
+            @* The restart warning (DW4Online 0.2.5): every page while a planned stop's countdown runs. *@
+            <div class="notice warn" role="status">Server restart at @Format.Time(stop.AtUtc) (in @Format.StopIn(stop.SecondsLeft)).
+                Online play pauses until the server is back.</div>
+        }
         @RenderBody()
     </main>
     <footer class="site">

@@ -16,7 +16,8 @@ BOX), a client's "cut" ({"at": S, "seconds": N, "mode": "close" | "half"}: its o
 start + S for N seconds; close drops the connection and refuses reconnects, half holds every byte back without a FIN; a list
 of such cuts, or "every": E with "count": K in one of them for K cuts E seconds apart from S: a link that keeps dropping, W7g),
 "server_restart" ({"at": S, "kill": false, "down": N}: the scenario's server stops at start + S, gracefully (Ctrl+Break:
-the service's ordered stop) or killed, and starts again on the same ports N seconds later), "db_checks" ([{"sql": ...,
+the service's ordered stop) or killed, and starts again on the same ports N seconds later; "warn": W (W24w, DW4Online 0.2.5):
+the ordered stop comes after the restart warning's final countdown of W seconds, the clients' "Server restart in N s."), "db_checks" ([{"sql": ...,
 "expect": REGEX, "after": true}]: a query of the scenario's database after the run whose tab-separated rows must match),
 "world_log" ([REGEX ...]: lines that must appear in the relay's world log in order, as "relay:" lines of expected.txt),
 "own_story" (as in round G-core: the clients whose online card and server story must stay their own), a client's
@@ -424,10 +425,12 @@ def start_server(stack, connection, extra=None, name=""):
     return base, relay, pin, der, diag
 
 
-def restart_server(stack, base, kill=False, down=0.0):
+def restart_server(stack, base, kill=False, down=0.0, warn=0):
     """Stops the server of `base` (gracefully: the stop file of Testing:StopFile, the host's ordered stop, which closes
     the world's connections with CLOSE server stopping; kill: TerminateProcess, no CLOSE, as a crash) and starts it again
-    on the same ports with the same settings `down` seconds later (W24, W25: the clients reconnect to the new process)."""
+    on the same ports with the same settings `down` seconds later (W24, W25: the clients reconnect to the new process).
+    warn: the stop file says "warn W": the server tells every connected client "Server restart in W s." (and at 10 s)
+    and stops in order W seconds later (the restart warning of DW4Online 0.2.5, W24w)."""
     srv = stack.servers[base]
     proc = srv["proc"]
     if proc.poll() is None:
@@ -435,9 +438,9 @@ def restart_server(stack, base, kill=False, down=0.0):
             proc.kill()
         else:
             with open(os.path.join(srv["folder"], "stop.request"), "w") as f:
-                f.write("stop")
+                f.write("warn %d" % warn if warn > 0 else "stop")
             try:
-                proc.wait(60)
+                proc.wait(60 + max(0, warn))
             except subprocess.TimeoutExpired:
                 print("the server did not stop within 60 s of its stop file; killed", file=sys.stderr)
                 proc.kill()
@@ -1288,7 +1291,7 @@ def run_real(stack, sc, api, relay_port, pin, diag, lock, connection):
         def restarter():
             while time.time() - t0 < float(spec["at"]):
                 time.sleep(0.05)
-            restart_server(stack, api.base, bool(spec.get("kill")), float(spec.get("down", 0)))
+            restart_server(stack, api.base, bool(spec.get("kill")), float(spec.get("down", 0)), int(spec.get("warn", 0)))
         threading.Thread(target=restarter, daemon=True).start()
     timed_problems, timed_notes = [], []
     for step in sc.get("api_steps", []) + [dict(ch, check=True) for ch in sc.get("api_checks", []) if ch.get("at") != "after"]:

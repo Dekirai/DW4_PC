@@ -15,7 +15,9 @@ public static class StatusEndpoints
     public static void Map(RouteGroupBuilder v1)
     {
         // The minimum protocol announced is the one the version gate applies: max(Play:MinimumProtocol, the world's protocol).
-        v1.MapGet("/status", (ServiceOptions service, PlayOptions play, AccountOptions accounts, IWorldRelay relay, HttpContext ctx, TimeProvider time) => Results.Ok(new
+        // "restart" (DW4Online 0.2.5, additive: older clients ignore it): the planned stop's time and seconds left, or null.
+        v1.MapGet("/status", (ServiceOptions service, PlayOptions play, AccountOptions accounts, IWorldRelay relay, IServerStop stop, HttpContext ctx,
+            TimeProvider time) => Results.Ok(new
         {
             service = service.Name,
             version = Version,
@@ -32,6 +34,7 @@ public static class StatusEndpoints
                 currentProtocol = Math.Max(play.CurrentProtocol, play.EffectiveMinimumProtocol),
             },
             relay = WorldEndpoints.Relay(ctx, service, relay),
+            restart = stop.Current is { } planned ? new { at = planned.AtUtc, seconds = planned.SecondsLeft } : null,
         })).AllowAnonymous();
     }
 }

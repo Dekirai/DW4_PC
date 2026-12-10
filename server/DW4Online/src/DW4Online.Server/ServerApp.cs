@@ -143,6 +143,12 @@ public static class ServerApp
             return service;
         });
         services.AddHostedService<WorldHousekeeping>();
+        // The restart warning (DW4Online 0.2.5): the planned stop (a service STOP's final countdown, the admins' announcement),
+        // its 250 ms loop and the admin actions; WorldService, the website's banner and /status read it as IServerStop.
+        services.AddSingleton(PlannedStop.Create);
+        services.AddSingleton<IServerStop>(sp => sp.GetRequiredService<PlannedStop>());
+        services.AddSingleton<ServerStopService>();
+        services.AddHostedService<PlannedStopLoop>();
         // The test stack's ordered stop (tools/online_test: the restart scenarios): only with Testing:StopFile set.
         if (config["Testing:StopFile"] is { Length: > 0 } stopFile)
             services.AddHostedService(sp => ActivatorUtilities.CreateInstance<StopFileWatcher>(sp, stopFile));

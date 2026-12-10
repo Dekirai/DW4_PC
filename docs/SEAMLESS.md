@@ -9995,7 +9995,7 @@ STORY counts by its role.
 | The host is defeated (game over, or the side rule) | I3: return hold 60 s; before I3: END `host_defeated` | the host parked before his lobby; the guests play on | "Kim was defeated. Waiting for Kim..." |
 | Removal | HOME(slot), bar 10 min, owner switched at once | home departure (`ForkKind::home`) | "You were removed..." |
 | Staff end | END `staff`, HOME(all), audit | home departure | "A moderator ended this instance." |
-| Server stop (planned) | "Server restart in 60 s." (19.26 idea 7), then CLOSE `stopping` | the session ends; the engine in a field takes the home departure itself | "The server restarted. Back on your own story." |
+| Server stop (planned) | "Server restart in N s." (19.26 idea 7; since DW4Online 0.2.5: `Stop-Service` with players online 60 s, a website announcement 1-60 min with notices at 600, 300, 120, 60, 30 and 10 s), then CLOSE `stopping` | the session ends; the engine in a field takes the home departure itself | "The server restarted. Back on your own story." when the new process gave the member another id, else "The instance has ended." (the relay numbers its members from 1 again, so a member often gets its old id back) |
 | Server crash or kill | nothing; the new process knows no instance | WELCOME without an instance: the home departure itself (19.6.10) | the same |
 
 #### 19.6.10 Lost instances: the local way home
@@ -13645,7 +13645,7 @@ not decided; ranked by player value against effort.
 | 4 | **Gather / Go to host**: the host or party leader's "Come to me" gives members a one-press travel | medium-high | tiny on I3's travel | I3 / I4 |
 | 5 | **Report player** from the player card into a staff list on the website | high for public play | S-M | I1b: strangers meet from the first world release (Public is the default) |
 | 6 | **Area counts** beside the gate's own area list: "Venom Jungle: 3 instances, 7 players" (a presentation overlay) | medium-high | S | I3 |
-| 7 | **Server stop warning**: a 60 s countdown notice before a planned stop | medium | S | I1a |
+| 7 | **Server stop warning**: a 60 s countdown notice before a planned stop (done: DW4Online 0.2.5, server only; the server README's "Planned stops") | medium | S | I1a |
 | 8 | **Appear offline** (friends see you offline; instances keep their visibility) | medium | tiny | I2 |
 | 9 | **Instance tags** from a fixed list ("Story", "Boss help", "Farming") and the LFG flag | medium | S | I6 (decided as later, P8) |
 | 10 | **Emotes and quick chat** | medium-high | M | I6 (decided as later, P8) |
@@ -14786,7 +14786,9 @@ the remembered visibility off the lock). Decisions the design left open:
   /world/enter` already answers 403 `account_inactive`). WORLD_NOTICE 12
   (*server restart in*) is not sent by the I1a relay (it comes with a
   planned restart's announcement, 19.26 idea 7); at a stop the relay sends
-  CLOSE 8 only, its history rows say server_stop.
+  CLOSE 8 only, its history rows say server_stop. (DW4Online 0.2.5 sends it:
+  the countdown of a service STOP or of an announced stop, the server
+  README's "Planned stops"; the stop itself is still CLOSE 8.)
 - **StoryReplaced** ends an instance the account hosts on that box with
   END `staff` whoever replaced the story: the notifier names no actor, and
   the player's own reset runs only at the title, where he hosts nothing.

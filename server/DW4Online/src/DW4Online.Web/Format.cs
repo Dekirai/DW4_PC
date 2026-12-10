@@ -11,6 +11,18 @@ public static class Format
 
     public static string Day(DateTime utc) => utc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>"14:05 UTC" (a planned stop's time; with <paramref name="seconds"/> "14:05:23 UTC").</summary>
+    public static string Time(DateTime utc, bool seconds = false) =>
+        utc.ToString(seconds ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture) + " UTC";
+
+    /// <summary>How long until a planned stop: "45 seconds" in the last minute, else "about 5 minutes".</summary>
+    public static string StopIn(int seconds)
+    {
+        if (seconds <= 60) return seconds == 1 ? "1 second" : seconds.ToString(CultureInfo.InvariantCulture) + " seconds";
+        var minutes = (int)Math.Round(seconds / 60.0, MidpointRounding.AwayFromZero);
+        return "about " + (minutes == 1 ? "1 minute" : minutes.ToString(CultureInfo.InvariantCulture) + " minutes");
+    }
+
     /// <summary>"3 h 07 min" (play time).</summary>
     public static string Duration(long seconds)
     {

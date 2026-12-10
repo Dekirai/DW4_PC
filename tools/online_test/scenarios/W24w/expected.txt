@@ -1,0 +1,12 @@
+# W24w (the restart warning of DW4Online 0.2.5): W24 with the server's final countdown of 12 s before its ordered stop. Both
+# clients (the 0.2.4 game, no client change) show "Server restart in 12 s." and "... 10 s." while they play in stag0101, then
+# reconnect to the new process, find no instance and take the home departure (19.6.10), as in W24.
+a: online: Server restart in 12 s\.
+a: online: Server restart in 10 s\.
+a: online-script: step .* log: a home
+b: online: Server restart in 12 s\.
+b: online: Server restart in 10 s\.
+b: online-script: step .* log: b home
+b: online-script: step .* log: own story
+!a: online-script: FAIL
+!b: online-script: FAIL

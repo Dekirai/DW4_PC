@@ -21,3 +21,11 @@ function Set-ChangelogDate([string]$Text, [string]$Release, [datetime]$Date) {
     $lines[0] = "Changelog ($($Date.ToString('dd.MM.yyyy', [Globalization.CultureInfo]::InvariantCulture))) - DW4_PC $Release"
     return ($lines -join "`r`n")
 }
+
+# Whether the notes are a server-only release's (docs/RELEASE.md, "A server-only release", 0.2.5): their second line
+# starts with "SERVER ONLY: ". Such a release took its number with the server zip alone (no manifest.json, its zip in
+# the dist\ of whichever checkout built it), so release.ps1 refuses that number for a client release.
+function Test-ServerOnlyNotes([string]$Text) {
+    $lines = @($Text.TrimStart([char]0xFEFF) -split "`r?`n", 3)
+    return ($lines.Count -ge 2 -and $lines[1].StartsWith('SERVER ONLY: ', [StringComparison]::Ordinal))
+}

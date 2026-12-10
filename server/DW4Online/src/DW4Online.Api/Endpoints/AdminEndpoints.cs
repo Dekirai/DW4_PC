@@ -9,6 +9,7 @@ namespace DW4Online.Api.Endpoints;
 public sealed record StatusRequest(string? Status, string? Reason);
 public sealed record RoleRequest(string? Role);
 public sealed record FlagRequest(string? Ruleset, bool Flagged);
+public sealed record ServerStopRequest(int? Minutes);
 
 /// <summary>Staff actions (moderators and admins). Every action is written to the audit log.</summary>
 public static class AdminEndpoints
@@ -84,6 +85,19 @@ public static class AdminEndpoints
                 : ApiProblems.Ok(await world.RemoveMemberAsync(ctx.Session().AccountId, (uint)wid, run, r.Username, ctx.IpBytes(), ctx.RequestAborted),
                     _ => Results.NoContent()));
 
+        // The planned stop (the restart warning, DW4Online 0.2.5), admins only: the countdown and the players online; announce a stop in
+        // 1-60 minutes (players hear "Server restart in N s." in the game from 600 s on; at the time the service stops and stays
+        // stopped until it is started on the server) or cancel it. Audited: server_stop_announced, server_stop_cancelled.
+        admin.MapGet("/server", (ServerStopService stops) => Results.Ok(ServerBody(stops.State())))
+            .RequireAuthorization(Policies.Admin);
+        admin.MapPost("/server/stop", async (ServerStopRequest r, ServerStopService stops, HttpContext ctx) =>
+            ApiProblems.Ok(await stops.AnnounceAsync(ctx.Session().AccountId, r.Minutes, ctx.IpBytes(), ctx.RequestAborted),
+                view => Results.Ok(ServerBody(view))))
+            .RequireAuthorization(Policies.Admin);
+        admin.MapDelete("/server/stop", async (ServerStopService stops, HttpContext ctx) =>
+            ApiProblems.Ok(await stops.CancelAsync(ctx.Session().AccountId, ctx.IpBytes(), ctx.RequestAborted), _ => Results.NoContent()))
+            .RequireAuthorization(Policies.Admin);
+
         // The staff rows of the audit log: a moderator his own, an admin all (19.19).
         admin.MapGet("/audit", async (string? @event, WorldService world, HttpContext ctx) =>
             Results.Ok(new { rows = await world.StaffAuditAsync(ctx.Session(), @event, 200, ctx.RequestAborted) }));
@@ -144,6 +158,15 @@ public static class AdminEndpoints
             return ApiProblems.Ok(restored, rev => Results.Ok(new { revision = rev }));
         });
     }
+
+    /// <summary>GET /admin/server's body (also the answer of an announcement).</summary>
+    public static object ServerBody(ServerStopView view) => new
+    {
+        stop = view.Stop is { } stop
+            ? new { at = stop.AtUtc, seconds = stop.SecondsLeft, kind = stop.Kind == Domain.Abstractions.ServerStopKind.Stopping ? "stopping" : "announced" }
+            : null,
+        membersOnline = view.MembersOnline,
+    };
 
     private static IResult NoAccount() => ApiProblems.Of(StatusCodes.Status404NotFound, "account_not_found", "No such account.");
 }

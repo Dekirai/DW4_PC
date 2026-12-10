@@ -46,3 +46,9 @@
     (@string.Join(", ", Model.Counts.Areas.Select(a => $"{a.Name} {a.Instances}"))).
     <a href="~/admin/instances">Every instance</a>, Private ones included, with End and Remove;
     <a href="~/admin/audit">the staff audit list</a>.</p>
+@if (Model.IsAdmin)
+{
+    <h2>Server</h2>
+    <p><a href="~/admin/server">Stop the server with a warning</a>: players see the countdown in the game, then the service stops
+        until it is started again on the server.</p>
+}

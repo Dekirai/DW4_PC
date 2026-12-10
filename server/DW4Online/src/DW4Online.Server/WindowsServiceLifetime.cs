@@ -16,6 +16,12 @@ namespace DW4Online.Server;
 /// restart actions (install-service.ps1: 5 s, 30 s, 60 s). The same holds for a host that stops after RUNNING without
 /// a STOP or SHUTDOWN from the SCM (<see cref="StopRequested"/> false: a background service failed): nothing after
 /// RUNNING is reported, the process ends, the restart actions run.
+/// <para>The restart warning (DW4Online 0.2.5): with a hook (<see cref="SetBeforeStop"/>, the planned stop's
+/// <see cref="PlannedStop.ScmStop"/>) a STOP reports STOP_PENDING at once and runs the hook instead of stopping: a final
+/// countdown for the players online, after which the hook stops the application; a safety timer stops it at the hook's
+/// limit whatever happens. SHUTDOWN (a Windows reboot) never waits. A planned stop's end is an ordered stop of the
+/// service's own (<see cref="RequestStop"/>): STOP_PENDING, STOPPED with exit code 0 and <see cref="StopRequested"/> true,
+/// so the SCM's restart actions do not start it again; it stays stopped until it is started.</para>
 /// </summary>
 internal sealed class WindowsServiceLifetime : IHostLifetime, IDisposable
 {
@@ -42,7 +48,10 @@ internal sealed class WindowsServiceLifetime : IHostLifetime, IDisposable
     private int _checkPoint;
     private int _win32ExitCode;
     private int _specificExitCode;
-    private bool _stopRequested; // the SCM sent STOP or SHUTDOWN while RUNNING
+    private bool _stopRequested; // the SCM sent STOP or SHUTDOWN while RUNNING, or a planned stop ended (RequestStop)
+    private Action? _beforeStop;
+    private TimeSpan _beforeStopLimit;
+    private Timer? _safety;
 
     public WindowsServiceLifetime(IServiceControlApi scm, IHostApplicationLifetime lifetime, ILogger<WindowsServiceLifetime> log)
         : this(scm, lifetime, log, DefaultProgressInterval)
@@ -95,7 +104,41 @@ internal sealed class WindowsServiceLifetime : IHostLifetime, IDisposable
     public void ReportStopFailed(int serviceSpecificExitCode) =>
         Set(ServiceState.Stopped, ErrorServiceSpecificError, serviceSpecificExitCode);
 
-    /// <summary>Whether the SCM asked the service to stop (STOP or SHUTDOWN while RUNNING).</summary>
+    /// <summary>
+    /// Runs <paramref name="hook"/> on the thread pool at an SCM STOP instead of stopping the application (the restart
+    /// warning's final countdown): the hook must stop the application itself (IHostApplicationLifetime.StopApplication) when
+    /// its countdown ends, also at once when it has nothing to wait for. The lifetime stops the application
+    /// <paramref name="limit"/> after the STOP in any case, and at once when the hook throws.
+    /// </summary>
+    public void SetBeforeStop(Action hook, TimeSpan limit)
+    {
+        lock (_gate)
+        {
+            _beforeStop = hook;
+            _beforeStopLimit = limit;
+        }
+    }
+
+    /// <summary>
+    /// The service's own ordered stop (a planned stop that ended): only while RUNNING and not stopping yet. Reports
+    /// STOP_PENDING, marks the stop as wanted (<see cref="StopRequested"/>: STOPPED with exit code 0 follows, no restart
+    /// actions) and stops the application. False when the service is not RUNNING or already stops.
+    /// </summary>
+    public bool RequestStop()
+    {
+        lock (_gate)
+        {
+            if (_state != ServiceState.Running || _stopRequested) return false;
+            _stopRequested = true;
+        }
+        _log.LogInformation("Planned stop: the service stops and stays stopped until it is started again");
+        Set(ServiceState.StopPending);
+        _lifetime.StopApplication();
+        return true;
+    }
+
+    /// <summary>Whether the service's stop is wanted: the SCM sent STOP or SHUTDOWN while RUNNING, or a planned stop ended
+    /// (<see cref="RequestStop"/>).</summary>
     public bool StopRequested
     {
         get
@@ -110,6 +153,8 @@ internal sealed class WindowsServiceLifetime : IHostLifetime, IDisposable
         {
             _progress?.Dispose();
             _progress = null;
+            _safety?.Dispose();
+            _safety = null;
         }
     }
 
@@ -141,21 +186,46 @@ internal sealed class WindowsServiceLifetime : IHostLifetime, IDisposable
         {
             case ServiceControlCode.Stop:
             case ServiceControlCode.Shutdown:
+                Action? hook;
                 lock (_gate)
                 {
                     // Only RUNNING accepts it; a second request finds the first under way.
                     if (_state != ServiceState.Running || _stopRequested) return NoError;
                     _stopRequested = true;
+                    // (A shutdown has a few seconds only: no warning then.)
+                    hook = control == ServiceControlCode.Stop ? _beforeStop : null;
+                    if (hook is not null) _safety = new Timer(_ => SafetyStop(), null, _beforeStopLimit, Timeout.InfiniteTimeSpan);
                 }
                 _log.LogInformation("Service control {Control}: stopping", control == ServiceControlCode.Stop ? "STOP" : "SHUTDOWN");
                 Set(ServiceState.StopPending);
-                _lifetime.StopApplication();
+                if (hook is null) _lifetime.StopApplication();
+                else ThreadPool.QueueUserWorkItem(_ => RunBeforeStop(hook)); // (the handler returns at once)
                 return NoError;
             case ServiceControlCode.Interrogate:
                 return NoError;
             default:
                 return ErrorCallNotImplemented;
         }
+    }
+
+    private void RunBeforeStop(Action hook)
+    {
+        try
+        {
+            hook();
+        }
+        catch (Exception e)
+        {
+            _log.LogError(e, "The stop warning failed: stopping now");
+            _lifetime.StopApplication();
+        }
+    }
+
+    private void SafetyStop()
+    {
+        if (!_lifetime.ApplicationStopping.IsCancellationRequested)
+            _log.LogWarning("The stop warning did not end in time ({Limit:0} s): stopping now", _beforeStopLimit.TotalSeconds);
+        _lifetime.StopApplication();
     }
 
     private void OnStarted() => Set(ServiceState.Running);

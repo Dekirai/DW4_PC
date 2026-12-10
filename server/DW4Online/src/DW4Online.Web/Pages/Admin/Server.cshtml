@@ -1,0 +1,48 @@
+@page "/admin/server"
+@model DW4Online.Web.Pages.Admin.ServerModel
+@{
+    ViewData["Title"] = "Server";
+    var stop = Model.View.Stop;
+}
+<h1>Server</h1>
+@if (Model.Message is not null)
+{
+    <div class="notice ok">@Model.Message</div>
+}
+@if (Model.Error is not null)
+{
+    <div class="notice error">@Model.Error</div>
+}
+<p>Players online: @Model.View.MembersOnline.</p>
+@if (stop is not null && Model.Stopping)
+{
+    <div class="panel">
+        <p>The server is stopping (Stop-Service on the server): online play ends at @Format.Time(stop.AtUtc, seconds: true)
+            (in @Format.StopIn(stop.SecondsLeft) when this page was loaded).</p>
+    </div>
+}
+else
+{
+    @if (stop is not null)
+    {
+        <div class="panel">
+            <p>Online play stops at @Format.Time(stop.AtUtc, seconds: true) (in @Format.StopIn(stop.SecondsLeft) when this page was
+                loaded). New players can't enter during the last minute.</p>
+            <form method="post" asp-page-handler="Cancel" class="inline">
+                <button type="submit" class="secondary">Cancel the stop</button>
+            </form>
+            <p class="muted small">Players who already saw a notice are not told about a cancel (the game has no text for it yet).</p>
+        </div>
+    }
+    <h2>@(stop is null ? "Stop the server" : "Announce another time")</h2>
+    <div class="panel">
+        <form method="post" asp-page-handler="Announce" class="stack">
+            <label>Stop in minutes (1-60) <input type="number" asp-for="Minutes" min="1" max="60" required /></label>
+            <button type="submit">Announce stop</button>
+        </form>
+        <p class="muted small">Players see "Server restart in N s." in the game at 600, 300, 120, 60, 30 and 10 seconds, and every
+            page of this site shows the time. At the time the service stops and stays stopped until it is started again on the
+            server (Start-Service). Stop-Service on the server warns players online by itself (Service:StopWarningSeconds,
+            60 s by default).</p>
+    </div>
+}

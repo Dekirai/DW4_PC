@@ -223,6 +223,13 @@ public sealed class ServiceOptions
     /// default (Traefik needs no forwardedHeaders.trustedIPs). Empty (the default): the address the local proxy saw counts.
     /// </summary>
     public string[] TrustedProxyNetworks { get; set; } = [];
+    /// <summary>
+    /// The final warning of a service stop (Stop-Service, Restart-Service) while players are connected to the relay: they
+    /// see "Server restart in N s." in the game and the service stops after this many seconds (Stop-Service waits for it).
+    /// Nobody online: the stop is immediate. 0 = always immediate (the behaviour before DW4Online 0.2.5); at most 600.
+    /// A Windows shutdown or reboot never waits. Read at the start.
+    /// </summary>
+    public int StopWarningSeconds { get; set; } = 60;
 
     /// <summary><see cref="PathBase"/> as "/name" (leading slash, no trailing slash), or "" for the root.</summary>
     public string NormalizedPathBase()

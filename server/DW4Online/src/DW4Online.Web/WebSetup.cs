@@ -63,6 +63,8 @@ public static class WebSetup
             {
                 o.Conventions.AuthorizeFolder("/Account", WebPolicies.User);
                 o.Conventions.AuthorizeFolder("/Admin", WebPolicies.Staff);
+                // The planned stop (DW4Online 0.2.5) is the admins' only: stopping the server is an operator's act.
+                o.Conventions.AuthorizePage("/Admin/Server", WebPolicies.Admin);
             })
             .AddApplicationPart(typeof(WebSetup).Assembly)
             .AddMvcOptions(o => o.Filters.Add(new PasswordChangePageFilter()));

@@ -1,0 +1,52 @@
+{
+  "desc": "the restart warning (DW4Online 0.2.5): W24 with a 12 s warning before the ordered restart; both clients show the countdown in stag0101, then both go home on their own stories; the instance ends with the server; the online characters were on the server before the cut, and the play in the field went up after the restart",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 60000,
+  "timeout": 1000,
+  "min_shared_ticks": 0,
+  "own_story": [
+    "b"
+  ],
+  "allow_close": true,
+  "server_restart": {
+    "at": 220,
+    "kill": false,
+    "down": 5,
+    "warn": 12
+  },
+  "db_checks": [
+    {
+      "name": "the instance ended with the server",
+      "sql": "SELECT end_reason FROM instance_history",
+      "expect": "^server_stop$"
+    },
+    {
+      "name": "both online characters were on the server before the instance ended (the games' first stage change; b's create at the start counts too)",
+      "sql": "SELECT COUNT(DISTINCT c.account_id) FROM online_character_history c JOIN instance_history h ON c.saved_at <= h.ended_at WHERE c.account_id IN ({id:a}, {id:b}) AND c.reason IN ('create', 'upload')",
+      "expect": "^2$"
+    },
+    {
+      "name": "the play in the field survived the cut: after the restart both games uploaded a revision with more play time than any from before the instance's end",
+      "sql": "SELECT COUNT(DISTINCT c.account_id) FROM online_character_history c JOIN instance_history h ON c.saved_at > h.ended_at WHERE c.account_id IN ({id:a}, {id:b}) AND c.reason = 'upload' AND c.play_seconds > (SELECT MAX(p.play_seconds) FROM online_character_history p WHERE p.account_id = c.account_id AND p.saved_at <= h.ended_at)",
+      "expect": "^2$"
+    }
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k2",
+      "start": 3,
+      "seed_story": true,
+      "upload_card": true
+    }
+  ]
+}

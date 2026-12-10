@@ -82,6 +82,30 @@ public partial class PathBaseTests
         Assert.Contains("href=\"/dw4online/\"", missing.Html);
     }
 
+    /// <summary>The restart warning's admin page and the banner every page shows during a countdown (DW4Online 0.2.5).</summary>
+    [DbFact]
+    public async Task The_server_page_and_the_restart_banner_stay_below_the_path_base()
+    {
+        await using var host = await TestHost.StartAsync(new() { ["Service:PathBase"] = "/dw4online" });
+        using var web = new WebBrowser(host, "/dw4online");
+        await web.RegisterAsync("PathAdmin");
+        await using (var sql = await host.SqlAsync())
+            await Dapper.SqlMapper.ExecuteAsync(sql, "UPDATE accounts SET role = 'admin' WHERE username = 'PathAdmin'");
+        AllBelowBase(await web.GetAsync("/admin/server"));
+        var posted = await web.PostAsync("/admin/server?handler=Announce", new() { ["Minutes"] = "5" }, "/admin/server");
+        Assert.Equal((HttpStatusCode.Redirect, "/dw4online/admin/server?done=announced"), (posted.Status, posted.Location));
+        var announced = await web.GetAsync(posted.Location!);
+        AllBelowBase(announced);
+        Assert.Contains("The server stops at ", announced.Html);
+        Assert.Contains("action=\"/dw4online/admin/server?handler=Cancel\"", announced.Html);
+        var home = await web.GetAsync("/");
+        AllBelowBase(home);
+        Assert.Contains("Server restart at ", home.Html);
+        var cancelled = await web.PostAsync("/admin/server?handler=Cancel", new(), "/admin/server");
+        Assert.Equal((HttpStatusCode.Redirect, "/dw4online/admin/server?done=cancelled"), (cancelled.Status, cancelled.Location));
+        Assert.Contains("The stop was cancelled.", (await web.GetAsync(cancelled.Location!)).Html);
+    }
+
     [DbFact]
     public async Task The_rate_limit_page_links_below_the_path_base()
     {

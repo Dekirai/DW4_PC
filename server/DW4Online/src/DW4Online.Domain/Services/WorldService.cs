@@ -48,6 +48,7 @@ public sealed class WorldService
     private readonly ServiceOptions _service;
     private readonly TimeProvider _time;
     private readonly Story.OnlineStoryService? _stories;
+    private readonly IServerStop _stop;
     private readonly HashSet<ulong> _dataHashes;
     // The newest ticket's nonce per account (one world session per account, 19.17.3): an older ticket is refused. NewSession:
     // the ticket came from /world/enter (Play), not from /world/ticket (a reconnect).
@@ -55,7 +56,7 @@ public sealed class WorldService
 
     public WorldService(IWorldRelay relay, IWorldNotifier notifier, IWorldRepository world, IInstanceHistoryRepository history, IAccountRepository accounts,
         ISocialRepository social, IAuditLog audit, VersionGate versions, WorldWebOptions options, ServiceOptions service, TimeProvider time,
-        Story.OnlineStoryService? stories = null)
+        Story.OnlineStoryService? stories = null, IServerStop? stop = null)
     {
         _relay = relay;
         _notifier = notifier;
@@ -69,6 +70,7 @@ public sealed class WorldService
         _service = service;
         _time = time;
         _stories = stories;
+        _stop = stop ?? NullServerStop.Instance;
         _dataHashes = options.DataHashes.Select(h => WorldWebOptions.ParseHash(h, "World:DataHashes")).ToHashSet();
         _relay.SetAdmission(AdmitAsync);
         if (_relay is IWorldVisibilitySink sink) sink.RememberVisibility = (account, visibility) => RememberVisibilityAsync(account, visibility);
@@ -91,7 +93,8 @@ public sealed class WorldService
     // --- The world session ---------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// POST /world/enter: the version gate (the world's protocol floor), maintenance, the relay, the game data
+    /// POST /world/enter: the version gate (the world's protocol floor), maintenance, a planned stop's last minute (503
+    /// server_restarting: a session that would end at once; DW4Online 0.2.5), the relay, the game data
     /// (World:DataHashes), then a one-time relay ticket with the role from the account's database role, the preferences and
     /// the bound box. The story the session starts from is kept in the story history (reason session), as a room's was.
     /// </summary>
@@ -124,6 +127,9 @@ public sealed class WorldService
     {
         if ((protocol is not null || clientVersion is not null) && _versions.Check(protocol, clientVersion) is { } outdated) return outdated;
         if (_service.Maintenance) return new DomainError(ErrorKind.Unavailable, "maintenance", "The server is in maintenance: the world is closed for now.");
+        // (Only Play: a reconnect's ticket stays allowed, a member who lost the link during the countdown comes back.)
+        if (newSession && _stop.ClosesEntries)
+            return new DomainError(ErrorKind.Unavailable, "server_restarting", "The server restarts in a moment. Try again in a few minutes.");
         if (!_relay.Available) return new DomainError(ErrorKind.Unavailable, "relay_unavailable", "The relay is switched off on this server.");
         if (_dataHashes.Count > 0 && dataHash is { } hash && !_dataHashes.Contains(hash))
             return DomainError.Conflict("unsupported_data", "Your game data is not supported on this server.");
