@@ -159,6 +159,17 @@ void solo_join_fork() {
     check(std::count(told.begin(), told.end(), std::string("lee joined.")) == 1 &&
               std::none_of(told.begin(), told.end(), [](const std::string& n) { return n == "lee joined" || n == "A player joined"; }),
           "A is told about the joiner once: \"lee joined.\"");
+    // The server's restart warning (DW4Online 0.2.5): the relay's WORLD_NOTICE 12 as
+    // its C# side writes it (RestartWarningTests' golden bytes: kind 12, member 0,
+    // no name, the seconds left, no text) is the toast "Server restart in N s." on
+    // this client, which the server release did not change.
+    world.hub.send(1, w::Type::world_notice, {0x0c, 0, 0, 0, 0, 0, 0x3c, 0, 0, 0, 0}, world.now);
+    world.hub.send(1, w::Type::world_notice, {0x0c, 0, 0, 0, 0, 0, 0x58, 0x02, 0, 0, 0}, world.now);
+    world.run(0.2);
+    const auto restart = a.session->take_notices();
+    check(restart == std::vector<std::string>{"Server restart in 60 s.", "Server restart in 600 s."},
+          "the server's restart notices read \"Server restart in 60 s.\" and \"... 600 s.\"");
+    check(a.session->mode() == Mode::sealed, "a notice changes nothing else");
     // B forks away (an exit-type fork): both sides go on alone.
     // The fork executes on a multiple of 60 (a pad sampled at tick t runs at
     // t + d): the two sides' net fingerprints differ from the fork tick on,

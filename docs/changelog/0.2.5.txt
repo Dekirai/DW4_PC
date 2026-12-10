@@ -1,0 +1,15 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.5
+SERVER ONLY: the online server DW4Online 0.2.5 alone; the game stays at 0.2.4.
+
+A server release alone: the online server DW4Online 0.2.5. The game stays at 0.2.4 (the game's version 0.49.0, online
+protocol 53, LAN 45): there is no new Windows zip or Android APK, and nothing to update on your side.
+
+* Restart warning: before the online server stops for an update, everyone online gets "Server restart in 60 s." in the
+  game (then 30 s and 10 s). For a longer planned stop the notices start at 600 s, and every page of the website shows
+  the time of the restart from the moment it is announced. Until now the server stopped without a word.
+* In the last minute before a restart, Play in the online menu says "The server restarts in a moment. Try again in a
+  few minutes." instead of loading you into a world that is about to close. A player who lost the connection still
+  reconnects.
+* When the server is back, your game reconnects by itself as before; in a field you go home on your own story (the
+  game says "The instance has ended." or "The server restarted. Back on your own story."). Use the warning to reach a
+  stage exit or a save point: that is when your online character is saved.

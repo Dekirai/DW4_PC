@@ -628,8 +628,13 @@ if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is 
 $changelogSource = Join-Path $repoRoot "docs\changelog\$release.txt"
 $hasChangelog = Test-Path -LiteralPath $changelogSource
 if ($hasChangelog) {
-    # (Its first line names the release; the run writes its own date there: scripts\release_notes.ps1.)
-    $changelogProblem = Get-ChangelogHeadProblem (Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource) $release
+    # (Its first line names the release; the run writes its own date there: scripts\release_notes.ps1. A server-only
+    # release's notes say so in their second line: that number is taken, wherever its server zip lies, docs/RELEASE.md.)
+    $changelogText = Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource
+    $changelogProblem = Get-ChangelogHeadProblem $changelogText $release
+    if (-not $changelogProblem -and -not $TestSign -and (Test-ServerOnlyNotes $changelogText)) {
+        $changelogProblem = "release $release was a server-only release (the notes' second line 'SERVER ONLY: ...'): its number is taken; raise the server's version in server\DW4Online\Directory.Build.props and write that release's notes"
+    }
     Add-Check 'changelog' (-not $changelogProblem) "docs\changelog\$release.txt$(if ($changelogProblem) { ": $changelogProblem" } else { ": its first line gets the date of the run ($(Get-Date -Format 'dd.MM.yyyy') today)" })"
 } elseif (-not $TestSign) {
     Add-Check 'changelog' $false "docs\changelog\$release.txt: missing (the release notes in English, committed with the release)"

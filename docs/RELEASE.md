@@ -30,6 +30,37 @@ version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
 | 0.2.2 (not published) | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` (a signed draft) |
 | 0.2.3 (02.12.2026) | 0.48.0 | 52 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the first published release by it) |
 | 0.2.4 | 0.49.0 | 53 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| 0.2.5 | 0.49.0 | 53 | 45 | server zip only (`publish.ps1`): the restart warning, a server-only release |
+
+**A server-only release** (0.2.5, the restart warning, docs/ROUND_RESTART_WARNING_NOTES.md) changes the server and
+nothing the players install: no game code, no protocol, no client version. It takes the next release number (the
+server's `Directory.Build.props`) while the game keeps its version (0.49.0 stays in `CMakeLists.txt`), and it is made
+without `release.ps1`, which always builds, signs and checks the Windows zip and the APK of a new game build:
+
+1. The notes `docs/changelog/<release>.txt`: the usual first line (`Changelog (dd.mm.yyyy) - DW4_PC <release>`), a
+   second line that starts with `SERVER ONLY: ` (as 0.2.2's `NEVER RELEASED: `), then what players notice (the game
+   stays at the previous release); a row in the table above ("server zip only"), DEPLOY.md's section for the update
+   (0.2.5: section 9.7, "the settings stay"), committed with the server's version.
+2. From a clean checkout whose `HEAD` is that commit: `server/DW4Online/deploy/publish.ps1` (its unit tests; with
+   `DW4ONLINE_TEST_MYSQL` set, `server/DW4Online/scripts/local-db.ps1`, also the integration tests; then the
+   self-contained publish) writes `dist/DW4Online-<release>.zip` in that checkout. A zip of that name that exists
+   already is a published release and is never rebuilt (publish.ps1 itself replaces it without asking: check `dist/`
+   first). Its SHA-256 (`Get-FileHash`) goes with the zip to the server operator; the zip's `DW4Online.Server.dll` has
+   the release number as its file version and the commit in its product version.
+3. Publish by hand: DEPLOY.md section 8 with the release's section. No `manifest.json`, no `SHA256SUMS.txt`, no APK
+   or Windows zip: the players' newest packages stay those of the last client release, and so does the GitHub release
+   they download from (a server-only release adds no assets; the tag `v<release>` on the commit the zip was built from
+   and a release text from its notes are the owner's choice).
+4. The day: no run writes it into the notes (for a client release `release.ps1` does). When the zip is live, its day
+   replaces `dd.mm.yyyy` in the notes' first line, in a docs commit on `main` (the zip is not rebuilt for it: the notes
+   are not in it); a release text from the notes takes that line.
+
+The next client release's run finds no `manifest.json` of the server-only release in `dist/release/` and takes the
+last client release (0.2.4) as the previous one: its protocol comparison and server values stay right. Its release
+number must be above the server-only one (0.2.6 or later after 0.2.5): the preflight's changelog check refuses a
+number whose notes carry `SERVER ONLY: ` in their second line (`tests/test_release_notes.py`). The server checks alone
+would not catch it: they compare with the previous manifest's server version (0.2.4's) and look for
+`dist/DW4Online-<release>.zip` only in the checkout the run builds in, while the server-only zip may lie in another.
 
 0.2.4 fixes the sounds of a member's own windows online (docs/ROUND_FIX_OWS_NOTES.md),
 which changes the online tick state: a 0.2.3 client and a 0.2.4 client in one
@@ -236,7 +267,16 @@ number) other than the previous release's, and no existing
 N` rebuild of the clients).
 
 **Waiting for the next release notes** (step 1: the release commit moves each
-item into `docs/changelog/<release>.txt` and deletes it here): none. 0.2.3's
+item into `docs/changelog/<release>.txt` and deletes it here): none built yet. One item is decided for the next
+client release after the server-only 0.2.5 (the owner's answer to the restart warning's question 3; not built, its
+design is still to be written), and its line goes into those notes when it is:
+
+- *A planned stop no longer freezes co-op*: when the server stops in order (CLOSE server stopping after the restart
+  warning), a member of a co-op instance goes home at once and plays on alone on his own story while the server is
+  down, as he does today after it is back, instead of holding with "Connection lost, reconnecting..." for the whole
+  downtime (docs/ROUND_RESTART_WARNING_NOTES.md, the design's D14). A client change, no server change expected.
+
+0.2.3's
 release commit moved the three items that waited here (Data Overflow removed
 with the players' files left unused, the PAL import from the player's own PS2
 disc, the pause loadout with its quick equip, the disks' Break and the

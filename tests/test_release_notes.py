@@ -4,7 +4,8 @@ docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
 never the previous one; and its SHA256SUMS.txt on made-up packages: the players' downloads only, every line checkable
-beside them. Runs Windows PowerShell (skipped without it).
+beside them; and its refusal of a server-only release's number (0.2.5) by the notes' second line. Runs Windows
+PowerShell (skipped without it).
 """
 import hashlib
 import json
@@ -214,6 +215,77 @@ class ReleaseNotesTest(unittest.TestCase):
             with open(os.path.join(ROOT, 'docs', 'changelog', version + '.txt'), encoding='utf-8-sig') as f:
                 second = f.read().splitlines()[1]
             self.assertTrue(second.startswith('NEVER RELEASED: '), version)
+
+    def changelog_check(self, release, text, test_sign=False):
+        """release.ps1's changelog check (the lines from "$changelogSource = " to the end of its if/elseif) on made-up
+        notes docs/changelog/<release>.txt; returns the failed checks."""
+        os.makedirs(os.path.join(self.folder, 'repo', 'docs', 'changelog'), exist_ok=True)
+        with open(os.path.join(self.folder, 'repo', 'docs', 'changelog', release + '.txt'), 'wb') as out:
+            out.write(text.encode('utf-8'))
+        script = '\n'.join([
+            "$ErrorActionPreference = 'Stop'",
+            ". '%s'" % NOTES.replace("'", "''"),
+            '$checks = @()',
+            'function Add-Check($Name, $Ok, $Detail) { if (-not $Ok) { $script:checks += "$Name`: $Detail" } }',
+            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
+            "$start = $text.IndexOf('$changelogSource = ')",
+            "$end = $text.IndexOf('# The values and the plan')",
+            "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
+            "$repoRoot = '%s'; $release = '%s'; $TestSign = $%s" % (os.path.join(self.folder, 'repo').replace("'", "''"),
+                                                                     release, 'true' if test_sign else 'false'),
+            '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
+            "foreach ($c in $checks) { 'CHECK ' + $c }",
+            "'DONE'", ''])
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
+                                input=script.encode('utf-8'), capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+        lines = result.stdout.decode('utf-8', 'replace').splitlines()
+        self.assertNotIn('NO SNIPPET', lines)
+        self.assertIn('DONE', lines)
+        return [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')]
+
+    def test_a_server_only_release_number_is_refused(self):
+        # A server-only release (0.2.5) leaves no manifest.json, and its server zip lies in the dist/ of the checkout that
+        # built it: the client release's preflight refuses its number by the notes' second line, wherever that zip is.
+        server_only = 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: the online server alone.\n\n* one\n'
+        failed = self.changelog_check('0.2.5', server_only)
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn('server-only release', failed[0])
+        self.assertIn('Directory.Build.props', failed[0])
+        self.assertEqual(self.changelog_check('0.2.6', 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.6' + BODY), [])
+
+    def test_a_test_run_takes_a_server_only_number(self):
+        # (A -TestSign run is no release: the pipeline may be tested on a commit that carries the server-only notes.)
+        self.assertEqual(self.changelog_check('0.2.5', 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: x\n',
+                                              test_sign=True), [])
+
+    def test_only_the_second_line_marks_a_server_only_release(self):
+        for text, marked in (('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\r\nSERVER ONLY: the server alone.\r\n', True),
+                             ('\ufeffChangelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: x', True),
+                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.4' + BODY, False),
+                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.2\nNEVER RELEASED: x\n', False),
+                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\n\nSERVER ONLY: x\n', False),
+                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5', False)):
+            path = os.path.join(self.folder, 'notes.txt')
+            with open(path, 'wb') as out:
+                out.write(text.encode('utf-8'))
+            script = (". '%s'\n"
+                      "if (Test-ServerOnlyNotes (Get-Content -Raw -Encoding UTF8 -LiteralPath '%s')) { 'YES' } else { 'NO' }\n"
+                      % (NOTES.replace("'", "''"), path))
+            result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
+                                    input=script.encode('utf-8'), capture_output=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
+            self.assertEqual(result.stdout.decode('utf-8', 'replace').split(), ['YES' if marked else 'NO'], repr(text))
+
+    def test_every_server_only_release_is_in_the_table(self):
+        # (docs/RELEASE.md's table names the server-only releases "server zip only"; their notes carry the mark.)
+        with open(os.path.join(ROOT, 'docs', 'RELEASE.md'), encoding='utf-8') as f:
+            rows = re.findall(r'^\| ([0-9.]+)[^|]*\|.*\| server zip only', f.read(), re.M)
+        self.assertIn('0.2.5', rows)
+        for version in rows:
+            with open(os.path.join(ROOT, 'docs', 'changelog', version + '.txt'), encoding='utf-8-sig') as f:
+                second = f.read().splitlines()[1]
+            self.assertTrue(second.startswith('SERVER ONLY: '), version)
 
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')
