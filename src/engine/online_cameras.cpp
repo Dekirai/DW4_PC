@@ -100,4 +100,54 @@ void Engine::picture_hidden_roots(std::vector<const Node*>& out) {
     }
 }
 
+// The floor map with per-slot cameras (round fix-map's review,
+// docs/ROUND_FIX_MAP_NOTES.md section 8). The original's map class
+// (beNDMWMdlMapBase) centres a dungeon floor's map (j_map<floor>) on all
+// players, and its frame shows only a small part of the floor around that
+// centre: the leash keeps the players near each other, so every cursor stays
+// in it. Online the leash is off and every member follows his own camera, so
+// two members a few hundred units apart saw neither marker, their own
+// included. This machine's picture centres every floor map it draws (the
+// instance's and its own member's copy) on its picture slot's player, whose
+// camera it shows: the map and every cursor on it move by the same offset,
+// so that player's cursor stands in the frame's middle and the others at
+// their places around it. The simulation keeps the original's centre.
+//
+// The offset is taken from that player's own open cursor on the map: the
+// two map classes update before the players move (update ranks 6 and 7, the
+// players 8), so the map and its cursors stand on the places the step began
+// with, while the player's node already holds the step's end. Moving the
+// cursor's translation to the frame's middle puts the map at -(the place the
+// step began with), the original's timing, and the own marker exactly in the
+// middle, also while the player walks or is set elsewhere (a respawn, PLAYER
+// MOVETRANS: the map follows one step later, as the original's does). Only
+// while that cursor is not open (the step a script generates the map, before
+// the class update opens its cursors) the player's present place stands in.
+void Engine::picture_map_shifts(std::vector<std::pair<const Node*, Vec3f>>& out) const {
+    out.clear();
+    if (!online_.enabled || !online_.player_cameras) return;
+    const auto* models = get<ModelCtrlManager>();
+    const auto* own = models ? models->player(picture_slot()) : nullptr;
+    if (!own || !own->node) return;
+    for (const auto& map : models->rams()) {
+        if (!map->generated || !map->node || map->info.str(7) != "KIND_MAPBASE") continue;
+        const int owner = own_copy_slot(map->info_name);
+        if (owner >= 0 && owner != view_slot_) continue; // (another member's own map: not in this picture)
+        // The map stands at -(the players' centre); in this picture at
+        // -(the slot's player), its cursor at (0, 0).
+        Vec3f by{-own->node->matrix(3, 0) - map->node->matrix(3, 0), 0.0f, -own->node->matrix(3, 2) - map->node->matrix(3, 2)};
+        for (const auto& cursor : models->rams())
+            if (cursor->generated && cursor->node && cursor->index == own->index && cursor->seq_name.starts_with("SQ_OPEN") &&
+                cursor->info.str(7) == "KIND_MAPCURSOR" && own_copy_slot(cursor->info_name) == owner) {
+                by = {-cursor->node->matrix(3, 0), 0.0f, -cursor->node->matrix(3, 2)};
+                break;
+            }
+        if (by.x == 0.0f && by.z == 0.0f) continue;
+        out.emplace_back(map->node, by);
+        for (const auto& cursor : models->rams())
+            if (cursor->generated && cursor->node && cursor->info.str(7) == "KIND_MAPCURSOR" && own_copy_slot(cursor->info_name) == owner)
+                out.emplace_back(cursor->node, by);
+    }
+}
+
 } // namespace dw4::engine

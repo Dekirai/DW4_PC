@@ -636,6 +636,12 @@ public:
     // instance (4.3, 5.2): other members' item name lines and exit prompts.
     // Presentation only; render()'s picture pass skips them.
     void picture_hidden_roots(std::vector<const Node*>& out);
+    // The floor map in a picture with per-slot cameras (round fix-map's
+    // review): the offsets (parent space) that centre every floor map this
+    // machine draws, and the cursors on it, on its picture slot's player
+    // instead of on all players. Presentation only; render()'s picture pass
+    // moves those nodes by them.
+    void picture_map_shifts(std::vector<std::pair<const Node*, Vec3f>>& out) const;
     // While parked after the barrier tick: BARRIER_OK, applied in the load
     // step right before begin_stage_load.
     void set_barrier(const BarrierResult& barrier);
@@ -1342,6 +1348,7 @@ private:
     };
     void tick_exit(TickArchive& a);
     std::vector<const Node*> picture_hidden_; // render(): picture_hidden_roots
+    std::vector<std::pair<const Node*, Vec3f>> picture_shifts_; // render(): picture_map_shifts
     std::vector<Lua4Value> stage_change_port(std::span<const Lua4Value> args);
     bool gatedisc_fork();
     // 6.5: the exit prompt of a leaving member closes as No (before each online step).
@@ -1391,6 +1398,12 @@ private:
     Node* clone_subtree(const Node* root, std::unordered_map<const Node*, Node*>& map);
     bool make_window_copy(std::string_view name, int index, int slot);
     void clear_scene_copies();
+    // The floor map at a membership step (online, docs/ROUND_FIX_MAP_NOTES.md
+    // section 8): a member who joins mid-floor gets a cursor on every floor
+    // map generated here; a member who leaves takes his own copies of the map
+    // and its cursors with him.
+    void join_floor_maps(int slot);
+    void leave_floor_maps(int slot);
     // The picture filter's part of the own windows and scenes: every slot's
     // copies but the viewed one's, and the layers the viewed slot's own
     // window or scene hides.

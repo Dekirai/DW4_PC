@@ -2291,6 +2291,9 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
         // prompts are not this machine's (picture_hidden_roots).
         picture_hidden_roots(picture_hidden_);
         if (!picture_hidden_.empty()) context.picture_hidden = &picture_hidden_;
+        // The floor map centred on this machine's member (picture_map_shifts).
+        picture_map_shifts(picture_shifts_);
+        if (!picture_shifts_.empty()) context.picture_shifts = &picture_shifts_;
         traverse(&global_root_, context);
         std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
         if (shadow) {
