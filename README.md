@@ -329,8 +329,10 @@ Bugs and questions go to the
 **[Issues page](https://github.com/Dekirai/DW4_PC/issues)**. Say what you did
 and what happened, and attach the log that fits: `saves\controllers.log` for
 controllers, `saves\online.log` for online play, else `saves\game.log` (after
-a restart, the start before is in `saves\game.previous.log`). Never post your
-password or recovery code, and no game files.
+a restart, the start before is in `saves\game.previous.log`). When the game
+closed on an error, the next start names a crash report in the game's `crash`
+folder (on Android `Android/data/org.dw4pc.game/files/crash`): attach that file
+too. Never post your password or recovery code, and no game files.
 
 ## Building from source
 

@@ -55,6 +55,9 @@ void set_texture_pack_folder(Target t, const std::filesystem::path& folder, cons
 void set_dump_textures(Target t, bool on, const std::function<void()>& reload);
 // ---- Sound, name tags, achievements, the network indicator, Discord
 void set_volume(Target t, int percent);
+void set_music_volume(Target t, int percent);   // [audio] music
+void set_effects_volume(Target t, int percent); // [audio] effects
+void set_movie_volume(Target t, int percent);   // [audio] movies
 void set_label_mode(Target t, LabelMode mode);
 void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);

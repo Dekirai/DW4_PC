@@ -16,6 +16,7 @@
 #include "online/lobby.hpp"
 #include "online_ui.hpp"
 #include "online/token_store.hpp"
+#include "save_import_page.hpp"
 #include "screen2.hpp"
 #include "texture_pack.hpp"
 
@@ -199,6 +200,60 @@ void saves_root(Builder& b) {
         if (!refusal.empty()) r.locked = refusal;
         if (!a.cloud_panel) r.locked = "This run has no cloud backup.";
     }
+    if (a.save_import) b.link("saves.import", "Import a GameCube save", "import", "From Dolphin, a memory card image or a save tool");
+}
+
+// F1 > Saves > Import a GameCube save (save_import_page.hpp): the system's
+// file picker (Android: the documents UI, a content:// URI), the file's boxes,
+// where each goes, the slot, the import (the current save backed up first).
+void saves_import(Builder& b) {
+    auto& a = b.a;
+    if (!a.save_import || !a.card_store) {
+        b.page.valid = false;
+        return;
+    }
+    SaveImportPage& page = *a.save_import;
+    if (page.poll())
+        menu_log("menu: import file " + page.name() + ": " + (page.source() ? page.source()->container : page.message));
+    b.info("Dolphin / GCMM .gci, GameShark .gcs, MaxDrive / Action Replay .sav or a memory card image (.raw / .gcp: Dolphin, "
+           "Nintendont, card dumps).");
+    Row& pick = b.action("import.choose", page.source() ? "Choose another file..." : "Choose a file...",
+                         [&page, window = b.view.window] { page.choose(window); });
+    if (page.picking()) pick.locked = "The file picker is open.";
+    if (!page.message.empty()) b.info(page.message, page.message_ok ? InfoTone::ok : InfoTone::warn);
+    if (!page.source()) return;
+    const save::ImportSource& source = *page.source();
+    const std::string saved = save::save_time_text(source.gci);
+    b.info(page.name() + ": " + source.container + ", " + source.detail + (saved.empty() ? std::string() : ", saved " + saved), InfoTone::normal);
+    const auto boxes = save::summarize_save(source.gci);
+    if (!boxes) return;
+    b.section("Boxes of the file");
+    for (std::size_t i = 0; i < boxes->size(); ++i) {
+        const std::string n = std::to_string(i + 1);
+        Row& r = b.choice("import.box." + n, "Box " + n, {"Leave out", "Into box 1", "Into box 2", "Into box 3", "Into box 4"},
+                          page.into[i] + 1, [&page, i](int k) { page.into[i] = k - 1; });
+        r.desc = save::describe_box((*boxes)[i]);
+    }
+    b.section("Into");
+    b.choice("import.slot", "Into the save of", {"Slot A", "Slot B"}, page.slot, [&page](int k) { page.slot = k; });
+    const std::string slot = page.slot == 0 ? "slot A" : "slot B";
+    const std::string refused = a.import_refusal ? a.import_refusal() : std::string();
+    const auto moves = page.moves();
+    std::string list;
+    for (const auto& m : moves) list += (list.empty() ? "" : ", ") + std::string("box ") + std::to_string(m.from + 1) + " into box " + std::to_string(m.to + 1);
+    Row& run = b.action("import.run", "Import the chosen boxes", {});
+    run.destructive = true;
+    run.locked = !refused.empty() ? refused : moves.empty() ? "Choose a box to import first." : page.clash() ? "Two boxes go into the same box." : "";
+    run.confirm = confirm("Import into " + slot + "?",
+                          "The file's " + list + ". The other boxes of " + slot + " stay. Your current save is copied to the backups first.",
+                          {"Import", "Cancel"}, {[&a] { a.import_run(false); }, {}}, 1, 0);
+    Row& whole = b.action("import.whole", "Replace the whole save", {});
+    whole.destructive = true;
+    whole.locked = refused;
+    whole.confirm = confirm("Replace the whole save of " + slot + "?",
+                            "Every box of " + slot + " becomes the file's. Your current save is copied to the backups first.",
+                            {"Replace", "Cancel"}, {[&a] { a.import_run(true); }, {}}, 1, 0);
+    b.info("The game reads the card again at the next Call Digimon or save room visit.");
 }
 
 void saves_card(Builder& b) {
@@ -434,8 +489,15 @@ void general_root(Builder& b) {
         if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
     }
     b.section("Sound");
-    b.values(RowKind::stepper, "general.volume", "Volume", menu::grid(0, 100, 5), settings.volume, percent,
+    b.values(RowKind::stepper, "general.volume", "Master volume", menu::grid(0, 100, 5), settings.volume, percent,
              [&view](double v) { ops::set_volume(host_ops(view), int(std::lround(v))); });
+    // (Under the master volume: the BGM, the sound effects and voices, the movies' sound.)
+    b.values(RowKind::stepper, "general.music_volume", "Music", menu::grid(0, 100, 5), settings.music_volume, percent,
+             [&view](double v) { ops::set_music_volume(host_ops(view), int(std::lround(v))); });
+    b.values(RowKind::stepper, "general.effects_volume", "Effects and voices", menu::grid(0, 100, 5), settings.effects_volume, percent,
+             [&view](double v) { ops::set_effects_volume(host_ops(view), int(std::lround(v))); });
+    b.values(RowKind::stepper, "general.movie_volume", "Movies", menu::grid(0, 100, 5), settings.movie_volume, percent,
+             [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
     b.section("Name tags");
     b.choice("general.label_mode", "Name tags",
              {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2], menu::kLabelModeNames[3]},
@@ -1787,6 +1849,7 @@ void developer_root(Builder& b) {
 const char* sub_title(const std::string& id) {
     if (id == "card") return "Where the save lives";
     if (id == "cloud") return "Cloud backup";
+    if (id == "import") return "Import a GameCube save";
     if (id == "revisions") return "Earlier revisions";
     if (id == "mods") return "Mods";
     if (id == "files") return "Files";
@@ -1886,6 +1949,7 @@ void build_page(State& st, HostView& view, Page& page) {
         if (sub.empty()) saves_root(b);
         else if (sub == "card") saves_card(b);
         else if (sub == "cloud") saves_cloud(b, sub2 == "revisions");
+        else if (sub == "import") saves_import(b);
         else page.valid = false;
     } else if (root == "general") {
         if (sub.empty()) general_root(b);

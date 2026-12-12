@@ -119,6 +119,13 @@ struct Settings {
     GraphicsOptions graphics;
     // [audio]
     int volume = 100;        // master volume in percent
+    // [audio] music / effects / movies: the volume of each group under the
+    // master volume in percent (SoundManager::set_mix_gains: the BGM; the
+    // sound effects, voices and ambience; the movies' sound). 100 = the game's
+    // own mix; written only once one is not 100 (a file stays as it was).
+    int music_volume = 100;
+    int effects_volume = 100;
+    int movie_volume = 100;
     // [menu]
     bool pause_in_menu = true;
     // [menu] pause_unfocused: the game pauses while another window has the

@@ -267,21 +267,34 @@ number) other than the previous release's, and no existing
 N` rebuild of the clients).
 
 **Waiting for the next release notes** (step 1: the release commit moves each
-item into `docs/changelog/<release>.txt` and deletes it here): none built yet. One item is decided for the next
-client release after the server-only 0.2.5 (the owner's answer to the restart warning's question 3; not built, its
-design is still to be written), and its line goes into those notes when it is:
+item into `docs/changelog/<release>.txt` and deletes it here). 0.2.3's
+release commit moved the items that waited before (Data Overflow removed
+with the players' files left unused, the PAL import from the player's own PS2
+disc, the pause loadout with its quick equip, the disks' Break and the
+full-folder notice) into `docs/changelog/0.2.3.txt`, with the items of the
+unpublished `docs/changelog/0.2.2.txt` without its Data Overflow item. Waiting
+now (the comfort round, docs/ROUND_COMFORT_NOTES.md; none changes the
+simulation, the online protocol or LAN):
+
+    * Volume per sound group: Music, Effects and voices and Movies next to the master volume (PC: F1 > Settings >
+      Audio; Android: F1 > General > Sound; settings.ini [audio] music, effects, movies). 100 % each, the
+      default, is the original mix.
+    * Crash reports: when the game closes on an error, it saves a report into the crash folder next to the
+      program (Android: Android/data/org.dw4pc.game/files/crash), and the next start names the file to attach
+      to a bug report. The report holds the program's state at the crash, not your saves.
+    * Android: F1 > Saves > Import a GameCube save picks a .gci / .gcs / .sav / memory card image with Android's
+      file picker and imports its boxes as the PC does (the current save is backed up first).
+    * An icon of its own: DW4_PC.exe and the Android app show a "4" in the style of the Digimon World 4 logo
+      (drawn for the port) instead of the default icons.
+
+One item is decided for a later client release (the owner's answer to the
+restart warning's question 3; not built, its design is still to be written);
+its line goes into the notes of the release that brings it:
 
 - *A planned stop no longer freezes co-op*: when the server stops in order (CLOSE server stopping after the restart
   warning), a member of a co-op instance goes home at once and plays on alone on his own story while the server is
   down, as he does today after it is back, instead of holding with "Connection lost, reconnecting..." for the whole
   downtime (docs/ROUND_RESTART_WARNING_NOTES.md, the design's D14). A client change, no server change expected.
-
-0.2.3's
-release commit moved the three items that waited here (Data Overflow removed
-with the players' files left unused, the PAL import from the player's own PS2
-disc, the pause loadout with its quick equip, the disks' Break and the
-full-folder notice) into `docs/changelog/0.2.3.txt`, with the items of the
-unpublished `docs/changelog/0.2.2.txt` without its Data Overflow item.
 
 ## 3. What the run checks
 

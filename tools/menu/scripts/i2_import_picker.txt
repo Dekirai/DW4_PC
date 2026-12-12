@@ -1,0 +1,45 @@
+# I2: the GC save import through the system's file picker (Android: the documents UI, a content:// URI read through
+# SDL). The run's driver picks the file while the picker is in front (docs/ANDROID.md "The comfort round"); the game
+# waits behind it. Then the file's boxes, the import into slot A with the boxes where they were.
+wait 40
+expect open
+expect page saves
+pad a
+wait 2
+expect focus saves.state.1
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus saves.import
+pad a
+wait 2
+expect page saves/import
+expect focus import.choose
+pad a
+# (The file's line, "menu: import file <uri>: GCI": the wait checks the format too, since an expect after it
+# would look only at later lines.)
+waitlog 300000 .gci: GCI
+wait 3
+expect value import.box.1 Into box 1
+expect value import.box.2 Leave out
+expect value import.box.3 Into box 3
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus import.run
+pad a
+wait 2
+expect dialog confirm
+waitms 300
+pad left
+pad a
+wait 3
+# (One expect for both: an expect starts the next one's log window after it, and the confirm's line and the
+# import's come in the same frame.)
+expect log menu: import done: Imported box 1

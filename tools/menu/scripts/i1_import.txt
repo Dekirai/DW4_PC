@@ -1,0 +1,73 @@
+# I1: F1 > Saves > Import a GameCube save (DW4_MENU_IMPORT=FILE: the page's file from the start, never the system's
+# picker; FILE: `dw4_save_import_page_tests --write-sample FILE`, a synthetic save with boxes 1 and 3). The page from
+# Saves, the file's boxes, a clash refused, box 1 into box 2 and box 3 into box 3 of slot A, the confirm (Cancel
+# focused), the import and its message.
+wait 40
+expect open
+expect page saves
+pad a
+wait 2
+expect focus saves.state.1
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus saves.import
+pad a
+wait 2
+expect page saves/import
+expect focus import.choose
+pad down
+expect focus import.box.1
+expect value import.box.1 Into box 1
+pad right
+wait 1
+expect value import.box.1 Into box 2
+pad down
+expect value import.box.2 Leave out
+pad down
+expect value import.box.3 Into box 3
+pad left
+wait 1
+expect value import.box.3 Into box 2
+pad down
+pad down
+expect focus import.slot
+expect value import.slot Slot A
+pad down
+expect focus import.run
+pad a
+wait 2
+expect log locked (Two boxes go into the same box.)
+pad up
+pad up
+pad up
+expect focus import.box.3
+pad right
+wait 1
+expect value import.box.3 Into box 3
+pad down
+pad down
+pad down
+expect focus import.run
+pad a
+wait 2
+expect dialog confirm
+shot i1_00_confirm
+waitms 300
+pad a
+wait 2
+expect log 'Import into slot A?' -> Cancel
+pad a
+wait 2
+expect dialog confirm
+waitms 300
+pad left
+pad a
+wait 3
+# (One expect for both: an expect starts the next one's log window after it, and the confirm's line and the
+# import's come in the same frame.)
+expect log menu: import done: Imported box 1 -> 2, box 3 -> 3
+shot i1_01_done

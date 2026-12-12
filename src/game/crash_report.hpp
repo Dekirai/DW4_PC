@@ -1,0 +1,75 @@
+#pragma once
+
+// The crash report (docs/DEVELOPMENT.md "Crash reports"; for players
+// docs/PLAYER_GUIDE.md "Files next to the program" and README.md "Reporting
+// problems"): a crash leaves its traces in the crash folder of the game's
+// folder (app_root()/crash) and the next start names them in a notice, so a
+// player can attach them to a bug report.
+//  - Windows: an unhandled exception (an access violation, a stack overflow
+//    in any thread, ...), an uncaught C++ exception (std::terminate in the
+//    main thread, the abort() it ends in on other threads: with the
+//    exception's text), abort() or an invalid parameter of a C runtime
+//    function writes one entry in crash.log (the time, the build, the
+//    exception, the faulting address and the call stack as module+offset;
+//    its last line names the report's files or why one is missing), a
+//    minidump (dw4_crash_<date>_<time>.dmp: the threads' stacks and registers
+//    and the loaded modules; no heap memory, and of the stacks only the
+//    values a stack walk reads, return addresses and stack pointers, the
+//    rest zeroed: the main thread's stack holds the account forms; so no
+//    saves, settings or logins) and, when the game's lines go to
+//    saves/game.log, a copy of that log up to the crash
+//    (dw4_crash_<date>_<time>.log). crash.log's entry and the
+//    marker come first, the slower steps after them. One report per run: a
+//    second thread that crashes meanwhile waits for the process's end. A
+//    stack overflow's report is written by a thread of its own (made at the
+//    install, it only waits): the faulting thread has too little stack left.
+//  - Android: a fatal signal (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT,
+//    SIGTRAP) writes a small text report (dw4_crash_<date>_<time>.txt: the
+//    signal, the faulting address, pc / lr / sp and a backtrace as
+//    library+offset) and the same crash.log entry, then hands the signal on
+//    to the handler before it (Android's debuggerd still writes its
+//    tombstone and the process ends as before). The report's first line and
+//    the marker use write(2) and arithmetic only; crash.log's entry, the
+//    registers (dladdr) and the backtrace (the unwinder) take locks, so they
+//    come after them, the backtrace last.
+// The newest kKeep reports stay; older ones are removed at the next start.
+// When no report file could be written, the marker names crash.log.
+// DW4_NO_CRASH_HANDLER=1 installs nothing (sanitizer and debugger runs; the
+// notice of an earlier crash still shows).
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace dw4::game {
+
+struct CrashNotice {
+    std::string title;
+    std::string text;
+    std::string file; // the report's file name (dw4_crash_..., or crash.log; in the crash folder)
+};
+
+// At the start of main, after the program output's routing: `folder` the
+// crash folder (app_root()/"crash"), `game_log` the file the game's lines go
+// to (copied beside a Windows dump; empty: none). Reads and removes the last
+// run's marker first (take_crash_notice).
+void install_crash_handler(const std::filesystem::path& folder, const std::filesystem::path& game_log);
+// The game's lines go to `game_log` from now on (a start from a console that
+// leaves it, leave_console).
+void set_crash_game_log(const std::filesystem::path& game_log);
+
+// The last run's crash, once (install_crash_handler read it); nullopt when the
+// last run ended without one.
+std::optional<CrashNotice> take_crash_notice();
+
+// Test runs only (a --smoke-test run): DW4_TEST_CRASH=FRAME[:abort|:call]
+// ends the run at that frame as a crash would (a write through a null
+// pointer, abort(), or a call through a null function pointer), so the
+// handler and the next start's notice can be checked.
+void test_crash_at(int frame);
+
+// The crash folder's report names (tests): dw4_crash_YYYYMMDD_HHMMSS from a
+// calendar time; stores and arithmetic only (async-signal-safe), seconds since
+// 1970 UTC.
+void crash_stamp(long long unix_seconds, char (&out)[32]);
+
+} // namespace dw4::game

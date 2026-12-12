@@ -1,0 +1,3 @@
+// The game's icon (DW4_PC.exe: Explorer, the taskbar, the window; SDL takes the
+// program's first icon for its window). tools/icon/make_icon.py writes dw4_pc.ico.
+1 ICON "dw4_pc.ico"

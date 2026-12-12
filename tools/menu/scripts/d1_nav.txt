@@ -38,6 +38,21 @@ pad right
 pad right
 expect setting audio.volume 100
 pad down
+expect focus general.music_volume
+pad left
+expect setting audio.music 95
+pad right
+pad down
+expect focus general.effects_volume
+pad left
+expect setting audio.effects 95
+pad right
+pad down
+expect focus general.movie_volume
+pad left
+expect setting audio.movies 95
+pad right
+pad down
 expect focus general.label_mode
 pad right
 expect setting hud.overhead_labels all

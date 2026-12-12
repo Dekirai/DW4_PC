@@ -396,6 +396,12 @@ if(DW4_BUILD_APP)
   # (DW4_ONLINE_DEV) keep the console unless DW4_GAME_CONSOLE says otherwise.
   option(DW4_GAME_CONSOLE "dw4_game as a console program (a console window opens with it)" ${DW4_ONLINE_DEV})
   target_sources(dw4_game PRIVATE src/game/program_output.cpp)
+  # The crash report (src/game/crash_report.hpp): a minidump and a crash.log
+  # entry on Windows, a signal report on Android, the next start's notice.
+  target_sources(dw4_game PRIVATE src/game/crash_report.cpp)
+  # F1 > Saves > Import a GameCube save in the console menu (Android's picker:
+  # a content:// URI read through SDL, src/game/save_import_page.hpp).
+  target_sources(dw4_game PRIVATE src/game/save_import_page.cpp)
   if(WIN32 AND NOT DW4_GAME_CONSOLE)
     set_target_properties(dw4_game PROPERTIES WIN32_EXECUTABLE ON)
     target_compile_definitions(dw4_game PRIVATE DW4_GAME_WINDOWED=1)
@@ -416,8 +422,13 @@ if(DW4_BUILD_APP)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;
-    # iphlpapi: the LAN page's addresses, netplay.cpp local_addresses)
-    target_link_libraries(dw4_game PRIVATE ws2_32 iphlpapi setupapi winusb hid cfgmgr32)
+    # iphlpapi: the LAN page's addresses, netplay.cpp local_addresses;
+    # dbghelp: the crash report's minidump, crash_report.cpp)
+    target_link_libraries(dw4_game PRIVATE ws2_32 iphlpapi setupapi winusb hid cfgmgr32 dbghelp)
+  endif()
+  if(WIN32)
+    # The program's icon (src/game/res/dw4_pc.rc; tools/icon/make_icon.py draws it).
+    target_sources(dw4_game PRIVATE src/game/res/dw4_pc.rc)
   endif()
   # Texture pack authoring (docs/TEXTURES.md): dw4_texpack export writes every
   # texture of the game data once under the renderer's pack hash, which it
@@ -540,6 +551,20 @@ if(DW4_BUILD_APP)
     add_executable(dw4_save_store_tests tests/save_store_tests.cpp src/game/save_store.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
     target_link_libraries(dw4_save_store_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME save_store COMMAND dw4_save_store_tests)
+    # The GC save import read through SDL (a stream, a file, a GCI folder, the
+    # page's box choice; src/game/save_import_page.hpp). --write-sample FILE
+    # writes its synthetic save for the menu check.
+    add_executable(dw4_save_import_page_tests tests/save_import_page_tests.cpp src/game/save_import_page.cpp)
+    target_link_libraries(dw4_save_import_page_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME save_import_page COMMAND dw4_save_import_page_tests)
+    # The crash report's names, notice and clean-up (src/game/crash_report.hpp),
+    # on Windows also the handler in child processes that crash on purpose
+    # (the game's own crash: a test run's DW4_TEST_CRASH).
+    add_executable(dw4_crash_report_tests tests/crash_report_tests.cpp src/game/crash_report.cpp)
+    if(WIN32)
+      target_link_libraries(dw4_crash_report_tests PRIVATE dbghelp)
+    endif()
+    add_test(NAME crash_report COMMAND dw4_crash_report_tests)
   endif()
 endif()
 # The release zip's layout, exactly (docs/DEVELOPMENT.md "Release packages";

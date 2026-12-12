@@ -240,6 +240,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // and the part of a long pass that counts as the relay's silence (DW4_ONLINE_DEV builds only, online_run.cpp,
         // session.cpp: when the client gives up waiting for the relay; the relay decides, the simulation is the same)
         "DW4_ONLINE_TEST_BARRIER_STALL", "DW4_ONLINE_TEST_BARRIER_LIMIT",
+        // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
+        // program; the simulation never sees either)
+        "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
         // round S1 test tools (game_main.cpp)
         "DW4_SNAPSHOT_DUMP", "DW4_PAD_LOG", "DW4_EXTRA_RENDERS", "DW4_EXTRA_WIDEN", "DW4_EXTRA_PREVIOUS",
         "DW4_CAM_CHECK",

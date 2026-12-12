@@ -35,6 +35,7 @@ namespace dw4::game {
 
 class AchievementTracker;
 class CloudBackupPanel;
+class SaveImportPage;
 class Languages;
 struct ModInfo;
 struct OnlineUiState;
@@ -102,6 +103,12 @@ struct F1Actions {
     std::function<std::vector<InfoLine>(bool player_words)> saves_summary;
     std::function<std::vector<InfoLine>()> saves_details;
     std::function<std::string()> save_slot_a;                     // player_store.describe(0)
+    // F1 > Saves > Import a GameCube save (save_import_page.hpp): the page's
+    // state, why an import cannot run now (empty: it can), the import of the
+    // chosen boxes (`whole`: the whole file) into the chosen slot.
+    SaveImportPage* save_import = nullptr;
+    std::function<std::string()> import_refusal;
+    std::function<void(bool whole)> import_run;
     std::function<std::filesystem::path()> settings_file;
     std::function<std::string()> controller_log;                  // its path, empty without one
     // ---- Panels
