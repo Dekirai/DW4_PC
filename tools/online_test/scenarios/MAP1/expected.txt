@@ -1,0 +1,24 @@
+# MAP1: each reader's own floor map shows both members' cursors, open (SQ_OPEN0n / SQ_OPEN1n, the blink) and at their
+# players' places on that map ("fits 1"), on the reader's machine ("here 1"); the other machine runs the same copies
+# but leaves them out of its picture ("here 0"). With the per-slot cameras of two members each reader's picture centres
+# its map on its own member (round fix-map's review): its own cursor shows at (0, 0), the frame's middle ("shown" is
+# the offset render()'s picture pass adds, taken from that cursor; the ctest floor_map checks the picture's draw items).
+# Every machine's net fingerprints are equal (checked by run.py).
+a: online-script: step .* log: in the dungeon
+b: online-script: step .* log: b in the dungeon
+a: online-script: step .* log: a reads the map recorder
+a: map \d+ j_map101b1@0#0 seq \S+ at \(.*\) drawn 1 here 1 view 0
+a: map \d+ j_mapcur@0#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 0 player \(.*\) fits 1 shown \(-?0\.00, -?0\.00\)
+a: map \d+ j_mapcur@0#1 seq SQ_OPEN[01]1 at .* drawn 1 here 1 view 0 player \(.*\) fits 1
+b: online-script: step .* log: b sees a reading the map
+b: map \d+ j_mapcur@0#1 seq SQ_OPEN[01]1 at .* here 0 view 1 player \(.*\) fits 1
+a: online-script: step .* log: a read the map recorder
+b: online-script: step .* log: b reads the map recorder
+b: map \d+ j_mapcur@1#1 seq SQ_OPEN[01]1 at .* drawn 1 here 1 view 1 player \(.*\) fits 1 shown \(-?0\.00, -?0\.00\)
+b: map \d+ j_mapcur@1#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 1 player \(.*\) fits 1
+a: online-script: step .* log: a sees b reading the map
+a: map \d+ j_mapcur@1#0 seq SQ_OPEN[01]0 at .* here 0 view 0 player \(.*\) fits 1
+b: online-script: step .* log: b read the map recorder
+# Before the fix every cursor stayed in SQ_WAIT, never shown.
+!a: map \d+ j_mapcur\S* seq SQ_WAIT
+!b: map \d+ j_mapcur\S* seq SQ_WAIT

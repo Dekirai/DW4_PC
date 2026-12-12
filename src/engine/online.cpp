@@ -595,6 +595,9 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
         Packet none;
         messenger_.send(*this, "MODELCTRL", std::string_view(panel), slot, command, none);
     }
+    // Its cursor on every floor map here (start.lua and the map recorder's
+    // hit script, which give one to every joined player, do not run again).
+    join_floor_maps(slot);
 }
 
 void Engine::despawn_player(int slot) {

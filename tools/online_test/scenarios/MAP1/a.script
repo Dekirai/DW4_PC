@@ -1,0 +1,22 @@
+# MAP1, member a (k10): with b into dng101b1 as in M2 (both wait on matz00 for each other), through GENE-03's wave
+# (flag 102 opens g_d1door#0) to the map recorder n_recorderdng#0; reads it (its own scene: the floor map
+# j_map101b1@0 and a cursor j_mapcur@0 per member) while b walks about near the entrance; then waits while b reads.
+campaign until stage=stagml11,control
+idle until epoch>=@90
+explore mate00 yes until stage=stag0101,control
+log in the field
+explore matz00 yes 2 until stage=dng101b1,control
+log in the dungeon
+explore matg03 until flag:102>=1 or frames>=4000 fail stagechange,dead
+fight -180 20 90 until flag:102>=1 or frames>=6000 fail stagechange,dead,frames>=5990
+log the door to the map recorder is open
+talkto n_recorderdng#0 until talking=1 or frames>=3000 fail stagechange,dead,frames>=2990
+log a reads the map recorder
+idle until frames>=400 fail stagechange,talking=0
+talkto n_recorderdng#0 until talking=0,frames>=60 fail stagechange
+log a read the map recorder
+fight -180 20 30 until scenes>=1 or frames>=12000 fail stagechange,dead,frames>=11990
+log a sees b reading the map
+idle until scenes=0,frames>=60 or frames>=6000 fail stagechange
+log b read the map recorder
+idle until frames>=300

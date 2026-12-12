@@ -1,0 +1,14 @@
+{
+  "desc": "the floor map's own marker (fix-dungeon-minimap): a reads dng101b1's map recorder, then b; on each reader's own map both members' cursors open and stand at their players' places (DW4_TRACE_MAP), only the reader's machine keeps that map",
+  "card": "k10",
+  "seed_story": true,
+  "shots": false,
+  "frames": 60000,
+  "timeout": 1300,
+  "min_shared_ticks": 3000,
+  "env": {"DW4_TRACE_MAP": "60"},
+  "clients": [
+    {"name": "a", "script": "a.script", "start": 0},
+    {"name": "b", "script": "b.script", "start": 3}
+  ]
+}

@@ -470,6 +470,10 @@ struct TraversalContext {
     // A picture-only pass leaves these subtrees out (another member's
     // prompt or item name line, Engine::picture_hidden_roots).
     const std::vector<const Node*>* picture_hidden{};
+    // A picture-only pass moves these transform and model nodes by the
+    // offset in their parent's space (the floor map centred on this
+    // machine's member, Engine::picture_map_shifts).
+    const std::vector<std::pair<const Node*, Vec3f>>* picture_shifts{};
     // The projection under the modelview_base of the shadow caster pass
     // (the light's, pushed by 801FDCCC with its view).
     std::optional<Mat4> projection_base;

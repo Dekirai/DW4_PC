@@ -1,0 +1,14 @@
+{
+  "desc": "the floor map and a joiner (fix-dungeon-minimap, review): a reads dng101b1's map recorder alone, then b enters dng101b1 and joins a's instance mid-floor; b's cursor on a's own map opens at b's place (DW4_TRACE_MAP)",
+  "card": "k10",
+  "seed_story": true,
+  "shots": false,
+  "frames": 60000,
+  "timeout": 1500,
+  "min_shared_ticks": 600,
+  "env": {"DW4_TRACE_MAP": "60"},
+  "clients": [
+    {"name": "a", "script": "a.script", "start": 0},
+    {"name": "b", "script": "b.script", "start": 3}
+  ]
+}

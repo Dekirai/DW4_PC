@@ -1,0 +1,13 @@
+{
+  "desc": "the floor map's own marker alone (fix-dungeon-minimap): a, alone in its dng101b1 instance, reads the map recorder; its own cursor opens and stands at its place on its own map (DW4_TRACE_MAP)",
+  "card": "k10",
+  "seed_story": true,
+  "shots": false,
+  "frames": 40000,
+  "timeout": 900,
+  "min_shared_ticks": 0,
+  "env": {"DW4_TRACE_MAP": "60"},
+  "clients": [
+    {"name": "a", "script": "a.script", "start": 0}
+  ]
+}

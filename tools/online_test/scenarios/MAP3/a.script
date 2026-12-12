@@ -1,0 +1,22 @@
+# MAP3, member a (k10): alone through the lobby gate and stag0101's matz00 into dng101b1, through GENE-03's wave (flag
+# 102 opens g_d1door#0) to the map recorder n_recorderdng#0, reads it (its own scene: j_map101b1@0 and its cursor
+# j_mapcur@0#0), then waits near it until b joins the instance mid-floor: b's cursor j_mapcur@0#1 on a's map.
+campaign until stage=stagml11,control
+idle until epoch>=@90
+explore mate00 yes until stage=stag0101,control
+log in the field
+explore matz00 yes until stage=dng101b1,control
+log in the dungeon
+explore matg03 until flag:102>=1 or frames>=4000 fail stagechange,dead
+fight -180 20 90 until flag:102>=1 or frames>=6000 fail stagechange,dead,frames>=5990
+log the door to the map recorder is open
+talkto n_recorderdng#0 until talking=1 or frames>=3000 fail stagechange,dead,frames>=2990
+log a reads the map recorder
+idle until frames>=400 fail stagechange,talking=0
+talkto n_recorderdng#0 until talking=0,frames>=60 fail stagechange
+log a read the map recorder
+fight -180 20 30 until present=2 fail stagechange,dead,frames>=30000
+log b joined the instance
+fight -180 20 30 until frames>=1500 fail stagechange,dead
+log a saw b on its map
+idle until present=1 or frames>=1200

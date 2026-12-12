@@ -357,12 +357,73 @@ void Engine::end_own_scenes(int slot) {
     own_window_hold_ &= std::uint8_t(~bit(slot));
     own_scene_hold_ &= std::uint8_t(~bit(slot));
     scoped_layers_off_[std::size_t(slot)].clear();
+    // Its own floor map goes (removed, not only hidden as below).
+    leave_floor_maps(slot);
     // Its copies hide: a member who joins this slot later starts with its own
     // copies hidden (their actions show them again on use).
     for (const auto& copy : copies_)
         if (copy.slot == slot && copy.parent && copy.parent->kind == NodeKind::switch_node)
             for (std::size_t i = 0; i < copy.parent->children.size(); ++i)
                 if (copy.parent->children[i] == copy.root) copy.parent->set_child_enabled(i, false);
+}
+
+// The floor map of a dungeon floor (j_map<floor>, KIND_MAPBASE) and its
+// cursors (j_mapcur, KIND_MAPCURSOR, a RAM per player number;
+// ModelCtrlManager's class updates scroll the map and open, place and close
+// the cursors). start.lua (once the floor's map was read) and the map
+// recorder's hit script generate a cursor for every joined player that has
+// none: on the instance's map, or in the reader's own scene on the reader's
+// own copies ("j_map101b1@1", "j_mapcur@1"). A member who joins mid-floor
+// runs neither script (the original has no such join), so he gets his
+// cursor here on every map there is; the class update opens it at his place
+// in the next step. Without it the joiner saw the instance's map without his
+// own marker, and the others' own maps lacked it as well.
+void Engine::join_floor_maps(int slot) {
+    auto* models = get<ModelCtrlManager>();
+    if (!models || slot < 0 || slot > 3) return;
+    std::string cursor;
+    std::vector<int> owners; // -1: the instance's map, else the member whose own copy it is
+    for (const auto& ram : models->rams()) {
+        const auto kind = ram->info.str(7);
+        if (kind == "KIND_MAPCURSOR" && cursor.empty() && own_copy_slot(ram->info_name) < 0) cursor = ram->info_name;
+        if (kind == "KIND_MAPBASE" && ram->generated) owners.push_back(own_copy_slot(ram->info_name));
+    }
+    if (cursor.empty()) return;
+    for (const int owner : owners) {
+        std::string name = cursor;
+        if (owner >= 0) {
+            if (!make_window_copy(cursor, slot, owner)) continue;
+            name = copy_name(cursor, owner);
+        }
+        const auto* ram = models->find(name, slot);
+        if (!ram || ram->generated) continue; // (a closed one, SQ_CLOSE, of a slot taken again reopens by itself)
+        Packet generate;
+        messenger_.send(*this, "MODELCTRL", std::string_view(name), slot, "GENERATE", generate);
+    }
+}
+
+// A member who leaves takes his own floor map with him: his own copies of the
+// map and of every cursor on it are removed (MODELCTRL REMOVE), where his
+// other copies only hide (end_own_scenes). They are the one kind of own copy
+// that outlives the scene that made it: the class updates keep running them,
+// so a present player's cursor on the leaver's map kept blinking (each blink
+// starts its action, which shows the hidden copy again), and a member who
+// takes the slot later found that map live when he read the recorder
+// (MDLisLive), so it never opened for him. The leaver's cursors on the other
+// maps close by themselves (the class update: player gone, SQ_CLOSE).
+void Engine::leave_floor_maps(int slot) {
+    auto* models = get<ModelCtrlManager>();
+    if (!models || slot < 0 || slot > 3) return;
+    std::vector<std::pair<std::string, int>> gone;
+    for (const auto& ram : models->rams()) {
+        if (!ram->generated || own_copy_slot(ram->info_name) != slot) continue;
+        const auto kind = ram->info.str(7);
+        if (kind == "KIND_MAPBASE" || kind == "KIND_MAPCURSOR") gone.emplace_back(ram->info_name, ram->index);
+    }
+    for (const auto& [name, index] : gone) {
+        Packet remove;
+        messenger_.send(*this, "MODELCTRL", std::string_view(name), index, "REMOVE", remove);
+    }
 }
 
 bool Engine::scoped_picture_filter() const {

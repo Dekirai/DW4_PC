@@ -1,0 +1,13 @@
+# MAP3, member b (k10): through the lobby gate 270 s after a (a has left stag0101 by then), through stag0101's matz00
+# into dng101b1, where it joins a's instance mid-floor (a has read the map recorder): b's cursor on a's map opens.
+campaign until stage=stagml11,control
+idle until epoch>=@360
+explore mate00 yes until stage=stag0101,control
+log b in the field
+explore matz00 yes until stage=dng101b1,control
+log b in the dungeon
+idle until present=2,frames>=60 fail stagechange,frames>=3000
+log b joined a
+wander -300 330 40 until frames>=1500 fail stagechange
+log b walked about
+idle until frames>=120

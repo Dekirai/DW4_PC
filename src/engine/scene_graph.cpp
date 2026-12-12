@@ -1638,6 +1638,18 @@ template <class State> void overrides(const Node& n, State& state) {
     if constexpr (kPicture<State>) apply_overrides(n, state);
 }
 
+// A picture-only pass's offset of a node's placement in its parent's space
+// (TraversalContext::picture_shifts); the simulation passes never take it.
+static void picture_shift(const Node& n, const TraversalContext& ctx, Mat4& local) {
+    if (ctx.simulate || !ctx.picture_shifts) return;
+    for (const auto& [node, by] : *ctx.picture_shifts)
+        if (node == &n) {
+            local(3, 0) += by.x;
+            local(3, 1) += by.y;
+            local(3, 2) += by.z;
+        }
+}
+
 // `parent_model` is the world matrix the port draws with, `parent_modelview`
 // the original's modelview stack top (igCommonTraversal): the traversal's
 // view at the root, then every transform pushes its local matrix times the
@@ -1722,6 +1734,7 @@ void visit(Node* n, TraversalContext& ctx, const Mat4& parent_model, const Mat4&
                 trail.phase = Trail::combine(trail.phase, n->sequence->phase(time));
                 if (!trail.metered) trail.sequence_time += time;
             }
+        picture_shift(*n, ctx, local);
         model = local * model;
         // 801DC85C: the new stack top = local * top (80128690, 0x801DC97C).
         modelview = gekko::multiply(local, modelview);
@@ -1820,6 +1833,7 @@ void visit(Node* n, TraversalContext& ctx, const Mat4& parent_model, const Mat4&
     case NodeKind::model_node: {
         Mat4 local = n->matrix;
         if (n->runtime_matrix) local = *n->runtime_matrix;
+        picture_shift(*n, ctx, local);
         model = local * model;
         // 8030FAA4: the node pushes its matrix times the top like a transform
         // (80128690 at 0x8030FB54).

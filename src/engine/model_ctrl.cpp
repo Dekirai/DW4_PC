@@ -36,6 +36,7 @@ std::string category_for_kind(std::string_view kind) {
 // PBullet, EBullet, Object, Item, Effect, MapBase, MapCursor, Player, Enemy);
 // each accepts the infos of its KIND and is scheduled by the first of them
 // (Engine::update_managers). The rank is the class's schedule slot.
+constexpr int kMapBaseSlot = 6, kMapCursorSlot = 7; // the update ranks of KIND_MAPBASE / KIND_MAPCURSOR
 int update_rank(std::string_view kind) {
     static constexpr std::string_view kOrder[] = {"KIND_PLAYER2", "KIND_PBULLET", "KIND_EBULLET", "KIND_OBJECT", "KIND_ITEM",
                                                   "KIND_EFFECT",  "KIND_MAPBASE", "KIND_MAPCURSOR", "KIND_PLAYER", "KIND_ENEMY"};
@@ -1796,12 +1797,193 @@ void ModelCtrlManager::collide(Engine& engine, ModelRam& ram) {
 
 int ModelCtrlManager::schedule_slot(const ObjectView& info) const { return update_rank(info.str(7)); }
 
+namespace {
+
+// The floor map of a dungeon floor (j_map<floor>, KIND_MAPBASE) and its
+// cursors (j_mapcur, KIND_MAPCURSOR, one RAM per player number): the map
+// recorder's hit script and start.lua (once the floor's map was read)
+// generate the map in SQ_OPEN and a cursor for every joined player in its
+// SQ_WAIT. The map is drawn in the floor's own coordinates; the two class
+// updates scroll it under its frame and put the cursors on it. (The port had
+// neither: the map stood still at its origin and every cursor stayed in
+// SQ_WAIT, whose empty sequence never shows it.)
+
+// The translation of a model's node.
+Vec3f node_place(const ModelCtrlManager::ModelRam& ram) {
+    return ram.node ? Vec3f{ram.node->matrix(3, 0), ram.node->matrix(3, 1), ram.node->matrix(3, 2)} : Vec3f{};
+}
+
+// beNDMWMdlMapBase (vtable +C0, 803B3A18): PLAYER GETMATRIX to every player
+// (0x803B3A60); the answers' translations summed in their order (only a
+// generated player answers, ModelCtrlManager::command), the sum taken by 1/2,
+// 1/3 (fdivs) or 1/4 for two, three or four answers (one stays the sum,
+// 0x803B3AE4..0x803B3B5C), Y 0 (flt 8045CEBC), X and Z negated: the map
+// stands with the players' centre at its origin. Without an answer the zero
+// vector. 80128D90 sets the node's translation (0x803B3C4C).
+void update_map_base(Engine& engine, ModelCtrlManager::ModelRam& ram) {
+    Packet answer;
+    engine.messenger().send(engine, "PLAYER", std::nullopt, -1, "GETMATRIX", answer);
+    Vec3f place{};
+    const int answers = int(answer.matrices.size());
+    for (const auto& m : answer.matrices) place = place + Vec3f{m(3, 0), m(3, 1), m(3, 2)};
+    if (answers) {
+        if (answers == 3) {
+            place.x = place.x / 3.0f;
+            place.z = place.z / 3.0f;
+        } else if (answers == 4) {
+            place.x = place.x * 0.25f;
+            place.z = place.z * 0.25f;
+        } else if (answers == 2) {
+            place.x = place.x * 0.5f;
+            place.z = place.z * 0.5f;
+        }
+        place = {-place.x, 0.0f, -place.z};
+    }
+    if (!ram.node) return;
+    ram.node->matrix(3, 0) = place.x;
+    ram.node->matrix(3, 1) = place.y;
+    ram.node->matrix(3, 2) = place.z;
+}
+
+// beNDMWMdlMapCursor (vtable +C0, 803B3EE8): PLAYER <its RAM index>
+// GETMATRIX, the cursor's player (0x803B3F3C). Its state (RAM +18): a closed
+// cursor whose player is there opens with SQ_OPEN0<index> (table 804EE8D0;
+// the sequence then alternates with SQ_OPEN1<index>), an open one whose
+// player is gone closes with SQ_CLOSE, both by MODELCTRL to itself
+// (80305ED0). SQ_CLOSE is the WINCLOSE fade alone (no SQ_ERAS): the closed
+// cursor stays generated and opens again once its player is back. An open
+// or just closed cursor then stands at its player's place (the zero vector
+// without one) plus the first answer of MAPBASE GETMATRIX (the generated
+// floor map; none: it is not moved), Y 0 (flt 8045CFD8); a closed cursor
+// without its player stays. The port keeps no state of its own for +18: the
+// cursor is open exactly while it runs the SQ_OPEN loop this update started
+// (scripts only GENERATE a cursor, which starts SQ_WAIT), so the tick state
+// and the save states need nothing new.
+void update_map_cursor(Engine& engine, const ModelCtrlManager& models, ModelCtrlManager::ModelRam& ram) {
+    Packet answer;
+    engine.messenger().send(engine, "PLAYER", std::nullopt, ram.index, "GETMATRIX", answer);
+    const bool player = !answer.matrices.empty();
+    Vec3f place{};
+    if (player) place = {answer.matrices[0](3, 0), answer.matrices[0](3, 1), answer.matrices[0](3, 2)};
+    bool moved = false;
+    if (ram.seq_name.starts_with("SQ_OPEN")) {
+        if (!player) {
+            Packet packet;
+            engine.messenger().send(engine, "MODELCTRL", ram.info_name, ram.index, "SQ_CLOSE", packet);
+        }
+        moved = true;
+    } else if (player && ram.index >= 0 && ram.index < 4) {
+        static constexpr const char* kOpen[4] = {"SQ_OPEN00", "SQ_OPEN01", "SQ_OPEN02", "SQ_OPEN03"};
+        Packet packet;
+        engine.messenger().send(engine, "MODELCTRL", ram.info_name, ram.index, kOpen[ram.index], packet);
+        moved = true;
+    }
+    if (!moved) return;
+    // (Online a member's own copies, "j_mapcur@1", read that member's own
+    // map, "j_map101b1@1": the one map the original machine had.)
+    const int owner = Engine::own_copy_slot(ram.info_name);
+    const ModelCtrlManager::ModelRam* base = nullptr;
+    for (const auto& other : models.rams())
+        if (other->generated && other->info.str(7) == "KIND_MAPBASE" && Engine::own_copy_slot(other->info_name) == owner) {
+            base = other.get();
+            break;
+        }
+    if (!base || !ram.node) return;
+    place = place + node_place(*base);
+    ram.node->matrix(3, 0) = place.x;
+    ram.node->matrix(3, 1) = 0.0f;
+    ram.node->matrix(3, 2) = place.z;
+}
+
+} // namespace
+
 std::string ModelCtrlManager::slot_name(int slot) const {
     static constexpr const char* kNames[] = {"beNDMWMdlPlayer2", "beNDMWMdlPBullet", "beNDMWMdlEBullet", "beNDMWMdlObject",
                                              "beNDMWMdlItem",    "beNDMWMdlEffect",  "beNDMWMdlMapBase", "beNDMWMdlMapCursor",
                                              "beNDMWMdlPlayer",  "beNDMWMdlEnemy"};
     return slot >= 0 && slot < int(std::size(kNames)) ? kNames[slot] : type_name_;
 }
+
+namespace {
+
+// DW4_TRACE_MAP=N (every N frames, default 60): each generated floor map
+// (KIND_MAPBASE, j_map<floor>) and map cursor (KIND_MAPCURSOR, j_mapcur, one
+// RAM per player) with its sequence, its node's translation, whether its
+// action shows it (the action switch's child) and whether this machine's
+// picture keeps it (another member's own copy "name@slot" is left out); a
+// cursor also names its player's position and whether it stands at its
+// player's place on its map (the player's X / Z plus the map's of the same
+// owner; the players update after both map classes, so this holds exactly
+// once the cursor follows). A model this machine's picture keeps ends with
+// the X / Z it is shown at there (Engine::picture_map_shifts, the offsets
+// render()'s picture pass adds: with per-slot cameras the map centred on the
+// picture slot's open cursor, which then shows at (0, 0), the frame's
+// middle). The offsets read the map and cursor nodes (the player's place only
+// while his cursor is not open), which nothing moves again before the
+// picture, so the value is the picture's although the players move after
+// this line (the ctest floor_map checks the picture's draw items
+// themselves). One line per model:
+// "map <frame> j_mapcur@0#1 seq SQ_WAIT at (x, y, z) drawn 0 here 1 view 0 player (x, z) fits 0 shown (x, z)".
+void trace_maps(Engine& engine, const std::vector<std::unique_ptr<ModelCtrlManager::ModelRam>>& rams) {
+    static const int every = [] {
+        const char* value = std::getenv("DW4_TRACE_MAP");
+        if (!value) return 0;
+        const int n = std::atoi(value);
+        return n > 0 ? n : 60;
+    }();
+    if (!every || engine.frame() % std::uint64_t(every) != 0) return;
+    const auto* actions = engine.get<ActionManager>();
+    std::vector<std::pair<const Node*, Vec3f>> shifts;
+    engine.picture_map_shifts(shifts);
+    for (const auto& ram : rams) {
+        if (!ram->generated) continue;
+        const auto kind = ram->info.str(7);
+        const bool cursor = kind == "KIND_MAPCURSOR";
+        if (!cursor && kind != "KIND_MAPBASE") continue;
+        const int owner = Engine::own_copy_slot(ram->info_name);
+        char line[320];
+        const float x = ram->node ? ram->node->matrix(3, 0) : 0.0f, y = ram->node ? ram->node->matrix(3, 1) : 0.0f,
+                    z = ram->node ? ram->node->matrix(3, 2) : 0.0f;
+        std::snprintf(line, sizeof line, "map %llu %s#%d seq %s at (%.2f, %.2f, %.2f) drawn %d here %d view %d",
+                      static_cast<unsigned long long>(engine.frame()), ram->info_name.c_str(), ram->index, ram->seq_name.c_str(), x, y,
+                      z, int(!actions || actions->drawn(ram->node)), int(owner < 0 || owner == engine.view_slot()), engine.view_slot());
+        std::string text = line;
+        if (cursor) {
+            std::string player = " player none";
+            float px = 0.0f, pz = 0.0f;
+            for (const auto& other : rams)
+                if (other->is_player && other->generated && other->index == ram->index && other->node) {
+                    px = other->node->matrix(3, 0);
+                    pz = other->node->matrix(3, 2);
+                    char where[96];
+                    std::snprintf(where, sizeof where, " player (%.2f, %.2f)", px, pz);
+                    player = where;
+                    break;
+                }
+            int fits = 0;
+            for (const auto& base : rams)
+                if (base->generated && base->node && base->info.str(7) == "KIND_MAPBASE" && Engine::own_copy_slot(base->info_name) == owner) {
+                    fits = int(ram->node && x == px + base->node->matrix(3, 0) && z == pz + base->node->matrix(3, 2));
+                    break;
+                }
+            text += player + " fits " + std::to_string(fits);
+        }
+        if (owner < 0 || owner == engine.view_slot()) {
+            float sx = x, sz = z;
+            for (const auto& [node, by] : shifts)
+                if (node == ram->node) {
+                    sx += by.x;
+                    sz += by.z;
+                }
+            char shown[64];
+            std::snprintf(shown, sizeof shown, " shown (%.2f, %.2f)", sx, sz);
+            text += shown;
+        }
+        engine.log(text);
+    }
+}
+
+} // namespace
 
 void ModelCtrlManager::update(Engine& engine) {
     for (int slot = 0; slot < 10; ++slot) update_slot(engine, slot);
@@ -1859,8 +2041,11 @@ void ModelCtrlManager::update_slot(Engine& engine, int slot) {
             if (ram.ai_maps || ram.homing) ram.ai_timer.reset();
             if (ram.is_player) ram.key_input = false;
         }
-        // 8030CD18: the status update of players and enemies (vtable +C0).
+        // 8030CD18: the class update (vtable +C0): the status of players and
+        // enemies, the floor map's place and its cursors.
         if (ram.is_player || ram.category == "ENEMY") update_status(engine, ram);
+        else if (slot == kMapBaseSlot) update_map_base(engine, ram);
+        else if (slot == kMapCursorSlot) update_map_cursor(engine, *this, ram);
         // 8030CD30..8030CD4C: 8030A448 runs unless the position is locked
         // (_isPosLock +A8); it clears the translated byte (+78) and checks the
         // channel list itself. A locked model (0x8030CD54) is placed instead,
@@ -1941,6 +2126,8 @@ void ModelCtrlManager::update_slot(Engine& engine, int slot) {
         if (ram.ride && ram.ride->kind == ModelRam::Ride::Kind::slipped && ram.node)
             ram.ride->point = {ram.node->matrix(3, 0), ram.node->matrix(3, 1), ram.node->matrix(3, 2)};
     }
+    // (After the map cursors, the later of the two map classes.)
+    if (slot == 7) trace_maps(engine, rams_);
 }
 
 void ModelCtrlManager::check_wait(Engine& engine, ModelRam& ram) {

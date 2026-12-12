@@ -1100,6 +1100,16 @@ cursors still read the member's pad.
   that member's tag for the others; the member's own screen hides the tags as
   the original's window does. A map recorder's floor map (`j_map*`) is the
   reader's own, and stays on its screen for the floor as in the original.
+  Its cursors (`j_mapcur`, one per member, the reader's own copies too) are
+  the original's, each blinking at its member's place (round fix-map,
+  docs/ROUND_FIX_MAP_NOTES.md; before it no build showed them). A member
+  who joins mid-floor gets his cursor on every floor map that is up (no
+  script gives him one); a member who leaves takes his own copies of the map
+  and its cursors with him, and his cursor on the others' maps closes. The
+  map's frame shows only a part of the floor and online the leash is off,
+  so with per-slot cameras each machine's picture centres the map on its
+  own member (presentation only: the simulation keeps the original's centre
+  of all members).
 
 Not yet own: camera tours and demos on mats, tutorials and the shaking mats
 (they still pause the instance, as the original); the per-slot demo viewer
@@ -13650,7 +13660,7 @@ not decided; ranked by player value against effort.
 | 9 | **Instance tags** from a fixed list ("Story", "Boss help", "Farming") and the LFG flag | medium | S | I6 (decided as later, P8) |
 | 10 | **Emotes and quick chat** | medium-high | M | I6 (decided as later, P8) |
 | 11 | **Ready check** at a boss mat: members get "Ready?" for 5 s when the host steps on | medium | M (needs S3's classes) | later |
-| 12 | **Party markers** on the map recorder's and the status window's map | medium | M | later |
+| 12 | **Party markers** on the map recorder's and the status window's map (the map recorder's: the original's cursors, since round fix-map) | medium | M | later |
 | 13 | **Recommended level** per area in the browser (round D's `game_*` tables) | medium | S | after D |
 | 14 | **Co-op lines** on the profile ("Helped 12 players") and co-op achievements | medium | M | after I3 |
 | 15 | **Discord "Ask to join"** for Public and Friends instances | medium | M | later |

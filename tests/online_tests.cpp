@@ -14,13 +14,16 @@
 #include "online/engine_adapter.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -1678,6 +1681,529 @@ void own_sound_locks(const std::filesystem::path& data) {
     check(got == "+++... +.. ++ ", "own sound locks: each waits for its own lock, an own sound for the instance's too (" + got + ")");
 }
 
+// The floor map (fix-dungeon-minimap, docs/ROUND_FIX_MAP_NOTES.md): a
+// dungeon floor's map j_map<floor> (KIND_MAPBASE) and its cursors j_mapcur
+// (KIND_MAPCURSOR, one RAM per joined player), which the map recorder's hit
+// script and start.lua (once the floor's map was read) generate. The
+// original's class updates (vtable +C0: beNDMWMdlMapBase 803B3A18,
+// beNDMWMdlMapCursor 803B3EE8) put the players' centre at the map's origin
+// and open each cursor (SQ_OPEN0n) at its player's place on the map. The port
+// had neither: every cursor stayed in SQ_WAIT, which never shows it, so no
+// player ever saw where he was on the map, offline or online.
+struct MapCheck {
+    int opened{};       // cursors open, shown, at their player's place
+    std::string wrong;  // what was not as the original has it
+};
+
+// The generated players' places (taken before a step: the map classes update
+// before the players, so a step's map uses the places the step began with).
+using PlayerPlaces = std::array<std::optional<Vec3f>, 4>;
+PlayerPlaces player_places(Engine& engine) {
+    PlayerPlaces out;
+    for (const auto& ram : engine.get<ModelCtrlManager>()->rams())
+        if (ram->is_player && ram->generated && ram->node && ram->index >= 0 && ram->index < 4)
+            out[std::size_t(ram->index)] = Vec3f{ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)};
+    return out;
+}
+
+// After a step: `map` / `cursor` are the names on this engine ("j_map101b1"
+// or a member's own copies "j_map101b1@0" / "j_mapcur@0"); `players` the
+// joined slots; `before` the players' places when the step began.
+MapCheck check_floor_map(Engine& engine, const std::string& map, const std::string& cursor, std::uint8_t players, const PlayerPlaces& before) {
+    MapCheck out;
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* actions = engine.get<ActionManager>();
+    auto place = [](const ModelCtrlManager::ModelRam* ram) {
+        return ram && ram->node ? Vec3f{ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)} : Vec3f{};
+    };
+    // The players' centre as the original takes it (the sum, then x 1/2, / 3, x 1/4).
+    Vec3f centre{};
+    int count = 0;
+    for (const auto& p : before)
+        if (p) {
+            centre = centre + *p;
+            ++count;
+        }
+    if (count == 2) centre = {centre.x * 0.5f, 0.0f, centre.z * 0.5f};
+    if (count == 3) centre = {centre.x / 3.0f, 0.0f, centre.z / 3.0f};
+    if (count == 4) centre = {centre.x * 0.25f, 0.0f, centre.z * 0.25f};
+    const auto* base = models->find(map, 0);
+    if (!base || !base->generated) {
+        out.wrong += " no " + map;
+        return out;
+    }
+    const Vec3f b = place(base);
+    if (b.x != -centre.x || b.y != 0.0f || b.z != -centre.z)
+        out.wrong += " " + map + " at (" + std::to_string(b.x) + ", " + std::to_string(b.y) + ", " + std::to_string(b.z) +
+                     "), the players' centre (" + std::to_string(centre.x) + ", " + std::to_string(centre.z) + ")";
+    for (int s = 0; s < 4; ++s) {
+        const auto* c = models->find(cursor, s);
+        const std::string tag = " " + cursor + "#" + std::to_string(s);
+        if (!((players >> s) & 1u)) {
+            // (A cursor whose player left stays closed: SQ_CLOSE, the WINCLOSE fade, which ends in no SQ_ERAS.)
+            if (c && c->generated && c->seq_name != "SQ_CLOSE") out.wrong += tag + " without a player in " + c->seq_name;
+            continue;
+        }
+        if (!c || !c->generated) {
+            out.wrong += tag + " not generated";
+            continue;
+        }
+        const bool open = c->seq_name.starts_with("SQ_OPEN"), shown = !actions || actions->drawn(c->node);
+        if (!open) out.wrong += tag + " in " + c->seq_name;
+        if (!shown) out.wrong += tag + " not shown";
+        const Vec3f p = before[std::size_t(s)].value_or(Vec3f{}), at = place(c);
+        if (at.x != p.x + b.x || at.y != 0.0f || at.z != p.z + b.z)
+            out.wrong += tag + " at (" + std::to_string(at.x) + ", " + std::to_string(at.z) + "), its player on the map at (" +
+                         std::to_string(p.x + b.x) + ", " + std::to_string(p.z + b.z) + ")";
+        else if (open && shown)
+            ++out.opened;
+    }
+    return out;
+}
+
+// Whether this machine's picture leaves the node out: a subtree root of
+// Engine::picture_hidden_roots (another member's own copies) holds it.
+bool picture_leaves_out(Engine& engine, const Node* node) {
+    std::vector<const Node*> hidden;
+    engine.picture_hidden_roots(hidden);
+    const std::function<bool(const Node*, int)> holds = [&](const Node* n, int depth) {
+        if (!n || depth > 96) return false;
+        if (n == node) return true;
+        for (const auto* child : n->children)
+            if (holds(child, depth + 1)) return true;
+        return false;
+    };
+    for (const auto* root : hidden)
+        if (holds(root, 0)) return true;
+    return false;
+}
+
+// The picture's floor map offsets (Engine::picture_map_shifts) on the machine
+// whose member is `view` (presentation only).
+std::vector<std::pair<const Node*, Vec3f>> map_shifts(Engine& engine, int view) {
+    const int saved = engine.view_slot();
+    engine.set_view_slot(view);
+    std::vector<std::pair<const Node*, Vec3f>> shifts;
+    engine.picture_map_shifts(shifts);
+    engine.set_view_slot(saved);
+    return shifts;
+}
+
+// On the machine of `view`, after a step: the picture must show the view's
+// own cursor `cursor`#view exactly in the frame's middle (0, 0) and the floor
+// map `map` at -(the view's player when the step began: both map classes
+// update before the players move), and move every cursor by the map's
+// offset. "" when so.
+std::string check_map_shift(Engine& engine, int view, const std::string& map, const std::string& cursor, const PlayerPlaces& before) {
+    const auto shifts = map_shifts(engine, view);
+    const auto shift_of = [&](const Node* node) -> std::optional<Vec3f> {
+        for (const auto& [n, by] : shifts)
+            if (n == node) return by;
+        return std::nullopt;
+    };
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* base = models->find(map, 0);
+    const auto* own = models->find(cursor, view);
+    const auto& began = before[std::size_t(view)];
+    if (!base || !base->node || !own || !own->node || !began) return " no map, no own cursor or no player " + std::to_string(view);
+    const auto by = shift_of(base->node);
+    if (!by) return " " + map + " not moved";
+    std::string wrong;
+    const float x = base->node->matrix(3, 0) + by->x, z = base->node->matrix(3, 2) + by->z;
+    if (std::abs(x + began->x) > 1e-3f || std::abs(z + began->z) > 1e-3f)
+        wrong += " " + map + " shown at (" + std::to_string(x) + ", " + std::to_string(z) + "), player " + std::to_string(view) +
+                 " at (" + std::to_string(began->x) + ", " + std::to_string(began->z) + ") when the step began";
+    if (own->node->matrix(3, 0) + by->x != 0.0f || own->node->matrix(3, 2) + by->z != 0.0f)
+        wrong += " " + cursor + "#" + std::to_string(view) + " shown at (" + std::to_string(own->node->matrix(3, 0) + by->x) + ", " +
+                 std::to_string(own->node->matrix(3, 2) + by->z) + "), not in the middle";
+    int moved = 0;
+    for (int s = 0; s < 4; ++s) {
+        const auto* c = models->find(cursor, s);
+        if (!c || !c->generated) continue;
+        const auto with = shift_of(c->node);
+        if (!with || with->x != by->x || with->z != by->z) wrong += " " + cursor + "#" + std::to_string(s) + " not moved with the map";
+        else ++moved;
+    }
+    if (!moved) wrong += " no cursor";
+    return wrong;
+}
+
+// The picture itself (the second review of round fix-map): render() on the
+// machine of `view` after a step, then its draw items. The view's own cursor
+// `cursor`#view must stand in the frame's middle, the origin of its parent
+// space (the per-slot cameras' offset puts it at (0, 0) there), and the floor
+// map `map` at -(the view's player when the step began). Unlike
+// check_map_shift this sees whether the picture pass adds the offsets
+// (TraversalContext::picture_shifts in the traversal), not only the list.
+// The cursors share their geometry nodes, so one item of the own cursor's
+// subtree in the middle is asked for; without the offset the own cursor
+// stands at its player's place on the map, away from the middle while
+// another member pulls the map's centre aside (required here). "" when so.
+std::string check_map_picture(Engine& engine, int view, const std::string& map, const std::string& cursor, const PlayerPlaces& before) {
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* base = models->find(map, 0);
+    const auto* own = models->find(cursor, view);
+    const auto& began = before[std::size_t(view)];
+    if (!base || !base->node || !own || !own->node || !began) return " no map, no own cursor or no player " + std::to_string(view);
+    const auto holds = [](const Node* root, const Node* node) {
+        const std::function<bool(const Node*, int)> visit = [&](const Node* n, int depth) {
+            if (!n || depth > 96) return false;
+            if (n == node) return true;
+            for (const auto* child : n->children)
+                if (visit(child, depth + 1)) return true;
+            return false;
+        };
+        return visit(root, 0);
+    };
+    // The world matrix of a node's parent space: the placements on its path
+    // from the root, none of them animated (else false).
+    const auto parent_world = [&](const Node* target, Mat4& out) {
+        std::vector<const Node*> path;
+        const std::function<bool(const Node*, int)> find = [&](const Node* n, int depth) {
+            if (!n || depth > 96) return false;
+            path.push_back(n);
+            if (n == target) return true;
+            for (const auto* child : n->children)
+                if (find(child, depth + 1)) return true;
+            path.pop_back();
+            return false;
+        };
+        if (!find(engine.global_root(), 0)) return false;
+        out = Mat4{};
+        for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+            const Node* n = path[i];
+            if (n->kind == NodeKind::billboard || n->kind == NodeKind::bone_select || n->kind == NodeKind::actor) return false;
+            if (n->kind != NodeKind::transform && n->kind != NodeKind::model_node) continue;
+            if ((n->sequence && n->sequence->valid) || n->runtime_matrix) return false;
+            out = n->matrix * out;
+        }
+        return true;
+    };
+    Mat4 map_parent, cursor_parent;
+    if (!parent_world(base->node, map_parent) || !parent_world(own->node, cursor_parent))
+        return " " + map + " or " + cursor + " not placed by plain matrices";
+    const auto at = [](float x, float z, const Mat4& m) {
+        return Vec3f{x * m(0, 0) + z * m(2, 0) + m(3, 0), x * m(0, 1) + z * m(2, 1) + m(3, 1), x * m(0, 2) + z * m(2, 2) + m(3, 2)};
+    };
+    const Vec3f middle = at(0.0f, 0.0f, cursor_parent), map_place = at(-began->x, -began->z, map_parent);
+    const Vec3f unshifted = at(own->node->matrix(3, 0), own->node->matrix(3, 2), cursor_parent);
+    const auto close_to = [](const DrawItem& item, const Vec3f& p) {
+        return std::abs(item.model(3, 0) - p.x) < 1e-3f && std::abs(item.model(3, 2) - p.z) < 1e-3f;
+    };
+    const int saved = engine.view_slot();
+    engine.set_view_slot(view);
+    std::vector<DrawItem> items;
+    FrameCamera camera;
+    Vec4f clear;
+    engine.render(items, camera, clear, nullptr);
+    engine.set_view_slot(saved);
+    int cursor_items = 0, in_middle = 0, map_items = 0, map_placed = 0;
+    std::string first;
+    for (const auto& item : items) {
+        if (holds(own->node, item.node)) {
+            ++cursor_items;
+            if (close_to(item, middle)) ++in_middle;
+        } else if (holds(base->node, item.node)) {
+            ++map_items;
+            if (close_to(item, map_place)) ++map_placed;
+            else if (first.empty()) first = " (" + std::to_string(item.model(3, 0)) + ", " + std::to_string(item.model(3, 2)) + ")";
+        }
+    }
+    std::string wrong;
+    if (std::abs(unshifted.x - middle.x) < 1.0f && std::abs(unshifted.z - middle.z) < 1.0f)
+        wrong += " " + cursor + "#" + std::to_string(view) + " at the map's centre (the picture cannot tell)";
+    if (!in_middle)
+        wrong += " " + cursor + "#" + std::to_string(view) + " not in the frame's middle (" + std::to_string(cursor_items) + " items of the cursors)";
+    if (!map_placed)
+        wrong += " " + map + " not at -(player " + std::to_string(view) + ") (" + std::to_string(map_items) + " items" + first + ")";
+    return wrong;
+}
+
+// Whether a member's own copies of the floor map or of its cursors are still
+// generated.
+bool own_floor_map_live(Engine& engine, int slot) {
+    for (const auto& ram : engine.get<ModelCtrlManager>()->rams())
+        if (ram->generated && Engine::own_copy_slot(ram->info_name) == slot &&
+            (ram->info.str(7) == "KIND_MAPBASE" || ram->info.str(7) == "KIND_MAPCURSOR"))
+            return true;
+    return false;
+}
+
+void floor_map(const std::filesystem::path& data) {
+    // a) Offline, two players in dng101b1 whose map was read before (flag
+    // 291: start.lua generates the map and a cursor per joined player; COUNTER
+    // 2 = 101, the dungeon last entered, keeps the dungeon flags 100-299 its
+    // start.lua clears otherwise). The cursors open and stand at their
+    // players' places on the map; player 2 is moved (MOVETRANS) and its cursor
+    // follows in the next update.
+    {
+        Engine engine(data);
+        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+        auto* sys = engine.get<GameSystem>();
+        sys->direct_start = true;
+        sys->players[0].joined = sys->players[1].joined = true;
+        engine.flags()[291] = 1;
+        engine.counters()[2] = 101;
+        engine.request_stage("dng101b1");
+        MapCheck at_start, moved;
+        std::size_t shifts = 99;
+        for (std::uint64_t i = 0; i < 1000; ++i) {
+            std::array<PadSample, 4> pads{};
+            pads[0].connected = pads[1].connected = true;
+            if (engine.frame() == 960) place_member(engine, 1, "V<-250,30,300>/V<0,90,0>");
+            const std::uint64_t frame = engine.frame();
+            const auto before = player_places(engine);
+            host_step(engine, pads, nullptr);
+            if (frame == 950) at_start = check_floor_map(engine, "j_map101b1", "j_mapcur", 0b0011, before);
+            if (frame == 960) {
+                moved = check_floor_map(engine, "j_map101b1", "j_mapcur", 0b0011, before);
+                shifts = map_shifts(engine, 0).size();
+            }
+        }
+        std::cout << "  dng101b1 floor map offline (flag 291): " << at_start.opened << " cursors open" << at_start.wrong << "; after a move "
+                  << moved.opened << moved.wrong << "; picture offsets " << shifts << '\n';
+        check(at_start.wrong.empty() && at_start.opened == 2,
+              "floor map: offline, both players' cursors open at their places, the map centred on them:" + at_start.wrong);
+        check(moved.wrong.empty() && moved.opened == 2, "floor map: offline, the moved player's cursor follows:" + moved.wrong);
+        check(shifts == 0, "floor map: offline, the picture shows the map as the original centres it (no offset)");
+    }
+    // Slot 0 reads the map recorder (n_recorderdng#0, its own scene,
+    // SEAMLESS.md 5.3): it is placed in the recorder's alcove behind
+    // g_d1door#0 (a placed member needs no wave to open the door), 6 off the
+    // recorder facing it, on its front side first, else on its back side; A
+    // then starts the talk (`talk_at`: the frame its own scene runs).
+    const auto read_recorder = [](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, std::uint64_t& talk_at) {
+        auto* models = engine.get<ModelCtrlManager>();
+        if ((frame == 900 || (frame == 1100 && !talk_at)))
+            if (const auto* recorder = models->find("n_recorderdng", 0); recorder && recorder->node) {
+                const auto& m = recorder->node->matrix;
+                const float side = frame == 900 ? 6.0f : -6.0f;
+                const float x = m(3, 0) + side * m(2, 0), y = m(3, 1) + 2.0f, z = m(3, 2) + side * m(2, 2);
+                const float yaw = std::atan2(-side * m(2, 0), -side * m(2, 2)) * 57.2957795f;
+                char where[96];
+                std::snprintf(where, sizeof where, "V<%.2f,%.2f,%.2f>/V<0,%.2f,0>", x, y, z, yaw);
+                place_member(engine, 0, where);
+            }
+        if (frame >= 960 && !talk_at) {
+            if (engine.own_scene_running(0)) talk_at = frame;
+            else if ((frame - 960) % 40 < 3) pads[0].buttons = dw4::pad_button::a;
+        }
+    };
+    // b) Online, two members in dng101b1: slot 0 reads the map recorder; its
+    // own copies of the map and of both members' cursors (j_map101b1@0,
+    // j_mapcur@0 #0 / #1) open and follow both members while slot 1 is moved
+    // about. Slot 0 closes the talk (the message's layers WN00 / WN01 come
+    // back, funcCloseMessage): only slot 0's picture keeps its map. Then the
+    // membership steps (the review of round fix-map): slot 1 leaves (its
+    // cursor on slot 0's map closes, SQ_CLOSE; slot 0's stays open alone, the
+    // map centred on it), takes the slot again (its closed cursor reopens at
+    // its place; with the per-slot cameras of two members slot 0's picture
+    // centres its map on slot 0, slot 1's moves nothing of it; slot 0 walks,
+    // and its drawn picture, render(), keeps its own cursor in the frame's
+    // middle: the second review) and slot 0 leaves (its own map and cursors
+    // are removed with it). A second engine (slot 1's machine, which renders
+    // nothing) agrees step by step.
+    {
+        struct Run {
+            bool record{};
+            std::uint64_t talk_at{}, talk_end{}, left{}, rejoined{}, reader_left{};
+            PlayerPlaces before;
+            MapCheck reading, moved, alone, rejoin;
+            std::string close_seq, shift_here, walk_shift, walk_picture;
+            std::size_t shifts_there = 99;
+            bool kept_here{}, left_out_there{}, reader_gone{};
+            float walked{};
+        };
+        const auto act = [&read_recorder](Run& run, Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            read_recorder(engine, frame, pads, run.talk_at);
+            if (frame == 900) place_member(engine, 1, "V<-296,30,268>/V<0,0,0>");
+            // 200 frames into the talk, then slot 1 moved at 300; from 320 A
+            // until the talk has ended.
+            const std::uint64_t at = run.talk_at;
+            if (at && frame == at + 300) place_member(engine, 1, "V<-250,30,300>/V<0,90,0>");
+            if (at && frame >= at + 320 && !run.talk_end) {
+                if (!engine.own_scene_running(0)) run.talk_end = frame;
+                else if ((frame - at - 320) % 40 < 3) pads[0].buttons = dw4::pad_button::a;
+            }
+            // The membership steps, on both engines alike: slot 1 leaves 100
+            // after the talk, takes the slot again 300 later, slot 0 leaves 200
+            // after that.
+            if (run.talk_end && frame >= run.talk_end + 100 && !run.left && engine.membership_safe()) {
+                engine.online_remove_player(1);
+                run.left = frame;
+            }
+            if (run.left && frame >= run.left + 300 && !run.rejoined && engine.joinable()) {
+                engine.online_join_player(1, carry_of("p_agumon", 1, ""), 0);
+                run.rejoined = frame;
+            }
+            // Slot 0 walks from 30 to 49 after the rejoin, with the per-slot
+            // cameras of two members (the second review: the picture's map
+            // and cursors stand on the places the step began with, while the
+            // player's node already holds its end).
+            if (run.rejoined && frame >= run.rejoined + 30 && frame < run.rejoined + 50) pads[0].left.y = -1.0f;
+            if (run.rejoined && frame >= run.rejoined + 200 && !run.reader_left && engine.membership_safe()) {
+                engine.online_remove_player(0);
+                run.reader_left = frame;
+            }
+            if (!run.record) return;
+            if (at && (frame == at + 201 || frame == at + 301))
+                (frame == at + 201 ? run.reading : run.moved) = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0011, run.before);
+            if (run.talk_end && frame == run.talk_end + 30) {
+                // (Presentation: slot 0's picture keeps its own cursor, slot 1's leaves it out.)
+                const auto* own = engine.get<ModelCtrlManager>()->find("j_mapcur@0", 0);
+                run.kept_here = own && own->node && !picture_leaves_out(engine, own->node);
+                engine.set_view_slot(1);
+                run.left_out_there = own && own->node && picture_leaves_out(engine, own->node);
+                engine.set_view_slot(0);
+            }
+            if (run.rejoined && frame == run.rejoined + 40) {
+                // (In the step just done slot 0 walked: its own cursor in the middle of its picture.)
+                if (const auto* own = engine.get<ModelCtrlManager>()->player(0); own && own->node && run.before[0])
+                    run.walked = std::hypot(own->node->matrix(3, 0) - run.before[0]->x, own->node->matrix(3, 2) - run.before[0]->z);
+                run.walk_shift = check_map_shift(engine, 0, "j_map101b1@0", "j_mapcur@0", run.before);
+                run.walk_picture = check_map_picture(engine, 0, "j_map101b1@0", "j_mapcur@0", run.before);
+            }
+            if (run.left && frame == run.left + 1) run.close_seq = seq_of(engine, "j_mapcur@0", 1);
+            if (run.left && frame == run.left + 60) run.alone = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0001, run.before);
+            if (run.rejoined && frame == run.rejoined + 11) {
+                run.rejoin = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0011, run.before);
+                run.shift_here = check_map_shift(engine, 0, "j_map101b1@0", "j_mapcur@0", run.before);
+                run.shifts_there = map_shifts(engine, 1).size();
+            }
+            if (run.reader_left && frame == run.reader_left + 1) run.reader_gone = !own_floor_map_live(engine, 0);
+            run.before = player_places(engine);
+        };
+        constexpr std::uint64_t kSteps = 2400;
+        Run a_run;
+        a_run.record = true;
+        const auto a = run_members(data, "dng101b1", 2, kSteps, nullptr,
+                                   [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) { act(a_run, engine, frame, pads); });
+        std::cout << "  dng101b1 floor map online (slot 0 reads the recorder from frame " << a_run.talk_at << " to " << a_run.talk_end
+                  << "): " << a_run.reading.opened << " cursors open" << a_run.reading.wrong << "; slot 1 moved: " << a_run.moved.opened
+                  << a_run.moved.wrong << "; slot 0's picture keeps its cursor " << a_run.kept_here << ", slot 1's leaves it out "
+                  << a_run.left_out_there << '\n';
+        std::cout << "  slot 1 left at " << a_run.left << ": its cursor " << a_run.close_seq << ", " << a_run.alone.opened << " open"
+                  << a_run.alone.wrong << "; took the slot again at " << a_run.rejoined << ": " << a_run.rejoin.opened << " open"
+                  << a_run.rejoin.wrong << ", slot 0's picture centred on it" << a_run.shift_here << " (slot 1's: " << a_run.shifts_there
+                  << " offsets); slot 0 left at " << a_run.reader_left << ": its own map " << (a_run.reader_gone ? "removed" : "still live") << '\n';
+        check(a_run.talk_at != 0 && a_run.talk_end != 0, "floor map: online, slot 0 reads the map recorder and closes the talk");
+        check(a_run.reading.wrong.empty() && a_run.reading.opened == 2,
+              "floor map: online, slot 0's own map shows both members' cursors at their places:" + a_run.reading.wrong);
+        check(a_run.moved.wrong.empty() && a_run.moved.opened == 2,
+              "floor map: online, slot 1's cursor follows it on slot 0's map:" + a_run.moved.wrong);
+        std::cout << "  slot 0 walked " << a_run.walked << " in the step at " << (a_run.rejoined ? a_run.rejoined + 39 : 0)
+                  << ": its own cursor in the middle of its picture (offsets" << (a_run.walk_shift.empty() ? " yes" : a_run.walk_shift) << ", drawn"
+                  << (a_run.walk_picture.empty() ? " yes" : a_run.walk_picture) << ")\n";
+        check(a_run.kept_here && a_run.left_out_there, "floor map: online, slot 0's own cursor shows in slot 0's picture only");
+        check(a_run.walked > 0.1f && a_run.walk_shift.empty(),
+              "floor map: online, while slot 0 walks its own cursor stays in the middle of its picture, the map at its place when the step "
+              "began:" + a_run.walk_shift);
+        check(a_run.walked > 0.1f && a_run.walk_picture.empty(),
+              "floor map: online, slot 0's drawn picture (render) shows its own cursor in the frame's middle:" + a_run.walk_picture);
+        check(a_run.left && a_run.close_seq == "SQ_CLOSE", "floor map: online, the leaver's cursor on slot 0's map closes (" + a_run.close_seq + ")");
+        check(a_run.alone.wrong.empty() && a_run.alone.opened == 1,
+              "floor map: online, slot 0's cursor stays open alone, its map centred on it:" + a_run.alone.wrong);
+        check(a_run.rejoined && a_run.rejoin.wrong.empty() && a_run.rejoin.opened == 2,
+              "floor map: online, a member who takes the slot again finds his cursor open at his place:" + a_run.rejoin.wrong);
+        check(a_run.rejoined && a_run.shift_here.empty(),
+              "floor map: online, slot 0's picture centres its own map and both cursors on slot 0:" + a_run.shift_here);
+        check(a_run.shifts_there == 0, "floor map: online, slot 1's picture moves nothing of slot 0's own map");
+        check(a_run.reader_left && a_run.reader_gone, "floor map: online, the reader's own map and its cursors go when he leaves");
+        Run b_run;
+        const auto b = run_members(data, "dng101b1", 2, kSteps, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            if (!frame) engine.set_view_slot(1); // (presentation: slot 1's machine)
+            act(b_run, engine, frame, pads);
+        });
+        check(b_run.talk_at == a_run.talk_at && b_run.talk_end == a_run.talk_end && b_run.left == a_run.left &&
+                  b_run.rejoined == a_run.rejoined && b_run.reader_left == a_run.reader_left && a == b,
+              "floor map: online, a second engine (slot 1's machine) agrees");
+    }
+    // c) Online, one member in dng101b1 whose map was read before (flag 291
+    // with COUNTER 2 = 101: start.lua's map, the instance's, which every
+    // machine shows); he reads the map recorder too (his own copy
+    // j_map101b1@0). A second member joins mid-floor (the review's finding 1:
+    // no script gives him a cursor): he gets one on both maps (j_mapcur#1,
+    // j_mapcur@0#1), open at his place; each machine's picture centres the
+    // instance's map on its own member. He leaves: his cursors close, the
+    // first member's stay open alone.
+    {
+        std::uint64_t talk_at = 0, joined = 0, left = 0;
+        PlayerPlaces before;
+        MapCheck alone, alone_own, both, both_own, after, after_own;
+        std::string close_seq, close_seq_own, shift0, shift0_own, shift1, picture1;
+        std::size_t shifts1 = 99;
+        bool shown_there = false;
+        run_members(
+            data, "dng101b1", 1, 1800,
+            [](Engine& engine) {
+                engine.flags()[291] = 1;
+                engine.counters()[2] = 101;
+            },
+            [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+                auto* models = engine.get<ModelCtrlManager>();
+                read_recorder(engine, frame, pads, talk_at);
+                if (talk_at && frame == talk_at + 201) {
+                    alone = check_floor_map(engine, "j_map101b1", "j_mapcur", 0b0001, before);
+                    alone_own = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0001, before);
+                }
+                if (talk_at && frame >= talk_at + 250 && !joined && engine.joinable()) {
+                    engine.online_join_player(1, carry_of("p_agumon", 1, ""), 0);
+                    joined = frame;
+                }
+                if (joined && !left) pads[1].connected = true;
+                if (joined && frame == joined + 11) {
+                    both = check_floor_map(engine, "j_map101b1", "j_mapcur", 0b0011, before);
+                    both_own = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0011, before);
+                    const auto* cursor = models->find("j_mapcur", 1);
+                    engine.set_view_slot(1);
+                    shown_there = cursor && cursor->node && !picture_leaves_out(engine, cursor->node);
+                    engine.set_view_slot(0);
+                    // (Each machine's picture centres the maps it draws on its own member.)
+                    shift0 = check_map_shift(engine, 0, "j_map101b1", "j_mapcur", before);
+                    shift0_own = check_map_shift(engine, 0, "j_map101b1@0", "j_mapcur@0", before);
+                    shift1 = check_map_shift(engine, 1, "j_map101b1", "j_mapcur", before);
+                    picture1 = check_map_picture(engine, 1, "j_map101b1", "j_mapcur", before); // (the drawn picture of slot 1's machine)
+                    shifts1 = map_shifts(engine, 1).size(); // (the instance's map and its two cursors: slot 0's copy is not slot 1's)
+                }
+                if (joined && frame >= joined + 200 && !left && engine.membership_safe()) {
+                    engine.online_remove_player(1);
+                    left = frame;
+                }
+                if (left && frame == left + 1) {
+                    close_seq = seq_of(engine, "j_mapcur", 1);
+                    close_seq_own = seq_of(engine, "j_mapcur@0", 1);
+                }
+                if (left && frame == left + 60) {
+                    after = check_floor_map(engine, "j_map101b1", "j_mapcur", 0b0001, before);
+                    after_own = check_floor_map(engine, "j_map101b1@0", "j_mapcur@0", 0b0001, before);
+                }
+                before = player_places(engine);
+            });
+        std::cout << "  dng101b1 floor map online, the instance's (flag 291) and slot 0's own (read from " << talk_at << "): " << alone.opened
+                  << " / " << alone_own.opened << " open" << alone.wrong << alone_own.wrong << "; slot 1 joined at " << joined << ": "
+                  << both.opened << " / " << both_own.opened << " open" << both.wrong << both_own.wrong << ", on its machine " << shown_there
+                  << ", each picture centred on its member" << shift0 << shift0_own << shift1 << " (slot 1's: " << shifts1 << " offsets, drawn"
+                  << (picture1.empty() ? " centred" : picture1) << "); left at "
+                  << left << ": its cursors " << close_seq << " / " << close_seq_own << ", " << after.opened << " / " << after_own.opened << " open"
+                  << after.wrong << after_own.wrong << '\n';
+        check(talk_at != 0, "floor map: online, slot 0 reads the map recorder on a floor whose map was read before");
+        check(alone.wrong.empty() && alone.opened == 1 && alone_own.wrong.empty() && alone_own.opened == 1,
+              "floor map: online, the instance's map and slot 0's own show its cursor:" + alone.wrong + alone_own.wrong);
+        check(joined && both.wrong.empty() && both.opened == 2,
+              "floor map: online, a member who joins mid-floor gets his cursor on the instance's map:" + both.wrong);
+        check(joined && both_own.wrong.empty() && both_own.opened == 2,
+              "floor map: online, a member who joins mid-floor gets his cursor on slot 0's own map:" + both_own.wrong);
+        check(shown_there, "floor map: online, the joiner's cursor on the instance's map shows on the joiner's machine");
+        check(joined && shift0.empty() && shift0_own.empty() && shift1.empty() && shifts1 == 3,
+              "floor map: online, each member's picture centres the maps it draws on that member:" + shift0 + shift0_own + shift1);
+        check(joined && picture1.empty(), "floor map: online, the joiner's drawn picture (render) centres the instance's map on him:" + picture1);
+        check(left && close_seq == "SQ_CLOSE" && close_seq_own == "SQ_CLOSE",
+              "floor map: online, the leaver's cursors close (" + close_seq + " / " + close_seq_own + ")");
+        check(after.wrong.empty() && after.opened == 1 && after_own.wrong.empty() && after_own.opened == 1,
+              "floor map: online, the staying member's cursors stay open alone:" + after.wrong + after_own.wrong);
+    }
+}
+
 // Gifts look at the partner's room when they are given (the review: two
 // members' own windows gave a device each to a partner with 35 at once, who
 // had 37 then, one more than a folder and a save hold). Three members in
@@ -1803,6 +2329,9 @@ void home_with_data(const std::filesystem::path& data) {
 
 void data_scenarios(const std::filesystem::path& data) {
     home_with_data(data);
+    // 0. The floor map and its cursors (fix-dungeon-minimap), offline and in a
+    // member's own map recorder scene.
+    floor_map(data);
     // 1. dng101b1: Agumon alone, a Dorumon joins mid-stage (another species:
     // its package loads now), a Veemon joins as the third, the Dorumon leaves
     // through a fork (this copy stays), the Veemon leaves.

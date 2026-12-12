@@ -1,0 +1,17 @@
+# MAP3: a member who joins mid-floor gets his cursor on the maps that are up (round fix-map's review, finding 1): b's
+# cursor on a's own map j_mapcur@0#1 opens (SQ_OPEN01 / SQ_OPEN11) at b's place ("fits 1"), shown on a's machine
+# ("here 1"); b's machine runs the same copy and leaves it out of its picture ("here 0"). With two members a's picture
+# centres its map on a: a's own cursor shows at (0, 0), the frame's middle ("shown": the offset render()'s picture
+# pass adds, taken from that cursor; the ctest floor_map checks the picture's draw items). Before the fix no cursor
+# j_mapcur@0#1 was ever generated for a joiner. Every machine's net fingerprints are equal (checked by run.py).
+a: online-script: step .* log: a read the map recorder
+a: map \d+ j_mapcur@0#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 0 player \(.*\) fits 1 shown \(-?0\.00, -?0\.00\)
+b: online-script: step .* log: b in the dungeon
+a: online-script: step .* log: b joined the instance
+a: map \d+ j_mapcur@0#1 seq SQ_OPEN[01]1 at .* drawn 1 here 1 view 0 player \(.*\) fits 1 shown \(.*\)
+a: map \d+ j_mapcur@0#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 0 player \(.*\) fits 1 shown \(-?0\.00, -?0\.00\)
+b: online-script: step .* log: b joined a
+b: map \d+ j_mapcur@0#1 seq SQ_OPEN[01]1 at .* here 0 view 1 player \(.*\) fits 1
+a: online-script: step .* log: a saw b on its map
+!a: map \d+ j_mapcur\S* seq SQ_WAIT
+!b: map \d+ j_mapcur\S* seq SQ_WAIT

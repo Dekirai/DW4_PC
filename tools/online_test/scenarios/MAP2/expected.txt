@@ -1,0 +1,11 @@
+# MAP2: alone, a's own map shows its own cursor open (SQ_OPEN00 / SQ_OPEN10, the blink) at its place ("fits 1") on
+# its machine ("here 1"); no cursor for a slot without a member.
+a: online-script: step .* log: in the dungeon
+a: online-script: step .* log: a reads the map recorder
+a: map \d+ j_map101b1@0#0 seq \S+ at \(.*\) drawn 1 here 1 view 0
+a: map \d+ j_mapcur@0#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 0 player \(.*\) fits 1
+a: online-script: step .* log: a read the map recorder
+a: map \d+ j_mapcur@0#0 seq SQ_OPEN[01]0 at .* drawn 1 here 1 view 0 player \(.*\) fits 1
+a: online-script: step .* log: a walked with the map open
+!a: map \d+ j_mapcur@0#[123] 
+!a: map \d+ j_mapcur\S* seq SQ_WAIT
