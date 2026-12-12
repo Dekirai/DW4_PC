@@ -43,8 +43,8 @@ brings the comfort round (docs/ROUND_COMFORT_NOTES.md) and the server's
 restart warning (docs/ROUND_RESTART_WARNING_NOTES.md; integrated in
 docs/ROUND_INT_025_NOTES.md). It was first prepared as a server-only release
 (the next paragraph) and became a full one before anything went out: the
-server package built then (from 2ec5c46d, online protocol 53) has the same
-name `DW4Online-0.2.5.zip` and is never installed or published; the run's own
+server package built before the bump (online protocol 53) has the same name
+`DW4Online-0.2.5.zip` and is never installed or published; the run's own
 package in `dist/release/0.2.5/` is the release.
 
 **A server-only release** (none so far; the way was written for the restart warning,
@@ -176,7 +176,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    `-PreviousManifest` naming it, and `-CompareWith` the 0.2.4 zip for the
    file list's comparison. A checkout whose `dist/` holds a
    `DW4Online-0.2.5.zip` already (the server-only package that never went
-   out) is refused by the preflight: run in the release branch's worktree. `-PreviousProtocol 50` was for 0.2.3, the first
+   out) is refused by the preflight: run in the release branch's worktree.
+   `-PreviousProtocol 50` was for 0.2.3, the first
    published release by this script: 0.2.1, what players had, has no
    `manifest.json`. The run takes the newest
    `manifest.json` there below its own release, and a manifest it finds wins
