@@ -115,23 +115,29 @@ void lan_rules() {
     check(lan_game_problem("GDJEB2/android") == std::string("Another game.") && lan_game_problem("GZLE01") == std::string("Another game.") &&
               lan_game_problem("") == std::string("Another game."),
           "another tag: \"Another game.\" as before");
-    // The hello: protocol, then the tag, then the data. (LAN protocol 45 since round pause loadout.)
-    constexpr std::uint32_t kHost = 45;
+    // The hello: protocol, then the tag, then the data. (LAN protocol 46 since release 0.2.5.)
+    constexpr std::uint32_t kHost = 46;
     check(!lan_hello_problem(kHost, kHost, "GDJEB2", 7, 7).has_value(), "the same LAN protocol, tag and data: welcome");
     check(lan_hello_problem(43, kHost, "GDJEB2", 7, 7) ==
-              std::string("Your game is older than the host's: update it to play together (LAN version 43, the host's 45)."),
+              std::string("Your game is older than the host's: update it to play together (LAN version 43, the host's 46)."),
           "a 0.2.1 PC guest (43): told to update");
     check(lan_hello_problem(44, kHost, "GDJEB2", 7, 7) ==
-              std::string("Your game is older than the host's: update it to play together (LAN version 44, the host's 45)."),
+              std::string("Your game is older than the host's: update it to play together (LAN version 44, the host's 46)."),
           "a 0.47.0 guest (44, the original pause Weapon Slot): told to update");
+    check(lan_hello_problem(45, kHost, "GDJEB2", 7, 7) ==
+              std::string("Your game is older than the host's: update it to play together (LAN version 45, the host's 46)."),
+          "a 0.2.4 guest (45, the floor map without its classes): told to update");
     check(lan_hello_problem(43, kHost, "GDJEB2/android", 7, 9) == lan_hello_problem(43, kHost, "GDJEB2", 7, 7),
           "an earlier Android build (43, its own tag): the protocol's text first");
-    check(lan_hello_problem(46, kHost, "GDJEB2", 7, 7) ==
-              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 46, the host's 45)."),
+    check(lan_hello_problem(47, kHost, "GDJEB2", 7, 7) ==
+              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 47, the host's 46)."),
           "a newer guest: the host has to update");
     check(lan_hello_problem(kHost, 44, "GDJEB2", 7, 7) ==
-              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 45, the host's 44)."),
+              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 46, the host's 44)."),
           "this build's guest at a 0.47.0 host (44): that host names the versions");
+    check(lan_hello_problem(kHost, 45, "GDJEB2", 7, 7) ==
+              std::string("The host's game is older than yours: the host needs an update to play together (LAN version 46, the host's 45)."),
+          "this build's guest at a 0.2.4 host (45): the same");
     check(lan_hello_problem(kHost, kHost, "GDJEB2/android", 7, 7) == std::string("Another game."), "the same protocol, another tag");
     check(lan_hello_problem(kHost, kHost, "GDJEB2", 7, 8) == std::string("Different game data."), "the same protocol and tag, other data");
     // A guest's text for an old host's answer (0.2.1 and before: "Another program version." for any protocol).
@@ -141,11 +147,13 @@ void lan_rules() {
               lan_rejection_text(*lan_hello_problem(43, kHost, "GDJEB2", 7, 7)) == *lan_hello_problem(43, kHost, "GDJEB2", 7, 7),
           "every other rejection as the host sent it");
     // The host's own line.
-    check(lan_refused_note(43, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 43, yours 45)."),
+    check(lan_refused_note(43, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 43, yours 46)."),
           "the host's note for an older guest");
-    check(lan_refused_note(44, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 44, yours 45)."),
+    check(lan_refused_note(44, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 44, yours 46)."),
           "the host's note for a 0.47.0 guest");
-    check(lan_refused_note(46, kHost)->find("update this game") != std::string::npos, "the host's note for a newer guest");
+    check(lan_refused_note(45, kHost) == std::string("A player with an older game could not join: it needs an update (LAN version 45, yours 46)."),
+          "the host's note for a 0.2.4 guest");
+    check(lan_refused_note(47, kHost)->find("update this game") != std::string::npos, "the host's note for a newer guest");
     check(!lan_refused_note(kHost, kHost).has_value(), "no note for the same protocol");
 }
 
