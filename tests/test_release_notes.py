@@ -4,7 +4,7 @@ docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
 never the previous one; and its SHA256SUMS.txt on made-up packages: the players' downloads only, every line checkable
-beside them; and its refusal of a server-only release's number (0.2.5) by the notes' second line. Runs Windows
+beside them; and its refusal of a server-only release's number by the notes' second line. Runs Windows
 PowerShell (skipped without it).
 """
 import hashlib
@@ -245,7 +245,7 @@ class ReleaseNotesTest(unittest.TestCase):
         return [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')]
 
     def test_a_server_only_release_number_is_refused(self):
-        # A server-only release (0.2.5) leaves no manifest.json, and its server zip lies in the dist/ of the checkout that
+        # A server-only release (made-up here as 0.2.5) leaves no manifest.json, and its server zip lies in the dist/ of the checkout that
         # built it: the client release's preflight refuses its number by the notes' second line, wherever that zip is.
         server_only = 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: the online server alone.\n\n* one\n'
         failed = self.changelog_check('0.2.5', server_only)
@@ -278,14 +278,19 @@ class ReleaseNotesTest(unittest.TestCase):
             self.assertEqual(result.stdout.decode('utf-8', 'replace').split(), ['YES' if marked else 'NO'], repr(text))
 
     def test_every_server_only_release_is_in_the_table(self):
-        # (docs/RELEASE.md's table names the server-only releases "server zip only"; their notes carry the mark.)
+        # (docs/RELEASE.md's table names the server-only releases "server zip only"; their notes carry the mark, and no
+        # other notes do: 0.2.5, first prepared as a server-only release, became a full one. None so far.)
         with open(os.path.join(ROOT, 'docs', 'RELEASE.md'), encoding='utf-8') as f:
             rows = re.findall(r'^\| ([0-9.]+)[^|]*\|.*\| server zip only', f.read(), re.M)
-        self.assertIn('0.2.5', rows)
-        for version in rows:
-            with open(os.path.join(ROOT, 'docs', 'changelog', version + '.txt'), encoding='utf-8-sig') as f:
-                second = f.read().splitlines()[1]
-            self.assertTrue(second.startswith('SERVER ONLY: '), version)
+        self.assertNotIn('0.2.5', rows)
+        folder = os.path.join(ROOT, 'docs', 'changelog')
+        marked = []
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding='utf-8-sig') as f:
+                lines = f.read().splitlines()
+            if name.endswith('.txt') and len(lines) > 1 and lines[1].startswith('SERVER ONLY: '):
+                marked.append(name[:-4])
+        self.assertEqual(sorted(marked), sorted(rows))
 
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')

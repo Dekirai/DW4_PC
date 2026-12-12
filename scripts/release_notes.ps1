@@ -22,7 +22,7 @@ function Set-ChangelogDate([string]$Text, [string]$Release, [datetime]$Date) {
     return ($lines -join "`r`n")
 }
 
-# Whether the notes are a server-only release's (docs/RELEASE.md, "A server-only release", 0.2.5): their second line
+# Whether the notes are a server-only release's (docs/RELEASE.md, "A server-only release"): their second line
 # starts with "SERVER ONLY: ". Such a release took its number with the server zip alone (no manifest.json, its zip in
 # the dist\ of whichever checkout built it), so release.ps1 refuses that number for a client release.
 function Test-ServerOnlyNotes([string]$Text) {

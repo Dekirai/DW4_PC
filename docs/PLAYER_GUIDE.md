@@ -532,11 +532,12 @@ of the equipped weapons; mswk202973 sends you to the START menu's exchange
 function, which is now the swap in the list above. The rest of that help
 is still right.
 
-**Playing together.** Every machine of a LAN or online game needs this
-release or a newer one: an older game reads the same button presses in these
+**Playing together.** Every machine of a LAN or online game needs the same
+release: an older game reads the same button presses in these
 menus differently, so the LAN version (45) and the online protocol (52) went
-up with it in 0.2.3 (the online protocol is 53 since 0.2.4; see [LAN and direct play](#lan-and-direct-play) and
-[Requirements and messages](#requirements-and-messages)). Save states saved
+up with it in 0.2.3, and again in 0.2.5 (54 online, LAN version 46), which
+breaks and sells the start weapons; see [LAN and direct play](#lan-and-direct-play) and
+[Requirements and messages](#requirements-and-messages). Save states saved
 by an older release whose recorded presses walked through these menus may
 replay differently; the game says so when it loads one.
 
@@ -978,10 +979,9 @@ shown on the server's website with their rarity.
   play is not affected.
 - Online play needs the same game release on every machine: a release older
   than the server's protocol gets "Update required" (since this release,
-  0.2.4, the online protocol is 53, since your own windows online play their
-  sounds; 0.2.3 played 52, since the Weapon Slot of the START menu equips
-  from the Device Folder, and 0.2.1 and earlier protocol 50: none of them
-  can meet it). The Android version plays online, LAN and the cloud
+  0.2.5, the online protocol is 54, since the dungeon map follows you and the
+  start weapons can go; 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and
+  earlier protocol 50: none of them can meet it). The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -990,6 +990,13 @@ shown on the server's website with their rarity.
   with the server." is only a hint.
 - "The server does not answer. Check the connection and try again." and "The
   server is in maintenance." come with a *Try again* button.
+- "Server restart in 60 s." in the game (then 30 s and 10 s; from 600 s on for
+  a longer planned stop, which every page of the server's website announces
+  too): the server stops for an update at that time. Reach a stage exit or a
+  save point before: that is when your online character is saved. *Play*
+  waits during the last minute ("The server restarts in a moment. Try again
+  in a few minutes."), and when the server is back the game reconnects by
+  itself.
 - "Online play is not available in this build yet": a build made from the
   source code without the server's certificate pins (see
   [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#release-builds-and-the-server-pins)).
@@ -1005,7 +1012,9 @@ shown on the server's website with their rarity.
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
   member's own so far. A map recorder's floor map shows for the member who
-  read it.
+  read it (and for everyone who enters the floor later). It is centred on
+  your own Digimon; the marker of a member who is far away lies outside the
+  part of the floor it shows.
 - Pits still darken every member's screen in the stage instance.
 - Story progress that guests make while the host reconnects is held and kept
   only if he comes back; an instance that ends drops what was not saved yet.
@@ -1089,9 +1098,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does. This release plays LAN version
-  45 (the START menu's Weapon Slot equips from the Device Folder), as 0.2.3
-  does: 0.2.3 and 0.2.4 play LAN games together. A game of LAN version 43 or
-  44 is answered with the update text above.
+  46 (the dungeon map and the start weapons changed): it plays LAN games only
+  with the same release. A game of LAN version 45 (0.2.3 and 0.2.4) or older
+  is answered with the update text above.
 
 ## Content mods
 
