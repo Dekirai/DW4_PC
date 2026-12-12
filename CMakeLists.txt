@@ -259,6 +259,11 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_pause_loadout_tests PRIVATE dw4_engine)
   target_compile_definitions(dw4_pause_loadout_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME pause_loadout COMMAND dw4_pause_loadout_tests "${DW4_TEST_DATA}")
+  # The start weapons' sale and discard (docs/ROUND_WEAPON_NOTES.md): the rule on made-up folders and the
+  # Device Folder's Break and Give, the weapon shop's Sell and the bank's deposit with scripted pads (game data).
+  add_executable(dw4_weapon_discard_tests tests/weapon_discard_tests.cpp)
+  target_link_libraries(dw4_weapon_discard_tests PRIVATE dw4_engine)
+  add_test(NAME weapon_discard COMMAND dw4_weapon_discard_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)

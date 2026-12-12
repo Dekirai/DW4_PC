@@ -65,6 +65,11 @@ struct DeviceMenu : Window {
         note.text_script(engine, "txt_status.lua", call);
         return note;
     }
+    // Port: the device may leave the folder (GameSystem::device_may_leave).
+    bool may_leave(Engine& engine) const {
+        auto* sys = engine.get<GameSystem>();
+        return sys && sys->device_may_leave(engine, player, device);
+    }
     // 803900A4 (record ascending) and 8038FD5C (value descending, the unknown
     // records moved behind), both stable selections.
     static void by_record(const std::vector<ItemDevice>& devices, std::vector<int>& order) {
@@ -163,10 +168,17 @@ struct DeviceMenu : Window {
             return;
         case 1: // discard
             if (step == 0) {
+                // Port (docs/ROUND_WEAPON_NOTES.md): the original broke a
+                // weapon only with ISHAKAI 1, which kept the ten start
+                // weapons (ISHAKAI 0) for good. Now any weapon breaks while
+                // another weapon the form can equip stays in the folder and
+                // no form loses its last usable weapon
+                // (GameSystem::device_may_leave); otherwise the original's
+                // "This Item cannot be damaged." (call 145) as before.
                 if (d.flag) {
                     add_message(engine, 144);
                     set_step(10);
-                } else if (d.type != 0 || db->number(device_table(d), d.record, "ISHAKAI").value_or(0)) {
+                } else if (d.type != 0 || may_leave(engine)) {
                     add_message(engine, 78);
                     set_step(1);
                 } else {
@@ -185,7 +197,7 @@ struct DeviceMenu : Window {
             }
             if (step == 2) {
                 if (!child_done()) return;
-                if (selection == 0) p->remove_device(device);
+                if (selection == 0 && may_leave(engine)) p->remove_device(device);
             }
             if (child_done()) next_state(2);
             return;
@@ -202,7 +214,12 @@ struct DeviceMenu : Window {
         if (step == 0) {
             partners = other_players(engine, player);
             int call = 0;
+            // (Port, docs/ROUND_WEAPON_NOTES.md: a weapon is not given away
+            // while it is the last one the form can equip or the last one a
+            // form could use, GameSystem::device_may_leave: "This Item
+            // cannot be sent." as for the devices the original never gives.)
             if (d.flag) call = 146;
+            else if (!may_leave(engine)) call = 147;
             else if (db.number(device_table(d), d.record, "ISJYOUDO").value_or(0)) call = partners.empty() ? 148 : 0;
             else call = 147;
             if (call) {
@@ -266,8 +283,10 @@ struct DeviceMenu : Window {
             // again; offline the frozen world keeps the size the partner
             // list showed.)
             auto* other = target >= 0 && target < int(partners.size()) ? slot_of(engine, partners[std::size_t(target)]) : nullptr;
-            if (other && target < int(sizes.size()) && sizes[std::size_t(target)] < 36 && other->devices.size() < 36 && device >= 0 &&
-                device < int(p.devices.size())) {
+            if (!may_leave(engine)) {
+                note.text_script(engine, "txt_status.lua", 147);
+            } else if (other && target < int(sizes.size()) && sizes[std::size_t(target)] < 36 && other->devices.size() < 36 &&
+                       device >= 0 && device < int(p.devices.size())) {
                 note.text_script(engine, "txt_status.lua", 131);
                 ItemDevice moved = p.devices[std::size_t(device)];
                 p.remove_device(device);

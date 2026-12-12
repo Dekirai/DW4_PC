@@ -486,8 +486,23 @@ A on an item still opens *Break / Sort / Give*.
 
 - Devices: START > Folder > Device Folder (*Ordner > Geräteordner*) > an
   item > *Break* (*Zerstören*), then *Break Item?* > yes. Equipped items
-  and the ten start weapons (the practice weapons such as the Blunt Axe and
-  the Slash Sword) cannot be broken, as in the original.
+  cannot be broken, as in the original.
+- The ten start weapons (the practice weapons such as the Blunt Axe and the
+  Slash Sword), which the original never let go, now break and sell (shop
+  *Sell*, for 0 bits: their price) like any other weapon once they are not
+  equipped. Your last weapon never goes: a weapon leaves the Device Folder
+  only while another weapon stays there that your Digimon can equip now
+  (its form and weapon skill; an equipped weapon counts), and only while
+  each of your Digimon's forms keeps a weapon it can use. Each form has its
+  own weapon skills, and a form you reach later starts with 1 in every
+  skill, so it can wield only a start weapon or one of the four weapons
+  that need skill 1 (Battle Hawk, Long Sword, Dyno Tooth, Kamikiri Maru);
+  the Digi-Lab only lets a Digimon become a form that has a weapon it can
+  use. So your last start weapon stays in the folder until one of those
+  four weapons is there too, and the last of those four stays while no
+  start weapon is left. Otherwise *Break* answers *This Item cannot be
+  damaged.* and the weapon is greyed in the shop's sell list and the bank's
+  deposit list.
 - Disks: START > Folder > Disk Folder (*Disk-Ordner*) > a disk opens *Break
   / Sort / Give* now, as the devices do (the original had only *Sort /
   Give*, so those two moved one line down). *Break* asks *How many?* when

@@ -2516,8 +2516,25 @@ public:
     bool load_test_record(Engine& engine, int slot);
     // BASE2CURRENT (8036DBA8): the player becomes species with its kept values.
     void load_species(Engine& engine, int slot, int species);
-    // WEAPONEQUIPCHECK (8036E9D4): a folder weapon the species could equip.
-    bool weapon_usable(Engine& engine, int slot, int species) const;
+    // WEAPONEQUIPCHECK (8036E9D4): a folder weapon the species could equip
+    // (its kept skills, the current form its current ones). Port: `except`,
+    // a folder index the check leaves out (device_may_leave).
+    bool weapon_usable(Engine& engine, int slot, int species, int except = -1) const;
+    // Port (docs/ROUND_WEAPON_NOTES.md): whether the current form could put
+    // folder device `index` into the Power Socket now: an identified weapon
+    // (not the placeholder record 276) with the form's SOUBI bit and its
+    // SKILL level at SKILLPOINT (the slot windows' rule, can_equip_device).
+    bool weapon_equippable(Engine& engine, int slot, int index) const;
+    // Port (docs/ROUND_WEAPON_NOTES.md, the owner's request of 11.12): whether
+    // folder device `index` may leave the Device Folder (sold, broken, given
+    // or put in the bank). A weapon only while (1) another folder weapon
+    // stays that the current form can equip (weapon_equippable; an equipped
+    // one counts, it stays) and (2) no form loses the last folder weapon it
+    // could use (weapon_usable with its own skills; a form not reached yet
+    // has 1 in every skill), so every form stays open in the Digi-Lab. Every
+    // other device always. The original's own rules (equipped devices stay,
+    // prices, ISJYOUDO) are checked where they were.
+    bool device_may_leave(Engine& engine, int slot, int index) const;
     // 8036F808 / 8036FB80 for a kept species: MHP, MMP, STR, DEF, WIS, SPI and
     // SPD at its BASE_LEVEL with its BASE_UPCNT.
     std::array<int, 7> form_stats(Engine& engine, int slot, int species) const;
