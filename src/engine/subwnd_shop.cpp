@@ -125,13 +125,31 @@ bool select_idle(Engine& engine, Window& window, const Select& select) {
 
 // ---------------------------------------------------------------------------
 // beNDMWShopCtrlDeviceSell (803A01F0): devices sold at KAITORI, 12 a page;
-// equipped devices and worthless ones cannot be sold.
+// equipped devices and worthless ones cannot be sold. Port
+// (docs/ROUND_WEAPON_NOTES.md, the owner's request of 11.12): the ten start
+// weapons (ISHAKAI 0) are sold at their price even when it is 0, and a
+// folder weapon is greyed while it may not leave the folder (the last one
+// the current form can equip or the last one a form could use,
+// GameSystem::device_may_leave), as an equipped one is.
 // ---------------------------------------------------------------------------
 struct DeviceSell : Window {
     int page{};                       // +84
     int pages = 1;                    // +88
     int line{};                       // +92
     std::vector<std::uint8_t> sellable; // +96
+
+    // (port) A start weapon: ISHAKAI 0, the ten weapons 266-275 the original
+    // never let go; their sale price may be 0.
+    static bool start_weapon(Engine& engine, const ItemDevice& d) {
+        auto* db = engine.get<DatabaseManager>();
+        return db && d.type == 0 && d.record != 276 && db->number("weapon", d.record, "ISHAKAI").value_or(1) == 0;
+    }
+    // (port) Folder device `at` may leave the folder (the last weapon the
+    // form can equip and the last one a form could use stay).
+    bool may_leave(Engine& engine, int at) const {
+        auto* sys = engine.get<GameSystem>();
+        return sys && sys->device_may_leave(engine, player, at);
+    }
 
     // 803A1338
     int page_lines(Engine& engine) {
@@ -145,7 +163,10 @@ struct DeviceSell : Window {
             const int at = i + 12 * page;
             if (at >= size) continue;
             const auto& d = p->devices[std::size_t(at)];
-            sellable.push_back(!d.flag && device_price(engine, d, false) >= 1 ? 1 : 0);
+            sellable.push_back(!d.flag && (device_price(engine, d, false) >= 1 || start_weapon(engine, d)) &&
+                                       may_leave(engine, at)
+                                   ? 1
+                                   : 0);
         }
         return n;
     }
@@ -290,6 +311,10 @@ struct DeviceSell : Window {
         if (selection == 0) {
             const int at = line + 12 * page;
             if (at >= int(p->devices.size())) {
+                next_state(2);
+            } else if (!may_leave(engine, at)) {
+                // (port) Not reachable from the greyed line; kept as the rule's
+                // last guard before the device leaves the folder.
                 next_state(2);
             } else {
                 const int price = device_price(engine, p->devices[std::size_t(at)], false);
@@ -1358,6 +1383,7 @@ struct ShopBank : Window {
                 folder.auto_close = false;
                 folder.equip_disable = true;
                 folder.bank = sub == 3;
+                folder.keep_weapon = sub == 2; // (port: device_may_leave, greyed as an equipped one)
                 text_script(engine, "txt_shop.lua", sub == 3 ? 1364 : 1357);
                 mark();
                 set_step(1);
@@ -1397,7 +1423,9 @@ struct ShopBank : Window {
                         message = 1358;
                         return;
                     }
-                    if (at >= 0 && at < int(p->devices.size()) && !p->devices[std::size_t(at)].flag) {
+                    auto* sys = engine.get<GameSystem>();
+                    if (at >= 0 && at < int(p->devices.size()) && !p->devices[std::size_t(at)].flag && sys &&
+                        sys->device_may_leave(engine, player, at)) {
                         p->bank_devices.push_back(p->devices[std::size_t(at)]);
                         p->remove_device(at);
                     }

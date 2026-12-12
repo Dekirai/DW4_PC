@@ -1,0 +1,13 @@
+# WD2 (round weapon): the first process (a.crashed.log, checked by hand: "Break Item?", "saved (stage change)") broke
+# the Crush Arm in the lobby and uploaded at the gate (scenario.json's db_checks: 35 devices, socket 3 empty, nothing
+# flagged); the restarted a enters with that character and lists its Device Folder without the Crush Arm.
+a: online-character: enter revision
+a: online-script: step .* log: a home again
+a: text STWINFONT14/font000: .*Slash Sword
+a: text STWINFONT14/font002: .*Dyno Tooth
+a: online-script: step .* log: listed
+a: online-script: step .* log: a done
+!a: Crush Arm
+!a: online-script: FAIL
+!a: online-character: refused
+!a: online-character: conflict

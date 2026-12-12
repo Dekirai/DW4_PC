@@ -1189,19 +1189,75 @@ void GameSystem::load_species(Engine& engine, int slot, int species) {
     player.upcnt = player.base_upcnt[s];
 }
 
-bool GameSystem::weapon_usable(Engine& engine, int slot, int species) const {
+namespace {
+// WEAPONEQUIPCHECK's test of one folder device (8036E9D4): a weapon with the
+// species' SOUBI bit and the species' SKILL level at SKILLPOINT.
+struct WeaponNeed {
+    bool weapon{};
+    std::uint32_t soubi{};
+    int skill{}, need{};
+    WeaponNeed(const DatabaseManager& db, const ItemDevice& d) : weapon(d.type == 0) {
+        if (!weapon) return;
+        soubi = std::uint32_t(db.number("weapon", d.record, "SOUBI").value_or(0));
+        skill = db.number("weapon", d.record, "SKILL").value_or(0);
+        need = db.number("weapon", d.record, "SKILLPOINT").value_or(0);
+    }
+    bool fits(int species, const std::array<int, 9>& skills) const {
+        return weapon && (soubi & (1u << species)) && skill >= 0 && skill < 9 && skills[std::size_t(skill)] >= need;
+    }
+};
+} // namespace
+
+bool GameSystem::weapon_usable(Engine& engine, int slot, int species, int except) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto* db = engine.get<DatabaseManager>();
     if (!db || species < 0 || species >= 16) return false;
     const auto& skills = player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)];
-    for (const auto& d : player.devices) {
-        if (d.type != 0) continue;
-        const auto soubi = std::uint32_t(db->number("weapon", d.record, "SOUBI").value_or(0));
-        const int skill = db->number("weapon", d.record, "SKILL").value_or(0);
-        const int need = db->number("weapon", d.record, "SKILLPOINT").value_or(0);
-        if ((soubi & (1u << species)) && skill >= 0 && skill < 9 && skills[std::size_t(skill)] >= need) return true;
-    }
+    for (std::size_t i = 0; i < player.devices.size(); ++i)
+        if (int(i) != except && WeaponNeed(*db, player.devices[i]).fits(species, skills)) return true;
     return false;
+}
+
+bool GameSystem::weapon_equippable(Engine& engine, int slot, int index) const {
+    const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    const auto* d = player.device(index);
+    auto* db = engine.get<DatabaseManager>();
+    if (!d || !db || d->type != 0 || d->record == 276) return false;
+    const int species = player.stats.species;
+    const auto soubi = std::uint32_t(db->number("weapon", d->record, "SOUBI").value_or(0));
+    const int skill = db->number("weapon", d->record, "SKILL").value_or(0);
+    const int need = db->number("weapon", d->record, "SKILLPOINT").value_or(0);
+    return species >= 0 && species < 32 && (soubi & (1u << species)) != 0 && skill >= 0 &&
+           skill < int(player.stats.skill.size()) && player.stats.skill[std::size_t(skill)] >= need;
+}
+
+bool GameSystem::device_may_leave(Engine& engine, int slot, int index) const {
+    const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    const auto* d = player.device(index);
+    auto* db = engine.get<DatabaseManager>();
+    if (!d || !db) return false;
+    if (d->type != 0) return true;
+    // 1. The current form keeps a weapon it can equip now.
+    bool kept = false;
+    for (int i = 0; i < int(player.devices.size()) && !kept; ++i) kept = i != index && weapon_equippable(engine, slot, i);
+    if (!kept) return false;
+    // 2. No form loses the last folder weapon it could use (WEAPONEQUIPCHECK,
+    // weapon_usable: the Digi-Lab lets a form be chosen only with one). Each
+    // form goes by its own skills (BASE_SKILL, the current form by its
+    // current ones), and a form not reached yet has 1 in every skill
+    // (8036EB0C): so a weapon every form can wield at skill 1 stays (the start
+    // weapons: SOUBI 0000FFFF, SKILLPOINT 0) until others cover those forms.
+    std::vector<WeaponNeed> needs;
+    needs.reserve(player.devices.size());
+    for (const auto& w : player.devices) needs.emplace_back(*db, w);
+    for (int species = 0; species < 16; ++species) {
+        const auto& skills = player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)];
+        if (!needs[std::size_t(index)].fits(species, skills)) continue;
+        bool other = false;
+        for (std::size_t i = 0; i < needs.size() && !other; ++i) other = int(i) != index && needs[i].fits(species, skills);
+        if (!other) return false;
+    }
+    return true;
 }
 
 void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {

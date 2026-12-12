@@ -1,0 +1,27 @@
+# WD1 (round weapon): a's own status window removes the Crush Arm from socket 3 and breaks it in stag0101 while b plays
+# on; both machines stay equal; a's upload when it leaves the room passes the server's RecordValidator (scenario.json's
+# db_checks: nothing flagged, 35 devices and an empty socket 3 stored; api_checks: devicesHeld 35).
+a: online-script: step .* log: together
+a: online-script: step .* log: removed
+a: text .*Break Item\?
+a: text .*Yes break this Item\.
+a: online-script: step .* log: broken
+a: online-script: step .* log: closed again
+a: online-script: step .* log: a played on
+a: online-character: saved \(leaving the room\) revision
+b: online-script: step .* log: together
+b: online-script: step .* log: window open
+b: online-script: step .* log: window closed
+b: online-script: step .* log: window open again
+b: online-script: step .* log: window closed again
+b: online-script: step .* log: b played on until a left
+relay: instance_start .*stage=stag0101
+shared: a b >= 3000
+!a: cannot be damaged
+!a: online-script: FAIL
+!b: online-script: FAIL
+!a: online-character: refused
+!a: online-character: conflict
+!a: not uploaded
+!b: online-character: refused
+!b: online-character: conflict

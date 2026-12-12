@@ -1,0 +1,72 @@
+# The start weapons' Break and Sell in the game (tools/menu/weapon_discard.sh, docs/ROUND_WEAPON_NOTES.md): the new game
+# of newgame_dng101b1.txt (its pads) with player 1 from the test save (DW4_CARD_RECORD: Agumon, its three start weapons T1 in
+# socket 1, T2 and T3 unequipped, a weapon X it can equip, 1000 bits; written by dw4_weapon_discard_tests' save section
+# with the port's save writer); the hand-off to the lobby starts stagml12 instead (a lobby stage: the shop programs need
+# its scripts, txt_shop.lua and shopexit.lua, which dungeons lack), then there:
+#   START > Folder > Device Folder: Break on the equipped T1 ("Equipped Item cannot be damaged."), Break on T2
+#   ("Break Item?" > yes), the windows closed;
+#   the weapon shop (SEND SUBWND GENERATE WPU): Sell > Devices > T3 ("Do you want to sell this Item?" > yes), closed;
+#   START > Folder > Device Folder once more: the list (T1 and X left).
+1500 START 3
+2000 START 3
+2200 A 3
+2500 A 3
+2650 A 3
+2800 A 3
+2900 START 3
+3100 A 3
+3300 A 3
+3500 START 3
+3600 SEND STAGECTL NEXTSTAGE stagml12
+# The Device Folder: Break on line 0 (T1, equipped).
+4800 START 3    # the status window
+4923 DOWN 3
+4946 A 3    # Folder
+5009 A 3    # Device Folder
+5102 A 3    # line 0: Break / Sort / Give
+5145 A 3    # Break: "Equipped Item cannot be damaged."
+5208 A 3
+5271 B 3
+5334 B 3
+5397 B 3
+5460 B 3
+5523 B 3
+# Break on line 1 (T2) > yes.
+5646 START 3    # the status window
+5769 DOWN 3
+5792 A 3    # Folder
+5855 A 3    # Device Folder
+5948 DOWN 3
+5971 A 3    # line 1: Break / Sort / Give
+6014 A 3    # Break: "Break Item?"
+6077 A 3    # the yes / no
+6120 A 3    # yes
+6213 B 3
+6276 B 3
+6339 B 3
+6402 B 3
+6465 B 3
+# The weapon shop: Sell > Devices > line 1 (T3) > yes.
+6628 SEND SUBWND GENERATE WPU/I<0>
+6778 DOWN 3
+6801 A 3    # Sell
+6864 A 3    # Devices
+6957 DOWN 3
+6980 A 3    # line 1: "Do you want to sell this Item?"
+7043 A 3    # the yes / no
+7086 A 3    # yes
+7179 B 3
+7242 B 3
+7305 B 3
+7368 B 3
+7431 B 3
+# The Device Folder once more: T1 and X left.
+7594 START 3    # the status window
+7717 DOWN 3
+7740 A 3    # Folder
+7803 A 3    # Device Folder
+7956 B 3
+8019 B 3
+8082 B 3
+8145 B 3
+8208 B 3

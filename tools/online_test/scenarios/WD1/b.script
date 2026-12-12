@@ -1,0 +1,19 @@
+# WD1, b (k5): takes the gate 2 s after a and stays beside it while a's own status window removes and breaks the Crush
+# Arm, until a leaves (a script that ends leaves the room: b stays, so a reaches its sealed ticks first).
+campaign until stage=stagml11,control
+idle until epoch>=@102
+explore mate00 yes until stage=stag0101,control
+log b in stag0101
+follow 40 until present=2,sealed>=600 fail stagechange
+log together
+follow 40 until menus>=1 fail stagechange
+log window open
+follow 40 until menus=0 fail stagechange
+log window closed
+follow 40 until menus>=1 fail stagechange
+log window open again
+follow 40 until menus=0 fail stagechange
+log window closed again
+follow 40 until present<=1 fail stagechange
+log b played on until a left
+idle until frames>=60

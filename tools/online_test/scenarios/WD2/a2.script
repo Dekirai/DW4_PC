@@ -1,0 +1,24 @@
+# WD2, a after its restart: Play puts it in its lobby with the character the server holds; START > Folder > Device
+# Folder (line 2 is the Dyno Tooth now, no Crush Arm), closed.
+campaign until stage=stagml11,control
+idle until frames>=120
+log a home again
+press START
+idle until frames>=150
+press DOWN                  # Folder
+idle until frames>=24
+press A
+idle until frames>=64
+press A                     # Device Folder
+idle until frames>=150
+log listed
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=150
+log a done
+idle until frames>=60

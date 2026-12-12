@@ -434,6 +434,10 @@ struct DeviceList : Window {
     // CURSOR_NG. The parent reads quick when the list waits in sub 2.
     bool quick_equip{};
     int quick = -1;
+    // Port (docs/ROUND_WEAPON_NOTES.md; off for every list of the original
+    // but the bank's deposit): greys a folder weapon that may not leave the
+    // folder (GameSystem::device_may_leave), as the equipped ones are.
+    bool keep_weapon{};
 
     static constexpr const char* lines[12] = {"font000", "font001", "font002", "font003", "font004", "font005",
                                                "font006", "font007", "font008", "font009", "font010", "font011"};
@@ -479,6 +483,8 @@ struct DeviceList : Window {
                 ok = false;
             if (unknown_disable && unknown(d)) ok = false;
             if (unknown_enable) ok = unknown(d);
+            if (keep_weapon && !bank && ok)
+                if (auto* sys = engine.get<GameSystem>(); sys && !sys->device_may_leave(engine, player, 12 * page + i)) ok = false;
             decide.push_back(ok ? 1 : 0);
         }
         if (pages == 0) pages = 1;

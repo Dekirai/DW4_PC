@@ -1,0 +1,63 @@
+{
+  "desc": "round weapon (the start weapons may go), the upload and the load back: a (k5, Veemon, uploaded first as the account's online character, so that the restart loads the server's record and not the card's) alone, in its lobby (a hub stage: the original window) takes the Crush Arm (a start weapon, socket 3) out with Remove Equipment and breaks it in the Device Folder, then takes the gate to stag0101 (the stage change uploads the character: the server's RecordValidator refuses nothing, flags nothing; the stored record holds 35 devices and an empty socket 3); its process is killed there and started again: it enters with the character the server holds, and its Device Folder lists the Dyno Tooth on line 2, no Crush Arm",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 16000,
+  "timeout": 700,
+  "min_shared_ticks": 0,
+  "allow_close": true,
+  "db_checks": [
+    {
+      "name": "one online character",
+      "sql": "SELECT COUNT(*) FROM online_characters",
+      "expect": "^1$"
+    },
+    {
+      "name": "the only plausibility warning is the harness's own creation (upload_card: 3600 s of play on a new account); the game's uploads warn of nothing",
+      "sql": "SELECT JSON_EXTRACT(detail, '$.revision'), JSON_EXTRACT(detail, '$.warnings') FROM audit_log WHERE event = 'character_flagged'",
+      "expect": "^1\t\\[\"play_time_too_fast\"\\]$"
+    },
+    {
+      "name": "an upload after the creation",
+      "sql": "SELECT COUNT(*) > 0 FROM online_character_history WHERE reason = 'upload'",
+      "expect": "^1$"
+    },
+    {
+      "name": "the stored character has 35 devices (the record's DEVICEFOLDER word 35 empty, word 34 not)",
+      "sql": "SELECT HEX(SUBSTRING(record, 241, 4)) = 'FFFFFFFF' AND HEX(SUBSTRING(record, 237, 4)) <> 'FFFFFFFF' FROM online_characters",
+      "expect": "^1$"
+    },
+    {
+      "name": "the stored character's socket 3 is empty, socket 1 is line 0 (POWERSOCKET words 2 and 0)",
+      "sql": "SELECT HEX(SUBSTRING(record, 741, 4)), HEX(SUBSTRING(record, 733, 4)) FROM online_characters",
+      "expect": "^FFFFFFFF\t00000000$"
+    }
+  ],
+  "api_checks": [
+    {
+      "at": "after",
+      "as": "a",
+      "method": "GET",
+      "path": "/api/v1/online-character",
+      "expect": "\"devicesHeld\": 35[,}]"
+    }
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "upload_card": true,
+      "start": 0,
+      "env": {
+        "DW4_TRACE_TEXT": "1"
+      },
+      "crash": {
+        "at": 240,
+        "restart": 5,
+        "script": "a2.script"
+      }
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+# WD2, a (k5: Veemon; sockets Slash Sword, Shot Pistol, Crush Arm, the three start weapons on Device Folder lines 0-2;
+# 36 devices) alone: in its lobby (a hub stage: the original window, plain presses as in OWS2) START > Equipment > Weapon
+# Slot > socket 3 > Remove Equipment (the Crush Arm back to the Device Folder), closed; START > Folder > Device Folder >
+# line 2 (the Crush Arm) > Break > Break Item? > yes, closed; then the gate to stag0101: the stage change uploads the
+# character. The process is killed at 240 s (scenario.json's crash) and comes back with a2.script.
+campaign until stage=stagml11,control
+idle until frames>=60
+log hub window
+press START
+idle until frames>=150
+press A                     # Equipment
+idle until frames>=84
+press A                     # Weapon Slot
+idle until frames>=84
+press DOWN
+idle until frames>=24
+press DOWN                  # socket 3
+idle until frames>=54
+press A                     # its action menu
+idle until frames>=94
+press DOWN
+idle until frames>=24
+press DOWN                  # Remove Equipment
+idle until frames>=24
+press A                     # the Crush Arm back to the Device Folder
+idle until frames>=120
+log removed
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=150
+log closed
+press START
+idle until frames>=150
+press DOWN                  # Folder
+idle until frames>=24
+press A
+idle until frames>=64
+press A                     # Device Folder
+idle until frames>=94
+press DOWN
+idle until frames>=24
+press DOWN                  # line 2: the Crush Arm
+idle until frames>=24
+press A                     # Break / Sort / Give
+idle until frames>=44
+press A                     # Break: "Break Item?"
+idle until frames>=64
+press A                     # the yes / no
+idle until frames>=44
+press A                     # yes
+idle until frames>=94
+log broken
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=90
+press B
+idle until frames>=150
+log closed again
+idle until control
+explore mate00 yes until stage=stag0101,control
+log a in stag0101
+wander -150 -60 20 until frames>=99999

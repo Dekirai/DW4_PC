@@ -1,0 +1,75 @@
+{
+  "desc": "round weapon (the start weapons may go): a and b (k5, Veemon) take the gate to stag0101 together; there a opens its own status window, takes the Crush Arm (a start weapon, socket 3) out with Remove Equipment and breaks it in the Device Folder (Break Item? yes: the Slash Sword stays in socket 1) while b plays on beside it; both machines stay equal; a's upload when it leaves the room passes the server's RecordValidator (nothing refused, no character flagged) and the stored record holds 35 devices and an empty socket 3 (WD2: the same character loaded back)",
+  "world": true,
+  "autochoice": "first",
+  "seed_story": true,
+  "frames": 30000,
+  "timeout": 1000,
+  "min_shared_ticks": 0,
+  "db_checks": [
+    {
+      "name": "one instance",
+      "sql": "SELECT COUNT(*) FROM instance_history",
+      "expect": "^1$"
+    },
+    {
+      "name": "no online character flagged",
+      "sql": "SELECT COUNT(*), SUM(flagged) FROM online_characters",
+      "expect": "^2\t0$"
+    },
+    {
+      "name": "no plausibility warning in the audit log",
+      "sql": "SELECT COUNT(*) FROM audit_log WHERE event = 'character_flagged'",
+      "expect": "^0$"
+    },
+    {
+      "name": "an upload after the creations",
+      "sql": "SELECT COUNT(*) > 0 FROM online_character_history WHERE reason = 'upload'",
+      "expect": "^1$"
+    },
+    {
+      "name": "one stored character with 35 devices (the record's DEVICEFOLDER word 35 empty)",
+      "sql": "SELECT COUNT(*) FROM online_characters WHERE HEX(SUBSTRING(record, 241, 4)) = 'FFFFFFFF'",
+      "expect": "^1$"
+    },
+    {
+      "name": "one stored character with an empty socket 3 (POWERSOCKET word 2)",
+      "sql": "SELECT COUNT(*) FROM online_characters WHERE HEX(SUBSTRING(record, 741, 4)) = 'FFFFFFFF'",
+      "expect": "^1$"
+    }
+  ],
+  "api_checks": [
+    {
+      "at": "after",
+      "as": "a",
+      "method": "GET",
+      "path": "/api/v1/online-character",
+      "status": 200
+    },
+    {
+      "at": "after",
+      "as": "a",
+      "method": "GET",
+      "path": "/api/v1/online-character",
+      "expect": "\"devicesHeld\": 35[,}]"
+    }
+  ],
+  "clients": [
+    {
+      "name": "a",
+      "script": "a.script",
+      "card": "k5",
+      "start": 0,
+      "env": {
+        "DW4_TRACE_TEXT": "1"
+      }
+    },
+    {
+      "name": "b",
+      "script": "b.script",
+      "card": "k5",
+      "start": 3,
+      "seed_story": true
+    }
+  ]
+}
