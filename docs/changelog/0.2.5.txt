@@ -26,6 +26,8 @@ server, and a LAN game says which side has to update.
   picker and puts its boxes into your save, as the PC does (the current save is backed up first).
 * A new icon: DW4_PC.exe and the Android app show a "4" in the style of the Digimon World 4 logo, drawn for this port.
 * PC: saves\game.log can be opened while the game runs.
+* Save states: a save state made in 0.2.4 while a dungeon map was open may say "the replay differs from the saved
+  session" when 0.2.5 loads it. Normal saves are not affected.
 * Online server: before it stops for an update, everyone online gets "Server restart in 60 s." in the game (then 30 s
   and 10 s). For a longer planned stop the notices start at 600 s, and every page of the website shows the time of the
   restart from the moment it is announced. Until now the server stopped without a word. In the last minute Play in
