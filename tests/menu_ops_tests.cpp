@@ -70,6 +70,25 @@ void ops_match_direct_assignment() {
     same("dump textures", [&](ops::Target t) { ops::set_dump_textures(t, true, [&] { ++reloads; }); }, [](Settings& s) { s.dump_textures = true; });
     check(reloads == 2, "dumping reloads the pack");
     same("volume", [](ops::Target t) { ops::set_volume(t, 35); }, [](Settings& s) { s.volume = 35; });
+    same("music volume", [](ops::Target t) { ops::set_music_volume(t, 40); }, [](Settings& s) { s.music_volume = 40; });
+    same("effects volume", [](ops::Target t) { ops::set_effects_volume(t, 85); }, [](Settings& s) { s.effects_volume = 85; });
+    same("movie volume", [](ops::Target t) { ops::set_movie_volume(t, 0); }, [](Settings& s) { s.movie_volume = 0; });
+    {
+        // The groups' volumes: no key while a group stays at 100 (a file
+        // stays as it was), what was written reads back, values out of
+        // range are clamped.
+        const std::string fresh = stored(Settings{});
+        check(fresh.find("music") == std::string::npos && fresh.find("effects") == std::string::npos && fresh.find("movies") == std::string::npos,
+              "no group volume keys at 100");
+        Settings s;
+        s.music_volume = 40;
+        s.movie_volume = 0;
+        s.store();
+        const Settings back = Settings::parse(s.ini());
+        check(back.music_volume == 40 && back.effects_volume == 100 && back.movie_volume == 0, "the group volumes read back");
+        const Settings wild = Settings::parse(dw4::IniFile::parse("[audio]\nmusic = 250\neffects = -3\nmovies = 70\n"));
+        check(wild.music_volume == 100 && wild.effects_volume == 0 && wild.movie_volume == 70, "the group volumes are clamped");
+    }
     same("label mode", [](ops::Target t) { ops::set_label_mode(t, LabelMode::others); }, [](Settings& s) { s.overhead_labels = "others"; });
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });

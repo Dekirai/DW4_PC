@@ -51,6 +51,8 @@
 #include "online/env_check.hpp"
 #include "online/server_config.hpp"
 #include "program_output.hpp"
+#include "crash_report.hpp"
+#include "save_import_page.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -2084,6 +2086,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::atomic<bool> dialog_done{false};
         };
         static SavesTab saves_tab;
+        // The console menu's Saves > Import a GameCube save (Android's F1;
+        // save_import_page.hpp): the system's picker, then the boxes. A test
+        // run's DW4_MENU_IMPORT=<file> is that page's file from the start.
+        static dw4::game::SaveImportPage save_import_page;
+        if (const char* file = std::getenv("DW4_MENU_IMPORT"); file && *file && options.smoke_frames) save_import_page.load(file);
         // F1 Saves > Cloud backup (docs/SEAMLESS.md 9; outside rooms only).
         dw4::game::CloudBackupPanel cloud_panel(online_folder, DW4_PC_VERSION, int(dw4::game::kOnlineProtocol));
         // DW4_MENU_CLOUD=account:password[:upload|download] (test runs): the
@@ -2340,6 +2347,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // copy (save_store.cpp): the player hears of it at once.
         for (const auto& warning : save_choice.warnings)
             toasts.push_back({"Saves", warning, std::chrono::steady_clock::now() + std::chrono::seconds(15)});
+        // The last run's crash (crash_report.hpp): where its report is, once.
+        if (const auto crash = dw4::game::take_crash_notice()) {
+            std::cout << "crash report: the last run crashed; its report is crash/" << crash->file << '\n';
+            toasts.push_back({crash->title, crash->text, std::chrono::steady_clock::now() + std::chrono::seconds(20)});
+        }
         dw4::game::AchievementGate last_gate = dw4::game::AchievementGate::open;
         std::uint64_t taint_stage = ~0ull;
         bool stage_cheats = false, stage_rebalanced = false;
@@ -3120,6 +3132,22 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return lines;
         };
         f1.save_slot_a = [&] { return player_store.describe(0); };
+        f1.save_import = &save_import_page;
+        f1.import_refusal = [&]() -> std::string {
+            return net.active() ? "Not during a LAN game: the session plays from shared copies of the cards." : std::string();
+        };
+        f1.import_run = [&](bool whole) {
+            auto& page = save_import_page;
+            if (!page.source() || net.active()) return;
+            const auto moves = whole ? std::vector<dw4::save::BoxMove>{} : page.moves();
+            if (!whole && (moves.empty() || page.clash())) return;
+            const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves);
+            page.message = outcome.message;
+            page.message_ok = outcome.ok;
+            engine.log(outcome.message);
+            dw4::game::menu_log(std::string("menu: import ") + (outcome.ok ? "done: " : "failed: ") + outcome.message);
+            saves_tab.read_at = {};
+        };
         f1.settings_file = [&] { return settings.file; };
         f1.controller_log = [&] { return view.controller_log ? view.controller_log->path().string() : std::string(); };
         f1.cloud_panel = &cloud_panel;
@@ -4217,6 +4245,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const auto& [at, samples] : topups)
                     if (options.smoke_frames && at == frame_base + engine.frame()) mix_audio(samples);
                 ++frame;
+                // DW4_TEST_CRASH=FRAME[:abort|:call] (test runs): the crash report's check.
+                if (options.smoke_frames) dw4::game::test_crash_at(int(frame));
                 if (state_test) {
                     if (state_pass == 1) {
                         if (frame == state_test) state_test_save = true;
@@ -5252,7 +5282,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         if (preview_from_env) std::snprintf(tab.path, sizeof tab.path, "%s", std::getenv("DW4_MENU_IMPORT"));
                         if (ImGui::Button("Preview") || std::exchange(preview_from_env, false)) {
                             std::string error;
-                            tab.source = dw4::save::load_import(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(tab.path))), error);
+                            tab.source = dw4::game::read_import_source(tab.path, error);
                             tab.message = tab.source ? std::string() : "Cannot import: " + error;
                             tab.chosen = {};
                             tab.into = {0, 1, 2, 3};
@@ -6480,8 +6510,33 @@ int main(int argc, char** argv) {
     // The release game has no console window: its lines go to the pipe or the
     // console it was started with, else to saves/game.log (program_output.hpp).
     const auto game_log = (program_dir().empty() ? std::filesystem::path(".") : program_dir()) / "saves" / "game.log";
-    dw4::game::route_program_output(game_log);
+    const std::string output_goes_to = dw4::game::route_program_output(game_log);
 #endif
+    // The crash report (crash_report.hpp): a crash writes its report into
+    // crash/ of the game's folder; the next start names it in a notice.
+    {
+        // (--env DW4_NO_CRASH_HANDLER=... counts already here: Android's test
+        // runs have only arguments, and the options are read after this.)
+        for (int i = 1; i + 1 < argc; ++i) {
+            const std::string_view value = argv[i + 1];
+            if (std::string_view(argv[i]) != "--env" || value.rfind("DW4_NO_CRASH_HANDLER=", 0) != 0) continue;
+            const std::string text(value.substr(std::string_view("DW4_NO_CRASH_HANDLER=").size()));
+#ifdef _WIN32
+            _putenv_s("DW4_NO_CRASH_HANDLER", text.c_str());
+#else
+            setenv("DW4_NO_CRASH_HANDLER", text.c_str(), 1);
+#endif
+        }
+        const auto root = program_dir();
+#if defined(SDL_PLATFORM_ANDROID)
+        dw4::game::install_crash_handler(root.empty() ? std::filesystem::path() : root / "crash", {});
+#else
+        const auto log_text = game_log.u8string();
+        const bool to_log = !output_goes_to.empty() && output_goes_to == std::string(log_text.begin(), log_text.end());
+        dw4::game::install_crash_handler((root.empty() ? std::filesystem::path(".") : root) / "crash",
+                                         to_log ? game_log : std::filesystem::path());
+#endif
+    }
     program_name = name_of_program(argc > 0 ? argv[0] : nullptr);
     // Test runs and the converter never open dialogs (they run unattended).
     // (--env DW4_NO_ERROR_BOX=... counts wherever it stands, also behind a
@@ -6632,7 +6687,7 @@ int main(int argc, char** argv) {
         // end it no more. --help and the tools print there and exit.
         if (options.convert_from.empty() && options.save_info.empty() && options.import_save.empty() && options.export_art.empty() &&
             !options.online_calibrate)
-            dw4::game::leave_console(game_log, program_name);
+            if (!dw4::game::leave_console(game_log, program_name).empty()) dw4::game::set_crash_game_log(game_log);
 #endif
         if (!options.convert_from.empty()) {
             // --convert-rvz IN OUT: write the plain disc image and exit.

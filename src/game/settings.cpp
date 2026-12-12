@@ -226,6 +226,9 @@ Settings Settings::parse(IniFile document) {
         settings.ui_scale = percent > 0 ? std::clamp(percent, 100, 400) : 0;
     }
     settings.volume = std::clamp(ini.get_int("audio", "volume", settings.volume), 0, 100);
+    settings.music_volume = std::clamp(ini.get_int("audio", "music", settings.music_volume), 0, 100);
+    settings.effects_volume = std::clamp(ini.get_int("audio", "effects", settings.effects_volume), 0, 100);
+    settings.movie_volume = std::clamp(ini.get_int("audio", "movies", settings.movie_volume), 0, 100);
     settings.pause_in_menu = ini.get_bool("menu", "pause", settings.pause_in_menu);
     settings.pause_unfocused = ini.get_bool("menu", "pause_unfocused", settings.pause_unfocused);
     settings.skip_intro = ini.get_bool("preferences", "skip_intro", settings.skip_intro);
@@ -413,6 +416,9 @@ void Settings::store() {
     if (ui_scale > 0) ini_.set_int("window", "ui_scale", ui_scale);
     else if (ini_.get("window", "ui_scale")) ini_.set("window", "ui_scale", "auto");
     ini_.set_int("audio", "volume", volume);
+    if (music_volume != 100 || ini_.get("audio", "music")) ini_.set_int("audio", "music", music_volume);
+    if (effects_volume != 100 || ini_.get("audio", "effects")) ini_.set_int("audio", "effects", effects_volume);
+    if (movie_volume != 100 || ini_.get("audio", "movies")) ini_.set_int("audio", "movies", movie_volume);
     ini_.set_bool("menu", "pause", pause_in_menu);
     if (pause_unfocused != kPauseUnfocusedDefault || ini_.get("menu", "pause_unfocused"))
         ini_.set_bool("menu", "pause_unfocused", pause_unfocused);

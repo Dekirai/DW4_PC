@@ -2021,9 +2021,18 @@ void SoundManager::render(std::int16_t* out, std::size_t frames) {
     }, kStreamPart ? &stream_part_ : nullptr);
 }
 
+void SoundManager::set_mix_gains(float music, float effects, float movie) {
+    mix_wanted_ = {std::clamp(music, 0.0f, 1.0f), std::clamp(effects, 0.0f, 1.0f), std::clamp(movie, 0.0f, 1.0f)};
+}
+
 void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmix::Output::Part* part) {
     constexpr int n = axmix::kFrameSamples;
     const std::int64_t game = frame - audio_delta_;
+    // The player's group volumes (set_mix_gains), ramped across this frame
+    // from the last frame's; a group at 1 is not touched (the mix stays the
+    // same bit for bit).
+    const MixGains groups_from = mix_applied_, groups_to = mix_wanted_;
+    mix_applied_ = mix_wanted_;
     // The audio's SNDF up to the AX callback of the frame before (a fresh copy
     // with the sounds the sfp entries hold, and held last: an entry keeps its
     // member after it was freed, as the tail of its sound may ring on).
@@ -2137,9 +2146,14 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
             return mask;
         }();
         const bool share = part && ((part_channels >> channel) & 1u);
+        // (The group: channel 0 the music, the movie its own, the rest effects.)
+        const float group_from = movie ? groups_from.movie : channel == 0 ? groups_from.music : groups_from.effects;
+        const float group_to = movie ? groups_to.movie : channel == 0 ? groups_to.music : groups_to.effects;
+        const bool grouped = group_from != 1.0f || group_to != 1.0f;
         for (int j = 0; j < n; ++j) {
             const auto x = stream.src.next(fetch);
-            const float gain = m.from + (m.to - m.from) * float(j) / float(n);
+            float gain = m.from + (m.to - m.from) * float(j) / float(n);
+            if (grouped) gain *= group_from + (group_to - group_from) * float(j) / float(n);
             const float left = stereo ? float(x[0]) * gain : float(x[0]) * gain * centre_left;
             const float right = stereo ? float(x[1]) * gain : float(x[0]) * gain * centre_right;
             main[std::size_t(2 * j)] += left;
@@ -2158,6 +2172,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
     // from the last frame's (MIXUpdateSettings), into the main bus and, at the
     // split's send level, the AUX A bus.
     const auto& voices = mirror_.driver().voices();
+    const bool effects_grouped = groups_from.effects != 1.0f || groups_to.effects != 1.0f;
     for (int index = 0; index < sndf::Driver::kVoices; ++index) {
         const auto& voice = voices[std::size_t(index)];
         if (!voice.used || !voice.bank || std::size_t(voice.sample) >= voice.bank->pcm.size()) continue;
@@ -2176,7 +2191,8 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         const bool aux = voice.aux_left != 0.0f || voice.aux_right != 0.0f;
         for (int j = 0; j < n; ++j) {
             const float x = float(axmix::voice_sample(pcm.data(), pcm.size(), loop, voice.loop, std::uint64_t(first + j), voice.ratio));
-            const float value = x * (voice.gain_from + (voice.gain_to - voice.gain_from) * float(j) / float(n));
+            float value = x * (voice.gain_from + (voice.gain_to - voice.gain_from) * float(j) / float(n));
+            if (effects_grouped) value *= groups_from.effects + (groups_to.effects - groups_from.effects) * float(j) / float(n);
             main[std::size_t(2 * j)] += value * voice.left;
             main[std::size_t(2 * j + 1)] += value * voice.right;
             if (aux) {

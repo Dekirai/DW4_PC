@@ -15,7 +15,9 @@ calls the same program `dw4_game.exe`; the command lines below use
 or the touch menu button opens the F1 menu, which on Android is a console
 style menu with the same settings, minus what only a PC has (window sizes,
 fullscreen, the keyboard bindings, Discord, the USB adapters, the command
-line); the GameCube save import is not on Android yet, the cloud backup is.
+line). The GameCube save import is F1 > Saves > *Import a GameCube save*
+there: *Choose a file...* opens Android's file picker (a file in Download, on
+a memory card or a USB stick), then the boxes go as on the PC.
 Online play, LAN games and the cloud backup work as on the PC, together with
 PCs. An Android test build from before 0.2.3 (signed with a debug key) cannot
 be updated to the release: its owner moves to the release APK once, with a
@@ -94,6 +96,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
+| `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it |
 | `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
 | `mods\` | Content mods (`mods\<id>`), texture packs (`mods\textures`) and texture dumps (`mods\dump\textures`) |
 | `lang\` | Language packs (`lang\<code>\`) |
@@ -117,7 +120,7 @@ online session).
 
 | Tab | What is in it |
 | --- | --- |
-| **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, volume, name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
+| **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, sound (master volume, music, effects and voices, movies), name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
@@ -544,7 +547,9 @@ the save lives.
 - **Playing on Dolphin's saves:** `[data] cards = <folder>` plays from a GCI
   folder root instead (for example Dolphin's `GC/USA` folder, so both play on
   the same save). `--card-dir` does the same for one run.
-- **Importing GameCube saves** (F1, Saves tab, or `--import-save`): Dolphin /
+- **Importing GameCube saves** (F1, Saves tab, or `--import-save`; on
+  Android F1 > Saves > *Import a GameCube save*, the file from Android's
+  picker): Dolphin /
   GCMM / Swiss `.gci`, GameShark `.gcs`, MaxDrive / Action Replay `.sav`,
   memory card images `.raw` / `.gcp` (Dolphin, Nintendont, card dumps) and
   GCI folders. The preview shows each box (name, Digimon, level, Bits, story
@@ -1175,7 +1180,7 @@ the few keys without a menu entry. Close the game before editing it.
 | Section | Keys |
 | --- | --- |
 | `[window]` | `width`, `height` (default 1280 x 960), `fullscreen` (borderless, also F11), `widescreen`, `vsync`, `fps_limit` (0 = off), `smooth_motion`, `msaa` (2/4/8 samples, applied at start-up), `ui_scale` (the menus' size in percent, `auto`) |
-| `[audio]` | `volume` (percent) |
+| `[audio]` | `volume` (the master volume, percent); `music` (the background music), `effects` (sound effects, voices and the ambience), `movies` (the movies' sound): percent of the master volume, 100 (the default, the original mix) is written only once changed |
 | `[menu]` | `pause` (pause while the menu is open), `pause_unfocused` (pause while another window is in front; default `false`) |
 | `[screen2]` | `overlay` (the second screen's panels over the game), `tab` (`status`, `online`); see [Display and graphics](#display-and-graphics) |
 | `[preferences]` | `skip_intro` (boot straight to the title), `language` (`en` or a language pack's code) |

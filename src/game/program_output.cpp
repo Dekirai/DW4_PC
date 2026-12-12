@@ -13,7 +13,10 @@
 #endif
 #include <windows.h>
 
+#include <fcntl.h>
 #include <io.h>
+#include <share.h>
+#include <sys/stat.h>
 #endif
 
 namespace dw4::game {
@@ -52,13 +55,25 @@ std::string stdout_to_log(const std::filesystem::path& log_file) {
         previous.replace_extension(".previous" + log_file.extension().string());
         std::filesystem::rename(log_file, previous, error);
     }
+    // stdout on NUL first (a descriptor of its own), then the log file's
+    // descriptor in its place, opened for others to read while the game runs
+    // (an editor, the crash report's copy): _wfreopen_s's file would be this
+    // process's alone. Others may read it, never write it: a second game
+    // started from the same folder can neither move it aside nor open it, and
+    // writes into NUL as before (with write sharing it would empty this
+    // game's log and both would write into it).
     FILE* stream = nullptr;
-    if (_wfreopen_s(&stream, log_file.c_str(), L"w", stdout) == 0) {
-        std::setvbuf(stdout, nullptr, _IONBF, 0);
-        const auto text = log_file.u8string();
-        return std::string(text.begin(), text.end());
+    if (freopen_s(&stream, "NUL", "w", stdout) != 0) return {};
+    int fd = -1;
+    if (_wsopen_s(&fd, log_file.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_TEXT, _SH_DENYWR, _S_IREAD | _S_IWRITE) == 0) {
+        const bool moved = _dup2(fd, _fileno(stdout)) == 0;
+        _close(fd);
+        if (moved) {
+            std::setvbuf(stdout, nullptr, _IONBF, 0);
+            const auto text = log_file.u8string();
+            return std::string(text.begin(), text.end());
+        }
     }
-    freopen_s(&stream, "NUL", "w", stdout);
     return {};
 }
 } // namespace

@@ -2181,8 +2181,9 @@ switches and checks. In short:
   (`menu_ops.hpp`, `f1_actions.hpp`): nothing new in settings.ini, saved when
   the menu closes and in the lifecycle as before. Only what makes sense on
   Android: no window size, Discord, keyboard bindings, Wii U / GameCube
-  adapter switches or texture dumps; the GameCube
-  save import waits for `content://` support.
+  adapter switches or texture dumps. The GameCube save import has
+  its page since the comfort round (Saves > *Import a GameCube save*, the
+  system's picker; below).
 - It shows on the top screen and in the lower screen's Menu panel (the same
   page and row on both); the panel's own header has *Close menu*.
 - Text fields (the cloud backup's login, the texture pack folder, the
@@ -3476,3 +3477,66 @@ gate), and int-022 fitted the pipeline to the release:
 
 The real run (with the key's password) is the owner's; int-022 ran the dry
 run ("Checks" in docs/ROUND_INT_022_NOTES.md).
+
+## The comfort round (feat-comfort, 10.12.2026)
+
+Four player-facing comfort items on both platforms (docs/ROUND_COMFORT_NOTES.md);
+on Android:
+
+- **Import a GameCube save** (F1 > Saves > *Import a GameCube save ›*): *Choose
+  a file...* opens the system's documents UI (`SDL_ShowOpenFileDialog`,
+  SDLActivity's `ACTION_OPEN_DOCUMENT` with every file: Android knows no MIME
+  type for `.gci`, `.gcs`, `.sav`, `.raw` or `.gcp`). Its answer is a
+  `content://` URI, which `SDL_IOFromFile` opens through the
+  ContentResolver; the file is read into memory (64 MiB at most) and parsed
+  as the PC parses a file (`save::parse_import`). The game waits behind the
+  picker as behind any other activity (the lifecycle's pause and resume).
+  Then the file's boxes, the slot and the import as on the PC
+  (`import_save`: the current save is copied to the backups first; locked
+  during a LAN game). No storage permission is needed: the picker grants the
+  one file.
+- **Crash reports**: a fatal signal writes
+  `Android/data/org.dw4pc.game/files/crash/dw4_crash_<date>_<time>.txt` (the
+  signal, the fault address, pc / lr / sp, a backtrace as `library+offset`)
+  and a `crash.log` entry, then hands the signal on (debuggerd's tombstone
+  and the app's end stay as before). The next start
+  shows the notice for 20 s. `--env DW4_NO_CRASH_HANDLER=1` turns it off in a
+  test run (read before the handler is installed).
+- **Volumes**: General > Sound has Master volume, Music, Effects and voices and
+  Movies (`[audio]` in the app's settings.ini).
+- **The icon**: the adaptive launcher icon (`res/mipmap-anydpi/ic_launcher.xml`:
+  vector background, foreground and a monochrome layer for themed icons),
+  drawn by `tools/icon/make_icon.py` like the PC's `.ico`. No bitmap launcher
+  icons: minSdk 33 always takes the adaptive one.
+
+The emulator check of the picker (AVD `dw4cux33`, headless):
+the round's x86_64 debug APK installed over the earlier one (the disc copy
+stayed), the synthetic save of `dw4_save_import_page_tests --write-sample`
+(a 90,176-byte GCI with Tamer in box 1 and Rival in box 3) pushed to
+`Download/`, then a `dw4args` run (`--mute --smoke-test 60000 --card-dir
+<a test folder> --input newgame_dng101b1.txt --menu-script i2.txt
+--screenshot <a test file> --env DW4_OPEN_MENU=1`; `--screenshot` makes the
+smoke run draw, without it the menu is never built). The script opens Saves
+> Import, presses *Choose a file...* and waits; the driver taps the file in
+the documents UI by `uiautomator` dumps (its grid view gives the title no
+bounds: the item itself). The game logged `menu: import file
+raw:/storage/emulated/0/Download/dw4_sample.gci: GCI` (the Downloads
+provider's document id as the name), the boxes, the confirm and `menu: import
+done: Imported box 1 -> 1, box 3 -> 3 (GCI)`; the script ended with 0
+failed. Slot A's save pulled back: box 1 Dorumon Lv 12, box 3 Agumon Lv 5.
+The test folder, the pushed file and `dw4args.allow` were removed, the
+emulator stopped. A real device's picker (another documents app, an SD card,
+a cloud provider) is still to be tried on the Thor by the owner.
+
+The emulator check of the crash report (11.12, with the review's fixes; the
+same AVD, headless, no audio): `dw4args` runs with `--env
+DW4_TEST_CRASH=200` (a write through a null pointer), `200:call` (a call
+through a null function pointer) and `200:abort` each wrote
+`crash/dw4_crash_<date>_<time>.txt` (the signal, the fault address, pc / lr /
+sp and a backtrace from the handler through the signal frame into
+`test_crash_at`, `SDL_main` and `SDL_RunApp`), the `crash.log` entry and the
+marker, and debuggerd still wrote its crash dump afterwards (logcat's `Fatal
+signal` and the `F/DEBUG` frames): the hand-on through libsigchain works. Each
+next start showed the notice of the crash before it and cleared the marker.
+The test folder, the crash folder and `dw4args.allow` were removed, the
+emulator stopped.

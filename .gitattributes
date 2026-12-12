@@ -21,3 +21,5 @@
 /data/lang/*/game.tsv text eol=lf
 # The PAL import map (docs/L10N_PS2.md 8): the same bytes in every checkout (the packages check them).
 /data/lang/pal_map.tsv text eol=lf
+# The program's icon (tools/icon/make_icon.py writes it): bytes, never text.
+*.ico binary

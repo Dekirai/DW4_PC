@@ -435,6 +435,16 @@ public:
     // game (a host keeping its queue filled).
     void render(std::int16_t* out, std::size_t frames);
     static constexpr int kOutputRate = 48000;
+    // The player's volumes of the output's three groups (settings.ini [audio]
+    // music / effects / movies, 0..1): the music is the BGM stream (channel 0),
+    // the effects the ambience and sound effect streams (channels 1-5, the
+    // voices among them) and the SNDF's effect voices with their reverb, the
+    // movies Sofdec's sound. Each scales its group's samples in the mix of the
+    // next AX frames (ramped across one frame, no click), before the
+    // compressor, as a lower level of the game's own would. Presentation only:
+    // the game's sound state, the snapshot and the fingerprint never see it;
+    // at 1 (the default) the mix is the same bit for bit.
+    void set_mix_gains(float music, float effects, float movie);
     // The output sample at which the audio of the game's AX frame `frame`
     // begins under the current mapping (tests, traces).
     double audio_frame_sample(std::int64_t frame) const;
@@ -827,6 +837,13 @@ private:
     bool stream_on(std::size_t channel) const;
     std::array<StreamMix, 2 + kSeStreams> stream_mix_{};
     StreamMix movie_mix_{};
+    // set_mix_gains: the groups' wanted gains and those the last AX frame
+    // ended with (the ramp of the next frame runs from these to those).
+    struct MixGains {
+        float music = 1.0f, effects = 1.0f, movie = 1.0f;
+        bool operator==(const MixGains&) const = default;
+    };
+    MixGains mix_wanted_{}, mix_applied_{};
 };
 
 // beTextureCtrl (80324B30 / 80324C54): binds named pack textures to the

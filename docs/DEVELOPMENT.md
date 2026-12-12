@@ -415,7 +415,8 @@ the end for the `draws` count and `DW4_DRAW_DUMP`.
 - `DW4_ENTRY=n` starts a test run's first stage at player point group n (as
   when arriving from another exit), `DW4_PLAYERS=n` joins n players.
 - `DW4_OPEN_MENU=1` opens the F1 menu (`DW4_MENU_TAB=Saves` on that tab,
-  `DW4_MENU_IMPORT=FILE` with that file's import preview),
+  `DW4_MENU_IMPORT=FILE` with that file's import preview, also the console
+  menu's Saves > *Import a GameCube save* page),
   `DW4_MIGRATE_FROM=<GCI root>` (with `--save-file`) copies that root's
   `Card A` / `Card B` saves in as a first start copies `saves/GC/USA`.
 - `DW4_FAST_LOADING=1` loads with the fast loading option (`--loading
@@ -460,6 +461,11 @@ the end for the `draws` count and `DW4_DRAW_DUMP`.
 - `DW4_STATE_TEST=N` checks save states: save at frame N, load at the end and
   compare every frame again; `DW4_STATE_FILE=path` also sends the state through
   a file.
+- `DW4_TEST_CRASH=N` (test runs only) crashes at frame N through a null
+  pointer, `N:abort` through `abort()`, `N:call` through a call of a null
+  function pointer: the crash report's check (below).
+  `DW4_NO_CRASH_HANDLER=1` installs no crash handler at all (any run: for a
+  debugger, a sanitizer build or Windows' own error reporting).
 
 ### Dev presentation tools
 
@@ -675,6 +681,85 @@ it like any other.
 Details: [ROUND_PADS_NOTES.md](ROUND_PADS_NOTES.md),
 [ROUND_SW2WIN_NOTES.md](ROUND_SW2WIN_NOTES.md) (the Switch 2 Pro Controller;
 [ROUND_LIBUSB_NOTES.md](ROUND_LIBUSB_NOTES.md) the earlier libusb round).
+
+### Crash reports
+
+`src/game/crash_report.hpp`. On Windows an unhandled exception (a stack
+overflow in any thread among them), `abort()`, an uncaught C++ exception (the
+main thread's `std::terminate`; in other threads the `abort()` it ends in, as
+the UCRT keeps the terminate handler per thread: with the exception's text
+either way), an invalid CRT parameter or a pure virtual call writes into
+`crash\` next to the program: first an entry in `crash.log` (version, commit,
+the exception, the place as `module+offset` and a stack walk of up to 32
+frames as `module+offset`, also from address 0 after a call through a null
+pointer) and the marker `pending.txt`, then a copy of that run's
+`saves\game.log` as `.log` (when the run logged there), a minidump
+`dw4_crash_<UTC date>_<time>.dmp` (threads, registers, stacks and modules; no
+heap, and of the stacks only what a stack walk reads: every aligned 8 bytes
+that do not point into a module's image or a dumped stack are zeroed before
+the dump is closed, as the main thread's stack always holds `run()`'s frame
+with the online account forms and the cloud backup's login; a dump that
+cannot be filtered is deleted, `MiniDumpFilterMemory` leaves x64 stacks
+unfiltered; so no save or account data) and the entry's last line: the report's files or why
+one is missing (`no dump (error N)`, `no log copy (error N)`); the marker then
+names the dump or the copy (it stays `crash.log` when neither could be
+written). One report per run: a thread that crashes while another writes the
+report waits for the process's end (a minute at most). A stack overflow's
+report is written by a thread of its own, made at the install (it only
+waits): the faulting thread has a few KB of stack left. (`saves\game.log` is
+open for others to read, not to write, while the game runs,
+`src/game/program_output.cpp`: the copy and an editor need that; a second game
+started from the same folder meanwhile writes no log, as before.) On Android
+a signal handler (SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGTRAP; on its
+own stack) writes `crash/dw4_crash_<date>_<time>.txt` under the app's files
+folder (the signal, the registers pc / lr / sp, a backtrace as
+`library+offset`), the same `crash.log` entry and marker, then hands the
+signal on to Android's own handler (debuggerd's tombstone stays). Its first
+line and the marker use `write(2)` and arithmetic only; `crash.log`'s entry
+and the registers (`dladdr`, the linker's lock) and the backtrace (the
+unwinder's locks) are not async-signal-safe and come after them, the
+backtrace last. The next start shows a 20-second notice
+with the file's name and prints `crash report: ...` into the log; the five
+newest reports are kept. Release builds make no PDB, so the offsets and the
+dump name no function; only a PDB of the release's own build would: a later
+build of the same commit with a PDB links differently (`/DEBUG` turns
+`/OPT:REF`, `/OPT:ICF` off and incremental linking on) and a newer compiler
+moves the code too. Until a release keeps its build's PDB (privately: a PDB
+names the build machine's folders), its offsets are found by reading that
+release's `DW4_PC.exe` around them.
+`DW4_NO_CRASH_HANDLER=1` installs no handler (the run logs `crash report: no
+handler in this run`; the notice of an earlier crash still shows; Android's
+test runs pass it as `--env DW4_NO_CRASH_HANDLER=1`, which is read before the
+handler would be installed); `DW4_TEST_CRASH` above crashes on purpose;
+`tests/crash_report_tests.cpp` checks the names, the notice and the clean-up
+(also beside file names the ANSI code page cannot hold) and on Windows the
+handler itself in child processes that crash on purpose (a write through a
+null pointer with and without a game log to copy, one whose dump cannot be
+written, a call through a null function pointer, an exception leaving a
+`std::thread`, a stack overflow in the main and in a worker thread, two
+threads crashing at once, text on the stacks of the crashing main thread and
+of a waiting worker: the dump keeps no 8 characters of it in a row, but the
+return addresses into the program).
+
+### The icon
+
+`tools/icon/make_icon.py` (Pillow) draws the program's icon from its own
+construction: our own "4", a heavy italic "4" with a closed top in the shape
+language and the colours of the "4" in the Digimon World 4 title logo (a pale
+yellow face warming to orange at the foot, a thin dark keyline, a thick blue
+rim with bevelled facets, a blue counter). It is drawn from the script's
+numbers (stem, cross bar, diagonal, slant, rim), never traced from or built
+on the logo; no picture or texture of the game is used, committed or
+packaged. The script writes every icon file: `src/game/res/dw4_pc.ico` (16 to
+256 px; 16 to 32 px a plainer "4" with less slant, no facets or keyline, so it
+stays readable; `src/game/res/dw4_pc.rc` puts it into `DW4_PC.exe`, whose
+first icon SDL also takes for the window), Android's adaptive icon
+(`res/mipmap-anydpi/ic_launcher.xml` with vector foreground (the face's
+gradient as an `aapt:attr` gradient), background (blue-violet, lighter in the
+middle) and monochrome layers; no bitmaps, the app needs Android 13) and
+`tools/icon/dw4_icon.svg` (the same "4" as SVG). `make_icon.py --preview
+FILE.png` also draws every size on a dark and a light ground and the Android
+icon under two masks. Change the script, never the generated files.
 
 ## Online development
 

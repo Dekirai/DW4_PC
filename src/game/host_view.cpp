@@ -475,6 +475,10 @@ void mix_audio(HostView& view, engine::Engine& engine, int frames) {
     auto* sound = engine.get<engine::SoundManager>();
     if (!sound || (!view.audio && !view.audio_dump_path && !view.audio_mix)) return;
     std::vector<std::int16_t> pcm(std::size_t(frames) * 2);
+    // The groups' volumes (settings.ini [audio] music / effects / movies) in
+    // the mix itself (SoundManager::set_mix_gains; 100 % each leaves it as it was).
+    sound->set_mix_gains(float(view.settings.music_volume) / 100.0f, float(view.settings.effects_volume) / 100.0f,
+                         float(view.settings.movie_volume) / 100.0f);
     // A rebooting console is silent (the reset stops the DSP).
     if (!engine.rebooting()) sound->render(pcm.data(), std::size_t(frames));
     // Master volume (settings.ini [audio] volume, percent).
@@ -1325,7 +1329,14 @@ void settings_graphics_section(HostView& view, const TexturePackPanel& panel) {
 
 void settings_audio_section(HostView& view) {
     if (ImGui::CollapsingHeader("Audio", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (int volume = view.settings.volume; ImGui::SliderInt("Volume", &volume, 0, 100, "%d%%")) ops::set_volume(host_ops(view), volume);
+        if (int volume = view.settings.volume; ImGui::SliderInt("Master volume", &volume, 0, 100, "%d%%")) ops::set_volume(host_ops(view), volume);
+        // (Under the master volume: the BGM, the sound effects and voices, the movies' sound.)
+        if (int volume = view.settings.music_volume; ImGui::SliderInt("Music", &volume, 0, 100, "%d%%"))
+            ops::set_music_volume(host_ops(view), volume);
+        if (int volume = view.settings.effects_volume; ImGui::SliderInt("Effects and voices", &volume, 0, 100, "%d%%"))
+            ops::set_effects_volume(host_ops(view), volume);
+        if (int volume = view.settings.movie_volume; ImGui::SliderInt("Movies", &volume, 0, 100, "%d%%"))
+            ops::set_movie_volume(host_ops(view), volume);
     }
 }
 

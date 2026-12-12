@@ -62,6 +62,21 @@ void set_volume(Target t, int percent) {
     t.changed = true;
 }
 
+void set_music_volume(Target t, int percent) {
+    t.settings.music_volume = percent;
+    t.changed = true;
+}
+
+void set_effects_volume(Target t, int percent) {
+    t.settings.effects_volume = percent;
+    t.changed = true;
+}
+
+void set_movie_volume(Target t, int percent) {
+    t.settings.movie_volume = percent;
+    t.changed = true;
+}
+
 void set_label_mode(Target t, LabelMode mode) {
     t.settings.overhead_labels = label_mode_name(mode);
     t.changed = true;
