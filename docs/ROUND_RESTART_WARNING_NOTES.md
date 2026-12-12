@@ -4,7 +4,10 @@ Branch `feat-restart-warning` from main c6360575 (release 0.2.4: game 0.49.0, on
 the owner's list of 9 December 2026 ("warn before server restarts"): until now a server stop cut every player at once.
 The 0.2.4 game already shows the relay's WORLD_NOTICE 12 ("Server restart in N s.", `src/game/online/session.cpp`); no
 server sent it. So this is a server release alone, DW4Online 0.2.5: no game change, no protocol change, no migration.
-Nothing is pushed, merged or tagged.
+
+(Later, 11.12.2026: before it went out, 0.2.5 became a full release with a new game, online protocol 54 and LAN 46; the
+restart warning is the server's part of it, unchanged: docs/ROUND_INT_025_NOTES.md. What these notes say about a
+server-only release, its package and the unchanged settings describes the plan of this round.)
 
 ## 1. Commits
 

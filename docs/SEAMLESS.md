@@ -1109,7 +1109,9 @@ cursors still read the member's pad.
   map's frame shows only a part of the floor and online the leash is off,
   so with per-slot cameras each machine's picture centres the map on its
   own member (presentation only: the simulation keeps the original's centre
-  of all members).
+  of all members). Released with 0.2.5: online protocol 54 and LAN version 46
+  (a 0.2.4 client keeps the map still and its cursors closed, so the two
+  would part at the first floor map).
 
 Not yet own: camera tours and demos on mats, tutorials and the shaking mats
 (they still pause the instance, as the original); the per-slot demo viewer
@@ -11445,7 +11447,7 @@ a hundred requests are one toast, not two hundred seconds of them).
 | A modified host client writes into guests' stories through the mirror | the mirror copies only what the guest's own STORY of the same visit also reported (19.8.6) |
 | A removed guest's modified client keeps sending STORY | its owner switches at the removal, its stage group is detached (19.6.6) |
 | Cheated characters among strangers | the Cheats tab fix before round I1 (19.25); round D's server character later; *Report player* from round I1b |
-| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md; 52 since round pause loadout: the START menu's Weapon Slot is the Digi-Lab's loadout, docs/ROUND_PAUSE_LOADOUT_NOTES.md; 53 since release 0.2.4: the own windows' sounds and their repeat lock per member, docs/ROUND_FIX_OWS_NOTES.md), 410 on `/rooms*` (19.18) |
+| Old clients | the protocol at `/status`, the relay's `ERR protocol` with a floor in code equal to the newest released protocol (49 since 0.1.7, 50 since 0.2.0, round I1b, 51 since round det51: the simulation's math the same on every platform, docs/ANDROID.md; 52 since round pause loadout: the START menu's Weapon Slot is the Digi-Lab's loadout, docs/ROUND_PAUSE_LOADOUT_NOTES.md; 53 since release 0.2.4: the own windows' sounds and their repeat lock per member, docs/ROUND_FIX_OWS_NOTES.md; 54 since release 0.2.5: the dungeon floor map's classes and the start weapons' Break and Sell, docs/ROUND_INT_025_NOTES.md), 410 on `/rooms*` (19.18) |
 | Free text | none anywhere; quick chat (I6) uses fixed phrases; reports pick a reason from a fixed list |
 
 ### 19.17 Server
@@ -13655,7 +13657,7 @@ not decided; ranked by player value against effort.
 | 4 | **Gather / Go to host**: the host or party leader's "Come to me" gives members a one-press travel | medium-high | tiny on I3's travel | I3 / I4 |
 | 5 | **Report player** from the player card into a staff list on the website | high for public play | S-M | I1b: strangers meet from the first world release (Public is the default) |
 | 6 | **Area counts** beside the gate's own area list: "Venom Jungle: 3 instances, 7 players" (a presentation overlay) | medium-high | S | I3 |
-| 7 | **Server stop warning**: a 60 s countdown notice before a planned stop (done: DW4Online 0.2.5, server only; the server README's "Planned stops") | medium | S | I1a |
+| 7 | **Server stop warning**: a 60 s countdown notice before a planned stop (done: DW4Online 0.2.5; the server README's "Planned stops") | medium | S | I1a |
 | 8 | **Appear offline** (friends see you offline; instances keep their visibility) | medium | tiny | I2 |
 | 9 | **Instance tags** from a fixed list ("Story", "Boss help", "Farming") and the LFG flag | medium | S | I6 (decided as later, P8) |
 | 10 | **Emotes and quick chat** | medium-high | M | I6 (decided as later, P8) |

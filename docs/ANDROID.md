@@ -100,6 +100,13 @@ versionCode 490000, arm64-v8a, online protocol 53 and LAN protocol 45 (as
 so it installs over 0.2.3 with `adb install -r` (or opened on the device) and
 keeps the app's folder; never an uninstall.
 
+**Release 0.2.5** (round int-025, docs/ROUND_INT_025_NOTES.md: the dungeon
+floor map, the start weapons, the comfort round below, the server's restart
+warning) is `DW4_PC-0.2.5-android-arm64.apk`, the game 0.50.0, versionCode
+500000, arm64-v8a, online protocol 54 and LAN protocol 46 (the simulation
+changed, so it meets no 0.2.4 game, online or on LAN), signed with the same
+release key: it installs over 0.2.4 or 0.2.3 as an update.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
@@ -188,12 +195,13 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
-N`) for a rebuild of the same version. 0.49.0 is 490000 (0.48.0, release
-0.2.3's, was 480000; 0.47.0, the unpublished 0.2.2 draft's, 470000). Any
+N`) for a rebuild of the same version. 0.50.0 is 500000 (0.49.0, release
+0.2.4's, was 490000; 0.48.0, 0.2.3's, 480000; 0.47.0, the unpublished 0.2.2
+draft's, 470000). Any
 change of the version happens in `CMakeLists.txt` only. The release number of
 the packages follows the server (`server/DW4Online/Directory.Build.props`,
-0.2.4: the APK is `DW4_PC-0.2.4-android-arm64.apk`), the game shows its own
-version (0.49.0: the versionName, the start-up line, the online client's
+0.2.5: the APK is `DW4_PC-0.2.5-android-arm64.apk`), the game shows its own
+version (0.50.0: the versionName, the start-up line, the online client's
 version).
 
 ## Building

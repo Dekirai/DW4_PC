@@ -1,15 +1,37 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.2.5
-SERVER ONLY: the online server DW4Online 0.2.5 alone; the game stays at 0.2.4.
 
-A server release alone: the online server DW4Online 0.2.5. The game stays at 0.2.4 (the game's version 0.49.0, online
-protocol 53, LAN 45): there is no new Windows zip or Android APK, and nothing to update on your side.
+The game's own version is 0.50.0. Online protocol 54 and LAN version 46: the server and every client update together.
+0.2.4 and 0.2.5 cannot play together, online or on LAN: a 0.2.4 game (0.49.0) gets "Update required" from the 0.2.5
+server, and a LAN game says which side has to update.
 
-* Restart warning: before the online server stops for an update, everyone online gets "Server restart in 60 s." in the
-  game (then 30 s and 10 s). For a longer planned stop the notices start at 600 s, and every page of the website shows
-  the time of the restart from the moment it is announced. Until now the server stopped without a word.
-* In the last minute before a restart, Play in the online menu says "The server restarts in a moment. Try again in a
-  few minutes." instead of loading you into a world that is about to close. A player who lost the connection still
-  reconnects.
-* When the server is back, your game reconnects by itself as before; in a field you go home on your own story (the
-  game says "The instance has ended." or "The server restarted. Back on your own story."). Use the warning to reach a
-  stage exit or a save point: that is when your online character is saved.
+* The dungeon map shows where you are: the map of a dungeon floor, which you get from the floor's map recorder, now
+  scrolls with you and shows the blinking markers of the players, as in the original. No version of DW4_PC did that
+  before, offline, in local co-op, on LAN or online: the map stood still and the markers were missing. Online the map
+  stays centred on you and shows the other members of your instance around you; a member who joins on the way gets his
+  marker too. Offline and on LAN it is centred between the players, as in the original.
+* The practice weapons can go: the weapons a new game starts with (Blunt Axe, Slash Sword, Shot Pistol, Crush Arm and
+  the rest) can be broken in the START menu (Folder > Device Folder > a weapon > Break) and sold in the shop, for 0
+  bits, their price, once they are not equipped. Your last weapon always stays: a weapon only goes while another one
+  your Digimon can equip stays in the Device Folder, and while every form of your Digimon keeps a weapon it can use.
+  A form you reach later starts at weapon skill 1, so the last practice weapon goes only once a Battle Hawk, a Long
+  Sword, a Dyno Tooth or a Kamikiri Maru (the weapons that need only skill 1) is in the folder. Until then Break
+  answers "This Item cannot be damaged." and the shop and the bank show the weapon greyed.
+* Separate volumes: Music, Effects and voices and Movies next to the master volume (PC: F1 > Settings > Audio;
+  Android: F1 > General > Sound). 100 % each, the default, is the original mix.
+* Crash reports: when the game closes on an error, it saves a report into the crash folder next to the program
+  (Android: Android/data/org.dw4pc.game/files/crash), and the next start shows a notice with the file's name. Please
+  attach that file to a bug report. It holds the place in the program where the game stopped (on the PC that run's
+  game log lies beside it), not your saves; the five newest reports are kept.
+* Android: F1 > Saves > Import a GameCube save picks a .gci, .gcs, .sav or memory card image with Android's file
+  picker and puts its boxes into your save, as the PC does (the current save is backed up first).
+* A new icon: DW4_PC.exe and the Android app show a "4" in the style of the Digimon World 4 logo, drawn for this port.
+* PC: saves\game.log can be opened while the game runs.
+* Online server: before it stops for an update, everyone online gets "Server restart in 60 s." in the game (then 30 s
+  and 10 s). For a longer planned stop the notices start at 600 s, and every page of the website shows the time of the
+  restart from the moment it is announced. Until now the server stopped without a word. In the last minute Play in
+  the online menu says "The server restarts in a moment. Try again in a few minutes." instead of loading you into a
+  world that is about to close; a player who lost the connection still reconnects. Use the warning to reach a stage
+  exit or a save point: that is when your online character is saved. When the server is back, your game reconnects by
+  itself as before; in a field you go home on your own story.
+* Android: 0.2.5 installs over 0.2.4 or 0.2.3 and keeps your files (the same release key): adb install -r, or open
+  the APK on the device. Never uninstall to update.

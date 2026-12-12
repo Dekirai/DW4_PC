@@ -7,22 +7,23 @@ AGENTS.md). It checks every package and runs the det gates before anything
 lands in `dist/release/`. Android's side of the port: [ANDROID.md](ANDROID.md);
 the server's release kit: `server/DW4Online/deploy/DEPLOY.md`.
 
-**The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept for 0.2.3 and
-0.2.4): the release number follows the server
-(`server/DW4Online/Directory.Build.props`, 0.2.4): it names the folder
+**The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept since): the
+release number follows the server
+(`server/DW4Online/Directory.Build.props`, 0.2.5): it names the folder
 `dist/release/<release>/`, the Windows zip, the APK, the server zip and the
 changelog. The game keeps its own version (CMake's `project(DW4_PC VERSION
-...)`, 0.49.0): the APK's versionName and versionCode (490000), the start-up
+...)`, 0.50.0): the APK's versionName and versionCode (500000), the start-up
 line of every program of the release and the version the online client sends,
 so the server's `Play:CurrentClientVersion` and `Play:MinimumClientVersion` are
-game versions (0.49.0), never release numbers. The game's minor version moves
-with every online protocol change (0.47.0: 51, 0.48.0: 52, 0.49.0: 53). The
+game versions (0.50.0), never release numbers. The game's minor version moves
+with every online protocol change (0.47.0: 51, 0.48.0: 52, 0.49.0: 53,
+0.50.0: 54). The
 snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`, 44 since
 0.2.0) is no release number either: it follows the snapshot's format, which
-0.2.3 and 0.2.4 leave as it was (a save state of 0.2.1 loads; the game says
-when its replay differs). The online tick state's version is the snapshot
+0.2.3, 0.2.4 and 0.2.5 leave as it was (a save state of 0.2.1 loads; the game
+says when its replay differs). The online tick state's version is the snapshot
 version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
-0.2.4 changes the tick state's values, not its layout).
+0.2.4 and 0.2.5 change the tick state's values, not its layout).
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -30,17 +31,32 @@ version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
 | 0.2.2 (not published) | 0.47.0 | 51 | 44 | Windows zip, Android APK, server zip: `scripts/release.ps1` (a signed draft) |
 | 0.2.3 (02.12.2026) | 0.48.0 | 52 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the first published release by it) |
 | 0.2.4 | 0.49.0 | 53 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
-| 0.2.5 | 0.49.0 | 53 | 45 | server zip only (`publish.ps1`): the restart warning, a server-only release |
+| 0.2.5 | 0.50.0 | 54 | 46 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 
-**A server-only release** (0.2.5, the restart warning, docs/ROUND_RESTART_WARNING_NOTES.md) changes the server and
+0.2.5 raises both protocols: the dungeon floor map's own classes
+(docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
+simulation, and the start weapons' Break and Sell (docs/ROUND_WEAPON_NOTES.md)
+answer the same button presses differently. A 0.2.4 and a 0.2.5 game would
+part at the first floor map or the first such sale, online and on LAN, so
+neither plays with the other: online 54 with the server, LAN 46. It also
+brings the comfort round (docs/ROUND_COMFORT_NOTES.md) and the server's
+restart warning (docs/ROUND_RESTART_WARNING_NOTES.md; integrated in
+docs/ROUND_INT_025_NOTES.md). It was first prepared as a server-only release
+(the next paragraph) and became a full one before anything went out: the
+server package built then (from 2ec5c46d, online protocol 53) has the same
+name `DW4Online-0.2.5.zip` and is never installed or published; the run's own
+package in `dist/release/0.2.5/` is the release.
+
+**A server-only release** (none so far; the way was written for the restart warning,
+docs/ROUND_RESTART_WARNING_NOTES.md, before 0.2.5 became a full release) changes the server and
 nothing the players install: no game code, no protocol, no client version. It takes the next release number (the
-server's `Directory.Build.props`) while the game keeps its version (0.49.0 stays in `CMakeLists.txt`), and it is made
+server's `Directory.Build.props`) while the game keeps its version (`CMakeLists.txt` stays), and it is made
 without `release.ps1`, which always builds, signs and checks the Windows zip and the APK of a new game build:
 
 1. The notes `docs/changelog/<release>.txt`: the usual first line (`Changelog (dd.mm.yyyy) - DW4_PC <release>`), a
    second line that starts with `SERVER ONLY: ` (as 0.2.2's `NEVER RELEASED: `), then what players notice (the game
-   stays at the previous release); a row in the table above ("server zip only"), DEPLOY.md's section for the update
-   (0.2.5: section 9.7, "the settings stay"), committed with the server's version.
+   stays at the previous release); a row in the table above whose packages read "server zip only (`publish.ps1`)",
+   DEPLOY.md's section for the update ("the settings stay"), committed with the server's version.
 2. From a clean checkout whose `HEAD` is that commit: `server/DW4Online/deploy/publish.ps1` (its unit tests; with
    `DW4ONLINE_TEST_MYSQL` set, `server/DW4Online/scripts/local-db.ps1`, also the integration tests; then the
    self-contained publish) writes `dist/DW4Online-<release>.zip` in that checkout. A zip of that name that exists
@@ -56,10 +72,10 @@ without `release.ps1`, which always builds, signs and checks the Windows zip and
    are not in it); a release text from the notes takes that line.
 
 The next client release's run finds no `manifest.json` of the server-only release in `dist/release/` and takes the
-last client release (0.2.4) as the previous one: its protocol comparison and server values stay right. Its release
-number must be above the server-only one (0.2.6 or later after 0.2.5): the preflight's changelog check refuses a
+last client release as the previous one: its protocol comparison and server values stay right. Its release
+number must be above the server-only one: the preflight's changelog check refuses a
 number whose notes carry `SERVER ONLY: ` in their second line (`tests/test_release_notes.py`). The server checks alone
-would not catch it: they compare with the previous manifest's server version (0.2.4's) and look for
+would not catch it: they compare with the previous manifest's server version and look for
 `dist/DW4Online-<release>.zip` only in the checkout the run builds in, while the server-only zip may lie in another.
 
 0.2.4 fixes the sounds of a member's own windows online (docs/ROUND_FIX_OWS_NOTES.md),
@@ -153,12 +169,14 @@ and `package_windows.ps1` refuses a file that names a profile folder.
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 
    (`sh scripts/release.sh -DryRun` in Git Bash. From 0.2.4 on the run finds
-   the previous release in `dist/release/`: the main worktree's
-   `dist/release/0.2.3/` holds the published 0.2.3's `manifest.json`; a run in
+   the previous release in `dist/release/`: for 0.2.5 the main worktree's
+   `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`; a run in
    a branch's worktree needs a copy of that `manifest.json` in its own
-   `dist/release/0.2.3/` (the folder is ignored by git) or
-   `-PreviousManifest` naming it, and `-CompareWith` the 0.2.3 zip for the
-   file list's comparison. `-PreviousProtocol 50` was for 0.2.3, the first
+   `dist/release/0.2.4/` (the folder is ignored by git) or
+   `-PreviousManifest` naming it, and `-CompareWith` the 0.2.4 zip for the
+   file list's comparison. A checkout whose `dist/` holds a
+   `DW4Online-0.2.5.zip` already (the server-only package that never went
+   out) is refused by the preflight: run in the release branch's worktree. `-PreviousProtocol 50` was for 0.2.3, the first
    published release by this script: 0.2.1, what players had, has no
    `manifest.json`. The run takes the newest
    `manifest.json` there below its own release, and a manifest it finds wins
@@ -187,11 +205,11 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 4. Publish by hand: the server first (DEPLOY.md section 8 and the
    release's section: for 0.2.3 sections 9.4 and 9.5 together, its server
    went from 0.2.1's protocol 50 straight to 52; for 0.2.4 section 9.6, 52 to
-   53; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
+   53; for 0.2.5 section 9.7, 53 to 54; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
    client versions, the server release, `/api/v1/status` checked), the server
    values of `manifest.json` into the server's `appsettings.Production.json`.
    Before the clients go out, the release APK runs on a real device (the
-   owner's Thor; 0.2.4 installs over 0.2.3 with `adb install -r`): what the
+   owner's Thor; 0.2.5 installs over 0.2.4 with `adb install -r`): what the
    release changed on Android (for 0.2.3: the first start with the disc
    import, the PAL import of a PS2 PAL image from `Download/` by F1 > General
    and by the first start's offer, the pause loadout and the quick equip with
@@ -201,7 +219,13 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    the GitHub release: each one's START menu and the talk window of an NPC
    talk and of a map recorder sound on its own machine and not on the other,
    while the recorder's own opening and closing and the strike that starts a
-   talk are the instance's, heard on both; docs/ROUND_INT_024_NOTES.md 6),
+   talk are the instance's, heard on both; docs/ROUND_INT_024_NOTES.md 6; for
+   0.2.5: before the server update the app's files after the update, the new
+   icon, the volume sliders, the GameCube save import with the device's own
+   file picker, a floor map that follows the player, a practice weapon
+   broken, LAN with a PC of the same run; right after it online with a PC in
+   one dungeon instance, each one's marker on both maps;
+   docs/ROUND_INT_025_NOTES.md),
    best before the server update, and online play right after it. The run's
    det gates start `dw4_det` on the emulator, never the app, and an APK
    players have cannot be taken back: a problem found here is fixed by a new
@@ -250,7 +274,13 @@ its `manifest.json`, protocol 52, so the protocol counts as changed):
 `Play:CurrentClientVersion` "0.49.0", `Play:MinimumClientVersion` "0.49.0",
 `Play:CurrentProtocol` 53 and `Play:MinimumProtocol` 53; a 0.2.3 client
 (0.48.0, protocol 52) gets "Update required" (DEPLOY.md section 9.6, with the
-way back to 0.2.3's 52, 52, "0.48.0" and "0.48.0").
+way back to 0.2.3's 52, 52, "0.48.0" and "0.48.0"). For 0.2.5 (online protocol
+54, LAN protocol 46; the previous release 0.2.4 from its `manifest.json`,
+protocol 53, so the protocol counts as changed): `Play:CurrentClientVersion`
+"0.50.0", `Play:MinimumClientVersion` "0.50.0", `Play:CurrentProtocol` 54 and
+`Play:MinimumProtocol` 54; a 0.2.4 client (0.49.0, protocol 53) gets "Update
+required" (DEPLOY.md section 9.7, with the way back to 0.2.4's 53, 53,
+"0.49.0" and "0.49.0").
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
 with the previous release's `manifest.json` (the newest in `dist/release/`
@@ -267,26 +297,10 @@ number) other than the previous release's, and no existing
 N` rebuild of the clients).
 
 **Waiting for the next release notes** (step 1: the release commit moves each
-item into `docs/changelog/<release>.txt` and deletes it here). 0.2.3's
-release commit moved the items that waited before (Data Overflow removed
-with the players' files left unused, the PAL import from the player's own PS2
-disc, the pause loadout with its quick equip, the disks' Break and the
-full-folder notice) into `docs/changelog/0.2.3.txt`, with the items of the
-unpublished `docs/changelog/0.2.2.txt` without its Data Overflow item. Waiting
-now (the comfort round, docs/ROUND_COMFORT_NOTES.md; none changes the
-simulation, the online protocol or LAN):
-
-    * Volume per sound group: Music, Effects and voices and Movies next to the master volume (PC: F1 > Settings >
-      Audio; Android: F1 > General > Sound; settings.ini [audio] music, effects, movies). 100 % each, the
-      default, is the original mix.
-    * Crash reports: when the game closes on an error, it saves a report into the crash folder next to the
-      program (Android: Android/data/org.dw4pc.game/files/crash), and the next start names the file to attach
-      to a bug report. The report holds the program's state at the crash, not your saves.
-    * Android: F1 > Saves > Import a GameCube save picks a .gci / .gcs / .sav / memory card image with Android's
-      file picker and imports its boxes as the PC does (the current save is backed up first).
-    * An icon of its own: DW4_PC.exe and the Android app show a "4" in the style of the Digimon World 4 logo
-      (drawn for the port) instead of the default icons.
-
+item into `docs/changelog/<release>.txt` and deletes it here): none built yet.
+0.2.5's release commit moved the comfort round's four items (the volumes, the
+crash reports, the GameCube save import on Android, the icon) into
+`docs/changelog/0.2.5.txt`, as 0.2.3's did with the items that waited before.
 One item is decided for a later client release (the owner's answer to the
 restart warning's question 3; not built, its design is still to be written);
 its line goes into the notes of the release that brings it:
@@ -540,9 +554,9 @@ zips of 14.11.2026 lie in the `android-f` worktree's `dist/`: they are not
 the live 0.1.9 package; deleting them is the owner's choice).
 
 **The version players see** (decided by the owner for 0.2.1 and 0.2.2, kept
-for 0.2.3 and 0.2.4): the release number follows the server (0.2.4 names the
+since): the release number follows the server (0.2.5 names the
 folder, the packages and the changelog's first line `Changelog (<the run's
-date>) - DW4_PC 0.2.4`), and the game shows its own version (0.49.0: the APK's
+date>) - DW4_PC 0.2.5`), and the game shows its own version (0.50.0: the APK's
 versionName, the start-up line, the online client's version). The changelog
 may name both.
 
@@ -560,7 +574,7 @@ may name both.
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
-| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.4: 0.2.3's `manifest.json` in `dist/release/0.2.3/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
+| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |

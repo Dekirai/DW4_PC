@@ -843,14 +843,14 @@ re-encodes the text and silently turns every non-ASCII character into `?` (the r
    before the start: an update from release 0.1.0 (its example file had 43) sets `Play:MinimumProtocol` and
    `Play:CurrentProtocol` to the game client's protocol (45 since round S2, 46 since round 63, 47 since round G-core,
    48 since release 0.1.6: the READY check at the check tick of round J's joins, 49 since release 0.1.7, the online world, section 9.2,
-   50 since release 0.2.0, round I1b, section 9.3, 51 since round det51, section 9.4 (its release 0.2.2 was never published), 52 since release 0.2.3, round pause loadout, section 9.5, 53 since release 0.2.4, the own windows' sounds, section 9.6: the code refuses anything below the current floor whatever the file says); the room story settings work with
+   50 since release 0.2.0, round I1b, section 9.3, 51 since round det51, section 9.4 (its release 0.2.2 was never published), 52 since release 0.2.3, round pause loadout, section 9.5, 53 since release 0.2.4, the own windows' sounds, section 9.6, 54 since release 0.2.5, the dungeon floor map and the start weapons, section 9.7: the code refuses anything below the current floor whatever the file says); the room story settings work with
    their defaults (section 10). A release that raises the protocol goes on the server first and the game client after
    it: an older relay (0.1.5, minimum 47) admits a 48 client but checks its READY at the check tick only when the
    donor's report happens to be there already; a relay with `Play:MinimumProtocol` 48 asks older clients to update.
    Release 0.1.7 (the world, protocol 49) is different: its relay speaks only 49, so a 48 client cannot play until the
    players have the new game client (section 9.2: the server first, the client release right after it). Release 0.2.0
    (protocol 50, section 9.3) is the same: its relay speaks only 50; and so are protocols 51 (section 9.4), 52
-   (section 9.5) and 53 (section 9.6).
+   (section 9.5), 53 (section 9.6) and 54 (section 9.7).
 
 Rollback: stop the service, swap `app` and `app.previous` back; if the update applied a migration (or one failed half
 way), restore the backup from step 2 into `dw4online` first (the old build refuses a database that is newer than
@@ -877,16 +877,17 @@ powershell -ExecutionPolicy Bypass -File app\deploy\restore-db.ps1 -Backup backu
 Start-Service DW4Online
 ```
 
-**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.3: 52 from 0.2.1's 50, 0.2.4: 53 from 0.2.3's 52; the unpublished 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
+**A release that raised the protocol** (0.1.7: 49, 0.2.0: 50, 0.2.3: 52 from 0.2.1's 50, 0.2.4: 53 from 0.2.3's 52, 0.2.5: 54 from 0.2.4's 53; the unpublished 0.2.2: 51): before that `Start-Service`, set `Play:MinimumProtocol` and
 `Play:CurrentProtocol` in `config\appsettings.Production.json` back to the old release's protocol (49 for 0.1.9, 52 for
-0.2.3), and `Play:MinimumClientVersion` and `Play:CurrentClientVersion` back to the old release's values (note all four
-before the update; 0.2.3 sets the client versions to "0.48.0", section 9.5, and 0.2.4 to "0.49.0", section 9.6). The old
+0.2.3, 53 for 0.2.4), and `Play:MinimumClientVersion` and `Play:CurrentClientVersion` back to the old release's values (note all four
+before the update; 0.2.3 sets the client versions to "0.48.0", section 9.5, 0.2.4 to "0.49.0", section 9.6, and 0.2.5 to
+"0.50.0", section 9.7). The old
 release takes the larger of the file's value and its own, so with 50 left in the file it answers every 49 client
 `client_outdated` (426), and its relay speaks only 49: nobody could play. Its version gate checks the client version the
 same way: with "0.48.0" left in `Play:MinimumClientVersion`, 0.2.1 answers every 0.2.1 client (the game 0.46.0)
 `client_outdated` (426) at the login, the unlocks and the character uploads (back on 0.2.3, "0.49.0" left there does the
-same to every 0.2.3 client, the game 0.48.0), and a `Play:CurrentClientVersion` above the old clients' version announces
-an update that was withdrawn. Then check `/api/v1/status` (`"minimumProtocol":49`; back on 0.2.1: 50, back on 0.2.3: 52,
+same to every 0.2.3 client, the game 0.48.0; back on 0.2.4, "0.50.0" to every 0.2.4 client, the game 0.49.0), and a `Play:CurrentClientVersion` above the old clients' version announces
+an update that was withdrawn. Then check `/api/v1/status` (`"minimumProtocol":49`; back on 0.2.1: 50, back on 0.2.3: 52, back on 0.2.4: 53,
 and its `client` block's `minimumVersion` and `currentVersion` the noted values).
 A client release of the new protocol that was published already cannot play on the old server either (`ERR protocol`):
 withdraw it with the rollback. That is why the client release follows the server only after the server runs and was
@@ -1241,44 +1242,71 @@ rollback (swap `app` and `app.previous`; no restore, no migration ran) **with th
 server, but still plays LAN games with 0.2.4 (no LAN session has own windows; the LAN simulation is 0.2.3's,
 docs/ROUND_INT_024_NOTES.md).
 
-### 9.7 Release 0.2.5 (server only): the restart warning, no protocol change, no migration
+### 9.7 Protocol 54 (DW4Online 0.2.5): the dungeon floor map, the start weapons, the restart warning, no migration
 
-Release 0.2.5 is a server release alone: the game stays at 0.2.4 (the game 0.49.0, online protocol 53, LAN protocol 45),
-there is no new Windows zip or APK, and players update nothing. The 0.2.4 game already shows the relay's restart notice
-("Server restart in N s.", the toast of every notice); until now no server sent it. What 0.2.5 adds (section 8 step 1,
-section 10, the server README's "Planned stops"):
+Release 0.2.5 changes what the game's simulation does in two places: the map of a dungeon floor scrolls with the players
+and shows their markers (docs/ROUND_FIX_MAP_NOTES.md), and the practice weapons of a new game can be broken and sold
+(docs/ROUND_WEAPON_NOTES.md). Nothing on the wire changes, but a client of protocol 53 (0.2.4) keeps the map still and
+refuses those menu steps on the same controller input, so it would part from a 54 client in the same instance. So the
+relay speaks only protocol **54** and the version gate refuses 53 and older: a 0.2.4 player's game says "Update
+required". There is no migration (the schema stays 14: no SQL file since 0014 of release 0.2.0).
+
+The server itself brings **the restart warning** (docs/ROUND_RESTART_WARNING_NOTES.md; section 8 step 1, section 10, the
+server README's "Planned stops"); until now no server sent the notice the game has long known:
 
 - A service STOP while players are online warns them first: `Service:StopWarningSeconds` (60; 0 = stop at once as
   before; at most 600). Nobody online, or a Windows restart: at once, as before.
 - *Admin > Server* on the website (admins only) and its API twin `GET /api/v1/admin/server`, `POST` / `DELETE
   /api/v1/admin/server/stop`: a stop in 1 to 60 minutes; at that time the service stops in order and stays stopped
   until `Start-Service`. Audited (`server_stop_announced`, `server_stop_cancelled`, in *Admin > Audit*).
-- During a countdown: the in-game notices at 600, 300, 120, 60, 30 and 10 s (and the rest to a player who connects
-  meanwhile), a banner on every website page, `"restart": {"at": ..., "seconds": ...}` in `/api/v1/status`, and in the
-  last 60 s *Play* answers "The server restarts in a moment. Try again in a few minutes." (a player who lost his
-  connection still reconnects).
+- During a countdown: the in-game notices ("Server restart in N s.") at 600, 300, 120, 60, 30 and 10 s (and the rest to
+  a player who connects meanwhile), a banner on every website page, `"restart": {"at": ..., "seconds": ...}` in
+  `/api/v1/status`, and in the last 60 s *Play* answers "The server restarts in a moment. Try again in a few minutes."
+  (a player who lost his connection still reconnects).
 - At the stop itself nothing changes: the relay closes the connections (the games reconnect when the server is back and
   go home from a field with "The instance has ended.", or "The server restarted. Back on your own story." when the new
   process gave the game another member number), the stories are saved, then STOPPED. Online characters are saved by
   the games at a stage change, a save or when leaving: the warning gives the players the time to reach an exit or the
   save room. A co-op player still waits with "Connection lost, reconnecting..." until the server is back (a game change
-  for the next client release).
+  for a later client release).
 
-**The settings.** Nothing to change: `Play:MinimumProtocol` and `Play:CurrentProtocol` stay **53**,
-`Play:CurrentClientVersion` and `Play:MinimumClientVersion` stay **"0.49.0"** (0.2.4's values, section 9.6). There is no
-migration (the schema stays 14). `Service:StopWarningSeconds` is needed in `config\appsettings.Production.json` only for
-another value than 60 (the production example lists it).
+**The settings.** First note the four values the file has now, for the way back: 0.2.4's are
+`Play:MinimumProtocol` **53**, `Play:CurrentProtocol` **53**, `Play:MinimumClientVersion` **"0.49.0"** and
+`Play:CurrentClientVersion` **"0.49.0"** (section 9.6). Then, in `config\appsettings.Production.json`, before the start:
 
-**The update** is section 8 with the zip `DW4Online-0.2.5.zip`. The running 0.2.4 cannot warn yet, so this one stop
-cuts at once: announce it elsewhere beforehand (Discord), or pick a moment with nobody online (*Admin > Instances*). After
-the start: `migrate` printed "The database schema is current.", `/api/v1/status` says `"version":"0.2.5"`,
-`"minimumProtocol":53` and `"restart":null`. A check that stops nothing: *Admin > Server* shows "Players online: N.";
-*Announce stop* with 60 minutes shows the banner on the home page (no player sees anything in the game before the last
-600 s), then *Cancel the stop* removes it; *Admin > Audit* lists both rows.
+| Setting | 0.2.5 | Way back to 0.2.4 |
+| --- | --- | --- |
+| `Play:MinimumProtocol` | **54** | 53 |
+| `Play:CurrentProtocol` | **54** | 53 |
+| `Play:MinimumClientVersion` | **"0.50.0"** | "0.49.0" |
+| `Play:CurrentClientVersion` | **"0.50.0"** | "0.49.0" |
 
-**The way back** is section 8's rollback: swap `app` and `app.previous` (no restore: no migration ran) and start. The
-settings stay as they are (0.2.4 ignores `Service:StopWarningSeconds`); the audit rows of 0.2.5's announcements stay in
-the database and do not show in 0.2.4's audit list. Back on 0.2.4 a stop cuts at once again.
+(The server refuses anything below 54 anyway; set it so the file says what happens. The client versions are the game's
+version, not the release number: the values of the release's `manifest.json`, docs/RELEASE.md "The server values".)
+`Service:StopWarningSeconds` is needed in the file only for another value than 60 (the production example lists it).
+
+**The update** is section 8 with section 9.3's order: (1) the backup (section 7), (2) the settings above, (3) the server
+release `DW4Online-0.2.5.zip` (the one of `dist/release/0.2.5/`, whose SHA-256 is in that run's `manifest.json`: a package
+of the same name from before the release, built with protocol 53, is not it), (4) only then the client release for the
+players. The running 0.2.4 cannot warn yet, so this one stop cuts at once: announce it elsewhere beforehand, or pick a
+moment with nobody online (*Admin > Instances*). Between (3) and (4) a 0.2.4 player gets "Update required" and finds no
+newer release yet: keep the steps together. After the start: `migrate` printed "The database schema is current.",
+`/api/v1/status` says `"version":"0.2.5"`, `"minimumProtocol":54` and `"restart":null`. A check of the warning that stops
+nothing: *Admin > Server* shows "Players online: N."; *Announce stop* with 60 minutes shows the banner on the home page
+(no player sees anything in the game before the last 600 s), then *Cancel the stop* removes it; *Admin > Audit* lists
+both rows.
+
+**The way back** is section 8's rollback: swap `app` and `app.previous` (no restore: no migration ran) **with the four
+settings back to 0.2.4's values** (53, 53, "0.49.0", "0.49.0") before the start, then `/api/v1/status`
+`"minimumProtocol":53`. A client release of protocol 54 that went out already is withdrawn with it (it cannot play on
+the 0.2.4 server: `ERR protocol`). 0.2.4 ignores `Service:StopWarningSeconds`; the audit rows of 0.2.5's announcements
+stay in the database and do not show in 0.2.4's audit list. Back on 0.2.4 a stop cuts at once again.
+
+**The client release 0.2.5** goes with this server, built from the same commit by `scripts/release.ps1`
+(docs/RELEASE.md): the Windows zip `DW4_PC-0.2.5-windows-x64.zip` and the Android APK `DW4_PC-0.2.5-android-arm64.apk`
+(signed with the same release key, so it installs over 0.2.4 or 0.2.3 with `adb install -r`). Both are the game version
+0.50.0 with online protocol 54 and LAN protocol 46: a 0.2.4 client (0.49.0, protocol 53, LAN 45) gets "Update required"
+from this server and plays no LAN game with 0.2.5 either (the game names the side that has to update).
 
 ## 10. Operating notes
 
@@ -1322,8 +1350,8 @@ the database and do not show in 0.2.4's audit list. Back on 0.2.4 a stop cuts at
   member's own menus, 47 since round G-core: flag 503 as story and the reason queued, 48 since the READY check of a join
   from a checkpoint at its check tick, SEAMLESS.md 6.13.5, 49 since release 0.1.7: the online world, section 9.2): older
   clients are asked to update. From 49 on the code refuses anything below 49 whatever the file says (`/api/v1/status`
-  announces the effective minimum); keep both at the production example's values (53 since release 0.2.4, the own
-  windows' sounds, section 9.6, kept by the server release 0.2.5, section 9.7; 52 in release 0.2.3, round pause loadout, section 9.5; 51 in round det51, section 9.4,
+  announces the effective minimum); keep both at the production example's values (54 since release 0.2.5, the
+  dungeon floor map and the start weapons, section 9.7; 53 in release 0.2.4, the own windows' sounds, section 9.6; 52 in release 0.2.3, round pause loadout, section 9.5; 51 in round det51, section 9.4,
   never on a server) until a release names a higher one.
 - Friends and blocks (section 9.1, SEAMLESS.md 19.11): the limits per account in `Friends:*` (`RequestsPerHour` 20,
   `RequestsPerDay` 100, `MaxPendingOut` 50, `MaxPendingIn` 100, `MaxFriends` 200, `MaxBlocks` 500, `RequestDays` 30)
