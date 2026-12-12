@@ -120,7 +120,7 @@ TEST_PRIORITY = 0x00000040 if os.environ.get("DW4_TEST_IDLE") == "1" else 0x0000
 NO_WINDOW = 0x08000000
 NEW_GROUP = 0x00000200  # CREATE_NEW_PROCESS_GROUP: the server's own group (the harness never shares its console signals)
 PROTOCOL, DATA_HASH = 43, 1
-WORLD_PROTOCOL = 53  # the world's protocol (SEAMLESS.md 19.18; 53 since release 0.2.4, 52 since round pause loadout, 51 since round det51, 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
+WORLD_PROTOCOL = 54  # the world's protocol (SEAMLESS.md 19.18; 54 since release 0.2.5, 53 since release 0.2.4, 52 since round pause loadout, 51 since round det51, 50 since round I1b, 49 before): the fake world clients and the --fake scenarios speak it
 
 # The stand-in engine's timing for every client of a scenario (simulation: all must agree).
 ENTRY, DEPART = 120, 120

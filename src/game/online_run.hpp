@@ -90,7 +90,19 @@ namespace dw4::game {
 // relay counts as statehash mismatches and suspect checkpoints: the server's
 // version gate and the relay's floor are 53, and a 52 client (0.2.3) gets
 // "Update required". LAN keeps 45: no LAN session has own windows.
-inline constexpr std::uint32_t kOnlineProtocol = 53;
+// 54 release 0.2.5 (int-025), with LAN protocol 46: two changes of what the
+// simulation does with the same sealed pads; nothing on the wire, in the tick
+// layout (3) or in the snapshot (44) changed. (1) The dungeon floor map
+// (round fix-map, docs/ROUND_FIX_MAP_NOTES.md 8.2): the original's two map
+// classes move `j_map<floor>` and open, place and close the `j_mapcur`
+// cursors, a joiner gets his cursors and a leaver takes his own map along;
+// a 53 client keeps the map at its origin and the cursors in SQ_WAIT, so the
+// two part at the first floor map. (2) The start weapons (round weapon,
+// docs/ROUND_WEAPON_NOTES.md 3): Break, Sell, Give and the bank's deposit
+// ask GameSystem::device_may_leave; a 53 client refuses a start weapon's
+// Break and Sell on the same presses. The server's version gate and the
+// relay's floor are 54, and a 53 client (0.2.4) gets "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 54;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

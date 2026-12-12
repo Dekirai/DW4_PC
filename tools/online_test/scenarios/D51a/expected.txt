@@ -1,8 +1,8 @@
 # D51a (round det51, docs/ANDROID.md "Online and LAN play since protocol 51"): the floor in code is 51; a protocol 50 client
 # (0.2.1: its simulation math is the host's libm) reads minimumProtocol 51 from /api/v1/status and stops with its "Update
 # required" text; the protocol 51 client of this build enters as before. (Since round pause loadout the floor and this
-# build's protocol are 52, since release 0.2.4 53; the 0.2.1 client, or a 0.2.3 client as {old_exe}, is refused the
-# same way.)
+# build's protocol are 52, since release 0.2.4 53, since release 0.2.5 54; the 0.2.1 client, or a 0.2.3 or 0.2.4 client as
+# {old_exe}, is refused the same way.)
 a: Update required: the server needs a newer version of the game
 !a: online-script: step
 b: online-script: step .* log: b at home

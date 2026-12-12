@@ -57,7 +57,7 @@ constexpr const char* kLogName = "crash.log";
 
 std::optional<CrashNotice> g_notice;
 
-// The build in one line: "DW4_PC 0.49.0, commit none" (string literals only:
+// The build in one line: "DW4_PC 0.50.0, commit none" (string literals only:
 // the Android handler writes it inside a signal handler).
 const char* build_line() {
     return DW4_PC_COMMIT[0] ? "DW4_PC " DW4_PC_VERSION ", commit " DW4_PC_COMMIT : "DW4_PC " DW4_PC_VERSION ", commit none";

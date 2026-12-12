@@ -229,7 +229,7 @@ public class WireGoldenTests
         Assert.Equal(0x01020304u, BarrierOkMsg.Parse(Body(ok.Frame())).CoArrivals.Single().Member);
         var state = new StateMsg(1, 2, 3, StateMsg.Joinable | StateMsg.NoLivingMember, 5, StateReason.None);
         Assert.Equal(state, StateMsg.Parse(Body(state.Frame())));
-        Assert.Equal(53, Wire.WorldProtocol);
+        Assert.Equal(54, Wire.WorldProtocol);
     }
 
     [Fact]

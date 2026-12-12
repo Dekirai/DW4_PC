@@ -9,7 +9,9 @@
 // build meet and start. LAN protocol 45 (round pause loadout: the START
 // menu's Weapon Slot is the Digi-Lab's loadout, so a 44 build reads the same
 // pads differently): a guest of 44 (game 0.47.0) is refused the same way,
-// and a host of 44 names the versions itself. Raw sockets play the earlier
+// and a host of 44 names the versions itself. LAN protocol 46 (release 0.2.5:
+// the dungeon floor map moves, the start weapons break and sell): a guest and
+// a host of 45 (0.2.3, 0.2.4) alike. Raw sockets play the earlier
 // builds' side, byte for byte as their netplay.cpp writes it. Ports:
 // DW4_TEST_LAN_PORT (default 61147), loopback only.
 #include "netplay.hpp"
@@ -57,8 +59,8 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol; 45 since round pause loadout).
-constexpr std::uint32_t kLanProtocol = 45;
+// This build's LAN protocol (netplay.cpp kProtocol; 46 since release 0.2.5).
+constexpr std::uint32_t kLanProtocol = 46;
 constexpr std::uint8_t kHello = 1, kReject = 8;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
@@ -179,9 +181,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 45).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 46).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 45).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 46).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -213,7 +215,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 45");
+          "LAN protocol 46");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -231,21 +233,23 @@ void old_host() {
     close_raw(listener);
 }
 
-// A host of LAN protocol 44 (game 0.47.0, before the pause loadout) and a
-// guest of this build: that host names the versions itself (its
-// lan_hello_problem for a newer guest), and the guest shows its text as sent.
-void host_44() {
+// A host of an earlier LAN protocol that names the versions itself (its
+// lan_hello_problem for a newer guest): 44 (game 0.47.0, before the pause
+// loadout) or 45 (0.2.3 and 0.2.4), and a guest of this build, which shows
+// its text as sent.
+void earlier_host(std::uint32_t host_protocol) {
+    const std::string who = std::to_string(host_protocol);
     const raw_socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     const sockaddr_in a = loopback(port());
     int one = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
     check(listener != kNoSocket && bind(listener, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0 && listen(listener, 4) == 0,
-          "the 44 host listens");
+          "the " + who + " host listens");
     NetSession guest;
     std::string error;
-    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects to the 44 host (" + error + ")");
+    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects to the " + who + " host (" + error + ")");
     const raw_socket peer = accept(listener, nullptr, nullptr);
-    check(peer != kNoSocket, "the 44 host accepts");
+    check(peer != kNoSocket, "the " + who + " host accepts");
     set_timeout(peer);
     std::string status;
     for (int i = 0; i < 10; ++i) {
@@ -254,11 +258,11 @@ void host_44() {
     }
     std::uint8_t type = 0;
     std::vector<std::uint8_t> payload;
-    check(receive_message(peer, type, payload) && type == kHello && payload.size() >= 4, "the guest says hello to the 44 host");
+    check(receive_message(peer, type, payload) && type == kHello && payload.size() >= 4, "the guest says hello to the " + who + " host");
     const std::uint32_t protocol = std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24);
-    // (What the 44 host's netplay.cpp answers: lan_hello_problem(the guest's protocol, 44, ...).)
+    // (What that host's netplay.cpp answers: lan_hello_problem(the guest's protocol, its own, ...).)
     Bytes reject;
-    reject.text(*online::lan_hello_problem(protocol, 44, online::kLanGame, kHash, kHash));
+    reject.text(*online::lan_hello_problem(protocol, host_protocol, online::kLanGame, kHash, kHash));
     send_all(peer, frame(kReject, reject.out));
     bool refused = false;
     for (int i = 0; i < 500 && !refused; ++i) {
@@ -267,9 +271,9 @@ void host_44() {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 45, the host's 44).",
-          "the guest's text for the 44 host: \"" + error + "\"");
-    check(!guest.active(), "nothing started with the 44 host");
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 46, the host's " + who + ").",
+          "the guest's text for the " + who + " host: \"" + error + "\"");
+    check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
     close_raw(listener);
 }
@@ -442,8 +446,10 @@ int main() {
         old_guest(43, "GDJEB2", "a 0.2.1 PC guest");
         old_guest(43, "GDJEB2/android", "an earlier Android guest");
         old_guest(44, "GDJEB2", "a 0.47.0 guest (LAN 44, the original pause Weapon Slot)");
+        old_guest(45, "GDJEB2", "a 0.2.4 guest (LAN 45, the floor map without its classes)");
         old_host();
-        host_44();
+        earlier_host(44);
+        earlier_host(45);
         same_build();
         nobody_hosting();
         host_cancels();

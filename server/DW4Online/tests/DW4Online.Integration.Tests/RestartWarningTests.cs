@@ -30,7 +30,7 @@ public class RestartWarningTests
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(20);
 
-    private static object Enter() => new { box = 1, protocol = TestHost.Protocol, dataHash = 1UL, clientVersion = "0.49.0" };
+    private static object Enter() => new { box = 1, protocol = TestHost.Protocol, dataHash = 1UL, clientVersion = "0.50.0" };
 
     [DbFact]
     public async Task Admins_announce_and_cancel_a_stop_on_the_website_and_through_the_API()
