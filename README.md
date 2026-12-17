@@ -9,7 +9,11 @@ world.
 [Player guide](docs/PLAYER_GUIDE.md) ·
 [Troubleshooting](#troubleshooting-and-faq) ·
 [Report a problem](#reporting-problems) ·
-[Building from source](#building-from-source)
+[Building from source](#building-from-source) ·
+[Discord](https://discord.gg/Ge6Csp2qrq)
+
+**Community:** the official Discord server for Digimon World 4 PC is
+**[discord.gg/Ge6Csp2qrq](https://discord.gg/Ge6Csp2qrq)**.
 
 > [!IMPORTANT]
 > You need your own copy of the game: the USA disc (game ID `GDJEB2`). This
@@ -333,6 +337,10 @@ a restart, the start before is in `saves\game.previous.log`). When the game
 closed on an error, the next start names a crash report in the game's `crash`
 folder (on Android `Android/data/org.dw4pc.game/files/crash`): attach that file
 too. Never post your password or recovery code, and no game files.
+
+To talk with other players, find people to play online with or ask a quick
+question, join the official
+**[Digimon World 4 PC Discord server](https://discord.gg/Ge6Csp2qrq)**.
 
 ## Building from source
 
