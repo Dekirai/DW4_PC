@@ -7,6 +7,14 @@
 
 namespace dw4::game::online {
 
+namespace {
+
+// The public site's host: the website behind the proxy, and the API there once
+// a build uses DW4_ONLINE_USE_DOMAIN.
+constexpr const char* kPublicHost = "dekirai.crygod.de";
+
+} // namespace
+
 std::string ServerEndpoint::url() const {
     std::string text = "https://" + host;
     if (port != 443) text += ":" + std::to_string(port);
@@ -30,7 +38,7 @@ std::vector<std::string> split_pins(const std::string& list) {
 ServerEndpoint release_endpoint() {
     ServerEndpoint e;
 #ifdef DW4_ONLINE_USE_DOMAIN
-    e.host = "dekirai.crygod.de";
+    e.host = kPublicHost;
     e.base_path = "/dw4online/api/v1";
     e.pinned = false;
 #else
@@ -97,5 +105,7 @@ ServerEndpoint server_endpoint() {
 #endif
     return release_endpoint();
 }
+
+std::string public_website() { return std::string("https://") + kPublicHost + "/dw4online"; }
 
 } // namespace dw4::game::online

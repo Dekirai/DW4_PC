@@ -43,6 +43,17 @@ void site_and_pages() {
     check(web_page_url(release, WebPage::leaderboards).find("/api/") == std::string::npos &&
               web_page_url(release, WebPage::leaderboards).rfind("https://", 0) == 0,
           "the release site: https, no API path");
+    const auto site = public_website();
+    check(site.rfind("https://", 0) == 0 && site.size() > 18 && site.substr(site.size() - 10) == "/dw4online" &&
+              site.find(':', 8) == std::string::npos,
+          "the public website: https on the default port, under /dw4online");
+    check(website_for(release) == site, "a release build opens the public website, not the API's direct port");
+    auto local = endpoint("127.0.0.1", 5281, "/api/v1");
+    local.development = true;
+    check(website_for(local) == "https://127.0.0.1:5281", "a development build opens its local test server");
+    check(page_url(site, WebPage::profile, "Kim") == site + "/u/Kim" && page_url(site, WebPage::leaderboards) == site + "/leaderboards" &&
+              page_url(site, WebPage::trade) == site + "/account/trade",
+          "the pages under the public website");
 }
 
 void encoding() {
@@ -60,11 +71,13 @@ void opener() {
         return true;
     });
     const auto line = open_website(WebPage::profile, "Kim");
-    check(opened.size() == 1 && opened[0] == web_page_url(server_endpoint(), WebPage::profile, "Kim"), "the profile of the build's server");
+    check(opened.size() == 1 && opened[0] == page_url(website_for(server_endpoint()), WebPage::profile, "Kim"), "the profile on the build's website");
     check(line == website_note() && line.find(opened[0]) != std::string::npos && line.rfind("Opened", 0) == 0, "the player's line names it");
     open_website(WebPage::leaderboards, "");
-    check(opened.size() == 2 && opened[1] == web_page_url(server_endpoint(), WebPage::leaderboards), "the leaderboards need no login");
-    check(open_website(WebPage::profile, "").find("Log in") == 0 && opened.size() == 2, "no profile without a name");
+    check(opened.size() == 2 && opened[1] == page_url(website_for(server_endpoint()), WebPage::leaderboards), "the leaderboards need no login");
+    open_website(WebPage::trade, "Kim");
+    check(opened.size() == 3 && opened[2] == page_url(website_for(server_endpoint()), WebPage::trade), "the trade page on the build's website");
+    check(open_website(WebPage::profile, "").find("Log in") == 0 && opened.size() == 3, "no profile without a name");
     set_url_opener([](const std::string&) { return false; });
     const auto refused = open_website(WebPage::leaderboards, "Kim");
     check(refused.find("could not be opened") != std::string::npos && refused.find("/leaderboards") != std::string::npos,

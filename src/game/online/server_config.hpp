@@ -35,6 +35,11 @@ struct ServerEndpoint {
 ServerEndpoint server_endpoint();
 // The release endpoint, ignoring any override (tests).
 ServerEndpoint release_endpoint();
+// The website as players open it in a browser: https://<public host>/dw4online,
+// behind the proxy on port 443 with an ordinary certificate. The release
+// endpoint's own HTTPS port serves the same pages, but under the bare address
+// and a pinned self-signed certificate that a browser warns about.
+std::string public_website();
 // A development override "host:port" accepted only for loopback hosts
 // (127.0.0.0/8, ::1, localhost); nothing otherwise.
 std::optional<ServerEndpoint> development_endpoint(const std::string& server, const std::string& pins);
