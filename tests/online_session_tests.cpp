@@ -3511,18 +3511,31 @@ void slot_names() {
               "names: the third member names the two before it by their slots (before: the saves' names)");
         check(named(a, 2) == 3 && named(a, 1) == 2 && named(b, 2) == 3 && named(b, 0) == 1, "names: A and B name C");
         // C leaves while every engine holds membership events (a busy step); the relay's INSTANCE_INFO without C comes while
-        // the LEAVE waits: C's player keeps C's name until the LEAVE applies.
+        // the LEAVE waits: C's player keeps C's name until the LEAVE applies. (The busy step is a TEST event: development
+        // builds apply it, the others skip it, so there the LEAVE applies at its tick.)
+#ifdef DW4_ONLINE_DEV
         const auto busy_at = world.hub.stamp_test(2, w::TestHook::busy, 900);
         check(world.run_until(10, [&] { return a.session->tick() > busy_at + 2 && b.session->tick() > busy_at + 2; }), "names: the busy steps began");
+#endif
         const auto leave_at = world.hub.stamp_leave(3);
         world.hub.drop(3);
         check(world.run_until(10, [&] { return a.session->tick() > leave_at + 2 && b.session->tick() > leave_at + 2; }), "names: the LEAVE's tick passed");
+#ifdef DW4_ONLINE_DEV
         check(a.session->present() == 0b111 && b.session->present() == 0b111, "names: the LEAVE waits for the busy step's end");
         info(world, 1, {{1, 0}, {2, 1}});
         info(world, 2, {{1, 0}, {2, 1}});
         world.run(0.3);
         check(named(a, 2) == 3 && named(b, 2) == 3 && named(a, 1) == 2 && named(b, 0) == 1,
               "names: while the LEAVE waits, nothing moves (the INSTANCE_INFO without C names nobody in slot 2)");
+#else
+        check(world.run_until(10, [&] { return a.session->present() == 0b011 && b.session->present() == 0b011; }),
+              "names: a release build skips the TEST event: the LEAVE applies at its tick");
+        info(world, 1, {{1, 0}, {2, 1}});
+        info(world, 2, {{1, 0}, {2, 1}});
+        world.run(0.3);
+        check(named(a, 2) == 0 && named(b, 2) == 0 && named(a, 1) == 2 && named(b, 0) == 1,
+              "names: after C's LEAVE slot 2 names nobody, the others keep their names");
+#endif
         // Slot 2 freed and taken again: D walks in once the relay freed C's slot, while A and B still hold C's LEAVE. The relay's
         // INSTANCE_INFO names D in slot 2 at once (as a relay that ran ahead would): until A and B applied both C's LEAVE and
         // D's JOIN, slot 2 never takes D's name.
