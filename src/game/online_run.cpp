@@ -18,6 +18,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <thread>
@@ -365,6 +366,11 @@ void OnlineRun::host_pass(double now, const HostFacts& f) {
     h.last = now;
     ++h.passes;
     if (f.presented) ++h.presents;
+    if (f.presented && f.phase >= 0) {
+        ++h.phased;
+        h.phase_sum += f.phase;
+        if (f.phase < 0.001f) ++h.at_step;
+    }
     const auto settings_of = [](const HostFacts& x) {
         return std::tuple(x.window, x.vsync, x.swap_interval, x.fps_limit, std::lround(x.refresh_hz * 100.0));
     };
@@ -382,8 +388,15 @@ void OnlineRun::host_pass(double now, const HostFacts& f) {
         // (A game at 60 pictures a second with vsync on a display of 60.000 Hz
         // sends its pads on a grid that beats against the relay's 59.94 Hz.)
         const double span = now - h.since;
-        log_.line("host: %.2f passes/s, %.2f pictures/s, longest pass %.0f ms, window %s", double(h.passes) / span, double(h.presents) / span,
-                  h.longest * 1000.0, window_state(f));
+        // (Smooth motion: where the pictures stood between two steps, on
+        // average, and how many at a step's own time: about none at a display
+        // faster than the steps, all of them when the blend is stuck there.)
+        char phase[96] = "";
+        if (h.phased)
+            std::snprintf(phase, sizeof phase, ", smooth motion phase avg %.2f, %.0f %% at a step", h.phase_sum / double(h.phased),
+                          100.0 * double(h.at_step) / double(h.phased));
+        log_.line("host: %.2f passes/s, %.2f pictures/s, longest pass %.0f ms, window %s%s", double(h.passes) / span, double(h.presents) / span,
+                  h.longest * 1000.0, window_state(f), phase);
         h = HostWindow{now, now, 0, 0, 0};
     }
 }

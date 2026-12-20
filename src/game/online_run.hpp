@@ -229,6 +229,7 @@ public:
     struct HostFacts {
         bool window = false;    // a window exists (test runs without pictures have none)
         bool presented = false; // this pass swapped a picture
+        float phase = -1;       // that picture's smooth motion place between two steps (0..1; -1: none, or smooth motion off)
         bool vsync = false;     // settings.ini vsync
         int swap_interval = 0;  // what the GL context reports (-1: adaptive)
         int fps_limit = 0;      // settings.ini fps_limit (0: off)
@@ -236,7 +237,10 @@ public:
         bool focused = false, minimized = false, occluded = false, hidden = false;
     };
     // Once per pass of the host loop: a line when the settings or the window's
-    // state change, and every ten seconds the rates of passes and pictures.
+    // state change, and every ten seconds the rates of passes and pictures
+    // (release 0.2.7: with smooth motion also the pictures' mean place between
+    // two steps and the share drawn at a step's own time, which was all of a
+    // group's before).
     void host_pass(double now, const HostFacts& facts);
 
 private:
@@ -265,6 +269,8 @@ private:
     struct HostWindow {
         double since = -1, last = -1, longest = 0;
         std::uint64_t passes = 0, presents = 0;
+        std::uint64_t phased = 0, at_step = 0; // pictures with smooth motion; those at a step's own time (phase 0)
+        double phase_sum = 0;
     } host_window_;
     std::optional<HostFacts> host_logged_; // the settings and window state of the last lines
     double next_reconnect_ = 0;

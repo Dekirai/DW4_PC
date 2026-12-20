@@ -3368,6 +3368,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
             bool pass_presented = false; // (online.log's pictures per second)
+            float pass_phase = -1;       // (online.log's smooth motion: the picture's place between two steps; -1: none)
             if (draw && !context_loss_frames.empty() && frame >= context_loss_frames.front()) {
                 context_loss_frames.erase(context_loss_frames.begin());
                 // (DW4_TEST_CONTEXT_LOSS: SDL_androidevents.c's restore after a
@@ -4974,6 +4975,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
 #endif
                 const int width = scene.width, height = scene.height;
                 const float present_alpha = scene.present_alpha;
+                pass_phase = smooth_blending ? std::clamp(present_alpha, 0.0f, 1.0f) : -1.0f;
                 const auto& blend_report = scene.blend_report;
                 const auto& screen = scene.screen;
                 const auto& wide = scene.wide;
@@ -6550,6 +6552,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // online.log: the rates of passes and pictures, vsync, the display, the window's state (round 62 review).
                 dw4::game::OnlineRun::HostFacts facts;
                 facts.presented = pass_presented;
+                facts.phase = pass_presented ? pass_phase : -1.0f;
                 if (window) {
                     const auto flags = SDL_GetWindowFlags(window);
                     facts.window = true;
