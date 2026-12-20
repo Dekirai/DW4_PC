@@ -188,11 +188,15 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`, for
    0.2.6 its `dist/release/0.2.5/` the published 0.2.5's; a run in
    a branch's worktree needs a copy of that `manifest.json` in its own
-   `dist/release/0.2.4/` (the folder is ignored by git) or
-   `-PreviousManifest` naming it, and `-CompareWith` the 0.2.4 zip for the
-   file list's comparison. A checkout whose `dist/` holds a
-   `DW4Online-0.2.5.zip` already (the server-only package that never went
-   out) is refused by the preflight: run in the release branch's worktree.
+   `dist/release/<previous release>/` (for 0.2.6 `dist/release/0.2.5/`; the
+   folder is ignored by git) or `-PreviousManifest` naming it, and
+   `-CompareWith` the previous release's zip for the file list's comparison
+   (for 0.2.6 the main worktree's
+   `dist\release\0.2.5\DW4_PC-0.2.5-windows-x64.zip`, read only). A checkout
+   whose `dist/` holds the release's server package `DW4Online-<release>.zip`
+   already is refused by the preflight (for 0.2.5 the main worktree's
+   `DW4Online-0.2.5.zip`, the server-only package that never went out): run
+   in the release branch's worktree.
    `-PreviousProtocol 50` was for 0.2.3, the first
    published release by this script: 0.2.1, what players had, has no
    `manifest.json`. The run takes the newest
@@ -227,7 +231,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    client versions, the server release, `/api/v1/status` checked), the server
    values of `manifest.json` into the server's `appsettings.Production.json`.
    Before the clients go out, the release APK runs on a real device (the
-   owner's Thor; 0.2.5 installs over 0.2.4 with `adb install -r`): what the
+   owner's Thor; a release installs over the one before it with
+   `adb install -r`, 0.2.6 over 0.2.5): what the
    release changed on Android (for 0.2.3: the first start with the disc
    import, the PAL import of a PS2 PAL image from `Download/` by F1 > General
    and by the first start's offer, the pause loadout and the quick equip with
@@ -243,7 +248,17 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    file picker, a floor map that follows the player, a practice weapon
    broken, LAN with a PC of the same run; right after it online with a PC in
    one dungeon instance, each one's marker on both maps;
-   docs/ROUND_INT_025_NOTES.md),
+   docs/ROUND_INT_025_NOTES.md; for 0.2.6: before the server update the
+   app's files after the update, the F1 pages (Display's *Next level in the
+   HUD*, Online's chat settings while offline), the Appraisal Keeper's menu,
+   LAN with a PC of the same run; right after it online with a PC, two
+   accounts: TR7 (the Thor goes to the PC's instance by *Go to* and starts
+   next to it) and TR6 (the same while the PC stands on a moving platform),
+   the name tags, the notices and the second screen's Status tab with
+   account names, the chat (CH4's device check: the lower screen's chat tab
+   and its Write field, F1 > Online > Chat with the game's on-screen keyboard
+   and the quick phrases, a whisper), a party invite accepted on the Thor and
+   the Party page on both; docs/ROUND_026_INT_NOTES.md 13.6),
    best before the server update, and online play right after it. The run's
    det gates start `dw4_det` on the emulator, never the app, and an APK
    players have cannot be taken back: a problem found here is fixed by a new
