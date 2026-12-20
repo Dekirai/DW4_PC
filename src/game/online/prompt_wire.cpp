@@ -6,6 +6,8 @@ bool choosable(RowState state) noexcept {
     return state == RowState::joinable || state == RowState::boss_fight || state == RowState::loading || state == RowState::arriving;
 }
 
+bool travel_choosable(TravelState state) noexcept { return state <= TravelState::busy; }
+
 std::vector<std::uint8_t> encode(const Plan& m) {
     Writer w;
     w.u16(m.plan);
@@ -73,6 +75,7 @@ std::vector<std::uint8_t> encode(const Options& m) {
             w.u16(x.level);
             w.u8(x.species);
         }
+        w.u8(std::uint8_t(row.travel));
     }
     return std::move(w.out);
 }
@@ -125,6 +128,9 @@ Options decode_options(std::span<const std::uint8_t> b) {
             x.species = r.u8();
             row.members.push_back(std::move(x));
         }
+        const auto travel = r.u8();
+        if (travel > std::uint8_t(TravelState::hub)) throw WireError("unknown travel state");
+        row.travel = TravelState(travel);
         if (row.wid == 0 || row.players > 4 || row.here > 4) throw WireError("OPTIONS row out of range");
         m.rows.push_back(std::move(row));
     }

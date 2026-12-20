@@ -440,7 +440,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok) {
 #endif
 }
 
-bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, int point) {
+bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) {
 #ifdef DW4_ONLINE_ENGINE_API
     // The carry is the joiner's READY blob, passed on by the relay unchecked.
     engine::PlayerCarry decoded;
@@ -449,11 +449,29 @@ bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, 
     } catch (const std::exception&) {
         return false;
     }
-    e().online_join_player(slot, decoded, point);
+    e().online_join_player(slot, decoded, point, spawn);
     return true;
 #else
-    (void)slot, (void)carry, (void)point;
+    (void)slot, (void)carry, (void)point, (void)spawn;
     return false;
+#endif
+}
+
+bool GameEngineLink::join_spawn_waits(int spawn, std::uint32_t waited) const {
+#ifdef DW4_ONLINE_ENGINE_API
+    return e().join_spawn_waits(spawn, waited);
+#else
+    (void)spawn, (void)waited;
+    return false;
+#endif
+}
+
+int GameEngineLink::join_anchor(int spawn) const {
+#ifdef DW4_ONLINE_ENGINE_API
+    return e().join_anchor(spawn);
+#else
+    (void)spawn;
+    return -1;
 #endif
 }
 
@@ -495,6 +513,34 @@ void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
 #else
     (void)slot, (void)hook, (void)argument;
 #endif
+}
+
+void GameEngineLink::staff(const wire::Event& event, std::uint32_t late) {
+    engine::StaffOp op;
+    op.id = event.staff_id;
+    op.slot = event.slot;
+    op.op = event.staff_op;
+    op.a = event.staff_args[0];
+    op.b = event.staff_args[1];
+    op.c = event.staff_args[2];
+    op.d = event.staff_args[3];
+    op.waited = late;
+    e().online_staff(op);
+}
+
+std::vector<EngineLink::StaffFinished> GameEngineLink::take_staff_results() {
+    std::vector<StaffFinished> out;
+    for (const auto& [slot, done] : e().take_staff_results()) out.push_back({slot, {done.id, done.result, done.where, done.value}, done.op});
+    return out;
+}
+
+int GameEngineLink::staff_hand_back(int slot) { return e().staff_hand_back(slot); }
+
+std::vector<EngineLink::StaffFinished> GameEngineLink::staff_finished(int slot) const {
+    std::vector<StaffFinished> out;
+    if (slot < 0 || slot > 3) return out;
+    for (const auto& done : e().online().staff.done[std::size_t(slot)]) out.push_back({slot, {done.id, done.result, done.where, done.value}, done.op});
+    return out;
 }
 
 bool GameEngineLink::own_scene(int slot) const { return e().own_scene_running(slot); }

@@ -51,6 +51,13 @@ tracks stay the story loop's own; at a stage change `note_stage(view,
 engine, ghosts)` clears the figures after the labels, before the profile
 is saved. Nothing of it reaches the simulation.
 
+The HUD's Next LV line (`hud_next_level.hpp`, 0.2.6) is presentation only
+in the same way: `present_scene` builds it after the step from
+`GameSystem::players` and inserts it into a copy of the presented list
+(`PictureState::hud_items`), right after each panel's level digits. The
+engine's list, TEXTCTL, NUMBERCTRL RAM, the tick state, snapshots and the
+wire never see it; `[hud] next_level` is a local setting only.
+
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on
 (`Cheats::rand_seed` with `rand_enemies` / `rand_zones`, or `drop_seed` for

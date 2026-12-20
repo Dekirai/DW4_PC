@@ -4519,3 +4519,86 @@ id	english_hash	translation	flags
 	8b9c6488159caba5	Ich, äh, ich glaube ...{BR}Du kannst das nicht tauschen.{BR}Es tut mir leid. 	
 	ab6378f0885bfb60	Lv	
 	3d746c6d9dab9278	Wähle ein Item.   {Y} Ausrüsten	
+	59b90bef95507b5b	Item begutachten.	
+	4de81ee42f6368de	Waffe verbessern.	
+	cb10233bd957d40f	Lootbox kaufen.	
+	02cc5f4d52cf2f8f	Ja, verbessern.	
+	7e089c9317ca0f73	Nein, zurück.	
+	f842c3e1858df8c8	Gebühr	
+	11ed278fe4cdcd37	Gebühr: # BIT. Das ist endgültig.	
+	f2c1fb47c76ea1cb	Keiner kann sie tragen. Gebühr: # BIT.	
+	122d8ad0d65950c1	+N und Mods der anderen gehen verloren.	
+	3d46e9fab5c5b211	Keins deiner Digimon kann sie schon tragen.	
+	70b455f25181b3b9	+# (das beste der fünf).	
+	8092e2e22050d917	Mods: # (das beste der fünf).	
+	fae07dbbf93ef4cc	Schlicht, wie die fünf.	
+	5c659e9bf456eb90	Nimm die anderen erst aus	
+	a5a1753714f39554	ihren Slots.	
+	41503287c8324ad6	Bring mir fünf Waffen mit gleichem	
+	fcb6e21afbeff430	Namen und gleichem Buchstaben.	
+	0d9d9168460e696d	Dein Digimon kann sie noch nicht tragen:	
+	4348bb205bbd2622	Eins deiner Digimon hätte dann	
+	9c995f51dc3c37c0	keine Waffe mehr.	
+	2c39335040cf78bd	Das geht jetzt nicht.	
+	049e5d62e0dd8905	Braucht Level # (du: #)	
+	583af2ea787c684e	Stärke # (+#)  Geschw. # (+#)	
+	4b8158a14f40e946	Stärke # (+#)  Geschw. # (-#)	
+	a6f8eea63a385603	Kaufen.	
+	07e894b32cf05ff8	Chancen zeigen.	
+	93c91c851e7acc17	Preis	
+	49817064cfa5db09	Box Nr.	
+	ec455c71353d3cce	Box Nr. #	
+	7b3321d126410e83	Level (beste Form)	
+	85ac31e0a39eb926	In 100 Boxen:	
+	f5505aa71d421ce7	  Waffe	
+	9389ea4a8b6d7535	  Chip	
+	6b689e8895eeeaef	  X-Daten	
+	1710782c5d15b913	Waffe	
+	5540ececaa9de6bd	Chip	
+	b276f33b686602e0	X-Daten	
+	49e48fafe4019ce2	Was drin ist	
+	aabbd7b01b18d131	Wie gut es ist	
+	22701cdaaef3ea0c	Stufen, Level #	
+	a208d2b14689f470	Waffe, # Arten	
+	41e409259c601728	Chip, # Arten	
+	2fa1d708cf1bb30f	Board, # Arten	
+	88e1ac67b1dcda92	Core, # Arten	
+	001b3a3dd358515d	  # X-Daten	
+	0d04ed9cf1c8077d	  Gut	
+	a2b223c768aa8125	  Klasse	
+	2504a72731f0b624	  Normal, Gut	
+	1572d9961335fd37	Waffen und Cores:	
+	ec19f6cd7f4ec90c	Waffen, Cores, Boards:	
+	76924c6f9a9682b1	Die Arten einer Gruppe	
+	37ffe8d48eb59720	sind gleich häufig.	
+	8fa02a49dfe8c2c2	Halb mit +N: +# bis +#	
+	839e20fb3599fc74	Stufe	
+	9df0b5b6d3228346	# von #	
+	889221e8b0e425c0	von #	
+	4836ff3d7fd9cd98	Links oder rechts: blättern.	
+	4ea9e52840965ce0	A oder B: zurück.	
+	43b4ba33a90e29a2	Box Nr. # für # BIT öffnen?	
+	3a0b9f293df73dc7	Du hast # BIT.	
+	68aca8da55cc0fe3	X-Daten über # gehen verloren.	
+	9fbe06d5391ebccb	Ja, öffnen.	
+	38178a20b470cfd1	Nein.	
+	020db76a633304c7	Noch eine kaufen.	
+	8128634e0d88cb5d	Bessere Dinge gibt es	
+	31dea72427497264	mit höherem Level.	
+	359c62f5565ee235	Für dich gibt es keine Boxen mehr.	
+	3765ea16037b1bc3	Klasse!	
+	fd85dc5e4ec3be59	Stufe # von #.	
+	ac89ec73c98105e0	# X-Daten.	
+	388911d2f009c86d	Du hast jetzt # X-Daten.	
+	f0543cc94b7baf9a	Braucht Wucht-Skill # (du: #)	
+	c5e3ba0049a46972	es braucht Wucht-Skill #.	
+	9f9a7d531dff2ce3	Braucht Hieb-Skill # (du: #)	
+	d1ea8c0ff173cea1	es braucht Hieb-Skill #.	
+	6fdc9df55944c812	Braucht Stich-Skill # (du: #)	
+	0669ac7b0acacef7	es braucht Stich-Skill #.	
+	35ccd65a84582762	Braucht Schlag-Skill # (du: #)	
+	ba561e96c6c15abd	es braucht Schlag-Skill #.	
+	454c03e05e8ce697	Braucht Schuss-Skill # (du: #)	
+	5d6c6307011afe38	es braucht Schuss-Skill #.	
+	79148d88b50ee818	Braucht Faust-Skill # (du: #)	
+	44692248b3c07e92	es braucht Faust-Skill #.	

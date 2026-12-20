@@ -102,13 +102,14 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text) {
 // ---------------------------------------------------------------------------
 namespace character_api {
 
-HttpRequest get_request() {
+HttpRequest get_request(bool load) {
     HttpRequest r;
-    r.path = "/online-character";
+    r.path = load ? "/online-character?load=1" : "/online-character";
     return r;
 }
 
-HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context) {
+HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
+                        std::span<const std::uint32_t> staff_ops) {
     HttpRequest r;
     r.method = "PUT";
     r.path = "/online-character";
@@ -122,9 +123,12 @@ HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_
                       ",\"clientVersion\":" + json::quote(context.client_version);
     if (!context.room_code.empty()) ctx += ",\"roomCode\":" + json::quote(context.room_code);
     if (context.room_players > 0) ctx += ",\"roomPlayers\":" + std::to_string(std::clamp(context.room_players, 1, 10));
+    if (context.staff_cheats) ctx += ",\"staffCheats\":true";
     ctx += "}";
+    std::string ops;
+    for (const auto id : staff_ops) ops += (ops.empty() ? "" : ",") + std::to_string(id);
     r.body = "{\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(std::max<std::int64_t>(0, play_seconds)) +
-             ",\"context\":" + ctx + "}";
+             ",\"context\":" + ctx + ",\"staffOps\":[" + ops + "]}";
     return r;
 }
 
@@ -174,6 +178,14 @@ std::optional<int> current_revision(const HttpResponse& response) {
     return std::nullopt;
 }
 
+std::vector<std::uint32_t> problem_ids(const HttpResponse& response) {
+    std::vector<std::uint32_t> out;
+    if (const auto v = json::parse(response.body))
+        for (const auto& item : (*v)["ids"].items)
+            if (const auto id = item.i64(); id && *id >= 1 && *id <= 0xFFFFFFFFLL) out.push_back(std::uint32_t(*id));
+    return out;
+}
+
 } // namespace character_api
 
 // ---------------------------------------------------------------------------
@@ -189,18 +201,50 @@ std::filesystem::path online_card_folder(const std::filesystem::path& online_fol
     return online_folder / name;
 }
 
-save::CardStore OnlineCard::store() const { return save::CardStore::single_file(file(), folder_ / "online_card_b.dat"); }
+OnlineCard::OnlineCard(std::filesystem::path folder) : folder_(std::move(folder)), memory_(std::make_shared<save::MemoryCard>()) {
+    // (Slot B has no mirror: nothing writes it.)
+    if (!folder_.empty()) memory_->mirror[0] = file();
+}
 
-std::optional<std::vector<std::uint8_t>> OnlineCard::read() const { return save::read_whole_file(file()); }
+save::CardStore OnlineCard::store() const { return save::CardStore::memory(memory_); }
+
+std::optional<std::vector<std::uint8_t>> OnlineCard::read() const { return store().read(0); }
 
 bool OnlineCard::write(std::span<const std::uint8_t> gci, std::string* error) const {
     // (No .bak beside the cache: the backups below keep what a conflict replaces.)
-    return save::write_file_atomic(file(), gci, false, error);
+    return store().write(0, gci, error);
+}
+
+void OnlineCard::hold(std::span<const std::uint8_t> gci) const {
+    const std::lock_guard lock(memory_->lock);
+    memory_->slots[0] = std::vector<std::uint8_t>(gci.begin(), gci.end());
+}
+
+void OnlineCard::forget() const {
+    const std::lock_guard lock(memory_->lock);
+    memory_->slots[0].reset();
+}
+
+void OnlineCard::drop() const {
+    forget();
+    std::error_code ec;
+    if (!folder_.empty()) std::filesystem::remove(file(), ec);
+}
+
+std::optional<std::vector<std::uint8_t>> OnlineCard::read_cache_file() const {
+    if (folder_.empty()) return std::nullopt;
+    return save::read_whole_file(file());
 }
 
 std::optional<std::filesystem::path> OnlineCard::backup() const {
     const auto bytes = read();
-    if (!bytes || !save::valid_save_gci(*bytes)) return std::nullopt;
+    if (!bytes) return std::nullopt;
+    return backup(*bytes);
+}
+
+std::optional<std::filesystem::path> OnlineCard::backup(std::span<const std::uint8_t> gci) const {
+    const std::vector<std::uint8_t> bytes(gci.begin(), gci.end());
+    if (folder_.empty() || !save::valid_save_gci(bytes)) return std::nullopt;
     const std::time_t now = std::time(nullptr);
     std::tm local{};
 #if defined(_WIN32)
@@ -215,14 +259,8 @@ std::optional<std::filesystem::path> OnlineCard::backup() const {
     auto target = backups() / ("online_card-" + std::string(stamp) + ".dat");
     for (int n = 2; std::filesystem::exists(target, ec) && n < 100; ++n)
         target = backups() / ("online_card-" + std::string(stamp) + "-" + std::to_string(n) + ".dat");
-    if (!save::write_file_atomic(target, *bytes, false)) return std::nullopt;
+    if (!save::write_file_atomic(target, bytes, false)) return std::nullopt;
     return target;
-}
-
-void OnlineCard::clear() const {
-    backup();
-    std::error_code ec;
-    std::filesystem::remove(file(), ec);
 }
 
 CardCacheState OnlineCard::state() const {
@@ -391,18 +429,24 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
     } else {
         own_story_.fill(0);
     }
-    auto cached = card.read();
+    // Stage C (the DB design 6): the card in play is built from the server's answer only. The cache file is read for crash
+    // recovery alone: an unsent save goes up (the card holds it once the server took it, settle()) or into backups/.
+    auto cached = card.read_cache_file();
     // A cache written before round G-core may hold a borrowed story (the save room wrote the engine's room story): every
-    // used box gets the own story before anything reads, uploads or backs it up.
+    // used box gets the own story before anything uploads or backs it up.
     if (cached && (response.status == 200 || response.status == 404) && save::valid_save_gci(*cached)) {
         auto own = save::with_story(*cached, own_story_);
         if (own != *cached) {
-            if (card.write(own)) trace("the card cache's boxes got the account's own story");
+            trace("the card cache's boxes get the account's own story");
             cached = std::move(own);
         }
     }
     const auto cached_record = cached ? record_of_box(*cached, state.box) : std::nullopt;
     const bool unsent = state.pending && cached_record && record_used(*cached_record);
+    recovering_ = false;
+    card_settled_ = true;
+    recovered_gci_.reset();
+    entry_ = server;
     if (response.status == 200) {
         revision_ = server->revision;
         unique_ = record_unique(server->record);
@@ -424,17 +468,23 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             box_ = state.box;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
+            // (The card holds the server's record until the server took the save; the cache file keeps the save.)
+            card.hold(card_with_record(nullptr, server->record, 0, false, card_time_now()));
+            recovering_ = true;
+            card_settled_ = false;
+            recovered_gci_ = cached;
             trace("enter revision " + std::to_string(revision_) + ": an unsent save of box " + std::to_string(box_) + " goes up" +
                   (own_write ? " (the server holds this PC's earlier save, whose answer was lost)" : ""));
             notice("Uploading the online character's last save, which did not reach the server before.");
             request(Save{*cached_record, Why::recovered}, false);
             return true;
         } else if (unsent) {
-            if (const auto kept = card.backup())
+            if (const auto kept = card.backup(*cached))
                 notice(std::string("Your online character was saved on ") + kOtherMachineText + " since " + kThisMachineText +
                        "'s last save; " + kThisMachineText + "'s unsent save was kept in " + kept->generic_string() + ".");
         }
-        const auto gci = card_with_record(cached ? &*cached : nullptr, server->record, 0, false, card_time_now());
+        // (Nothing of the cache file: no header, no other box.)
+        const auto gci = card_with_record(nullptr, server->record, 0, false, card_time_now());
         std::string problem;
         if (!card.write(gci, &problem)) {
             error = "The online card could not be written: " + problem;
@@ -458,16 +508,20 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             box_ = state.box;
             base_play_ = double(state.play_seconds);
             entered_ = true;
+            // (No card until the server took it: the cache file keeps the save.)
+            card.forget();
+            recovering_ = true;
+            card_settled_ = false;
+            recovered_gci_ = cached;
             trace("enter without a character: the unsent new character of box " + std::to_string(box_) + " goes up");
             notice("Uploading your new online character, which did not reach the server before.");
             request(Save{*cached_record, Why::recovered}, false);
             return true;
         }
         if (cached && cached_record && record_used(*cached_record))
-            if (const auto kept = card.backup())
+            if (const auto kept = card.backup(*cached))
                 trace("the server has no online character; the old card cache was kept in " + kept->generic_string());
-        std::error_code ec;
-        std::filesystem::remove(card.file(), ec);
+        card.drop();
         card.set_state({});
         box_ = 0;
         entered_ = true;
@@ -498,11 +552,14 @@ void CharacterSync::card_written(int box) {
     }
     foreign_boxes_.erase(box);
     box_ = box;
-    request(Save{*record, Why::save_room}, false);
+    // (The game wrote this box at this step: its record holds the named list as it is now.)
+    card_named_[std::size_t(box)] = named_;
+    request(Save{*record, Why::save_room, named_}, false);
 }
 
 void CharacterSync::new_game(std::uint32_t unique) {
     title_choice_ = TitleChoice::made_new;
+    named_.clear(); // (a new character holds no staff op)
     // (Without an online character yet the new one becomes it.)
     if (!entered_ || (revision_ == 0 && unique_ == 0)) return;
     trace("new character (unique " + std::to_string(unique) + ") while the online character (unique " + std::to_string(unique_) +
@@ -516,6 +573,12 @@ void CharacterSync::new_game(std::uint32_t unique) {
 void CharacterSync::character_called(int box, std::uint32_t unique) {
     title_choice_ = TitleChoice::called;
     called_box_ = box;
+    // GM4b: the game plays that box's record now; the named list is the one it was written with (an op applied since
+    // is not in the game any more).
+    if (box >= 0 && box < int(save::kRecordsPerCopy)) {
+        named_ = card_named_[std::size_t(box)];
+        std::erase_if(named_, [&](std::uint32_t id) { return refused_ops_.contains(id); });
+    }
     trace("called box " + std::to_string(box) + " (unique " + std::to_string(unique) + ")");
 }
 
@@ -564,7 +627,18 @@ void CharacterSync::auto_save(const CharacterRecord& record, Why why) {
         skipped(why);
         return;
     }
-    request(Save{record, why}, true);
+    request(Save{record, why, named_}, true);
+}
+
+void CharacterSync::staff_applied(std::uint32_t id) {
+    if (id == 0 || refused_ops_.contains(id) || std::find(named_.begin(), named_.end(), id) != named_.end()) return;
+    named_.push_back(id);
+    if (named_.size() <= kStaffNamed) return;
+    // (At most kStaffNamed: the oldest leaves the list.)
+    ++staff_overflow_;
+    trace("staff op " + std::to_string(named_.front()) + " leaves the named list unnamed (" + std::to_string(kStaffNamed) +
+          " applied data ops wait for an accepted upload)");
+    named_.erase(named_.begin());
 }
 
 void CharacterSync::request(const Save& given, bool write_cache) {
@@ -574,8 +648,11 @@ void CharacterSync::request(const Save& given, bool write_cache) {
     Save save = given;
     if (config_.guest) put_own_story(save.record);
     if (blocked_) {
-        // (The cache holds the server's character again, and the next room entry rebuilds it: the session's later progress
-        // goes into the backup the conflict made, which keeps the newest.)
+        // (The conflict's reload put the server's character into the card and its cache file, but the game's later card
+        // writes (the save room) still land in the cache file, while its state keeps the server's revision with nothing
+        // pending: no room entry uploads them, since stage C the card in play is built from the server's answer and the
+        // cache is read for an unsent save only. The session's later progress goes into the backup the conflict made,
+        // which keeps the newest.)
         std::string where;
         if (blocked_backup_) {
             const auto before = save::read_whole_file(*blocked_backup_);
@@ -597,6 +674,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         const auto gci = card_with_record(before ? &*before : nullptr, save.record, box_, true, card_time_now());
         std::string problem;
         if (!card.write(gci, &problem)) trace("the card cache could not be written: " + problem);
+        else card_named_[std::size_t(box_)] = save.staff_ops;
     }
     store_state(true, record_unique(save.record));
     if (auth_blocked_) {
@@ -627,6 +705,12 @@ void CharacterSync::leaving() {
 
 void CharacterSync::send(const Save& save) {
     flying_ = save;
+    // (GM4b: never an id a 422 refused; the development hook's id once, beside a real one.)
+    std::erase_if(flying_.staff_ops, [&](std::uint32_t id) { return refused_ops_.contains(id); });
+    if (config_.test_unknown_staff_op && !test_unknown_sent_ && !flying_.staff_ops.empty()) {
+        flying_.staff_ops.push_back(config_.test_unknown_staff_op);
+        test_unknown_sent_ = true;
+    }
     sent_play_ = session_play_;
     retry_at_ = -1;
     rate_limited_ = false;
@@ -634,13 +718,15 @@ void CharacterSync::send(const Save& save) {
     // revision as this PC's own write.)
     unsettled_ = true;
     store_state(true, record_unique(save.record));
-    in_flight_ = config_.submit(character_api::put_request(save.record, revision_, play_seconds(), config_.context));
+    in_flight_ = config_.submit(character_api::put_request(flying_.record, revision_, play_seconds(), config_.context, flying_.staff_ops));
+    std::string ops;
+    for (const auto id : flying_.staff_ops) ops += (ops.empty() ? " staff ops " : ",") + std::to_string(id);
     trace(std::string("upload (") + why_name(save.why) + ") if-match " + std::to_string(revision_) + " play " + std::to_string(play_seconds()) +
-          " box " + std::to_string(box_));
+          " box " + std::to_string(box_) + ops);
 }
 
 void CharacterSync::reload() {
-    reload_ = config_.submit(character_api::get_request());
+    reload_ = config_.submit(character_api::get_request(false));
 }
 
 void CharacterSync::after_reload(const HttpResponse& response) {
@@ -653,7 +739,11 @@ void CharacterSync::after_reload(const HttpResponse& response) {
         unsettled_ = false;
         std::copy_n(server->record.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, own_story_.begin());
         const auto before = card.read();
-        card.write(card_with_record(before ? &*before : nullptr, server->record, 0, false, card_time_now()));
+        std::string problem;
+        if (card.write(card_with_record(before ? &*before : nullptr, server->record, 0, false, card_time_now()), &problem)) {
+            card_settled_ = true;
+            card_named_ = {}; // (the server's record: its base holds what it holds)
+        } else trace("the card cache could not be written: " + problem);
         box_ = 0;
         confirmed_ = server->record;
         card.set_state({revision_, server->play_seconds, false, 0, unique_});
@@ -663,13 +753,55 @@ void CharacterSync::after_reload(const HttpResponse& response) {
         unique_ = 0;
         unsettled_ = false;
         own_story_.fill(0);
-        std::error_code ec;
-        std::filesystem::remove(card.file(), ec);
+        card.drop();
+        card_settled_ = true;
         card.set_state({});
         trace("reloaded: the server has no online character now");
     } else {
         trace("reload failed: HTTP " + std::to_string(response.status));
     }
+}
+
+void CharacterSync::recovery_refused() {
+    recovering_ = false;
+    card_settled_ = true;
+    std::string where;
+    if (recovered_gci_)
+        if (const auto kept = config_.card.backup(*recovered_gci_)) where = " (kept in " + kept->generic_string() + ")";
+    box_ = 0;
+    foreign_boxes_.clear();
+    session_play_ = 0;
+    if (entry_) {
+        base_play_ = double(entry_->play_seconds);
+        confirmed_ = entry_->record;
+        std::string problem;
+        if (!config_.card.write(card_with_record(nullptr, entry_->record, 0, false, card_time_now()), &problem))
+            trace("the card cache could not be written: " + problem); // (the memory holds that card already)
+        config_.card.set_state({revision_, entry_->play_seconds, false, 0, unique_});
+    } else {
+        base_play_ = 0;
+        unique_ = 0;
+        confirmed_.reset();
+        config_.card.drop();
+        config_.card.set_state({});
+    }
+    trace("the recovered save was refused: the card holds the room entry's server character" + where);
+    notice("Your online character's last save was not taken by the server" + where + "; the card holds the server's character.");
+}
+
+bool CharacterSync::settle(const std::function<HttpResponse(std::uint64_t)>& wait, std::string& error) {
+    // (At most the recovered save, then the reload after it or after its 409.)
+    for (int step = 0; step < 4; ++step) {
+        const std::uint64_t id = reload_ ? reload_ : recovering_ ? in_flight_ : 0;
+        if (!id || !wait) break;
+        on_response(id, wait(id));
+    }
+    if (card_settled_) return true;
+    error = recovering_ ? "The online character's last save could not be uploaded" + (last_problem_.empty() ? std::string() : " (" + last_problem_ + ")") +
+                              ". It stays on " + kThisMachineText + ": press Play again to try once more."
+                        : "The online character could not be loaded again after its last save went up. Press Play again.";
+    trace("the card is not settled: " + error);
+    return false;
 }
 
 bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) {
@@ -695,9 +827,20 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         ++uploads_;
         last_problem_.clear();
         races_ = 0;
+        // GM4b: the server holds the named ops from this revision on (their consumed revision): no later upload names them.
+        const auto named = [&](std::uint32_t id) { return std::find(flying_.staff_ops.begin(), flying_.staff_ops.end(), id) != flying_.staff_ops.end(); };
+        std::erase_if(named_, named);
+        for (auto& box : card_named_) std::erase_if(box, named);
         store_state(waiting_.has_value());
-        trace(std::string("saved (") + why_name(flying_.why) + ") revision " + std::to_string(revision_));
+        trace(std::string("saved (") + why_name(flying_.why) + ") revision " + std::to_string(revision_) +
+              (flying_.staff_ops.empty() ? std::string() : " (" + std::to_string(flying_.staff_ops.size()) + " staff ops named)"));
         if (flying_.why == Why::save_room) notice("Online character saved.");
+        if (recovering_) {
+            // (Stage C: the card gets the server's record of this revision, read again: the server may have merged an
+            // edit into the save.)
+            recovering_ = false;
+            reload();
+        }
         if (waiting_) {
             const Save next = *waiting_;
             waiting_.reset();
@@ -728,7 +871,11 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         waiting_.reset();
         resend_ = false;
         last_problem_ = "the online character changed on the server";
-        const auto kept = card.backup();
+        // (A recovered save is the cache file's, not the card's: the card holds the room entry's server record. Blocked,
+        // nothing goes up; the reload gives the card the server's newest.)
+        const auto kept = recovering_ && recovered_gci_ ? card.backup(*recovered_gci_) : card.backup();
+        recovering_ = false;
+        card_settled_ = true;
         blocked_backup_ = kept;
         trace("conflict " + code + " current " + std::to_string(api::current_revision(response).value_or(-1)) + ": reloading");
         notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile (or reset). " + kThisMachineTextStart +
@@ -775,6 +922,30 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         trace("refused (" + std::to_string(response.status) + " " + code + "): saves stay pending in the card cache");
         return true;
     }
+    // GM4b: 422 staff_op_unknown names the refused ids: exactly those are dropped (this save, the list, every later
+    // upload of the room session), and the same save goes again on the same revision, once (the server wrote nothing;
+    // a second one refuses the save like any 422).
+    if (response.status == 422 && code == "staff_op_unknown") {
+        if (const auto ids = api::problem_ids(response); !ids.empty()) {
+            refused_ops_.insert(ids.begin(), ids.end());
+            const auto refused = [&](std::uint32_t id) { return refused_ops_.contains(id); };
+            std::erase_if(named_, refused);
+            for (auto& box : card_named_) std::erase_if(box, refused);
+            if (waiting_) std::erase_if(waiting_->staff_ops, refused);
+            std::string list;
+            for (const auto op : ids) list += (list.empty() ? "" : ",") + std::to_string(op);
+            const bool again = !flying_.staff_retried;
+            trace("staff_op_unknown: the server refused staff ops " + list + (again ? "; dropped, the same save goes again" : "; dropped"));
+            if (again) {
+                Save retry = flying_;
+                retry.staff_retried = true;
+                if (!resend_) unsettled_ = false;
+                resend_ = false;
+                send(retry);
+                return true;
+            }
+        }
+    }
     // 422 (the record failed the server's checks) and the rest: this save is
     // refused; the next one may pass.
     last_problem_ = text;
@@ -782,6 +953,10 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     resend_ = false;
     notice("The server refused the online character's save: " + text);
     trace("refused (" + std::to_string(response.status) + " " + code + "): " + text);
+    if (recovering_) {
+        recovery_refused();
+        return true;
+    }
     if (waiting_) {
         const Save next = *waiting_;
         waiting_.reset();

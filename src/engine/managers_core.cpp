@@ -831,6 +831,16 @@ void CameraManager::frame_camera(Engine& engine, FrameCamera& camera, int slot) 
     else compute_camera(engine, camera, &player_box_[std::size_t(slot)], slot);
 }
 
+bool CameraManager::demo_picture(int slot) const {
+    if (!viewer_ || viewer_->ram->box) return false;
+    // (compute_camera's own_box: the slot's box camera came after the last demo viewer.)
+    if (slot >= 0 && slot < 4 && player_frame_[std::size_t(slot)]) {
+        const auto& own = player_box_[std::size_t(slot)];
+        return !(own.started && own.box_event > demo_event_);
+    }
+    return true;
+}
+
 void CameraManager::set_player_cameras(Engine& engine, std::uint8_t before, std::uint8_t after, std::uint8_t heirs) {
     (void)engine;
     const CameraRam* box_ram = nullptr;
@@ -1268,6 +1278,8 @@ void SoundManager::clear_stage(Engine& engine) {
     sounds_.clear();
     files_.clear();
     se_recent_.clear();
+    // (Far sounds: what still rings stays as it is, its sources are gone.)
+    for (auto& [serial, followed] : followed_) followed.origins.clear();
     // beMovie's reset (module 19): the beMovie RAM goes.
     movie_named_ = false;
     movie_script_.clear();
@@ -1662,8 +1674,12 @@ std::uint64_t SoundManager::play(Engine& engine, const std::string& name) {
     // the original's lock by the plain name.)
     const int owner = sound_owner(engine);
     const std::string own_key = owner >= 0 ? name + '@' + char('0' + owner) : std::string();
-    if (recent(name) || (owner >= 0 && recent(own_key))) return 0;
+    if (recent(name) || (owner >= 0 && recent(own_key))) {
+        if (recent(name)) follow_refused(engine, name, owner);
+        return 0;
+    }
     const auto id = start_effect(engine, name, data);
+    if (id && owner < 0) follow_started(engine, id, name);
     if (id) se_recent_[owner >= 0 ? own_key : name] = now + 49999998; // 803152C4..803152D0: 0x2FB0000 - 0xF82
     return id;
 }
@@ -2065,6 +2081,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
     };
     std::array<float, 2 * n> main{};
     std::array<float, 2 * n> sends{};
+    step_levels(); // (far sounds: each followed sound's level of this frame)
     // The streams and the movie's sound. The state the game's last update
     // left reaches the first frame at or after the update's command time (its
     // ADXT calls reach the RNA's voices at the next AX frame, 8029A480 ->
@@ -2150,10 +2167,14 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         const float group_from = movie ? groups_from.movie : channel == 0 ? groups_from.music : groups_from.effects;
         const float group_to = movie ? groups_to.movie : channel == 0 ? groups_to.music : groups_to.effects;
         const bool grouped = group_from != 1.0f || group_to != 1.0f;
+        // (Far sounds: out of the picture it runs on silently.)
+        const auto [far_from, far_to] = movie ? std::pair(1.0f, 1.0f) : followed_level(stream.serial);
+        const bool followed = far_from != 1.0f || far_to != 1.0f;
         for (int j = 0; j < n; ++j) {
             const auto x = stream.src.next(fetch);
             float gain = m.from + (m.to - m.from) * float(j) / float(n);
             if (grouped) gain *= group_from + (group_to - group_from) * float(j) / float(n);
+            if (followed) gain *= far_from + (far_to - far_from) * float(j) / float(n);
             const float left = stereo ? float(x[0]) * gain : float(x[0]) * gain * centre_left;
             const float right = stereo ? float(x[1]) * gain : float(x[0]) * gain * centre_right;
             main[std::size_t(2 * j)] += left;
@@ -2163,7 +2184,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
                 (*part)[std::size_t(j)][1] += right;
             }
         }
-        if (!movie) note_stream(channel, stream, true);
+        if (!movie) note_stream(channel, stream, far_from > 0.0f || far_to > 0.0f);
         // (A one-shot that ran out falls silent; the game never reads the decoder.)
         if (ended) stream.decoder.reset();
     }
@@ -2186,6 +2207,14 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
             note_voice(index, int(voice.seq), false);
             continue;
         }
+        // (Far sounds: a sound out of this machine's picture is left out; its
+        // voice runs on in the copy, so it comes back where it is by then.)
+        const auto [far_from, far_to] = followed_level(mirror_.voice_tag(index).serial);
+        if (far_from <= 0.0f && far_to <= 0.0f) {
+            note_voice(index, int(voice.seq), false);
+            continue;
+        }
+        const bool followed = far_from != 1.0f || far_to != 1.0f;
         const auto& pcm = voice.bank->pcm[std::size_t(voice.sample)];
         const std::size_t loop = voice.bank->loop_start[std::size_t(voice.sample)];
         const bool aux = voice.aux_left != 0.0f || voice.aux_right != 0.0f;
@@ -2193,6 +2222,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
             const float x = float(axmix::voice_sample(pcm.data(), pcm.size(), loop, voice.loop, std::uint64_t(first + j), voice.ratio));
             float value = x * (voice.gain_from + (voice.gain_to - voice.gain_from) * float(j) / float(n));
             if (effects_grouped) value *= groups_from.effects + (groups_to.effects - groups_from.effects) * float(j) / float(n);
+            if (followed) value *= far_from + (far_to - far_from) * float(j) / float(n);
             main[std::size_t(2 * j)] += value * voice.left;
             main[std::size_t(2 * j + 1)] += value * voice.right;
             if (aux) {
@@ -2752,6 +2782,7 @@ void SoundManager::restore(Engine& engine, const std::shared_ptr<const void>& op
     // review): an offline save state restores as before round J (Engine::
     // restore applied the snapshot's online rules before this).
     if (engine.online().enabled) load_common_banks(engine);
+    followed_.clear(); // (far sounds: the restored play ids are another engine's)
     const auto& state = *static_cast<const SoundState*>(opaque.get());
     for (std::size_t i = 0; i < streams_.size() && i < state.streams.size(); ++i) {
         const auto& s = state.streams[i];
@@ -2818,6 +2849,7 @@ void SoundManager::open_decoder(Engine& engine, Stream& stream, std::uint64_t fr
 void SoundManager::fresh_game_driver() {
     driver_ = sndf::Driver{};
     sfp_ = {};
+    followed_.clear();
 }
 
 // The CRI streams' state (the stage snapshot's and the tick state's).

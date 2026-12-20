@@ -479,6 +479,8 @@ bool screen2_take_event(const SDL_Event& event) {
     return true;
 }
 
+bool screen2_typing() { return g_text_window != nullptr && g_imgui != nullptr; }
+
 void screen2_enter_background() {
     std::lock_guard surface_lock(g_surface_lock);
     if (g_surface == EGL_NO_SURFACE) return;

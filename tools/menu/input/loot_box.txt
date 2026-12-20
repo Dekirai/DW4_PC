@@ -1,0 +1,40 @@
+# Loot boxes at the Appraisal Keeper in the game (tools/menu/loot_box.sh, FUSION_LOOTBOX design 4.2): the new game of
+# newgame_dng101b1.txt (its pads) with player 1 from the test save (DW4_CARD_RECORD: Agumon at level 87, 35 devices,
+# 35,000 bits, 9,500 X-Data, the box number at a lucky weapon; written by dw4_loot_box_tests' save section); the hand-off
+# to the lobby starts stagml12 instead, then there:
+#   the keeper's program (SEND SUBWND GENERATE CNOS): the menu; Buy a Loot Box.: the first page; Show the odds.: the
+#   four pages (RIGHT turns), A back; Buy it.: the question with the X-Data warning, A: the choice, the cursor on No: UP,
+#   yes: the result; A: Buy another one. (the cursor on No): UP, yes: the folder is full (the game's note); the first
+#   page again; B to the menu, B closes.
+1500 START 3
+2000 START 3
+2200 A 3
+2500 A 3
+2650 A 3
+2800 A 3
+2900 START 3
+3100 A 3
+3300 A 3
+3500 START 3
+3600 SEND STAGECTL NEXTSTAGE stagml12
+# The keeper's menu.
+4800 SEND SUBWND GENERATE CNOS/I<0>
+4980 DOWN 3
+5010 DOWN 3
+5050 A 3    # Buy a Loot Box.: the first page
+5200 DOWN 3    # Show the odds.
+5240 A 3    # page 1
+5400 RIGHT 3    # page 2
+5540 RIGHT 3    # page 3
+5680 RIGHT 3    # page 4
+5820 A 3    # back: the first page (the cursor on Buy it.)
+5950 A 3    # Buy it.: the question with the X-Data warning
+6120 A 3    # the choice (the cursor on No)
+6260 UP 3
+6300 A 3    # yes: the result
+6480 A 3    # Buy another one. / No. (the cursor on No)
+6630 UP 3
+6670 A 3    # yes: the folder is full (the game's note)
+6840 A 3    # the first page again
+7000 B 3    # the menu
+7140 B 3    # closed

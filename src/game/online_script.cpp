@@ -74,11 +74,38 @@ bool playing(engine::Engine& engine, const OnlineScriptFacts& facts) {
 
 } // namespace
 
+namespace {
+// The UTF-8 characters of a line (a lead byte and its continuation bytes).
+std::vector<std::string> utf8_chars(std::string_view text) {
+    std::vector<std::string> out;
+    for (const char c : text) {
+        if ((static_cast<unsigned char>(c) & 0xc0) == 0x80 && !out.empty()) out.back() += c;
+        else out.emplace_back(1, c);
+    }
+    return out;
+}
+} // namespace
+
+int OnlineScript::type_frames(std::string_view line) { return 1 + kTypeEvery * (int(utf8_chars(line).size()) + 1); }
+
+OnlineScript::TypeKey OnlineScript::type_key(std::string_view line, int step_frame) {
+    TypeKey key;
+    const auto chars = utf8_chars(line);
+    const int n = int(chars.size());
+    if (step_frame == 1) key.open = true;
+    else if (step_frame > 1 && (step_frame - 1) % kTypeEvery == 0 && (step_frame - 1) / kTypeEvery <= n + 1) {
+        const int i = (step_frame - 1) / kTypeEvery - 1;
+        if (i < n) key.text = chars[std::size_t(i)];
+        else key.enter = true;
+    }
+    return key;
+}
+
 bool OnlineScript::known_action(std::string_view name) {
     static constexpr std::string_view names[] = {"campaign", "errand", "idle", "talk",   "gate",   "goto", "route", "follow", "mat",
-                                                 "explore",  "fight",  "wander", "die", "hold", "press", "giveup", "disk", "log",
-                                                 "menu",     "browse", "talkto", "shot", "depart", "remove", "report",
-                                                 "setflag",  "goalong", "cancelgo", "closeoffer", "testhook", "goback"};
+                                                 "explore",  "fight",  "wander", "die", "hold", "press", "mash", "giveup", "disk", "log",
+                                                 "menu",     "browse", "talkto", "shot", "depart", "remove", "report", "chat",
+                                                 "type",     "party",    "setflag",  "goalong", "cancelgo", "closeoffer", "testhook", "goback", "shop"};
     return std::find(std::begin(names), std::end(names), name) != std::end(names);
 }
 
@@ -87,7 +114,8 @@ bool OnlineScript::known_condition(std::string_view key) {
                                                  "slot",  "sealed",  "time",    "epoch",  "answered", "hp",          "prompt",
                                                  "asking", "asked",  "partnerdead", "apart", "near", "stagechange", "level",
                                                  "menu",  "menus",   "talking", "scenes", "lost", "enemy", "ghosts",
-                                                 "figures", "members", "offers", "notices", "go", "offerstage", "goback", "waited"};
+                                                 "figures", "members", "offers", "notices", "go", "offerstage", "goback", "waited",
+                                                 "window"};
     if (key.starts_with("onmat:") || key.starts_with("onme:") || key.starts_with("offme:")) return key.find(':') + 1 < key.size();
     if (key.starts_with("flag:")) return key.size() > 5 && key.find_first_not_of("0123456789", 5) == std::string_view::npos;
     if (key.starts_with("roomflag:")) return key.size() > 9 && key.find_first_not_of("0123456789", 9) == std::string_view::npos;
@@ -134,7 +162,7 @@ bool OnlineScript::load(const std::filesystem::path& file, std::string& error) {
             steps_.push_back(std::move(step));
             continue;
         }
-        if (step.action == "log") {
+        if (step.action == "log" || step.action == "chat" || step.action == "type") {
             // The rest of the line is the text (no conditions).
             std::string text;
             std::getline(words, text);
@@ -249,6 +277,12 @@ bool OnlineScript::holds(engine::Engine& engine, const OnlineScriptFacts& facts,
     // scene (an NPC talk or a map recorder), how many have one, the HP this
     // member lost since the step began.
     if (c.key == "menu") return compare(engine.own_window_open(facts.own_slot) ? 1 : 0);
+    // The original shared window (a hub stage's status window or a shop: the
+    // program that pauses the stage; online only in a hub's solo instance).
+    if (c.key == "window") {
+        const auto* windows = engine.get<engine::SubWindowManager>();
+        return compare(windows && windows->shared_window_open() ? 1 : 0);
+    }
     if (c.key == "talking") return compare(engine.own_scene_running(facts.own_slot) ? 1 : 0);
     if (c.key == "menus" || c.key == "scenes") {
         int n = 0;
@@ -496,11 +530,22 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         out.buttons = parse_buttons(step.args.empty() ? std::string() : step.args[0], out.push);
         return out;
     }
+    if (step.action == "mash") {
+        // TR4: down on every other frame (a jump again as soon as the player lands: X).
+        const auto buttons = parse_buttons(step.args.empty() ? std::string() : step.args[0], out.push);
+        if (step_frames_ % 2 == 0) out.buttons = buttons;
+        else out.push = 0;
+        return out;
+    }
     if (step.action == "menu") {
         // The status window (START, docs/SEAMLESS.md 5.3): opened while this
         // member has control and none is open; "menu close" leaves it (B
-        // now and then until it is closed).
-        const bool open = engine.own_window_open(facts.own_slot);
+        // now and then until it is closed). In a hub stage (its solo
+        // instance) START opens the original shared window instead of an own
+        // one: that counts as open too, so START is not pressed again (which
+        // would close it); its condition there is window=1, not menu=1.
+        const auto* windows = engine.get<engine::SubWindowManager>();
+        const bool open = engine.own_window_open(facts.own_slot) || (windows && windows->shared_window_open());
         const bool close = !step.args.empty() && step.args[0] == "close";
         if (close) {
             if (open && frame % 30 < 3) out.buttons = dw4::pad_button::b;
@@ -513,8 +558,9 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         // Inside the status window: the pages one after the other (DOWN
         // moves to the next, A opens it, B leaves it again), a press every 90
         // frames from the 60th on (a page is open before its B, so the window
-        // itself never closes).
-        if (!engine.own_window_open(facts.own_slot) || step_frames_ < 60) return out;
+        // itself never closes). A hub stage's shared window counts (menu).
+        const auto* windows = engine.get<engine::SubWindowManager>();
+        if (!(engine.own_window_open(facts.own_slot) || (windows && windows->shared_window_open())) || step_frames_ < 60) return out;
         static constexpr std::uint32_t kCycle[] = {dw4::pad_button::down, dw4::pad_button::a, dw4::pad_button::b};
         const int beat = (step_frames_ - 60) / 90, phase = (step_frames_ - 60) % 90;
         if (phase < 3) out.buttons = kCycle[std::size_t(beat % 3)];
@@ -607,6 +653,36 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
 #endif
         return out;
     }
+    if (step.action == "shop") {
+        // shop PROGRAM: the shop window PROGRAM (CNOS: the Appraisal Keeper)
+        // for this member's player, as the shopkeeper's talk opens it
+        // (SUBWND GENERATE PROGRAM/I<slot>), posted once, for a member that
+        // plays its stage alone (round 026 FL4: a hub stage's solo instance,
+        // the keeper's windows without the walk to him). It changes the engine
+        // outside the pads, so only development builds take it, and never with
+        // another member present.
+#ifdef DW4_ONLINE_DEV
+        if (!shop_sent_ && control && !step.args.empty() && std::popcount(unsigned(facts.present)) == 1 && !engine.pending_stage()) {
+            shop_sent_ = true;
+            engine::Packet open;
+            open.strings.emplace_back(step.args[0]);
+            open.ints.push_back(facts.own_slot);
+            engine.messenger().post(engine.time() + engine::kFrameNs, "SUBWND", std::nullopt, -1, "GENERATE", std::move(open));
+            std::printf("online-script: shop %s for slot %d (frame %d)\n", step.args[0].c_str(), facts.own_slot, facts.frame);
+            std::fflush(stdout);
+        }
+#endif
+        return out;
+    }
+    if (step.action == "party") {
+        // party OP [NAME] (release 0.2.6): invite NAME, card NAME, accept, decline, leave,
+        // promote NAME, remove NAME through the session; once.
+        if (!op_sent_ && !step.args.empty()) {
+            op_sent_ = true;
+            out.op = "party " + step.args[0] + (step.args.size() > 1 ? " " + step.args[1] : "");
+        }
+        return out;
+    }
     if (step.action == "remove" || step.action == "report") {
         // remove NAME / report NAME REASON: the Instance page's buttons through the
         // session (the host applies them); one request, then the step ends.
@@ -615,6 +691,38 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
             out.op = step.action + " " + step.args[0] + (step.action == "report" && step.args.size() > 1 ? " " + step.args[1] : "");
             std::printf("online-script: %s (frame %d)\n", out.op.c_str(), facts.frame);
             std::fflush(stdout);
+        }
+        return out;
+    }
+    if (step.action == "type") {
+        // type LINE (CH4): the keys a player presses, for the host's chat box
+        // (its own event path: the line opens, the pads go neutral while it
+        // is open, Enter sends); no pad of its own meanwhile.
+        const std::string_view line = step.args.empty() ? std::string_view() : std::string_view(step.args[0]);
+        const auto key = type_key(line, step_frames_); // (step_frames_: 1 at the step's first update)
+        out.type_open = key.open;
+        out.type_text = key.text;
+        out.type_enter = key.enter;
+        if (key.open) {
+            std::printf("online-script: type opens the chat line (frame %d, tick %u)\n", facts.frame, facts.tick);
+            std::fflush(stdout);
+        }
+        if (key.enter) {
+            const auto* sys = engine.get<engine::GameSystem>();
+            const int lost = sys ? step_hp_ - sys->players[std::size_t(facts.own_slot & 3)].hp : 0;
+            std::printf("online-script: typed %zu bytes in %d frames, Enter; hp lost meanwhile %d (frame %d, tick %u)\n", line.size(), step_frames_,
+                        lost, facts.frame, facts.tick);
+            std::fflush(stdout);
+        }
+        return out;
+    }
+    if (step.action == "chat") {
+        // chat LINE: the line as typed into the chat box and sent with Enter
+        // (the integration's smoke runs of 0.2.6: channels, whispers, GM
+        // commands); once, then the step ends.
+        if (!op_sent_ && !step.args.empty() && !step.args[0].empty()) {
+            op_sent_ = true;
+            out.op = "chat " + step.args[0];
         }
         return out;
     }
@@ -868,6 +976,7 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             answers_ = 0;
             waypoint_ = 0;
             departed_ = false;
+            shop_sent_ = false;
             op_sent_ = false;
             flag_set_ = false;
             step_reached_ = false;
@@ -899,8 +1008,16 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             done = step_frames_ >= int(step.args.size() > 1 ? std::atoi(step.args[1].c_str()) : 6);
         } else if (step.action == "goto" || step.action == "route") {
             done = step_reached_;
-        } else if (step.action == "remove" || step.action == "report" || step.action == "setflag") {
+        } else if (step.action == "type") {
+            done = step_frames_ >= type_frames(step.args.empty() ? std::string_view() : std::string_view(step.args[0])); // (one update after the Enter)
+        } else if (step.action == "remove" || step.action == "report" || step.action == "setflag" || step.action == "chat" || step.action == "party") {
             done = step_frames_ >= 1; // (one update: the request or the flag, then the next step)
+        } else if (step.action == "shop") {
+#ifdef DW4_ONLINE_DEV
+            done = shop_sent_ && step_frames_ >= 1; // (posted once the player has control)
+#else
+            done = step_frames_ >= 1;
+#endif
         }
         if (!done && !failed_)
             for (const auto& c : step.fail)

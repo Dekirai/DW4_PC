@@ -86,7 +86,7 @@ NavRow Row::nav() const {
     r.kind = kind;
     r.focusable = kind != RowKind::section && kind != RowKind::progress && (kind != RowKind::info || !more.empty());
     r.cells = int(cells.size());
-    r.second = kind == RowKind::binding;
+    r.second = kind == RowKind::binding || bool(second_run);
     r.own_back = bool(on_back);
     return r;
 }
@@ -270,6 +270,7 @@ const char* modal_name(ModalKind kind) {
     case ModalKind::confirm: return "confirm";
     case ModalKind::text: return "text";
     case ModalKind::capture: return "capture";
+    case ModalKind::keys: return "keys";
     case ModalKind::none: break;
     }
     return "";
@@ -600,11 +601,31 @@ void modal_answer(State& st, HostView& view, bool ok) {
     case ModalKind::capture:
         end_capture(st, view, ok ? nullptr : "touch");
         return;
+    case ModalKind::keys: {
+        // (START or Send: the text goes; B, a tap beside the card, the menu
+        // closing: it stays as the draft.)
+        auto done = std::move(st.keys_done);
+        const std::string text = st.keys.text();
+        menu_log("menu: keys " + st.keys_row + (ok ? " send" : " close"));
+        st.nav.close_modal(st.buttons);
+        if (done) done(text, ok);
+        return;
+    }
     case ModalKind::none: return;
     }
 }
 
 } // namespace
+
+void open_keys(State& st, const std::string& row, const std::string& title, const std::string& draft,
+               std::function<void(const std::string&, bool)> done) {
+    st.keys_row = row;
+    st.keys_title = title;
+    st.keys.open(draft);
+    st.keys_done = std::move(done);
+    st.nav.open_modal(ModalKind::keys, row, online::chat::Keys::kRows * online::chat::Keys::kColumns, 0, st.now, st.buttons);
+    menu_log("menu: keys " + row + " open");
+}
 
 void open_confirm(State& st, std::shared_ptr<Confirm> confirm) {
     st.confirm = std::move(confirm);
@@ -700,6 +721,7 @@ void ConsoleMenu::closed(HostView& view) {
     State& st = *s_;
     if (st.nav.modal.kind == ModalKind::capture) end_capture(st, view, nullptr);
     if (st.nav.modal.kind == ModalKind::text) close_text(st, "cancel");
+    if (st.nav.modal.kind == ModalKind::keys) modal_answer(st, view, false);
     view.console_capturing = false;
     // (A state load that waited for its card is not done: nothing is applied.)
     if (st.pending_load >= 0) menu_log("menu: load state " + std::to_string(st.pending_load + 1) + " dropped (the menu closed)");
@@ -760,6 +782,7 @@ bool ConsoleMenu::open_dialog(HostView& view, const std::string& spec, double no
     if (kind == "picker" && !row->options.empty()) open_picker(st, *row);
     else if (kind == "text") open_text(st, *row);
     else if (kind == "capture") start_capture(st, view, *row, 0);
+    else if (kind == "keys" && row->run) row->run(); // (CH4: Write's own keyboard)
     else if (kind == "confirm") {
         if (row->confirm) open_confirm(st, std::make_shared<Confirm>(*row->confirm));
         else
@@ -875,6 +898,9 @@ void ConsoleMenu::update(HostView& view, const ConsoleInput& input) {
             if (row && row->kind == RowKind::binding) {
                 if (!row->locked.empty()) blink(st, *row);
                 else clear_binding(st, view, row->key, std::size_t(std::max(st.nav.cell, 0)));
+            } else if (row && row->second_run) {
+                if (!row->locked.empty()) blink(st, *row);
+                else row->second_run();
             }
             break;
         case Cmd::open_link:
@@ -894,6 +920,14 @@ void ConsoleMenu::update(HostView& view, const ConsoleInput& input) {
         case Cmd::scroll: st.stick_scroll += float(c.dir) * 14.0f; break;
         case Cmd::reveal:
         case Cmd::cursor: st.reveal = true; break;
+        case Cmd::key_move:
+            st.keys.move(c.dir == -1 || c.dir == 1 ? c.dir : 0, c.dir == -2 || c.dir == 2 ? c.dir / 2 : 0);
+            break;
+        case Cmd::key_press:
+            if (st.keys.press()) modal_answer(st, view, true);
+            break;
+        case Cmd::key_erase: st.keys.erase(); break;
+        case Cmd::key_shift: st.keys.toggle_shift(); break;
         case Cmd::modal_move:
         case Cmd::none: break;
         }
@@ -917,7 +951,7 @@ bool ConsoleMenu::animating() const {
             place.picker.flinging() || place.has_press)
             return true;
     if (st.ease_start >= 0) return true;
-    if (st.nav.modal.kind == ModalKind::capture || st.nav.modal.kind == ModalKind::text) return true;
+    if (st.nav.modal.kind == ModalKind::capture || st.nav.modal.kind == ModalKind::text || st.nav.modal.kind == ModalKind::keys) return true;
     if (st.pending_load >= 0 || st.peek) return true;
     if (st.now < st.blink_until) return true;
     if (st.page.live) return true;
@@ -1564,6 +1598,9 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         else if (modal == ModalKind::confirm)
             left = {{faces(ConsoleGlyph::lr), "Choose"}, {faces(ConsoleGlyph::ok), "OK"}, {faces(ConsoleGlyph::back), "Cancel"}};
         else if (modal == ModalKind::text) left = {{faces(ConsoleGlyph::ok), "Done"}, {faces(ConsoleGlyph::back), "Cancel"}};
+        else if (modal == ModalKind::keys)
+            left = {{faces(ConsoleGlyph::ok), "Type"},     {faces(ConsoleGlyph::del), "Delete"}, {faces(ConsoleGlyph::look), "Capitals"},
+                    {faces(ConsoleGlyph::start), "Send"}, {faces(ConsoleGlyph::back), "Close"}};
         else if (modal == ModalKind::capture)
             left = {{{}, std::string("Press a button for ") + pad_key_name(st.capture_key)}, {faces(ConsoleGlyph::close), "Cancel"}};
         else if (st.nav.area == Area::sidebar) left = {{faces(ConsoleGlyph::ok), "Open"}, {faces(ConsoleGlyph::back), "Close menu"}};
@@ -1597,6 +1634,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 break;
             }
             if (row->on_back) left.back() = {faces(ConsoleGlyph::back), row->back_hint.empty() ? std::string("Close") : row->back_hint};
+            // (CH4: Write's X, the quick phrases.)
+            if (row->second_run) left.insert(left.end() - 1, {faces(ConsoleGlyph::del), "Quick phrases"});
             // (Graphics and Display on the top screen: Y held shows the game.)
             const std::string& root = st.nav.stack().empty() ? std::string() : st.nav.stack().front();
             if (place == ConsolePlace::top && (root == "graphics" || root == "display") && value_row(row->kind))
@@ -1657,7 +1696,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         ink.text(16, cx0 + pad, cy0 + pad + ink.size(22, title, wrap).y + U(10), kDim, text, wrap);
         st.pending_load_drawn = true;
     }
-    if (modal == ModalKind::picker || modal == ModalKind::confirm || modal == ModalKind::capture) {
+    if (modal == ModalKind::picker || modal == ModalKind::confirm || modal == ModalKind::capture || modal == ModalKind::keys) {
         ink.dl->AddRectFilled(a0, a1, rgba(0, 0, 0, 0.5f));
         tp.hits.push_back({Hit::picker_outside, a0.x, a0.y, a1.x, a1.y});
     }
@@ -1731,6 +1770,43 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             const bool focus = pad_mode && st.nav.modal.focus == i;
             button_rect(ink, bx0, by, bx0 + bw, by + U(52), c.buttons[std::size_t(i)], i == c.danger ? rgba(0.55f, 0.16f, 0.14f) : kButton, focus);
             tp.hits.push_back({Hit::confirm_button, bx0, by, bx0 + bw, by + U(52), i});
+        }
+    }
+    if (modal == ModalKind::keys) {
+        // CH4: the chat's own keyboard: the channel and the count, the text
+        // with its cursor, 4 rows of 10 keys and the wide row (Shift, the
+        // next page, Space, Delete, Send); the pad's key in the focus frame.
+        const auto& k = st.keys;
+        const float cw = std::min(0.94f * W, U(720)), pad = U(16), gap = U(6);
+        const float key = (cw - pad * 2 - gap * 9) / 10, kh = std::min(key, U(52));
+        const std::string title = st.keys_title + "  (" + std::to_string(k.length()) + " / " + std::to_string(k.max_chars()) + ")";
+        const std::string typed = k.text() + "_";
+        const float wrap = cw - pad * 2 - U(16);
+        const float text_h = std::max(ink.size(19, typed, wrap).y, U(26)) + U(16);
+        const float ch = pad + ink.size(19, title).y + U(8) + text_h + U(10) + 5 * kh + 4 * gap + pad;
+        const float cx0 = a0.x + (W - cw) * 0.5f, cy0 = a0.y + std::max(U(4), (H - ch) * 0.5f);
+        ink.dl->AddRectFilled(ImVec2(cx0, cy0), ImVec2(cx0 + cw, cy0 + ch), kCard, U(12));
+        ink.dl->AddRect(ImVec2(cx0, cy0), ImVec2(cx0 + cw, cy0 + ch), rgba(1, 1, 1, 0.12f), U(12));
+        tp.hits.push_back({Hit::card, cx0, cy0, cx0 + cw, cy0 + ch});
+        float ty = cy0 + pad;
+        ink.text(19, cx0 + pad, ty, kDim, title);
+        ty += ink.size(19, title).y + U(8);
+        ink.dl->AddRectFilled(ImVec2(cx0 + pad, ty), ImVec2(cx0 + cw - pad, ty + text_h), rgba(0.08f, 0.09f, 0.12f), U(6));
+        ink.text(19, cx0 + pad + U(8), ty + U(8), kValue, typed, wrap);
+        ty += text_h + U(10);
+        for (int r = 0; r < online::chat::Keys::kRows; ++r) {
+            const float ky = ty + float(r) * (kh + gap);
+            const int n = r == 4 ? online::chat::Keys::kWideKeys : online::chat::Keys::kColumns;
+            const float kw = r == 4 ? (cw - pad * 2 - gap * float(n - 1)) / float(n) : key;
+            for (int i = 0; i < n; ++i) {
+                const int col = r == 4 ? i * 2 : i;
+                const std::string label = k.label(r, col);
+                const float kx = cx0 + pad + float(i) * (kw + gap);
+                const bool focus = pad_mode && k.row() == r && (r == 4 ? k.col() / 2 == i : k.col() == i);
+                const bool send = r == 4 && i == n - 1;
+                button_rect(ink, kx, ky, kx + kw, ky + kh, label, send ? kAccent : label.empty() ? kCard : kButton, focus);
+                if (!label.empty()) tp.hits.push_back({Hit::key, kx, ky, kx + kw, ky + kh, r * 10 + col});
+            }
         }
     }
     if (modal == ModalKind::capture) {
@@ -1837,6 +1913,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 if (it->contains(x, y)) {
                     if (st.nav.modal.kind != ModalKind::none) {
                         const bool modal_hit = it->kind == Hit::picker_entry || it->kind == Hit::picker_outside || it->kind == Hit::confirm_button ||
+                                               it->kind == Hit::key ||
                                                it->kind == Hit::capture_cancel || it->kind == Hit::capture_clear || it->kind == Hit::card;
                         if (!modal_hit) continue;
                     }
@@ -1866,7 +1943,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 tp.pressed = *h;
                 tp.has_press = true;
                 tp.active = h->kind == Hit::category || h->kind == Hit::sidebar_area             ? &tp.sidebar
-                            : h->kind == Hit::picker_entry || (h->kind == Hit::card && modal == ModalKind::picker) ? &tp.picker
+                            : h->kind == Hit::picker_entry || h->kind == Hit::key || (h->kind == Hit::card && modal == ModalKind::picker) ? &tp.picker
                                                                                                   : &tp.list;
                 // (A finger on a fling only stops it.)
                 tp.active->down(m.x / ink.scale, m.y / ink.scale, now);
@@ -1950,7 +2027,10 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                     modal_answer(st, view, true);
                     break;
                 case Hit::picker_outside:
-                    if (st.nav.modal.kind == ModalKind::picker) modal_answer(st, view, false);
+                    if (st.nav.modal.kind == ModalKind::picker || st.nav.modal.kind == ModalKind::keys) modal_answer(st, view, false);
+                    break;
+                case Hit::key:
+                    if (st.nav.modal.kind == ModalKind::keys && st.keys.press_at(pressed.index / 10, pressed.index % 10)) modal_answer(st, view, true);
                     break;
                 case Hit::confirm_button:
                     st.nav.modal.focus = pressed.index;

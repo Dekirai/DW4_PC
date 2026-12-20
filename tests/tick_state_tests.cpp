@@ -574,6 +574,8 @@ void stage_change_restore(const std::filesystem::path& data) {
     auto* actions = engine.get<ActionManager>();
     check(actions != nullptr, "stage change restore: the action manager");
     actions->set_random_wait_min(120.0f);
+    // The loot boxes (0.2.6): the number travels in the player slot.
+    engine.get<GameSystem>()->players[1].boxes_opened = 0x123456;
     const auto serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
     engine.request_stage("stag0102");
     std::vector<std::uint8_t> snapshot;
@@ -594,31 +596,73 @@ void stage_change_restore(const std::filesystem::path& data) {
     }
     check(!snapshot.empty() && load_end != 0 && !canonical.empty(), "stage change restore: stag0102 loaded");
     check(decode_snapshot(snapshot).random_wait_min == 120.0f, "stage change restore: the snapshot keeps the random WAITCHECK minimum");
+    {
+        const auto kept = decode_snapshot(snapshot);
+        const auto* system = static_cast<const GameSystem*>(kept.system.get());
+        check(system && system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0 && !kept.classic_keeper,
+              "stage change restore: the snapshot keeps the boxes opened, a live load the keeper's new menu");
+    }
     const auto straight_min = actions->random_wait_min();
     engine.set_online(OnlineRules{});
     holder.reset();
 
-    Engine restored(data);
-    restored.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
-    restored.restore(decode_snapshot(snapshot));
-    if (!restored.held()) restored.traverse_scene();
-    restored.set_split_identity(-1);
-    restored.set_replay(true);
-    int compared = 0;
-    for (std::size_t at = 0; at < visit.size() && restored.frame() < canonical.rbegin()->first; ++at) {
-        host_step(restored, visit[at]);
-        if (const auto it = canonical.find(restored.frame()); it != canonical.end()) {
-            ++compared;
-            const auto mine = restored.save_tick_state(TickForm::canonical);
-            soft(mine == it->second, "stage change restore: the restored engine's tick state at " + std::to_string(it->first) +
-                                         (mine == it->second ? std::string() : " differs in " + first_differing_section(it->second, mine)));
+    { // (one online engine at a time: this one ends before the old list's)
+        Engine restored(data);
+        restored.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+        restored.restore(decode_snapshot(snapshot));
+        if (!restored.held()) restored.traverse_scene();
+        restored.set_split_identity(-1);
+        restored.set_replay(true);
+        int compared = 0;
+        for (std::size_t at = 0; at < visit.size() && restored.frame() < canonical.rbegin()->first; ++at) {
+            host_step(restored, visit[at]);
+            if (const auto it = canonical.find(restored.frame()); it != canonical.end()) {
+                ++compared;
+                const auto mine = restored.save_tick_state(TickForm::canonical);
+                soft(mine == it->second, "stage change restore: the restored engine's tick state at " + std::to_string(it->first) +
+                                             (mine == it->second ? std::string() : " differs in " + first_differing_section(it->second, mine)));
+                if (compared == 1) {
+                    // The boxes opened: restored with the slot, and in the tick state (a join, a repair, a return).
+                    auto& slot = restored.get<GameSystem>()->players[1];
+                    check(slot.boxes_opened == 0x123456 && !restored.classic_keeper(), "stage change restore: the restored slot's boxes opened");
+                    const auto raw = restored.save_tick_state();
+                    slot.boxes_opened = 9;
+                    check(restored.save_tick_state(TickForm::canonical) != mine, "stage change restore: the tick state holds the boxes opened");
+                    restored.apply_tick_state(raw);
+                    check(restored.get<GameSystem>()->players[1].boxes_opened == 0x123456,
+                          "stage change restore: a tick state brings the boxes opened back");
+                }
+            }
         }
+        soft(compared == int(canonical.size()), "stage change restore: every kept state compared");
+        soft(restored.get<ActionManager>()->random_wait_min() == straight_min, "stage change restore: the restored minimum equals the straight one");
+        restored.set_online(OnlineRules{});
+        std::cout << "stage change restore (stag0101 -> stag0102, minimum 120): " << compared << " states compared; " << ms_since(t0) / 1000.0
+                  << " s\n";
     }
-    soft(compared == int(canonical.size()), "stage change restore: every kept state compared");
-    soft(restored.get<ActionManager>()->random_wait_min() == straight_min, "stage change restore: the restored minimum equals the straight one");
-    restored.set_online(OnlineRules{});
-    std::cout << "stage change restore (stag0101 -> stag0102, minimum 120): " << compared << " states compared; " << ms_since(t0) / 1000.0
-              << " s\n";
+
+    // D14: a 0.2.5 state (snapshot 44) plays the Appraisal Keeper's old list
+    // until the next stage load; saved again in that stage it keeps it.
+    const auto t1 = std::chrono::steady_clock::now();
+    Engine old(data);
+    old.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+    old.restore(decode_snapshot(encode_snapshot_as(decode_snapshot(snapshot), 44)));
+    if (!old.held()) old.traverse_scene();
+    old.set_split_identity(-1);
+    old.set_replay(true);
+    check(old.classic_keeper() && old.stage_snapshot() && old.stage_snapshot()->classic_keeper, "old list: a restored 44 state has it");
+    check(decode_snapshot(old.snapshot_bytes(SnapshotForm::raw)).classic_keeper, "old list: saved again in that stage, it stays");
+    check(old.get<GameSystem>()->players[1].boxes_opened == 0, "old list: a 44 state's slots have no boxes opened");
+    for (std::size_t at = 0; at < visit.size() && !(old.load_end_frame() && old.frame() >= old.load_end_frame() + 60); ++at)
+        host_step(old, visit[at]);
+    check(old.load_end_frame() != 0 && old.classic_keeper(), "old list: kept while the stage runs");
+    const auto old_serial = old.stage_snapshot()->serial;
+    old.request_stage("stag0101");
+    for (steps = 0; steps < 3000 && old.stage_snapshot()->serial == old_serial; ++steps) host_step(old, sc.pads(old.frame()));
+    check(old.stage_snapshot()->serial != old_serial && !old.classic_keeper() && !old.stage_snapshot()->classic_keeper,
+          "old list: the next stage load ends it");
+    old.set_online(OnlineRules{});
+    std::cout << "old list (a 44 state, then a stage load after " << steps << " steps): " << ms_since(t1) / 1000.0 << " s\n";
 }
 
 void run(const std::filesystem::path& data, Scenario sc) {

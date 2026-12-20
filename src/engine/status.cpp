@@ -286,7 +286,7 @@ void ModelCtrlManager::update_status(Engine& engine, ModelRam& ram) {
             st.start[0] = false;
         }
         if (timer_done(ram, now, "POISON")) {
-            if (!(engine.cheats().god && ram.is_player)) {
+            if (!(ram.is_player && engine.god_for(slot_index))) {
                 const int lost = st.poison_damage;
                 ram.hp = std::max(ram.hp - lost, 0);
             }

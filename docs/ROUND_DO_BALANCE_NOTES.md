@@ -292,8 +292,8 @@ Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hi
 ### 3.5 The user's decisions (the default is built)
 
 1. Plug Lab steps already bought (the user's Dorumon: four stats full): A, everything stays, no
-   migration (with the new rule his Dorumon is clearly stronger than a new one). B (a one-time recount from
-   `economy 1`, steps back to 0, a backup `overflow.dat.economy1`) and C (he renames the file) only on his wish.
+   migration (with the new rule the user's Dorumon is clearly stronger than a new one). B (a one-time recount from
+   `economy 1`, steps back to 0, a backup `overflow.dat.economy1`) and C (the user renames the file) only on the user's wish.
 2. The Plug Lab's strength: +5 % of the stat a step, Strength +4 % damage.
 3. The pace: a stat in about 4-5 new-player runs, a form in about 22-25 runs.
 4. The start gear Armor Board + PWR Medal stays free from run 1 (H0L counts as a new player).
@@ -458,7 +458,7 @@ Not measured: M4 (Hard and Very Hard, information for O4).
 
 The user's file (a copy; HUSER / KUSER): it loads as it is (option A), keeps its Plug Lab rows (four stats full:
 +50 % each, Strength x 1.4 damage), its records and totals; a run adds its Sim Bits to the balance and to
-earned_total (both grew by the run's 2,209) and writes `economy 2` with a `.bak` beside it. His Dorumon cleared 6 of
+earned_total (both grew by the run's 2,209) and writes `economy 2` with a `.bak` beside it. The user's Dorumon cleared 6 of
 10 human runs and 10 of 10 kite runs, the damage taken 10-20 0.35 (human) and 0.23 (kite) MaxHP a minute.
 
 ## 4. The review of revision 2 (18.11.2026)
@@ -468,7 +468,7 @@ was checked against the code and the run summaries; all eleven hold. What was do
 
 | # | Finding | Verdict | Fix |
 | --- | --- | --- | --- |
-| 1 | The user's own file under option A: his four full stats are +50 % MaxHP / MaxMP / Def. and x 1.4 damage under the percent rule; HUSER 6 of 10 clears, KUSER 10 of 10 (main: TIME UP), the damage taken 10-20 0.35 / 0.23: the complaint stays for him | holds | Gekomon asks an economy 1 file once (option B as the player's choice, 4.2); the default still changes nothing without his answer |
+| 1 | The user's own file under option A: its four full stats are +50 % MaxHP / MaxMP / Def. and x 1.4 damage under the percent rule; HUSER 6 of 10 clears, KUSER 10 of 10 (main: TIME UP), the damage taken 10-20 0.35 / 0.23: the complaint stays for the user | holds | Gekomon asks an economy 1 file once (option B as the player's choice, 4.2); the default still changes nothing without the user's answer |
 | 2 | Every write said `economy 2`: the marker option B needs vanished at the first run or purchase, a later build's 3 was lowered | holds | a write keeps the file's own number; a new profile is 2 |
 | 3 | A fully upgraded Veemon clears too rarely (M2 4 of 10, the review 0 of 6; it dies in the finale with LordKnightmon at 28-76 % of its HP) | holds | the forms' late factors (4.3) |
 | 4 | A1 and D5 only pooled: Dorumon (the user's form) and Veemon as new players clear 0-1 of 40, the career model per form gives Dorumon 14 % / 57 % and Veemon 10 % / 23 % in runs 10 / 20 (target 20 % / 45 %) | holds | the forms' late factors (4.3); the evaluation prints the clears and the career per form |

@@ -82,10 +82,21 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
     }
     if (!p.notice.empty()) ImGui::TextColored(gold, "%s", p.notice.c_str());
     ImGui::Separator();
+    if (p.in_step()) {
+        // Round 026's JT4 (join design 1.3): the row's second step in the same window; the session wrote its lines.
+        const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        ImGui::TextUnformatted(p.step_header.c_str());
+        ImGui::TextColored(p.go_to_choosable ? text : grey, "%s %s", p.step_cursor == 0 ? ">" : " ", p.go_to.c_str());
+        if (!p.enter_at.empty()) ImGui::TextColored(text, "%s %s", p.step_cursor == 1 ? ">" : " ", p.enter_at.c_str());
+        ImGui::Separator();
+        prompt_text(keyboard ? "Enter: Choose   Backspace: Back" : "{A} Choose   {B} Back");
+        ImGui::End();
+        return;
+    }
     if (ImGui::BeginTable("##rows", 6, ImGuiTableFlags_SizingFixedFit)) {
         for (std::size_t i = 0; i < p.rows.size(); ++i) {
             const auto& r = p.rows[i];
-            const bool greyed = !w::choosable(r.state);
+            const bool greyed = !online::row_openable(r); // (JT4: a *Story not here yet* row by its travel too)
             const ImVec4 colour = greyed ? grey : ImGui::GetStyleColorVec4(ImGuiCol_Text);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();

@@ -75,7 +75,8 @@ packs (the `beCountry` object and the boot Lua's prefix table,
 
 As on the GameCube, every stage has `separate/<prefix>_pack.igb` for `usa`,
 `eng`, `fra`, `ger`, `ita`, `spn` and `jpn` (94 of them with text), plus the
-`aus` / `aeu` / `ajp` packs of `stagis11`. A pack holds the stage's text objects,
+`aus` / `aeu` / `ajp` packs of `stagis11` and the `aus` pack of `stagis20` (the staff roll's form renders,
+read by `--export-web`). A pack holds the stage's text objects,
 a copy of the database tables and the stage's HUD pictures. The Lua
 scripts live in the stage packages, are the same for every language and refer
 to text by object index only.

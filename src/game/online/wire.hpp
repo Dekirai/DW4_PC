@@ -27,7 +27,10 @@
 //   u8 mask (the slots whose pads follow) | u8 event count | pads in slot
 //   order | events
 // and an event is u8 type | u16 payload length | payload:
-//   JOIN 1      u8 slot | u8 entrance point | carry (the rest)
+//   JOIN 1      u8 slot | u8 entrance point | u8 spawn | carry (the rest);
+//               spawn (protocol 55, the 0.2.6 travel): 0xFF the entrance
+//               point (walk-in, co-arrival, every join before), 0-3 next to
+//               that slot's player; other values are refused
 //   LEAVE 2     u8 slot
 //   INTENT 3    u8 slot | u8 kind (1 go without, 2 give up, 3 leave, 4 go
 //               along: I1b) | i32 argument
@@ -39,6 +42,11 @@
 //   GO 7        u8 slot | u8 point | str stage (round I1b, 19.30.7: applied like
 //               INTENT at the first membership-safe step, every GO of that step
 //               together; it expires engine::kGoExpiryTicks after its tick)
+//   STAFF 8     u32 op id | u8 slot | u8 op | i32 a | i32 b | i32 c | i32 d
+//               (protocol 55, the 0.2.6 GM tools: 22 bytes; the ops and their
+//               arguments: engine::StaffOpKind; passed to the engine at its
+//               tick, never behind a waiting membership event; the engine
+//               keeps its own queue, Engine::online_staff)
 // Unknown event types are skipped (a newer server).
 #include "dw4/engine/online_story.hpp"
 #include "pad_wire.hpp"
@@ -60,7 +68,8 @@ inline constexpr std::size_t kMaxFrame = 1u << 20;
 inline constexpr std::size_t kStateChunk = 60 * 1024; // SNAPSHOT / STATE_DATA chunks
 inline constexpr std::size_t kMaxInputPads = 32;      // INPUT: 1..32 pads
 inline constexpr std::size_t kMaxLogPads = 1200;      // LOG: 1..1200 pads
-inline constexpr std::size_t kMaxCarry = 65535 - 2;   // BARRIER / READY carry (it becomes a JOIN event with a u16 length: slot, point, carry)
+inline constexpr std::size_t kMaxCarry = 65535 - 3;   // BARRIER / READY carry (it becomes a JOIN event with a u16 length: slot, point, spawn, carry)
+inline constexpr std::uint8_t kSpawnEntrance = 0xFF;  // JOIN's spawn: the entrance point (engine::kJoinSpawnEntrance)
 inline constexpr std::size_t kMaxStage = 24;          // stage names
 inline constexpr std::uint32_t kNoTick = 0xFFFFFFFFu; // WELCOME without a last tick
 // Protocol 48 (the READY check of a join from a checkpoint, SEAMLESS.md
@@ -115,7 +124,11 @@ enum class Type : std::uint8_t {
     choice = 0x19,
     // protocol 49 (round I1a, 19.18): the host's or staff's instance change
     instance_op = 0x1B,
+    party_op = 0x1D,    // release 0.2.6: the small party's invite, accept, decline, leave, promote, remove (never sealed)
     report = 0x1E,      // round I1b (moderation): *Report player* from the player card
+    // protocol 55 (release 0.2.6, SEAMLESS.md 6.3 "Round 026")
+    chat_send = 0x1F,   // a chat line or command typed in the game (never sealed)
+    staff_done = 0x20,  // the client's report of a staff operation it applied
     // server -> client (0x80-0xBF)
     welcome = 0x80,
     sealed = 0x81,
@@ -142,10 +155,18 @@ enum class Type : std::uint8_t {
     world_notice = 0x96,
     member_info = 0x97,
     // round I1b's go along (19.30.5, 19.18): a go-along offer for this member
+    // release 0.2.6: the receiver's party and its open invite (presentation only)
+    party_state = 0x9A,
     offer = 0x9B,
     // protocol 50 (round I1b's integration, W7e): upload the visit's load
     // snapshot now (its uploader left before it was complete)
     snapshot_ask = 0x9C,
+    // protocol 55 (release 0.2.6, SEAMLESS.md 6.3 "Round 026"): a chat line (presentation only), the answer to a
+    // CHAT_SEND, a staff operation (the STAFF event's payload) straight to a
+    // member in a hub or UI stage
+    chat = 0x9D,
+    chat_result = 0x9E,
+    staff_op = 0x9F,
 };
 const char* type_name(Type type) noexcept;
 
@@ -166,6 +187,7 @@ struct Writer {
     void i32(std::int32_t v) { u32(std::uint32_t(v)); }
     void f32(float v);
     void str8(std::string_view v);
+    void text16(std::string_view v); // protocol 55 (chat): u16 length + UTF-8 (valid, at most kChatMaxTextBytes)
     void blob(std::span<const std::uint8_t> v);
     void raw(std::span<const std::uint8_t> v) { out.insert(out.end(), v.begin(), v.end()); }
     void pad(const WirePad& p);
@@ -183,6 +205,7 @@ struct Reader {
     std::int32_t i32() { return std::int32_t(u32()); }
     float f32();
     std::string str8(std::size_t limit = 255);
+    std::string text16(std::size_t limit); // protocol 55 (chat): u16 length + strict UTF-8, at most `limit` bytes
     std::vector<std::uint8_t> blob(std::size_t limit = kMaxFrame * 16);
     std::vector<std::uint8_t> rest();
     WirePad pad();
@@ -229,7 +252,12 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 // stamped only by a relay with World:TestHooks / World:TestGoHook on; only
 // development builds apply it (TestHook), every other build skips it like an
 // unknown event (the scenarios run development builds only).
-enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, test = 0xF0 };
+// 8 (protocol 55, release 0.2.6, SEAMLESS.md 6.3 "Round 026"): STAFF, a staff
+// operation of 22 bytes (the GM tools, step GM3a; the designs' "23" miscounts
+// the fields: 4 + 1 + 1 + 4 * 4). JOIN gains u8 spawn after
+// the entrance point with the join teleport lane.
+enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, test = 0xF0 };
+inline constexpr std::size_t kStaffEventBytes = 22;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
 // stage group (argument = hook | value << 8; a relay without World:TestHooks
 // ignores it).
@@ -247,8 +275,11 @@ constexpr std::int32_t kGoEndedArgument = -1;
 enum class TestHook : std::uint8_t { defeat = 1, busy = 2, mat = 3 };
 // HOME's reason (19.6.5).
 enum class HomeReason : std::uint8_t { leave = 1, ended = 2, removed = 3, staff = 4 };
-// JOIN_REQ's kind (protocol 49): a JOIN, a HOME (`slot` holds the mask) or a GO (I1b).
-enum class JoinKind : std::uint8_t { join = 1, home = 2, go = 3 };
+// JOIN_REQ's kind (protocol 49): a JOIN, a HOME (`slot` holds the mask) or a GO (I1b);
+// 4 staff (protocol 55, SEAMLESS.md 6.3 "Round 026"): GM ops for a group its
+// leader leads alone, as HOME (`slot` holds the leader's mask; SEALED(J)
+// brings the STAFF events and LEAD_FROM J + 1).
+enum class JoinKind : std::uint8_t { join = 1, home = 2, go = 3, staff = 4 };
 // BARRIER_OK's arrival (protocol 49): how this barrier put the member into an
 // instance (the toasts of 19.5.6).
 enum class Arrival : std::uint8_t { none = 0, new_instance = 1, auto_join = 2, co_arrival = 3, guest_new = 4 };
@@ -308,6 +339,14 @@ struct Event {
     std::uint8_t reason{};              // HOME: HomeReason
     std::string stage;                  // GO: the target stage
     std::uint8_t hook{};                // TEST: TestHook (argument: its value)
+    // STAFF (protocol 55, the GM tools; `slot` the target): the server's op
+    // id, the op (engine::StaffOpKind) and its arguments a..d.
+    std::uint32_t staff_id{};
+    std::uint8_t staff_op{};
+    std::array<std::int32_t, 4> staff_args{};
+    // JOIN: the spawn (protocol 55, the 0.2.6 travel): kSpawnEntrance the
+    // entrance point, 0-3 next to that slot's player.
+    std::uint8_t spawn = kSpawnEntrance;
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -652,15 +691,21 @@ struct StateData {
 // INSTANCE_INFO: u32 wid (0: the member is home; the rest empty) | u32 host |
 // u8 visibility | settings | str area | str story label | u8 n + n x (u32
 // member | str stage | u16 level | u8 flags: 1 connected, 2 lagging, 4 staff,
-// 8 host, 16 in the receiver's stage group) | u8 seats taken | u8 held | u8
-// reserved | u16 grace seconds left | u8 own role (0 host, 1 guest, 2 staff
-// playing, 3 spectator).
+// 8 host, 16 in the receiver's stage group | u8 slot) | u8 seats taken | u8
+// held | u8 reserved | u16 grace seconds left | u8 own role (0 host, 1 guest,
+// 2 staff playing, 3 spectator).
+// Release 0.2.6 (protocol 55, owner decision 19.12): a row's slot is the
+// member's slot in the receiver's own stage group, 0xFF (no_slot) when it is
+// in another one or the relay has not sent the receiver every JOIN, LEAVE,
+// HOME and GO of that slot yet (SEAMLESS.md 12); 4-254 are refused.
 struct InstanceMember {
     std::uint32_t member{};
     std::string stage;
     std::uint16_t level{};
     std::uint8_t flags{};
+    std::uint8_t slot = 0xFF;
     static constexpr std::uint8_t connected = 1, lagging = 2, staff = 4, host = 8, same_group = 16;
+    static constexpr std::uint8_t no_slot = 0xFF;
     bool operator==(const InstanceMember&) const = default;
 };
 enum class Role : std::uint8_t { host = 0, guest = 1, staff = 2, spectator = 3 };
@@ -732,14 +777,159 @@ struct InstanceOp {
     InstanceOpKind op{};
     std::uint32_t argument{};
 };
-// REPORT (client, round I1b): u32 member (the reported one) | u8 reason (1 griefing, 2 cheating, 3 name, 4 other) | u32 wid (the
-// instance both share, 0 none). The relay answers with WORLD_NOTICE 14.
-enum class ReportReason : std::uint8_t { griefing = 1, cheating = 2, name = 3, other = 4 };
+// REPORT (client, round I1b): u32 member (the reported one) | u8 reason (1 griefing, 2 cheating, 3 name, 4 other; protocol 55: 5
+// offensive chat) | u32 wid (the instance both share, 0 none). The relay answers with WORLD_NOTICE 14.
+enum class ReportReason : std::uint8_t { griefing = 1, cheating = 2, name = 3, other = 4, chat = 5 };
 struct Report {
     std::uint32_t member{};
     ReportReason reason{ReportReason::other};
     std::uint32_t wid{};
 };
+// ---- Protocol 55 (release 0.2.6): the chat (SEAMLESS.md 6.3 "Round 026"; the
+// server's ChatMessages.cs, golden bytes shared with
+// WireGoldenTests.Chat_messages_have_the_pinned_layout). Presentation only:
+// none of these frames enters the sealed record (SEALED, LIVE, the log,
+// snapshots, the tick state, NETFP). A chat text is u16 length + UTF-8
+// (strict, at most kChatMaxTextBytes); names are str (printable ASCII).
+//
+// CHAT_SEND (client): u32 req (a random id per line, kept when the line is
+// sent again after a reconnect: a command's idempotence key) | u8 channel |
+// str target (the whisper's name, else empty; at most 20) | text.
+// CHAT (server): u8 channel | u8 flags | u32 sender member (0 for system,
+// notice and warn lines) | str sender name | str other name (the whisper
+// echo's target) | text.
+// CHAT_RESULT (server): u32 req | u8 result | u32 seconds (a mute's rest, a
+// wait; else 0) | str name (the whisper's target, lower case, for "not
+// available"). Every CHAT_SEND gets exactly one, after the own line's echo or
+// a command's system lines.
+enum class ChatSendChannel : std::uint8_t {
+    say = 0,      // the place's channel: the lobby at home, the room (the stage) elsewhere
+    instance = 1,
+    party = 2,
+    whisper = 3,
+    notice = 4,   // admins only (the relay checks the role)
+    command = 5,  // a raw "/..." line the client does not handle itself
+    global = 6    // every connected member (the chat design's Addendum G; only /g sends here)
+};
+enum class ChatChannel : std::uint8_t {
+    lobby = 0, room = 1, instance = 2, party = 3,
+    whisper_from = 4, // a whisper to this member (sender name: who whispered)
+    whisper_to = 5,   // the own whisper's echo (other name: to whom)
+    system = 6,       // the relay's own line (a command's answer); sender 0, no name
+    notice = 7,       // an admin's notice to every connected member
+    warn = 8,         // a moderator's warning to one player
+    global = 9        // a Global line (Addendum G): every connected member reads it
+};
+enum class ChatResultCode : std::uint8_t {
+    done = 0, muted = 1, too_fast = 2, repeated = 3, length = 4, not_available = 5, not_here = 6, not_allowed = 7,
+    refused_word = 8, busy = 9, characters = 10
+};
+inline constexpr std::size_t kChatLineChars = 120;    // a line's characters (code points) after cleaning
+inline constexpr std::size_t kChatCommandChars = 200; // a command line's
+inline constexpr std::size_t kChatNoticeChars = 100;  // a notice's
+inline constexpr std::size_t kChatMaxTextBytes = 800; // the wire's ceiling for a text field (a longer one is a protocol error)
+inline constexpr std::size_t kChatNameChars = 20;     // a user name (^[a-z0-9_-]{3,20}$)
+inline constexpr std::size_t kChatNameBytes = 64;     // CHAT's and CHAT_RESULT's name fields
+inline constexpr std::uint32_t kChatMuteNoEnd = 0xFFFFFFFFu; // CHAT_RESULT muted's seconds of a mute without an end
+struct ChatSend {
+    std::uint32_t req{};
+    ChatSendChannel channel{};
+    std::string target;
+    std::string text;
+    bool operator==(const ChatSend&) const = default;
+};
+struct Chat {
+    ChatChannel channel{};
+    std::uint8_t flags{};
+    std::uint32_t sender{};
+    std::string sender_name, other, text;
+    // flags (set by the relay; the client never claims them): the sender is
+    // staff (the name in gold), the receiver's friend, in its party; the
+    // receiver's own line; the word filter masked a word (dashes).
+    static constexpr std::uint8_t staff = 1, friend_ = 2, party = 4, own = 8, masked = 16;
+    bool operator==(const Chat&) const = default;
+};
+struct ChatResult {
+    std::uint32_t req{};
+    ChatResultCode result{}; // (a code of a later server passes as it came)
+    std::uint32_t seconds{};
+    std::string name;
+    bool operator==(const ChatResult&) const = default;
+};
+// ---- Protocol 55 (release 0.2.6): the GM tools' messages (SEAMLESS.md 6.3
+// "Round 026"; the server's StaffMessages.cs, golden bytes shared with
+// StaffDeliveryTests.The_STAFF_event_STAFF_OP_and_STAFF_DONE_have_the_engines_bytes).
+// STAFF_OP (server): inst | visit | the STAFF event's 22 bytes (op id u32 |
+// slot u8 | op u8 | a..d i32): a GM op straight to a member whose stage
+// group is a hub or UI stage (solo, never logged); applied only in that
+// instance and visit, else answered moved.
+// STAFF_DONE (client): u32 op id | u8 result (engine::StaffResult) | u8
+// where (engine::StaffWhere) | i32 value (10 bytes): what the own engine did
+// with an op of the own slot (a STAFF event's or a STAFF_OP's), moved too.
+struct StaffOpMsg {
+    std::uint32_t inst{}, visit{};
+    std::uint32_t id{};
+    std::uint8_t slot{}, op{};
+    std::array<std::int32_t, 4> args{};
+    bool operator==(const StaffOpMsg&) const = default;
+};
+struct StaffDoneMsg {
+    std::uint32_t id{};
+    std::uint8_t result{}, where{};
+    std::int32_t value{};
+    bool operator==(const StaffDoneMsg&) const = default;
+};
+
+// ---- Protocol 55 (release 0.2.6): the small party (the chat design 6;
+// SEAMLESS.md 6.3 "Round 026"; the server's PartyMessages.cs, golden bytes
+// shared with WireGoldenTests.Party_messages_have_the_pinned_layout). Relay
+// memory only and presentation only: neither frame enters the sealed record.
+//
+// PARTY_OP (client): u8 op | u32 argument | str name. Invite: the member id
+// from the card and an empty name, or 0 and the typed name (at most 20);
+// accept / decline: PARTY_STATE's invite id; leave: 0; promote / remove: a
+// row's member id. Anything else is a protocol error (the relay closes the
+// link). The answers are CHAT system lines.
+// PARTY_STATE (server): u32 party (0: none) | u8 count (0-4; 0 exactly when
+// party is 0) | rows in the order the members joined (member u32, name str,
+// stage str (at most 16, empty while offline), wid u32, level u16, hp u16,
+// hp max u16, flags u8) | the receiver's oldest open invite: u32 invite (0:
+// none, and then the rest 0 / empty), u32 from member, str from name, u8
+// size (members of the party it joins), u8 seconds left. The whole state
+// each time (also an empty one at every connect): the client replaces its
+// own with it.
+enum class PartyOpKind : std::uint8_t { invite = 1, accept = 2, decline = 3, leave = 4, promote = 5, remove = 6 };
+struct PartyOp {
+    PartyOpKind op{};
+    std::uint32_t argument{};
+    std::string name;
+    bool operator==(const PartyOp&) const = default;
+};
+struct PartyRow {
+    std::uint32_t member{};
+    std::string name, stage;
+    std::uint32_t wid{};
+    std::uint16_t level{}, hp{}, hp_max{};
+    std::uint8_t flags{};
+    static constexpr std::uint8_t leader = 1, connected = 2, you = 4, known_flags = leader | connected | you;
+    bool operator==(const PartyRow&) const = default;
+};
+struct PartyState {
+    std::uint32_t party{};
+    std::vector<PartyRow> rows;
+    std::uint32_t invite{}, invite_from{};
+    std::string invite_from_name;
+    std::uint8_t invite_size{}, invite_seconds{};
+    bool operator==(const PartyState&) const = default;
+};
+inline constexpr std::size_t kPartyMaxMembers = 4;
+inline constexpr std::size_t kPartyStageChars = 16;
+
+// A UTF-8 text's code points; nullopt for an invalid sequence (an overlong
+// form, a surrogate, above U+10FFFF, a cut sequence), as .NET's strict decoder.
+std::optional<std::u32string> decode_utf8(std::string_view text);
+std::string encode_utf8(std::u32string_view text);
+
 struct Ping {          // u32 nonce | u64 server time ms | i16 arrival margin ms (p0.1) | u8 suggested delay
     std::uint32_t nonce{};
     std::uint64_t server_time_ms{};
@@ -809,6 +999,15 @@ std::vector<std::uint8_t> encode(const WorldNotice&);
 std::vector<std::uint8_t> encode(const MemberInfo&);
 std::vector<std::uint8_t> encode(const InstanceOp&);
 std::vector<std::uint8_t> encode(const Report&);
+std::vector<std::uint8_t> encode(const ChatSend&);
+std::vector<std::uint8_t> encode(const Chat&);
+std::vector<std::uint8_t> encode(const ChatResult&);
+std::vector<std::uint8_t> encode(const StaffOpMsg&);
+std::vector<std::uint8_t> encode(const StaffDoneMsg&);
+// Throw on the forms the relay refuses (an op outside 1-6, both or neither of
+// member and name, a field the op does not take; PARTY_STATE's rules).
+std::vector<std::uint8_t> encode(const PartyOp&);
+std::vector<std::uint8_t> encode(const PartyState&);
 std::vector<std::uint8_t> encode(const Offer&);
 std::vector<std::uint8_t> encode(const Ping&);
 std::vector<std::uint8_t> encode(const NetStat&);
@@ -857,6 +1056,14 @@ WorldNotice decode_world_notice(std::span<const std::uint8_t>);
 MemberInfo decode_member_info(std::span<const std::uint8_t>);
 InstanceOp decode_instance_op(std::span<const std::uint8_t>);
 Report decode_report(std::span<const std::uint8_t>);
+ChatSend decode_chat_send(std::span<const std::uint8_t>);
+Chat decode_chat(std::span<const std::uint8_t>);
+ChatResult decode_chat_result(std::span<const std::uint8_t>);
+// Throws on another length and on a slot above 3 (as the STAFF event).
+StaffOpMsg decode_staff_op(std::span<const std::uint8_t>);
+StaffDoneMsg decode_staff_done(std::span<const std::uint8_t>);
+PartyOp decode_party_op(std::span<const std::uint8_t>);
+PartyState decode_party_state(std::span<const std::uint8_t>);
 Offer decode_offer(std::span<const std::uint8_t>);
 Ping decode_ping(std::span<const std::uint8_t>);
 NetStat decode_netstat(std::span<const std::uint8_t>);

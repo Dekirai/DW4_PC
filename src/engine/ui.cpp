@@ -791,6 +791,9 @@ void SelectCtrlManager::update(Engine& engine) {
         // outside the member's scope; its sounds are the member's own all the
         // same, SEAMLESS.md 5.3.)
         const SoundManager::OwnSounds own(sounds, Engine::own_copy_slot(ram.info_name));
+        // (Far sounds: the exit prompt of a member, hidden in the others'
+        // pictures, is that member's window; every other cursor the instance's.)
+        const Engine::OriginScope origin(engine, Engine::prompt_window(ram.info_name) ? Engine::own_window_origin(ram.index) : SoundOrigin{});
         if (trace && (ram.state != ram.traced_state || ram.sub != ram.traced_sub)) {
             engine.log("select " + ram.info_name + " state " + std::to_string(ram.state) + "/" + std::to_string(ram.sub) +
                        " frame " + std::to_string(engine.frame()));

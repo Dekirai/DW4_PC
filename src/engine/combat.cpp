@@ -706,11 +706,7 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
     auto& player = sys->players[std::size_t(slot)];
     auto& stats = player.stats;
     const int level = stats.level;
-    int limit;
-    if (level <= 36) limit = level * 30;
-    else if (level <= 107) limit = level * 20 + 360;
-    else if (level <= 227) limit = level * 10 + 1430;
-    else limit = level * 8 + 1884;
+    const int limit = GameSystem::skill_limit(level);
     const int group = kind / 10000;
     const bool technique = group == 4 || group == 8 || group == 9;
     const int skill_type = std::clamp(technique ? database(engine, "pcTech", technique_row(player, kind), "SKILL") : stats.weapon_skill_no, 0, 8);
@@ -790,6 +786,8 @@ void GameSystem::create_player(Engine& engine, int slot) {
     }
     if (const char* bits = std::getenv("DW4_BITS")) player.bits = std::clamp(std::atoi(bits), 0, 9999999);
     if (const char* xdata = std::getenv("DW4_XDATA")) player.xdata = std::clamp(std::atoi(xdata), 0, 9999);
+    // DW4_BOXES=n: the loot boxes a test run has opened (PlayerSlot::boxes_opened, record bytes 1-3: the next box is No. n + 1).
+    if (const char* boxes = std::getenv("DW4_BOXES")) player.boxes_opened = std::uint32_t(std::clamp(std::atol(boxes), 0L, 0xFFFFFFL));
     // DW4_DISKS=record:count,...: disks for test runs.
     if (const char* extra = std::getenv("DW4_DISKS")) {
         for (const char* at = extra; *at;) {
@@ -1045,7 +1043,7 @@ void GameSystem::store_bit_chip(int slot) {
 void GameSystem::change_hp(Engine& engine, int slot, int delta) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     if (player.hp == 0) return;
-    if (delta < 0 && engine.cheats().god) return;
+    if (delta < 0 && engine.god_for(slot)) return;
     player.hp = std::clamp(player.hp + delta, 0, player.max_hp);
     if (auto* models = engine.get<ModelCtrlManager>())
         if (auto* model = models->find(player.digimon, slot)) model->hp = player.hp;
@@ -1218,28 +1216,58 @@ bool GameSystem::weapon_usable(Engine& engine, int slot, int species, int except
     return false;
 }
 
+namespace {
+// weapon_equippable's test of one device for the player's current form.
+bool equippable(const DatabaseManager& db, const GameSystem::PlayerSlot& player, const ItemDevice& d) {
+    if (d.type != 0 || d.record == 276) return false;
+    const int species = player.stats.species;
+    const auto soubi = std::uint32_t(db.number("weapon", d.record, "SOUBI").value_or(0));
+    const int skill = db.number("weapon", d.record, "SKILL").value_or(0);
+    const int need = db.number("weapon", d.record, "SKILLPOINT").value_or(0);
+    return species >= 0 && species < 32 && (soubi & (1u << species)) != 0 && skill >= 0 &&
+           skill < int(player.stats.skill.size()) && player.stats.skill[std::size_t(skill)] >= need;
+}
+} // namespace
+
 bool GameSystem::weapon_equippable(Engine& engine, int slot, int index) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     const auto* d = player.device(index);
     auto* db = engine.get<DatabaseManager>();
-    if (!d || !db || d->type != 0 || d->record == 276) return false;
-    const int species = player.stats.species;
-    const auto soubi = std::uint32_t(db->number("weapon", d->record, "SOUBI").value_or(0));
-    const int skill = db->number("weapon", d->record, "SKILL").value_or(0);
-    const int need = db->number("weapon", d->record, "SKILLPOINT").value_or(0);
-    return species >= 0 && species < 32 && (soubi & (1u << species)) != 0 && skill >= 0 &&
-           skill < int(player.stats.skill.size()) && player.stats.skill[std::size_t(skill)] >= need;
+    return d && db && equippable(*db, player, *d);
+}
+
+bool GameSystem::device_equippable(Engine& engine, int slot, const ItemDevice& device) const {
+    auto* db = engine.get<DatabaseManager>();
+    return db && equippable(*db, players[std::size_t(std::clamp(slot, 0, 3))], device);
 }
 
 bool GameSystem::device_may_leave(Engine& engine, int slot, int index) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
-    const auto* d = player.device(index);
+    if (!player.device(index) || !engine.get<DatabaseManager>()) return false;
+    const int leaving[1] = {index};
+    return folder_change_allowed(engine, slot, leaving, -1, ItemDevice{});
+}
+
+bool GameSystem::folder_change_allowed(Engine& engine, int slot, std::span<const int> leaving, int changed_index,
+                                       const ItemDevice& changed) const {
+    const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto* db = engine.get<DatabaseManager>();
-    if (!d || !db) return false;
-    if (d->type != 0) return true;
+    if (!db) return false;
+    const int n = int(player.devices.size());
+    std::vector<bool> gone(std::size_t(n), false);
+    bool weapon = false;
+    for (const int index : leaving) {
+        if (index < 0 || index >= n) return false;
+        gone[std::size_t(index)] = true;
+        weapon = weapon || player.devices[std::size_t(index)].type == 0;
+    }
+    const bool change = changed_index >= 0 && changed_index < n && !gone[std::size_t(changed_index)];
+    if (change) weapon = weapon || player.devices[std::size_t(changed_index)].type == 0 || changed.type == 0;
+    if (!weapon) return true; // (only weapons are ruled)
+    auto after = [&](int i) -> const ItemDevice& { return change && i == changed_index ? changed : player.devices[std::size_t(i)]; };
     // 1. The current form keeps a weapon it can equip now.
     bool kept = false;
-    for (int i = 0; i < int(player.devices.size()) && !kept; ++i) kept = i != index && weapon_equippable(engine, slot, i);
+    for (int i = 0; i < n && !kept; ++i) kept = !gone[std::size_t(i)] && equippable(*db, player, after(i));
     if (!kept) return false;
     // 2. No form loses the last folder weapon it could use (WEAPONEQUIPCHECK,
     // weapon_usable: the Digi-Lab lets a form be chosen only with one). Each
@@ -1247,15 +1275,20 @@ bool GameSystem::device_may_leave(Engine& engine, int slot, int index) const {
     // current ones), and a form not reached yet has 1 in every skill
     // (8036EB0C): so a weapon every form can wield at skill 1 stays (the start
     // weapons: SOUBI 0000FFFF, SKILLPOINT 0) until others cover those forms.
-    std::vector<WeaponNeed> needs;
-    needs.reserve(player.devices.size());
-    for (const auto& w : player.devices) needs.emplace_back(*db, w);
+    // A form that could use one before must still have one after.
+    std::vector<WeaponNeed> before, now;
+    before.reserve(std::size_t(n));
+    now.reserve(std::size_t(n));
+    for (int i = 0; i < n; ++i) {
+        before.emplace_back(*db, player.devices[std::size_t(i)]);
+        if (!gone[std::size_t(i)]) now.emplace_back(*db, after(i));
+    }
     for (int species = 0; species < 16; ++species) {
         const auto& skills = player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)];
-        if (!needs[std::size_t(index)].fits(species, skills)) continue;
-        bool other = false;
-        for (std::size_t i = 0; i < needs.size() && !other; ++i) other = int(i) != index && needs[i].fits(species, skills);
-        if (!other) return false;
+        auto any = [&](const std::vector<WeaponNeed>& list) {
+            return std::any_of(list.begin(), list.end(), [&](const WeaponNeed& w) { return w.fits(species, skills); });
+        };
+        if (any(before) && !any(now)) return false;
     }
     return true;
 }

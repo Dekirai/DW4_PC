@@ -28,6 +28,13 @@ __pycache__/
 *.sav
 *.gci
 *.png
+# The website's game data export (--export-web): the owner's own disc, never in the repository.
+game_data.json
+stat_check.json
+preview.html
+/web_export/
+# ...except the website's own home-screen icon, drawn by tools/icon/make_icon.py (no game data).
+!/server/DW4Online/src/DW4Online.Web/Assets/img/touch-180.png
 *.bmp
 *.dds
 *.wav

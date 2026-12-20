@@ -10,6 +10,7 @@
 
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
+#include "hud_next_level.hpp"
 #include "interpolation.hpp"
 #include "menu_ops.hpp"
 #include "movie_decoder.hpp"
@@ -88,6 +89,9 @@ struct PictureState {
     // address).
     std::vector<engine::DrawItem> ghost_items;
     engine::ShadowFrame ghost_shadow;
+    // A picture's list with the HUD's Next LV lines in (present_scene's copy
+    // of the list it presents, hud_next_level.hpp; empty while none shows).
+    std::vector<engine::DrawItem> hud_items;
     // The engine's documents as last handed to the renderer for texture
     // streaming (a digest of their addresses; note_stage).
     std::uint64_t documents_digest{};
@@ -232,8 +236,13 @@ struct HostView {
     std::chrono::steady_clock::time_point pass_started;
 
     // The name tags' mode (settings.ini [hud]; test runs: DW4_LABELS, all
-    // with DW4_TRACE_LABELS, else off).
-    LabelMode label_mode() const;
+    // with DW4_TRACE_LABELS, else off), online never over the own player
+    // (`online`: the engine's online rules are on, effective_label_mode).
+    LabelMode label_mode(bool online) const;
+    // Where the HUD's Next LV line shows (settings.ini [hud] next_level,
+    // online by default; test runs: DW4_NEXT_LEVEL, else off).
+    NextLevelMode next_level_mode() const;
+    NextLevelHud next_level; // the lines' font check and laid-out glyphs
     // Smooth motion draws between the previous step and this one.
     bool smooth_blending() const;
     // The family a player's prompts show now (0..3): settings.ini [gamepad]
@@ -411,6 +420,8 @@ void settings_graphics_section(HostView& view, const TexturePackPanel& panel);
 void settings_audio_section(HostView& view);
 // `discord_status`: DiscordPresence::status(), "off" without one.
 void settings_presence_section(HostView& view, const char* discord_status);
+// The online chat's [chat] rows (the console menu's F1 > Online > Chat).
+void settings_chat_section(HostView& view);
 void settings_keyboard_section(HostView& view);
 void settings_controllers_section(HostView& view);
 // ---- The menus' size (settings.hpp ui_scale_factor)

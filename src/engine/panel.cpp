@@ -64,6 +64,7 @@ void PanelManager::open(PanelRam& ram, int kind) {
 
 bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, Packet& packet) {
     auto& ram = static_cast<PanelRam&>(base);
+    const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index)); // (far sounds, SEAMLESS.md 5.3)
     static const char* const names[] = {"GENERATEITEM", "GENERATEWAZA", "GENERATESTAT", "GENEEMGHEAL", "ISCHECK", "REMOVE",
                                         "NOGATEDISK", "NOHEALING", "NOPARAUP", "NOCURELING", "ISRUN"};
     int id = -1;
@@ -384,6 +385,7 @@ void PanelManager::update(Engine& engine) {
     for (auto& owned : rams_) {
         auto& ram = *owned;
         if (!ram.running) continue;
+        const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index)); // (far sounds, SEAMLESS.md 5.3)
         auto& list = ram.lists[std::size_t(ram.kind)];
         const auto& pad = engine.pads()[std::size_t(std::clamp(ram.index, 0, 3))];
         const auto trigger = pad.buttons.trigger;

@@ -12,10 +12,12 @@
 #include "dw4/sfp.hpp"
 #include "dw4/sndf.hpp"
 
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <limits>
 #include <random>
+#include <span>
 #include <map>
 #include <memory>
 #include <optional>
@@ -60,6 +62,10 @@ ItemDevice roll_item_device(int table, int record, int level);
 Vec3f device_color(const ItemDevice& device);
 // The database table of a device kind: weapon, armor1, armor2, abChip.
 const char* device_table(const ItemDevice& device);
+class DatabaseManager;
+// 803B08F8: a device's shop price. HANBAI (buy) adds 100 per value point,
+// KAITORI (sell) 25; weapons and Cores add a Mods bonus.
+int device_price(const DatabaseManager& db, const ItemDevice& device, bool buy);
 // 802EDC54: a floating number (0 damage, 1 EXP, 2 heal, 3 player damage,
 // 4 bits) rising from a world position.
 void show_number(Engine& engine, int kind, int value, const Vec3f& position);
@@ -175,6 +181,9 @@ public:
     // picture does not cut, and every other new slot starts with the first
     // run of SETBOXCAMERA (a direct cut to its box).
     void set_player_cameras(Engine& engine, std::uint8_t before, std::uint8_t after, std::uint8_t heirs);
+    // Whether the slot's picture is a demo viewer's, a scene every member
+    // watches, not its own (or the shared) box camera (presentation).
+    bool demo_picture(int slot) const;
     // A hash of every slot's box state (the membership lane's net
     // fingerprint; not in Engine::fingerprint).
     std::uint64_t player_box_hash() const;
@@ -390,6 +399,28 @@ public:
     };
     void keep_output_sounds(bool keep) { keep_output_ = keep; }
     std::vector<OutputSound> take_output_sounds() { return std::exchange(output_sounds_, {}); }
+    // Far sounds (sound_origins.cpp, SEAMLESS.md 5.3): online outside the hub
+    // stages a sound effect or voice with a source in the stage plays on this
+    // machine only while its source is in this machine's picture (a margin at
+    // the edges, a short fade), unless the listener caused it or it happens
+    // to him; another member's own window (quick panel, exit prompt) is not
+    // heard at all. Once a step, after the managers: every running sound
+    // follows its source. Presentation only.
+    void follow_sounds(Engine& engine);
+    // Whether a sphere is in the picture `camera` shows (`widen`: the x scale
+    // of the widescreen picture, Engine::picture_widen), up to `margin` half
+    // pictures past its edges.
+    static bool in_picture(const FrameCamera& camera, float widen, const Vec3f& centre, float radius, float margin);
+    // The sounds followed now (tests, traces): the play id, whether this
+    // machine's output wants it, and the level of its last AX frame (0..1).
+    struct FollowedSound {
+        std::uint64_t serial{};
+        std::vector<SoundOrigin> origins;
+        Vec3f point{};       // of the first origin with a place
+        bool wanted = true;
+        float level = 1.0f;
+    };
+    std::vector<FollowedSound> followed_sounds() const;
     // Online: the sounds started while it lives belong to the member `slot`
     // (-1 changes nothing). A member's own copies of the window models and
     // cursors update outside its scene scope (ModelCtrlManager's sound
@@ -615,6 +646,37 @@ private:
     // scope; -1 the instance's, always offline).
     int sound_owner(const Engine& engine) const;
     int own_slot_ = -1; // OwnSounds
+    // Far sounds (presentation): the sounds started with an origin, by play
+    // id; a sound without an entry plays at full level.
+    struct FollowedOrigin {
+        SoundOrigin origin;
+        std::uint32_t life{};   // ModelRam::life of the model at the start
+        bool gone{};            // the model ended its life: the sound stays where it was
+        bool located{};
+        Vec3f offset{}, point{}; // the source's middle in the model's space and in the world
+        float radius{};
+    };
+    struct Followed {
+        std::string name;
+        std::vector<FollowedOrigin> origins; // several: sounds of one name within the repeat lock
+        std::uint64_t frame{};  // the engine frame it started in
+        std::uint64_t seen{};   // the last one the game or the audio's copy held it
+        bool wanted = true;     // this machine plays it
+        bool fresh = true;      // not mixed yet: the level starts at its goal, without a fade
+        float from = 1.0f, level = 1.0f; // of the AX frame being mixed: its first and last sample
+    };
+    std::map<std::uint64_t, Followed> followed_;
+    // A sound effect started, or was refused by the repeat lock of a sound of
+    // that name that just started (the two are one sound from two sources).
+    void follow_started(Engine& engine, std::uint64_t serial, const std::string& name);
+    void follow_refused(Engine& engine, const std::string& name, int owner);
+    void locate(Engine& engine, FollowedOrigin& followed) const;
+    void step_levels(); // once per AX frame, before the voices
+    // The levels of a sound in the AX frame being mixed (1, 1 when it is not followed).
+    std::pair<float, float> followed_level(std::uint64_t serial) const {
+        const auto found = followed_.empty() ? followed_.end() : followed_.find(serial);
+        return found == followed_.end() ? std::pair(1.0f, 1.0f) : std::pair(found->second.from, found->second.level);
+    }
     // 802F5828: a BGM or ambience start on its channel (0 while the channel
     // still runs: it fades out first).
     std::uint64_t start_bgm_env(Engine& engine, const std::string& name, const SoundData& data);
@@ -1464,6 +1526,10 @@ public:
     void clear_stage(Engine& engine) override { (void)engine; rams_.clear(); }
     bool command(Engine& engine, Ram& ram, std::string_view command, Packet& packet) override;
     void update(Engine& engine) override;
+    // The digit geometry's node of a RAM (name such as "lvnm", index the
+    // player slot), null without: the host finds the HUD level's draw item by
+    // it (the Next LV line, presentation only; read only).
+    const Node* geometry_node(std::string_view name, int index) const;
 
 private:
     struct NumberRam : Ram {
@@ -1640,6 +1706,7 @@ private:
             int airborne{};
         };
         std::vector<Watch> watch;
+        std::uint8_t struck{}; // presentation: the members that struck this wave's enemies (far sounds, SEAMLESS.md 5.3)
     };
     int spawn(Engine& engine, GeneRam& ram, int count);
     void refresh(Engine& engine, GeneRam& ram, bool last_pass = false);
@@ -2008,7 +2075,17 @@ public:
         // The status work's named RAM timers (POISON, SLEEP, STUN, BIND,
         // ATKDOWN, ...; 8031DE44 / 8031E238 / 8031E8BC) on the world clock.
         std::map<std::string, NodeTimer, std::less<>> named_timers;
+        // Presentation (far sounds, SEAMLESS.md 5.3; in no state): the
+        // members whose script run, strike or technique started the current
+        // sequence, the members that struck this life of the model, and the
+        // lives so far (GENERATE).
+        std::uint8_t sound_members{}, struck{};
+        std::uint32_t life{};
     };
+    // Where the sounds of this model come from and whose they are (online,
+    // presentation): the model itself, for the member that it is, shoots for
+    // or whose run started its sequence; a window model has no place.
+    SoundOrigin sound_origin(const ModelRam& ram) const;
 
     const ModelRam* player(int index) const;
     ModelRam* find(std::string_view name, int index);
@@ -2409,6 +2486,12 @@ public:
     struct PlayerSlot {
         bool joined{};
         std::uint32_t unique{};        // UNIQUE: the character's id on the card
+        // The loot boxes this character has opened (0.2.6; record bytes 1-3,
+        // save::Record::boxes_opened). It travels with the slot (snapshot
+        // 45, the tick state, the online carry) so that a box's content, a
+        // pure function of the character and this number, rolls back with
+        // the bits and the item it bought.
+        std::uint32_t boxes_opened{};
         std::u16string name;           // PLAYERNAME as entered (full-width forms, at most 8)
         std::string digimon = "p_agumon";
         std::array<std::string, 3> weapons{};
@@ -2535,6 +2618,18 @@ public:
     // other device always. The original's own rules (equipped devices stay,
     // prices, ISJYOUDO) are checked where they were.
     bool device_may_leave(Engine& engine, int slot, int index) const;
+    // The same rule for a folder that changes in more than one place
+    // (FUSION_LOOTBOX 3.3, weapon fusion: four leave, one changes): the
+    // folder indices `leaving` go and the device at `changed_index` (-1:
+    // none) becomes `changed`; allowed while (1) the current form keeps a
+    // weapon it can equip now and (2) every form that could use a folder
+    // weapon before still can. Without a weapon among the leaving, the
+    // changed one before or after: always. device_may_leave is this with
+    // one leaving device.
+    bool folder_change_allowed(Engine& engine, int slot, std::span<const int> leaving, int changed_index,
+                               const ItemDevice& changed) const;
+    // weapon_equippable for a device that is not (yet) in the folder.
+    bool device_equippable(Engine& engine, int slot, const ItemDevice& device) const;
     // 8036F808 / 8036FB80 for a kept species: MHP, MMP, STR, DEF, WIS, SPI and
     // SPD at its BASE_LEVEL with its BASE_UPCNT.
     std::array<int, 7> form_stats(Engine& engine, int slot, int species) const;
@@ -2556,6 +2651,41 @@ public:
     void cheat_levels(Engine& engine, int slot, int levels);
     void cheat_bits(int slot, int amount);
     void cheat_refill(Engine& engine, int slot);
+    // Release 0.2.6 (the GM tools' give device; TURBO_CHEATS_design.md 4.2):
+    // a device made outside the game's own ways is valid when its kind is 0-3,
+    // its record a row of its table (below 1000) and not the table's
+    // placeholder (weapon 276, Core 31, Board 44, chip 185), its +N (value)
+    // 0-1000 on weapons, Cores and Boards and 0 on chips, its Mods (rank) 0-5
+    // on weapons and Cores and 0 on the others, and not equipped (flag clear).
+    static bool cheat_device_valid(const Engine& engine, const ItemDevice& device);
+    // A valid device into the Device Folder while it holds fewer than 36,
+    // else (with `bank_too`) into the bank while it holds fewer than 96.
+    // -1 invalid, 0 both full (nothing changed), 1 the folder, 2 the bank.
+    int cheat_device(const Engine& engine, int slot, const ItemDevice& device, bool bank_too);
+    static constexpr std::size_t kFolderDevices = 36, kBankDevices = 96;
+    // CARDLIST rows marked owned: all 50 cards (the album's, DATABASE "card",
+    // which only the hub's packs load), or only `row`. -1 for a row outside
+    // 0-49, else how many were new.
+    int cheat_all_cards(int slot, int row = -1);
+    static constexpr int kCardRows = 50;
+    // A form reached as SYSctlShinka SETSHINKA marks it (its BASE_* values
+    // stay: level 1 and start values for a form never reached). -1 for a
+    // species outside the 16 forms, else 1 when new, 0 when reached already.
+    int cheat_form(int slot, int species);
+    // NEXTEXP (80370DBC) of the level below: the EXP a level starts at.
+    static int level_start_exp(int level) {
+        const int below = std::clamp(level, 1, 999) - 1;
+        return (below + 140) * below * below + below * 200;
+    }
+    // P2ESKILLUP's skill limit of a level (803736C8): 30 per level up to 36,
+    // 20 per level + 360 to 107, 10 per level + 1430 to 227, 8 per level + 1884.
+    static int skill_limit(int level) {
+        if (level <= 36) return level * 30;
+        if (level <= 107) return level * 20 + 360;
+        if (level <= 227) return level * 10 + 1430;
+        return level * 8 + 1884;
+    }
+    static constexpr int kBitsMax = 9999999, kXDataMax = 9999;
     // 8036F220 / 8036F364: HP (not for a defeated player) and MP changes with
     // the hpmt/hpnm and mpmt/mpnm HUD and the player model's HP.
     void change_hp(Engine& engine, int slot, int delta);

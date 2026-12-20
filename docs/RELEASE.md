@@ -32,6 +32,7 @@ version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
 | 0.2.3 (02.12.2026) | 0.48.0 | 52 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the first published release by it) |
 | 0.2.4 | 0.49.0 | 53 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.5 | 0.50.0 | 54 | 46 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| 0.2.6 (in progress) | set at the release | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -46,6 +47,15 @@ docs/ROUND_INT_025_NOTES.md). It was first prepared as a server-only release
 server package built before the bump (online protocol 53) has the same name
 `DW4Online-0.2.5.zip` and is never installed or published; the run's own
 package in `dist/release/0.2.5/` is the release.
+
+0.2.6 raises both protocols again (docs/SEAMLESS.md 6.3 "Round 026"): online
+55 for the chat, the GM tools, the join teleport and the snapshot 45 (the staff
+state, and every player slot's loot box number, record bytes 1-3); LAN 47 for
+weapon fusion and the loot boxes, because the Appraisal Keeper's new menu of
+three lines answers the same presses differently from 0.2.5's list. A 0.2.5
+game gets "Update required" online and is refused on LAN by either side's
+hello. The server must be installed before the clients: its `WorldProtocol`
+55 and the record codec that keeps bytes 1-3 come with it.
 
 **A server-only release** (none so far; the way was written for the restart warning,
 docs/ROUND_RESTART_WARNING_NOTES.md, before 0.2.5 became a full release) changes the server and
@@ -307,8 +317,8 @@ restart warning's question 3; not built, its design is still to be written);
 its line goes into the notes of the release that brings it:
 
 - *A planned stop no longer freezes co-op*: when the server stops in order (CLOSE server stopping after the restart
-  warning), a member of a co-op instance goes home at once and plays on alone on his own story while the server is
-  down, as he does today after it is back, instead of holding with "Connection lost, reconnecting..." for the whole
+  warning), a member of a co-op instance goes home at once and plays on alone on its own story while the server is
+  down, as it does today after it is back, instead of holding with "Connection lost, reconnecting..." for the whole
   downtime (docs/ROUND_RESTART_WARNING_NOTES.md, the design's D14). A client change, no server change expected.
 
 ## 3. What the run checks

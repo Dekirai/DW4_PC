@@ -303,6 +303,7 @@ void SwitchCtrlManager::tick_rams(std::vector<const Ram*>& out) const { ram_list
 // ---- SOUND (the game's side; the SNDF driver follows in the sound lane)
 void SoundManager::tick_state(TickArchive& a) {
     base_rams(a, rams_);
+    if (a.reading()) followed_.clear(); // (far sounds: presentation, the play ids read are another engine's)
     for (auto& s : streams_) {
         a.io(s.name);
         // (Reading: a stream whose file changed since this engine's own load -

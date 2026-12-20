@@ -38,8 +38,8 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
         Screen2Player p;
         p.slot = slot;
         p.own = slot == own_slot;
-        p.name = ascii_player_name(player.name);
-        if (p.name.empty()) p.name = "Player " + std::to_string(slot + 1);
+        // (Release 0.2.6: online the account name, as the member's tag shows it; offline couch co-op and LAN the save's.)
+        p.name = online_member_name(slot, ascii_player_name(player.name), labels.slot_members() ? &*labels.slot_members() : nullptr);
         const FormInfo* form = player.stats.ready ? form_by_species(player.stats.species) : nullptr;
         if (!form) form = form_by_model(player.digimon);
         if (form) p.form = form->name;
@@ -287,6 +287,10 @@ void touch_scroll() {
 // The tab a place showed last (a tab chosen elsewhere is selected when it
 // changed: the setting, a test run's DW4_SCREEN2_TAB, the Menu tab's asks).
 Screen2Tab g_drawn_tab[2] = {Screen2Tab(255), Screen2Tab(255)};
+// CH4: whether a drawn panel showed the Chat tab (lower, overlay) and the
+// newest chat line a shown Chat tab had (the tab's "Chat (3)").
+bool g_chat_shown[2] = {false, false};
+std::uint64_t g_chat_seen[2] = {0, 0};
 
 } // namespace
 
@@ -296,6 +300,10 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
     // (The overlay has no Menu tab: F1 is the menu there.)
     Screen2Tab wanted = settings.screen2_tab;
     if (!menu && wanted == Screen2Tab::menu) wanted = Screen2Tab::status;
+    // (The Chat tab only while a world session runs: else Online.)
+    const int slot = place == Screen2Place::lower ? 0 : 1;
+    const bool chat = online.chat && online.chat->chat.active;
+    if (!chat && wanted == Screen2Tab::chat) wanted = Screen2Tab::online;
     // The F1 menu opened on this screen shows on the Menu tab.
     if (menu && menu->open && menu->here) wanted = Screen2Tab::menu;
     const bool select = wanted != drawn;
@@ -315,6 +323,13 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
         };
         tab("Status", Screen2Tab::status);
         tab("Online", Screen2Tab::online);
+        if (chat) {
+            // ("Chat (3)": other members' lines since the tab last showed.)
+            int fresh = 0;
+            for (const auto& line : online.chat->chat.lines) fresh += line.card && line.seq > g_chat_seen[slot] ? 1 : 0;
+            const std::string name = (fresh > 0 && drawn != Screen2Tab::chat ? "Chat (" + std::to_string(fresh) + ")" : std::string("Chat")) + "###chat";
+            tab(name.c_str(), Screen2Tab::chat);
+        }
         if (menu) tab("Menu", Screen2Tab::menu);
         ImGui::EndTabBar();
     }
@@ -341,7 +356,16 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
     case Screen2Tab::menu:
         if (menu) menu_panel(*menu);
         break;
+    case Screen2Tab::chat:
+        if (chat) {
+            // (P2: the party as a header above the chat, as the F1 Online tab's Party section.)
+            draw_party_section(*online.chat, true);
+            draw_chat_section(*online.chat, true);
+            g_chat_seen[slot] = online.chat->chat.last_seq;
+        }
+        break;
     }
+    g_chat_shown[slot] = chat && shown == Screen2Tab::chat;
     if (!own_chrome) touch_scroll();
     ImGui::EndChild();
     return online_shown;
@@ -361,7 +385,11 @@ bool draw_screen2_screen(Settings& settings, bool& settings_changed, const Scree
     return online_shown;
 }
 
+bool screen2_chat_shown() { return g_chat_shown[0] || g_chat_shown[1]; }
+void screen2_lower_gone() { g_chat_shown[0] = false; }
+
 bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online) {
+    g_chat_shown[1] = false;
     if (!settings.screen2_overlay) return false;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(display.x - ui_px(12.0f), ui_px(56.0f)), ImGuiCond_FirstUseEver, ImVec2(1.0f, 0.0f));
@@ -426,6 +454,7 @@ bool screen2_frame(const std::function<void()>&, const std::function<void()>&, i
 void screen2_device_reset() {}
 void screen2_enter_background() {}
 bool screen2_take_event(const SDL_Event&) { return false; }
+bool screen2_typing() { return false; }
 void screen2_release_input() {}
 void screen2_shutdown() {}
 double screen2_seconds_since_touch() { return 1e9; }

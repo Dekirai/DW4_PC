@@ -98,7 +98,7 @@ joined player, which starts in SQ_WAIT) and, once the floor's map was read (flag
 The port's `ModelCtrlManager::update_slot` (src/engine/model_ctrl.cpp, the 8030CD18 line before the fix) ran the
 vtable +0xC0 update only for players and enemies. So the map stood still at its origin and every cursor stayed in
 SQ_WAIT, whose action never shows it (its rest scale is about 1e-12): the map showed the floor, but no marker and no
-scrolling, so nobody could see where he was. This holds offline, on LAN and online, host and guest alike, alone and
+scrolling, so nobody could see where the player was. This holds offline, on LAN and online, host and guest alike, alone and
 with others; the own-window copies of round 63 ("j_map101b1@0", "j_mapcur@0") are not the cause (they behave exactly
 like the instance's models, in SQ_WAIT as well).
 
@@ -109,8 +109,8 @@ to the cursor itself). The original's open state (cursor RAM +0x18) is read from
 runs an SQ_OPEN sequence (scripts only GENERATE cursors, which starts SQ_WAIT; SQ_CLOSE is not an SQ_OPEN), so no new
 state enters the tick state, the snapshots or the save states. Online, a member's own copy of a cursor
 (`j_mapcur@1`) is placed on that member's own copy of the map (`j_map101b1@1`), the one map the original machine had;
-the copies of other members stay out of this machine's picture as before (SEAMLESS.md 5.3), so each member sees his
-own map with every member's marker on it, his own included.
+the copies of other members stay out of this machine's picture as before (SEAMLESS.md 5.3), so each member sees its
+own map with every member's marker on it, its own included.
 
 The map window shows only a part of the floor around the map's origin (corrected in section 8: an earlier version of
 these notes said it showed the whole floor; a picture with two members about 860 apart shows neither marker in the
@@ -187,7 +187,7 @@ and two extra states taken with the map open, offline and with two members, iden
 - **Far apart online**: done in section 8 (each machine's picture centres the map on its own member, presentation
   only). The other members' markers still leave the frame when they are far away, as any place outside the map's part.
 - **The partner's map**: the map recorder's map is the reader's own (SEAMLESS.md 5.3), so a member sees a map (with
-  every member's marker) only after reading the recorder himself, or at a later entry of the floor (start.lua's map is
+  every member's marker) only after reading the recorder itself, or at a later entry of the floor (start.lua's map is
   the instance's and shows on every machine). Unchanged.
 - **Other dungeons**: checked on dng101b1 (the ctest, the runs, MAP1 / MAP2). The classes are generic (every
   j_map<floor> is KIND_MAPBASE, j_mapcur KIND_MAPCURSOR), so every floor map takes the same path; no run of another
@@ -206,13 +206,13 @@ finished and checked here). No version or protocol constant is changed.
 (once when the floor starts, for every joined player `ISRUN` and then `GENERATE` without arguments, as
 DW4_TRACE_SENDS shows) and the map recorder's hit script. `update_map_cursor` opens and closes only cursors that
 exist. A member who joins a running instance (snapshot and JOIN, `Engine::online_join_player`) runs neither script,
-so the instance's map had no marker for him and the members' own maps lacked his marker too. This also happened in
+so the instance's map had no marker for it and the members' own maps lacked its marker too. This also happened in
 a slot that had never held a cursor. Fix: `Engine::join_floor_maps` runs at the end of `online_join_player`. For
 every generated floor map (KIND_MAPBASE: the instance's map and every member's own copy `j_map<floor>@k`) it
 generates the joiner's cursor the way the scripts do (`GENERATE` without arguments). For a copy, `make_window_copy`
 first makes the cursor copy `j_mapcur@k` and journals it for the tick state, as a scene's copies are journalled. A
 cursor of that slot that is still generated is left alone. That happens when a member who held the slot before left
-and his cursor closed (SQ_CLOSE, below), and the class update reopens it. In the next step the class update opens the
+and its cursor closed (SQ_CLOSE, below), and the class update reopens it. In the next step the class update opens the
 new cursor at the joiner's place.
 
 **Finding 2: a leaver's copy keeps blinking (confirmed in part).** The review assumed that SQ_CLOSE ends in SQ_ERAS
@@ -225,11 +225,11 @@ and the class updates kept running them:
 - A present member's cursor on the leaver's map kept blinking. Each start of SQ_OPEN runs its action, and that
   action shows the hidden copy again.
 - A member who later took the slot and read the recorder found that map still live (MDLisLive), so it never opened
-  for him.
+  for it.
 
 Fix: `Engine::leave_floor_maps` runs in `end_own_scenes`, which every despawn calls (a leave or a fork). It removes
 the leaver's own copies of the map and of its cursors (MODELCTRL REMOVE: ACTION NDSP, no longer generated, the node
-copies stay for a later reader). His cursors on the other maps close through the class update.
+copies stay for a later reader). Its cursors on the other maps close through the class update.
 
 **Finding 3: the map is centred on all members (confirmed, and worse than the review said).** The review expected a
 marker to leave the frame only with three or four members far apart. In fact the frame shows only a part of the
@@ -245,8 +245,8 @@ of the frame. Online the leash is off. Fix, as the review proposed, presentation
 this machine's picture moves every floor map it draws, together with the cursors on that map, by one offset. The
 maps it draws are the instance's map and its own member's copy. The offset puts the map at -(the position of the
 picture slot's player), so the own marker stands in the middle of the frame and the others stand at their places
-around it (corrected in section 9: the player's place when the step began, taken from his own cursor; this version
-took his place after the step, so a walking member's marker hung one step behind the middle). Only the picture pass
+around it (corrected in section 9: the player's place when the step began, taken from its own cursor; this version
+took its place after the step, so a walking member's marker hung one step behind the middle). Only the picture pass
 of the per-slot cameras (`TraversalContext::picture_shifts`, a pass that only reads) adds the offset to the node's
 translation. The simulation passes never take it, and no fingerprint, tick state, snapshot or save state sees it.
 With one member the offset is zero, because the original's centre is that member (exactly so since section 9).
@@ -265,11 +265,11 @@ the models this machine draws with `shown (x, z)`, the place in its picture.
   - slot 0 leaves, and its own map and cursors are removed.
   - A second engine with slot 1's view has the same net fingerprints at every step.
 - (c) Online, one member on a floor whose map was read before (flag 291, COUNTER 2 = 101: the instance's map from
-  start.lua, shown on every machine), who also reads the recorder (his own copy):
-  - a second member joins mid-floor and gets his cursor on both maps, open at his place;
+  start.lua, shown on every machine), who also reads the recorder (its own copy):
+  - a second member joins mid-floor and gets its cursor on both maps, open at its place;
   - that cursor on the instance's map is shown on the joiner's machine;
   - each picture centres the maps it draws on its own member;
-  - the joiner leaves, his cursors close and the first member's stay open alone.
+  - the joiner leaves, its cursors close and the first member's stay open alone.
 
 The online scenario **MAP3** is a mid-floor joiner with real clients and the marker trace. a goes alone into
 dng101b1, fights through GENE-03's wave and reads the map recorder. b leaves the lobby 270 s after a, enters
@@ -294,7 +294,7 @@ All checks ran on 6857538e, hidden and muted.
     SQ_CLOSE, 1 / 1 open"
 - **Counter-proof**: the same sources with the calls of `join_floor_maps` and `leave_floor_maps` commented out
   (built aside, never committed).
-  - The ctest fails at "floor map: online, the reader's own map and its cursors go when he leaves", because the
+  - The ctest fails at "floor map: online, the reader's own map and its cursors go when it leaves", because the
     reader's own map is still live.
   - MAP3 fails at its two lines for `j_mapcur@0#1`. b joins a's instance (present 3), and a's map centres on both
     members (`j_map101b1@0` at (57.20, -142.32), with a at (-179.97, 15.91)). Yet no `j_mapcur@0#1` exists on either
@@ -326,7 +326,7 @@ states:
 | The floor map's node translation (`j_map<floor>`, row 3) | `update_map_base`, every step while a map is generated | `Engine::fingerprint` (translation of every generated RAM), the tick state hash | yes | yes |
 | Each cursor's sequence (SQ_WAIT, then SQ_OPEN0n / SQ_OPEN1n, then SQ_CLOSE), its action (OPEN0n / OPEN1n / WINCLOSE: switch child shown, fade) and its node translation | `update_map_cursor` | `fingerprint` (sequence name, translation), `net_fingerprint` (node matrices), the tick state | yes | yes |
 | A joiner's cursors: newly generated RAMs `j_mapcur#n` and `j_mapcur@k#n`, plus a window-copy entry in the topology journal for each new copy | `join_floor_maps`, at a JOIN while a floor map is up | `fingerprint`, `net_fingerprint`, the tick state (topology journal, snapshot) | yes | no |
-| A leaver's own copies of the map and its cursors, no longer generated (REMOVE) | `leave_floor_maps`, at every despawn (a leave or a fork) while he has a map | `fingerprint`, `net_fingerprint`, the tick state | yes | no |
+| A leaver's own copies of the map and its cursors, no longer generated (REMOVE) | `leave_floor_maps`, at every despawn (a leave or a fork) while it has a map | `fingerprint`, `net_fingerprint`, the tick state | yes | no |
 | The picture's offset of the map and cursors | `picture_map_shifts` | nowhere (presentation only) | - | - |
 
 LAN has no join or despawn of that kind: `online_join_player` and `online_remove_player` return at once without the
@@ -344,7 +344,7 @@ No new field enters any format: the snapshot version stays 44, the tick layout 3
 
 - **The protocol bump** (8.2), in the integration round.
 - **The others' markers when far away**: with the frame centred on the member's own player, another member's marker
-  leaves the frame once he is farther away than the part of the floor it shows (the frame's size in map units was
+  leaves the frame once it is farther away than the part of the floor it shows (the frame's size in map units was
   not measured). The original shows nothing outside the map's part either. An edge arrow for members outside the
   frame would be new content, so it is not done.
 - **The open state** (section 7) also covers a slot that is taken again: its closed cursor (SQ_CLOSE) reopens when
@@ -358,18 +358,18 @@ version or protocol constant is changed, and nothing the simulation reads change
 
 **Finding 1: the own marker one step behind the frame's middle (confirmed).** The two map classes update at the ranks
 6 and 7, the players at 8, so the map and its cursors stand on the places the step began with. `picture_map_shifts`
-took the picture slot's player from his node when render() runs, after the step. So the own cursor showed at (his
-place when the step began - his place now), one step's movement behind the middle. With one member the offset was
-not zero either while he walked, and a respawn or MOVETRANS inside a step put the marker away from the middle for one
+took the picture slot's player from its node when render() runs, after the step. So the own cursor showed at (its
+place when the step began - its place now), one step's movement behind the middle. With one member the offset was
+not zero either while it walked, and a respawn or MOVETRANS inside a step put the marker away from the middle for one
 frame while the map had already moved. The trace's `shown (0.00, 0.00)` could not show it: the line is written after
-the cursors' update (rank 7) and before the players move, where his node still holds the step's start. The size is
+the cursors' update (rank 7) and before the players move, where its node still holds the step's start. The size is
 small: in the ctest slot 0 walks 0.39 map units in a step, and the unfixed offset showed its cursor at (0, -0.39).
 
 Fix (src/engine/online_cameras.cpp): the offset comes from the picture slot's own open cursor on that map, by =
 -(the cursor's translation). That cursor stands exactly at (0, 0) and the map at -(the player's place when the step
 began): the original's timing, where a jump of the player reaches the map in the next step. Only while that cursor
 is not open does the player's present place stand in, as before; that happens in the step a script generates the
-map, before the class update opens its cursors. With one member the offset is now exactly zero (his cursor stands at
+map, before the class update opens its cursors. With one member the offset is now exactly zero (its cursor stands at
 p + (-p)). The trace's `shown` is now the picture's value, because the offset reads only the map and cursor nodes,
 which nothing moves after rank 7; the comments of DW4_TRACE_MAP, MAP1 and MAP3 say so.
 

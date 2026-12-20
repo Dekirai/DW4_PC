@@ -184,7 +184,7 @@ HP for Guilmon's Fang Thrust (one big target), then the kite bot's clear rate ag
 - **Lane A's host tests** T3 / T4 / T5 / T8 / T11 were not run again (no host code changed but the dev start's
   form list and the driver's request keys).
 - **The user's run** decides the finale's HP (x 14) and the late contact (section 5): the bots model a newcomer
-  and a kiting player, not him.
+  and a kiting player, not it.
 
 ## 10. After 18:00 (06.11, second agent): two gear points, no long runs
 

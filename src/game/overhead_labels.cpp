@@ -284,6 +284,21 @@ bool label_visible(LabelMode mode, bool own, int players) {
     }
 }
 
+LabelMode effective_label_mode(LabelMode mode, bool online) {
+    return online && (mode == LabelMode::automatic || mode == LabelMode::all) ? LabelMode::others : mode;
+}
+
+void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
+    const SlotMember* member = members && slot >= 0 && slot < 4 ? &(*members)[std::size_t(slot)] : nullptr;
+    label.name = online_member_name(slot, save_name, members);
+    label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
+}
+
+std::string online_member_name(int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
+    if (members && slot >= 0 && slot < 4 && !(*members)[std::size_t(slot)].name.empty()) return (*members)[std::size_t(slot)].name;
+    return save_name.empty() ? "Player " + std::to_string(slot + 1) : std::string(save_name);
+}
+
 std::string join_names(const std::vector<std::string>& names) {
     std::string out;
     for (std::size_t i = 0; i < names.size(); ++i) {
@@ -305,15 +320,15 @@ bool online_member_defeated(const engine::Engine& engine, int slot) {
     return false;
 }
 
-std::vector<std::string> online_notices(engine::Engine& engine, int give_up_held, int give_up_frames) {
+std::vector<std::string> online_notices(engine::Engine& engine, int give_up_held, int give_up_frames, const std::array<SlotMember, 4>* members) {
     std::vector<std::string> lines;
     if (!engine.online_shared()) return lines;
     auto* sys = engine.get<engine::GameSystem>();
     auto* models = engine.get<engine::ModelCtrlManager>();
     if (!sys || !models) return lines;
+    // (Release 0.2.6: online the account name, as the member's tag shows it; offline couch co-op and LAN the save's.)
     const auto name_of = [&](int slot) {
-        std::string name = ascii_player_name(sys->players[std::size_t(std::clamp(slot, 0, 3))].name);
-        return name.empty() ? "Player " + std::to_string(slot + 1) : name;
+        return online_member_name(slot, ascii_player_name(sys->players[std::size_t(std::clamp(slot, 0, 3))].name), members);
     };
     const int local = engine.view_slot();
     if (online_member_defeated(engine, local)) {
@@ -349,6 +364,8 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
     const std::uint64_t frame = engine.frame();
     const int steps = follow_frame_ && frame > *follow_frame_ ? int(std::min<std::uint64_t>(frame - *follow_frame_, 240)) : 1;
     follow_frame_ = frame;
+    // (Online only: offline couch co-op and LAN hand in no members.)
+    const std::array<SlotMember, 4>* members = slot_members_ ? &*slot_members_ : nullptr;
     for (int slot = 0; sys && models && slot < 4; ++slot) {
         const auto& player = sys->players[std::size_t(slot)];
         if (!player.joined) continue;
@@ -366,8 +383,7 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
             const auto& m = capsule->node->matrix;
             label.feet = {m(3, 0), m(3, 1), m(3, 2)};
             label.head = {m(3, 0), m(3, 1) + 18.0f, m(3, 2)};
-            label.name = ascii_player_name(player.name);
-            if (label.name.empty()) label.name = "Player " + std::to_string(slot + 1);
+            name_slot_label(label, slot, ascii_player_name(player.name), members);
             label.level = player.stats.level;
             label.max_hp = player.max_hp;
             label.max_mp = player.max_mp;
@@ -382,8 +398,9 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         label.head = head_point(*ram->node, species, player_pose_top(engine, ram->info_name, slot, *ram->node),
                                 follow_head(label.key, *ram->node, species, player_head_joint(engine, ram->info_name, slot, *ram->node), steps));
         label.feet = {ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)};
-        label.name = ascii_player_name(player.name);
-        if (label.name.empty()) label.name = "Player " + std::to_string(slot + 1);
+        // Online the account name and relation colour (the own tag never
+        // shows there), else the save's name.
+        name_slot_label(label, slot, ascii_player_name(player.name), members);
         label.level = player.stats.level;
         label.hp = player.hp;
         label.max_hp = player.max_hp;

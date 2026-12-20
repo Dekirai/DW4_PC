@@ -43,10 +43,15 @@
 //                       attacking
 //   hold BUTTONS [N]    hold BUTTONS (A+B+X+START, '+'-joined) for N frames
 //   press BUTTONS       one press (6 frames)
+//   mash BUTTONS        BUTTONS down on every other frame (X: a jump again as
+//                       soon as the player lands; TR4)
 //   giveup              hold START while defeated (give up, SEAMLESS.md 5)
 //   disk RECORD         use a disk of the L panel (8: the Gate Disk)
 //   menu [close]        open the status window with START (this member's
-//                       own, docs/SEAMLESS.md 5.3); "close": B until it is shut
+//                       own, docs/SEAMLESS.md 5.3; in a hub stage START opens
+//                       the original shared window: wait for it with
+//                       window=1, menu=1 never holds there); "close": B until
+//                       it is shut
 //   browse              inside the status window: DOWN, A, B by turns every
 //                       90 frames from the 60th on (its pages one after the other)
 //   talkto MODEL[#N]    walk up to the NPC or map recorder (striking the
@@ -57,7 +62,24 @@
 //                       remove of the member called NAME (the host or staff;
 //                       once, then the step ends)
 //   report NAME REASON  the player card's *Report* about NAME with a reason of
-//                       the fixed list (griefing, cheating, name, other; once)
+//                       the fixed list (griefing, cheating, name, other, and
+//                       since 0.2.6 chat: "Offensive chat"; once)
+//   chat LINE           the rest of the line typed into the chat box and
+//                       sent (Enter) through the session, once: a channel
+//                       prefix, a whisper or a "/command" as a player types it
+//   type LINE           the keys a player presses (CH4): the chat key, one
+//                       character every 6 frames, Enter, through the chat
+//                       box's own event path (the line is open meanwhile, so
+//                       this machine's pads are neutral, as a typing player's;
+//                       no pad of the script either); ends after the Enter
+//   party OP [NAME]     release 0.2.6's small party through the session, once:
+//                       invite NAME (PARTY_OP by name), card NAME (by member id,
+//                       as the player card), accept / decline (the shown invite),
+//                       leave, promote NAME, remove NAME (a row)
+//   shop PROGRAM        (development builds) the shop window PROGRAM
+//                       (CNOS: the Appraisal Keeper) for this member's
+//                       player, as the shopkeeper's talk opens it, once,
+//                       while it plays its stage alone; then the step ends
 //   setflag N [V]       the engine's flag N set to V (1), once (development
 //                       builds only: a story value the session then reports,
 //                       W10c's removed client that keeps writing)
@@ -106,6 +128,8 @@
 //         key:N=V (the engine's key item N, the common flag folder; round
 //         G-core)  difficulty=N (the engine's difficulty, 0-2)
 //         menu=0|1 (this member's own status window is open, 5.3)
+//         window=0|1 (the original shared window is open: a hub stage's
+//         status window or a shop)
 //         menus=N (present members with their own window open)
 //         talking=0|1 (this member's own talk or map recorder runs)
 //         scenes=N (present members in their own talk)
@@ -174,7 +198,7 @@ public:
         float x{}, z{};
         float reach{4.0f};
         std::string shot; // a "shot" step ended in this update: its name
-        std::string op;   // a session operation of this update: "remove NAME" or "report NAME REASON"
+        std::string op;   // a session operation of this update: "remove NAME", "report NAME REASON", "chat LINE" or "party OP [NAME]"
         // Round I1b: the box's answers (applied by the host as the UI's).
         std::uint16_t go_along{};
         bool go_cancel{};
@@ -186,6 +210,11 @@ public:
         std::uint8_t test_hook{};
         int test_value{};
         bool go_back{}; // B on the held GO barrier's loading screen (goback)
+        // type LINE: this update's key for the chat box (the host sends it as
+        // the SDL event a key press makes): the chat key, a character, Enter.
+        bool type_open{};
+        std::string type_text;
+        bool type_enter{};
     };
     struct Condition {
         std::string key, op, text;
@@ -198,6 +227,17 @@ public:
         std::vector<Condition> fail;                // "fail COND,...": none of them may hold while the step runs
         int line{};
     };
+    // type LINE's keys (CH4): at the step's first update the chat key, then
+    // one character every kTypeEvery updates, then Enter; the step ends at
+    // type_frames (one update after the Enter).
+    static constexpr int kTypeEvery = 6;
+    struct TypeKey {
+        bool open{};
+        std::string text;
+        bool enter{};
+    };
+    static TypeKey type_key(std::string_view line, int step_frame);
+    static int type_frames(std::string_view line);
     bool load(const std::filesystem::path& file, std::string& error);
     bool active() const { return !steps_.empty(); }
     bool finished() const { return cursor_ >= steps_.size(); }
@@ -233,6 +273,7 @@ private:
     int wander_index_ = 0;
     std::size_t waypoint_ = 0;  // the route action's next waypoint
     bool departed_ = false;     // the depart action posted its departure
+    bool shop_sent_ = false;    // shop: the window was posted (once per step)
     bool op_sent_ = false;      // remove / report: the request went (once per step)
     bool flag_set_ = false;     // setflag: the flag was set (once per step)
     bool step_reached_ = false; // goto / route: the goal reached (the step ends without "until")

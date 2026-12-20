@@ -254,7 +254,7 @@ them, without a picture unless one is asked for. Test runs read no
 `settings.ini`; they take their options from the command line and the
 environment. `DW4_NO_ERROR_BOX=1` (also as `--env DW4_NO_ERROR_BOX=1`, wherever
 it stands on the command line; and the `--smoke-test`, `--convert-rvz`,
-`--import-save`, `--save-info` and `--export-presence-art` modes) keep the
+`--import-save`, `--save-info`, `--export-presence-art` and `--export-web` modes) keep the
 error message box away; the reason still goes to stderr. Example:
 
 ```bat
@@ -396,7 +396,9 @@ matrices advance there), so such a run plays the same frames as one that draws
 them: the fingerprints, logs and stage states are identical. `DW4_RENDER=1`
 draws the pictures anyway in a hidden window (the old behaviour;
 `DW4_TRACE_SHADOW` needs it); the last frame's draw list is collected once at
-the end for the `draws` count and `DW4_DRAW_DUMP`.
+the end for the `draws` count and `DW4_DRAW_DUMP` (every item's node, picture,
+states, bounds, draw order, runtime colour and first vertex colour, then each
+player's quick panel flag).
 
 ### Test-run environment variables
 
@@ -404,7 +406,12 @@ the end for the `draws` count and `DW4_DRAW_DUMP`.
   target, `DW4_INFINITE_MP` keeps MP full.
 - `DW4_DEVICES=type:record:rank:value,...`, `DW4_DISKS=record:count,...` and
   `DW4_BITS=n`, `DW4_XDATA=n`, `DW4_LEVEL=n` and `DW4_FORMS=species,...` fill a
-  new player's folders, level and forms; `DW4_FLAG_FOLDER=item,...` gives key
+  new player's folders, level and forms; `DW4_BOXES=n` sets how many loot
+  boxes a new player has opened (the record's bytes 1-3: the next box is
+  No. n + 1, its content the one any machine draws for that number; like
+  the others it is in `online_forbidden_env`, `src/engine/online.cpp`, so an
+  online session does not start while it is set);
+  `DW4_FLAG_FOLDER=item,...` gives key
   items (story progress items such as boss IDs); `DW4_DIFFICULTY=n` sets the
   difficulty (0-2) before the first stage loads.
 - `DW4_CARD_RECORD=FILE.gci:N` makes player 1 the character of save box N (as
@@ -578,7 +585,59 @@ labels' head point and its height above the feet, screen position, the feet's
 screen position, the distance and whether the last picture hid the player, for
 the 1280x960 test window or `DW4_WINDOW`, without a window too); `DW4_MSAA=n`
 gives a test run's hidden window the multisampling of a player's settings
-(screenshots).
+(screenshots). Online (the engine's online rules on, also `DW4_ONLINE` test
+runs) Auto and All act as Others: the own player's tag is never drawn
+(`effective_label_mode`).
+
+### Next LV in the HUD
+
+`hud_next_level.hpp` (0.2.6): "Next LV: <amount>" under each visible panel's
+level, that panel's player's EXP still needed (the status window's rule:
+`----` at level 999). Presentation only: `present_scene` inserts the lines
+into a copy of the presented list right after each panel's level digits
+(`NumberCtrlManager::geometry_node("lvnm", slot)`), in the game's NORMAL font
+(`game_font.hpp`, shared with the chat overlay), never into the engine's list.
+Play: `settings.ini [hud] next_level` (`next_level_mode.hpp`; online by
+default, F1 > Display "Next level in the HUD"; the row is locked when the
+font lacks a glyph of the line, `NextLevelHud::known_missing`, checked every
+picture). Test runs: `DW4_NEXT_LEVEL=off|online|everywhere` (default off, so
+the reference pictures stay); `DW4_DRAW_DUMP` lists the engine's list,
+without the lines.
+
+### Online chat (PC keys, box, notice)
+
+`chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no
+title screen, `settings.ini [chat] key` (T) opens the input line and keypad
+`/` opens it with "/"; while it is open every key down and the typed text are
+the line's (F1 and F11 pass), the own pads stay neutral (`read_live_input`
+is not called, so the sealed record holds neutral pads, a normal input), and
+when it closes `HostView::pad_latch` waits until every key is up, so the
+Enter that sent a line never presses A. The rules without SDL or ImGui are
+in `online/chat_ui.hpp` (`InputLine`, `box_view`: wrap, fade, the channel
+filter, scrolling; `Unread`; `NoticeQueue`), tested by `chat_tests`. The box
+and the `/notice` draw on ImGui's draw lists in the game's NORMAL font
+(`GameText`: the font atlas as an own texture, `overlay_text` in
+`game_font.hpp`; NORMAL lacks `/` and `;`, which the chat allows, so
+`overlay_text` composes them from `|`, `:` and `,`; `hud_next_level_tests`
+checks every chat character against the real font). Presentation only: the
+engine, the sealed record and the fingerprints never see it. Dev builds:
+`DW4_CHAT_PREVIEW=idle|typing|notice|faded` draws the box with sample lines
+without a session (the placement's hidden screenshots).
+
+The pad's and the Thor's chat (CH4, `online/chat_page.hpp`: the quick
+phrases, the log as a page, the card's lines, the channel buttons, `Keys`
+the chat's own on-screen keyboard) is tested by `chat_tests` too; the pages
+are `draw_chat_section` (online_ui.cpp: the PC's F1 Online tab, and with
+`touch` the second screen's Chat tab) and the console menu's Online > Chat
+(console_pages.cpp, the keys modal in console_menu.cpp). Dev builds:
+`DW4_CHAT_PREVIEW=page|page_card|page_keys|page_phrases|page_party` fills them with
+`chat::sample_log` without a session (with `DW4_OPEN_MENU=1
+DW4_MENU_TAB=Online`, the console menu's `DW4_MENU_PAGE=online/chat#chat.write`
+and `DW4_MENU_DIALOG=keys:chat.write`, or `DW4_SCREEN2_OVERLAY=1
+DW4_SCREEN2_TAB=chat`). The party's pages (P2: `draw_party_section`, the
+console menu's `online/party`) take `page_party`: a party of three the
+player leads (one member offline), an open invite and an invite sent;
+`page_card` greys kim's *Invite to party* with a reason.
 
 ### Discord Rich Presence
 
@@ -622,6 +681,57 @@ picture its loading card shows in the middle of the loading screen (the card's
 picture quad, without the name and "Now Loading" strip of the same texture),
 upright, centre-cropped to a square without stretching. The form pictures are
 yours to choose.
+
+### The website's game data (`--export-web`)
+
+`dw4_game.exe --data <game data> --export-web <folder>` (or
+`scripts\export_web.ps1 -Out <folder>`, which runs it, checks the manifest, opens the preview and zips the
+folder) writes what the DW4Online website's profile shows, from your own copy of the game, for your own
+server (server `deploy/DEPLOY.md` 9.8); it never goes into the repository or a release:
+
+- `art/forms/<model>.png`: the 16 faces, 64x64, cut from the 4x4 grid of `charaicon.png` (stagis10's
+  `usa_pack.igb`, else stagis12's) in the order agumon, vmon, girumon, dorumon, angelr, alpha, beelzeb,
+  hekabut, weregaru, wargrey, impdrafm, impdrapm, dukecrim, susanoo, metalgaru, bwargrey;
+- `art/forms_full/<model>.png`: the staff roll's renders, 256x256 (stagis20's `aus_pack.igb`, the texture
+  named like the model without `p_`, Alphamon's `alpha8.png`), brightened by 255 / their brightest channel;
+- `art/icons/<name>.png`: the NORMAL font's glyphs of `bectext.igb` for the item names' icons (weapon ∈,
+  armor1 ∋, armor2 ∨, chip ∧, xdata ¶, fire ⊂, ice ⊃, thunder ∪, dark ∩, equipped ⊆), white with the glyph as
+  alpha, on a square;
+- `art/cards/card_NN.png` and `art/cards/back.png`: the album's cards, 128x128, `card01.dds` ... `card50.dds`
+  of stagis11's `aus_pack.igb` (card NN is the card table's row NN-1; each texture is the whole face the
+  album's model `j_shcardNN` shows) and `card00.dds`, the blank card `j_shcard00` the album shows for a
+  missing one; all 51 or none (a disc without them keeps the names);
+- `data/game_data.json` format 1: every `beDBManagerInfo` table of dng101b1's `usa_pack.igb` and the `card`
+  table of stagis11's `aus_pack.igb`, each beDataBase group as it is (`char`, `short`, `int`, `float`, `bool`
+  as the raw byte, `string`); a 7-bit ASCII cell byte for byte, any other through the game's text decoding
+  (device names keep their leading icon glyph);
+- `data/stat_check.bin` and `data/stat_check.json`: the status values' reference (WEB_PROFILE 4.1): 1,024
+  records made by a fixed-seed generator (every form as current, the level bands' edges, boosts 0 / typical /
+  huge / negative, every device record of the four tables in each role (W1, Board, Core, a power pocket, a
+  main pocket: the first pass of each role keeps every record in place; the generator reads the roles back
+  from the records it made and fails the export if a pair is missing), `+N` 0..2047, gaps, indices past the
+  folder, odd kinds,
+  records past their tables, a chip twice, HP 0 and above the maximum, skills and levels on the techniques'
+  thresholds), encoded with `save::encode`, and what the game's own `GameSystem::apply_record` /
+  `recalc_player` computed for each on a headless `Engine` with the tables of dng101b1's `usa_pack.igb`: HP, MP,
+  the maxima, the stats, the resistances, NEXTEXP, WAZALIST, and for every reached form `form_stats` and the
+  WAZALIST it has at its own level without equipment (`src/game/web_stat_check.cpp`, about 1 s). The server
+  replays its port over them at start and shows the values only on a complete match;
+- `preview.html`, a local contact sheet (not for the server), and last `manifest.json` (format 1, the
+  exporter, `exportedAt`, the `dataHash` clients send, the tables, every file's key, size, SHA-256 and
+  picture size).
+
+Every texture comes from the decoder bottom row first and is flipped upright. The exporter checks shinka's
+16 `MODEL_NAME` rows against the partner order, the needed tables (shinka, weapon, armor1, armor2, abChip,
+pcTech, card, conItem), 16 faces and 10 icons with alpha, square card pictures, all 51 or none; a failed check writes no manifest and exits 1.
+Every file is written, read back and compared (a picture must decode to its own pixels) and the manifest gets
+the hash of what the file must hold: a file that cannot be written whole (a full disk, a locked file of an
+earlier export in the same folder) is a problem, so no manifest and exit 1, never an old or cut file with a
+matching hash.
+`DW4_WEB_EXPORT_PROBE=1` instead writes every texture of the source stages upright and a list of their
+textures and tables into `<folder>/probe` (to check the sources). The ctest `web_export` runs it twice on
+`DW4_TEST_DATA` and checks the folder, then once with a folder in the place of `data/game_data.json` (exit 1,
+no manifest) (`tests/web_export_check.cmake`).
 
 Test runs talk to Discord only through `DW4_DISCORD_PIPE=<pipe name prefix>`
 (a test pipe, never the real app; `dw4_presence_tests --serve <pipe> <seconds>

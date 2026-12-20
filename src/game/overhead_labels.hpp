@@ -12,6 +12,7 @@
 #include "dw4/engine/math.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -144,12 +145,27 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
 // traversed pose of the model's first actor); nullopt without one.
 std::optional<float> player_pose_top(const engine::Engine& engine, std::string_view model, int index, const engine::Node& node);
 
+// Release 0.2.6 (owner decision 19.12): online, a member in a GameSystem slot
+// of the own instance as the session knows it: its account name (empty: not
+// heard yet) and its relation flags (MEMBER_INFO: 1 friend, 2 party, 4 staff
+// tag), as chat, the party page and the player card name it.
+struct SlotMember {
+    std::string name;
+    std::uint8_t relation{};
+};
 // Seamless co-op notices for this machine's member (presentation only,
 // SEAMLESS.md 4.1 and 5.2; empty unless the instance has two or more
 // members): the defeated member's hint (with the give-up hold so far, of
 // `give_up_frames`), whose camera it watches, and the exit prompt's names
-// (who would stay, a boss warning, whom the owner waits for).
-std::vector<std::string> online_notices(engine::Engine& engine, int give_up_held, int give_up_frames);
+// (who would stay, a boss warning, whom the owner waits for). A member is
+// named as its name tag names it (online_member_name): online (`members`
+// given) the account name once known, else the save's name.
+std::vector<std::string> online_notices(engine::Engine& engine, int give_up_held, int give_up_frames,
+                                        const std::array<SlotMember, 4>* members = nullptr);
+// A slot's name in notices and panels: online (`members` given) the member's
+// account name once known, else the save's player name (`save_name`, ASCII;
+// "Player N" when empty), as name_slot_label names its tag.
+std::string online_member_name(int slot, std::string_view save_name, const std::array<SlotMember, 4>* members);
 // Seamless co-op: a present member is defeated while its HP is 0 or its bit
 // capsule is out (not merely while no player model is generated: loading,
 // before SQ_ENTR and during a departure's fade nobody is).
@@ -164,6 +180,11 @@ const char* label_mode_name(LabelMode mode);
 // offline, the session slot online), `players` the joined players in the
 // stage (local and remote). auto: everyone once two or more play.
 bool label_visible(LabelMode mode, bool own, int players);
+// The mode in force: online (an online session, the solo instance included)
+// never over this machine's own player, so Auto and All act as Others there;
+// Others and Off stay. Offline couch co-op and LAN keep the setting as it is
+// (one screen: every player needs a tag to find its own Digimon).
+LabelMode effective_label_mode(LabelMode mode, bool online);
 
 struct OverheadLabel {
     std::uint64_t key{};  // local slot 0..3, remote players 0x100 + their id, capsules 0x80 + slot
@@ -191,6 +212,12 @@ struct OverheadLabel {
     std::uint8_t relation{};
 };
 
+// A slot's tag name and colour: online (`members` given) the member's account
+// name and relation once its name is known, else the save's player name
+// (`save_name`, ASCII; "Player N" when empty) without a relation; offline
+// couch co-op and LAN (no `members`) always the save's name.
+void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members);
+
 class OverheadLabels {
 public:
     // A remote player's last presence (seamless co-op): only one in the
@@ -206,6 +233,10 @@ public:
     };
     void set_remote_players(std::vector<RemotePlayer> players) { remote_ = std::move(players); }
     const std::vector<RemotePlayer>& remote_players() const { return remote_; }
+    // Online: the members in this engine's slots (name_slot_label), handed in
+    // by the netcode with the remote players; nullopt offline and on LAN.
+    void set_slot_members(std::optional<std::array<SlotMember, 4>> members) { slot_members_ = std::move(members); }
+    const std::optional<std::array<SlotMember, 4>>& slot_members() const { return slot_members_; }
 
     // After the simulation advanced (once per presented update): the
     // labels at the step's state become current, the last ones previous.
@@ -256,6 +287,7 @@ private:
 
     std::vector<OverheadLabel> previous_, current_;
     std::vector<RemotePlayer> remote_;
+    std::optional<std::array<SlotMember, 4>> slot_members_;
     struct Occlusion {
         std::uint64_t key{};
         float value{};        // eased: 0 seen .. 1 hidden

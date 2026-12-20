@@ -56,7 +56,7 @@ std::size_t bounded_length(const char* text, std::size_t limit) {
 }
 
 // Record layout (80364AEC).
-constexpr std::size_t kUsed = 0, kUnique = 4, kDigimon = 8, kDigimonSize = 32, kName = 40, kNameChars = 8;
+constexpr std::size_t kUsed = 0, kBoxes = 1, kUnique = 4, kDigimon = 8, kDigimonSize = 32, kName = 40, kNameChars = 8;
 constexpr std::size_t kLevel = 72, kHp = 76, kMaxHp = 80, kMp = 84, kMaxMp = 88, kXdata = 92, kBits = 96;
 constexpr std::size_t kDevices = 100, kDisks = 244, kCards = 292, kBank = 344, kBankBits = 728;
 constexpr std::size_t kPowerSocket = 732, kPowerPocket = 744, kMainSlot = 764, kMainPocket = 768, kSubSlot = 788;
@@ -70,6 +70,10 @@ std::array<std::uint8_t, kRecordSize> encode(const Record& r) {
     if (r.blank) return out;
     Writer w(out);
     w.u8(kUsed, r.used ? 1 : 0);
+    const std::uint32_t boxes = std::min<std::uint32_t>(r.boxes_opened, 0xFFFFFF);
+    w.u8(kBoxes, std::uint8_t(boxes >> 16));
+    w.u8(kBoxes + 1, std::uint8_t(boxes >> 8));
+    w.u8(kBoxes + 2, std::uint8_t(boxes));
     w.u32(kUnique, r.unique);
     std::memcpy(&out[kDigimon], r.digimon.data(), std::min(r.digimon.size(), kDigimonSize - 1));
     w.u16(kName, 0xFFFF);
@@ -108,6 +112,7 @@ Record decode(std::span<const std::uint8_t> bytes) {
     Record r;
     r.blank = std::all_of(bytes.begin(), bytes.begin() + std::ptrdiff_t(kRecordSize), [](std::uint8_t b) { return b == 0; });
     r.used = rd.u8(kUsed) != 0;
+    r.boxes_opened = std::uint32_t(rd.u8(kBoxes)) << 16 | std::uint32_t(rd.u8(kBoxes + 1)) << 8 | rd.u8(kBoxes + 2);
     r.unique = rd.u32(kUnique);
     const auto* name = reinterpret_cast<const char*>(&bytes[kDigimon]);
     r.digimon.assign(name, bounded_length(name, kDigimonSize));

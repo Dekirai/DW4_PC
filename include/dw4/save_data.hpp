@@ -31,6 +31,11 @@ constexpr std::size_t kGciEntrySize = 64;
 struct Record {
     bool blank = true;                // never written: stays all zero on the card
     bool used{};                      // ISUSE
+    // Record bytes 1-3 (0.2.6, the loot boxes): the boxes this character has
+    // opened, 24 bits big endian (encode writes at most 0xFFFFFF). The
+    // original neither reads nor writes these bytes and carries them through
+    // its own saves (docs/SAVES.md); every record before 0.2.6 holds 0.
+    std::uint32_t boxes_opened{};
     std::uint32_t unique{};           // UNIQUE
     std::string digimon;              // DIGIMONNAME, e.g. p_agumon
     std::u16string name;              // PLAYERNAME as stored (full-width), at most 8

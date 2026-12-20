@@ -4,19 +4,25 @@
 // stored on the server, played from a virtual memory card.
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
-//   PUT  /online-character   {record, playSeconds, context} with If-Match: "<revision>" (update) or
+//   PUT  /online-character   {record, playSeconds, context, staffOps} with If-Match: "<revision>" (update) or
 //                            If-None-Match: * (create) -> revision; 409 carries currentRevision
 //   POST /online-character/reset {currentPassword} -> 204
 //
-// The virtual card. Entering a room, the client writes card A as a single
-// save file in saves/online/<account>/online_card.dat (save::CardStore,
-// never the player's own saves/savedata.dat) with the server's record in box
-// 0; card B is absent. No online character (404) leaves the card empty: the
-// original new game flow. The card file is a cache; the server is the truth.
+// The virtual card (docs/SEAMLESS.md 9.2; 0.2.6, the DB design's stage C).
+// Entering a room, the client builds card A in memory (save::CardStore::memory,
+// never the player's own saves/savedata.dat) from the server's answer: the
+// server's record in box 0; card B is absent. No online character (404) leaves
+// the card empty: the original new game flow. Every write of the card (the
+// save room, the automatic saves) also goes to
+// saves/online/<account>/online_card.dat, a crash-recovery copy that nothing
+// reads for play: an edited file cannot change what the title loads. The
+// server is the truth.
 // Beside it, online_card.state remembers the revision the cache was built
 // from and whether it holds a save the server has not confirmed yet (a crash
 // between a save and its upload): the next room entry uploads it when the
-// server still has that revision. It also names the save that went up on that
+// server still has that revision, and the card holds it only once the server
+// took it (CharacterSync::settle: the server's record read again after the
+// upload). It also names the save that went up on that
 // revision without an answer that settled it (in flight, its answer lost, a
 // server error): when the server's next revision (a create: its revision) is
 // that very record, it is this PC's own write, not another PC's (int-022
@@ -53,6 +59,30 @@
 // but the saves still go into the card cache as pending: the next room entry
 // uploads the newest when the server still has the revision it was based on.
 // After a 409 the session's later saves go into the backup made then.
+//
+// The staff ops an upload names (0.2.6 GM4b; 026_PLAN.md 1.2, the DB notes'
+// B'): a GM data op (STAFF ops 1-5, 7, 8, 13-17) is written into the
+// character tables as a revision of its own and, while the player plays,
+// applied by his engine too; his next upload is then based on an older
+// revision, and the server merges it on that base with the ops the upload
+// names (`staffOps`). The named list holds the ids
+// of the own slot's applied data ops (the session's take_staff_applied, live
+// and replayed steps) that no accepted upload named yet, oldest first, at most
+// kStaffNamed (the server's limit per upload); each save takes the list as
+// it is at its record's step, and an accepted upload removes the ids it named.
+// Overflow (a 33rd applied data op before an upload that names the first was
+// accepted): the oldest id leaves the list (the rest
+// stands with the server project); the list only
+// grows between accepted uploads, and every stage change, save room and leave
+// uploads. Each card box remembers the list of the record written into it: a
+// character called from a box (the title's Game Start, a call in the save
+// room) plays that record, so the list becomes that box's (an op applied after
+// the box was written is not in the game any more and must not be named: the
+// merge would take it away). A recovered save of a crash names none: it goes
+// up only on the revision the server still has, which no op's table write
+// came after. 422 `staff_op_unknown` lists the named ids the server refuses
+// (`ids`): exactly those are dropped, from this save, the list and every
+// later upload of this room session, and the same save goes again, once.
 #include "http.hpp"
 
 #include "dw4/card_store.hpp"
@@ -92,6 +122,7 @@ struct Context {
     int room_players = 0;     // members of the room (1-10; 0: not sent), as the achievements report it
     bool randomizer = false;  // the room's randomizer setting
     bool cheats = false;      // the engine's cheat flags (God mode, Infinite MP, One-hit)
+    bool staff_cheats = false; // 0.2.6: staff one-hit / God on for the own slot ("staffCheats", 026_GM_design.md 4)
     bool rebalanced = false;  // the engine's rebalancing (EXP / damage rates not 100%)
     int difficulty = 0;       // the room's difficulty
     int protocol = 0;
@@ -105,9 +136,14 @@ struct Character {
     bool flagged = false;
 };
 
-HttpRequest get_request();
-// `revision` 0 creates the character (If-None-Match: *).
-HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context);
+// GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
+// loaded by this login's game (a merge of staff changes the game had not loaded ends there). The reload after a 409 and the
+// lobby's look at the character are no load (the running game keeps what it has).
+HttpRequest get_request(bool load);
+// `revision` 0 creates the character (If-None-Match: *). `staff_ops`: the GM
+// op ids the record holds ("staffOps", always sent, at most 32).
+HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
+                        std::span<const std::uint32_t> staff_ops = {});
 HttpRequest reset_request(const std::string& current_password);
 
 // GET 200: the character; nothing for another answer or a malformed record.
@@ -118,6 +154,8 @@ std::optional<int> parse_saved(const HttpResponse& response);
 std::string problem_code(const HttpResponse& response);
 // 409: the server's current revision.
 std::optional<int> current_revision(const HttpResponse& response);
+// 422 staff_op_unknown: the refused ids ("ids"; none when absent or malformed).
+std::vector<std::uint32_t> problem_ids(const HttpResponse& response);
 
 } // namespace character_api
 
@@ -138,31 +176,46 @@ struct CardCacheState {
 
 class OnlineCard {
 public:
-    OnlineCard() = default;
-    // `folder`: saves/online/<account folder> (online_card_folder).
-    explicit OnlineCard(std::filesystem::path folder) : folder_(std::move(folder)) {}
+    OnlineCard() : OnlineCard(std::filesystem::path{}) {}
+    // `folder`: saves/online/<account folder> (online_card_folder). Copies of
+    // an OnlineCard share one card in memory.
+    explicit OnlineCard(std::filesystem::path folder);
     const std::filesystem::path& folder() const { return folder_; }
     std::filesystem::path file() const { return folder_ / "online_card.dat"; }
     std::filesystem::path state_file() const { return folder_ / "online_card.state"; }
     std::filesystem::path backups() const { return folder_ / "backups"; }
-    // The engine's card store: slot A = file(), slot B = a file that is never
-    // written (the room's card B is absent; Engine::set_card_setting(1, none)
-    // as well).
+    // The engine's card store: slot A = the card in memory (each write also to
+    // file(), the crash-recovery copy), slot B never holds a save (the room's
+    // card B is absent; Engine::set_card_setting(1, none) as well).
     save::CardStore store() const;
 
+    // The card in play (memory); none when it holds no save.
     std::optional<std::vector<std::uint8_t>> read() const;
+    // The card in memory and in file(); false (nothing changed) when file()
+    // cannot be written.
     bool write(std::span<const std::uint8_t> gci, std::string* error = nullptr) const;
-    // Drops the cache file (after a backup of it when it holds a save).
-    void clear() const;
-    // Copies the cache file to backups/online_card-YYYYMMDD-HHMMSS.dat; the
-    // path, none when there was nothing to keep.
+    // The card in memory only: file() keeps the save it holds (a recovered
+    // save that waits for the server's answer).
+    void hold(std::span<const std::uint8_t> gci) const;
+    // No card in memory; file() keeps the save it holds.
+    void forget() const;
+    // No card: the memory empty, file() removed (no backup).
+    void drop() const;
+    // file() as it is on disk: crash recovery at the room entry only (an
+    // unsent save to upload or to keep in backups/), never played.
+    std::optional<std::vector<std::uint8_t>> read_cache_file() const;
+    // Copies the card in play (or `gci`) to
+    // backups/online_card-YYYYMMDD-HHMMSS.dat; the path, none when there was
+    // nothing to keep.
     std::optional<std::filesystem::path> backup() const;
+    std::optional<std::filesystem::path> backup(std::span<const std::uint8_t> gci) const;
 
     CardCacheState state() const; // defaults when the file is missing or damaged
     bool set_state(const CardCacheState& state) const;
 
 private:
     std::filesystem::path folder_;
+    std::shared_ptr<save::MemoryCard> memory_;
 };
 
 // saves/online/<account> (account folded like the token file's name).
@@ -205,6 +258,10 @@ public:
         // own story. The room owner's engine story is his own (the room story):
         // his records keep it, and a save that only moved it on goes up.
         bool guest = false;
+        // Development builds (DW4_ONLINE_TEST_STAFF_UNKNOWN, the 422
+        // staff_op_unknown scenario): the first upload that names a staff op
+        // names this id too (0: none).
+        std::uint32_t test_unknown_staff_op = 0;
     };
     explicit CharacterSync(Config config);
 
@@ -214,6 +271,17 @@ public:
     // not entered then (the card would be a guess).
     bool enter(const HttpResponse& get_response, std::string& error);
     bool entered() const { return entered_; }
+    // After enter(), before the title may load the card (stage C): waits
+    // (`wait`: a request's answer) for the answer to a recovered save and for
+    // the server's record read again after it, so the card only ever holds
+    // what the server holds. Taken: the card is the server's record read
+    // again; refused (a 422): the card is the server's record of the room
+    // entry and the cache file's save is kept in backups/; a 409: the
+    // conflict's reload. False (with `error`) when the card cannot be settled
+    // (no answer, a server error, a rate limit, a refused login, the reload
+    // failed): the room is not entered and the cache keeps the save pending
+    // for the next Play. True at once without a recovered save.
+    bool settle(const std::function<HttpResponse(std::uint64_t)>& wait, std::string& error);
     const OnlineCard& card() const { return config_.card; }
 
     // The save room wrote the card (card_written for the own slot, card A):
@@ -243,6 +311,12 @@ public:
     void add_play_time(double seconds) { session_play_ += seconds; }
     // The room's context changes (members, ...).
     void set_context(const character_api::Context& context) { config_.context = context; }
+    // GM4b (above, "The staff ops an upload names"): an applied data op of
+    // the own slot (the session's take_staff_applied), once per id.
+    static constexpr std::size_t kStaffNamed = 32;
+    void staff_applied(std::uint32_t id);
+    const std::vector<std::uint32_t>& staff_named() const { return named_; }
+    std::uint64_t staff_overflow() const { return staff_overflow_; } // ids that left the list unnamed
     // Round G-core (docs/SEAMLESS.md 8.8): the account's own story bytes
     // (record 792..1891) from the record GET /online-character returned at the
     // room entry, from the record of a 409 reload, zeros without a character on
@@ -292,6 +366,8 @@ private:
     struct Save {
         CharacterRecord record{};
         Why why = Why::save_room;
+        std::vector<std::uint32_t> staff_ops{}; // the named list at the record's step
+        bool staff_retried = false;             // went again after a 422 staff_op_unknown
     };
     void request(const Save& save, bool write_cache);
     void send(const Save& save);
@@ -299,6 +375,8 @@ private:
     void trace(const std::string& line) const;
     void reload();
     void after_reload(const HttpResponse& response);
+    // The recovered save's answer refused it for good: the card of the room entry's answer, the cache file's save kept.
+    void recovery_refused();
     void skipped(Why why); // a save of another character than the online one
     // The card state on revision_ (with flying_'s digest while it is unsettled_).
     void store_state(bool pending, std::uint32_t unique = 0) const;
@@ -337,10 +415,23 @@ private:
     std::set<int> foreign_boxes_;     // card boxes the save room filled with another character this session
     std::optional<std::filesystem::path> blocked_backup_; // the backup a 409 made: later saves of the session go there
     bool skip_told_ = false;          // the player was told that this game is not saved online
+    // Stage C: a save of the cache file (an unsent save of a crash) went up at the room entry and no answer settled it
+    // yet; the card holds the entry's server record meanwhile (the cache file keeps the save).
+    bool recovering_ = false;
+    bool card_settled_ = true;        // the card in memory is the server's (false from a recovery until a GET rebuilt it)
+    std::optional<std::vector<std::uint8_t>> recovered_gci_; // the cache file's bytes of the recovery (backups/ when refused)
+    std::optional<character_api::Character> entry_;           // the room entry's answer (none: 404)
     double retry_at_ = -1;            // a retry is due then (-1: none)
     int races_ = 0;                   // 409s at the revision the save was based on (lost server races) in a row
     double now_ = 0;
     std::uint64_t uploads_ = 0;
+    // GM4b: the named list, each card box's list (of the record written into it), the ids a 422 refused (this room
+    // session), the ids that left the list unnamed, the development hook's id gone out.
+    std::vector<std::uint32_t> named_;
+    std::array<std::vector<std::uint32_t>, save::kRecordsPerCopy> card_named_{};
+    std::set<std::uint32_t> refused_ops_;
+    std::uint64_t staff_overflow_ = 0;
+    bool test_unknown_sent_ = false;
     std::string last_problem_;
     std::vector<std::string> notices_;
 };

@@ -90,7 +90,8 @@ int last_focusable(const std::vector<NavRow>& rows);
 int resolve_focus(const std::vector<NavRow>& rows, const std::string& id, int old_index);
 
 // ---- Modals
-enum class ModalKind : std::uint8_t { none, picker, confirm, text, capture };
+// keys: the chat's own on-screen keyboard (CH4, online/chat_page.hpp Keys).
+enum class ModalKind : std::uint8_t { none, picker, confirm, text, capture, keys };
 struct Modal {
     ModalKind kind = ModalKind::none;
     std::string row;   // the row that opened it
@@ -117,6 +118,13 @@ enum class Cmd : std::uint8_t {
     scroll,       // the right stick scrolls the list (dir: -1 up, +1 down; the focus stays)
     reveal,       // the focus row should come into view
     cursor,       // the first press in touch mode only showed the cursor
+    // The keys modal (CH4): the D-pad moves the key cursor (dir -1 left, +1
+    // right, -2 up, +2 down, repeating), A presses the key, X deletes, Y
+    // switches the capitals; START sends (modal_ok), B closes (modal_cancel).
+    key_move,
+    key_press,
+    key_erase,
+    key_shift,
 };
 struct Command {
     Cmd cmd = Cmd::none;

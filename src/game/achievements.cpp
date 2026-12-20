@@ -591,6 +591,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the online character's Game Start, online_run)
         case Kind::pickup_refused:
             break; // (the full-folder notice, folder_notice.hpp)
+        case Kind::card_written:
+            break; // (the online character's upload, online_run; no achievement counts card writes)
         }
     }
 

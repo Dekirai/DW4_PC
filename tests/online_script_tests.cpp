@@ -33,12 +33,14 @@ void parse_steps() {
                                             "log a said no until or fail\n"
                                             "mat matz02 yes 2 until onmat:matz02>=2\n"
                                             "hold B+X+START 240 fail stagechange\n"
-                                            "errand talk:n_digilfm#1 until flag:409=1 # a model's #N is no comment\n");
+                                            "errand talk:n_digilfm#1 until flag:409=1 # a model's #N is no comment\n"
+                                            "chat /w bob  hi until or fail \n"
+                                            "party invite kim\n");
     OnlineScript script;
     std::string error;
     check(script.load(path, error), "the script loads: " + error);
     const auto& steps = script.steps();
-    check(steps.size() == 7, "seven steps (comments and empty lines skipped)");
+    check(steps.size() == 9, "nine steps (comments and empty lines skipped)");
     check(steps[0].action == "campaign" && steps[0].line == 2, "line numbers count every line");
     check(steps[0].until.size() == 1 && steps[0].until[0].size() == 2, "one group of two conditions");
     check(steps[0].until[0][0].key == "stage" && steps[0].until[0][0].op == "=" && steps[0].until[0][0].text == "stagml11", "stage=NAME");
@@ -57,6 +59,9 @@ void parse_steps() {
     check(steps[6].action == "errand" && steps[6].args.size() == 1 && steps[6].args[0] == "talk:n_digilfm#1",
           "'#' inside a word is part of it (a model's index)");
     check(steps[6].until.size() == 1 && steps[6].until[0].size() == 1 && steps[6].until[0][0].key == "flag:409", "a comment after a blank");
+    check(steps[7].action == "chat" && steps[7].args.size() == 1 && steps[7].args[0] == "/w bob  hi until or fail" && steps[7].until.empty(),
+          "a chat line keeps its text as typed, keywords included");
+    check(steps[8].action == "party" && steps[8].args == std::vector<std::string>{"invite", "kim"}, "party OP NAME (release 0.2.6)");
 }
 
 void unknown_names() {
@@ -75,6 +80,8 @@ void unknown_names() {
               !OnlineScript::known_condition("roomflag:5x"),
           "a room story flag condition needs a flag number");
     check(OnlineScript::known_condition("members"), "the members condition (round I1b: INSTANCE_INFO's members)");
+    check(OnlineScript::known_condition("window") && OnlineScript::known_condition("menu"),
+          "the shared window's condition beside the own window's (a hub stage's START opens the shared one)");
     // Round 60: "shot NAME" (a file name of A-Z a-z 0-9 _) and the ghosts condition.
     OnlineScript d, e, f;
     error.clear();
@@ -92,6 +99,35 @@ void unknown_names() {
                  error) &&
               g.steps().size() == 4 && g.steps()[2].args == std::vector<std::string>{"mat", "matz02"},
           "waited and testhook mat load: " + error);
+}
+
+// type LINE (CH4): the text as typed, and its keys: the chat key at the
+// step's first update, one character (UTF-8: lead and continuation bytes
+// together) every kTypeEvery updates, Enter, the end one update later.
+void type_keys() {
+    const auto path = write_script("type", "type hi /w b \xc3\xa9!\n");
+    OnlineScript script;
+    std::string error;
+    check(script.load(path, error), "a type step loads: " + error);
+    check(script.steps().size() == 1 && script.steps()[0].action == "type" && script.steps()[0].args ==
+              std::vector<std::string>{"hi /w b \xc3\xa9!"},
+          "type keeps the rest of the line");
+    const std::string line = "a\xc3\xa9!";
+    constexpr int e = OnlineScript::kTypeEvery;
+    std::string typed;
+    int opens = 0, enters = 0, enter_at = 0;
+    for (int f = 0; f <= OnlineScript::type_frames(line) + 2 * e; ++f) {
+        const auto key = OnlineScript::type_key(line, f);
+        opens += key.open ? 1 : 0;
+        if (key.enter) ++enters, enter_at = f;
+        typed += key.text;
+        check(int(key.open) + int(key.enter) + int(!key.text.empty()) <= 1, "one key an update");
+    }
+    check(opens == 1 && OnlineScript::type_key(line, 1).open, "the chat key once, at the first update");
+    check(typed == line, "every character once, in order (a two-byte one whole)");
+    check(OnlineScript::type_key(line, 1 + e).text == "a" && OnlineScript::type_key(line, 1 + 2 * e).text == "\xc3\xa9", "a character every kTypeEvery");
+    check(enters == 1 && enter_at == 1 + 4 * e && OnlineScript::type_frames(line) == enter_at, "Enter after the last; the step ends one update later");
+    check(OnlineScript::type_frames("") == 1 + e && OnlineScript::type_key("", 1 + e).enter, "an empty line: the key and Enter");
 }
 
 void scenario_scripts() {
@@ -117,6 +153,7 @@ int main() {
     try {
         parse_steps();
         unknown_names();
+        type_keys();
         scenario_scripts();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';

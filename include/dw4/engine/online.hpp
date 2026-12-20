@@ -23,6 +23,136 @@ namespace dw4::engine {
 
 class Engine;
 
+// Release 0.2.6, the GM tools (026_GM_design.md 3.1, 4, 5; 026_PLAN.md 1.2):
+// a staff operation as the STAFF tick event (8) carries it: the server's op
+// id (gm_ops.id), the target slot, the op and four arguments.
+//   1 give device    a kind (0 weapon, 1 Core = armor1, 2 Board = armor2,
+//                    3 chip = abChip; ItemDevice::type), b record, c +N (the
+//                    value, 0-1000, kinds 0-2), d Mods (the rank, 0-5, kinds
+//                    0-1): into the Device Folder (< 36), else the bank
+//                    (< 96), else full
+//   2 give disk      a record (conItem 0-11), b count (1-9): the count + b,
+//                    at most 9 (already 9: full)
+//   3 give key item  a record (impItem): its FLAGFOLDER entry in the
+//                    target's own story, the one its record carries: slot
+//                    0's is the common FLAGFOLDER (as the pickup sets it;
+//                    online the instance's story), a slot 1-3 (a guest)
+//                    its BASE_FLAGFOLDER, never the host's story
+//   4 set bits       a amount, b which (0 bits, 1 bank bits, 2 X-Data), c 0
+//                    set to a, 1 add a (signed): within 0-9,999,999 (X-Data
+//                    0-9,999)
+//   5 set level      a level 1-999, b form (0-15, -1 the current one; a form
+//                    not reached: invalid), c 0 the owner's rule, 1 now: the
+//                    EXP set to the level's start; lower: the level at once,
+//                    skills down to its limit, the status again; higher: the
+//                    level-up at the next K.O. (now: at once, the game's
+//                    panel). Waits on the current form while the player is
+//                    not ready or at 0 HP
+//   6 heal           HP and MP full (cheat_refill); presence op
+//   7 card           a card 0-49: owned (cheat_all_cards for one row)
+//   8 form           a species 0-15: reached (cheat_form, SETSHINKA)
+//   9 drop           a table id (GameSystem::item_tables: 0 conItem ..
+//                    6 abChip), b record, c count 1-5: an enemy drop's
+//                    FIND_SPACE + GENERATE in front of the slot's player
+//                    (place_next_to, front first); no free item: no_space;
+//                    presence op
+//   10 teleport      a target slot: the slot's player next to the target's
+//                    (place_next_to, SETMATRIX); the target not present:
+//                    gone; waits while either is not join_spawn_ready;
+//                    presence op
+//   11 one-hit       a 1 on, 0 off: the slot's bit (026_GM_design.md 4); on
+//   12 God           only while the slot's player is alone (present or
+//                    leaving: one slot), else not_alone; a second member
+//                    clears both masks in that step (staff_alone_rule), a
+//                    barrier keeps them while the player stays alone, the
+//                    return home clears them; "on" is a presence op
+//                    without the player-model check; "off" never expires
+//                    and needs no staff-safe moment (it only clears the
+//                    bit; it keeps its place in the slot's queue)
+//   13 skill         a form (0-15, -1 the current one; reached), b skill 0-8
+//                    (Blunt .. Force), c value >= 1 (the game starts
+//                    skills at 1 and never lowers one), at most the limit of
+//                    the form's level; the current form's status again;
+//                    waits on the current form like set level
+//   14 boost         a form (as 13), b boost 0-10 (UPCNT: MHP, MMP, STR,
+//                    DEF, WIS, SPI, SPD, fire, ice, thunder, dark), c value
+//                    0-99,999; the current form's status again; waits like 13
+//   15 remove device a 0 the Device Folder, 1 the bank; b the packed word
+//                    (the equipped bit 10 ignored): the first such device
+//                    that is not equipped goes (value: its word, where:
+//                    folder / bank); only equipped ones, or a folder weapon
+//                    device_may_leave keeps: invalid; none: gone
+//   16 HP / MP       a HP (-1 unchanged; 1 to the maximum), b MP (-1
+//                    unchanged; 0 to the maximum); both -1: invalid; value:
+//                    the HP; waits while the player is not ready or at 0 HP
+//   17 disk set      a record (conItem 0-11), b count 0-9 (absolute)
+enum class StaffOpKind : std::uint8_t {
+    give_device = 1, give_disk = 2, give_key_item = 3, set_bits = 4, set_level = 5, heal = 6, card = 7, form = 8,
+    drop = 9, teleport = 10, one_hit = 11, god = 12, skill = 13, boost = 14, remove_device = 15, hp_mp = 16, disk_set = 17,
+};
+// What became of an op (STAFF_DONE's result; the same on every engine).
+// moved: its slot is not (or no longer) present on this engine: a LEAVE, the
+// other side of a fork, an op for a slot whose JOIN has not applied (the
+// relay queues it again).
+enum class StaffResult : std::uint8_t {
+    applied = 1, full = 2, invalid = 3, expired = 4, moved = 5, no_space = 6, not_alone = 7, gone = 8,
+};
+// Where a given device went (STAFF_DONE's where).
+enum class StaffWhere : std::uint8_t { none = 0, folder = 1, bank = 2 };
+struct StaffOp {
+    std::uint32_t id{};
+    std::uint8_t slot{}, op{};
+    std::int32_t a{}, b{}, c{}, d{};
+    std::uint32_t waited{}; // steps since the event's tick (the presence ops expire at kStaffExpiryTicks)
+    bool operator==(const StaffOp&) const = default;
+};
+// A finished op: its id, op, result, where and value (give device: the
+// device's packed word; give disk: the new count; give key item, card, form:
+// 1 when set now, 0 when set already; bits: the new amount; level: the
+// form's level after it; heal: the HP; drop: the items placed; teleport: the
+// target slot; one-hit / God: the bit; skill, boost, disk set: the value
+// stored; remove device: its packed word; HP / MP: the HP).
+struct StaffDone {
+    std::uint32_t id{};
+    std::uint8_t op{}, result{}, where{};
+    std::int32_t value{};
+    bool operator==(const StaffDone&) const = default;
+};
+// Presence ops (heal, drop, teleport, one-hit / God on) expire this many
+// steps after their tick; data ops and one-hit / God off wait without a limit.
+inline constexpr std::uint32_t kStaffExpiryTicks = 600;
+// The applied-op ring: the last ops finished for each slot (every result but
+// moved); an upload names the ids of its slot's applied ones (026_PLAN.md
+// 1.2 point 4).
+inline constexpr std::size_t kStaffRing = 16;
+constexpr bool staff_presence_op(std::uint8_t op) {
+    return op == std::uint8_t(StaffOpKind::heal) || op == std::uint8_t(StaffOpKind::drop) || op == std::uint8_t(StaffOpKind::teleport) ||
+           op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god);
+}
+// One-hit / God "off" (a 0): only clears the slot's bit, so it never expires
+// and needs no staff-safe moment (GM design 3.1: "one-hit / god on" expire).
+constexpr bool staff_switch_off(const StaffOp& op) {
+    return (op.op == std::uint8_t(StaffOpKind::one_hit) || op.op == std::uint8_t(StaffOpKind::god)) && op.a == 0;
+}
+// The staff state of an online engine (OnlineRules::staff): simulation state,
+// in the snapshot from version 45 (a 44 state reads it empty), the tick state
+// and the net fingerprint. `pending` keeps the event order; an op waits while
+// its slot is not staff-safe or an earlier op of its slot waits (one queue per
+// slot; other events never wait behind it). one_hit / god: a bit per slot,
+// only ever set for a player alone in the instance (026_GM_design.md 4).
+struct StaffState {
+    std::uint8_t one_hit = 0, god = 0;
+    std::vector<StaffOp> pending;
+    std::array<std::vector<StaffDone>, 4> done;
+    bool empty() const {
+        if (one_hit || god || !pending.empty()) return false;
+        for (const auto& ring : done)
+            if (!ring.empty()) return false;
+        return true;
+    }
+    bool operator==(const StaffState&) const = default;
+};
+
 // The switches that turn the online-only behaviour on (7.2). Simulation
 // state: part of the stage snapshot (a joiner restores it) and of the net
 // fingerprint, not of Engine::fingerprint. Defaults are all off. Changed only
@@ -36,7 +166,13 @@ struct OnlineRules {
     bool near_share = false;         // EXP shared by members near the kill (round S3, question 7)
     std::uint8_t present = 0;        // instance members (bit per slot)
     std::uint8_t leaving = 0;        // members with a pending LEAVE (bit per slot)
-    bool boss_lock = false;          // a boss fight runs (set by boss_mat / boss_intro, cleared by boss_end and barriers)
+    bool boss_lock = false;          // a boss fight runs: never set in a game in 0.2.6 (SEAMLESS 19.9.3), unit tests only; cleared at barriers
+    // 0.2.6 (GM tools): the staff state. Not in a barrier's rules (the
+    // engine keeps it across a barrier, the slots remapped; a joining or
+    // co-arriving member brings none: its own engine hands its waiting ops
+    // back as moved, a JOIN clears its slot's, 026_SECURITY_carry.md); the
+    // snapshot writes it after the version 45 point.
+    StaffState staff;
     bool operator==(const OnlineRules&) const = default;
 };
 
@@ -174,6 +310,15 @@ constexpr std::uint8_t exit_leavers(std::uint8_t present, std::uint8_t living, s
 // after its tick expires on every engine alike (a constant of the event:
 // every engine must agree), and the membership events behind it go on.
 inline constexpr std::uint32_t kGoExpiryTicks = 300;
+
+// 0.2.6 travel (join design 1.6): a JOIN's spawn. kJoinSpawnEntrance (and any
+// value above 3) = the entrance point, as every join before 0.2.6; 0-3 = next
+// to that slot's player. A travel JOIN waits while no present member is ready
+// to stand next to, at most this many ticks after its tick (three seconds),
+// then applies at the entrance point (a constant of the event: every engine
+// must agree).
+inline constexpr int kJoinSpawnEntrance = 0xFF;
+inline constexpr std::uint32_t kJoinSpawnWaitTicks = 180;
 
 // The engine's view of the room's settings that reach the simulation online
 // (6.12: cheats and rebalancing are refused; the randomizer, the drops and

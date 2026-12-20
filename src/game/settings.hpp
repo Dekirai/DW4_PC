@@ -38,6 +38,10 @@ const char* pad_key_name(PadKey key);      // "A", "Start", "Stick up", "D-pad u
 const char* pad_key_ini_name(PadKey key);  // "a", "start", "stick_up", "dpad_up", "cstick_up", ...
 PadGroup pad_key_group(PadKey key);
 const char* pad_group_name(PadGroup group); // the F1 menu's section line
+struct Settings;
+// The control whose keyboard keys include the [chat] key (online that key
+// opens the chat line, not the control), nullptr when none.
+const char* chat_key_clash(const Settings& settings);
 // Adds the control to a pad's host input (button bit or stick direction).
 void press(PadKey key, HostPadInput& input);
 
@@ -87,7 +91,8 @@ enum class ThorStyle : std::uint8_t { automatic, standard, xbox };
 // Nothing on the PC, which shows the same panels as an overlay instead.
 enum class Screen2Mode : std::uint8_t { automatic, off };
 // [screen2] tab: the panel the second screen shows (the last one chosen).
-enum class Screen2Tab : std::uint8_t { online, status, menu };
+// (chat: CH4, the chat's tab while a world session runs.)
+enum class Screen2Tab : std::uint8_t { online, status, menu, chat };
 // [menu] pause_unfocused's default (the owner's decision of 14.11.2026): on
 // Android, where the notification shade or the quick settings take the
 // controller while the game stays on the screen, the game pauses; on the PC
@@ -182,6 +187,36 @@ struct Settings {
     std::string overhead_labels = "auto";
     int label_scale = 100;
     bool label_numbers = false;
+    // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,
+    // online (only while the engine's online rules are on) or everywhere.
+    std::string next_level = "online";
+    // [chat] (release 0.2.6, the chat design 5.6; online only, chat_overlay.hpp):
+    // the box on / whispers (whispers, party, notices) / off, the seconds a
+    // line shows (5-30, 0 = always), timestamps in the box, the senders'
+    // names in relation colours, the box hidden in movies and story scenes,
+    // the WORLD_NOTICE toasts as lines, the text size in percent (100-200),
+    // the key that opens the input line.
+#ifdef SDL_PLATFORM_ANDROID
+    std::string chat_box = "auto";
+#else
+    std::string chat_box = "on";
+#endif
+    int chat_fade = 10;
+    bool chat_timestamps = false;
+    bool chat_name_colours = true;
+    bool chat_hide_in_scenes = true;
+    bool chat_system_lines = true;
+    // [chat] global (Addendum G): off hides received Global lines on this
+    // machine and refuses /g here (nothing on the wire changes).
+    bool chat_global = true;
+    int chat_scale = 100;
+    SDL_Scancode chat_key = SDL_SCANCODE_T;
+    // [chat] phrase1..16 (CH4, the chat design 5.3): the pad's quick phrases;
+    // empty (or a line the chat cannot send) = the fixed English default
+    // (online/chat_page.hpp). [chat] box also takes "auto" (the Thor's
+    // default): with the lower screen's Chat tab showing, the box above shows
+    // only new lines, briefly.
+    std::array<std::string, 16> chat_phrases{};
     // [discord] Rich Presence (discord_presence.hpp) and the application id.
     static constexpr const char* kDiscordClientId = "1560921673354453093";
     bool discord = true;

@@ -60,7 +60,7 @@
 //   leave-instance             *Leave instance* (INTENT leave)
 //   card NAME                  the player card of the member NAME on the Instance page (round I1b)
 //   remove NAME                its *Remove*, confirmed (INSTANCE_OP remove; the host or staff)
-//   report NAME REASON         its *Report* with griefing, cheating, name or other (REPORT)
+//   report NAME REASON         its *Report* with griefing, cheating, name, other or chat (REPORT; chat = 5, CH4)
 //   leave                      Go offline
 //   wait-left [SECONDS]        until the session ended (60 s)
 //   expect-screen NAME | expect-gate NAME | expect-error TEXT | expect-info TEXT | expect-logged-in | expect-logged-out

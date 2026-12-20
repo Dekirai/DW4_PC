@@ -102,7 +102,16 @@ namespace dw4::game {
 // ask GameSystem::device_may_leave; a 53 client refuses a start weapon's
 // Break and Sell on the same presses. The server's version gate and the
 // relay's floor are 54, and a 53 client (0.2.4) gets "Update required".
-inline constexpr std::uint32_t kOnlineProtocol = 54;
+// 55 release 0.2.6 (int-026, step I-2: the numbers pinned before the lanes
+// build on them; docs/SEAMLESS.md 6.3 "Round 026"): the in-game chat
+// (CHAT_SEND 0x1F, CHAT 0x9D, CHAT_RESULT 0x9E; never in the sealed record),
+// the GM tools (STAFF_OP 0x9F, STAFF_DONE 0x20, the tick event STAFF 8,
+// JOIN_REQ kind 4), the join teleport (JOIN's spawn byte, OPTIONS' travel
+// byte) and the snapshot 45 (the staff state and the applied-op ring). A 54
+// client (0.2.5) gets "Update required". LAN 47 with it (weapon fusion and
+// the loot boxes at the Appraisal Keeper, FUSION_LOOTBOX design 6.1; the
+// snapshot 45 also carries each player slot's box number).
+inline constexpr std::uint32_t kOnlineProtocol = 55;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
@@ -146,10 +155,11 @@ public:
     OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, online::EngineHooks hooks, std::uint64_t data_hash,
               std::uint32_t rate);
     // The online character (docs/SEAMLESS.md 9), blocking, before the
-    // engine starts: GET /online-character into the virtual card in
-    // `online_folder`/<account> (online_card.dat). The engine plays from
-    // character_card() (card B absent). False with `error` when the server
-    // gave neither the character nor 404.
+    // engine starts: GET /online-character into the virtual card in memory
+    // (its crash-recovery copy `online_folder`/<account>/online_card.dat is
+    // never read for play). The engine plays from character_card() (card B
+    // absent). False with `error` when the server gave neither the character
+    // nor 404, or a recovered save could not be settled (CharacterSync::settle).
     bool load_character(const std::filesystem::path& online_folder, const std::string& client_version, std::string& error);
     online::CharacterSync* character() { return character_.get(); }
     // The card store of the online character (slot A the cache file). A
@@ -235,6 +245,8 @@ private:
     void begin_game(double now);
     std::optional<engine::RoomStory> story_for_start(double now);
     void save_character(online::CharacterSync::Why why);
+    // GM4b: the session's applied data ops of the own slot into the online character's named list (before every save).
+    void take_staff_applied();
     void test_cut_at_park(double now); // DW4_ONLINE_TEST_CUT_AT_PARK (development builds, W7e)
     online::character_api::Context character_context() const;
 

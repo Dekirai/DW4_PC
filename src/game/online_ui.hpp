@@ -12,6 +12,7 @@
 // Presentation only: nothing here touches the engine. The host (game_main)
 // starts and ends the session the lobby prepares.
 #include "lan_page.hpp"
+#include "online/chat_page.hpp"
 #include "online/http.hpp"
 #include "online/lobby.hpp"
 
@@ -67,6 +68,82 @@ struct RoomLive {
     };
     std::vector<GoRow> go_rows;
     std::string go_line;                 // the waiting row's text ("Going along when Kim's floor is ready...")
+    // Release 0.2.6 (the chat design 6): the shown party invite (0: none) and
+    // its text ("kim invites you to a party.").
+    std::uint32_t party_invite = 0;
+    std::string party_invite_text;
+};
+
+// CH4 (the chat design 5.3, 5.4): the chat as the pad's and the Thor's
+// pages see it: the PC's F1 Online tab (its Chat section), the console
+// menu's F1 > Online > Chat and the lower screen's Chat tab. The host fills
+// ChatFacts every frame while a world session runs and carries out what the
+// pages asked for (ChatAsk) before the next frame's pages draw. A report
+// goes through OnlineUiState::report_requested as the instance card's.
+struct ChatFacts {
+    bool active = false;                          // a world session runs
+    std::vector<online::chat::PageLine> lines;    // the log as a page (chat_page.hpp), newest last
+    std::uint64_t last_seq = 0;                   // the newest line's seq (0: none)
+    online::chat::Current current;                // the input line's channel
+    std::string label;                            // its label ("Lobby", "To kim")
+    std::vector<online::chat::Current> channels;  // the channel buttons (chat::channels)
+    std::vector<std::string> channel_labels;
+    std::array<std::string, online::chat::kPhraseCount> phrases; // [chat] phrase1..16 or the defaults
+    // (The host's: the log and the filter `lines` were made from; they are
+    // made again only when a line came or a setting changed.)
+    const void* source = nullptr;
+    online::chat::PageFilter filter;
+};
+struct ChatAsk {
+    std::vector<std::string> send;                // typed lines and quick phrases, as typed
+    std::optional<online::chat::Current> channel; // a channel button
+    bool cycle = false;                           // Y: the next channel
+    std::string whisper, block;                   // a card's Whisper / Block (the name)
+};
+
+// P2 (the chat design 6): the small party as the pages see it: the PC's F1
+// Online tab (its Party section), the console menu's F1 > Online > Party and
+// the lower screen's Chat tab. The host fills PartyFacts every frame while a
+// world session runs (from the session's PARTY_STATE) and carries out what
+// the pages asked for (PartyAsk) through the session before the next frame.
+// Presentation only: nothing here reaches the engine or the sealed record.
+struct PartyFacts {
+    bool active = false;                 // a world session runs
+    bool connected = false;              // ... and its link is up (the buttons wait otherwise)
+    std::uint32_t party = 0;             // 0: in none
+    bool leader = false;                 // the own row leads (Promote and Remove)
+    struct Row {
+        std::uint32_t member = 0;
+        std::string name;
+        std::string where;               // "Goblin Pass", "Offline", "Loading or in a scene" (+ ", at home")
+        int level = 0, hp = 0, hp_max = 0;
+        bool leader = false, connected = false, you = false;
+    };
+    std::vector<Row> rows;               // in the order they joined
+    std::uint32_t invite = 0;            // the open invite to this player (0: none)
+    std::string invite_text;             // "kim invites you to a party."
+    int invite_seconds = 0;              // its seconds left
+    struct Sent {
+        std::string name;
+        int seconds = 0;                 // left; 0: the relay has not answered yet
+    };
+    std::vector<Sent> sent;              // the invites this player sent that are open
+    // The player cards' *Invite to party*: why it is greyed per member (no
+    // entry: it may go). The instance's members and the chat card's sender.
+    std::vector<std::pair<std::uint32_t, std::string>> card_grey;
+    const std::string* grey_of(std::uint32_t member) const {
+        for (const auto& [m, why] : card_grey)
+            if (m == member) return &why;
+        return nullptr;
+    }
+};
+struct PartyAsk {
+    std::uint32_t invite_member = 0;     // a card's *Invite to party*
+    std::string invite_name;             // the page's *Invite* (a typed name)
+    int answer = 0;                      // the page's open invite: 1 accept, 2 decline ...
+    std::uint32_t answer_id = 0;         // ... of this invite
+    bool leave = false;
+    std::uint32_t promote = 0, remove = 0;
 };
 
 // The form fields and the selection (kept across frames; the test-run script
@@ -104,6 +181,13 @@ struct OnlineUiState {
     int go_requested = 0;
     bool go_cancel_requested = false;
     int go_closed = 0;
+    // Release 0.2.6: the *Party invite* box above it: in: View opened the
+    // menu while the invite's notice had been up for half a second (its row
+    // takes the focus); out: A Accept (1) or B / Decline (2) on the invite
+    // `party_answer_id`, which the host answers through the session.
+    bool focus_party = false;
+    int party_answer = 0;
+    std::uint32_t party_answer_id = 0;
     int visibility_requested = -1;
     bool leave_instance_requested = false;
     // The player card (round I1b, 19.5.2 / 19.5.4): A on another member's row
@@ -112,12 +196,12 @@ struct OnlineUiState {
     // removal and the report with its reason (1 griefing, 2 cheating, 3 name,
     // 4 other), which the host sends.
     std::uint32_t card_member = 0;
-    bool card_remove_asked = false, card_report_open = false;
+    bool card_remove_asked = false, card_report_open = false, card_block_asked = false; // (CH4: Block's question)
     bool card_focus = false;             // the controller's focus goes to the card's first button
     bool card_cursor = false;            // (UI scripts' card: as A on the row with the controller, its cursor shown)
     std::uint32_t remove_requested = 0;
     std::uint32_t report_requested = 0;
-    int report_reason_requested = 0;
+    int report_reason_requested = 0;     // (protocol 55: 5 offensive chat, the chat card's and the instance card's)
     online::Screen last_screen = online::Screen::welcome;
     bool focus_pending = false;          // put the controller's focus on the new screen's first item
     bool close_requested = false;        // out: "Play" on the playing screen (the host closes the screens)
@@ -139,6 +223,30 @@ struct OnlineUiState {
     // request ("host", "join", "cancel", "leave", "stay", "question": a new
     // phase's button, a question's Cancel or Stay; UI scripts' lan-focus) and
     // whether it shows the cursor; the last phase drawn and when.
+    // CH4: the chat pages' facts (in) and requests (out); the PC section's
+    // Write field (UTF-8, the chat's characters only), its on-screen
+    // keyboard, the quick phrases' fold, the card of a line's sender
+    // (member 0: closed; step 0 the buttons, 1 Report's reasons, 2 Block's
+    // question) and the controller's focus requests.
+    ChatFacts chat;
+    ChatAsk chat_ask;
+    char chat_write[484]{};
+    online::chat::Keys chat_keys;
+    bool chat_keys_open = false, chat_keys_focus = false;
+    bool chat_phrases_open = false;
+    std::uint32_t chat_card_member = 0;
+    std::string chat_card_name;
+    int chat_card_step = 0;
+    bool chat_card_focus = false, chat_write_focus = false;
+    bool chat_stick[2] = {true, true};    // the log (F1, second screen) follows new lines while it shows its end
+    // P2: the Party section's facts (in) and requests (out); its Invite
+    // field; the question open on the PC and the lower screen (1 Leave, 2
+    // Remove of `party_row`); the member whose Promote / Remove show there.
+    PartyFacts party;
+    PartyAsk party_ask;
+    char party_name[24]{};
+    int party_step = 0;
+    std::uint32_t party_row = 0;
     char lan_address[256]{};
     bool lan_filled = false;
     int lan_asked = 0;
@@ -196,6 +304,23 @@ const char* online_zone_mode_name(int mode);
 // The screens of the lobby (the body of the F1 Online tab and of the title's
 // online screens). `live`: the running world session (nullptr when none).
 void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const RoomLive* live);
+// CH4: the F1 Online tab's Chat section while a world session runs (the
+// log, the card of a line's sender, the channel buttons, Write with the
+// chat's own on-screen keyboard on a controller, the quick phrases).
+// `touch`: the second screen's Chat tab (the Thor's lower screen, the
+// overlay): the log fills the panel, the phrases always show, Write takes
+// the system keyboard (Android's, with its suggestions: normal text).
+void draw_chat_section(OnlineUiState& state, bool touch = false);
+// P2: the Party section (the chat design 6) while a world session runs: (on
+// the lower screen) the open invite with Accept and Decline (the PC has it
+// in the playing screen's Party invite box), the members (leader mark, where they are,
+// level, HP; the leader's Promote, greyed on an offline row, and Remove),
+// the invites sent that are open, Invite by name and Leave party. `touch`:
+// the lower screen's Chat tab, as a header above the chat.
+void draw_party_section(OnlineUiState& state, bool touch = false);
+// The members' card's *Invite to party* (the instance card and the chat
+// card): the button, greyed with the reason when the relay would refuse.
+const std::string* party_card_button(OnlineUiState& state, std::uint32_t member); // (nullptr: usable or not shown)
 
 // The LAN page (lan_page.hpp) in the PC's F1 Online tab: its lines, then by
 // phase the Host and Join forms (with the question while a game runs), the

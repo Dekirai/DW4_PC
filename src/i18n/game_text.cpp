@@ -462,7 +462,36 @@ std::optional<GameTextCatalog::Resolved> GameTextCatalog::resolve(std::u16string
             core.text.push_back(english.back());
             return core;
         }
-    return std::nullopt;
+    // The port's own texts with numbers (0.2.6: the Appraisal Keeper's
+    // windows, "Open Box No. 3 for 10,000 BITS?"): the row of the text with
+    // every number (digits, with ',' or '.' between digits) written as '#',
+    // its translation's '#' filled with the numbers in their order.
+    std::u16string pattern;
+    std::vector<std::u16string> numbers;
+    for (std::size_t i = 0; i < english.size();) {
+        if (!digit(english[i])) {
+            if (english[i] == u'#') return std::nullopt; // (a '#' of its own: no pattern)
+            pattern.push_back(english[i++]);
+            continue;
+        }
+        std::size_t end = i + 1;
+        while (end < english.size() &&
+               (digit(english[end]) || ((english[end] == u',' || english[end] == u'.') && end + 1 < english.size() && digit(english[end + 1]))))
+            ++end;
+        numbers.emplace_back(english.substr(i, end - i));
+        pattern.push_back(u'#');
+        i = end;
+    }
+    if (numbers.empty()) return std::nullopt;
+    const auto* entry = find(pattern);
+    if (!entry || std::size_t(std::count(entry->text.begin(), entry->text.end(), u'#')) != numbers.size()) return std::nullopt;
+    Resolved filled{{}, entry->squeeze, false};
+    std::size_t next = 0;
+    for (const char16_t c : entry->text) {
+        if (c == u'#') filled.text += numbers[next++];
+        else filled.text.push_back(c);
+    }
+    return filled;
 }
 
 // --------------------------------------------------------------------------

@@ -34,8 +34,15 @@ const char* type_name(Type type) noexcept {
     case Type::checkpoint_bad: return "CHECKPOINT_BAD";
     case Type::checkpoint_ask: return "CHECKPOINT_ASK";
     case Type::snapshot_ask: return "SNAPSHOT_ASK";
+    case Type::chat_send: return "CHAT_SEND";
+    case Type::staff_done: return "STAFF_DONE";
+    case Type::chat: return "CHAT";
+    case Type::chat_result: return "CHAT_RESULT";
+    case Type::staff_op: return "STAFF_OP";
     case Type::instance_op: return "INSTANCE_OP";
     case Type::report: return "REPORT";
+    case Type::party_op: return "PARTY_OP";
+    case Type::party_state: return "PARTY_STATE";
     case Type::plan: return "PLAN";
     case Type::choice: return "CHOICE";
     case Type::options: return "OPTIONS";
@@ -79,6 +86,12 @@ void Writer::f32(float v) { u32(std::bit_cast<std::uint32_t>(v)); }
 void Writer::str8(std::string_view v) {
     if (v.size() > 255) throw WireError("string longer than 255 bytes");
     u8(std::uint8_t(v.size()));
+    out.insert(out.end(), v.begin(), v.end());
+}
+void Writer::text16(std::string_view v) {
+    if (v.size() > kChatMaxTextBytes) throw WireError("chat text longer than 800 bytes");
+    if (!decode_utf8(v)) throw WireError("chat text is not UTF-8");
+    u16(std::uint16_t(v.size()));
     out.insert(out.end(), v.begin(), v.end());
 }
 void Writer::blob(std::span<const std::uint8_t> v) {
@@ -126,6 +139,15 @@ std::string Reader::str8(std::size_t limit) {
     std::string s(reinterpret_cast<const char*>(in.data() + at), n);
     for (const char c : s)
         if (c < 0x20 || c > 0x7E) throw WireError("string is not printable ASCII");
+    at += n;
+    return s;
+}
+std::string Reader::text16(std::size_t limit) {
+    const std::size_t n = u16();
+    if (n > limit) throw WireError("chat text too long");
+    need(n);
+    std::string s(reinterpret_cast<const char*>(in.data() + at), n);
+    if (!decode_utf8(s)) throw WireError("chat text is not UTF-8");
     at += n;
     return s;
 }
@@ -308,8 +330,10 @@ void write_tick(Writer& w, const TickBody& tick) {
         Writer p;
         switch (e.kind) {
         case EventKind::join:
+            if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
             p.u8(e.slot);
             p.u8(e.point);
+            p.u8(e.spawn);
             p.raw(e.carry);
             break;
         case EventKind::leave: p.u8(e.slot); break;
@@ -337,6 +361,12 @@ void write_tick(Writer& w, const TickBody& tick) {
             p.u8(e.slot);
             p.u8(e.hook);
             p.i32(e.argument);
+            break;
+        case EventKind::staff:
+            p.u32(e.staff_id);
+            p.u8(e.slot);
+            p.u8(e.staff_op);
+            for (const auto v : e.staff_args) p.i32(v);
             break;
         default: throw WireError("unknown event kind");
         }
@@ -366,6 +396,8 @@ TickBody read_tick(Reader& r) {
         case EventKind::join:
             e.slot = p.u8();
             e.point = p.u8();
+            e.spawn = p.u8();
+            if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
             e.carry = p.rest();
             break;
         case EventKind::leave: e.slot = p.u8(); break;
@@ -393,6 +425,13 @@ TickBody read_tick(Reader& r) {
             e.slot = p.u8();
             e.hook = p.u8();
             e.argument = p.i32();
+            break;
+        case EventKind::staff:
+            if (length != kStaffEventBytes) throw WireError("STAFF event of another length");
+            e.staff_id = p.u32();
+            e.slot = p.u8();
+            e.staff_op = p.u8();
+            for (auto& v : e.staff_args) v = p.i32();
             break;
         default: continue; // an event type of a newer server: skipped
         }
@@ -481,7 +520,7 @@ Heading decode_heading(std::span<const std::uint8_t> b) {
 }
 
 std::vector<std::uint8_t> encode(const Barrier& m) {
-    if (m.carry.size() > kMaxCarry) throw WireError("carry above 65,533 bytes");
+    if (m.carry.size() > kMaxCarry) throw WireError("carry above 65,532 bytes");
     check_mask(m.alive);
     check_mask(m.present);
     Writer w;
@@ -602,7 +641,7 @@ SnapHash decode_snaphash(std::span<const std::uint8_t> b) {
 }
 
 std::vector<std::uint8_t> encode(const Ready& m) {
-    if (m.carry.size() > kMaxCarry) throw WireError("carry above 65,533 bytes");
+    if (m.carry.size() > kMaxCarry) throw WireError("carry above 65,532 bytes");
     Writer w;
     w.u32(m.inst);
     w.u32(m.visit);
@@ -1162,7 +1201,7 @@ JoinReq decode_join_req(std::span<const std::uint8_t> b) {
     m.slot = r.u8();
     m.delay = r.u8();
     const auto kind = r.u8();
-    if (kind < 1 || kind > 3) throw WireError("unknown join_req kind");
+    if (kind < 1 || kind > 4) throw WireError("unknown join_req kind");
     m.kind = JoinKind(kind);
     if (m.kind == JoinKind::go) {
         m.stage = stage_of(r, false);
@@ -1375,6 +1414,7 @@ std::vector<std::uint8_t> encode(const InstanceInfo& m) {
         put_stage(w, x.stage, true);
         w.u16(x.level);
         w.u8(x.flags);
+        w.u8(x.slot);
     }
     w.u8(m.taken);
     w.u8(m.held);
@@ -1401,6 +1441,8 @@ InstanceInfo decode_instance_info(std::span<const std::uint8_t> b) {
         x.stage = stage_of(r, true);
         x.level = r.u16();
         x.flags = r.u8();
+        x.slot = r.u8();
+        if (x.slot > 3 && x.slot != InstanceMember::no_slot) throw WireError("instance member slot out of range");
         m.members.push_back(std::move(x));
     }
     m.taken = r.u8();
@@ -1508,7 +1550,7 @@ InstanceOp decode_instance_op(std::span<const std::uint8_t> b) {
 }
 
 std::vector<std::uint8_t> encode(const Report& m) {
-    if (std::uint8_t(m.reason) < 1 || std::uint8_t(m.reason) > 4) throw WireError("unknown report reason");
+    if (std::uint8_t(m.reason) < 1 || std::uint8_t(m.reason) > 5) throw WireError("unknown report reason");
     Writer w;
     w.u32(m.member);
     w.u8(std::uint8_t(m.reason));
@@ -1520,10 +1562,267 @@ Report decode_report(std::span<const std::uint8_t> b) {
     Report m;
     m.member = r.u32();
     const auto reason = r.u8();
-    if (reason < 1 || reason > 4) throw WireError("unknown report reason");
+    if (reason < 1 || reason > 5) throw WireError("unknown report reason");
     m.reason = ReportReason(reason);
     m.wid = r.u32();
     r.end();
+    return m;
+}
+
+// ---- Protocol 55: the chat (the server's ChatMessages.cs).
+std::optional<std::u32string> decode_utf8(std::string_view text) {
+    std::u32string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const auto c = std::uint8_t(text[i]);
+        if (c < 0x80) {
+            out.push_back(c);
+            ++i;
+            continue;
+        }
+        int n = 0;
+        char32_t v = 0, least = 0;
+        if ((c & 0xE0) == 0xC0) n = 1, v = c & 0x1F, least = 0x80;
+        else if ((c & 0xF0) == 0xE0) n = 2, v = c & 0x0F, least = 0x800;
+        else if ((c & 0xF8) == 0xF0) n = 3, v = c & 0x07, least = 0x10000;
+        else return std::nullopt; // a continuation byte or 0xF8-0xFF first
+        if (i + std::size_t(n) >= text.size()) return std::nullopt; // cut
+        for (int k = 1; k <= n; ++k) {
+            const auto t = std::uint8_t(text[i + std::size_t(k)]);
+            if ((t & 0xC0) != 0x80) return std::nullopt;
+            v = (v << 6) | (t & 0x3F);
+        }
+        if (v < least || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) return std::nullopt;
+        out.push_back(v);
+        i += std::size_t(n) + 1;
+    }
+    return out;
+}
+std::string encode_utf8(std::u32string_view text) {
+    std::string out;
+    for (const char32_t c : text) {
+        if (c < 0x80) {
+            out.push_back(char(c));
+        } else if (c < 0x800) {
+            out.push_back(char(0xC0 | (c >> 6)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        } else if (c < 0x10000) {
+            out.push_back(char(0xE0 | (c >> 12)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        } else {
+            out.push_back(char(0xF0 | (c >> 18)));
+            out.push_back(char(0x80 | ((c >> 12) & 0x3F)));
+            out.push_back(char(0x80 | ((c >> 6) & 0x3F)));
+            out.push_back(char(0x80 | (c & 0x3F)));
+        }
+    }
+    return out;
+}
+
+std::vector<std::uint8_t> encode(const ChatSend& m) {
+    if (std::uint8_t(m.channel) > std::uint8_t(ChatSendChannel::global)) throw WireError("unknown chat channel");
+    if (!m.target.empty() && m.channel != ChatSendChannel::whisper) throw WireError("a target outside a whisper");
+    if (m.target.size() > kChatNameChars) throw WireError("whisper target too long");
+    Writer w;
+    w.u32(m.req);
+    w.u8(std::uint8_t(m.channel));
+    w.str8(m.target);
+    w.text16(m.text);
+    return std::move(w.out);
+}
+ChatSend decode_chat_send(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    ChatSend m;
+    m.req = r.u32();
+    const auto channel = r.u8();
+    if (channel > std::uint8_t(ChatSendChannel::global)) throw WireError("unknown chat channel");
+    m.channel = ChatSendChannel(channel);
+    m.target = r.str8(kChatNameChars);
+    m.text = r.text16(kChatMaxTextBytes);
+    r.end();
+    if (!m.target.empty() && m.channel != ChatSendChannel::whisper) throw WireError("a target outside a whisper");
+    return m;
+}
+std::vector<std::uint8_t> encode(const Chat& m) {
+    if (std::uint8_t(m.channel) > std::uint8_t(ChatChannel::global)) throw WireError("unknown chat channel");
+    if (m.sender_name.size() > kChatNameBytes || m.other.size() > kChatNameBytes) throw WireError("chat name too long");
+    Writer w;
+    w.u8(std::uint8_t(m.channel));
+    w.u8(m.flags);
+    w.u32(m.sender);
+    w.str8(m.sender_name);
+    w.str8(m.other);
+    w.text16(m.text);
+    return std::move(w.out);
+}
+Chat decode_chat(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    Chat m;
+    const auto channel = r.u8();
+    if (channel > std::uint8_t(ChatChannel::global)) throw WireError("unknown chat channel");
+    m.channel = ChatChannel(channel);
+    m.flags = r.u8();
+    m.sender = r.u32();
+    m.sender_name = r.str8(kChatNameBytes);
+    m.other = r.str8(kChatNameBytes);
+    m.text = r.text16(kChatMaxTextBytes);
+    r.end();
+    return m;
+}
+std::vector<std::uint8_t> encode(const ChatResult& m) {
+    if (m.name.size() > kChatNameBytes) throw WireError("chat name too long");
+    Writer w;
+    w.u32(m.req);
+    w.u8(std::uint8_t(m.result));
+    w.u32(m.seconds);
+    w.str8(m.name);
+    return std::move(w.out);
+}
+ChatResult decode_chat_result(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    ChatResult m;
+    m.req = r.u32();
+    m.result = ChatResultCode(r.u8());
+    m.seconds = r.u32();
+    m.name = r.str8(kChatNameBytes);
+    r.end();
+    return m;
+}
+
+// Release 0.2.6, the GM tools (StaffMessages.cs).
+std::vector<std::uint8_t> encode(const StaffOpMsg& m) {
+    if (m.slot > 3) throw WireError("STAFF_OP slot above 3");
+    Writer w;
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.u32(m.id);
+    w.u8(m.slot);
+    w.u8(m.op);
+    for (const auto v : m.args) w.i32(v);
+    return std::move(w.out);
+}
+StaffOpMsg decode_staff_op(std::span<const std::uint8_t> b) {
+    if (b.size() != 8 + kStaffEventBytes) throw WireError("STAFF_OP of another length");
+    Reader r{b};
+    StaffOpMsg m;
+    m.inst = r.u32();
+    m.visit = r.u32();
+    m.id = r.u32();
+    m.slot = r.u8();
+    m.op = r.u8();
+    for (auto& v : m.args) v = r.i32();
+    r.end();
+    if (m.slot > 3) throw WireError("STAFF_OP slot above 3");
+    return m;
+}
+std::vector<std::uint8_t> encode(const StaffDoneMsg& m) {
+    Writer w;
+    w.u32(m.id);
+    w.u8(m.result);
+    w.u8(m.where);
+    w.i32(m.value);
+    return std::move(w.out);
+}
+StaffDoneMsg decode_staff_done(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    StaffDoneMsg m;
+    m.id = r.u32();
+    m.result = r.u8();
+    m.where = r.u8();
+    m.value = r.i32();
+    r.end();
+    return m;
+}
+
+// Release 0.2.6, the small party (PartyMessages.cs).
+namespace {
+void check_party_op(const PartyOp& m) {
+    if (std::uint8_t(m.op) < std::uint8_t(PartyOpKind::invite) || std::uint8_t(m.op) > std::uint8_t(PartyOpKind::remove))
+        throw WireError("unknown party op");
+    if (m.name.size() > kChatNameChars) throw WireError("party name too long");
+    const bool ok = m.op == PartyOpKind::invite  ? (m.argument != 0) != !m.name.empty()
+                    : m.op == PartyOpKind::leave ? m.argument == 0 && m.name.empty()
+                                                 : m.argument != 0 && m.name.empty();
+    if (!ok) throw WireError("party op fields");
+}
+void check_party_state(const PartyState& m) {
+    if (m.rows.size() > kPartyMaxMembers || (m.party == 0) != m.rows.empty()) throw WireError("party rows");
+    for (const auto& x : m.rows)
+        if (x.flags & ~PartyRow::known_flags) throw WireError("party row flags");
+    if (m.invite == 0 && (m.invite_from != 0 || !m.invite_from_name.empty() || m.invite_size != 0 || m.invite_seconds != 0))
+        throw WireError("party invite fields");
+}
+} // namespace
+
+std::vector<std::uint8_t> encode(const PartyOp& m) {
+    check_party_op(m);
+    Writer w;
+    w.u8(std::uint8_t(m.op));
+    w.u32(m.argument);
+    w.str8(m.name);
+    return std::move(w.out);
+}
+PartyOp decode_party_op(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    PartyOp m;
+    m.op = PartyOpKind(r.u8());
+    m.argument = r.u32();
+    m.name = r.str8(kChatNameChars);
+    r.end();
+    check_party_op(m);
+    return m;
+}
+std::vector<std::uint8_t> encode(const PartyState& m) {
+    check_party_state(m);
+    Writer w;
+    w.u32(m.party);
+    w.u8(std::uint8_t(m.rows.size()));
+    for (const auto& x : m.rows) {
+        if (x.name.size() > kChatNameBytes || x.stage.size() > kPartyStageChars) throw WireError("party row text too long");
+        w.u32(x.member);
+        w.str8(x.name);
+        w.str8(x.stage);
+        w.u32(x.wid);
+        w.u16(x.level);
+        w.u16(x.hp);
+        w.u16(x.hp_max);
+        w.u8(x.flags);
+    }
+    if (m.invite_from_name.size() > kChatNameBytes) throw WireError("party name too long");
+    w.u32(m.invite);
+    w.u32(m.invite_from);
+    w.str8(m.invite_from_name);
+    w.u8(m.invite_size);
+    w.u8(m.invite_seconds);
+    return std::move(w.out);
+}
+PartyState decode_party_state(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    PartyState m;
+    m.party = r.u32();
+    const std::size_t count = r.u8();
+    if (count > kPartyMaxMembers || (m.party == 0) != (count == 0)) throw WireError("party rows");
+    for (std::size_t i = 0; i < count; ++i) {
+        PartyRow x;
+        x.member = r.u32();
+        x.name = r.str8(kChatNameBytes);
+        x.stage = r.str8(kPartyStageChars);
+        x.wid = r.u32();
+        x.level = r.u16();
+        x.hp = r.u16();
+        x.hp_max = r.u16();
+        x.flags = r.u8();
+        if (x.flags & ~PartyRow::known_flags) throw WireError("party row flags");
+        m.rows.push_back(std::move(x));
+    }
+    m.invite = r.u32();
+    m.invite_from = r.u32();
+    m.invite_from_name = r.str8(kChatNameBytes);
+    m.invite_size = r.u8();
+    m.invite_seconds = r.u8();
+    r.end();
+    check_party_state(m);
     return m;
 }
 

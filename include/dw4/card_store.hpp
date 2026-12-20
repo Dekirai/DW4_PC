@@ -9,11 +9,18 @@
 //   campaign tools, a Dolphin GC/USA folder, the online session copy);
 // - single file: one file per slot holding the GCI bytes unchanged
 //   (saves/savedata.dat, saves/savedata_b.dat; the players' default). Every
-//   write keeps the previous file as <file>.bak.
+//   write keeps the previous file as <file>.bak;
+// - memory: the slots' GCI bytes in memory (MemoryCard, shared by every copy
+//   of the store), the online character's card (docs/SEAMLESS.md 9.2):
+//   reads come from memory only; each write goes to memory and to the
+//   slot's mirror file (when one is set), which is a crash-recovery copy and
+//   never read back by the store.
 // Writes go to <file>.tmp first and replace the file by a rename.
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -45,12 +52,26 @@ struct CardUsage {
     std::uint32_t files{};
 };
 
+// The card of a memory store (CardStore::memory). A slot without bytes holds
+// no save (as a missing file). `mirror[slot]`: the file each write of that
+// slot also goes to (atomically, no .bak); empty: memory only. A write whose
+// mirror cannot be written changes nothing (as a failed file write). The
+// store never reads the mirror.
+struct MemoryCard {
+    std::array<std::optional<std::vector<std::uint8_t>>, 2> slots;
+    std::array<std::filesystem::path, 2> mirror;
+    mutable std::mutex lock; // (a store's copies may live in more than one engine)
+};
+
 class CardStore {
 public:
-    enum class Kind : std::uint8_t { folder, single_file };
+    enum class Kind : std::uint8_t { folder, single_file, memory };
     CardStore() = default;
     static CardStore folder(std::filesystem::path root);
     static CardStore single_file(std::filesystem::path slot_a, std::filesystem::path slot_b);
+    // Memory: save_path() is the slot's mirror file (for the menus, logs and
+    // backups); slot_exists, read, write and usage use the memory only.
+    static CardStore memory(std::shared_ptr<MemoryCard> card);
 
     Kind kind() const { return kind_; }
     // Folder: the GCI root holding Card A / Card B.
@@ -59,7 +80,8 @@ public:
     std::filesystem::path slot_folder(int slot) const;
     // The slot's DW4 save file.
     std::filesystem::path save_path(int slot) const;
-    // Folder: the slot's folder exists; single file: the slot's file exists.
+    // Folder: the slot's folder exists; single file: the slot's file exists;
+    // memory: the slot holds bytes.
     bool slot_exists(int slot) const;
     // The slot's save as GCI bytes; none when it is missing or shorter than
     // a directory entry and the 90112-byte file.
@@ -85,6 +107,7 @@ private:
     Kind kind_ = Kind::folder;
     std::filesystem::path root_ = "saves/GC/USA";
     std::array<std::filesystem::path, 2> files_{};
+    std::shared_ptr<MemoryCard> memory_;
     std::optional<StoryBytes> story_override_;
 };
 

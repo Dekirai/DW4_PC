@@ -116,7 +116,22 @@ public:
     virtual void set_barrier(const wire::BarrierOk& decision) = 0;
     // False when the carry could not be decoded (damaged bytes from the
     // network): the join is dropped, alike on every member (the same bytes).
-    virtual bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point) = 0;
+    // `spawn`: the JOIN's spawn (engine::kJoinSpawnEntrance, or 0-3 for a
+    // 0.2.6 travel: next to that slot's player).
+    virtual bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn) = 0;
+    // A travel JOIN `waited` ticks after its tick still waits for a member
+    // ready to stand next to (engine::kJoinSpawnWaitTicks at most). The
+    // default: an engine without it (test fakes) never waits.
+    virtual bool join_spawn_waits(int spawn, std::uint32_t waited) const {
+        (void)spawn, (void)waited;
+        return false;
+    }
+    // The member a travel JOIN would stand next to now (-1: the entrance
+    // point; the session's trace reads it). The default: none.
+    virtual int join_anchor(int spawn) const {
+        (void)spawn;
+        return -1;
+    }
     virtual void remove_player(int slot) = 0;
     // A LEAVE reached its tick but waits for a membership-safe step (6.5):
     // the slot plays the neutral, connected pad and its prompts and windows
@@ -142,6 +157,41 @@ public:
     // wire.hpp TestHook): before a step, at a tick every member applies. The
     // default: an engine without them (test fakes) does nothing.
     virtual void test_hook(int slot, wire::TestHook hook, int argument) { (void)slot, (void)hook, (void)argument; }
+    // Release 0.2.6, the GM tools: a STAFF event (wire.hpp), before a step at
+    // its tick on every member (`late`: the ticks since that tick); the
+    // engine queues it until its slot is staff-safe (Engine::online_staff).
+    // The default: an engine without it (test fakes) does nothing.
+    virtual void staff(const wire::Event& event, std::uint32_t late) { (void)event, (void)late; }
+    // Release 0.2.6 (GM4): the staff ops the engine finished since the last
+    // call, in order (Engine::take_staff_results: the slot, STAFF_DONE's
+    // fields; moved too). The session sends the own slot's after every live
+    // step and before every restore (a fresh engine has none), and drops a
+    // replayed step's (mostly answers given before; a resync's end answers
+    // the ones it never gave from staff_finished). The default: none.
+    // `op`: the op's kind (StaffOpKind; not on the wire): GM4b's named list
+    // keeps the applied data ops.
+    struct StaffFinished {
+        int slot{};
+        wire::StaffDoneMsg done;
+        std::uint8_t op{};
+    };
+    virtual std::vector<StaffFinished> take_staff_results() { return {}; }
+    // The 0.2.6 security round (relay-1, Engine::staff_hand_back): when a JOIN
+    // or a co-arrival replaces this engine, the slot's waiting ops end as
+    // moved (take_staff_results gives them); the count. The default: none.
+    virtual int staff_hand_back(int slot) {
+        (void)slot;
+        return 0;
+    }
+    // GM4's review: the slot's last final results as the engine's state holds
+    // them (OnlineRules::staff.done, at most kStaffRing, oldest first; never
+    // moved), simulation state: after a resync they include the ops its
+    // replay ran first and those a checkpoint's state finished without a step
+    // here. The default: none.
+    virtual std::vector<StaffFinished> staff_finished(int slot) const {
+        (void)slot;
+        return {};
+    }
     // Presentation (the go-along notice waits for it, 19.30.6): the slot's own
     // scene (a talk, a map recorder) runs.
     virtual bool own_scene(int slot) const {
@@ -168,6 +218,9 @@ public:
 // Hub and UI stages (2): stagML02, stagML11-14 and every stagIS*. Solo
 // instances, never joined, not logged.
 bool is_hub_stage(std::string_view stage);
+// The UI stages among them (every stagIS*: the title, the character select,
+// the save room, the call shop, the staff roll, the other menu stages).
+bool is_ui_stage(std::string_view stage);
 // Round I1a (19.5.4): the stage names a script chunk mentions (the Lua
 // string constants "stagML11", "stag0102", "dng101b1", ...): true when it
 // names at least one and every one is a hub stage, i.e. an exit mat's

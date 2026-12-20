@@ -15,7 +15,8 @@
 //     u8 | host stage str | players u8 | here u8 | taken u8 | held u8 |
 //     reserved u8 | story label str | same story point u8 | difficulty u8 |
 //     settings u8 | state u8 | visibility u8 (0xFF unless staff) | ping u16 |
-//     members u8 + (name str | level u16 | species u8)
+//     members u8 + (name str | level u16 | species u8) | travel u8
+//     (protocol 55, TravelState)
 //   CHOICE 0x19 (client, the prompt's answer):
 //     plan u16 | inst u32 | visit u32 | choice u8 | wid u32 | visibility u8 |
 //     flags u8 | back point u8
@@ -47,6 +48,14 @@ enum class RowState : std::uint8_t {
 };
 bool choosable(RowState state) noexcept;
 
+// A row's travel (protocol 55, the 0.2.6 travel: *Go to <host>*, join design
+// 1.4): possible now, waiting (the choice is taken and the JOIN waits) or not
+// possible (the line says why; the row's walk-in stays).
+enum class TravelState : std::uint8_t {
+    now = 0, boss_fight = 1, reconnecting = 2, busy = 3, other_quest = 4, too_long = 5, hub = 6
+};
+bool travel_choosable(TravelState state) noexcept;
+
 struct OptionMember {
     std::string name;
     std::uint16_t level{};
@@ -67,6 +76,7 @@ struct OptionRow {
     std::uint8_t visibility = 0xFF;
     std::uint16_t ping{};
     std::vector<OptionMember> members;
+    TravelState travel = TravelState::now;
     static constexpr std::uint8_t party = 1, friend_host = 2, friends_in = 4;
     static constexpr std::uint8_t randomizer = 1, other_settings = 2;
     bool operator==(const OptionRow&) const = default;

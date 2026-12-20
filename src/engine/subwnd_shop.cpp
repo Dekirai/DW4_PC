@@ -1,5 +1,10 @@
 #include "subwnd_windows.hpp"
 
+#include "dw4/engine/loot_box.hpp"
+#include "dw4/engine/weapon_fusion.hpp"
+
+#include <optional>
+
 namespace dw4::engine::subwnd {
 namespace {
 
@@ -9,17 +14,10 @@ const Vec3f kShopList{-121.0f, 128.0f, 0.0f};    // 8045B308 / 8045B30C
 const Vec3f kArrowLeft{-146.0f, 25.0f, 0.0f};    // 8045B294 / 8045B298
 const Vec3f kArrowRight{236.0f, 25.0f, 0.0f};    // 8045B2B8 / 8045B298
 
-// 803B08F8: a device's shop price. HANBAI (buy) adds 100 per value point,
-// KAITORI (sell) 25; weapons and boards add a rank bonus.
+// 803B08F8: a device's shop price (dw4::engine::device_price).
 int device_price(Engine& engine, const ItemDevice& d, bool buy) {
     auto* db = engine.get<DatabaseManager>();
-    if (!db) return 0;
-    static const int buy_rank[6] = {0, 500, 1500, 6000, 12000, 24000};
-    static const int sell_rank[6] = {0, 250, 750, 3000, 6000, 12000};
-    int price = db->number(device_table(d), d.record, buy ? "HANBAI" : "KAITORI").value_or(0);
-    if (d.type == 2) price += (buy ? 100 : 25) * d.value;
-    else if (d.type <= 1) price += (buy ? 100 : 25) * d.value + (buy ? buy_rank : sell_rank)[std::clamp(d.rank, 0, 5)];
-    return price;
+    return db ? engine::device_price(*db, d, buy) : 0;
 }
 
 // ShopTitle00 (803AA6E8): the shop background.
@@ -1915,10 +1913,750 @@ struct ShopXdata : Window {
 };
 
 // ---------------------------------------------------------------------------
+// Port (FUSION_LOOTBOX design 3.4, release 0.2.6): the Appraisal Keeper's
+// menu and the weapon fusion windows, pad only (stick, A, B, L / R for the
+// pages). They run inside the simulation like every shop window; their texts
+// are the port's own (English; the font has no ASCII slash or semicolon).
+// ---------------------------------------------------------------------------
+const Vec3f kWarnColor{1.0f, 0.35f, 0.3f};
+
+// A message of up to three lines in the message window, acknowledged with A
+// (ShopSelect00's cursor); a line in `warn` takes the warning colour, one in
+// `tint` its own colour (`rgb`, a device's +N colour).
+struct PortNote : Select {
+    std::array<std::string, 3> texts;
+    std::array<bool, 3> warn{};
+    std::array<bool, 3> tint{};
+    std::array<Vec3f, 3> rgb{};
+    void open(Engine& engine) override {
+        for (int i = 0; i < 3; ++i) {
+            const auto at = std::size_t(i);
+            text(engine, "STWINFONT29", kLines[i], texts[at].empty() ? std::string(" ") : texts[at], "LEFT");
+            if (warn[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &kWarnColor);
+            else if (tint[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &rgb[at]);
+            else textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
+        }
+        cursor = "i_stmessky";
+        count = 1;
+        position = {};
+        initial = 0;
+        no_cancel = false;
+    }
+};
+
+// A choice of two or three lines in the message window (ShopSelect01's
+// cursor); a line not in `enabled` is greyed and refuses A.
+struct PortChoice : Select {
+    std::vector<std::string> texts;
+    void open(Engine& engine) override {
+        count = int(texts.size());
+        enabled.resize(texts.size(), 1);
+        for (int i = 0; i < count; ++i) {
+            text(engine, "STWINFONT29", kLines[i], texts[std::size_t(i)], "LEFT");
+            textctl(engine, "STWINFONT29", kLines[i], enabled[std::size_t(i)] ? "DEFAULTCOLOR" : "CANCELCOLOR");
+        }
+        cursor = "i_stmesscr";
+        position = {};
+        no_cancel = false;
+    }
+};
+
+void default_colors(Window& window, Engine& engine) {
+    for (const char* l : kLines) {
+        window.textctl(engine, "STWINFONT14", l, "DEFAULTCOLOR");
+        window.textctl(engine, "STWINFONT17", l, "DEFAULTCOLOR");
+    }
+    for (int i = 0; i < 3; ++i) window.textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
+}
+
+// The stat changes of a weapon's next record, "Strength 73 (+19)  Speed 41
+// (+7)"; `loss` when one falls. Short forms when the long ones do not fit.
+std::string fusion_stats(const DatabaseManager& db, int record, bool& loss) {
+    struct Stat {
+        const char* column;
+        const char* name;
+        const char* short_name;
+    };
+    static const Stat stats[] = {{"TSUYOSA", "Strength", "Str"}, {"SUBAYASA", "Speed", "Spd"},  {"KASHIKOSA", "Wisdom", "Wis"},
+                                 {"SEISHIN", "Spirit", "Spi"},    {"CHIMEIRITSU", "Critical", "Crit"}};
+    loss = false;
+    std::string full, brief;
+    for (const auto& s : stats) {
+        if (!db.has_column("weapon", s.column)) continue;
+        const int before = db.number("weapon", record, s.column).value_or(0);
+        const int after = db.number("weapon", record + 1, s.column).value_or(0);
+        if (after == before) continue;
+        loss = loss || after < before;
+        const std::string delta = (after > before ? "+" : "") + std::to_string(after - before);
+        full += (full.empty() ? "" : "  ") + std::string(s.name) + " " + std::to_string(after) + " (" + delta + ")";
+        brief += (brief.empty() ? "" : "  ") + std::string(s.short_name) + " " + delta;
+    }
+    return full.size() <= 40 ? full : brief;
+}
+
+// The name of a weapon row (the game's text, the letter included) without
+// its leading weapon icon (a two-byte glyph), for sentences.
+std::string weapon_name(const DatabaseManager& db, int record) {
+    std::string name = db.text("weapon", record, "NAME");
+    if (name.size() > 2 && static_cast<unsigned char>(name[0]) >= 0x80) name.erase(0, 2);
+    return name;
+}
+
+// "Needs Bash Skill 30 (you: 12)" for the player's current form.
+std::string fusion_need(const DatabaseManager& db, const GameSystem::PlayerSlot& p, int record, bool& short_of) {
+    const int skill = db.number("weapon", record, "SKILL").value_or(0);
+    const int need = db.number("weapon", record, "SKILLPOINT").value_or(0);
+    const int have = skill >= 0 && skill < int(p.stats.skill.size()) ? p.stats.skill[std::size_t(skill)] : 0;
+    short_of = have < need;
+    return "Needs " + std::string(weapon_skill_name(skill)) + " Skill " + std::to_string(need) + " (you: " + std::to_string(have) + ")";
+}
+
+// The fusion list and the five (design 3.4 steps 1-3), a child of the
+// keeper's window; it closes on B (back to the keeper's menu).
+struct FusionWindow : Window {
+    int page{}, pages = 1, line{};
+    std::vector<FusionGroup> groups;
+    std::vector<std::uint8_t> complete;
+    FusionPlan plan;
+
+    void refresh(Engine& engine) {
+        groups = fusion_groups(engine, player);
+        pages = std::max(1, int(groups.size() + 11) / 12);
+        page = std::clamp(page, 0, pages - 1);
+    }
+    int page_lines() {
+        complete.clear();
+        const int n = std::clamp(int(groups.size()) - 12 * page, 0, 12);
+        for (int i = 0; i < n; ++i) complete.push_back(groups[std::size_t(12 * page + i)].held >= 5 ? 1 : 0);
+        return n;
+    }
+    void arrows(Engine& engine) {
+        model(engine, "i_stcursorleft", 0, page > 0 ? "SQ_SELECT" : "SQ_HIDE");
+        model(engine, "i_stcursorright", 0, page < pages - 1 ? "SQ_SELECT" : "SQ_HIDE");
+    }
+    // The list page: one line per record, "Kamikiri Maru A  x5", the fee on the right.
+    void fill(Engine& engine) {
+        auto* db = engine.get<DatabaseManager>();
+        if (!db) return;
+        for (int i = 0; i < 12; ++i) {
+            const int at = 12 * page + i;
+            const bool shown = at < int(groups.size());
+            if (shown) {
+                const auto& g = groups[std::size_t(at)];
+                textset(engine, "STWINFONT14", kLines[i], "\x8a\x71" + db->text("weapon", g.record, "NAME") + "  x" + std::to_string(g.held));
+                textset(engine, "STWINFONT17", kLines[i], std::to_string(g.fee));
+                const char* color = g.held >= 5 ? "DEFAULTCOLOR" : "CANCELCOLOR";
+                textctl(engine, "STWINFONT14", kLines[i], color);
+                textctl(engine, "STWINFONT17", kLines[i], color);
+            }
+            switch_line(engine, "STWINFONT14", kLines[i], shown);
+            switch_line(engine, "STWINFONT17", kLines[i], shown);
+        }
+        textset(engine, "STWINFONT30", "font000", std::string(1, char('1' + page)));
+        textset(engine, "STWINFONT30", "font001", std::string(1, char('0' + std::min(pages, 9))));
+    }
+    // The message window: what the record under the cursor becomes.
+    void describe(Engine& engine) {
+        auto* db = engine.get<DatabaseManager>();
+        auto* p = player_slot(engine);
+        const int at = 12 * page + selection;
+        if (!db || !p || selection < 0 || at >= int(groups.size())) return;
+        const auto shown = fusion_plan(engine, player, groups[std::size_t(at)].record);
+        const auto& r = shown.result;
+        std::string head = weapon_name(*db, r.record);
+        if (r.value > 0) head += "  +" + std::to_string(r.value);
+        head += "  Mods: " + std::to_string(r.rank);
+        bool loss = false, short_of = false;
+        const std::string stats = fusion_stats(*db, shown.record, loss);
+        const std::string need = fusion_need(*db, *p, r.record, short_of);
+        const std::string texts[3] = {head, stats.empty() ? std::string(" ") : stats, need};
+        const bool warn[3] = {false, loss, short_of};
+        for (int i = 0; i < 3; ++i) {
+            textset(engine, "STWINFONT29", kLines[i], texts[i]);
+            if (warn[i]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &kWarnColor);
+            else textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
+            switch_line(engine, "STWINFONT29", kLines[i], true);
+        }
+    }
+    // The list frame shows the five (name and +N in its colour, the one in
+    // use marked as in the folder, the Mods on the right), a gap, the result
+    // as a line of its own and the fee: they stay while the question and
+    // the choice run in the message window.
+    void show_five(Engine& engine) {
+        auto* db = engine.get<DatabaseManager>();
+        auto* p = player_slot(engine);
+        if (!db || !p) return;
+        auto row = [&](int i, const ItemDevice& d, const char* marker) {
+            std::string name = marker;
+            name += db->text("weapon", d.record, "NAME");
+            if (d.value > 0) name += "  +" + std::to_string(d.value);
+            textset(engine, "STWINFONT14", kLines[i], name);
+            textset(engine, "STWINFONT17", kLines[i], "Mods: " + std::to_string(d.rank));
+            const Vec3f rgb = device_color(d);
+            textctl(engine, "STWINFONT14", kLines[i], "COLOR", &rgb);
+            textctl(engine, "STWINFONT17", kLines[i], "DEFAULTCOLOR");
+        };
+        for (int k = 0; k < 5; ++k)
+            if (const auto* d = p->device(plan.five[std::size_t(k)])) row(k, *d, d->flag ? "\x81\xba" : "\x8a\x71");
+        row(6, plan.result, "\x8a\x71");
+        textset(engine, "STWINFONT14", kLines[7], "Fee");
+        textset(engine, "STWINFONT17", kLines[7], std::to_string(plan.fee));
+        textctl(engine, "STWINFONT14", kLines[7], "DEFAULTCOLOR");
+        textctl(engine, "STWINFONT17", kLines[7], "DEFAULTCOLOR");
+        for (int i = 0; i < 12; ++i) {
+            const bool shown = i < 5 || i == 6 || i == 7;
+            switch_line(engine, "STWINFONT14", kLines[i], shown);
+            switch_line(engine, "STWINFONT17", kLines[i], shown);
+        }
+        textset(engine, "STWINFONT30", "font000", "1");
+        textset(engine, "STWINFONT30", "font001", "1");
+        model(engine, "i_stcursorleft", 0, "SQ_HIDE");
+        model(engine, "i_stcursorright", 0, "SQ_HIDE");
+    }
+    // The question in the message window: what becomes what, the best +N and
+    // Mods or the warnings (design 3.4 step 2), the fee.
+    void ask(Engine& engine) {
+        auto* db = engine.get<DatabaseManager>();
+        if (!db) return;
+        const auto& r = plan.result;
+        auto& note = add_child<PortNote>(engine);
+        std::string best = "Plain, like the five.";
+        if (r.value > 0 && r.rank > 0) best = "+" + std::to_string(r.value) + ", Mods: " + std::to_string(r.rank) + " (the best of the five).";
+        else if (r.value > 0) best = "+" + std::to_string(r.value) + " (the best of the five).";
+        else if (r.rank > 0) best = "Mods: " + std::to_string(r.rank) + " (the best of the five).";
+        const std::string fee = "Fee: " + std::to_string(plan.fee) + " BITS.";
+        note.texts[0] = "5 " + weapon_name(*db, plan.record) + " become 1 " + weapon_name(*db, r.record);
+        if (plan.lost_bonus) note.texts[1] = "The +N and Mods of the others are lost.";
+        else if (plan.nobody_holds) note.texts[1] = "None of your Digimon can hold it yet.";
+        else note.texts[1] = best;
+        note.warn[1] = plan.lost_bonus || plan.nobody_holds;
+        note.texts[2] = plan.lost_bonus && plan.nobody_holds ? "None can hold it yet. " + fee : fee + " This is final.";
+        note.warn[2] = plan.lost_bonus && plan.nobody_holds;
+    }
+    // A refusal's note (design 3.3).
+    void refuse(Engine& engine) {
+        auto* db = engine.get<DatabaseManager>();
+        if (plan.refusal == FusionRefusal::bits) {
+            shop_message(*this, engine, 1570);
+            return;
+        }
+        auto& note = add_child<PortNote>(engine);
+        switch (plan.refusal) {
+        case FusionRefusal::unsocket: note.texts = {"Take the others out of their", "sockets first.", ""}; break;
+        case FusionRefusal::cannot_hold: {
+            const int skill = db ? db->number("weapon", plan.result.record, "SKILL").value_or(0) : 0;
+            const int need = db ? db->number("weapon", plan.result.record, "SKILLPOINT").value_or(0) : 0;
+            note.texts = {"Your Digimon cannot hold it yet:",
+                          "it needs " + std::string(weapon_skill_name(skill)) + " Skill " + std::to_string(need) + ".", ""};
+            break;
+        }
+        case FusionRefusal::last_weapon: note.texts = {"One of your Digimon would have", "no weapon left.", ""}; break;
+        default: note.texts = {"It cannot be done now.", "", ""}; break;
+        }
+    }
+    void update(Engine& engine) override {
+        if (state == 2) {
+            default_colors(*this, engine);
+            close_models(engine);
+            clear_lines(engine);
+            close_children();
+            next_state(3);
+            return;
+        }
+        if (state == 3) {
+            if (closed(engine)) running = false;
+            return;
+        }
+        auto* p = player_slot(engine);
+        if (!p) {
+            next_state(2);
+            return;
+        }
+        if (state == 0) {
+            refresh(engine);
+            if (groups.empty()) {
+                // Nothing to show: the note, then back to the menu.
+                auto& note = add_child<PortNote>(engine);
+                note.texts = {"Bring me five weapons with the same", "name and the same letter.", ""};
+                mark();
+                next_state(1);
+                set_sub(9);
+                return;
+            }
+            open_model(engine, "j_shwin", 0, "SQ_AWINOPEN", "SQ_CLOSE");
+            open_model(engine, "i_stcursorleft", 0, "SQ_HIDE", "SQ_CLOSE", kArrowLeft);
+            open_model(engine, "i_stcursorright", 0, pages <= 1 ? "SQ_HIDE" : "SQ_SELECT", "SQ_CLOSE", kArrowRight);
+            remember("STWINFONT29", "font100");
+            text(engine, "STWINFONT13", "font000", "Upgrade a Weapon.", "LEFT");
+            for (const char* l : kLines) {
+                text(engine, "STWINFONT14", l, " ", "LEFT");
+                text(engine, "STWINFONT17", l, " ", "RIGHT");
+            }
+            text(engine, "STWINFONT30", "font000", " ", "RIGHT");
+            text(engine, "STWINFONT30", "font001", " ", "RIGHT");
+            for (int i = 0; i < 3; ++i) text(engine, "STWINFONT29", kLines[i], " ", "LEFT");
+            line = page = 0;
+            next_state(1);
+            set_sub(0);
+        }
+        switch (sub) {
+        case 0: // the list
+            if (step == 0) {
+                auto& select = add_child<SelectE1>(engine);
+                selection = line;
+                select.position = kShopList;
+                select.initial = line;
+                select.count = page_lines();
+                select.enabled = complete;
+                mark();
+                set_step(1);
+            }
+            if (step == 1) {
+                fill(engine);
+                describe(engine);
+                last = selection;
+                set_step(2);
+                return;
+            }
+            if (!child_done()) {
+                if (selection == -1) return;
+                if (selection == last) {
+                    auto* select = find_child<SelectE1>();
+                    if (!select || !select_idle(engine, *this, *select)) return;
+                    if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                        select->next_state(4);
+                        select->count = page_lines();
+                        select->enabled = complete;
+                        set_step(1);
+                    }
+                } else {
+                    describe(engine);
+                    last = selection;
+                }
+                return;
+            }
+            if (selection == -1) {
+                next_state(2);
+                return;
+            }
+            line = selection;
+            plan = fusion_plan(engine, player, groups[std::size_t(12 * page + line)].record);
+            if (plan.ok()) {
+                show_five(engine);
+                set_sub(1);
+            } else {
+                refuse(engine);
+                mark();
+                set_sub(2);
+                set_step(1);
+            }
+            return;
+        case 1: // the question, then yes or no (the cursor on No when something is lost or nobody can hold it)
+            if (step == 0) {
+                ask(engine);
+                mark();
+                set_step(1);
+                return;
+            }
+            if (step == 1) {
+                if (!child_done()) return;
+                if (selection == -1) { // (B on the question: no)
+                    list_marker(engine, *this, -1);
+                    set_sub(3);
+                    return;
+                }
+                auto& choice = add_child<PortChoice>(engine);
+                choice.texts = {"Yes, upgrade it.", "No, go back."};
+                choice.initial = plan.lost_bonus || plan.nobody_holds ? 1 : 0;
+                mark();
+                set_step(2);
+                return;
+            }
+            if (!child_done()) return;
+            list_marker(engine, *this, -1);
+            if (selection == 0 && fusion_apply(engine, player, plan)) {
+                subwnd(engine, "UPDATE");
+                auto* db = engine.get<DatabaseManager>();
+                auto& note = add_child<PortNote>(engine);
+                note.texts = {(db ? weapon_name(*db, plan.result.record) : std::string()) + " is yours.", "", ""};
+                mark();
+                set_sub(2);
+                set_step(1);
+                return;
+            }
+            set_sub(3);
+            return;
+        case 2: // a note (a refusal or done), then the list again
+            if (!child_done()) return;
+            list_marker(engine, *this, -1);
+            set_sub(3);
+            return;
+        case 3: // back to the list, the cursor on the same place
+            refresh(engine);
+            if (groups.empty()) {
+                next_state(2);
+                return;
+            }
+            line = std::min(line, std::max(0, int(groups.size()) - 12 * page - 1));
+            arrows(engine);
+            set_sub(0);
+            return;
+        case 9: // the note of an empty list
+            if (child_done()) next_state(2);
+            return;
+        }
+    }
+};
+
+// 12,345 (the port's own texts).
+std::string grouped(long value) {
+    std::string digits = std::to_string(value < 0 ? -value : value), out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return (value < 0 ? "-" : "") + out;
+}
+
+// A share per 10,000 as boxes in 100: 3500 "35", 720 "7.2" (the shops'
+// font has no percent sign; the pages say "In 100 boxes:").
+std::string in_100(int share) {
+    std::string out = std::to_string(share / 100);
+    const int rest = share % 100;
+    if (rest) out += "." + std::to_string(rest / 10) + (rest % 10 ? std::to_string(rest % 10) : "");
+    return out;
+}
+
+// The loot box windows (FUSION_LOOTBOX design 4.2), a child of the keeper's
+// window: the first page (price, box number, level, what is in it) with
+// Buy it. / Show the odds.; the odds pages (L / R); the refusals in the
+// order of 4.2 step 3 (they never tell the content); the question with the
+// cursor on No; one result at a time; Buy another one. (the cursor on No).
+// Everything shown comes from kLootOdds, the table the draw reads.
+struct BoxWindow : Window {
+    static constexpr int kPages = 4;
+    int page{};
+    std::uint32_t number{}; // the box the question was asked for
+    std::optional<LootContent> opened;
+
+    void lines(Engine& engine, const std::array<std::pair<std::string, std::string>, 12>& rows) {
+        for (int i = 0; i < 12; ++i) {
+            const auto& [left, right] = rows[std::size_t(i)];
+            const bool shown = !left.empty() || !right.empty();
+            if (shown) {
+                textset(engine, "STWINFONT14", kLines[i], left.empty() ? std::string(" ") : left);
+                textset(engine, "STWINFONT17", kLines[i], right.empty() ? std::string(" ") : right);
+                textctl(engine, "STWINFONT14", kLines[i], "DEFAULTCOLOR");
+                textctl(engine, "STWINFONT17", kLines[i], "DEFAULTCOLOR");
+            }
+            switch_line(engine, "STWINFONT14", kLines[i], shown);
+            switch_line(engine, "STWINFONT17", kLines[i], shown);
+        }
+    }
+    void heading(Engine& engine, const std::string& title, int at, int of) {
+        textset(engine, "STWINFONT13", "font000", title);
+        textset(engine, "STWINFONT30", "font000", std::string(1, char('0' + at)));
+        textset(engine, "STWINFONT30", "font001", std::string(1, char('0' + of)));
+    }
+    // The first page: the price, the box's number, the level it goes by, what is in it.
+    void summary(Engine& engine, const GameSystem::PlayerSlot& p) {
+        const auto& o = kLootOdds;
+        const int level = loot_level(p);
+        std::array<std::pair<std::string, std::string>, 12> rows{};
+        rows[0] = {"Price", grouped(kLootBoxPrice)};
+        rows[1] = {"Box No.", grouped(long(p.boxes_opened) + 1)};
+        rows[2] = {"Level (best form)", std::to_string(level)};
+        rows[3] = {"In 100 boxes:", ""};
+        static const char* names[5] = {"Weapon", "Mod Chip", "Board", "X-Data", "Core"};
+        for (std::size_t c = 0; c < 5; ++c) rows[4 + c] = {"  " + std::string(names[c]), in_100(o.category[c])};
+        if (level < o.poor_level) {
+            rows[10] = {"Better things come", ""};
+            rows[11] = {"with a higher level.", ""};
+        }
+        lines(engine, rows);
+        heading(engine, "Buy a Loot Box.", 1, 1);
+        model(engine, "i_stcursorleft", 0, "SQ_HIDE");
+        model(engine, "i_stcursorright", 0, "SQ_HIDE");
+    }
+    // The odds pages: what is in it, how good it is, and the grades for this character.
+    void odds(Engine& engine, const GameSystem::PlayerSlot& p, bool first) {
+        const auto& o = kLootOdds;
+        const int level = loot_level(p);
+        std::array<std::pair<std::string, std::string>, 12> rows{};
+        std::string title;
+        auto grade_rows = [&](std::size_t at, const std::string& name, LootCategory c, int kind, bool merge_good) {
+            const auto g = loot_grades(c, kind, level);
+            rows[at++] = {name, "of " + std::to_string(loot_last_grade(c, kind))};
+            static const char* luck[4] = {"  Normal", "  Good", "  Great", "  Super"};
+            for (std::size_t l = 0; l < 4; ++l) {
+                if (merge_good && l == 0) {
+                    rows[at++] = {"  Normal, Good", std::to_string(g[0])};
+                    ++l;
+                    continue;
+                }
+                rows[at++] = {luck[l], std::to_string(g[l])};
+            }
+            return at;
+        };
+        switch (page) {
+        case 0:
+            title = "What is in it";
+            rows[0] = {"In 100 boxes:", ""};
+            rows[1] = {"Weapon, " + std::to_string(o.kinds[0]) + " kinds", in_100(o.category[0])};
+            rows[2] = {"Mod Chip, " + std::to_string(o.kinds[1]) + " kinds", in_100(o.category[1])};
+            rows[3] = {"Board, " + std::to_string(o.kinds[2]) + " kinds", in_100(o.category[2])};
+            rows[4] = {"X-Data", in_100(o.category[3])};
+            for (std::size_t i = 0; i < 3; ++i)
+                rows[5 + i] = {"  " + grouped(o.xdata_amount[i]) + " X-Data", in_100(o.category[3] * o.xdata[i] / kLootScale)};
+            rows[8] = {"Core, " + std::to_string(o.kinds[4]) + " kinds", in_100(o.category[4])};
+            rows[10] = {"The kinds of a group", ""};
+            rows[11] = {"are equally likely.", ""};
+            break;
+        case 1: {
+            title = "How good it is";
+            static const char* luck[4] = {"  Normal", "  Good", "  Great", "  Super"};
+            rows[0] = {"In 100 boxes:", ""};
+            for (std::size_t l = 0; l < 4; ++l) rows[1 + l] = {luck[l], in_100(o.luck[l])};
+            rows[5] = {"Weapons and Cores:", ""};
+            for (std::size_t m = 0; m < 6; ++m) rows[6 + m] = {"  Mods: " + std::to_string(m), in_100(o.mods[m])};
+            break;
+        }
+        case 2: {
+            title = "Grades, level " + std::to_string(level);
+            const std::size_t at = grade_rows(0, "Weapon", LootCategory::weapon, 0, false);
+            grade_rows(at, "Core", LootCategory::core, 0, false);
+            // +N comes on Boards too (loot_content: types 0-2), never on chips.
+            static_assert(kLootOdds.plus == kLootScale / 2, "the grades page says +N on half");
+            rows[10] = {"Weapons, Cores, Boards:", ""};
+            rows[11] = {"+N on half: +1 to +" + std::to_string(std::clamp(level, 1, o.plus_max)), ""};
+            break;
+        }
+        default: {
+            title = "Grades, level " + std::to_string(level);
+            std::size_t at = grade_rows(0, "Board", LootCategory::board, 0, true);
+            int three = 0, five = 0;
+            for (int f = 0; f < o.kinds[1]; ++f) (loot_last_grade(LootCategory::chip, f) == 3 ? three : five) += 1;
+            int first3 = 0, first5 = 0;
+            while (loot_last_grade(LootCategory::chip, first3) != 3) ++first3;
+            while (loot_last_grade(LootCategory::chip, first5) != 5) ++first5;
+            at = grade_rows(at, "Mod Chip, " + std::to_string(three) + " kinds", LootCategory::chip, first3, true);
+            grade_rows(at, "Mod Chip, " + std::to_string(five) + " kinds", LootCategory::chip, first5, true);
+            break;
+        }
+        }
+        lines(engine, rows);
+        heading(engine, title, page + 1, kPages);
+        if (!first) return; // (turn_page moves the arrows)
+        model(engine, "i_stcursorleft", 0, "SQ_HIDE");
+        model(engine, "i_stcursorright", 0, "SQ_SELECT");
+    }
+    // The result in the list frame and the message window (A closes).
+    void result(Engine& engine, const GameSystem::PlayerSlot& p, const LootContent& c) {
+        auto* db = engine.get<DatabaseManager>();
+        if (!db) return;
+        std::array<std::pair<std::string, std::string>, 12> rows{};
+        auto& note = add_child<PortNote>(engine);
+        if (!c.device) {
+            rows[0] = {"X-Data", "+" + grouped(c.xdata)};
+            rows[1] = {"You have", grouped(p.xdata)};
+            lines(engine, rows);
+            note.texts = {grouped(c.xdata) + " X-Data.", "You have " + grouped(p.xdata) + " X-Data now.", ""};
+        } else {
+            const auto& d = c.item;
+            const bool mods = d.type <= 1;
+            std::string name = db->text(device_table(d), d.record, "NAME");
+            if (d.value > 0) name += "  +" + std::to_string(d.value);
+            rows[0] = {"\x8a\x71" + name, mods ? "Mods: " + std::to_string(d.rank) : std::string()};
+            rows[2] = {"Grade", std::to_string(c.grade) + " of " + std::to_string(c.last)};
+            if (c.shown != LootLuck::normal) rows[3] = {c.shown == LootLuck::super ? "Super!" : "Great!", ""};
+            lines(engine, rows);
+            const Vec3f rgb = device_color(d);
+            textctl(engine, "STWINFONT14", kLines[0], "COLOR", &rgb);
+            const std::string luck = c.shown == LootLuck::super ? "Super!  " : c.shown == LootLuck::great ? "Great!  " : "";
+            note.texts[0] = luck + name;
+            note.rgb[0] = rgb;
+            note.tint[0] = true;
+            note.texts[1] = "Grade " + std::to_string(c.grade) + " of " + std::to_string(c.last) + ".";
+            // The game's description line (its TXT without the "Equip." and "Mods:" lines,
+            // whose skill names do not always match the SKILL column: the need line below does).
+            const std::string txt = db->text(device_table(d), d.record, "TXT");
+            for (std::size_t at = 0; at < txt.size();) {
+                std::size_t end = txt.find('\r', at);
+                if (end == std::string::npos) end = txt.size();
+                const std::string line = txt.substr(at, end - at);
+                if (!line.empty() && line.rfind("Equip.", 0) != 0 && line.rfind("Mods:", 0) != 0) {
+                    note.texts[1] = line;
+                    break;
+                }
+                at = end + (txt.compare(end, 2, "\r\n") == 0 ? 2 : 1);
+            }
+            if (d.type == 0) {
+                bool short_of = false;
+                note.texts[2] = fusion_need(*db, p, d.record, short_of);
+                note.warn[2] = short_of;
+            } else if (d.type <= 2) {
+                const int need = db->number(device_table(d), d.record, "LVPOINT").value_or(0);
+                note.texts[2] = "Needs level " + std::to_string(need) + " (you: " + std::to_string(p.stats.level) + ")";
+                note.warn[2] = p.stats.level < need;
+            }
+        }
+        heading(engine, "Box No. " + grouped(long(number) + 1), 1, 1);
+        model(engine, "i_stcursorleft", 0, "SQ_HIDE");
+        model(engine, "i_stcursorright", 0, "SQ_HIDE");
+    }
+    void update(Engine& engine) override {
+        if (state == 2) {
+            default_colors(*this, engine);
+            close_models(engine);
+            clear_lines(engine);
+            close_children();
+            next_state(3);
+            return;
+        }
+        if (state == 3) {
+            if (closed(engine)) running = false;
+            return;
+        }
+        auto* p = player_slot(engine);
+        if (!p) {
+            next_state(2);
+            return;
+        }
+        if (state == 0) {
+            open_model(engine, "j_shwin", 0, "SQ_AWINOPEN", "SQ_CLOSE");
+            open_model(engine, "i_stcursorleft", 0, "SQ_HIDE", "SQ_CLOSE", kArrowLeft);
+            open_model(engine, "i_stcursorright", 0, "SQ_HIDE", "SQ_CLOSE", kArrowRight);
+            remember("STWINFONT29", "font100");
+            text(engine, "STWINFONT13", "font000", " ", "LEFT");
+            for (const char* l : kLines) {
+                text(engine, "STWINFONT14", l, " ", "LEFT");
+                text(engine, "STWINFONT17", l, " ", "RIGHT");
+            }
+            text(engine, "STWINFONT30", "font000", " ", "RIGHT");
+            text(engine, "STWINFONT30", "font001", " ", "RIGHT");
+            for (int i = 0; i < 3; ++i) text(engine, "STWINFONT29", kLines[i], " ", "LEFT");
+            next_state(1);
+            set_sub(0);
+        }
+        switch (sub) {
+        case 0: // the first page: Buy it. / Show the odds. (B: back to the keeper's menu)
+            if (step == 0) {
+                summary(engine, *p);
+                auto& choice = add_child<PortChoice>(engine);
+                choice.texts = {"Buy it.", "Show the odds."};
+                mark();
+                set_step(1);
+                return;
+            }
+            if (!child_done()) return;
+            if (selection == 0) set_sub(2);
+            else if (selection == 1) set_sub(1);
+            else next_state(2);
+            return;
+        case 1: // the odds pages: L / R (or the stick's sides) turn, A or B back
+            if (step == 0) {
+                page = 0;
+                odds(engine, *p, true);
+                auto& note = add_child<PortNote>(engine);
+                note.texts = {"Left or Right: turn the pages.", "A or B: back.", ""}; // (the message font has no slash)
+                mark();
+                set_step(1);
+                return;
+            }
+            if (!child_done()) {
+                if (turn_page(engine, *this, page, kPages, false) || turn_page(engine, *this, page, kPages, true)) odds(engine, *p, false);
+                return;
+            }
+            set_sub(0);
+            return;
+        case 2: // the checks before the money (design 4.2 step 3), whatever is in the box
+            if (step == 0) {
+                const auto refusal = loot_refusal(*p);
+                if (refusal == LootRefusal::none) {
+                    set_sub(3);
+                    return;
+                }
+                if (refusal == LootRefusal::bits) shop_message(*this, engine, 1570);
+                else if (refusal == LootRefusal::folder_full) shop_message(*this, engine, 1670);
+                else add_child<PortNote>(engine).texts = {"There are no more boxes for you.", "", ""};
+                mark();
+                set_step(1);
+                return;
+            }
+            if (child_done()) set_sub(0);
+            return;
+        case 3: // the question, then Yes, open it. / No. (the cursor on No)
+            if (step == 0) {
+                number = p->boxes_opened;
+                auto& note = add_child<PortNote>(engine);
+                note.texts[0] = "Open Box No. " + grouped(long(number) + 1) + " for " + grouped(kLootBoxPrice) + " BITS?";
+                note.texts[1] = "You have " + grouped(p->bits) + " BITS.";
+                if (p->xdata > kLootXdataCap - kLootOdds.xdata_amount[2]) {
+                    note.texts[2] = "X-Data over " + grouped(kLootXdataCap) + " is lost.";
+                    note.warn[2] = true;
+                }
+                mark();
+                set_step(1);
+                return;
+            }
+            if (step == 1) {
+                if (!child_done()) return;
+                if (selection == -1) { // (B on the question: no)
+                    set_sub(0);
+                    return;
+                }
+                auto& choice = add_child<PortChoice>(engine);
+                choice.texts = {"Yes, open it.", "No."};
+                choice.initial = 1;
+                mark();
+                set_step(2);
+                return;
+            }
+            if (!child_done()) return;
+            opened.reset();
+            if (selection == 0) opened = loot_open(engine, player, number);
+            if (opened) {
+                subwnd(engine, "UPDATE");
+                set_sub(4);
+            } else {
+                set_sub(0);
+            }
+            return;
+        case 4: // one result at a time; then Buy another one. / No. (the cursor on No)
+            if (step == 0) {
+                result(engine, *p, *opened);
+                mark();
+                set_step(1);
+                return;
+            }
+            if (step == 1) {
+                if (!child_done()) return;
+                auto& choice = add_child<PortChoice>(engine);
+                choice.texts = {"Buy another one.", "No."};
+                choice.initial = 1;
+                mark();
+                set_step(2);
+                return;
+            }
+            if (!child_done()) return;
+            set_sub(selection == 0 ? 2 : 0);
+            return;
+        }
+    }
+};
+
+// The keeper's menu (design 3.4): Appraise an Item. / Upgrade a Weapon. /
+// Buy a Loot Box.
+struct KeeperMenu : PortChoice {
+    KeeperMenu() { texts = {"Appraise an Item.", "Upgrade a Weapon.", "Buy a Loot Box."}; }
+};
+
+// ---------------------------------------------------------------------------
 // beNDMWShopCtrl40 (80395CB0): unknown devices identified for 300 bits.
 // ---------------------------------------------------------------------------
 struct ShopIdentify : Window {
     int device{}; // +84: the DEVICEFOLDER index
+    int menu_line{}; // (port) the keeper's menu line chosen last
 
     // 803961C0: the record comes from coweapon / coarmor1 / coarmor2 row
     // 100 * band (band by LEVEL: 40, 100, 200, 300, 400, above), whose ID is
@@ -1948,6 +2686,10 @@ struct ShopIdentify : Window {
         }
     }
     void update(Engine& engine) override {
+        // (port) The keeper's menu greys its third line: the message
+        // window's colours go back before another shop uses its lines.
+        if (state == 2 && !engine.classic_keeper())
+            for (int i = 0; i < 3; ++i) textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
         if (close_states(engine)) return;
         auto* p = player_slot(engine);
         if (!p) {
@@ -1957,9 +2699,55 @@ struct ShopIdentify : Window {
         if (state == 0) {
             text(engine, "STWINFONT29", "font100", " ", "LEFT");
             next_state(1);
+            // Port (0.2.6, FUSION_LOOTBOX 3.4): the keeper's menu first,
+            // unless a save state of 0.2.5 or older plays its recorded
+            // presses in this stage (the old list at once, D14).
+            if (!engine.classic_keeper()) set_sub(10);
         }
         auto* folder = find_child<DeviceList>();
         switch (sub) {
+        case 10: // (port) the keeper's menu
+            if (step == 0) {
+                textset(engine, "STWINFONT29", "font100", " ");
+                add_child<KeeperMenu>(engine).initial = menu_line;
+                mark();
+                set_step(1);
+                return;
+            }
+            if (!child_done()) return;
+            for (int i = 0; i < 3; ++i) textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
+            if (selection >= 0) menu_line = selection;
+            if (selection == 0) set_sub(0);
+            else if (selection == 1) set_sub(11);
+            else if (selection == 2) set_sub(13);
+            else next_state(2);
+            return;
+        case 11: // (port) the fusion windows
+            if (step == 0) {
+                add_child<FusionWindow>(engine);
+                mark();
+                set_step(1);
+                return;
+            }
+            if (child_done()) set_sub(10);
+            return;
+        case 13: // (port) the loot box windows
+            if (step == 0) {
+                add_child<BoxWindow>(engine);
+                mark();
+                set_step(1);
+                return;
+            }
+            if (child_done()) set_sub(10);
+            return;
+        case 12: // (port) the list closed, back to the menu
+            if (step == 0) {
+                if (folder) folder->next_state(2);
+                set_step(1);
+            } else if (!folder) {
+                set_sub(10);
+            }
+            return;
         case 0: // the unknown devices
             if (step == 0) {
                 auto& list = add_child<DeviceList>(engine);
@@ -1972,7 +2760,7 @@ struct ShopIdentify : Window {
             }
             if (!folder) return;
             if (selection == -1) {
-                set_sub(3);
+                set_sub(engine.classic_keeper() ? 3 : 12);
                 return;
             }
             if (folder->state != 1 || folder->sub != 2) return;
@@ -2014,7 +2802,7 @@ struct ShopIdentify : Window {
                 mark();
                 set_step(1);
             }
-            if (child_done()) set_sub(3);
+            if (child_done()) set_sub(engine.classic_keeper() ? 3 : 12);
             return;
         case 3: // close the list, then the window
             if (step == 0) {

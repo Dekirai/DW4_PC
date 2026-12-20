@@ -246,6 +246,17 @@ std::vector<Command> NavCore::step(Buttons& b, double now, const std::vector<Nav
             if (b.fresh(Button::a) || b.fresh(Button::start)) out.push_back({Cmd::modal_ok});
             else if (b.fresh(Button::b)) out.push_back({Cmd::modal_cancel});
             break;
+        case ModalKind::keys:
+            if (b.fired(Button::left)) out.push_back({Cmd::key_move, -1});
+            if (b.fired(Button::right)) out.push_back({Cmd::key_move, 1});
+            if (b.fired(Button::up)) out.push_back({Cmd::key_move, -2});
+            if (b.fired(Button::down)) out.push_back({Cmd::key_move, 2});
+            if (b.fresh(Button::a)) out.push_back({Cmd::key_press});
+            if (b.fired(Button::x)) out.push_back({Cmd::key_erase});
+            if (b.fresh(Button::y)) out.push_back({Cmd::key_shift});
+            if (b.fresh(Button::start)) out.push_back({Cmd::modal_ok});
+            else if (b.fresh(Button::b)) out.push_back({Cmd::modal_cancel});
+            break;
         case ModalKind::capture:
         case ModalKind::none: break;
         }

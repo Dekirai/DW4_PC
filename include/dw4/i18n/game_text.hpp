@@ -112,7 +112,9 @@ public:
     // What a line shows for an English text (nullopt: the English text):
     // the id override when `id` names one whose English matches, else the
     // content entry, else the compound rules (a leading equip marker, a
-    // trailing rank digit: the core translated, marker or digit kept).
+    // trailing rank digit: the core translated, marker or digit kept; a
+    // text with numbers: the row of its pattern with '#' for each number,
+    // the numbers put back in their order).
     struct Resolved {
         std::u16string text;
         float squeeze = 1.0f;

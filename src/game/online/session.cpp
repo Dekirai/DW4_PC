@@ -12,6 +12,7 @@
 #include <cstdarg>
 #include <cstdlib>
 #include <cstdio>
+#include <random>
 #include <thread>
 
 namespace dw4::game::online {
@@ -54,6 +55,11 @@ bool is_hub_stage(std::string_view stage) {
     return s == "stagml02" || s == "stagml11" || s == "stagml12" || s == "stagml13" || s == "stagml14";
 }
 
+bool is_ui_stage(std::string_view stage) {
+    return stage.size() >= 6 && (stage[0] | 0x20) == 's' && (stage[1] | 0x20) == 't' && (stage[2] | 0x20) == 'a' && (stage[3] | 0x20) == 'g' &&
+           (stage[4] | 0x20) == 'i' && (stage[5] | 0x20) == 's';
+}
+
 bool chunk_leads_home(std::string_view chunk) {
     const auto lower = [](char c) { return char(c >= 'A' && c <= 'Z' ? c + 32 : c); };
     const auto alnum = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
@@ -90,6 +96,9 @@ double clock_seconds() { return std::chrono::duration<double>(std::chrono::stead
 } // namespace
 
 Session::Session(EngineLink& engine, SessionConfig config) : engine_(engine), config_(std::move(config)) {
+    // (The chat's req: a random start per run, so a restarted game's lines
+    // never meet the relay's kept (account, req) pairs of the last run.)
+    chat_req_ = std::random_device{}();
     // The rate the server plans joins and resyncs with is steps per second of
     // the wall clock. Before a catch-up measured it, the calibration's steps
     // per second of pure replay count for the share of a host pass the
@@ -188,7 +197,24 @@ std::string Session::member_name(std::uint32_t member) const {
     return member != kNoMember ? "Player " + std::to_string(member) : std::string("A player");
 }
 
+std::optional<std::uint32_t> Session::slot_member(int slot) const {
+    if (slot < 0 || slot > 3 || slot_members_[std::size_t(slot)] == kNoMember) return std::nullopt;
+    return slot_members_[std::size_t(slot)];
+}
+
+std::string Session::heard_name(std::uint32_t member) const {
+    const auto it = names_.find(member);
+    return it != names_.end() ? it->second : std::string();
+}
+
 std::string Session::host_name() const { return host_ ? member_name(host_) : std::string("The host"); }
+
+void Session::set_member_flags(std::uint32_t member, std::uint8_t flags) {
+    // (P2: a change of the relation, such as the party's green tag, in the trace: MEMBER_INFO or a PRESENCE.)
+    if (const auto it = member_flags_.find(member); it == member_flags_.end() || it->second != flags)
+        trace("member flags member=%u flags=%u", member, unsigned(flags));
+    member_flags_[member] = flags;
+}
 
 std::uint8_t Session::member_flags(std::uint32_t member) const {
     const auto it = member_flags_.find(member);
@@ -200,21 +226,99 @@ int Session::instance_players() const {
     return std::max<int>(1, int(instance_->members.size()));
 }
 
-std::uint32_t Session::roster_member_for(int slot) const {
-    // A JOIN names no member: the one member of the own instance in this
-    // stage group (INSTANCE_INFO's flag 16) that no slot holds yet (the
-    // joiner catches up on it).
-    (void)slot;
-    if (!instance_) return kNoMember;
-    std::uint32_t found = kNoMember;
-    for (const auto& m : instance_->members) {
-        if (!(m.flags & w::InstanceMember::same_group) || m.member == member_id_ ||
-            std::find(slot_members_.begin(), slot_members_.end(), m.member) != slot_members_.end())
-            continue;
-        if (found != kNoMember) return kNoMember; // more than one: unknown
-        found = m.member;
+std::uint8_t Session::membership_slots(const w::Event& e) {
+    switch (e.kind) {
+    case w::EventKind::join:
+    case w::EventKind::leave:
+    case w::EventKind::go: return e.slot < 4 ? std::uint8_t(1u << e.slot) : std::uint8_t(0);
+    case w::EventKind::home: return std::uint8_t(e.mask & 0xFu);
+    default: return 0;
     }
-    return found;
+}
+
+void Session::take_info_slots() {
+    // Release 0.2.6, the name tags (owner decision 19.12, option A): each
+    // INSTANCE_INFO row names the member's slot in this member's own stage
+    // group, or 0xFF. The relay names a slot only once every JOIN, LEAVE,
+    // HOME and GO of it is sealed and was sent here (SEAMLESS.md 12): what
+    // came after this INSTANCE_INFO marks its slots stale again. A row that
+    // does not fit this engine (a slot outside the own stage group, the own
+    // member in another slot than this engine's, another member in the own
+    // slot, a slot or member twice) voids every claim of this INSTANCE_INFO:
+    // the numbering is not this engine's (a barrier's new stage group). So
+    // does an INSTANCE_INFO whose own row names no slot (a joiner before its
+    // JOIN went out, a link not resumed yet, a spectator): only one that
+    // names this engine's own slot speaks for its numbering.
+    info_slots_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+    info_stale_ = 0;
+    if (!instance_ || instance_->wid == 0 || instance_->wid != wid_) {
+        info_stale_ = 0xF;
+        return;
+    }
+    std::uint8_t seen = 0;
+    bool own_named = false;
+    for (const auto& m : instance_->members) {
+        if (m.slot == w::InstanceMember::no_slot) continue;
+        const bool own = m.member == member_id_;
+        const bool fits = (m.flags & w::InstanceMember::same_group) && m.slot < 4 && !(seen & (1u << m.slot)) &&
+                          (own ? int(m.slot) == slot_ : int(m.slot) != slot_) &&
+                          std::find(info_slots_.begin(), info_slots_.end(), m.member) == info_slots_.end();
+        if (!fits) {
+            trace("info slots refused inst=%u visit=%u tick=%u slot=%d member=%u row_slot=%u flags=%u", inst_, visit_, tick_, slot_,
+                  unsigned(m.member), unsigned(m.slot), unsigned(m.flags));
+            info_slots_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+            info_stale_ = 0xF;
+            return;
+        }
+        seen = std::uint8_t(seen | (1u << m.slot));
+        if (own) own_named = true;
+        else info_slots_[m.slot] = m.member;
+    }
+    if (!own_named) {
+        info_slots_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+        info_stale_ = 0xF;
+    }
+}
+
+void Session::name_slots() {
+    // Release 0.2.6, the name tags (owner decision 19.12, option A): a slot
+    // takes the member the newest INSTANCE_INFO names in it only while the
+    // engine's membership of that slot agrees: the slot is present, no JOIN,
+    // LEAVE, HOME or GO of it waits (received, held or not applied yet: the
+    // relay's roster runs ahead of the ticks) and none came after that
+    // INSTANCE_INFO, and the engine plays the stage group the relay numbers
+    // (not parked at a barrier, loading another visit or waiting for a
+    // state). A slot named otherwise (BARRIER_OK's co-arrivals, an earlier
+    // INSTANCE_INFO) that disagrees is forgotten until the next one: never a
+    // wrong name, the save's name in white when in doubt. Names and marks
+    // only: nothing the engine sees.
+    if (!instance_ || instance_->wid == 0 || instance_->wid != wid_) return;
+    if (mode_ != Mode::solo && mode_ != Mode::sealed && mode_ != Mode::observing && mode_ != Mode::catching_up) return;
+    std::uint8_t waiting = 0;
+    for (const auto& e : events_) waiting = std::uint8_t(waiting | membership_slots(e.event));
+    for (const auto& [tick, body] : ticks_)
+        for (const auto& e : body.events) waiting = std::uint8_t(waiting | membership_slots(e));
+    for (int s = 0; s < 4; ++s) {
+        const std::uint8_t bit = std::uint8_t(1u << s);
+        const std::uint32_t claim = info_slots_[std::size_t(s)];
+        if (s == slot_ || claim == kNoMember || (info_stale_ & bit) || (waiting & bit) || !(present_ & bit)) continue;
+        auto& named = slot_members_[std::size_t(s)];
+        if (named == claim) continue;
+        const auto elsewhere = std::find(slot_members_.begin(), slot_members_.end(), claim);
+        if (named != kNoMember || elsewhere != slot_members_.end()) {
+            // (Two sources disagree: neither name until the next INSTANCE_INFO.)
+            trace("slot doubt inst=%u visit=%u tick=%u slot=%d member=%u claim=%u", inst_, visit_, tick_, s, unsigned(named), unsigned(claim));
+            if (elsewhere != slot_members_.end() && elsewhere - slot_members_.begin() != slot_) {
+                info_stale_ = std::uint8_t(info_stale_ | (1u << (elsewhere - slot_members_.begin())));
+                *elsewhere = kNoMember;
+            }
+            info_stale_ = std::uint8_t(info_stale_ | bit);
+            named = kNoMember;
+            continue;
+        }
+        named = claim;
+        trace("slot named inst=%u visit=%u tick=%u slot=%d member=%u", inst_, visit_, tick_, s, unsigned(claim));
+    }
 }
 
 std::string Session::slot_name(int slot) const {
@@ -409,6 +513,15 @@ void Session::poll(double now) {
     if (join_toast_due_ >= 0 && now >= join_toast_due_) join_toast(now);
     if (leave_wanted_) send_pending_leave();
     tick_go(now);
+    chat_timers(now);
+    staff_held_check();
+    if (staff_resend_due_ && connected()) {
+        staff_resend_due_ = false;
+        for (const auto& done : std::exchange(staff_unsent_, {})) {
+            trace("staff_done id=%u result=%u (held, sent after the welcome)", done.id, unsigned(done.result));
+            send(w::Type::staff_done, w::encode(done));
+        }
+    }
     if (mode_ == Mode::solo || mode_ == Mode::sealed) {
         flush_log(now, false);
         if (state_pending_) report_state(now, false);
@@ -573,7 +686,7 @@ void Session::track_figure(double now) {
 bool Session::informational(w::Type type) noexcept {
     return type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
-           type == w::Type::room;
+           type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state;
 }
 
 void Session::handle(const w::Frame& frame, double now) {
@@ -589,12 +702,15 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::join_req: {
         const auto m = w::decode_join_req(p);
         // (Kind 2 home: the same JOIN_AT; SEALED(J) brings HOME, 19.6.5. Kind 3
-        // go, round I1b: SEALED(J) brings GO, 19.30.7.)
+        // go, round I1b: SEALED(J) brings GO, 19.30.7. Kind 4 staff, release
+        // 0.2.6: SEALED(J) brings the GM ops' STAFF events, applied as a
+        // sealed group's; the relay asks again while J is not answered.)
         if (m.kind == w::JoinKind::home && config_.test_ignore_home) {
             trace("join_req home ignored (test hook) inst=%u visit=%u", m.inst, m.visit);
             break;
         }
         if (mode_ != Mode::solo || m.inst != inst_ || m.visit != visit_ || hub_ || join_at_) break;
+        if (m.kind == w::JoinKind::staff) trace("join_req staff inst=%u visit=%u tick=%u", m.inst, m.visit, tick_);
         // 1 -> 2 (6.4): J = the current tick + d (the server suggests d);
         // delayed sampling at once, the last pad repeated for the ticks
         // before J without a sample.
@@ -606,6 +722,7 @@ void Session::handle(const w::Frame& frame, double now) {
         send(w::Type::join_at, w::encode(w::JoinAt{inst_, visit_, j}));
         break;
     }
+    case w::Type::staff_op: on_staff_op(w::decode_staff_op(p)); break;
     case w::Type::barrier_ok:
 #ifdef DW4_ONLINE_DEV
         if (test_answer_cut_armed_ && mode_ == Mode::parked) {
@@ -656,9 +773,11 @@ void Session::handle(const w::Frame& frame, double now) {
         for (std::size_t i = 0; i < m.names.size(); ++i) names += (i ? (i + 1 == m.names.size() ? " and " : ", ") : "") + m.names[i];
         if (names.empty()) names = "the others";
         boss_choice_ = (m.flags & w::BarrierWait::choice_needed) != 0 || m.reason == w::WaitReason::boss_lock;
+        if (!boss_choice_) boss_wait_sent_ = false;
+        boss_names_ = m.names;
         if (mode_ == Mode::parked) parked_at_ = now; // the server holds the barrier: it answered
-        loading_ = m.reason == w::WaitReason::co_arrival  ? "Waiting for " + names + "..."
-                   : m.reason == w::WaitReason::boss_lock ? names + " fight a boss. Wait for them, or go alone?"
+        loading_ = m.reason == w::WaitReason::co_arrival ? "Waiting for " + names + "..."
+                   : boss_choice_                         ? boss_line()
                                                           : "Joining " + names + "...";
         break;
     }
@@ -712,7 +831,7 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::presence2_of: {
         auto m = frame.type == w::Type::presence2_of ? w::decode_presence2(p, true) : w::decode_presence(p, true);
         if (m.member == member_id_) break;
-        member_flags_[m.member] = m.relation;
+        set_member_flags(m.member, m.relation);
         auto& r = remote_[m.member];
         r.name = member_name(m.member);
         tracks_.add(m, r.name, now);
@@ -729,6 +848,10 @@ void Session::handle(const w::Frame& frame, double now) {
         // (A new instance: an earlier one's end says nothing about its members.)
         if (!instance_ || instance_->wid != m.wid) ended_by_ = 0;
         instance_ = std::move(m);
+        // (Release 0.2.6, the name tags: its rows' slots name the members of
+        // this stage group's slots whose membership the engine agrees on.)
+        take_info_slots();
+        name_slots();
         arrival_toast();
         join_toast(now);
         break;
@@ -738,7 +861,7 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::member_info: {
         const auto m = w::decode_member_info(p);
         if (!m.name.empty()) names_[m.member] = m.name;
-        member_flags_[m.member] = m.flags;
+        set_member_flags(m.member, m.flags);
         break;
     }
     case w::Type::ping: {
@@ -839,6 +962,11 @@ void Session::handle(const w::Frame& frame, double now) {
         break;
     }
     case w::Type::story_ack: on_story_ack(w::decode_story_ack(p)); break;
+    // Release 0.2.6: the chat (presentation only; an undecodable one is skipped, informational()).
+    case w::Type::chat: on_chat(w::decode_chat(p), now); break;
+    case w::Type::chat_result: on_chat_result(w::decode_chat_result(p), now); break;
+    // Release 0.2.6: the small party (presentation only, as the chat).
+    case w::Type::party_state: on_party_state(w::decode_party_state(p), now); break;
     default: break;                  // unknown frames from a newer server are skipped
     }
 }
@@ -853,6 +981,8 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     // loads its own stage; on_state drops the ones before the state).
     if (tick < tick_ && mode_ != Mode::transition && mode_ != Mode::waiting_state) return;
     if (mode_ == Mode::parked) return; // ticks sealed after B are discarded (after BARRIER_OK inst / visit are the new ones)
+    // (Release 0.2.6: a membership event the newest INSTANCE_INFO did not see; the relay's next one names its slots.)
+    for (const auto& e : body.events) info_stale_ = std::uint8_t(info_stale_ | membership_slots(e));
     ticks_[tick] = std::move(body);
     last_tick_at_ = now;
 }
@@ -864,6 +994,13 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     // (Every WELCOME: a reconnect may reach another hub build.)
     presence_v2_ = (m.flags & w::Welcome::presence_v2) != 0;
     hub_checkpoints_ = (m.flags & w::Welcome::checkpoints) != 0;
+    // (A chat line that waited for its answer goes again with its req, after this WELCOME's own frames.)
+    chat_resend_due_ = !chat_pending_.empty();
+    staff_resend_due_ = !staff_unsent_.empty(); // (and the staff answers made meanwhile)
+    // (Release 0.2.6: the connect's PARTY_STATE follows and is the truth: an
+    // answer lost with the link brings that invite back, and a restarted relay
+    // numbers its invites from 1 again.)
+    party_answered_ = 0;
 #ifdef DW4_ONLINE_DEV
     // DW4_ONLINE_TEST_PRESENCE1=1 (development builds; the ghost figure
     // scenario P2 of tools/online_test): this client acts as one from before
@@ -929,6 +1066,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
                 }
             alone_pending_ = others;
             present_ = std::uint8_t(1u << slot_);
+            info_stale_ = 0xF;
             wid_ = 0;
             host_ = 0;
             inst_ = m.inst;
@@ -947,7 +1085,11 @@ void Session::on_welcome(const w::Welcome& m, double now) {
         else if (!hub_) notice("You were removed from the group; you continue on your own.");
         inst_ = m.inst;
         visit_ = m.visit;
-        slot_members_ = {member_id_, kNoMember, kNoMember, kNoMember};
+        // (The own member in its own slot: the engine keeps slot_; before,
+        // slot 0 took it, and its player's tag showed the own account name.)
+        slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+        slot_members_[std::size_t(slot_)] = member_id_;
+        info_stale_ = 0xF;
         mode_of_instance_ = w::Mode::hub;
         hub_ = true;
         ticks_.clear();
@@ -966,6 +1108,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     present_ = std::uint8_t(1u << slot_);
     slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
     slot_members_[std::size_t(slot_)] = member_id_;
+    info_stale_ = 0xF;
     mode_of_instance_ = m.mode;
     if (m.delay >= 1) set_delay(m.delay, "welcome");
     mode_ = Mode::solo;
@@ -1016,6 +1159,9 @@ void Session::take_decision(const w::BarrierOk& ok) {
     for (const auto& c : ok.co_arrivals) members[c.slot & 3u] = c.member;
     members[std::size_t(slot_)] = member_id_;
     slot_members_ = members;
+    // (The newest INSTANCE_INFO numbered the stage group before this barrier.)
+    info_slots_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+    info_stale_ = 0xF;
     // The snapshot's uploader: the base group's member in the lowest new slot.
     uploader_slot_ = -1;
     for (const auto to : ok.slot_map)
@@ -1037,8 +1183,15 @@ void Session::take_decision(const w::BarrierOk& ok) {
             notice((named ? names + (many ? " have" : " has") : std::string("The group has")) +
                    " been there too long to catch up; you play this stage on your own.");
             break;
-        case w::Notice::hold_expired: notice("The scene did not end in time; you play this stage on your own."); break;
-        case w::Notice::went_alone: notice("You went alone."); break;
+        case w::Notice::hold_expired:
+            // (JT4: a travel the relay could not finish in time enters where the player walked in, join design 1.5.)
+            if (chosen_travel_) notice((chosen_host_.empty() ? std::string("The host") : chosen_host_) + " was busy; you entered at " + floor_title(ok.stage) + ".");
+            else notice("The scene did not end in time; you play this stage on your own.");
+            break;
+        case w::Notice::went_alone:
+            if (chosen_travel_) notice("You entered at " + floor_title(ok.stage) + ".");
+            else notice("You went alone.");
+            break;
         case w::Notice::join_failed: notice("Joining " + (named ? names : std::string("the group")) + " failed; you play this stage on your own."); break;
         default: break;
         }
@@ -1091,6 +1244,14 @@ void Session::arrival_toast() {
 }
 
 void Session::on_world_notice(const w::WorldNotice& m) {
+    // (Release 0.2.6: the toasts of WORLD_NOTICE also go into the chat log as
+    // system lines, so the log tells what happened while one looked away.)
+    const std::size_t toasts = notices_.size();
+    on_world_notice_toasts(m);
+    for (std::size_t i = toasts; i < notices_.size(); ++i) chat_system(notices_[i], now_, true);
+}
+
+void Session::on_world_notice_toasts(const w::WorldNotice& m) {
     if (!m.name.empty()) names_[m.member] = m.name;
     const std::string name = m.name.empty() ? member_name(m.member) : m.name;
     switch (m.kind) {
@@ -1336,7 +1497,16 @@ bool Session::apply_events(bool replaying) {
             // departure make the step unsafe, and the event waits; before, it
             // was applied right after them, in the leavers' copy too.)
             if (!held && e.kind != w::EventKind::go && !gos.empty()) apply_gos(gos, replaying);
-            held = held || !(e.kind == w::EventKind::join ? engine_.joinable(reason) : engine_.membership_safe());
+            // (A travel JOIN, 0.2.6, also waits up to 3 s for a member ready
+            // to stand next to: Engine::join_spawn_waits, the same decision on
+            // every machine from the same state and the same ticks.)
+            if (!held && e.kind == w::EventKind::join && engine_.joinable(reason) && engine_.join_spawn_waits(e.spawn, tick_ - it->tick) &&
+                (tick_ - it->tick) % 60 == 0)
+                // (Development traces only, read from the engine: the travel waits for a ready member, once a second.)
+                trace("join waits inst=%u visit=%u tick=%u slot=%d spawn=%u waited=%u%s", inst_, visit_, tick_, int(e.slot), unsigned(e.spawn),
+                      tick_ - it->tick, replaying ? " (replay)" : "");
+            held = held || !(e.kind == w::EventKind::join ? engine_.joinable(reason) && !engine_.join_spawn_waits(e.spawn, tick_ - it->tick)
+                                                          : engine_.membership_safe());
             if (held && e.kind == w::EventKind::go && tick_ >= it->tick + engine::kGoExpiryTicks) {
                 // A GO not applied within 300 ticks after its tick expires on
                 // every engine alike; the membership events behind it go on
@@ -1360,8 +1530,11 @@ bool Session::apply_events(bool replaying) {
         }
         const int slot = e.slot;
         switch (e.kind) {
-        case w::EventKind::join:
-            if (!engine_.join_player(slot, e.carry, e.point)) {
+        case w::EventKind::join: {
+            // (The member a travel stands next to, -1: the entrance point; read before the JOIN changes anything, as the
+            // engine decides it. A trace only.)
+            const int anchor = engine_.join_anchor(e.spawn);
+            if (!engine_.join_player(slot, e.carry, e.point, e.spawn)) {
                 // A carry the engine could not read: every member drops this
                 // join alike (the same bytes).
                 trace("join dropped inst=%u visit=%u tick=%u slot=%d (damaged carry)", inst_, visit_, tick_, slot);
@@ -1372,9 +1545,9 @@ bool Session::apply_events(bool replaying) {
                 break;
             }
             present_ = std::uint8_t(present_ | (1u << slot));
-            if (slot != slot_ && slot_members_[std::size_t(slot)] == kNoMember) slot_members_[std::size_t(slot)] = roster_member_for(slot);
-            trace("join applied inst=%u visit=%u tick=%u slot=%d present=%x%s", inst_, visit_, tick_, slot, unsigned(present_),
-                  replaying ? " (replay)" : "");
+            // (Its member: name_slots after this pass, by INSTANCE_INFO's row slot.)
+            trace("join applied inst=%u visit=%u tick=%u slot=%d present=%x spawn=%u stamped=%u anchor=%d%s", inst_, visit_, tick_, slot,
+                  unsigned(present_), unsigned(e.spawn), it->tick, anchor, replaying ? " (replay)" : "");
             if (!replaying) log("join: slot %d joined at tick %u (present %x)", slot, tick_, unsigned(present_));
             if (!replaying) trace_dump_until_ = tick_ + 900; // (DW4_TRACE_TICKSTATE_EVERY, development builds)
             // (No toast: the relay's WORLD_NOTICE says "<name> joined." when a
@@ -1385,6 +1558,7 @@ bool Session::apply_events(bool replaying) {
             // I1b's integration.)
             if (slot == slot_ && mode_ == Mode::observing) become_member(now_);
             break;
+        }
         case w::EventKind::leave:
             trace("leave applied inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot);
             if (!replaying) log("leave: slot %d left at tick %u", slot, tick_);
@@ -1406,6 +1580,15 @@ bool Session::apply_events(bool replaying) {
             break;
         }
         case w::EventKind::go: gos.push_back(e); break;
+        case w::EventKind::staff:
+            // Release 0.2.6, the GM tools: at its tick, never behind a waiting
+            // membership event (the engine keeps its own queue until the slot
+            // is staff-safe, and changes nothing before the step's pass, so
+            // the GOs of the step stay one group).
+            trace("staff event inst=%u visit=%u tick=%u slot=%d op=%u id=%u stamped=%u%s", inst_, visit_, tick_, slot, unsigned(e.staff_op),
+                  e.staff_id, it->tick, replaying ? " (replay)" : "");
+            engine_.staff(e, tick_ - it->tick);
+            break;
         case w::EventKind::test:
             // Round I1b's scenario hooks: only development builds apply them
             // (a relay stamps them only with its test options on), in their
@@ -1444,6 +1627,7 @@ bool Session::apply_events(bool replaying) {
         changed = true;
     }
     if (!gos.empty()) apply_gos(gos, replaying);
+    if (changed) name_slots();
     return changed;
 }
 
@@ -1583,6 +1767,9 @@ void Session::after_step(double now) {
     now_ = now;
     ++steps_;
     note_mode();
+    // (Every host step is a live step: the own slot's staff results of it and
+    // of the events before it go out now, whatever the mode.)
+    staff_results(true);
     if (mode_ == Mode::transition) {
         if (engine_.load_serial() != serial_at_barrier_) begin_visit(now);
         return;
@@ -1831,7 +2018,7 @@ void Session::park(double now) {
     if (from_home && departure_plan_ != 0) b.plan = departure_plan_;
     else if (config_.plan_new_instance && from_home) b.plan = w::Barrier::plan_new_instance;
     departure_plan_ = 0;
-    if (!from_home) chosen_join_ = false;
+    if (!from_home) chosen_join_ = chosen_travel_ = false;
     prompt_hold_ = false;
     send(w::Type::barrier, w::encode(b));
     trace("barrier to=%s point=%u plan=%u inst=%u visit=%u tick=%u", b.stage.c_str(), unsigned(b.point), unsigned(b.plan), b.inst, b.visit, b.tick);
@@ -1851,7 +2038,7 @@ void Session::park(double now) {
         loading_ = "Joining " + go_first_name(find_go_offer(go_offer_)) + "...";
         go_parked_at_ = now;
     }
-    boss_choice_ = false;
+    boss_choice_ = boss_wait_sent_ = false;
     parked_at_ = now;
     mode_ = Mode::parked;
 }
@@ -1929,6 +2116,13 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             }
         }
         if (ok.decision == w::Decision::join || ok.decision == w::Decision::co_arrive) {
+            // (The 0.2.6 security round, relay-1, 026_SECURITY_carry.md: the
+            // carry holds no staff part. The own slot's waiting ops go back to
+            // the relay as moved now; it stamps them again by this member's
+            // new path once its JOIN is sealed (or by its fallback's NEW), so
+            // the fallback's load snapshot holds none of them.)
+            engine_.staff_hand_back(slot_);
+            staff_results(true, ok.decision == w::Decision::join ? " (hand back: join)" : " (hand back: co_arrive)");
             // The own engine still loads the stage, as a solo NEW: its load
             // snapshot is the fallback if the target moves on (6.6).
             w::BarrierOk solo = ok;
@@ -1943,8 +2137,9 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             engine_.set_barrier(ok);
         }
         take_decision(ok);
+        chosen_travel_ = false; // (its notice went with this answer)
         loading_.clear();
-        boss_choice_ = false;
+        boss_choice_ = boss_wait_sent_ = false;
         prompt_hold_ = false;
         if (prompt_ && prompt_->form == PromptForm::loading) close_prompt("answered");
         mode_ = Mode::transition;
@@ -1995,6 +2190,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             loading_ = "Joining...";
             return;
         }
+        staff_results(true); // (before the engine is replaced: a fresh one has none)
         if (!engine_.restore(fallback_)) {
             mode_ = Mode::closed;
             close_reason_ = "The stage could not be restored.";
@@ -2067,6 +2263,8 @@ void Session::begin_visit(double now) {
             start_sealed(pad);
         }
         report_state(now, true);
+        // (An INSTANCE_INFO of the new stage group that came during the barrier's load names its slots now.)
+        name_slots();
         break;
     case w::Decision::join:
     case w::Decision::co_arrive:
@@ -2086,7 +2284,123 @@ void Session::begin_visit(double now) {
     }
 }
 
+// Release 0.2.6 (GM4, the GM design 3's lobby path, 10): STAFF_OP is applied
+// only in the stage group the relay sent it to, this hub instance and visit
+// before its barrier (nobody else simulates a hub: the op goes into the
+// engine's staff queue between two steps and applies at the next one that
+// allows it, STAFF_DONE after that step). Anywhere else (parked, loading,
+// joining, a field group, another slot) nothing is applied and STAFF_DONE
+// says moved: the relay sends it again by the path of the group this member
+// is in now, so a logged group never sees an op outside its record.
+// In a UI stage (stagIS*: the title, the character select, the save room, the
+// staff roll) no character is in play, or the title's is not the one the Game
+// Start loads (an op applied there would be answered applied and then lost
+// with the load): the op waits here, unanswered, until this member's stage
+// group changes, and is answered moved then (staff_held_check).
+bool Session::staff_op_here(const w::StaffOpMsg& m) const {
+    return mode_ == Mode::solo && hub_ && m.inst == inst_ && m.visit == visit_ && m.slot == slot_ &&
+           !(engine_.supports_barriers() && engine_.pending_stage());
+}
+
+void Session::on_staff_op(const w::StaffOpMsg& m) {
+    const bool here = staff_op_here(m);
+    const bool held = here && is_ui_stage(engine_.stage());
+    trace("staff_op inst=%u visit=%u tick=%u id=%u slot=%u op=%u %s (mode=%s inst=%u visit=%u stage=%s)", m.inst, m.visit, tick_, m.id,
+          unsigned(m.slot), unsigned(m.op), held ? "held" : here ? "queued" : "moved", mode_name(mode_), inst_, visit_, engine_.stage().c_str());
+    if (!here) {
+        send(w::Type::staff_done, w::encode(w::StaffDoneMsg{m.id, std::uint8_t(engine::StaffResult::moved), 0, 0}));
+        return;
+    }
+    if (std::any_of(staff_held_.begin(), staff_held_.end(), [&](const w::StaffOpMsg& h) { return h.id == m.id; })) {
+        // (GM4's review: a faulty relay's second STAFF_OP of an op held here; one that waits or ran in the engine is dropped there.)
+        trace("staff_op id=%u dropped: held already", m.id);
+        return;
+    }
+    if (held) {
+        if (staff_held_.size() >= kStaffUnsent) {
+            send(w::Type::staff_done, w::encode(w::StaffDoneMsg{staff_held_.front().id, std::uint8_t(engine::StaffResult::moved), 0, 0}));
+            staff_held_.erase(staff_held_.begin());
+        }
+        staff_held_.push_back(m);
+        return;
+    }
+    w::Event e{w::EventKind::staff};
+    e.slot = m.slot;
+    e.staff_id = m.id;
+    e.staff_op = m.op;
+    e.staff_args = m.args;
+    engine_.staff(e, 0);
+}
+
+void Session::staff_held_check() {
+    if (staff_held_.empty() || !connected()) return;
+    std::erase_if(staff_held_, [&](const w::StaffOpMsg& m) {
+        if (staff_op_here(m)) return false;
+        trace("staff_done id=%u result=moved (held in a UI stage; the stage group changed)", m.id);
+        send(w::Type::staff_done, w::encode(w::StaffDoneMsg{m.id, std::uint8_t(engine::StaffResult::moved), 0, 0}));
+        return true;
+    });
+}
+
+// (GM3d / GM4: a live step's results are the member's answers; a replayed
+// step mostly repeats ops answered before, and a stale moved would make the
+// relay take back an op it stamped again. A result while the link is down
+// waits for the next WELCOME: the relay keeps the op stamped until its
+// answer. GM4's review: the relay stamps a resyncing member's ops too, on
+// ticks its engine first runs in the replay, and a checkpoint's state
+// finishes ops without a step here; the resync's end answers those from the
+// engine's ring, staff_answer_finished.)
+void Session::staff_results(bool live, const char* why) {
+    for (const auto& r : engine_.take_staff_results()) {
+        if (r.slot != slot_) continue;
+        // (GM4b: the uploads name the applied data ops; a replayed step's too, the record holds what the engine applied.)
+        if (r.done.result == std::uint8_t(engine::StaffResult::applied) && r.op >= 1 && r.op <= 17 && !engine::staff_presence_op(r.op)) {
+            staff_applied_.push_back(r.done.id);
+            if (staff_applied_.size() > kStaffApplied) staff_applied_.erase(staff_applied_.begin());
+        }
+        if (!live) continue;
+        trace("staff_done inst=%u visit=%u tick=%u id=%u result=%u where=%u value=%d%s%s", inst_, visit_, tick_, r.done.id, unsigned(r.done.result),
+              unsigned(r.done.where), int(r.done.value), why, connected() ? "" : " (held)");
+        staff_answer(r.done);
+    }
+}
+
+void Session::staff_answer(const w::StaffDoneMsg& done) {
+    if (done.result != std::uint8_t(engine::StaffResult::moved)) {
+        staff_answered_.push_back(done.id);
+        if (staff_answered_.size() > kStaffAnswered) staff_answered_.erase(staff_answered_.begin());
+    }
+    if (connected()) {
+        send(w::Type::staff_done, w::encode(done));
+        return;
+    }
+    staff_unsent_.push_back(done);
+    if (staff_unsent_.size() > kStaffUnsent) staff_unsent_.erase(staff_unsent_.begin());
+}
+
+// (The ring holds the slot's last 16 final results, the group's truth after
+// the resync: one this session answered is in staff_answered_ (live, maybe
+// from its diverged engine: the relay keeps that first answer); any other ran
+// first in the replay or inside the checkpoint's state, and nobody else
+// answers for this slot. An applied data op among them joins the named list
+// unless it is there already: the replay may have put it there.)
+void Session::staff_answer_finished() {
+    for (const auto& r : engine_.staff_finished(slot_)) {
+        if (std::find(staff_answered_.begin(), staff_answered_.end(), r.done.id) != staff_answered_.end()) continue;
+        if (r.done.result == std::uint8_t(engine::StaffResult::applied) && r.op >= 1 && r.op <= 17 && !engine::staff_presence_op(r.op) &&
+            std::find(staff_applied_.begin(), staff_applied_.end(), r.done.id) == staff_applied_.end()) {
+            staff_applied_.push_back(r.done.id);
+            if (staff_applied_.size() > kStaffApplied) staff_applied_.erase(staff_applied_.begin());
+        }
+        trace("staff_done inst=%u visit=%u tick=%u id=%u result=%u where=%u value=%d (resync: first answer)%s", inst_, visit_, tick_, r.done.id,
+              unsigned(r.done.result), unsigned(r.done.where), int(r.done.value), connected() ? "" : " (held)");
+        staff_answer(r.done);
+    }
+}
+
 void Session::on_state(w::StateData state, double now) {
+    // (Release 0.2.6, the name tags: the state's ticks replay membership events the newest INSTANCE_INFO may predate.)
+    info_stale_ = 0xF;
     if (state.checkpoint && (state.purpose == w::StatePurpose::join || (state.purpose == w::StatePurpose::resync && resyncing_))) {
         if (rebuild_from_checkpoint(state, now)) return;
         // CHECKPOINT_BAD went out: the classic state comes next.
@@ -2101,6 +2415,7 @@ void Session::on_state(w::StateData state, double now) {
     // READY mismatch the relay sends the classic state; ready_sent_ stayed
     // true, no READY went out again, and the join hung in "Joining..." for good).
     ready_sent_ = false;
+    staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot)) {
         // Damaged state: back to the own stage.
         notice("The group's state could not be loaded; you play this stage on your own.");
@@ -2197,6 +2512,7 @@ void Session::run_catch_up(double now) {
         for (auto& e : body.events) events_.push_back({tick_, std::move(e)});
         apply_events(true);
         engine_.replay_step(pads_of(body));
+        staff_results(false); // (a replayed step's: answered before, or at the resync's end)
         (void)engine_.take_split(); // an observer keeps the side that keeps the instance id
         if (tick_ % 60 == 0 || tick_ == ready_check_tick_) replay_fingerprints_[tick_] = engine_.net_fingerprint();
         ++tick_;
@@ -2266,6 +2582,7 @@ void Session::run_catch_up(double now) {
 
 void Session::finish_resync(double now) {
     resyncing_ = false;
+    staff_answer_finished();
     engine_.set_replay(false);
     engine_.set_split_identity(slot_);
     engine_.set_view_slot(slot_);
@@ -2315,6 +2632,7 @@ void Session::go_alone() {
         }
     alone_pending_ = others;
     present_ = std::uint8_t(1u << slot_);
+    info_stale_ = 0xF;
     ticks_.clear();
     events_.clear();
     lead_from_.reset();
@@ -2389,8 +2707,37 @@ void Session::join_toast(double now) {
 void Session::choose_boss(w::Choice choice) {
     if (mode_ != Mode::parked) return;
     send(w::Type::barrier_choice, w::encode(w::BarrierChoice{inst_, choice}));
-    boss_choice_ = false;
+    trace("boss choice %s travel=%d", choice == w::Choice::wait ? "wait" : "alone", int(chosen_travel_));
     parked_at_ = now_; // the five seconds count from the choice
+    if (choice == w::Choice::wait) {
+        // (JT4: the relay holds on until the fight ends, without a time limit; the question stays for B, the five-second rule
+        // stays off.)
+        boss_wait_sent_ = true;
+        loading_ = boss_line();
+        return;
+    }
+    boss_choice_ = false;
+    boss_wait_sent_ = false;
+    loading_ = chosen_travel_ ? "Entering at " + floor_title(barrier_stage_) + "..." : std::string("Going alone...");
+}
+
+void Session::boss_press(bool a, bool b) {
+    if (!boss_choice_ || mode_ != Mode::parked) return;
+    if (b) choose_boss(w::Choice::alone);
+    else if (a && !boss_wait_sent_) choose_boss(w::Choice::wait);
+}
+
+std::string Session::boss_line() const {
+    // JT4 (join design 1.3): a travel names its host and where B enters ("Kim is in a boss fight. A: Wait  B: Enter at Goblin
+    // Pass"); a walk-in the group there.
+    if (chosen_travel_ && !chosen_host_.empty())
+        return chosen_host_ + " is in a boss fight. " + (boss_wait_sent_ ? "Waiting.  B: Enter at " : "A: Wait  B: Enter at ") +
+               floor_title(barrier_stage_);
+    std::string names;
+    for (std::size_t i = 0; i < boss_names_.size(); ++i) names += (i ? (i + 1 == boss_names_.size() ? " and " : ", ") : "") + boss_names_[i];
+    if (names.empty()) names = "The group";
+    return names + (boss_names_.size() > 1 ? " fight" : " fights") + " a boss. " +
+           (boss_wait_sent_ ? std::string("Waiting for the fight to end.  B: Go alone") : std::string("A: Wait  B: Go alone"));
 }
 
 void Session::send_intent(w::IntentKind kind, int argument) {
@@ -2725,6 +3072,7 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     } catch (const std::exception&) {
         return bad(w::CheckpointBadReason::decode, "decompress");
     }
+    staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot)) return bad(w::CheckpointBadReason::decode, "snapshot");
     engine_replaced_ = true;
     ready_sent_ = false;
@@ -2748,6 +3096,7 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
         for (auto& e : body.events) events_.push_back({tick_, std::move(e)});
         apply_events(true);
         engine_.replay_step(pads_of(body));
+        staff_results(false); // (a replayed step's: answered before, or at the resync's end)
         (void)engine_.take_split();
         ++tick_;
     }
@@ -2770,11 +3119,8 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     // the session takes them from the engine (S3: the second joiner had the
     // first joiner's slot missing and waited for three members for good).
     present_ = engine_.present_mask();
-    for (int s = 0; s < 4; ++s) {
-        if (s == slot_) continue;
-        if (!(present_ & (1u << s))) slot_members_[std::size_t(s)] = kNoMember;
-        else if (slot_members_[std::size_t(s)] == kNoMember) slot_members_[std::size_t(s)] = roster_member_for(s);
-    }
+    for (int s = 0; s < 4; ++s)
+        if (s != slot_ && !(present_ & (1u << s))) slot_members_[std::size_t(s)] = kNoMember;
     // At T: the ticks from T follow as a catch-up (a few, 6.13.5).
     from_checkpoint_ = true;
     load_end_ = k;
@@ -2789,6 +3135,9 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     state_first_ = state.first;
     state_last_ = state.first + std::uint32_t(state.ticks.size());
     events_.clear();
+    // (Its members' names come with the next INSTANCE_INFO: on_state voided
+    // the older one's slots; nothing is named here.)
+    name_slots();
     // READY names the checkpoint's check tick T + kReadyCheckTicks - 1, whose
     // NETFP the donor sends a quarter second after its upload, or a later
     // multiple of 60 the catch-up replayed (the members' NETFP): the relay

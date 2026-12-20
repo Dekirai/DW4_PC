@@ -35,6 +35,17 @@ inline constexpr float kLodBiasStep = 0.25f;
 
 // ---- Name tags (LabelMode order: automatic, all, others, off)
 inline constexpr const char* kLabelModeNames[] = {"Auto (two or more players)", "All players", "Other players", "Off"};
+// ---- The HUD's Next LV line (NextLevelMode order: off, online, everywhere)
+inline constexpr const char* kNextLevelNames[] = {"Off", "Online", "Everywhere"};
+inline constexpr const char* kNextLevelLocked = "The game font lacks a letter of this line.";
+// ---- The online chat's [chat] rows (F1 > Online > Chat; chat_ui.hpp BoxMode order: on, whispers, off)
+// ("auto": the Thor's default; with the lower screen's Chat tab the box shows new lines briefly.)
+inline constexpr const char* kChatBoxNames[] = {"On", "Auto (brief with the Chat tab)", "Whispers and party only", "Off"};
+inline constexpr const char* kChatBoxWords[] = {"on", "auto", "whispers", "off"};
+inline constexpr int kChatFadeValues[] = {5, 10, 15, 20, 30, 0}; // seconds, 0: always
+inline constexpr int kChatScaleValues[] = {100, 125, 150, 175, 200};
+// The keys the chat key row offers (none bound by the default keyboard).
+inline constexpr const char* kChatKeyNames[] = {"T", "Y", "U", "C", "V", "`", "F2"};
 
 // ---- Controls (host_view.cpp settings_controllers_section)
 inline constexpr PadFamily kPromptFamilies[] = {PadFamily::ps5,        PadFamily::ps4,         PadFamily::xbox360,  PadFamily::xbox_one,
@@ -60,6 +71,15 @@ inline constexpr int kRateSteps[] = {10, 25, 50, 75, 100, 125, 150, 200, 300, 50
 inline constexpr const char* kScreen2ModeNames[] = {"Automatic (a second screen shows the panels)", "Off"};
 // (The console menu's short names of the same two values.)
 inline constexpr const char* kScreen2ModeShort[] = {"Automatic", "Off"};
+
+// ---- Online (online_ui.cpp register_page, console_pages.cpp lobby_register)
+// The Register form's note on names, passwords and the e-mail address. Only
+// the server's admins see the address (the 0.2.6 security round; the
+// website's register and account pages say the same).
+inline constexpr const char* kRegisterNote =
+    "User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is optional and never "
+    "shown to other players (only the server's admins can see it); a server that sends e-mail uses it only for password resets. "
+    "The recovery code resets a forgotten password either way.";
 
 // ---- Grids of the console menu's steppers
 // Volume 0..100 % in steps of 5, name tag size 50..200 % in steps of 10,

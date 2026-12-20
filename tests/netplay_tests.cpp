@@ -11,7 +11,9 @@
 // pads differently): a guest of 44 (game 0.47.0) is refused the same way,
 // and a host of 44 names the versions itself. LAN protocol 46 (release 0.2.5:
 // the dungeon floor map moves, the start weapons break and sell): a guest and
-// a host of 45 (0.2.3, 0.2.4) alike. Raw sockets play the earlier
+// a host of 45 (0.2.3, 0.2.4) alike. LAN protocol 47 (release 0.2.6: the
+// Appraisal Keeper's menu of three lines, weapon fusion and the loot boxes):
+// a guest and a host of 46 (0.2.5) alike. Raw sockets play the earlier
 // builds' side, byte for byte as their netplay.cpp writes it. Ports:
 // DW4_TEST_LAN_PORT (default 61147), loopback only.
 #include "netplay.hpp"
@@ -59,8 +61,8 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol; 46 since release 0.2.5).
-constexpr std::uint32_t kLanProtocol = 46;
+// This build's LAN protocol (netplay.cpp kProtocol; 47 since release 0.2.6).
+constexpr std::uint32_t kLanProtocol = 47;
 constexpr std::uint8_t kHello = 1, kReject = 8;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
@@ -181,9 +183,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 46).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 47).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 46).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 47).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -215,7 +217,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 46");
+          "LAN protocol 47");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -235,7 +237,7 @@ void old_host() {
 
 // A host of an earlier LAN protocol that names the versions itself (its
 // lan_hello_problem for a newer guest): 44 (game 0.47.0, before the pause
-// loadout) or 45 (0.2.3 and 0.2.4), and a guest of this build, which shows
+// loadout), 45 (0.2.3 and 0.2.4) or 46 (0.2.5), and a guest of this build, which shows
 // its text as sent.
 void earlier_host(std::uint32_t host_protocol) {
     const std::string who = std::to_string(host_protocol);
@@ -271,7 +273,7 @@ void earlier_host(std::uint32_t host_protocol) {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 46, the host's " + who + ").",
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 47, the host's " + who + ").",
           "the guest's text for the " + who + " host: \"" + error + "\"");
     check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
@@ -447,9 +449,11 @@ int main() {
         old_guest(43, "GDJEB2/android", "an earlier Android guest");
         old_guest(44, "GDJEB2", "a 0.47.0 guest (LAN 44, the original pause Weapon Slot)");
         old_guest(45, "GDJEB2", "a 0.2.4 guest (LAN 45, the floor map without its classes)");
+        old_guest(46, "GDJEB2", "a 0.2.5 guest (LAN 46, the keeper's old appraisal list)");
         old_host();
         earlier_host(44);
         earlier_host(45);
+        earlier_host(46);
         same_build();
         nobody_hosting();
         host_cancels();

@@ -11,6 +11,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_membership.hpp"
+#include "dw4/engine/state_archive.hpp"
 #include "online/engine_adapter.hpp"
 
 #include <algorithm>
@@ -18,11 +19,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <regex>
 #include <set>
@@ -38,6 +41,10 @@
 #ifndef DW4_SOURCE_DIR
 #define DW4_SOURCE_DIR "."
 #endif
+
+namespace dw4::engine {
+void serialize(StateArchive& a, StaffState& v); // save_state.cpp (0.2.6, the GM tools' staff state)
+}
 
 namespace {
 using namespace dw4::engine;
@@ -69,7 +76,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 44, "snapshot version 44");
+    check(snapshot_version() == 45, "snapshot version 45");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -94,13 +101,21 @@ void snapshot_bytes() {
     personal.flags = {{572, 1}, {908, 0}};
     s.personal[2] = personal;
     s.random_wait_min = 120.0f; // (version 44: the random WAITCHECKs' minimum, a global the stage load keeps)
+    sys->players[1].boxes_opened = 0x123456; // (version 45: the loot boxes opened, in the player slot)
     const auto bytes = encode_snapshot(s);
     const auto back = decode_snapshot(bytes);
     check(back.random_wait_min == 120.0f, "the random WAITCHECK minimum survives the bytes");
+    check(!back.classic_keeper, "a 45 state of a live load: the keeper's new menu");
     const auto* system = static_cast<const GameSystem*>(back.system.get());
     check(system && system->direct_start, "direct_start survives the bytes");
     check(system->text_call == 67, "text_call survives the bytes");
     check(system->players[1].digimon == "p_dorumon" && system->players[1].stats.level == 12, "the player slots survive");
+    check(system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0, "the boxes opened survive the bytes");
+    {
+        auto keeper = s;
+        keeper.classic_keeper = true;
+        check(decode_snapshot(encode_snapshot(keeper)).classic_keeper, "classic_keeper survives the bytes");
+    }
     check(back.online == s.online, "the online rules survive the bytes");
     check(back.personal[2] == personal && !back.personal[0], "the personal values survive the bytes");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
@@ -109,16 +124,55 @@ void snapshot_bytes() {
     check(online_hash(bytes) == online_hash(encode_snapshot(back)), "equal bytes, equal hash");
     // Without sound streams the canonical form is the raw form.
     check(encode_snapshot(s, SnapshotForm::canonical) == bytes, "no streams: canonical == raw");
+    // A version 44 state (release 0.2.5) still loads: its bytes are a 45 state's without the fields 45 adds (release 0.2.6:
+    // every player slot's boxes opened, the GM tools' staff state, here empty, online_staff_tests checks a full one, and
+    // classic_keeper at the end), under the number 44. encode_snapshot_as writes that layout; its size is checked
+    // field by field against the 45 bytes.
+    std::vector<std::uint8_t> staff_tail;
+    {
+        StateArchive tail(staff_tail);
+        StaffState none;
+        serialize(tail, none);
+    }
+    const auto v44 = encode_snapshot_as(s, 44);
+    check(v44[0] == 44 && bytes.size() - v44.size() == 4 * sizeof(std::uint32_t) + staff_tail.size() + 1,
+          "44 lacks four slot numbers, the staff state and classic_keeper");
+    const auto from44 = decode_snapshot(v44);
+    check(from44.random_wait_min == 120.0f && from44.stage == "dng101b1" && from44.personal[2] == personal && from44.online == s.online,
+          "a version 44 snapshot loads");
+    const auto* system44 = static_cast<const GameSystem*>(from44.system.get());
+    check(system44 && system44->players[1].digimon == "p_dorumon" && system44->players[1].boxes_opened == 0,
+          "a version 44 snapshot's slots load with no boxes opened");
+    check(from44.classic_keeper, "a version 44 snapshot keeps the keeper's old list (D14)");
+    {
+        auto expect = s;
+        auto expect_system = std::make_shared<GameSystem>(*sys);
+        expect_system->players[1].boxes_opened = 0;
+        expect.system = expect_system;
+        expect.classic_keeper = true;
+        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot encodes as 45 (no boxes, the old list)");
+        check(decode_snapshot(encode_snapshot(from44)).classic_keeper, "saved again, a 44 state's old list stays");
+    }
     // A version 43 state (before round I1b's integration: no minimum at the end) still loads, with the minimum 0.
-    auto v43 = bytes;
+    auto v43 = v44;
     v43[0] = 43;
     v43.resize(v43.size() - sizeof(float));
+    check(v43 == encode_snapshot_as(s, 43), "43 is 44 without the minimum");
     const auto from43 = decode_snapshot(v43);
     check(from43.random_wait_min == 0.0f && from43.stage == "dng101b1" && from43.personal[2] == personal && from43.online == s.online,
           "a version 43 snapshot loads, its minimum 0");
-    // A 44 state under the number 43 (four bytes left over) is refused, never half read.
-    auto relabelled = bytes;
+    // A 44 state under the number 43 (four bytes left over) is refused, never half read; so is a 45 state under the number 44.
+    auto relabelled = v44;
     relabelled[0] = 43;
+    auto relabelled44 = bytes;
+    relabelled44[0] = 44;
+    bool refused44 = false;
+    try {
+        (void)decode_snapshot(relabelled44);
+    } catch (const std::exception&) {
+        refused44 = true;
+    }
+    check(refused44, "a 45 state under the number 44 (the 45 bytes misread or left over) is refused");
     bool refused43 = false;
     try {
         (void)decode_snapshot(relabelled);
@@ -136,6 +190,16 @@ void snapshot_bytes() {
         refused = true;
     }
     check(refused, "a version 42 snapshot is refused");
+    // A newer one (46) is refused too, never half read.
+    auto newer = bytes;
+    newer[0] = 46;
+    bool refused46 = false;
+    try {
+        (void)decode_snapshot(newer);
+    } catch (const std::exception&) {
+        refused46 = true;
+    }
+    check(refused46, "a version 46 snapshot is refused");
 }
 
 void carries_and_barriers() {
@@ -147,8 +211,10 @@ void carries_and_barriers() {
     carry.personal.gate_stage_no = 1;
     carry.personal.flags = {{24, 1}};
     carry.record = {1, 2, 3};
+    carry.slot.boxes_opened = 0xABCDEF; // (0.2.6: the loot boxes opened travel with the slot)
     const auto bytes = encode_carry(carry);
     const auto back = decode_carry(bytes);
+    check(back.slot.boxes_opened == 0xABCDEF, "the carry's boxes opened");
     check(back.slot.digimon == "p_vmon" && back.slot.stats.level == 20 && back.slot.name == carry.slot.name, "the carry's slot");
     check(back.chip.stage == "stag0102" && back.chip.bits == 99, "the carry's capsule");
     check(back.personal == carry.personal && back.record == carry.record, "the carry's personal values and record");
@@ -543,7 +609,7 @@ void dissolve_through_the_link() {
     check(sys->players[1].joined && sys->players[1].digimon == "p_dorumon" && !sys->players[2].joined,
           "the readable co-arrival joined, the damaged one was dropped");
     check(engine.online().present == 0b0011, "two members");
-    check(!link.join_player(3, std::vector<std::uint8_t>{1, 2, 3}, 0) && !sys->players[3].joined, "a damaged JOIN carry is dropped");
+    check(!link.join_player(3, std::vector<std::uint8_t>{1, 2, 3}, 0, kJoinSpawnEntrance) && !sys->players[3].joined, "a damaged JOIN carry is dropped");
     // This machine is the member in slot 1 (a co-arrival restores the base's
     // snapshot: the same engine): back to the lobby.
     link.set_split_identity(1);
@@ -1337,6 +1403,14 @@ struct Listening {
         bool held{};                // the game held it (held_sounds)
         bool heard{}, dropped{};    // the output played it / left it out
         int output_owner = -2;      // the member the output took it for
+        bool followed{};            // it has a source in the stage (far sounds, SoundManager::followed_sounds)
+        bool in{}, out{};           // this machine wanted it at some step / did not at some step
+        std::vector<SoundOrigin> origins;
+        bool caused_by(int slot) const {
+            for (const auto& o : origins)
+                if (o.members & (1u << slot)) return true;
+            return false;
+        }
     };
     std::map<std::uint64_t, Sound> sounds; // by play id
     int listener = -1;
@@ -1350,6 +1424,12 @@ struct Listening {
         for (const auto& held : sound->held_sounds()) {
             auto& s = sounds[held.serial];
             if (!s.held) s = {engine.frame(), held.name, held.owner, true};
+        }
+        for (auto& f : sound->followed_sounds()) {
+            auto& s = sounds[f.serial];
+            s.followed = true;
+            (f.wanted ? s.in : s.out) = true;
+            s.origins = std::move(f.origins);
         }
         constexpr std::uint64_t rate = SoundManager::kOutputRate;
         const auto upto = [](std::uint64_t f) { return f * rate * 1001 / 60000; };
@@ -1365,15 +1445,22 @@ struct Listening {
     }
     // The output's filter on this machine: every sound it met went by the
     // member the game gave it (a removed or wrong filter, a sound the output
-    // took for another member, fails), played if it is the instance's or the
-    // listener's own, left out if another member's.
+    // took for another member, fails), played if it is the listener's own,
+    // left out if another member's; the instance's are played, those with a
+    // source in the stage only while the listener causes them or sees the
+    // source (far sounds).
     std::string verdicts(int& own_heard, int& other_dropped, int& instance_heard) const {
         std::string wrong;
         own_heard = other_dropped = instance_heard = 0;
         for (const auto& [serial, s] : sounds) {
             if (!s.heard && !s.dropped) continue;
-            const bool should = s.owner < 0 || s.owner == listener;
-            const bool right = s.held && s.output_owner == s.owner && (should ? s.heard && !s.dropped : s.dropped && !s.heard);
+            bool allowed_in = s.owner < 0 || s.owner == listener, allowed_out = !allowed_in;
+            if (s.owner < 0 && s.followed) {
+                allowed_in = s.in;
+                allowed_out = s.out;
+                if (listener >= 0 && s.caused_by(listener)) allowed_out = false;
+            }
+            const bool right = s.held && s.output_owner == s.owner && (!s.heard || allowed_in) && (!s.dropped || allowed_out);
             if (!right)
                 wrong += " " + s.name + "#" + std::to_string(serial) + "@" + std::to_string(s.frame) + " (owner " + std::to_string(s.owner) +
                          ", output's " + std::to_string(s.output_owner) + (s.heard ? ", played" : "") + (s.dropped ? ", left out" : "") + ")";
@@ -1399,7 +1486,7 @@ using MembersAct = std::function<void(Engine& engine, std::uint64_t frame, std::
 
 std::map<std::uint64_t, std::uint64_t> run_members(const std::filesystem::path& data, const std::string& stage, int players,
                                                    std::uint64_t steps, const std::function<void(Engine&)>& setup,
-                                                   const MembersAct& act) {
+                                                   const MembersAct& act, bool apart = false) {
     std::map<std::uint64_t, std::uint64_t> fingerprints;
     Engine engine(data);
     engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
@@ -1410,6 +1497,10 @@ std::map<std::uint64_t, std::uint64_t> run_members(const std::filesystem::path& 
     OnlineRules rules;
     rules.enabled = true;
     rules.present = std::uint8_t((1u << players) - 1u);
+    if (apart) {
+        rules.leash_off = true;
+        rules.player_cameras = rules.present;
+    }
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.request_stage(stage);
@@ -1679,6 +1770,318 @@ void own_sound_locks(const std::filesystem::path& data) {
     std::cout << "  stag0101 repeat lock (slot 0, slot 1, instance): " << got << '\n';
     check(got.starts_with("+++"), "own sound locks: a member's own sound swallows neither another member's nor the instance's (" + got + ")");
     check(got == "+++... +.. ++ ", "own sound locks: each waits for its own lock, an own sound for the instance's too (" + got + ")");
+}
+
+// Far sounds (SEAMLESS.md 5.3, docs/ROUND_FAR_SOUNDS_NOTES.md): the members of
+// an instance are anywhere in the stage, and a machine plays a sound effect
+// with a source in the stage only while the source is in its picture.
+//
+// The picture's test: a camera at the origin that looks along -z.
+void far_sound_picture() {
+    FrameCamera camera; // (identity view)
+    const float f = 1.0f / std::tan(0.4747f), aspect = 4.0f / 3.0f, near_plane = 10.0f, far_plane = 2000.0f; // 54.4 degrees
+    camera.projection = Mat4{};
+    camera.projection(0, 0) = f / aspect;
+    camera.projection(1, 1) = f;
+    camera.projection(2, 2) = (far_plane + near_plane) / (near_plane - far_plane);
+    camera.projection(2, 3) = -1.0f;
+    camera.projection(3, 2) = 2.0f * far_plane * near_plane / (near_plane - far_plane);
+    camera.projection(3, 3) = 0.0f;
+    const float edge = 100.0f * aspect / f; // the picture's right edge 100 ahead
+    const auto in = [&](float x, float y, float z, float radius = 0.0f, float margin = 0.0f, float widen = 1.0f) {
+        return SoundManager::in_picture(camera, widen, {x, y, z}, radius, margin);
+    };
+    check(in(0, 0, -100) && in(edge * 0.99f, 0, -100) && !in(edge * 1.01f, 0, -100), "far sounds: a point in the picture, at and past its edge");
+    check(in(edge * 1.04f, 0, -100, 0, 0.05f) && !in(edge * 1.06f, 0, -100, 0, 0.05f), "far sounds: the margin past the edge");
+    check(in(edge + 9, 0, -100, 10) && in(0, 100 / f + 9, -100, 10), "far sounds: a source as large as it is");
+    check(in(edge * 1.3f, 0, -100, 0, 0, 0.75f) && !in(edge * 1.4f, 0, -100, 0, 0, 0.75f), "far sounds: the widescreen picture shows more at the sides");
+    check(!in(0, 0, 100) && !in(0, 0, 20, 10) && in(0, 0, -5, 10), "far sounds: nothing behind the eye");
+    check(!in(0, 0, -2100) && in(0, 0, -1990), "far sounds: nothing past the far plane");
+}
+
+void far_sounds(const std::filesystem::path& data) {
+    far_sound_picture();
+    struct Level { std::uint64_t frame{}; bool wanted{}; float level{}; };
+    struct Run {
+        Listening ear;
+        std::map<std::uint64_t, std::uint64_t> fingerprints;
+        std::map<std::string, std::uint64_t> played; // the test's own sounds
+        std::vector<Level> walk;                     // of the sound that leaves and comes back
+        bool beside_out{};                           // member 1 stood near 0 but out of 0's picture
+        float beside{};                              // how far from 0
+    };
+    const char* const at_start = "V<482,50,160>/V<0,180,0>";   // (stag0101: 1 waits at the recorder, 862 away from 0)
+    const char* const at_recorder = "V<-380,57,-209>/V<0,180,0>";
+    const char* const at_friend = "V<470,50,175>/V<0,180,0>";
+    const char* const at_lever = "V<132,50,296>/V<0,180,0>";
+    const char* const at_lever_away = "V<132,50,296>/V<0,0,0>";
+    // A sound nobody caused (an enemy's own attack, a torch, a lift's loop) at a model of the stage.
+    const auto nobodys = [](const char* model) {
+        SoundOrigin origin;
+        origin.model = model;
+        origin.index = 0;
+        return origin;
+    };
+    const auto digimon = [](Engine& engine, int slot) {
+        const auto* ram = engine.get<ModelCtrlManager>()->player(slot);
+        const auto& m = ram->node->matrix;
+        return Vec3f{m(3, 0), m(3, 1) + 6.0f, m(3, 2)};
+    };
+    std::array<Run, 2> runs;
+    for (int view = 0; view < 2; ++view) {
+        auto& run = runs[std::size_t(view)];
+        run.fingerprints = run_members(data, "stag0101", 2, 2120, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            if (!frame) {
+                engine.set_view_slot(view);
+                return;
+            }
+            run.ear.step(engine);
+            auto* sound = engine.get<SoundManager>();
+            const auto press = [&](int slot, std::uint64_t from, std::uint64_t to, std::uint16_t button, std::uint64_t every = 60) {
+                if (frame >= from && frame < to && (frame - from) % every < 3) pads[std::size_t(slot)].buttons |= button;
+            };
+            const auto play = [&](const char* name, SoundOrigin origin) {
+                const Engine::OriginScope from(engine, std::move(origin));
+                const Messenger::PortOnly port(engine.messenger());
+                std::set<std::uint64_t> before;
+                for (const auto& held : sound->held_sounds()) before.insert(held.serial);
+                Packet packet;
+                packet.strings.emplace_back(name);
+                engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", packet);
+                for (const auto& held : sound->held_sounds())
+                    if (!before.contains(held.serial) && held.name == name) run.played[std::string(name) + "@" + std::to_string(frame)] = held.serial;
+            };
+            if (frame == 700) {
+                place_member(engine, 0, at_start);
+                place_member(engine, 1, at_recorder);
+            }
+            // Far apart: 0 strikes, 1 talks to the recorder, both strike at
+            // once, 1 opens its quick panel; sounds of no place and shared ones.
+            press(0, 980, 1160, dw4::pad_button::a);
+            press(1, 1000, 1225, dw4::pad_button::a);
+            if (frame == 1300) place_member(engine, 1, at_lever_away);
+            press(0, 1360, 1363, dw4::pad_button::a);
+            press(1, 1360, 1363, dw4::pad_button::a);
+            press(1, 1420, 1423, dw4::pad_button::l);
+            press(1, 1460, 1463, dw4::pad_button::l);
+            if (frame == 1500) play("OBJ_BUTTON_OFF", {});
+            // Together, a few steps from each other.
+            if (frame == 1540) place_member(engine, 1, at_friend);
+            press(0, 1620, 1623, dw4::pad_button::a);
+            press(1, 1660, 1663, dw4::pad_button::a);
+            // A sound of member 1 that runs on while it leaves 0's picture and comes back.
+            if (frame == 1720) play("z01_lift01", Engine::member_origin(1));
+            if (frame == 1732) place_member(engine, 1, at_recorder);
+            if (frame == 1760) place_member(engine, 1, at_friend);
+            if (frame >= 1721 && frame < 1790)
+                for (const auto& f : sound->followed_sounds())
+                    if (f.serial == run.played["z01_lift01@1720"]) run.walk.push_back({frame, f.wanted, f.level});
+            // Apart again: 1 pulls the lever, which starts the lift across the stage.
+            if (frame == 1820) place_member(engine, 1, at_lever);
+            press(1, 1900, 1903, dw4::pad_button::a);
+            // Sounds nobody caused: the lever is nearer 0, the lift nearer 1.
+            if (frame == 1990) {
+                place_member(engine, 0, at_start);
+                place_member(engine, 1, at_recorder);
+            }
+            if (frame == 2010) play("PC_JUMP", nobodys("g_lever01z01"));
+            if (frame == 2030) play("PC_JUMP", nobodys("g_lift01z01"));
+            // Near 0 but out of its picture (behind the camera or past an
+            // edge): 1 strikes there. Every slot's camera is the same on both
+            // machines, so both place member 1 alike.
+            if (frame == 2050) {
+                FrameCamera camera;
+                engine.get<CameraManager>()->frame_camera(engine, camera, 0);
+                const Vec3f at = digimon(engine, 0);
+                // (The camera stands about 95 units from its Digimon; its
+                // picture there is about 60 to each side.)
+                bool placed = false;
+                for (const float away : {70.0f, 85.0f})
+                    for (int turn = 0; turn < 16 && !placed; ++turn) {
+                        const float angle = float(turn) * 0.3926991f;
+                        const Vec3f spot{at.x + away * std::sin(angle), at.y, at.z + away * std::cos(angle)};
+                        if (SoundManager::in_picture(camera, engine.picture_widen, spot, 12.0f, 0.3f)) continue;
+                        place_member(engine, 1, ("V<" + std::to_string(int(spot.x)) + "," + std::to_string(int(at.y - 6.0f)) + "," +
+                                                 std::to_string(int(spot.z)) + ">/V<0,180,0>").c_str());
+                        placed = true;
+                    }
+            }
+            if (frame == 2080) {
+                FrameCamera camera;
+                engine.get<CameraManager>()->frame_camera(engine, camera, 0);
+                const Vec3f a = digimon(engine, 0), b = digimon(engine, 1);
+                run.beside = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+                run.beside_out = !SoundManager::in_picture(camera, engine.picture_widen, b, 12.0f, 0.15f);
+                play("PC_JUMP", Engine::member_origin(1));
+            }
+        }, true);
+    }
+    for (int view = 0; view < 2; ++view) {
+        const auto& run = runs[std::size_t(view)];
+        const std::string who = "far sounds, " + std::to_string(view) + "'s machine: ";
+        std::cout << "  " << who;
+        run.ear.print(800, 2150);
+        std::cout << '\n';
+        int own = 0, other = 0, instance = 0;
+        const auto wrong = run.ear.verdicts(own, other, instance);
+        check(wrong.empty(), who + "every sound went by its source:" + wrong);
+        // `heard`: both machines or only member `cause`'s.
+        const auto expect = [&](std::string_view name, std::uint64_t from, std::uint64_t to, int least, bool everyone, int cause, const std::string& what) {
+            int found = 0;
+            for (const auto& [serial, s] : run.ear.sounds) {
+                if (!s.held || s.name != name || s.frame < from || s.frame >= to) continue;
+                ++found;
+                const bool should = everyone || cause == view;
+                check(should ? s.heard && !s.dropped : s.dropped && !s.heard, who + what + (should ? " is heard" : " is not heard") + " (" + s.name + "@" + std::to_string(s.frame) + ")");
+            }
+            check(found >= least, who + what + " happened (" + std::to_string(found) + ")");
+        };
+        expect("PC_SUBURI07", 980, 1180, 3, false, 0, "a strike of member 0, far from 1");
+        expect("WINDOW_OPEN2", 1000, 1300, 1, false, 1, "the map recorder that opens for member 1");
+        expect("WINDOW_OPEN", 1000, 1300, 1, false, 1, "its talk window");
+        expect("CURSOR_DECIDE", 1000, 1300, 1, false, 1, "the talk's cursor");
+        expect("WINDOW_CLOSE2", 1000, 1300, 1, false, 1, "the map recorder that closes");
+        expect("PC_SUBURI07", 1360, 1400, 1, true, -1, "a strike of both at once");
+        expect("WINDOW_OPEN", 1420, 1490, 1, false, 1, "member 1's quick panel");
+        expect("OBJ_BUTTON_OFF", 1500, 1510, 1, true, -1, "a sound that names no source");
+        expect("PC_SUBURI07", 1620, 1655, 1, true, -1, "a strike of member 0 next to 1");
+        expect("PC_SUBURI07", 1660, 1710, 1, true, -1, "a strike of member 1 next to 0");
+        expect("OBJ_BUTTON_ON", 1900, 1950, 1, false, 1, "the lever member 1 pulls");
+        expect("z01_lift01", 1900, 1980, 1, false, 1, "the lift the lever starts");
+        // `heard_on`: the machine that plays it (-1 both).
+        const auto expect_played = [&](const std::string& key, int heard_on, const std::string& what) {
+            const auto found = run.played.find(key);
+            const auto it = found == run.played.end() ? run.ear.sounds.end() : run.ear.sounds.find(found->second);
+            check(it != run.ear.sounds.end() && it->second.followed, who + what + " is followed (" + key + ")");
+            if (it == run.ear.sounds.end()) return;
+            const auto& s = it->second;
+            const bool should = heard_on < 0 || heard_on == view;
+            // (What the output did while the sound ran; the entry is kept a while after, when the members move on.)
+            check(should ? s.heard && !s.dropped : s.dropped && !s.heard,
+                  who + what + (should ? " is heard" : " is not heard") + " (" + key + ": " + (s.heard ? "played " : "") + (s.dropped ? "left out " : "") +
+                      (s.in ? "in " : "") + (s.out ? "out" : "") + ")");
+        };
+        expect_played("PC_JUMP@2010", 0, "a sound nobody caused nearer 0, far off its picture");
+        expect_played("PC_JUMP@2030", 1, "a sound nobody caused nearer 1");
+        std::cout << "  " << who << "member 1 beside 0: " << run.beside << " away, " << (run.beside_out ? "out of" : "in") << " 0's picture\n";
+        check(run.beside_out && run.beside < 100.0f, who + "member 1 stands near 0 but out of its picture");
+        expect_played("PC_JUMP@2080", -1, "a sound of member 1 near 0 out of 0's picture");
+        // Out of the picture and back: short fades, no cut, no gap.
+        bool left = false, returned = false;
+        float before = 1.0f, lowest = 1.0f, most = 0.0f;
+        for (const auto& w : run.walk) {
+            lowest = std::min(lowest, w.level);
+            most = std::max(most, std::fabs(w.level - before));
+            if (w.level < before) left = true;
+            if (left && w.level > before) returned = true;
+            before = w.level;
+        }
+        std::cout << "  " << who << "a sound whose source leaves and comes back: lowest level " << lowest << ", largest change in a step " << most << ", at last " << before << '\n';
+        check(run.walk.size() > 60, who + "the sound of the walk is followed");
+        if (view == 0) check(left && returned && lowest == 0.0f && before == 1.0f && most > 0.0f && most < 0.4f, who + "a running sound fades out with its source and back in");
+        else check(!left && lowest == 1.0f, who + "member 1 hears its own sound wherever it goes");
+        // Music and ambience play on.
+        int ambience = 0;
+        for (const auto& [serial, s] : run.ear.sounds)
+            if (s.heard && !s.dropped && !s.followed && (s.name.starts_with("AM_") || s.name.starts_with("ST_"))) ++ambience;
+        check(ambience >= 2, who + "music and ambience of the stage are everyone's");
+    }
+    // The game itself is the same on both machines: the same fingerprints, the same sounds held.
+    check(runs[0].fingerprints == runs[1].fingerprints, "far sounds: the fingerprints do not know the listener");
+    const auto held = [](const Listening& ear) {
+        std::string text;
+        for (const auto& [serial, s] : ear.sounds)
+            if (s.held) text += std::to_string(serial) + s.name + "@" + std::to_string(s.frame) + " ";
+        return text;
+    };
+    check(held(runs[0].ear) == held(runs[1].ear), "far sounds: the sound manager holds the same on both machines");
+
+    // A shared countdown is everyone's, whoever started it (stag0302's orbs).
+    bool counted = false, count_followed = false;
+    run_members(data, "stag0302", 2, 620, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>&) {
+        if (frame < 600) return;
+        auto* sound = engine.get<SoundManager>();
+        if (frame == 600) {
+            const Engine::OriginScope from(engine, Engine::member_origin(1));
+            const Messenger::PortOnly port(engine.messenger());
+            for (const char* name : {"z3COUNT1", "PC_JUMP"}) {
+                Packet packet;
+                packet.strings.emplace_back(name);
+                engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", packet);
+            }
+        }
+        std::set<std::uint64_t> followed;
+        for (const auto& f : sound->followed_sounds()) followed.insert(f.serial);
+        for (const auto& held : sound->held_sounds()) {
+            if (held.name == "z3COUNT1") (followed.contains(held.serial) ? count_followed : counted) = true;
+            if (held.name == "PC_JUMP" && frame == 600) check(followed.contains(held.serial), "far sounds: a member's jump is followed");
+        }
+    }, true);
+    check(counted && !count_followed, "far sounds: a shared countdown is not followed, every member hears it");
+
+    // A member alone in his instance hears what the original plays: enemies,
+    // objects and effects of the stage, his own strikes, wherever they are.
+    Listening alone;
+    std::uint64_t far_lift = 0;
+    bool lift_out = false;
+    run_members(data, "stag0101", 1, 1500, nullptr, [&](Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads) {
+        if (!frame) {
+            engine.set_view_slot(0);
+            return;
+        }
+        alone.step(engine);
+        if (frame == 700) place_member(engine, 0, at_lever_away);
+        if (frame > 760 && frame < 1400 && frame % 40 < 3) pads[0].buttons |= dw4::pad_button::a;
+        if (frame > 760 && frame < 1400) pads[0].left.y = frame % 400 < 200 ? 1.0f : -1.0f;
+        if (frame == 1000) {
+            auto* sound = engine.get<SoundManager>();
+            FrameCamera camera;
+            engine.get<CameraManager>()->frame_camera(engine, camera, 0);
+            if (const auto* lift = engine.get<ModelCtrlManager>()->find("g_lift01z01", 0); lift && lift->node) {
+                const auto& m = lift->node->matrix;
+                lift_out = !SoundManager::in_picture(camera, engine.picture_widen, {m(3, 0), m(3, 1), m(3, 2)}, 30.0f, 0.15f);
+            }
+            const Engine::OriginScope from(engine, nobodys("g_lift01z01"));
+            const Messenger::PortOnly port(engine.messenger());
+            Packet packet;
+            packet.strings.emplace_back("PC_JUMP");
+            std::set<std::uint64_t> before;
+            for (const auto& held : sound->held_sounds()) before.insert(held.serial);
+            engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", packet);
+            for (const auto& held : sound->held_sounds())
+                if (!before.contains(held.serial) && held.name == "PC_JUMP") far_lift = held.serial;
+        }
+    }, true);
+    int alone_followed = 0;
+    std::string alone_out;
+    for (const auto& [serial, s] : alone.sounds) {
+        if (!s.followed) continue;
+        ++alone_followed;
+        if (s.out || s.dropped) alone_out += " " + s.name + "@" + std::to_string(s.frame);
+    }
+    std::cout << "  far sounds, a member alone: " << alone_followed << " sounds followed\n";
+    check(alone_followed >= 20 && alone_out.empty(), "far sounds: a member alone hears every sound of his instance:" + alone_out);
+    check(lift_out && far_lift && alone.sounds[far_lift].followed && alone.sounds[far_lift].heard && !alone.sounds[far_lift].dropped,
+          "far sounds: a member alone hears a sound nobody caused far out of his picture");
+
+    // Offline nothing is followed, whatever names an origin.
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = sys->players[1].joined = true;
+    engine.request_stage("stag0101");
+    std::size_t followed = 0;
+    for (int i = 0; i < 700; ++i) {
+        std::array<PadSample, 4> pads{};
+        pads[0].connected = pads[1].connected = true;
+        if (i > 600 && i % 40 < 3) pads[0].buttons = dw4::pad_button::a;
+        const Engine::OriginScope from(engine, Engine::member_origin(1));
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+        followed += engine.get<SoundManager>()->followed_sounds().size();
+    }
+    check(followed == 0 && engine.sound_origin().members == 0, "far sounds: offline no sound is followed");
 }
 
 // The floor map (fix-dungeon-minimap, docs/ROUND_FIX_MAP_NOTES.md): a
@@ -2327,8 +2730,702 @@ void home_with_data(const std::filesystem::path& data) {
               << leaver.point << '\n';
 }
 
+// 0.2.6 JT1-1 (the travel's risk gate, 026_JOIN_PUBLIC_NAMEPLATE_design.md
+// 1.7): a travelling joiner's own engine loads the stage it walked into (its
+// fallback, a solo NEW) and then restores the host's group in another stage
+// of the area. That restore must give the engine one gets by loading the
+// host's stage directly: on the engine that loaded the other stage (the
+// design's case) and on a fresh engine (the client's path: the link's
+// restore starts a new engine). Then a JOIN applies on both and they stay
+// equal (net fingerprints every step, tick state hashes every 30 steps).
+struct CrossHost {
+    std::vector<std::uint8_t> bytes;                // the host's snapshot at `at`
+    std::vector<std::array<PadSample, 4>> log;      // the visit's steps before `at`
+    std::uint64_t at{}, joined{};
+    std::map<std::uint64_t, std::uint64_t> fingerprints, hashes;
+    std::map<std::uint64_t, std::vector<std::uint8_t>> states; // the canonical tick states behind `hashes`
+    // JT1-2 at the JOIN's step: the stage's spacing, the host's readiness and
+    // the spot next to it (compared bit for bit on the joiner's engine).
+    float spacing{};
+    bool ready{};
+    std::optional<Mat4> place;
+    Vec3f anchor;
+};
+
+Vec3f model_at(const Engine& engine, int slot) {
+    const auto* models = engine.get<ModelCtrlManager>();
+    const auto* ram = models ? models->player(slot) : nullptr;
+    return ram && ram->node ? Vec3f{ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)} : Vec3f{};
+}
+
+bool same_place(const std::optional<Mat4>& a, const std::optional<Mat4>& b) {
+    return a.has_value() == b.has_value() && (!a || std::memcmp(a->m.data(), b->m.data(), sizeof a->m) == 0);
+}
+
+void cross_online(Engine& engine, const char* digimon) {
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    // A session's common sound banks stand before the stage's, as a restored
+    // engine has them (tick_state_tests' start: a direct start would load
+    // them after the stage's, and the beSound tick state would differ).
+    if (auto* sound = engine.get<SoundManager>()) (void)sound->missing_cues(engine, {});
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = true;
+    if (digimon) sys->players[0].digimon = digimon;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 0b0001;
+    engine.set_online(rules);
+    engine.set_split_identity(0);
+}
+
+CrossHost cross_host(const std::filesystem::path& data, const std::string& stage, std::uint64_t at, std::uint64_t steps,
+                     const PlayerCarry& carry) {
+    CrossHost h;
+    Engine engine(data);
+    cross_online(engine, nullptr);
+    engine.request_stage(stage);
+    std::uint64_t serial = 0;
+    std::vector<std::array<PadSample, 4>> log;
+    for (std::uint64_t i = 0; i < steps; ++i) {
+        const std::uint64_t frame = engine.frame();
+        if (!h.at && frame >= at && engine.stage_name() == stage && engine.stage_snapshot()) {
+            h.bytes = engine.snapshot_bytes(SnapshotForm::raw);
+            h.log = log;
+            h.at = frame;
+        }
+        if (h.at && !h.joined && engine.joinable()) {
+            h.spacing = engine.join_spacing();
+            h.ready = engine.join_spawn_ready(0);
+            h.place = engine.place_next_to(1, 0);
+            h.anchor = model_at(engine, 0);
+            engine.online_join_player(1, carry, 0);
+            h.joined = frame;
+        }
+        const auto pads = pads_at(frame);
+        host_step(engine, pads, nullptr);
+        h.fingerprints[engine.frame()] = engine.net_fingerprint();
+        if (h.at && engine.frame() % 30 == 0 && engine.state_safe()) {
+            h.states[engine.frame()] = engine.save_tick_state(TickForm::canonical);
+            h.hashes[engine.frame()] = engine.tick_state_hash();
+        }
+        if (const auto* snapshot = engine.stage_snapshot(); snapshot && snapshot->serial != serial) {
+            serial = snapshot->serial;
+            log.clear();
+        } else {
+            log.push_back(pads);
+        }
+    }
+    engine.set_online(OnlineRules{});
+    return h;
+}
+
+// Every tick state section whose bytes differ (or the layout's difference).
+std::set<std::string> differing_sections(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+    const auto sa = tick_sections(a), sb = tick_sections(b);
+    if (sa.size() != sb.size()) return {"section count"};
+    std::set<std::string> out;
+    for (std::size_t i = 0; i < sa.size(); ++i) {
+        if (sa[i].tag != sb[i].tag) return {"section order"};
+        if (sa[i].bytes.size() != sb[i].bytes.size() || !std::equal(sa[i].bytes.begin(), sa[i].bytes.end(), sb[i].bytes.begin()))
+            out.insert(sa[i].name);
+    }
+    return out;
+}
+
+// `own_stage` empty: a fresh engine restores.
+struct CrossResult {
+    bool caught_up{}, placed_alike{};
+    std::size_t steps{}, equal{}, hashes{}, equal_hashes{};
+    std::string where;             // the first tick state section that differed
+    std::set<std::string> differs; // every one that differed at any hash
+    bool all_equal() const { return caught_up && placed_alike && steps > 600 && equal == steps && hashes >= 5 && equal_hashes == hashes; }
+};
+
+CrossResult cross_joiner(const std::filesystem::path& data, const std::string& own_stage, const std::string& host_stage, const CrossHost& h,
+                  const PlayerCarry& carry) {
+    const std::string what = "cross-stage restore " + (own_stage.empty() ? std::string("(fresh engine)") : own_stage) + " -> " + host_stage;
+    Engine engine(data);
+    if (!own_stage.empty()) {
+        cross_online(engine, "p_dorumon");
+        engine.request_stage(own_stage);
+        for (int i = 0; i < 700; ++i) host_step(engine, pads_at(engine.frame()), nullptr);
+        check(engine.stage_name() == own_stage && engine.stage_snapshot() && engine.stage_snapshot()->stage == own_stage,
+              what + ": the joiner's own stage is loaded");
+        std::cout << "  " << own_stage << ": spacing " << engine.join_spacing() << '\n';
+    } else {
+        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    }
+    engine.restore(decode_snapshot(h.bytes));
+    if (!engine.held()) engine.traverse_scene();
+    engine.set_split_identity(-1);
+    engine.set_replay(true);
+    for (const auto& pads : h.log) host_step(engine, pads, nullptr);
+    engine.set_replay(false);
+    engine.set_split_identity(0);
+    check(engine.frame() == h.at && engine.stage_name() == host_stage, what + ": the catch-up ends at the host's frame in its stage");
+    CrossResult r;
+    const auto fp = h.fingerprints.find(engine.frame());
+    r.caught_up = fp != h.fingerprints.end() && fp->second == engine.net_fingerprint();
+    auto& [caught_up, placed_alike, steps, equal, hashes, equal_hashes, where, differs] = r;
+    std::uint64_t first_bad = 0;
+    for (std::uint64_t frame = engine.frame(); frame < h.fingerprints.rbegin()->first;) {
+        if (frame == h.joined) {
+            placed_alike = engine.join_spacing() == h.spacing && engine.join_spawn_ready(0) == h.ready &&
+                           same_place(engine.place_next_to(1, 0), h.place);
+            engine.online_join_player(1, carry, 0);
+        }
+        host_step(engine, pads_at(frame), nullptr);
+        frame = engine.frame();
+        ++steps;
+        if (const auto it = h.fingerprints.find(frame); it != h.fingerprints.end() && it->second == engine.net_fingerprint()) ++equal;
+        else if (!first_bad) first_bad = frame;
+        if (const auto it = h.hashes.find(frame); it != h.hashes.end()) {
+            ++hashes;
+            if (engine.state_safe() && it->second == engine.tick_state_hash()) {
+                ++equal_hashes;
+            } else {
+                if (engine.state_safe()) {
+                    const auto mine = engine.save_tick_state(TickForm::canonical);
+                    if (where.empty()) where = first_differing_section(h.states.at(frame), mine);
+                    differs.merge(differing_sections(h.states.at(frame), mine));
+                } else {
+                    if (where.empty()) where = "unsafe: " + engine.state_unsafe_reason();
+                    differs.insert("unsafe: " + engine.state_unsafe_reason());
+                }
+                if (!first_bad) first_bad = frame;
+            }
+        }
+    }
+    engine.set_online(OnlineRules{});
+    std::cout << "  " << what << ": " << h.bytes.size() << " snapshot bytes + " << h.log.size() << " steps, caught up "
+              << (caught_up ? "equal" : "DIFFERENT") << ", then "
+              << equal << "/" << steps << " steps and " << equal_hashes << "/" << hashes << " tick state hashes equal (JOIN at "
+              << h.joined << ")" << (first_bad ? ", first difference at frame " + std::to_string(first_bad) : std::string())
+              << (where.empty() ? std::string() : " (tick state: first " + where + ")");
+    if (!differs.empty()) {
+        std::cout << ", sections that differed at any hash:";
+        for (const auto& name : differs) std::cout << ' ' << name;
+    }
+    std::cout << '\n';
+    return r;
+}
+
+void cross_stage_restore(const std::filesystem::path& data) {
+    const auto carry = carry_of("p_dorumon", 3, "w_common01");
+    auto show = [](const std::string& stage, const CrossHost& c) {
+        std::cout << "  " << stage << ": spacing " << c.spacing << ", host ready " << c.ready << ", host at (" << c.anchor.x << ", "
+                  << c.anchor.y << ", " << c.anchor.z << ")";
+        if (c.place) {
+            const float dx = (*c.place)(3, 0) - c.anchor.x, dz = (*c.place)(3, 2) - c.anchor.z;
+            std::cout << ", next to it at (" << (*c.place)(3, 0) << ", " << (*c.place)(3, 1) << ", " << (*c.place)(3, 2) << "), "
+                      << std::sqrt(double(dx) * dx + double(dz) * dz) << " away";
+        }
+        std::cout << '\n';
+        check(c.place.has_value(), stage + ": a spot next to the host");
+    };
+    const auto h = cross_host(data, "dng101b2", 900, 1800, carry);
+    check(!h.bytes.empty() && h.joined, "the host in dng101b2 had a snapshot and took the JOIN");
+    show("dng101b2", h);
+    // The client's path (GameEngineLink::restore starts a new engine): equal
+    // in everything. The design's case, a restore over the other stage on the
+    // same engine: equal net fingerprints, but the tick state keeps the other
+    // stage's sound banks (beSound, the only section that differs at any
+    // hash), so a STATEHASH would differ; the client never restores in place,
+    // and the travel needs no fallback redirect.
+    auto in_place = [](const CrossResult& r) {
+        return r.caught_up && r.placed_alike && r.steps > 600 && r.equal == r.steps && r.hashes >= 5 &&
+               (r.equal_hashes == r.hashes || r.differs == std::set<std::string>{"beSound"});
+    };
+    const auto fresh_b2 = cross_joiner(data, "", "dng101b2", h, carry);
+    const auto over_b1 = cross_joiner(data, "dng101b1", "dng101b2", h, carry);
+    // A field as the joiner's own stage, a dungeon floor as the host's.
+    const auto f = cross_host(data, "dng101b1", 900, 1700, carry);
+    check(!f.bytes.empty() && f.joined, "the host in dng101b1 had a snapshot and took the JOIN");
+    show("dng101b1", f);
+    const auto fresh_b1 = cross_joiner(data, "", "dng101b1", f, carry);
+    const auto over_field = cross_joiner(data, "stag0102", "dng101b1", f, carry);
+    check(h.joined >= h.at && f.joined >= f.at, "the JOINs apply after the snapshots");
+    check(fresh_b2.all_equal() && fresh_b1.all_equal(), "a fresh engine that restores the host's stage equals the host through the JOIN");
+    check(in_place(over_b1) && in_place(over_field), "a restore over another stage: net fingerprints equal, the tick state differs in beSound only (every hash, every section)");
+}
+
+// ---- JT1-3 / JT1-4 (0.2.6 travel, join design 1.6 and 1.9): a JOIN with a
+// spawn next to a member, applied by Session::apply_events' rule (joinable()
+// and Engine::join_spawn_waits), on the host's engine and on a fresh engine
+// that restored the host's snapshot: both alike in everything.
+struct Travel {
+    std::string name;
+    std::uint8_t present = 0b0001;     // the members at the stage start (slot 0 the host)
+    int slot = 1, spawn = 0;           // the JOIN
+    std::uint64_t stamp = 60, steps = 360; // its tick and the run's length, counted from the start
+    // Before the step of start + k (k from 0), on both engines alike.
+    std::function<void(Engine&, std::uint64_t k)> edit;
+    std::function<void(std::uint64_t k, std::array<PadSample, 4>& pads)> shape;
+};
+
+struct TravelRun {
+    std::uint64_t start{}, applied{}; // the first frame all members stand ready; the frame the JOIN applied before (0: never)
+    std::vector<std::uint8_t> bytes;  // (the host: its snapshot at the start and the log to it)
+    std::vector<std::array<PadSample, 4>> log;
+    bool ready_at_stamp{}, waits_at_limit{true};
+    int anchor = -2, anchor_absent = -2, anchor_entrance = -2;
+    std::optional<Mat4> place;
+    Vec3f anchor_at, entrance, joiner; // the anchor at the JOIN, the joiner's entrance point, the joiner 30 steps after
+    std::array<Vec3f, 4> members;      // every player at the JOIN
+    float spacing{};
+    std::map<std::uint64_t, std::uint64_t> fingerprints, hashes;
+    std::vector<MatCtrlManager::MatBox> mats; // the stage's mats at the JOIN
+};
+
+void travel_online(Engine& engine, std::uint8_t present) {
+    cross_online(engine, nullptr);
+    auto* sys = engine.get<GameSystem>();
+    for (int s = 1; s < 4; ++s)
+        if (present & (1u << s)) {
+            sys->players[std::size_t(s)].joined = true;
+            sys->players[std::size_t(s)].digimon = s == 1 ? "p_agumon" : "p_vmon";
+        }
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = present;
+    engine.set_online(rules);
+    engine.set_split_identity(0);
+}
+
+void travel_steps(Engine& engine, const Travel& t, const PlayerCarry& carry, TravelRun& r) {
+    for (std::uint64_t k = 0; k < t.steps; ++k) {
+        if (t.edit) t.edit(engine, k);
+        if (k == t.stamp) {
+            r.ready_at_stamp = engine.join_anchor(t.spawn) >= 0;
+            r.anchor_absent = engine.join_anchor(t.slot); // (the joiner's own slot is not present yet)
+            r.anchor_entrance = engine.join_anchor(kJoinSpawnEntrance);
+            r.waits_at_limit = engine.join_spawn_waits(t.spawn, kJoinSpawnWaitTicks);
+        }
+        // Session::apply_events: a JOIN whose tick came applies at a joinable
+        // step, a travel JOIN once a member is ready or 180 ticks passed.
+        if (!r.applied && k >= t.stamp && engine.joinable() && !engine.join_spawn_waits(t.spawn, std::uint32_t(k - t.stamp))) {
+            r.anchor = engine.join_anchor(t.spawn);
+            r.spacing = engine.join_spacing();
+            for (int s = 0; s < 4; ++s) r.members[std::size_t(s)] = model_at(engine, s);
+            if (r.anchor >= 0) {
+                r.place = engine.place_next_to(t.slot, r.anchor);
+                r.anchor_at = model_at(engine, r.anchor);
+            }
+            if (const auto* mats = engine.get<MatCtrlManager>()) r.mats = mats->mat_boxes();
+            if (const auto* points = engine.get<PlayerPointManager>())
+                if (const auto m = points->point_matrix(0, t.slot)) r.entrance = {(*m)(3, 0), (*m)(3, 1), (*m)(3, 2)};
+            engine.online_join_player(t.slot, carry, 0, t.spawn);
+            r.applied = engine.frame();
+        }
+        std::array<PadSample, 4> pads{};
+        for (auto& p : pads) p.connected = true;
+        if (t.shape) t.shape(k, pads);
+        host_step(engine, pads, nullptr);
+        r.fingerprints[engine.frame()] = engine.net_fingerprint();
+        if (engine.frame() % 30 == 0 && engine.state_safe()) r.hashes[engine.frame()] = engine.tick_state_hash();
+        if (r.applied && engine.frame() == r.applied + 30) r.joiner = model_at(engine, t.slot);
+    }
+}
+
+TravelRun travel_host(const std::filesystem::path& data, const Travel& t, const PlayerCarry& carry) {
+    TravelRun r;
+    Engine engine(data);
+    travel_online(engine, t.present);
+    engine.request_stage("dng101b1");
+    std::uint64_t serial = 0;
+    std::vector<std::array<PadSample, 4>> log;
+    for (int i = 0; i < 2400; ++i) {
+        bool ready = engine.stage_name() == "dng101b1" && engine.stage_snapshot() && engine.joinable();
+        for (int s = 0; s < 4 && ready; ++s)
+            if (t.present & (1u << s)) ready = engine.join_spawn_ready(s);
+        if (ready) {
+            r.bytes = engine.snapshot_bytes(SnapshotForm::raw);
+            r.log = log;
+            r.start = engine.frame();
+            break;
+        }
+        std::array<PadSample, 4> pads{};
+        for (auto& p : pads) p.connected = true;
+        host_step(engine, pads, nullptr);
+        if (const auto* snapshot = engine.stage_snapshot(); snapshot && snapshot->serial != serial) {
+            serial = snapshot->serial;
+            log.clear();
+        } else {
+            log.push_back(pads);
+        }
+    }
+    if (!r.start) {
+        const auto* models = engine.get<ModelCtrlManager>();
+        std::cout << "  travel " << t.name << ": frame " << engine.frame() << " stage " << engine.stage_name() << " joinable "
+                  << engine.joinable();
+        for (int s = 0; s < 4; ++s) {
+            const auto* ram = models ? models->player(s) : nullptr;
+            std::cout << "; slot " << s << " ready " << engine.join_spawn_ready(s) << " model " << (ram && ram->node);
+            if (ram) std::cout << " ground " << ram->on_ground << " control " << ram->control_enabled << " hp " << ram->hp;
+        }
+        std::cout << '\n';
+    }
+    check(r.start != 0, t.name + ": the members stand ready in dng101b1");
+    if (r.start) travel_steps(engine, t, carry, r);
+    engine.set_online(OnlineRules{});
+    return r;
+}
+
+TravelRun travel_joiner(const std::filesystem::path& data, const Travel& t, const TravelRun& host, const PlayerCarry& carry) {
+    TravelRun r;
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    engine.restore(decode_snapshot(host.bytes));
+    if (!engine.held()) engine.traverse_scene();
+    engine.set_split_identity(-1);
+    engine.set_replay(true);
+    for (const auto& pads : host.log) host_step(engine, pads, nullptr);
+    engine.set_replay(false);
+    engine.set_split_identity(0);
+    r.start = engine.frame();
+    if (r.start == host.start) travel_steps(engine, t, carry, r);
+    engine.set_online(OnlineRules{});
+    return r;
+}
+
+// The probe (world queries only, alike on both engines): a spot on the
+// host's floor near it and an axis facing where
+//   wall: a wall stands between the host and the spot behind it, and the
+//         spot at its -X side is clear;
+//   corridor: walls at both sides, the spots behind and in front clear (two
+//         members stand on them).
+struct ProbeSpot {
+    bool found{};
+    Vec3f at;
+    float fx{}, fz{};
+    float back_y{}, front_y{}; // (corridor: the ground behind and in front)
+};
+
+ProbeSpot travel_probe(Engine& engine, bool corridor) {
+    ProbeSpot out;
+    const auto* models = engine.get<ModelCtrlManager>();
+    const auto* ram = models ? models->player(0) : nullptr;
+    auto* hitland = engine.get<HitLandManager>(); // (world(): queries only)
+    if (!ram || !ram->node || !hitland) return out;
+    HitLandManager::DeliveryShape shape{2.5f, 400.0f, 1.0f, 7u};
+    if (const auto own = hitland->delivery_shape(ram->info_name, ram->index)) shape = *own;
+    const auto& world = hitland->world();
+    const float d = engine.join_spacing();
+    const Vec3f p0 = model_at(engine, 0);
+    auto ground = [&](float x, float y, float z) -> std::optional<float> {
+        const auto land = world.check_land({x, y, z}, shape.width, shape.up, shape.down);
+        if (!land.found || !land.in_range || !(std::abs(land.position.y - y) <= 0.5f * d)) return std::nullopt;
+        return land.position.y;
+    };
+    const float reach = std::max(1.42f * shape.width, d * 0.125f);
+    auto wall = [&](const Vec3f& at, float dx, float dz) {
+        for (float t = reach;; t += reach + reach) {
+            const float s = std::min(t, d);
+            if (world.check_wall({at.x + dx * s, at.y, at.z + dz * s}, {dx, 0.0f, dz}, shape.width, shape.down, shape.flags, false).hit)
+                return true;
+            if (s >= d) return false;
+        }
+    };
+    auto clear = [&](const Vec3f& at, float dx, float dz) { return !wall(at, dx, dz) && ground(at.x + dx * d, at.y, at.z + dz * d); };
+    static constexpr float axes[4][2] = {{0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, -1.0f}, {-1.0f, 0.0f}};
+    for (int r = 0; r <= 40; ++r)
+        for (int i = -r; i <= r; ++i)
+            for (int j = -r; j <= r; ++j) {
+                if (std::max(std::abs(i), std::abs(j)) != r) continue;
+                const float x = p0.x + float(i), z = p0.z + float(j);
+                const auto y = ground(x, p0.y, z);
+                if (!y) continue;
+                const Vec3f at{x, *y, z};
+                for (const auto& f : axes) {
+                    const float fx = f[0], fz = f[1], sx = fz, sz = -fx;
+                    const bool ok = corridor ? wall(at, -sx, -sz) && wall(at, sx, sz) && clear(at, -fx, -fz) && clear(at, fx, fz)
+                                             : wall(at, -fx, -fz) && clear(at, -sx, -sz);
+                    if (ok)
+                        return {true, at, fx, fz, ground(x - fx * d, at.y, z - fz * d).value_or(at.y),
+                                ground(x + fx * d, at.y, z + fz * d).value_or(at.y)};
+                }
+            }
+    return out;
+}
+
+// The mat probe (world queries and the stage's MATCTRL boxes only, alike on
+// both engines): a mat (an exit's first) and an axis such that the host
+// stands clear of every mat, faces away from this one, and the ring's first
+// spot behind it is clear, on the ground and on the mat (in its box as the
+// game tests a player's root point): the ring before the mat rule took it.
+struct MatSpot {
+    bool found{}, exit{};
+    std::string name;
+    Vec3f at, behind;
+    float fx{}, fz{};
+};
+
+bool in_mat(const MatCtrlManager::MatBox& b, const Vec3f& p, float grow) {
+    return p.x >= b.min.x - grow && p.x <= b.max.x + grow && p.y >= b.min.y - grow && p.y <= b.max.y + grow && p.z >= b.min.z - grow &&
+           p.z <= b.max.z + grow;
+}
+
+MatSpot mat_probe(Engine& engine) {
+    MatSpot out;
+    const auto* models = engine.get<ModelCtrlManager>();
+    const auto* ram = models ? models->player(0) : nullptr;
+    auto* hitland = engine.get<HitLandManager>(); // (world(): queries only)
+    const auto* mats = engine.get<MatCtrlManager>();
+    if (!ram || !ram->node || !hitland || !mats) return out;
+    HitLandManager::DeliveryShape shape{2.5f, 400.0f, 1.0f, 7u};
+    if (const auto own = hitland->delivery_shape(ram->info_name, ram->index)) shape = *own;
+    const auto& world = hitland->world();
+    const float d = engine.join_spacing();
+    auto ground = [&](float x, float y, float z) -> std::optional<float> {
+        const auto land = world.check_land({x, y, z}, shape.width, shape.up, shape.down);
+        if (!land.found || !land.in_range || !(std::abs(land.position.y - y) <= 0.5f * d)) return std::nullopt;
+        return land.position.y;
+    };
+    const float reach = std::max(1.42f * shape.width, d * 0.125f);
+    auto wall = [&](const Vec3f& at, float dx, float dz) {
+        for (float t = reach;; t += reach + reach) {
+            const float s = std::min(t, d);
+            if (world.check_wall({at.x + dx * s, at.y, at.z + dz * s}, {dx, 0.0f, dz}, shape.width, shape.down, shape.flags, false).hit)
+                return true;
+            if (s >= d) return false;
+        }
+    };
+    const auto boxes = mats->mat_boxes();
+    static constexpr float axes[4][2] = {{0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, -1.0f}, {-1.0f, 0.0f}};
+    for (const bool exits : {true, false})
+        for (const auto& b : boxes) {
+            const bool exit = engine.script_mentions(b.name + ".lua", "funcStageChange");
+            if (exit != exits) continue;
+            const float cx = (b.min.x + b.max.x) * 0.5f, cz = (b.min.z + b.max.z) * 0.5f;
+            for (const auto& f : axes) {
+                const float fx = f[0], fz = f[1];
+                // The host just clear of the box (grown by the half-width).
+                const float half = std::abs(fx) * (b.max.x - b.min.x) * 0.5f + std::abs(fz) * (b.max.z - b.min.z) * 0.5f;
+                const float e = half + 1.5f * shape.width, x = cx + fx * e, z = cz + fz * e;
+                for (const float from : {b.min.y, b.max.y, model_at(engine, 0).y}) {
+                    const auto y = ground(x, from, z);
+                    if (!y) continue;
+                    const Vec3f at{x, *y, z};
+                    if (std::any_of(boxes.begin(), boxes.end(), [&](const auto& other) { return in_mat(other, at, shape.width); })) continue;
+                    const auto by = ground(x - fx * d, at.y, z - fz * d);
+                    if (!by || wall(at, -fx, -fz)) continue;
+                    const Vec3f behind{x - fx * d, *by, z - fz * d};
+                    if (!in_mat(b, behind, 0.0f)) continue;
+                    return {true, exit, b.name, at, behind, fx, fz};
+                }
+            }
+        }
+    return out;
+}
+
+// A member onto `at` facing the axis (fx, fz) by the game's own MOVETRANS
+// (the input scripts' placement; its yaw in degrees).
+void face_at(Engine& engine, int slot, const Vec3f& at, float fx, float fz) {
+    for (const int yaw : {0, 90, 180, 270}) {
+        char where[128];
+        std::snprintf(where, sizeof where, "V<%.4f,%.4f,%.4f>/V<0,%d,0>", double(at.x), double(at.y), double(at.z), yaw);
+        place_member(engine, slot, where);
+        const auto* ram = engine.get<ModelCtrlManager>()->player(slot);
+        if (ram && ram->node && ram->node->matrix(2, 0) * fx + ram->node->matrix(2, 2) * fz > 0.99f) return;
+    }
+}
+
+float flat_distance(const Vec3f& a, float x, float z) {
+    return float(std::sqrt(double(a.x - x) * double(a.x - x) + double(a.z - z) * double(a.z - z)));
+}
+
+// Which ring spot place_next_to took (the spot faces the way the anchor does).
+const char* ring_name(const TravelRun& r) {
+    if (!r.place) return "none";
+    const auto& m = *r.place;
+    const float dx = m(3, 0) - r.anchor_at.x, dz = m(3, 2) - r.anchor_at.z, half = 0.5f * r.spacing;
+    const float along = dx * m(2, 0) + dz * m(2, 2), side = dx * m(2, 2) - dz * m(2, 0);
+    if (dx == 0.0f && dz == 0.0f) return "the exact spot";
+    return along < -half ? "behind" : along > half ? "in front" : side < 0.0f ? "-X side" : "+X side";
+}
+
+TravelRun travel_case(const std::filesystem::path& data, const Travel& t) {
+    const auto carry = carry_of("p_dorumon", 3, "w_common01");
+    const auto a = travel_host(data, t, carry);
+    if (!a.start) return a;
+    const auto b = travel_joiner(data, t, a, carry);
+    const bool alike = b.start == a.start && b.applied == a.applied && b.anchor == a.anchor && same_place(a.place, b.place) &&
+                       b.fingerprints == a.fingerprints && b.hashes == a.hashes && a.hashes.size() >= 3;
+    if (!alike) {
+        std::uint64_t first = 0;
+        for (const auto& [frame, fp] : a.fingerprints)
+            if (const auto it = b.fingerprints.find(frame); it == b.fingerprints.end() || it->second != fp) {
+                first = frame;
+                break;
+            }
+        std::cout << "  travel " << t.name << ": the restore at " << b.start << " (host " << a.start << "), applied " << b.applied << " / "
+                  << a.applied << ", anchor " << b.anchor << " / " << a.anchor << ", spot " << (same_place(a.place, b.place) ? "same" : "DIFFERENT")
+                  << ", hashes " << b.hashes.size() << " / " << a.hashes.size() << (b.hashes == a.hashes ? " equal" : " DIFFERENT")
+                  << ", first fingerprint difference " << first << '\n';
+    }
+    std::cout << "  travel " << t.name << ": start " << a.start << ", JOIN stamped +" << t.stamp << ", applied "
+              << (a.applied ? "+" + std::to_string(a.applied - a.start) : std::string("never")) << ", anchor " << a.anchor
+              << ", spacing " << a.spacing;
+    if (a.place)
+        std::cout << ", spot " << ring_name(a) << ", " << flat_distance(a.anchor_at, (*a.place)(3, 0), (*a.place)(3, 2)) << " from the anchor (height "
+                  << (*a.place)(3, 1) - a.anchor_at.y << "), the joiner 30 steps later "
+                  << flat_distance(a.joiner, (*a.place)(3, 0), (*a.place)(3, 2)) << " from it";
+    else
+        std::cout << ", the joiner 30 steps later " << flat_distance(a.joiner, a.entrance.x, a.entrance.z) << " from its entrance point";
+    std::cout << "; two engines " << (alike ? "alike" : "DIFFERENT") << " (" << a.fingerprints.size() << " steps, " << a.hashes.size()
+              << " tick state hashes)\n";
+    check(alike, "travel " + t.name + ": the host's engine and a fresh restore alike through the JOIN (fingerprints, tick state, spot)");
+    return a;
+}
+
+void travel_joins(const std::filesystem::path& data) {
+    // A ring spot: the stage's spacing away from the anchor.
+    auto ring_spot = [](const TravelRun& r) {
+        return r.place && std::abs(flat_distance(r.anchor_at, (*r.place)(3, 0), (*r.place)(3, 2)) - r.spacing) < 0.01f;
+    };
+    auto stands_there = [](const TravelRun& r) { return r.place && flat_distance(r.joiner, (*r.place)(3, 0), (*r.place)(3, 2)) < 1.5f; };
+    {
+        Travel t;
+        t.name = "next to a standing host";
+        t.stamp = 30;
+        t.steps = 120;
+        const auto r = travel_case(data, t);
+        check(r.applied == r.start + t.stamp && r.ready_at_stamp && r.anchor == 0 && ring_spot(r) && stands_there(r),
+              "travel: next to a standing host at the JOIN's tick, the stage's spacing away, and the joiner stands there");
+        check(r.anchor_absent == 0 && r.anchor_entrance == -1 && !r.waits_at_limit,
+              "travel: a spawn at a slot not present takes the lowest ready member; 0xFF never; no wait at 180 ticks");
+    }
+    {
+        Travel t;
+        t.name = "a wall behind the host";
+        auto spot = std::make_shared<ProbeSpot>();
+        t.edit = [spot](Engine& engine, std::uint64_t k) {
+            if (k != 0) return;
+            *spot = travel_probe(engine, false);
+            if (spot->found) face_at(engine, 0, spot->at, spot->fx, spot->fz);
+        };
+        const auto r = travel_case(data, t);
+        check(spot->found, "travel: the probe found a spot with a wall behind the host in dng101b1");
+        bool behind = true;
+        if (r.place) {
+            const float dx = (*r.place)(3, 0) - r.anchor_at.x, dz = (*r.place)(3, 2) - r.anchor_at.z;
+            behind = dx * spot->fx + dz * spot->fz < -0.5f * r.spacing;
+        }
+        check(r.anchor == 0 && ring_spot(r) && !behind && stands_there(r),
+              "travel: a wall behind the host: the joiner stands at a side (not behind the wall)");
+    }
+    {
+        // The host waits just off a mat (an exit, a floor portal) with the
+        // mat behind it: the joiner must not appear on it (its script would
+        // run for the joiner at once), so it stands at a side.
+        Travel t;
+        t.name = "a mat behind the host";
+        auto spot = std::make_shared<MatSpot>();
+        t.edit = [spot](Engine& engine, std::uint64_t k) {
+            if (k != 0) return;
+            *spot = mat_probe(engine);
+            if (spot->found) face_at(engine, 0, spot->at, spot->fx, spot->fz);
+        };
+        const auto r = travel_case(data, t);
+        std::cout << "  travel " << t.name << ": mat " << spot->name << (spot->exit ? " (an exit)" : "") << ", host at (" << spot->at.x << ", "
+                  << spot->at.y << ", " << spot->at.z << "), the spot behind it (" << spot->behind.x << ", " << spot->behind.y << ", "
+                  << spot->behind.z << ") on the mat\n";
+        check(spot->found && spot->exit, "travel: the probe found an exit mat in dng101b1 with clear ground behind a host just off it");
+        bool on_a_mat = true;
+        if (r.place) {
+            const Vec3f p{(*r.place)(3, 0), (*r.place)(3, 1), (*r.place)(3, 2)};
+            on_a_mat = false;
+            for (const auto& b : r.mats) on_a_mat = on_a_mat || in_mat(b, p, 0.0f);
+        }
+        check(r.anchor == 0 && r.place && !on_a_mat && ring_spot(r) && stands_there(r) && std::string(ring_name(r)) != "behind",
+              "travel: a mat behind the host: the joiner stands next to it, off every mat");
+    }
+    {
+        Travel t;
+        t.name = "no free spot";
+        t.present = 0b0011;
+        t.slot = 3;
+        t.stamp = 90;
+        auto spot = std::make_shared<ProbeSpot>();
+        t.edit = [spot](Engine& engine, std::uint64_t k) {
+            // (A direct start generates two players: the third joins.)
+            if (k == 0) engine.online_join_player(2, carry_of("p_vmon", 2, ""), 0);
+            if (k != 30) return;
+            *spot = travel_probe(engine, true);
+            if (!spot->found) return;
+            const float d = engine.join_spacing();
+            const Vec3f& p = spot->at;
+            face_at(engine, 0, p, spot->fx, spot->fz);
+            face_at(engine, 1, {p.x - spot->fx * d, spot->back_y, p.z - spot->fz * d}, spot->fx, spot->fz);
+            face_at(engine, 2, {p.x + spot->fx * d, spot->front_y, p.z + spot->fz * d}, spot->fx, spot->fz);
+        };
+        const auto r = travel_case(data, t);
+        std::cout << "  travel " << t.name << ": corridor at (" << spot->at.x << ", " << spot->at.y << ", " << spot->at.z << ") along ("
+                  << spot->fx << ", " << spot->fz << "); at the JOIN";
+        for (const auto& m : r.members) std::cout << " (" << m.x << ", " << m.y << ", " << m.z << ")";
+        std::cout << '\n';
+        check(spot->found, "travel: the probe found a corridor narrower than twice the spacing in dng101b1");
+        check(r.anchor == 0 && r.place && (*r.place)(3, 0) == r.anchor_at.x && (*r.place)(3, 1) == r.anchor_at.y &&
+                  (*r.place)(3, 2) == r.anchor_at.z,
+              "travel: walls at both sides and members behind and in front: the host's exact spot");
+    }
+    {
+        Travel t;
+        t.name = "a host in mid-air";
+        t.shape = [&t](std::uint64_t k, std::array<PadSample, 4>& pads) {
+            if (k + 4 == t.stamp || k + 3 == t.stamp) pads[0].buttons |= dw4::pad_button::x; // (X: jump)
+        };
+        const auto r = travel_case(data, t);
+        check(!r.ready_at_stamp && r.applied > r.start + t.stamp && r.applied < r.start + t.stamp + kJoinSpawnWaitTicks && r.anchor == 0 &&
+                  r.place && stands_there(r),
+              "travel: a host in mid-air: the JOIN waits for him on the ground, then next to him");
+    }
+    {
+        Travel t;
+        t.name = "a host out of control for 3 s";
+        t.stamp = 30;
+        t.steps = 300;
+        t.edit = [&t](Engine& engine, std::uint64_t k) {
+            if (k != 1 && k != t.stamp + kJoinSpawnWaitTicks + 30) return;
+            Packet none;
+            const Messenger::PortOnly port(engine.messenger());
+            engine.messenger().send(engine, "PLAYER", std::nullopt, 0, k == 1 ? "OFCTRL" : "ONCTRL", none);
+        };
+        const auto r = travel_case(data, t);
+        check(!r.ready_at_stamp && r.applied == r.start + t.stamp + kJoinSpawnWaitTicks && r.anchor == -1 && !r.place &&
+                  flat_distance(r.joiner, r.entrance.x, r.entrance.z) < 1.5f,
+              "travel: no member ready for 180 ticks: the JOIN applies then at the entrance point");
+    }
+    {
+        Travel t;
+        t.name = "a defeated host";
+        t.present = 0b0011;
+        t.slot = 2;
+        t.stamp = 30;
+        t.steps = 120;
+        t.edit = [](Engine& engine, std::uint64_t k) {
+            if (k == 1) engine.online_test_hook(0, 1, 0); // (TestHook::defeat)
+        };
+        const auto r = travel_case(data, t);
+        check(r.ready_at_stamp && r.applied == r.start + t.stamp && r.anchor == 1 && r.place &&
+                  (ring_spot(r) || flat_distance(r.anchor_at, (*r.place)(3, 0), (*r.place)(3, 2)) == 0.0f) && stands_there(r),
+              "travel: a defeated host: next to the lowest ready member");
+    }
+}
+
 void data_scenarios(const std::filesystem::path& data) {
+    // (Development shortcuts: only the 0.2.6 travel gate, only the travel JOINs.)
+    if (const char* only = std::getenv("DW4_ONLINE_TESTS_ONLY"); only && std::string_view(only) == "cross") {
+        cross_stage_restore(data);
+        return;
+    } else if (only && std::string_view(only) == "travel") {
+        travel_joins(data);
+        return;
+    }
     home_with_data(data);
+    cross_stage_restore(data);
+    travel_joins(data);
     // 0. The floor map and its cursors (fix-dungeon-minimap), offline and in a
     // member's own map recorder scene.
     floor_map(data);
@@ -2821,6 +3918,7 @@ void data_scenarios(const std::filesystem::path& data) {
     own_talks(data);
     own_gifts(data);
     own_sound_locks(data);
+    far_sounds(data);
 
     // 8. The transition steps take the pads of the barrier tick.
     transition_pads(data);
@@ -2904,6 +4002,11 @@ int main(int argc, char** argv) {
         std::string data = argc > 1 ? argv[1] : "";
         if (data.empty())
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
+        if (argc > 2 && std::string_view(argv[2]) == "far_sounds") {
+            far_sounds(data);
+            std::cout << checks << " online checks passed\n";
+            return 0;
+        }
         if (!data.empty() && std::filesystem::exists(data)) {
             std::cout << "online scenarios with the game data in " << data << '\n';
             data_scenarios(data);

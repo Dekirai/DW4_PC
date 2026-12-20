@@ -52,6 +52,7 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
     r.blank = false;
     r.used = true;
     r.unique = p.unique;
+    r.boxes_opened = p.boxes_opened;
     r.digimon = p.digimon;
     r.name = p.name.substr(0, 8);
     r.level = p.stats.level;
@@ -102,6 +103,7 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     p = PlayerSlot{};
     p.joined = joined;
     p.unique = r.unique;
+    p.boxes_opened = r.boxes_opened;
     p.digimon = r.digimon;
     p.name = r.name;
     p.xdata = r.xdata;

@@ -1,5 +1,6 @@
 #include "settings.hpp"
 #include "app_paths.hpp"
+#include "next_level_mode.hpp"
 
 #include "dw4/pad.hpp"
 
@@ -143,6 +144,13 @@ const std::array<std::array<PadInput, Settings::kKeysPerButton>, kPadKeyCount> k
 const char* pad_key_name(PadKey key) { return kKeys[std::size_t(key)].name; }
 const char* pad_key_ini_name(PadKey key) { return kKeys[std::size_t(key)].ini; }
 PadGroup pad_key_group(PadKey key) { return kKeys[std::size_t(key)].group; }
+
+const char* chat_key_clash(const Settings& settings) {
+    for (std::size_t i = 0; i < kPadKeyCount; ++i)
+        for (const SDL_Scancode key : settings.keys[i])
+            if (key != SDL_SCANCODE_UNKNOWN && key == settings.chat_key) return kKeys[i].name;
+    return nullptr;
+}
 
 const char* pad_group_name(PadGroup group) {
     switch (group) {
@@ -376,6 +384,7 @@ Settings Settings::parse(IniFile document) {
     settings.overhead_labels = ini.get_or("hud", "overhead_labels", settings.overhead_labels);
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
+    settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
     settings.discord = ini.get_bool("discord", "enabled", settings.discord);
     settings.discord_client_id = ini.get_or("discord", "client_id", settings.discord_client_id);
     // (An id is digits only; anything else falls back to the default.)
@@ -385,12 +394,30 @@ Settings Settings::parse(IniFile document) {
     settings.achievements = ini.get_bool("achievements", "enabled", settings.achievements);
     settings.achievement_popups = ini.get_bool("achievements", "popups", settings.achievement_popups);
     settings.net_indicator = ini.get_bool("online", "net_indicator", settings.net_indicator);
+    {
+        std::string box = ini.get_or("chat", "box", settings.chat_box);
+        std::transform(box.begin(), box.end(), box.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        settings.chat_box = box == "off" || box == "whispers" || box == "auto" ? box : "on";
+        const int fade = ini.get_int("chat", "fade", settings.chat_fade);
+        settings.chat_fade = fade <= 0 ? 0 : std::clamp(fade, 5, 30);
+        settings.chat_timestamps = ini.get_bool("chat", "timestamps", settings.chat_timestamps);
+        settings.chat_name_colours = ini.get_bool("chat", "name_colours", settings.chat_name_colours);
+        settings.chat_hide_in_scenes = ini.get_bool("chat", "hide_in_scenes", settings.chat_hide_in_scenes);
+        settings.chat_system_lines = ini.get_bool("chat", "system_lines", settings.chat_system_lines);
+        settings.chat_global = ini.get_bool("chat", "global", settings.chat_global);
+        settings.chat_scale = std::clamp(ini.get_int("chat", "scale", settings.chat_scale), 100, 200);
+        // (An unknown key name keeps T.)
+        if (const SDL_Scancode key = key_code(ini.get_or("chat", "key", key_text(settings.chat_key))); key != SDL_SCANCODE_UNKNOWN)
+            settings.chat_key = key;
+        for (std::size_t i = 0; i < settings.chat_phrases.size(); ++i)
+            settings.chat_phrases[i] = ini.get_or("chat", "phrase" + std::to_string(i + 1), "");
+    }
     if (const int port = ini.get_int("lan", "port", settings.lan_port); port >= 1024 && port <= 65535) settings.lan_port = port;
     if (const auto address = ini.get("lan", "address"); address && address->size() <= 255) settings.lan_address = *address;
     settings.screen2_mode = ini.get_or("screen2", "mode", "auto") == "off" ? Screen2Mode::off : Screen2Mode::automatic;
     {
         const std::string tab = ini.get_or("screen2", "tab", screen2_tab_id(settings.screen2_tab));
-        for (const Screen2Tab t : {Screen2Tab::online, Screen2Tab::status, Screen2Tab::menu})
+        for (const Screen2Tab t : {Screen2Tab::online, Screen2Tab::status, Screen2Tab::menu, Screen2Tab::chat})
             if (tab == screen2_tab_id(t)) settings.screen2_tab = t;
     }
     settings.screen2_overlay = ini.get_bool("screen2", "overlay", settings.screen2_overlay);
@@ -501,11 +528,24 @@ void Settings::store() {
     ini_.set("hud", "overhead_labels", overhead_labels);
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
+    ini_.set("hud", "next_level", next_level);
     ini_.set_bool("discord", "enabled", discord);
     ini_.set("discord", "client_id", discord_client_id);
     ini_.set_bool("achievements", "enabled", achievements);
     ini_.set_bool("achievements", "popups", achievement_popups);
     ini_.set_bool("online", "net_indicator", net_indicator);
+    ini_.set("chat", "box", chat_box);
+    ini_.set_int("chat", "fade", chat_fade);
+    ini_.set_bool("chat", "timestamps", chat_timestamps);
+    ini_.set_bool("chat", "name_colours", chat_name_colours);
+    ini_.set_bool("chat", "hide_in_scenes", chat_hide_in_scenes);
+    ini_.set_bool("chat", "system_lines", chat_system_lines);
+    ini_.set_bool("chat", "global", chat_global);
+    ini_.set_int("chat", "scale", chat_scale);
+    ini_.set("chat", "key", key_text(chat_key));
+    for (std::size_t i = 0; i < chat_phrases.size(); ++i)
+        if (const std::string key = "phrase" + std::to_string(i + 1); !chat_phrases[i].empty() || ini_.get("chat", key))
+            ini_.set("chat", key, chat_phrases[i]);
     if (lan_port != 52040 || ini_.get("lan", "port")) ini_.set_int("lan", "port", lan_port);
     if (!lan_address.empty() || ini_.get("lan", "address")) ini_.set("lan", "address", lan_address);
     if (!data.empty()) ini_.set("data", "path", data.string());
@@ -530,6 +570,7 @@ const char* screen2_tab_id(Screen2Tab tab) {
     switch (tab) {
     case Screen2Tab::online: return "online";
     case Screen2Tab::menu: return "menu";
+    case Screen2Tab::chat: return "chat";
     case Screen2Tab::status: break;
     }
     return "status";

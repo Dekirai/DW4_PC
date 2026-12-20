@@ -150,11 +150,14 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
     };
 #ifdef DW4_ONLINE_DEV
     if (room_.difficulty) link_.force_difficulty(room_.difficulty);
-    // DW4_ONLINE_AUTOCHOICE=first|new|cursor|back (development builds, 19.24):
-    // the arrival prompt answered without a person (round I1b): first = the
-    // first choosable row by 19.7.3's order, new = New instance (also a
+    // DW4_ONLINE_AUTOCHOICE=first|new|cursor|back|travel|enter (development builds,
+    // 19.24): the arrival prompt answered without a person (round I1b): first
+    // = the first choosable row by 19.7.3's order, new = New instance (also a
     // departure without a plan asks for one, plan id 0xFFFF), cursor = the
-    // preselection, back = B. DW4_ONLINE_AUTOCHOICE_DELAY_MS waits before the
+    // preselection, back = B, travel (protocol 55) = *Go to <host>* of the
+    // first row whose travel is choosable, else as first, enter = that row's
+    // *Enter at <stage>* through the second step's own keys (A, Down, A; TR3),
+    // else as first. DW4_ONLINE_AUTOCHOICE_DELAY_MS waits before the
     // answer (a picture of the prompt); DW4_ONLINE_TEST_GATE_FORM=0 turns the
     // gate form off (every arrival gets the loading-screen form, W11b).
     if (const char* choice = std::getenv("DW4_ONLINE_AUTOCHOICE")) {
@@ -164,6 +167,8 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
                    : c == "new"    ? online::AutoChoice::new_instance
                    : c == "cursor" ? online::AutoChoice::cursor
                    : c == "back"   ? online::AutoChoice::back
+                   : c == "travel" ? online::AutoChoice::travel
+                   : c == "enter"  ? online::AutoChoice::enter
                                    : online::AutoChoice::none;
         };
         std::string_view list(choice);
@@ -429,6 +434,10 @@ online::character_api::Context OnlineRun::character_context() const {
         const auto& cheats = engine_().cheats();
         c.cheats = cheats.god || cheats.infinite_mp || cheats.one_hit;
         c.rebalanced = cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100;
+        // (0.2.6: the staff one-hit / God of the own slot, 026_GM_design.md 4: "staffCheats", never "cheats".)
+        const auto& staff = engine_().online().staff;
+        const int own = session_->own_slot();
+        c.staff_cheats = own >= 0 && own < 4 && ((staff.one_hit | staff.god) & (1u << own)) != 0;
     }
     c.difficulty = link_.settings().difficulty;
     c.protocol = int(kOnlineProtocol);
@@ -447,10 +456,22 @@ bool OnlineRun::load_character(const std::filesystem::path& online_folder, const
     // instance holds the host's, round G-core's net, 19.8.9. The own story is
     // the session's own confirmed one, pass() keeps it current.)
     config.guest = true;
+#ifdef DW4_ONLINE_DEV
+    // DW4_ONLINE_TEST_STAFF_UNKNOWN=ID (the GM4b scenario of 422 staff_op_unknown): the first upload naming a staff op
+    // names ID too.
+    if (const char* id = std::getenv("DW4_ONLINE_TEST_STAFF_UNKNOWN"); id && std::strtoul(id, nullptr, 10) > 0)
+        config.test_unknown_staff_op = std::uint32_t(std::strtoul(id, nullptr, 10));
+#endif
+    (void)session_->take_staff_applied(); // (a new character sync: the new engine's ops only)
     character_ = std::make_unique<online::CharacterSync>(std::move(config));
-    const auto response = http_->wait(http_->submit(online::character_api::get_request()));
+    const auto response = http_->wait(http_->submit(online::character_api::get_request(true)));
     if (!character_->enter(response, error)) {
         if (response.status != 0 && response.status != 200 && response.status != 404) error += " (" + online::api::problem_text(response) + ")";
+        character_.reset();
+        return false;
+    }
+    // (Stage C: a recovered save's answer and the server's record after it, before the title may load the card.)
+    if (!character_->settle([http = http_.get()](std::uint64_t id) { return http->wait(id); }, error)) {
         character_.reset();
         return false;
     }
@@ -531,13 +552,21 @@ std::string OnlineRun::story_line() const {
            ", " + std::to_string(keys) + (keys == 1 ? " key item" : " key items");
 }
 
+void OnlineRun::take_staff_applied() {
+    const auto ids = session_->take_staff_applied();
+    if (character_)
+        for (const auto id : ids) character_->staff_applied(id);
+}
+
 void OnlineRun::save_character(online::CharacterSync::Why why) {
+    take_staff_applied();
     if (!character_) return;
     character_->set_context(character_context());
     if (const auto record = link_.character_record(session_->own_slot())) character_->auto_save(*record, why);
 }
 
 void OnlineRun::after_live_step(double now) {
+    take_staff_applied();
     test_cut_at_park(now);
     // The title starts a game: the confirmed room story replaces the
     // character's FLAG / FLAGFOLDER / COUNTER before gameStart.lua runs
@@ -569,6 +598,7 @@ void OnlineRun::after_live_step(double now) {
 }
 
 void OnlineRun::port_events(const std::vector<engine::PortEvent>& events) {
+    take_staff_applied();
     if (!character_) return;
     for (const auto& e : events) {
         if (e.kind == engine::PortEvent::Kind::card_written && e.slot == session_->own_slot() && e.value == 0 && e.extra >= 0) {

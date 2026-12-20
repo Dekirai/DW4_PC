@@ -64,6 +64,9 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
 struct Screen2Online {
     online::OnlineLobby* lobby = nullptr; // the account lobby (null: this run has none)
     const RoomLive* live = nullptr;       // the running world session (null: none)
+    // CH4 (the chat design 5.4): the chat's facts and asks; the Chat tab
+    // shows while its facts are active (a world session runs).
+    OnlineUiState* chat = nullptr;
     std::string direct;                   // a direct --host / --join session's line (empty: none)
 };
 
@@ -96,6 +99,11 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
 // screen2_frame's `draw`). Returns whether the Online panel showed.
 bool draw_screen2_screen(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online,
                          Screen2Menu& menu);
+// Whether the last drawn panels (the lower screen or the overlay) showed
+// the Chat tab: [chat] box=auto keeps the box above brief then (CH4).
+bool screen2_chat_shown();
+// The lower screen went (none, switched off): its Chat tab no longer shows.
+void screen2_lower_gone();
 // The overlay form: a window over the game while [screen2] overlay is on
 // (its close button turns it off). Returns whether the Online panel showed.
 bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online);
@@ -142,6 +150,10 @@ void screen2_shutdown();
 // active the lower screen starts SDL's text input, and the window's text
 // and editing keys go to it here (true: taken; host_event, before ImGui).
 bool screen2_take_event(const SDL_Event& event);
+// Whether a text field of the lower screen has the keyboard now (the chat's
+// Write, a name): the game window's keys are the field's, so the host reads
+// no live input and the chat key opens no line (false on the PC).
+bool screen2_typing();
 // The lower screen stopped drawing (its surface or display went, [screen2]
 // mode off) while one of its fields had the keyboard: the keyboard goes and
 // the field is left (the host calls it every frame without a lower screen).

@@ -1,0 +1,59 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.6
+
+Online protocol 55 and LAN version 47: the server and every client update together. 0.2.5 and 0.2.6 cannot play
+together, online or on LAN: a 0.2.5 game gets "Update required" from the 0.2.6 server, and a LAN game says which side
+has to update.
+
+* Weapon fusion: the Appraisal Keeper has a menu now (Appraise an Item. / Upgrade a Weapon. / Buy a Loot Box.).
+  Upgrade a Weapon. turns five weapons with the same name and letter into one of the next letter (five Kamikiri Maru
+  alpha become one Kamikiri Maru beta; after epsilon the next weapon of the line starts at alpha). The new weapon keeps
+  the best +N and the best Mods of the five; the fee is half its shop price. Before you say yes the keeper lists the
+  five and warns when a better +N or Mods is lost or when none of your Digimon can hold the new weapon yet.
+* Loot boxes: Buy a Loot Box. costs 10,000 bits for one thing: a weapon (35 of 100 boxes), a Mod Chip (25), a Board
+  (20), X-Data (12) or a Core (8), in four steps of luck (Normal 60, Good 28, Great 10, Super 2), with Mods and +N.
+  Show the odds. shows the whole table before you pay; the player guide has it too. Bits only: the port never sells
+  boxes for real money, and there are no timers, no limited boxes and no buying several at once. The boxes are
+  numbered, and what a box holds depends only on your character, the box's number and your highest level, so loading
+  an older save gives the same box again. The number is kept in your save and, online, by the server.
+* Next LV in the HUD: under each player's level a line says how much EXP is still needed for the next level, in the
+  game's own font. F1 > Settings > Display > Next level in the HUD (on Android F1 > Display): Online (the default, only
+  while you play online), Everywhere or Off.
+* F1 > Online (on the PC and on Android) has Open my profile and Leaderboards: they open your profile page and
+  the leaderboards of the server's website in your browser; the address is shown below them too.
+* The online character's card is kept in memory: it is built from the server's answer each time you enter, and
+  saves/online/<account>/online_card.dat is only a copy for a crash, never loaded for play. After a crash the save
+  that did not reach the server goes up first, and the card holds it only once the server has taken it.
+* Chat (online): T opens the input line (on the PC F1 > Settings > Online chat sets the key; with a controller the
+  chat is in F1 > Online, the Chat section on the PC and Online > Chat on Android, with its own on-screen keyboard and
+  16 quick phrases). Channels: Lobby, Room (the stage), Instance (/i), Whisper (/w name, /r), Global (/g, one line
+  every 15 seconds) and Party (/p). A line holds up to 120 characters the game's font can show. A on a player's line
+  in that chat log (a click on the PC, a tap on the Thor's Chat tab) opens that player's card with Whisper, Block and
+  Report. The chat never changes the game. /help lists the commands.
+* Chat safety: /block name (or Block on the card) hides each other's lines everywhere, whispers and party invites
+  included, and the other player is never told; /unblock name lifts it. A whisper that cannot arrive (offline, an
+  unknown name, a block, or a player who takes whispers only from friends or nobody: the website's Friends page)
+  always says "not available". /report name or Report with the new reason Offensive chat lets the staff read
+  that player's lines of the half hour before. Lines that come too fast or repeat are refused; staff can mute a
+  player (whispers to staff still go), and admins' notices show big across every screen. The server keeps
+  chat lines for 30 days (the privacy page says so).
+* Parties: up to four players. /invite name, Invite to party on a player's card or a name on the Party page invites
+  (an invite nobody answers counts as declined after 60 seconds; F1 > Online answers it with A or B), /leave or Leave
+  party leaves; the Party page (F1 > Online, the Thor's Chat tab) shows the members, where they are, their level and
+  HP and the invites you sent, the leader can Promote and Remove, and party members' name tags are green. Going
+  through the gate together as a party comes in a later release.
+* Name tags (online): every other player's tag shows the account name, as chat and the player card do, in its
+  colour (party green, friend blue, staff gold, else white), now also for the players in your own instance, also
+  when you join a group that is already playing. The notices that name another player ("Watching Kim", "Waiting
+  for Kim", "Kim is leaving this area - come along?") and the second screen's Status tab use the account names
+  too. Couch co-op and LAN keep the names of the saves.
+* Joining another player: A on an instance asks where to enter: Go to the host (you appear right beside the host)
+  or Enter at your stage, as before. Each instance is Public, Friends or Private; the default visibility is in the
+  Online settings and on the website.
+* You hear what you see: online, what goes on around another member's Digimon is heard only while it is on your
+  screen or close to your own Digimon. Alone in a stage, offline and on LAN nothing changes.
+* The server's website shows news, the patch notes of every release, leaderboards (Level, Achievement points, Story,
+  Enemies defeated, Collection) and public profiles (/u/<name>). Account > Profile and privacy sets whether your
+  profile is public, whether it is on the leaderboards and who sees your friends list.
+* Server staff have chat commands and a GM page on the website (mute, warn, remove or kick a player; fix an online
+  character's Bits, items, levels or story). A fix for a player in the world reaches the running game at once, the
+  same on every machine of the instance; otherwise it is there at the next load.

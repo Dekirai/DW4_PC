@@ -7,7 +7,7 @@
 // (__has_include), the adapter calls it with the section 7 names:
 //   Engine::pending_stage(), membership_safe(), joinable(), session_context_hash(),
 //   net_fingerprint(), snapshot_bytes(SnapshotForm::raw / canonical),
-//   carry_player(slot) + encode_carry / decode_carry, online_join_player(slot, carry, point),
+//   carry_player(slot) + encode_carry / decode_carry, online_join_player(slot, carry, point, spawn),
 //   online_remove_player(slot), online_intent(slot, IntentKind, argument),
 //   take_split(), set_barrier(BarrierResult), set_online(OnlineRules), online(),
 //   set_replay(bool), set_view_slot(int), set_fork_sides(span<const ForkSide>),
@@ -80,7 +80,9 @@ public:
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
     void set_barrier(const wire::BarrierOk& decision) override;
-    bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point) override;
+    bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn) override;
+    bool join_spawn_waits(int spawn, std::uint32_t waited) const override;
+    int join_anchor(int spawn) const override;
     void remove_player(int slot) override;
     void mark_leaving(int slot) override;
     void intent(int slot, wire::IntentKind kind, int argument) override;
@@ -88,6 +90,10 @@ public:
     bool depart_home() override;
     bool go(std::uint8_t mask, const std::string& stage, int point) override;
     void test_hook(int slot, wire::TestHook hook, int argument) override;
+    void staff(const wire::Event& event, std::uint32_t late) override;
+    std::vector<StaffFinished> take_staff_results() override;
+    int staff_hand_back(int slot) override;
+    std::vector<StaffFinished> staff_finished(int slot) const override;
     bool own_scene(int slot) const override;
     void set_view_slot(int slot) override;
 

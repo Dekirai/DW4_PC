@@ -164,7 +164,7 @@ it the kite margin, the clear rate, the wall and the early defeats. T8's step ti
   the Plug Lab's price (38,500 a form) wait for that round and the user's decision (lane F notes 3).
 - **T8:** the step's p95 / max over the budget under load; measure again on a quiet machine.
 - **The user's own run:** SURVIVAL.md 15.2's "done" includes the user talking to Gekomon and playing a run; nothing
-  here replaces his verdict.
+  here replaces its verdict.
 - **Lane D's left items** (D notes 4): the game's window models and their open / close clips (SimUi draws quads),
   the UI sounds (the Plug Lab's answers are text only), the select's face sheet, STR / INT and the locked faces'
   record conditions, the PWR Medal's element; the level-up lines without the ∈ / ⊂ / ∧ glyphs of 9.4. (Fixed in the

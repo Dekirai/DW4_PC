@@ -69,6 +69,12 @@ void NumberCtrlManager::draw(Engine& engine, NumberRam& ram, int value) {
     ram.geometry->runtime_geometry = std::move(geometry);
 }
 
+const Node* NumberCtrlManager::geometry_node(std::string_view name, int index) const {
+    for (const auto& ram : rams_)
+        if (ram->index == index && ram->info_name == name) return ram->geometry;
+    return nullptr;
+}
+
 bool NumberCtrlManager::command(Engine& engine, Ram& base, std::string_view command, Packet& packet) {
     auto& ram = static_cast<NumberRam&>(base);
     if (command == "GETVALUE") {

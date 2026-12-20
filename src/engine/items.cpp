@@ -67,6 +67,61 @@ const char* device_table(const ItemDevice& device) {
     return tables[std::clamp(device.type, 0, 3)];
 }
 
+int device_price(const DatabaseManager& db, const ItemDevice& d, bool buy) {
+    static const int buy_rank[6] = {0, 500, 1500, 6000, 12000, 24000};
+    static const int sell_rank[6] = {0, 250, 750, 3000, 6000, 12000};
+    int price = db.number(device_table(d), d.record, buy ? "HANBAI" : "KAITORI").value_or(0);
+    if (d.type == 2) price += (buy ? 100 : 25) * d.value;
+    else if (d.type <= 1) price += (buy ? 100 : 25) * d.value + (buy ? buy_rank : sell_rank)[std::clamp(d.rank, 0, 5)];
+    return price;
+}
+
+bool GameSystem::cheat_device_valid(const Engine& engine, const ItemDevice& device) {
+    static constexpr int placeholder[4] = {276, 31, 44, 185};
+    if (device.type < 0 || device.type > 3 || device.flag) return false;
+    if (device.record < 0 || device.record >= 1000 || device.record == placeholder[device.type]) return false;
+    if (device.value < 0 || device.value > (device.type <= 2 ? 1000 : 0)) return false;
+    if (device.rank < 0 || device.rank > (device.type <= 1 ? 5 : 0)) return false;
+    const auto* db = engine.get<DatabaseManager>();
+    return db && device.record < db->rows(device_table(device));
+}
+
+int GameSystem::cheat_device(const Engine& engine, int slot, const ItemDevice& device, bool bank_too) {
+    if (!cheat_device_valid(engine, device)) return -1;
+    auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    if (player.devices.size() < kFolderDevices) {
+        player.devices.push_back(device);
+        return 1;
+    }
+    if (bank_too && player.bank_devices.size() < kBankDevices) {
+        player.bank_devices.push_back(device);
+        return 2;
+    }
+    return 0;
+}
+
+int GameSystem::cheat_all_cards(int slot, int row) {
+    const int rows = kCardRows;
+    if (row >= rows || row < -1) return -1;
+    auto& cards = players[std::size_t(std::clamp(slot, 0, 3))].cards;
+    int added = 0;
+    for (int r = row < 0 ? 0 : row; r < (row < 0 ? rows : row + 1); ++r) {
+        auto& owned = cards[r];
+        if (owned != 0) continue; // (as SYSctlCardFolder SET sees it)
+        owned = 1;
+        ++added;
+    }
+    return added;
+}
+
+int GameSystem::cheat_form(int slot, int species) {
+    if (species < 0 || species >= 16) return -1;
+    auto& reached = players[std::size_t(std::clamp(slot, 0, 3))].base_isuse[species];
+    if (reached != 0) return 0;
+    reached = 1;
+    return 1;
+}
+
 void GameSystem::PlayerSlot::remove_device(int index) {
     if (index < 0 || index >= int(devices.size())) return;
     devices.erase(devices.begin() + index);

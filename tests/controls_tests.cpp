@@ -262,6 +262,29 @@ void second_screen() {
     }
     s = parsed("[screen2]\nmode=sideways\ntab=map\n");
     check(s.screen2_mode == Screen2Mode::automatic && s.screen2_tab == Screen2Tab::status, "[screen2] unknown values stay the defaults");
+    // CH4: the Chat tab.
+    s = parsed("[screen2]\ntab=chat\n");
+    check(s.screen2_tab == Screen2Tab::chat && std::string(screen2_tab_id(Screen2Tab::chat)) == "chat", "[screen2] tab=chat read");
+    s.store();
+    check(s.ini().get_or("screen2", "tab", "") == "chat", "[screen2] tab=chat written");
+}
+// CH4: [chat] phrase1..16 (empty: the defaults, not written) and box=auto.
+void chat_phrases() {
+    Settings s = parsed("");
+    bool empty = true;
+    for (const auto& p : s.chat_phrases) empty = empty && p.empty();
+    check(empty, "[chat] no phrase configured by default");
+    s.store();
+    check(!s.ini().get("chat", "phrase1") && !s.ini().get("chat", "phrase16"), "[chat] empty phrases are not written");
+    s = parsed("[chat]\nphrase3=Over here!\nphrase16=See you\nbox=auto\n");
+    check(s.chat_phrases[2] == "Over here!" && s.chat_phrases[15] == "See you" && s.chat_phrases[0].empty() && s.chat_box == "auto",
+          "[chat] phrase3, phrase16 and box=auto read");
+    s.chat_phrases[2].clear();
+    s.store();
+    check(s.ini().get_or("chat", "phrase3", "x").empty() && s.ini().get_or("chat", "phrase16", "") == "See you",
+          "[chat] a cleared phrase stays as an empty key (its default again), the others stay");
+    s = parsed("[chat]\nbox=loud\n");
+    check(s.chat_box == "on", "[chat] an unknown box is on");
 }
 // The pause while another window has the focus ([menu] pause_unfocused, the
 // owner's decision of 14.11.2026): on by default on Android, off on the PC,
@@ -322,6 +345,7 @@ int main() {
         migration();
         menu_size();
         second_screen();
+        chat_phrases();
         focus_pause();
         lan_section();
     } catch (const std::exception& error) {

@@ -20,6 +20,13 @@
 // CHOICE join / new, B with *Back to the lobby* (the relay's DISSOLVE
 // redirect); a lost connection closes it (the relay forgot the hold).
 //
+// Round 026's JT4 (join design 1.3): A on an instance row opens its second
+// step in the same window, *Go to <host>* (the travel, preselected when it
+// can be chosen) and *Enter at <arrival place>* (the walk-in); A there sends
+// CHOICE travel / join, B goes back to the list. The loading screen's boss
+// question (BARRIER_WAIT boss lock) reads A (wait) and B (alone; a travel's B
+// enters where the player walked in) through prompt_input too.
+//
 // The simulation sees an A press later, the same in every replay: the lobby
 // is a solo hub instance that is never joined and sends no LOG.
 #include "session.hpp"
@@ -30,6 +37,23 @@
 
 namespace dw4::game::online {
 namespace w = wire;
+
+const char* travel_word(w::TravelState state) noexcept {
+    switch (state) {
+    case w::TravelState::now: return "";
+    case w::TravelState::boss_fight: return "boss fight: waits";
+    case w::TravelState::reconnecting: return "reconnecting: waits";
+    case w::TravelState::busy: return "busy: waits";
+    case w::TravelState::other_quest: return "other quest";
+    case w::TravelState::too_long: return "too far to catch up";
+    case w::TravelState::hub: return "saving";
+    }
+    return "not possible";
+}
+
+bool row_openable(const w::OptionRow& row) noexcept {
+    return w::choosable(row.state) || (row.state != w::RowState::full && w::travel_choosable(row.travel));
+}
 
 namespace {
 
@@ -93,6 +117,7 @@ PadSample Session::gate_filter(const PadSample& local, double now) {
                 departure_plan_ = 0;
                 chosen_join_ = false;
                 chosen_here_ = false;
+                chosen_travel_ = false;
                 chosen_host_.clear();
                 trace("prompt hold stage=%s point=%d menu=%s cursor=%d", target->stage.c_str(), target->point, target->menu.c_str(), target->cursor);
                 send_plan(now);
@@ -189,7 +214,7 @@ void Session::on_options(const w::Options& o, double now) {
     if (mode_ != Mode::parked || o.inst != inst_ || o.visit != visit_) return;
     prompt_hold_ = true;
     if ((o.flags & w::Options::nothing) != 0 || o.rows.empty()) {
-        // (An undecodable OPTIONS: nothing to choose, so a new instance with the remembered visibility.)
+        // (An undecodable OPTIONS: nothing to choose, so a new instance with the default visibility.)
         w::PromptChoice c;
         c.inst = inst_;
         c.visit = visit_;
@@ -212,6 +237,9 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
     w::Visibility visibility = o.visibility;
     bool details = false;
     double opened_at = now;
+    std::optional<std::uint32_t> step_wid; // JT4: the second step's row (kept through a refresh while it can be opened)
+    std::size_t step_cursor = 0;
+    bool step_moved = false;
     if (refresh) {
         moved = prompt_->moved;
         if (moved) {
@@ -221,6 +249,11 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
         visibility = prompt_->visibility;
         details = prompt_->details;
         opened_at = prompt_->opened_at;
+        if (prompt_->in_step()) {
+            step_wid = prompt_->rows[std::size_t(prompt_->step)].wid;
+            step_cursor = prompt_->step_cursor;
+            step_moved = prompt_->step_moved;
+        }
     }
     PromptView v;
     v.form = form;
@@ -253,6 +286,17 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
     else if (kept)
         for (std::size_t i = 0; i < v.rows.size(); ++i)
             if (v.rows[i].wid == *kept) v.cursor = i;
+    if (step_wid)
+        for (std::size_t i = 0; i < v.rows.size(); ++i)
+            if (v.rows[i].wid == *step_wid && row_openable(v.rows[i])) {
+                // (The step stays on its row, the list's cursor with it; a row that went or can no longer be opened: the list.)
+                v.cursor = i;
+                v.step = int(i);
+                v.step_cursor = step_cursor;
+                v.step_moved = step_moved;
+                fill_step(v);
+            }
+    if (refresh && step_wid && !v.in_step()) trace("prompt step closed by the refresh wid=%u", *step_wid);
     prompt_ = std::move(v);
     trace("prompt %s form=%s stage=%s rows=%zu cursor=%s preselected=%s rows=[%s]", refresh ? "refresh" : "open",
           form == PromptForm::gate ? "gate" : "loading", prompt_->stage.c_str(), prompt_->rows.size(),
@@ -280,11 +324,47 @@ std::string Session::prompt_rows_text() const {
     return text;
 }
 
+void Session::fill_step(PromptView& v) const {
+    if (!v.in_step()) return;
+    const auto& r = v.rows[std::size_t(v.step)];
+    v.step_header = r.host_name + "'s instance";
+    if (!r.host_stage.empty()) v.step_header += " - " + r.host_name + " is in " + floor_title(r.host_stage);
+    const std::string word = travel_word(r.travel);
+    v.go_to = "Go to " + r.host_name + (word.empty() ? std::string() : " (" + word + ")");
+    v.go_to_choosable = w::travel_choosable(r.travel);
+    v.enter_at = w::choosable(r.state) ? "Enter at " + floor_title(v.stage) : std::string();
+    // (*Go to* preselected when it can be chosen; a moved cursor stays while its line can be chosen.)
+    const auto can = [&](std::size_t line) { return line == 0 ? v.go_to_choosable : !v.enter_at.empty(); };
+    if (!v.step_moved || !can(v.step_cursor)) v.step_cursor = v.go_to_choosable || v.enter_at.empty() ? 0 : 1;
+}
+
 void Session::prompt_input(std::uint32_t buttons, double now) {
     const std::uint32_t pressed = buttons & ~prompt_buttons_;
     prompt_buttons_ = buttons;
-    if (!prompt_ || pressed == 0) return;
+    if (pressed == 0) return;
+    if (!prompt_) {
+        // (JT4: the loading screen's boss question, a press and not a hold: the A that answered the prompt never answers it.)
+        if (boss_choice_) boss_press((pressed & pad_button::a) != 0, (pressed & pad_button::b) != 0);
+        return;
+    }
     auto& v = *prompt_;
+    if (v.in_step()) {
+        // The second step (JT4): up / down between its choosable lines, A chooses, B back to the list (the cursor on the row).
+        const auto can = [&](std::size_t line) { return line == 0 ? v.go_to_choosable : !v.enter_at.empty(); };
+        if (pressed & (pad_button::up | pad_button::down)) {
+            if (can(1 - v.step_cursor)) {
+                v.step_cursor = 1 - v.step_cursor;
+                v.step_moved = true;
+            }
+        } else if (pressed & pad_button::a) {
+            if (can(v.step_cursor)) answer_prompt(false, now, v.step_cursor == 0);
+        } else if (pressed & pad_button::b) {
+            trace("prompt step back wid=%u", v.rows[std::size_t(v.step)].wid);
+            v.step = -1;
+            v.step_moved = false;
+        }
+        return;
+    }
     if (pressed & pad_button::up) {
         if (v.cursor > 0) {
             --v.cursor;
@@ -302,14 +382,24 @@ void Session::prompt_input(std::uint32_t buttons, double now) {
     } else if (pressed & pad_button::x) {
         v.details = !v.details;
     } else if (pressed & pad_button::a) {
-        if (!v.new_instance() && !w::choosable(v.rows[v.cursor].state)) return; // (a greyed row: not choosable before round I3)
-        answer_prompt(false, now);
+        if (v.new_instance()) {
+            answer_prompt(false, now);
+            return;
+        }
+        if (!row_openable(v.rows[v.cursor])) return; // (a greyed row)
+        // JT4: the row's second step.
+        v.step = int(v.cursor);
+        v.step_moved = false;
+        v.details = false;
+        fill_step(v);
+        trace("prompt step wid=%u travel=%u enter_at=%d cursor=%zu", v.rows[v.cursor].wid, unsigned(v.rows[v.cursor].travel),
+              int(!v.enter_at.empty()), v.step_cursor);
     } else if (pressed & pad_button::b) {
         answer_prompt(true, now);
     }
 }
 
-void Session::answer_prompt(bool back, double now) {
+void Session::answer_prompt(bool back, double now, bool travel) {
     if (!prompt_) return;
     const auto v = *prompt_;
     w::PromptChoice c;
@@ -330,16 +420,22 @@ void Session::answer_prompt(bool back, double now) {
         c.choice = w::ChoiceKind::new_instance;
         c.visibility = v.visibility;
     } else {
-        c.choice = w::ChoiceKind::join;
+        c.choice = travel ? w::ChoiceKind::travel : w::ChoiceKind::join;
         c.wid = v.rows[v.cursor].wid;
     }
     send(w::Type::choice, w::encode(c));
-    trace("prompt answer choice=%s wid=%u visibility=%s form=%s back_point=%d", back ? "back" : c.choice == w::ChoiceKind::join ? "join" : "new",
+    trace("prompt answer choice=%s wid=%u visibility=%s form=%s back_point=%d",
+          back                                     ? "back"
+          : c.choice == w::ChoiceKind::travel      ? "travel"
+          : c.choice == w::ChoiceKind::join        ? "join"
+                                                   : "new",
           c.wid, visibility_word(c.visibility), v.form == PromptForm::gate ? "gate" : "loading", c.back_point == 0xFF ? -1 : int(c.back_point));
-    chosen_join_ = !back && c.choice == w::ChoiceKind::join;
-    // (An *Arriving now* row, decision 46: its players are on their way to the stage and the arrival joins them there.)
-    chosen_here_ = chosen_join_ && (v.rows[v.cursor].here > 0 || v.rows[v.cursor].state == w::RowState::arriving);
+    chosen_join_ = !back && (c.choice == w::ChoiceKind::join || c.choice == w::ChoiceKind::travel);
+    // (An *Arriving now* row, decision 46: its players are on their way to the stage and the arrival joins them there. A
+    // travel joins the host where he is.)
+    chosen_here_ = chosen_join_ && (c.choice == w::ChoiceKind::travel || v.rows[v.cursor].here > 0 || v.rows[v.cursor].state == w::RowState::arriving);
     chosen_host_ = chosen_join_ ? v.rows[v.cursor].host_name : std::string();
+    chosen_travel_ = c.choice == w::ChoiceKind::travel && !back;
     if (v.form == PromptForm::gate) {
         // A: CHOICE first, then the held press in the next pad (the BARRIER names the plan); B: a B press to the game.
         departure_plan_ = back ? 0 : prompt_plan_;
@@ -368,6 +464,28 @@ void Session::auto_answer(double now) {
     case AutoChoice::none: return;
     case AutoChoice::back: answer_prompt(true, now); return;
     case AutoChoice::new_instance: v.cursor = v.rows.size(); break;
+    case AutoChoice::enter:
+        // (TR3: a player who could go to the host and enters where the arrival walked in: A on the row, Down to *Enter at*, A;
+        // the presses go through prompt_input, the second step's own path.)
+        for (std::size_t i = 0; i < v.rows.size(); ++i)
+            if (w::travel_choosable(v.rows[i].travel) && w::choosable(v.rows[i].state)) {
+                v.cursor = i;
+                v.moved = true;
+                for (const std::uint32_t keys : {0u, pad_button::a, 0u, pad_button::down, 0u, pad_button::a, 0u}) {
+                    if (!prompt_) return;
+                    prompt_input(keys, now);
+                }
+                return;
+            }
+        [[fallthrough]];
+    case AutoChoice::travel:
+        for (std::size_t i = 0; i < v.rows.size(); ++i)
+            if (w::travel_choosable(v.rows[i].travel)) {
+                v.cursor = i;
+                answer_prompt(false, now, true);
+                return;
+            }
+        [[fallthrough]]; // (no row to travel to: as first)
     case AutoChoice::first: {
         // The first choosable row by 19.7.3's order, wherever the cursor is (New instance when none).
         v.cursor = v.rows.size();

@@ -173,7 +173,7 @@ save stays the original GCI bytes):
 | `saves/profile.dat` (next to the program) | the local achievements and their counters (text, written through `.tmp` with a `.bak`); offline unlocks stay on this PC |
 | `saves/states/state<N>.dw4state` | save states (snapshot at the stage load plus the input since) |
 | `saves/backups/` (beside the save) | the copy taken before a GC save import, and before a cloud backup download replaces the save |
-| `saves/online/<account>/online_card.dat` (next to the program) | an online room's memory card A: a cache of the account's online character (the server is the truth), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |
+| `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |
 | `saves/online/<account>.token` | a remembered online login (DPAPI, this Windows user only) |
 
 ### Online character and cloud backup (server)
@@ -191,8 +191,9 @@ earlier revisions per account; it is never shown on the website and never
 used for achievements.
 
 In the game client (docs/SEAMLESS.md 9): an online room plays from a virtual
-memory card, `saves/online/<account>/online_card.dat`, built from the online
-character when the room is entered (the record in box 0, card B absent; no
+memory card in memory (its crash-recovery copy
+`saves/online/<account>/online_card.dat` is never read for play), built from
+the online character when the room is entered (the record in box 0, card B absent; no
 online character: an empty card and the original new game). It goes up to
 the server when the save room writes it, at every stage change and when the
 member leaves the room; a save made elsewhere meanwhile is never
@@ -286,6 +287,7 @@ copy offset 8 + n * 0x2000 and only its first 3316 bytes are used.
 | Offset | Field |
 | --- | --- |
 | 0 | ISUSE (byte) |
+| 1 | the loot boxes opened (3 bytes, big endian; the port's own, 0.2.6) |
 | 4 | UNIQUE |
 | 8 | DIGIMONNAME (string) |
 | 40 | 0xFFFF, then PLAYERNAME as UTF-16 (8 characters) |
@@ -320,6 +322,30 @@ PLAYERNAME is written in full-width forms (U+FF21.. = 'A'..), terminated by
 
 80364894 then refreshes the slot summary (ISUSE, LEVEL, HP, MHP, MP, MMP,
 digimon name, player name, UNIQUE) shown by the data select window.
+
+Bytes 1-3 (the gap between ISUSE and UNIQUE) are never read, checked or
+written by the original (a static check of the DOL, 0.2.6): the field
+loader 803657D8 reads ISUSE with one byte load at 0 and UNIQUE at 4, the
+field writer 80364AEC stores the same two, the summary 80364894 and the
+data select's ISUSE test 8037D08C read only the summary; no load or store
+in these functions touches 1-3. Records move as whole 8192-byte buffers:
+the card read 80363A64 copies each box (8036754C, 80364AB0), the script
+command takes the card's box object itself for the player (80360E6C at
+0x8035EFD0), 80364AEC writes its fields into that buffer without clearing
+it, and the write builds the file from whole buffers (80364038, 803674C0,
+then 80364854 copies the box back). So the original keeps whatever bytes
+1-3 hold through its own saves; the copy check (8031FB98) only sums the
+words. The port keeps the number of loot boxes a character has opened
+there (`save::Record::boxes_opened`, 0 for every record before 0.2.6;
+`encode` writes at most 0xFFFFFF).
+The next box is number n + 1, and its content
+is a function of UNIQUE, PLAYERNAME, that number and the character's
+highest level (`loot_box.cpp`), so loading an older save brings back the
+older bits, folder and number together: the next box is the same one again.
+The number goes with every copy of the save, through LAN (each machine reads
+it from the cards) and online (the server stores the record's bytes 1-3,
+`online_slots.lootboxes_opened`; between instances it travels in the
+snapshot's player slot, snapshot 45).
 
 BASE_FLAG, BASE_FLAGFOLDER and BASE_COUNTER belong to each player. New
 player data (8036CE1C, GAMEDATAINIT) has BASE_FLAG[960] = 1 (a constant byte

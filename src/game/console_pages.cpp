@@ -16,6 +16,7 @@
 #include "online/lobby.hpp"
 #include "online_ui.hpp"
 #include "online/token_store.hpp"
+#include "online/website.hpp"
 #include "save_import_page.hpp"
 #include "screen2.hpp"
 #include "texture_pack.hpp"
@@ -499,9 +500,12 @@ void general_root(Builder& b) {
     b.values(RowKind::stepper, "general.movie_volume", "Movies", menu::grid(0, 100, 5), settings.movie_volume, percent,
              [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
     b.section("Name tags");
-    b.choice("general.label_mode", "Name tags",
-             {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2], menu::kLabelModeNames[3]},
-             int(parse_label_mode(settings.overhead_labels)), [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
+    {
+        Row& r = b.choice("general.label_mode", "Name tags",
+                          {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2], menu::kLabelModeNames[3]},
+                          int(parse_label_mode(settings.overhead_labels)), [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
+        r.desc = "Online: never over your own Digimon.";
+    }
     b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
              [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });
     b.toggle("general.label_numbers", "HP / MP numbers", settings.label_numbers, [&view](bool on) { ops::set_label_numbers(host_ops(view), on); });
@@ -586,6 +590,14 @@ void display_root(Builder& b) {
     }
     b.toggle("display.widescreen", "Widescreen", settings.widescreen, [&view](bool on) { ops::set_widescreen(host_ops(view), on); }).desc =
         "3D fills the screen, 2D stays 4:3.";
+    {
+        // (Not locked online: it is this machine's picture only.)
+        Row& r = b.choice("display.next_level", "Next level in the HUD",
+                          {menu::kNextLevelNames[0], menu::kNextLevelNames[1], menu::kNextLevelNames[2]},
+                          int(parse_next_level_mode(settings.next_level)), [&view](int i) { ops::set_next_level(host_ops(view), NextLevelMode(i)); });
+        r.desc = "The EXP each player still needs, under the level. Online: only while you play online.";
+        if (view.next_level.known_missing()) r.locked = menu::kNextLevelLocked;
+    }
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
         b.values(RowKind::choice, "display.frame_limit", "Frame limit", list, settings.fps_limit,
@@ -1174,9 +1186,7 @@ void lobby_register(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, bo
     form_text(b, "online.register.email", "E-mail (optional)", s.reg_email, true);
     if (remembers)
         b.toggle("online.register.remember", "Remember me on " + std::string(kThisMachine), s.reg_remember, [&s](bool on) { s.reg_remember = on; });
-    b.info("User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is optional and never "
-           "shown to other players (the server's staff can see it); a server that sends e-mail uses it only for password resets. The "
-           "recovery code resets a forgotten password either way.");
+    b.info(menu::kRegisterNote);
     b.action("online.register.submit", "Register", [&lobby, &s, remembers] {
          lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, remembers && s.reg_remember);
          if (lobby.busy()) {
@@ -1303,6 +1313,12 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
+    // (0.2.6 W9: the website's pages in the system browser.)
+    b.action("online.home.profile", "Open my profile", [&lobby] { online::open_website(online::WebPage::profile, lobby.account()); }).desc =
+        "Your profile page on the server's website, in the browser.";
+    b.action("online.home.leaderboards", "Leaderboards", [&lobby] { online::open_website(online::WebPage::leaderboards, lobby.account()); })
+        .desc = "The server's leaderboards, in the browser.";
+    if (!online::website_note().empty()) b.info(online::website_note());
     world_counts(b, lobby);
     b.info("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts you into an "
            "instance of that area: a running one you may join, or a new one you host.");
@@ -1326,7 +1342,7 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
             b.info("Loading...");
         }
     }
-    b.choice("online.settings.visibility", "New instance", {online_visibility_name(0), online_visibility_name(1), online_visibility_name(2)},
+    b.choice("online.settings.visibility", "Default visibility", {online_visibility_name(0), online_visibility_name(1), online_visibility_name(2)},
              std::clamp(s.set_visibility, 0, 2), [&s](int i) { s.set_visibility = i; });
     b.choice("online.settings.camera", "Camera", {camera_mode_name(0), camera_mode_name(1)}, std::clamp(s.set_camera, 0, 1),
              [&s](int i) { s.set_camera = i; });
@@ -1386,6 +1402,29 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
     State& st = b.st;
     const std::string wait = busy_lock(lobby);
     std::string focus;
+    // Release 0.2.6 (the chat design 6): the party invite first: A accepts,
+    // B declines; either closes the menu.
+    if (live && live->active && live->party_invite != 0) {
+        b.section("Party invite");
+        const std::uint32_t invite = live->party_invite;
+        Row& r = b.add(RowKind::entry, "online.party_invite", live->party_invite_text);
+        r.right = "Accept";
+        r.right_tone = InfoTone::ok;
+        r.ok_hint = "Accept";
+        r.run = [&s, invite] {
+            s.party_answer = 1;
+            s.party_answer_id = invite;
+            s.close_requested = true;
+        };
+        r.on_back = [&s, invite] {
+            s.party_answer = 2;
+            s.party_answer_id = invite;
+            s.close_requested = true;
+        };
+        r.back_hint = "Decline";
+        if (s.focus_party) focus = "online.party_invite";
+    }
+    s.focus_party = false;
     if (live && live->active && !live->go_rows.empty()) {
         b.section("Go along");
         std::string first;
@@ -1427,11 +1466,15 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
     }
     s.focus_go = false;
     b.section("Instance");
-    std::string below; // (the first row below the box: a reflexive A there does nothing)
+    std::string below; // (the first row below the boxes: a reflexive A there does nothing)
     if (!live || !live->active) {
         b.info("Entering the server...");
     } else if (live->wid == 0) {
-        b.info("You're at home: your own lobby, your own story.", InfoTone::normal);
+        // (A row without an action, as the Host row in an instance: the
+        // cursor's place below the boxes at home too, 0.2.6's invite notice.)
+        Row& home = b.add(RowKind::entry, "online.instance.home", "You're at home");
+        home.desc = "Your own lobby, your own story.";
+        below = home.id;
         b.info("Leave your lobby for a field to join a running instance of that area, or to start one you host.");
     } else {
         Row& host = b.add(RowKind::entry, "online.instance.host", "Host");
@@ -1609,11 +1652,12 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     // A new screen: the focus on its first row, as the PC's screens put the
     // controller's cursor there.
     // (Not over a row the screen asked for itself: the go-along box's focus
-    // rules, the status line's visibility.)
+    // rules, the status line's visibility. Never on 0.2.6's party invite,
+    // where A accepts: the playing screen's first build may bring one.)
     if (st.online_screen != int(screen)) {
         st.online_screen = int(screen);
         for (std::size_t i = first_row; i < b.page.rows.size() && !st.online_focus_set; ++i)
-            if (b.page.rows[i].nav().focusable) {
+            if (b.page.rows[i].nav().focusable && b.page.rows[i].id != "online.party_invite") {
                 st.nav.focus_id = b.page.rows[i].id;
                 st.nav.focus = -1;
                 st.reveal = true;
@@ -1629,6 +1673,144 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
 // the PC (game_main sends INSTANCE_OP remove / REPORT; the relay's answers
 // come as toasts); the card closes and the focus goes back to the member's
 // row. The page goes when the member leaves the instance.
+// P2 (the chat design 6): a card's *Invite to party*, greyed with the reason
+// when the relay would refuse (as far as this machine knows).
+void party_invite_row(Builder& b, OnlineUiState& ui, const std::string& id, std::uint32_t member, const std::string& name,
+                      std::function<void()> after) {
+    if (!ui.party.active) return;
+    OnlineUiState* u = &ui;
+    Row& r = b.action(id, "Invite to party", [u, member, after = std::move(after)] {
+        u->party_ask.invite_member = member;
+        after();
+    });
+    r.desc = "Up to four play together; " + name + " answers the invite.";
+    if (const std::string* why = ui.party.grey_of(member)) r.locked = *why;
+}
+
+// P2: F1 > Online > Party while a world session runs: the open invite (A
+// accepts, B declines), the members (the leader marked, where they are,
+// level and HP; the leader's A on another member: Promote and Remove), the
+// invites sent that are open, Invite by name and Leave party.
+void online_party(Builder& b) {
+    State& st = b.st;
+    OnlineUiState* ui = b.a.online_ui;
+    if (!ui || !ui->party.active) {
+        b.page.valid = false;
+        return;
+    }
+    const PartyFacts& f = ui->party;
+    const std::string wait = f.connected ? "" : "Wait for the connection.";
+    if (f.invite != 0) {
+        // (Accept and Decline as cells: B on this page goes back, as
+        // everywhere in the menu; only the Online page's box declines with B.)
+        b.section("Party invite");
+        b.info(f.invite_text + " (" + std::to_string(f.invite_seconds) + " s)", InfoTone::normal);
+        Row& r = b.add(RowKind::cells, "party.invite", "Answer");
+        Cell accept;
+        accept.label = "Accept";
+        accept.locked = wait;
+        accept.run = [ui, id = f.invite] {
+            ui->party_ask.answer = 1;
+            ui->party_ask.answer_id = id;
+        };
+        Cell decline;
+        decline.label = "Decline";
+        decline.locked = wait;
+        decline.run = [ui, id = f.invite] {
+            ui->party_ask.answer = 2;
+            ui->party_ask.answer_id = id;
+        };
+        r.cells = {accept, decline};
+    }
+    b.section("Party");
+    if (f.party == 0) {
+        b.info("You're not in a party. Invite a player from the player card, by name below or with /invite name in the chat; up to four play "
+               "together.");
+    } else {
+        for (const auto& m : f.rows) {
+            const std::string marks = m.leader && m.you ? " (leader, you)" : m.leader ? " (leader)" : m.you ? " (you)" : "";
+            Row& r = b.add(RowKind::entry, "party.member." + std::to_string(m.member), m.name + marks);
+            std::string desc = m.where;
+            if (m.level > 0) desc += "   Lv " + std::to_string(m.level);
+            if (m.hp_max > 0) desc += "   HP " + std::to_string(m.hp) + " / " + std::to_string(m.hp_max);
+            r.desc = desc;
+            r.right = m.connected ? "online" : "offline";
+            r.right_tone = m.connected ? InfoTone::ok : InfoTone::warn;
+            if (f.leader && !m.you) {
+                // (The leader's A on another member: Promote and Remove.)
+                const std::string page = "m." + std::to_string(m.member);
+                r.ok_hint = "Promote, Remove";
+                r.run = [&st, page] {
+                    st.nav.open_page(page);
+                    st.buttons.latch();
+                    menu_log("menu: page " + st.nav.path());
+                };
+            }
+        }
+    }
+    if (!f.sent.empty()) {
+        std::string line = "Invited: ";
+        for (std::size_t i = 0; i < f.sent.size(); ++i)
+            line += (i ? ", " : "") + f.sent[i].name + (f.sent[i].seconds > 0 ? " (" + std::to_string(f.sent[i].seconds) + " s)" : std::string(" (sending)"));
+        b.info(line);
+    }
+    b.section("Invite");
+    form_text(b, "party.name", "Player's name", ui->party_name, true).next_focus = "party.invite_name";
+    Row& invite = b.action("party.invite_name", "Invite", [ui] {
+        if (!ui->party_name[0]) return;
+        ui->party_ask.invite_name = ui->party_name;
+        ui->party_name[0] = 0;
+    });
+    invite.locked = wait;
+    invite.desc = "The name as the player shows it (any case).";
+    if (f.party != 0) {
+        Row& leave = b.action("party.leave", "Leave party", {});
+        leave.destructive = true;
+        leave.locked = wait;
+        leave.confirm = confirm("Leave the party?", "The party ends when one member is left.", {"Leave", "Cancel"}, {[ui] { ui->party_ask.leave = true; }, {}},
+                                1, 0);
+    }
+}
+
+// P2: the leader's choices for another member: Promote (greyed while that
+// member is offline) and Remove (a question).
+void online_party_member(Builder& b, std::uint32_t member) {
+    State& st = b.st;
+    OnlineUiState* ui = b.a.online_ui;
+    const PartyFacts::Row* who = nullptr;
+    if (ui && ui->party.active && ui->party.leader)
+        for (const auto& m : ui->party.rows)
+            if (m.member == member && !m.you) who = &m;
+    if (!who) {
+        b.page.valid = false;
+        return;
+    }
+    const std::string wait = ui->party.connected ? "" : "Wait for the connection.";
+    const auto back = [&st, member] {
+        st.nav.request_focus("online/party", "party.member." + std::to_string(member), true);
+        menu_log("menu: page " + st.nav.path() + " (the party member's page closed)");
+    };
+    b.section(who->name);
+    b.info(who->where + (who->level > 0 ? "   Lv " + std::to_string(who->level) : std::string()), InfoTone::normal);
+    Row& promote = b.action("party.promote", "Promote", [ui, member, back] {
+        ui->party_ask.promote = member;
+        back();
+    });
+    promote.desc = "Make " + who->name + " the party's leader.";
+    promote.locked = !who->connected ? std::string("That player is offline.") : wait;
+    Row& remove = b.action("party.remove", "Remove", {});
+    remove.destructive = true;
+    remove.locked = wait;
+    remove.desc = "From the party.";
+    remove.confirm = confirm("Remove " + who->name + " from the party?", "The party ends when one member is left.", {"Remove", "Cancel"},
+                             {[ui, member, back] {
+                                  ui->party_ask.remove = member;
+                                  back();
+                              },
+                              {}},
+                             1, 0);
+}
+
 void online_card(Builder& b, std::uint32_t member, bool reasons) {
     auto& a = b.a;
     State& st = b.st;
@@ -1654,21 +1836,46 @@ void online_card(Builder& b, std::uint32_t member, bool reasons) {
     if (who->level > 0) b.info("Lv " + std::to_string(who->level) + "   " + area_line(who->stage), InfoTone::normal);
     if (reasons) {
         b.info("Report " + who->name + " for:", InfoTone::normal);
-        static constexpr const char* kReasons[] = {"Griefing", "Cheating", "Name", "Other"};
-        for (int r = 0; r < 4; ++r) {
-            std::string id = std::string("online.card.reason.") + kReasons[r];
-            for (auto& c : id)
-                if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
-            b.action(id, kReasons[r], [ui, member, r, back_to_row] {
-                 ui->report_requested = member;
-                 ui->report_reason_requested = r + 1;
-                 ui->card_member = 0;
-                 back_to_row();
-             }).locked = wait;
+        // (Offensive chat, reason 5, after the four older reasons here.)
+        static constexpr int kOrder[] = {1, 2, 3, 0, 4};
+        for (const int i : kOrder) {
+            const auto& reason = online::chat::kReportReasons[i];
+            b.action(std::string("online.card.reason.") + online::chat::reason_word(reason.reason), reason.name,
+                     [ui, member, r = int(reason.reason), back_to_row] {
+                         ui->report_requested = member;
+                         ui->report_reason_requested = r;
+                         ui->card_member = 0;
+                         back_to_row();
+                     })
+                .locked = wait;
         }
         return;
     }
-    b.link("online.card.report", "Report", "report", "Griefing, cheating, the name or something else").locked = wait;
+    // CH4: Whisper (the chat page's Write, to this member) and Block (a question; "/block" to the relay).
+    if (ui->chat.active) {
+        b.action("online.card.whisper", "Whisper", [ui, &st, name = who->name] {
+             ui->chat_ask.whisper = name;
+             ui->card_member = 0;
+             st.nav.request_focus("online/chat", "chat.write", true);
+             st.buttons.latch();
+             menu_log("menu: page " + st.nav.path() + " (whisper)");
+         }).desc = "Write to " + who->name + " only.";
+        party_invite_row(b, *ui, "online.card.party", member, who->name, [ui, back_to_row] {
+            ui->card_member = 0;
+            back_to_row();
+        });
+        Row& block = b.action("online.card.block", "Block", {});
+        block.desc = "Neither of you sees the other's chat lines.";
+        block.confirm = confirm("Block " + who->name + "?", "Neither of you sees the other's chat lines.", {"Block", "Cancel"},
+                                {[ui, name = who->name, back_to_row] {
+                                     ui->chat_ask.block = name;
+                                     ui->card_member = 0;
+                                     back_to_row();
+                                 },
+                                 {}},
+                                1, 0);
+    }
+    b.link("online.card.report", "Report", "report", "Griefing, cheating, the name, offensive chat or something else").locked = wait;
     if (live->may_remove && !who->owner) {
         Row& remove = b.action("online.card.remove", "Remove", {});
         remove.destructive = true;
@@ -1801,11 +2008,38 @@ void online_lan(Builder& b) {
     }
 }
 
+// CH4: the chat page with the focus on Write (the Online page's Chat entry,
+// Whisper, a sent quick phrase, a card's answer).
+void back_to_write(State& st, const char* why) {
+    st.nav.request_focus("online/chat", "chat.write", true);
+    st.buttons.latch();
+    menu_log("menu: page " + st.nav.path() + " (" + why + ")");
+}
+
 void online_root(Builder& b) {
     auto& a = b.a;
     HostView& view = b.view;
     b.toggle("online.net_indicator", "Network indicator", view.settings.net_indicator, [&view](bool on) { ops::set_net_indicator(host_ops(view), on); })
         .desc = "Ping and input delay in online sessions.";
+    {
+        // (CH4: the chat page opens with the focus on Write while a world
+        // session runs; else on its settings.)
+        State& st = b.st;
+        if (a.online_ui && a.online_ui->chat.active)
+            b.action("online.chat", "Chat", [&st] { back_to_write(st, "chat"); }).desc = "The chat log, Write, quick phrases and the chat's settings.";
+        else
+            // (Android's chat page has no chat key row: online_chat's rule.)
+            b.link("online.chat", "Chat", "chat",
+                   st.platform == MenuPlatform::android ? "The chat box and its lines." : "The chat box, its lines and the chat key.");
+        // P2: the party's page while a world session runs.
+        if (a.online_ui && a.online_ui->party.active) {
+            const PartyFacts& f = a.online_ui->party;
+            const std::string desc = f.invite        ? f.invite_text
+                                     : f.party != 0  ? std::to_string(f.rows.size()) + " members" + (f.leader ? "; you lead it." : ".")
+                                                     : std::string("Invite players: up to four play together.");
+            b.link("online.party", f.invite ? "Party (invite)" : "Party", "party", desc);
+        }
+    }
     const bool net = a.net_active && a.net_active();
     const bool in_lobby = a.net_in_lobby && a.net_in_lobby();
     const bool room = a.online_room && a.online_room();
@@ -1826,6 +2060,187 @@ void online_root(Builder& b) {
         b.info("This run has no online screens.");
     }
     if (room) b.link("online.connection", "Connection", "connection");
+}
+
+// CH4 (the chat design 5.3): the chat for the pad while a world session
+// runs: the newest lines (A on another member's line: the sender's card),
+// the channel (Left / Right), Write (A: the chat's own on-screen keyboard;
+// X: the quick phrases), the quick phrases' page; then the [chat] settings.
+// What is asked goes through OnlineUiState::chat_ask (game_main sends it).
+constexpr std::size_t kChatPageLines = 30;
+
+void online_chat_live(Builder& b, OnlineUiState& ui) {
+    State& st = b.st;
+    const ChatFacts& f = ui.chat;
+    b.section("Chat");
+    if (f.lines.empty()) b.info("No chat lines yet.");
+    for (std::size_t i = f.lines.size() > kChatPageLines ? f.lines.size() - kChatPageLines : 0; i < f.lines.size(); ++i) {
+        const auto& line = f.lines[i];
+        if (!line.card) {
+            b.info(line.text, InfoTone::normal);
+            continue;
+        }
+        Row& r = b.add(RowKind::entry, "chat.line." + std::to_string(line.seq), line.text);
+        r.ok_hint = "Player card";
+        r.run = [&st, &ui, member = line.sender, name = line.sender_name] {
+            ui.chat_card_member = member;
+            ui.chat_card_name = name;
+            st.nav.open_page("card");
+            st.buttons.latch();
+            menu_log("menu: page " + st.nav.path());
+        };
+    }
+    {
+        int current = 0;
+        for (std::size_t i = 0; i < f.channels.size(); ++i)
+            if (f.channels[i] == f.current) current = int(i);
+        b.choice("chat.channel", "Channel", f.channel_labels, current, [&ui, channels = f.channels](int i) {
+             if (i >= 0 && i < int(channels.size())) ui.chat_ask.channel = channels[std::size_t(i)];
+         }).desc = "Where Write and the quick phrases go. /g in a line goes to Global.";
+    }
+    Row& write = b.action("chat.write", "Write", [&st, &ui] {
+        open_keys(st, "chat.write", ui.chat.label, ui.chat_write, [&ui](const std::string& text, bool send) {
+            if (send && !online::chat::clean(text).empty()) {
+                ui.chat_ask.send.push_back(text);
+                ui.chat_write[0] = 0;
+            } else if (!send) {
+                std::snprintf(ui.chat_write, sizeof ui.chat_write, "%s", text.c_str());
+            }
+        });
+    });
+    write.desc = ui.chat_write[0] ? f.label + ": " + ui.chat_write : "To " + f.label + ". X: quick phrases.";
+    write.second_run = [&st] {
+        st.nav.open_page("phrases");
+        st.buttons.latch();
+        menu_log("menu: page " + st.nav.path());
+    };
+    b.link("chat.phrases", "Quick phrases", "phrases", "16 short lines, one press sends one.");
+}
+
+void online_chat_phrases(Builder& b) {
+    OnlineUiState* ui = b.a.online_ui;
+    if (!ui || !ui->chat.active) {
+        b.page.valid = false;
+        return;
+    }
+    State& st = b.st;
+    b.info("Into: " + ui->chat.label + " (Channel on the chat page)", InfoTone::normal);
+    for (std::size_t i = 0; i < ui->chat.phrases.size(); ++i)
+        b.action("chat.phrase." + std::to_string(i + 1), ui->chat.phrases[i], [&st, ui, text = ui->chat.phrases[i]] {
+             ui->chat_ask.send.push_back(text);
+             back_to_write(st, "a quick phrase");
+         }).ok_hint = "Send";
+}
+
+// The card of a chat line's sender (also a stranger from another
+// instance): Whisper, Block (its question), Report (the reasons, Offensive
+// chat first). Gone when the session ends.
+void online_chat_card(Builder& b, bool reasons) {
+    OnlineUiState* ui = b.a.online_ui;
+    if (!ui || !ui->chat.active || ui->chat_card_member == 0) {
+        b.page.valid = false;
+        return;
+    }
+    State& st = b.st;
+    const std::uint32_t member = ui->chat_card_member;
+    const std::string name = ui->chat_card_name;
+    b.section(name);
+    if (reasons) {
+        b.info("Report " + name + " for:", InfoTone::normal);
+        for (const auto& reason : online::chat::kReportReasons)
+            b.action(std::string("chat.card.reason.") + online::chat::reason_word(reason.reason), reason.name,
+                     [&st, ui, member, r = int(reason.reason)] {
+                         ui->report_requested = member;
+                         ui->report_reason_requested = r;
+                         ui->chat_card_member = 0;
+                         back_to_write(st, "reported");
+                     });
+        return;
+    }
+    b.action("chat.card.whisper", "Whisper", [&st, ui, name] {
+         ui->chat_ask.whisper = name;
+         ui->chat_card_member = 0;
+         back_to_write(st, "whisper");
+     }).desc = "Write to " + name + " only.";
+    party_invite_row(b, *ui, "chat.card.party", member, name, [&st, ui] {
+        ui->chat_card_member = 0;
+        back_to_write(st, "party invite");
+    });
+    Row& block = b.action("chat.card.block", "Block", {});
+    block.desc = "Neither of you sees the other's chat lines.";
+    block.confirm = confirm("Block " + name + "?", "Neither of you sees the other's chat lines.", {"Block", "Cancel"},
+                            {[&st, ui, name] {
+                                 ui->chat_ask.block = name;
+                                 ui->chat_card_member = 0;
+                                 back_to_write(st, "blocked");
+                             },
+                             {}},
+                            1, 0);
+    b.link("chat.card.report", "Report", "report", "Offensive chat, griefing, cheating, the name or something else");
+}
+
+// The online chat's [chat] rows (chat design 5.6 and Addendum G; the box is
+// this machine's picture only, so nothing here is locked online).
+void online_chat(Builder& b) {
+    HostView& view = b.view;
+    const Settings& settings = view.settings;
+    if (b.a.online_ui && b.a.online_ui->chat.active) {
+        online_chat_live(b, *b.a.online_ui);
+        b.section("Settings");
+    }
+    {
+        int current = 0;
+        for (int i = 0; i < 4; ++i)
+            if (settings.chat_box == menu::kChatBoxWords[i]) current = i;
+        b.choice("chat.box", "Chat box", {menu::kChatBoxNames[0], menu::kChatBoxNames[1], menu::kChatBoxNames[2], menu::kChatBoxNames[3]}, current,
+                 [&view](int i) { ops::set_chat_box(host_ops(view), menu::kChatBoxWords[i]); })
+            .desc = "Off: the lines still go into the chat log.";
+    }
+    {
+        std::vector<double> list;
+        for (const int v : menu::kChatFadeValues) list.push_back(v);
+        b.values(RowKind::choice, "chat.fade", "Line time", list, settings.chat_fade,
+                 [](double v) { return v <= 0 ? std::string("Always") : std::to_string(int(std::lround(v))) + " s"; },
+                 [&view](double v) { ops::set_chat_fade(host_ops(view), int(std::lround(v))); })
+            .desc = "How long a new line shows before it fades.";
+    }
+    b.toggle("chat.timestamps", "Timestamps", settings.chat_timestamps, [&view](bool on) { ops::set_chat_timestamps(host_ops(view), on); })
+        .desc = "The time of each line in the box.";
+    b.toggle("chat.name_colours", "Name colours", settings.chat_name_colours, [&view](bool on) { ops::set_chat_name_colours(host_ops(view), on); })
+        .desc = "Staff gold, friends blue, party green.";
+    b.toggle("chat.hide_in_scenes", "Hide in scenes", settings.chat_hide_in_scenes,
+             [&view](bool on) { ops::set_chat_hide_in_scenes(host_ops(view), on); })
+        .desc = "No box during movies and story scenes.";
+    b.toggle("chat.system_lines", "Join and leave lines", settings.chat_system_lines,
+             [&view](bool on) { ops::set_chat_system_lines(host_ops(view), on); })
+        .desc = "Who joined or left your instance, in grey.";
+    b.toggle("chat.global", "Global chat", settings.chat_global, [&view](bool on) { ops::set_chat_global(host_ops(view), on); }).desc =
+        "Lines everyone online reads (/g). Off: hidden here, /g refused.";
+    {
+        std::vector<double> list;
+        for (const int v : menu::kChatScaleValues) list.push_back(v);
+        b.values(RowKind::choice, "chat.scale", "Text size", list, settings.chat_scale, percent,
+                 [&view](double v) { ops::set_chat_scale(host_ops(view), int(std::lround(v))); });
+    }
+    if (b.st.platform != MenuPlatform::android) {
+        std::vector<std::string> names(std::begin(menu::kChatKeyNames), std::end(menu::kChatKeyNames));
+        int current = -1;
+        for (std::size_t i = 0; i < names.size(); ++i)
+            if (SDL_GetScancodeFromName(names[i].c_str()) == settings.chat_key) current = int(i);
+        // (A key set in settings.ini outside the list shows as itself.)
+        if (current < 0) {
+            const char* own = SDL_GetScancodeName(settings.chat_key);
+            names.push_back(own && *own ? own : "?");
+            current = int(names.size()) - 1;
+        }
+        Row& r = b.choice("chat.key", "Chat key", names, current, [&view, names](int i) {
+            const SDL_Scancode key = SDL_GetScancodeFromName(names[std::size_t(i)].c_str());
+            ops::set_chat_key(host_ops(view), key);
+        });
+        const char* clash = chat_key_clash(settings);
+        r.desc = clash ? names[std::size_t(current)] + " is also " + clash + "'s key in Controls: online it opens the chat instead."
+                       : std::string("Opens the chat line online. Enter sends, Esc closes.");
+    }
 }
 
 void online_connection(Builder& b) {
@@ -1858,6 +2273,8 @@ const char* sub_title(const std::string& id) {
     if (id == "warnings") return "Pack warnings";
     if (id == "randomizer") return "Randomizer";
     if (id == "connection") return "Connection";
+    if (id == "chat") return "Chat";
+    if (id == "party") return "Party";
     if (id == "lan") return lan::kTitle;
     if (id == "bindings.buttons") return "Buttons";
     if (id == "bindings.stick") return "Main stick";
@@ -1872,6 +2289,9 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (root == "achievements" && id.rfind("cat.", 0) == 0) return achievement_category_name(AchievementCategory(std::atoi(id.c_str() + 4)));
     if (root == "online" && id.rfind("card.", 0) == 0) return "Player card";
     if (root == "online" && id == "report") return "Report";
+    if (root == "online" && id == "card") return "Player card";
+    if (root == "online" && id == "phrases") return "Quick phrases";
+    if (root == "online" && id.rfind("m.", 0) == 0) return "Party member";
     return id;
 }
 
@@ -1990,7 +2410,12 @@ void build_page(State& st, HostView& view, Page& page) {
         }
         if (sub.empty()) online_root(b);
         else if (sub == "connection") online_connection(b);
+        else if (sub == "chat" && sub2.empty()) online_chat(b);
+        else if (sub == "chat" && sub2 == "phrases") online_chat_phrases(b);
+        else if (sub == "chat" && sub2 == "card") online_chat_card(b, stack.size() > 3 && stack[3] == "report");
         else if (sub == "lan") online_lan(b);
+        else if (sub == "party" && sub2.empty()) online_party(b);
+        else if (sub == "party" && sub2.rfind("m.", 0) == 0) online_party_member(b, std::uint32_t(std::strtoul(sub2.c_str() + 2, nullptr, 10)));
         else if (sub.rfind("card.", 0) == 0 && (sub2.empty() || sub2 == "report"))
             online_card(b, std::uint32_t(std::strtoul(sub.c_str() + 5, nullptr, 10)), sub2 == "report");
         else page.valid = false;

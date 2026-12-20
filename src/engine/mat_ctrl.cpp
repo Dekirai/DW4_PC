@@ -132,6 +132,10 @@ void MatCtrlManager::update(Engine& engine) {
                 // lowest live player that stepped on in this update.
                 const std::uint32_t stepped_on = mat.current & ~mat.previous & live_ & 0xFu;
                 const Engine::TriggerScope trigger(engine, stepped_on ? std::countr_zero(stepped_on) : -1);
+                // (Far sounds: the members that stepped on or off, at the first one's Digimon.)
+                SoundOrigin steppers = Engine::member_origin(std::countr_zero((stepped_on ? stepped_on : mat.current ^ mat.previous) & 0xFu));
+                steppers.members = std::uint8_t((mat.current ^ mat.previous) & 0xFu);
+                const Engine::OriginScope origin(engine, std::move(steppers));
                 engine.run_script(mat.name + ".lua");
                 if (pending_run_) mat.enabled = *pending_run_;
                 context_ = nullptr;

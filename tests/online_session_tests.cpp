@@ -193,6 +193,57 @@ void solo_join_fork() {
     check(tags.size() == 1 && tags[0].name == "lee" && tags[0].stage == "stag0101" && tags[0].level == 3, "A sees B's tag from PRESENCE");
 }
 
+// Round 026's JT2 (protocol 55): the travel JOIN on the wire. The hub stamps
+// B's JOIN with spawn 0 (next to A's player); both sessions read it from the
+// ticks (B's from its state and LIVE, A's from SEALED), hand it to the engine
+// and hold it alike while the engine has nobody ready to stand next to
+// (Engine::join_spawn_waits; the fake's member is ready `ready_after` ticks
+// after the JOIN's tick, never later than 180): both apply it in the same
+// step and the net fingerprints stay equal. A walk-in (0xFF) never waits.
+void travel_join_hold() {
+    struct Case {
+        const char* name;
+        std::uint8_t spawn;
+        std::uint32_t ready_after, held;
+    };
+    for (const Case& k : {Case{"next to A, ready", 0, 0, 0}, Case{"next to A, ready after 50 ticks", 0, 50, 50},
+                          Case{"next to A, never ready: the entrance after 180 ticks", 0, 100000, 180},
+                          Case{"walk-in", w::kSpawnEntrance, 100000, 0}}) {
+        const std::string name = std::string("travel JOIN, ") + k.name + ": ";
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        world.hub.join_spawn = k.spawn;
+        auto& a = world.add("kim", 1);
+        a.engine.spawn_ready_after = k.ready_after;
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A reaches stag0101 solo");
+        world.run(3);
+        auto& b = world.add("lee", 2);
+        b.engine.spawn_ready_after = k.ready_after;
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(25, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }), name + "B joins A; both sealed");
+        world.run(1);
+        const auto last_join = [](const fake::Engine& e) {
+            std::optional<fake::Engine::Joined> found;
+            for (const auto& x : e.joined)
+                if (x.slot == 1) found = x;
+            return found;
+        };
+        const auto ja = last_join(a.engine), jb = last_join(b.engine);
+        check(ja && jb && ja->spawn == int(k.spawn) && jb->spawn == int(k.spawn), name + "both engines got the JOIN's spawn " + std::to_string(k.spawn));
+        const auto stamped = world.hub.last_join_tick;
+        std::printf("  %s stamped at %u, applied at frame %llu (A) / %llu (B)\n", name.c_str(), stamped, (unsigned long long)ja->frame,
+                    (unsigned long long)jb->frame);
+        check(ja->frame == jb->frame, name + "both applied it in the same step");
+        check(ja->frame == std::uint64_t(stamped) + k.held, name + "applied " + std::to_string(k.held) + " ticks after its tick");
+        check(a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->own_slot() == 1, name + "both present");
+        const auto compared = world.hub.netfp_compared;
+        world.run(5);
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared > compared, name + "equal net fingerprints after the JOIN");
+    }
+}
+
 void presence_tracks() {
     PresenceTracks tracks;
     w::Presence p;
@@ -1239,11 +1290,15 @@ void prompt_gate_form() {
         key(a, dw4::pad_button::up, world.now);
         key(a, dw4::pad_button::up, world.now);
         world.run(0.1);
+        // (JT4: A opens the row's second step, *Go to Kim* preselected; down: *Enter at*, the walk-in.)
+        key(a, dw4::pad_button::a, world.now);
+        check(a.session->prompt() && a.session->prompt()->in_step() && world.hub.choices.empty(), "A: Kim's second step, nothing sent");
+        key(a, dw4::pad_button::down, world.now);
         key(a, dw4::pad_button::a, world.now);
         world.run(0.1);
         check(world.hub.choices.size() == 1 && world.hub.choices[0].choice == w::ChoiceKind::join && world.hub.choices[0].wid == 7 &&
                   world.hub.choices[0].plan == refresh.plan,
-              "A: CHOICE join Kim's instance for the plan");
+              "Enter at: CHOICE join Kim's instance for the plan");
         check(world.run_until(5, [&] { return a.engine.gate_confirms == 1; }), "then the held press");
         check(world.run_until(5, [&] { return !world.hub.barrier_plans.empty(); }), "the departure's BARRIER");
         check(world.hub.barrier_plans[0] == refresh.plan, "the BARRIER names the plan");
@@ -1383,6 +1438,43 @@ void prompt_gate_form() {
         check(world.hub.choices[0].choice == w::ChoiceKind::join && world.hub.choices[0].wid == 8, "the first choosable row (Rin's)");
         check(world.run_until(5, [&] { return a.engine.gate_confirms == 1; }), "and the press");
     }
+    for (const bool any : {true, false}) {
+        // Protocol 55, DW4_ONLINE_AUTOCHOICE=travel: CHOICE 4 travel for the first row whose travel is choosable (Kim's row
+        // says "other quest", Rin's "busy": waits); none: as first (a join).
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        auto rows = prompt_rows();
+        rows.rows[0].travel = w::TravelState::other_quest;
+        rows.rows[1].travel = any ? w::TravelState::busy : w::TravelState::hub;
+        rows.rows[2].travel = w::TravelState::too_long;
+        world.hub.prompt = rows;
+        auto& a = at_gate(world, "lee", 2, [](SessionConfig& c) { c.auto_choice = AutoChoice::travel; });
+        a.input = press_a_at(a.session->tick() + 30);
+        check(world.run_until(5, [&] { return !world.hub.choices.empty(); }), "travel: answered");
+        check(any ? world.hub.choices[0].choice == w::ChoiceKind::travel && world.hub.choices[0].wid == 8
+                  : world.hub.choices[0].choice == w::ChoiceKind::join && world.hub.choices[0].wid == 7,
+              any ? "travel: CHOICE travel to Rin's row (the first whose travel is choosable)" : "travel: no row to travel to, a join (as first)");
+        check(world.run_until(5, [&] { return a.engine.gate_confirms == 1; }), "travel: and the press");
+    }
+    for (const bool any : {true, false}) {
+        // TR3, DW4_ONLINE_AUTOCHOICE=enter: the first row whose travel is choosable, answered through the second step's
+        // keys (A on the row, Down, A): CHOICE 1 join (*Enter at*) for that row, not CHOICE travel; none: as first.
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        auto rows = prompt_rows();
+        rows.rows[0].travel = w::TravelState::other_quest;
+        rows.rows[1].travel = any ? w::TravelState::now : w::TravelState::hub;
+        rows.rows[2].travel = w::TravelState::too_long;
+        world.hub.prompt = rows;
+        auto& a = at_gate(world, "lee", 2, [](SessionConfig& c) { c.auto_choice = AutoChoice::enter; });
+        a.input = press_a_at(a.session->tick() + 30);
+        check(world.run_until(5, [&] { return !world.hub.choices.empty(); }), "enter: answered");
+        check(world.hub.choices.size() == 1 && world.hub.choices[0].choice == w::ChoiceKind::join && world.hub.choices[0].wid == (any ? 8u : 7u),
+              any ? "enter: CHOICE join for Rin's row (the first whose travel is choosable), through its second step"
+                  : "enter: no row to travel to, a join (as first)");
+        check(!a.session->prompt(), "enter: the prompt closed");
+        check(world.run_until(5, [&] { return a.engine.gate_confirms == 1; }), "enter: and the press");
+    }
 }
 
 void prompt_loading_form() {
@@ -1449,6 +1541,8 @@ void prompt_loading_form() {
             check(world.run_until(5, [&] { return a.session->prompt().has_value(); }), "the loading-screen form opened");
             if (!kim) key(a, dw4::pad_button::down, world.now);
             key(a, dw4::pad_button::a, world.now);
+            key(a, dw4::pad_button::down, world.now); // (JT4: *Enter at*, the walk-in)
+            key(a, dw4::pad_button::a, world.now);
             const auto loading = a.session->overlay(world.now).loading;
             check(kim ? loading == "Joining Kim..." : loading.find("Joining") == std::string::npos,
                   kim ? "Kim's row: Joining Kim..." : "Rin's row (nobody here): no Joining line");
@@ -1466,6 +1560,245 @@ void prompt_loading_form() {
         world.run(0.5);
         check(!a.session->prompt(), "closed at the loss");
     }
+}
+
+// Round 026's JT4 (join design 1.3, 1.5): the prompt's second step. A on an
+// instance row opens *Go to <host>* (the travel, preselected) and *Enter at
+// <arrival place>* (the walk-in) in the same window; B goes back to the list;
+// a *Story not here yet* row opens by its travel with *Go to* only; a full
+// row never opens; a refresh keeps the step on its row with the row's new
+// travel words (a *Go to* that can no longer be chosen moves the cursor to
+// *Enter at*) and closes it when the row goes. The loading screen's boss
+// question after a travel ("Kim is in a boss fight. A: Wait  B: Enter at
+// ..."): A waits without a time limit and the question stays for B; B enters
+// where the player walked in; the relay's answers read "You entered at ..."
+// and "Kim was busy; you entered at ...". A walk-in's question names A and B
+// too.
+void prompt_travel_step() {
+    {
+        // The words of the travel's states and which rows open.
+        const std::pair<w::TravelState, std::string> words[] = {
+            {w::TravelState::now, ""},
+            {w::TravelState::boss_fight, "boss fight: waits"},
+            {w::TravelState::reconnecting, "reconnecting: waits"},
+            {w::TravelState::busy, "busy: waits"},
+            {w::TravelState::other_quest, "other quest"},
+            {w::TravelState::too_long, "too far to catch up"},
+            {w::TravelState::hub, "saving"}};
+        for (const auto& [state, word] : words) check(travel_word(state) == word, "travel word " + std::to_string(int(state)) + ": \"" + word + "\"");
+        w::OptionRow r;
+        r.state = w::RowState::story_not_here;
+        check(row_openable(r), "Story not here yet, travel now: opens");
+        r.travel = w::TravelState::hub;
+        check(!row_openable(r), "Story not here yet, travel saving: greyed");
+        r.state = w::RowState::joinable;
+        check(row_openable(r), "joinable, travel saving: opens (Enter at)");
+        r.state = w::RowState::full;
+        r.travel = w::TravelState::now;
+        check(!row_openable(r), "full: never");
+        r.state = w::RowState::host_away;
+        r.travel = w::TravelState::reconnecting;
+        check(row_openable(r), "host reconnecting, travel waits: opens (Go to only)");
+    }
+    {
+        // The gate form: the step, B back, Story not here yet, a full row, refreshes, then *Go to*: CHOICE travel.
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        auto rows = prompt_rows();
+        rows.rows[1].state = w::RowState::story_not_here;
+        world.hub.prompt = rows;
+        auto& a = at_gate(world, "lee", 2);
+        a.input = press_a_at(a.session->tick() + 30);
+        check(world.run_until(5, [&] { return a.session->prompt().has_value(); }), "step: the gate form opened");
+        const auto p = [&]() -> const PromptView& { return *a.session->prompt(); };
+        key(a, dw4::pad_button::a, world.now);
+        check(p().in_step() && p().step == 0 && p().cursor == 0 && p().step_cursor == 0, "step: A on Kim's row opens its step, Go to preselected");
+        check(p().step_header == "Kim's instance - Kim is in stag0101" && p().go_to == "Go to Kim" && p().go_to_choosable &&
+                  p().enter_at == "Enter at stag0101",
+              "step: \"Kim's instance - Kim is in ...\", \"Go to Kim\", \"Enter at ...\"");
+        key(a, dw4::pad_button::down, world.now);
+        check(p().step_cursor == 1 && p().step_moved, "step: down to Enter at");
+        key(a, dw4::pad_button::up, world.now);
+        check(p().step_cursor == 0, "step: up to Go to");
+        key(a, dw4::pad_button::b, world.now);
+        world.run(0.2);
+        check(a.session->prompt() && !p().in_step() && p().cursor == 0 && world.hub.choices.empty() && a.session->holding_press() &&
+                  a.engine.gate_confirms == 0,
+              "step: B back to the list (the cursor on Kim's row, nothing sent, the press still held)");
+        key(a, dw4::pad_button::down, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        check(p().in_step() && p().step == 1 && p().go_to == "Go to Rin" && p().enter_at.empty() && p().step_cursor == 0,
+              "step: Rin's Story not here yet row opens by its travel: Go to only");
+        key(a, dw4::pad_button::down, world.now);
+        check(p().step_cursor == 0, "step: no Enter at to move to");
+        key(a, dw4::pad_button::b, world.now);
+        key(a, dw4::pad_button::down, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        check(!p().in_step() && p().cursor == 2 && world.hub.choices.empty(), "step: Mo's full row does not open");
+        key(a, dw4::pad_button::up, world.now);
+        key(a, dw4::pad_button::up, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        check(p().in_step() && p().step == 0, "step: Kim's step again");
+        const auto refresh = [&](w::Options o) {
+            o.plan = world.hub.plans.back().plan;
+            o.flags = w::Options::refresh;
+            o.stage = "stag0101";
+            world.hub.send(2, w::Type::options, w::encode(o), world.now);
+            world.run(0.2);
+        };
+        auto boss = rows;
+        boss.rows[0].travel = w::TravelState::boss_fight;
+        refresh(boss);
+        check(p().in_step() && p().step == 0 && p().go_to == "Go to Kim (boss fight: waits)" && p().go_to_choosable && p().step_cursor == 0,
+              "step: a refresh keeps the step: \"Go to Kim (boss fight: waits)\", choosable");
+        auto saving = rows;
+        saving.rows[0].travel = w::TravelState::hub;
+        refresh(saving);
+        check(p().in_step() && p().go_to == "Go to Kim (saving)" && !p().go_to_choosable && p().step_cursor == 1,
+              "step: \"Go to Kim (saving)\" greyed, the cursor on Enter at");
+        key(a, dw4::pad_button::up, world.now);
+        check(p().step_cursor == 1, "step: the cursor never rests on the greyed Go to");
+        refresh(rows);
+        check(p().in_step() && p().go_to_choosable && p().step_cursor == 0, "step: Go to possible again: preselected again");
+        auto without = rows;
+        without.rows.erase(without.rows.begin());
+        refresh(without);
+        check(!p().in_step() && p().rows.size() == 2, "step: Kim's row gone: back to the list");
+        refresh(rows);
+        while (p().cursor != 0) key(a, dw4::pad_button::up, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        world.run(0.1);
+        check(world.hub.choices.size() == 1 && world.hub.choices[0].choice == w::ChoiceKind::travel && world.hub.choices[0].wid == 7 &&
+                  world.hub.choices[0].plan == world.hub.plans.back().plan,
+              "step: Go to: CHOICE travel to Kim's instance for the plan");
+        check(world.run_until(5, [&] { return a.engine.gate_confirms == 1; }), "step: then the held press");
+    }
+    // The loading-screen form: a travel's (and a walk-in's) boss question and the relay's answers.
+    struct Case {
+        const char* name;
+        bool travel, boss;
+        w::Notice notice;
+        std::string line, waiting, after_b, told;
+    };
+    for (const Case& k :
+         {Case{"travel, boss: B", true, true, w::Notice::went_alone, "Kim is in a boss fight. A: Wait  B: Enter at stag0101",
+               "Kim is in a boss fight. Waiting.  B: Enter at stag0101", "Entering at stag0101...", "You entered at stag0101."},
+          Case{"travel, busy", true, false, w::Notice::hold_expired, "", "", "", "Kim was busy; you entered at stag0101."},
+          Case{"walk-in, boss: B", false, true, w::Notice::went_alone, "Kim fights a boss. A: Wait  B: Go alone",
+               "Kim fights a boss. Waiting for the fight to end.  B: Go alone", "Going alone...", "You went alone."},
+          Case{"walk-in, busy", false, false, w::Notice::hold_expired, "", "", "", "The scene did not end in time; you play this stage on your own."}}) {
+        const std::string name = std::string("boss question, ") + k.name + ": ";
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        world.hub.prompt = prompt_rows();
+        world.hub.hold_choices = true;
+        auto& a = at_gate(world, "lee", 2, [](SessionConfig& c) { c.gate_form = false; });
+        a.input = press_a_at(a.session->tick() + 30);
+        check(world.run_until(5, [&] { return a.session->prompt().has_value(); }), name + "the loading-screen form opened");
+        key(a, dw4::pad_button::a, world.now);
+        if (!k.travel) key(a, dw4::pad_button::down, world.now);
+        key(a, dw4::pad_button::a, world.now);
+        world.run(0.2);
+        check(world.hub.choices.size() == 1 && world.hub.choices[0].choice == (k.travel ? w::ChoiceKind::travel : w::ChoiceKind::join),
+              name + (k.travel ? "CHOICE travel" : "CHOICE join"));
+        check(a.session->overlay(world.now).loading == "Joining Kim...", name + "\"Joining Kim...\"");
+        auto& m = world.hub.members[2];
+        if (k.boss) {
+            world.hub.send(2, w::Type::barrier_wait,
+                           w::encode(w::BarrierWait{m.parked->inst, w::WaitReason::boss_lock, 0, {"Kim"}, w::BarrierWait::choice_needed}), world.now);
+            world.run(0.2);
+            check(a.session->boss_choice() && a.session->overlay(world.now).boss_choice && a.session->overlay(world.now).loading == k.line,
+                  name + "\"" + k.line + "\"");
+            world.run(12.0);
+            check(a.session->mode() == Mode::parked && a.session->boss_choice(), name + "no five-second fallback while it asks");
+            key(a, dw4::pad_button::a, world.now);
+            world.run(0.2);
+            check(world.hub.boss_choices.size() == 1 && world.hub.boss_choices[0].choice == w::Choice::wait, name + "A: BARRIER_CHOICE wait");
+            check(a.session->boss_choice() && a.session->overlay(world.now).loading == k.waiting, name + "\"" + k.waiting + "\"");
+            world.run(12.0);
+            key(a, dw4::pad_button::a, world.now);
+            world.run(0.2);
+            check(a.session->mode() == Mode::parked && world.hub.boss_choices.size() == 1, name + "it waits on (no fallback, a second A sends nothing)");
+            key(a, dw4::pad_button::b, world.now);
+            world.run(0.2);
+            check(world.hub.boss_choices.size() == 2 && world.hub.boss_choices[1].choice == w::Choice::alone && !a.session->boss_choice() &&
+                      a.session->overlay(world.now).loading == k.after_b,
+                  name + "B: BARRIER_CHOICE alone, \"" + k.after_b + "\"");
+        }
+        (void)a.session->take_notices();
+        world.hub.next_notice = k.notice;
+        world.hub.next_names = {"Kim"};
+        world.hub.prompt_held.erase(2);
+        world.hub.decide(m, world.now);
+        check(world.run_until(5, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "plays stag0101");
+        check(has_notice(a.session->take_notices(), k.told), name + "told \"" + k.told + "\"");
+    }
+}
+
+// JT4 with the fake hub (join design 1.5 / 1.7, the notes' open point): a
+// travel into another stage. Kim plays stag0102; Lee takes the lobby's gate
+// to stag0101 and chooses *Go to Kim*: the relay joins him into Kim's
+// instance with spawn 0 while his BARRIER_OK keeps stag0101 (his own
+// fallback load); his engine loads stag0101, restores Kim's stag0102 and
+// both play it sealed (equal net fingerprints), no notice names a fallback,
+// and the two go on together through the next exit.
+void travel_other_stage() {
+    World world;
+    world.hub.co_arrival_hold = 0.2;
+    world.hub.suggested_delay = 4;
+    auto& a = world.add("kim", 1);
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}, {"stag0101", 40}}, fake::kExitButton);
+    check(world.run_until(15, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == Mode::solo; }), "travel: Kim plays stag0102 solo");
+    world.run(3);
+    auto rows = prompt_rows();
+    rows.rows.resize(1);
+    rows.rows[0].host_stage = "stag0102";
+    rows.rows[0].here = 0;
+    world.hub.prompt = rows;
+    world.hub.travel_to[7] = a.session->inst();
+    auto& b = at_gate(world, "lee", 2);
+    b.input = press_a_at(b.session->tick() + 30);
+    check(world.run_until(5, [&] { return b.session->prompt().has_value(); }), "travel: Lee's gate form opened");
+    key(b, dw4::pad_button::a, world.now);
+    check(b.session->prompt()->in_step() && b.session->prompt()->step_header == "Kim's instance - Kim is in stag0102" &&
+              b.session->prompt()->enter_at == "Enter at stag0101",
+          "travel: \"Kim's instance - Kim is in stag0102\", \"Enter at stag0101\"");
+    key(b, dw4::pad_button::a, world.now);
+    world.run(0.1);
+    check(world.hub.choices.size() == 1 && world.hub.choices[0].choice == w::ChoiceKind::travel, "travel: CHOICE travel");
+    check(world.run_until(30, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }), "travel: both sealed");
+    world.run(1);
+    print_log(world.hub);
+    check(b.engine.stage() == "stag0102" && b.engine.restores >= 1 && b.session->inst() == a.session->inst(),
+          "travel: Lee's engine restored Kim's stag0102 over its own stag0101 load, in Kim's instance");
+    std::optional<fake::Engine::Joined> ja, jb;
+    for (const auto& x : a.engine.joined)
+        if (x.slot == 1) ja = x;
+    for (const auto& x : b.engine.joined)
+        if (x.slot == 1) jb = x;
+    if (ja && jb) std::printf("  travel: JOIN stamped at %u, spawn %d / %d, applied at frame %llu (Kim) / %llu (Lee)\n", world.hub.last_join_tick, ja->spawn,
+                             jb->spawn, (unsigned long long)ja->frame, (unsigned long long)jb->frame);
+    check(ja && jb && ja->spawn == 0 && jb->spawn == 0 && ja->frame == jb->frame, "travel: the JOIN's spawn 0 (next to Kim), applied in the same step");
+    check(a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->own_slot() == 1, "travel: both present, Lee in slot 1");
+    const auto notices = b.session->take_notices();
+    check(!has_notice(notices, "on your own") && !has_notice(notices, "entered at") && !has_notice(notices, "went alone") &&
+              !has_notice(notices, "did not answer"),
+          "travel: no fallback notice for Lee");
+    const auto compared = world.hub.netfp_compared;
+    world.run(5);
+    check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared > compared, "travel: equal net fingerprints after the JOIN");
+    const auto tick = a.session->tick();
+    a.input = [tick](const fake::Client& c) -> std::uint32_t {
+        return c.engine.stage() == "stag0102" && c.session->tick() >= tick + 20 && c.session->tick() < tick + 28 ? fake::kExitButton : 0u;
+    };
+    check(world.run_until(20, [&] {
+        return a.engine.stage() == "dng101b1" && b.engine.stage() == "dng101b1" && a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed;
+    }), "travel: both go on to dng101b1 together, sealed");
+    const auto compared2 = world.hub.netfp_compared;
+    world.run(3);
+    check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared > compared2 && b.session->inst() == a.session->inst(),
+          "travel: one instance there, equal net fingerprints");
 }
 
 void world_session() {
@@ -1681,11 +2014,459 @@ void close_stopping_reconnects() {
     check(has_notice(b.session->take_notices(), "The server restarted. Back on your own story."), "B is told");
 }
 
+// Release 0.2.6: the chat in the world session (presentation only): a line
+// becomes CHAT_SEND, CHAT lines and the answers go into the log ring, a line
+// with no answer says "Not sent." after 5 s, the client's own refusals send
+// nothing, WORLD_NOTICE toasts are log lines too, an undecodable CHAT is
+// skipped, a waiting line goes again with its req after a reconnect.
+std::size_t chat_count(const Session& s, const std::string& text) {
+    std::size_t n = 0;
+    for (const auto& line : s.chat_log().lines())
+        if (chat::display(line) == text) ++n;
+    return n;
+}
+void chat_session() {
+    World world;
+    auto& b = guest_of_nine(world);
+    auto& s = *b.session;
+    using S = w::ChatSendChannel;
+    const auto answer = [&](std::uint32_t req, w::ChatResultCode code, std::uint32_t seconds = 0, std::string name = {}) {
+        world.hub.send(2, w::Type::chat_result, w::encode(w::ChatResult{req, code, seconds, std::move(name)}), world.now);
+    };
+    check(s.chat_context().in_instance && !s.chat_context().home && s.chat_label("") == "stag0101" && s.chat_label("/w kim ") == "To kim",
+          "the room of the instance's stage, the labels");
+    // A room line: CHAT_SEND say, the echo and CHAT_RESULT done; no "Not sent." later.
+    check(s.chat_enter("  hello   room ", world.now), "Enter sends");
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 1 && world.hub.chat_sends[0].first == 2 && world.hub.chat_sends[0].second.channel == S::say &&
+              world.hub.chat_sends[0].second.text == "hello room" && world.hub.chat_sends[0].second.target.empty(),
+          "CHAT_SEND say with the cleaned line");
+    const auto req0 = world.hub.chat_sends[0].second.req;
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::room, w::Chat::own, 2, "lee", "", "hello room"}), world.now);
+    answer(req0, w::ChatResultCode::done);
+    world.run(6.0);
+    check(chat_count(s, "lee: hello room") == 1 && chat_count(s, chat::kNotSent) == 0, "the echo in the log, answered");
+    // A whisper nobody can get: "kim is not available.".
+    check(s.chat_enter("/w Kim psst", world.now), "a whisper");
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 2 && world.hub.chat_sends[1].second == w::ChatSend{world.hub.chat_sends[1].second.req, S::whisper, "kim", "psst"} &&
+              world.hub.chat_sends[1].second.req != req0,
+          "CHAT_SEND whisper to kim with a new req");
+    answer(world.hub.chat_sends[1].second.req, w::ChatResultCode::not_available, 0, "kim");
+    world.run(0.2);
+    check(chat_count(s, "kim is not available.") == 1, "not available");
+    // No answer in 5 s: "Not sent." once; a late answer changes nothing.
+    check(s.chat_enter("/i team", world.now), "an instance line");
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 3 && world.hub.chat_sends[2].second.channel == S::instance && world.hub.chat_sends[2].second.text == "team",
+          "CHAT_SEND instance");
+    world.run(4.0);
+    check(chat_count(s, chat::kNotSent) == 0, "not yet after 4 s");
+    world.run(1.5);
+    check(chat_count(s, chat::kNotSent) == 1, "Not sent. after 5 s");
+    answer(world.hub.chat_sends[2].second.req, w::ChatResultCode::not_here);
+    world.run(0.2);
+    check(chat_count(s, chat::kNotSent) == 1 && chat_count(s, chat::kNotInInstance) == 0, "a late answer is dropped");
+    // A whisper from Ann, the reply, Tab's names.
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::whisper_from, w::Chat::friend_, 4, "Ann", "", "psst back"}), world.now);
+    world.run(0.2);
+    check(chat_count(s, "From Ann: psst back") == 1 && s.chat_context().last_whisperer == "Ann", "a whisper arrives");
+    check(s.chat_tab("/w a") == "/w Ann " && s.chat_tab("/w Ann ") == "/w Ann ", "Tab completes a name the chat introduced");
+    s.chat_tab_reset();
+    s.chat_enter("/r ok", world.now);
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 4 && world.hub.chat_sends[3].second.channel == S::whisper && world.hub.chat_sends[3].second.target == "ann" &&
+              world.hub.chat_sends[3].second.text == "ok",
+          "/r whispers to Ann");
+    answer(world.hub.chat_sends[3].second.req, w::ChatResultCode::done);
+    // Tab without a command: the channel (the room, Instance, the whisper partner Ann).
+    check(s.chat_tab("") == "" && s.chat_channel().channel == chat::Channel::instance, "Tab: Instance");
+    s.chat_tab("");
+    check(s.chat_channel() == chat::Current{chat::Channel::whisper, "ann"} && s.chat_label("") == "To ann", "Tab: To ann");
+    s.chat_tab("");
+    check(s.chat_channel() == chat::Current{}, "Tab: the room again");
+    // The client's own refusals send nothing.
+    check(s.chat_enter("/p hi", world.now) && s.chat_enter("5 \xE2\x82\xAC", world.now) && !s.chat_enter("   ", world.now), "local lines");
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 4 && chat_count(s, chat::kNotInParty) == 1 && chat_count(s, chat::kCharacters) == 1,
+          "a party line and an undrawable character send nothing");
+    // A mute's answer; a WORLD_NOTICE toast in the log too.
+    s.chat_enter("still here", world.now);
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 5, "the muted line goes out");
+    answer(world.hub.chat_sends[4].second.req, w::ChatResultCode::muted, 2520);
+    world.hub.send(2, w::Type::world_notice, w::encode(w::WorldNotice{w::NoticeKind::joined, 4, "Ann", 0, ""}), world.now);
+    world.run(0.2);
+    check(chat_count(s, "You're muted for 42 more minutes.") == 1, "muted");
+    check(has_notice(s.take_notices(), "Ann joined.") && chat_count(s, "Ann joined.") == 1, "the toast and its log line");
+    // An undecodable CHAT (channel 10) is skipped; the connection stays.
+    {
+        auto bad = w::encode(w::Chat{w::ChatChannel::notice, 0, 0, "", "", "x"});
+        bad[0] = 10;
+        world.hub.send(2, w::Type::chat, bad, world.now);
+        world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::notice, 0, 0, "", "", "Restart at 18:00."}), world.now);
+        world.run(0.3);
+        check(s.connected() && !s.closed() && chat_count(s, "Notice: Restart at 18:00.") == 1, "an undecodable CHAT is skipped, the next one shows");
+    }
+    // A line waiting for its answer goes again with its req after a reconnect.
+    s.chat_enter("/help", world.now);
+    world.run(0.1);
+    check(world.hub.chat_sends.size() == 6 && world.hub.chat_sends[5].second.channel == S::command && world.hub.chat_sends[5].second.text == "/help",
+          "a command line");
+    const auto help = world.hub.chat_sends[5].second;
+    world.hub.drop(2);
+    world.run(1.0);
+    check(s.wants_transport(), "B reconnects");
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(3, [&] { return world.hub.chat_sends.size() == 7; }), "the line goes again after the reconnect");
+    check(world.hub.chat_sends[6].second == help, "with the same req");
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::system, 0, 0, "", "", "Unknown command. Type /help."}), world.now);
+    answer(help.req, w::ChatResultCode::done);
+    world.run(6.0);
+    check(chat_count(s, chat::kNotSent) == 1 && chat_count(s, "Unknown command. Type /help.") == 1, "answered once, no second Not sent.");
+    // Offline: "Not sent." at once, nothing queued.
+    world.hub.drop(2);
+    world.run(0.3);
+    s.chat_enter("anyone?", world.now);
+    check(chat_count(s, chat::kNotSent) == 2 && world.hub.chat_sends.size() == 7, "offline: Not sent.");
+    // Addendum G: /g goes to Global (the line's channel stays); a Global line
+    // shows with its mark; [chat] global off drops arriving Global lines and
+    // refuses /g here, nothing sent.
+    world.run(1.0);
+    check(s.wants_transport(), "B reconnects for the Global lines");
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-3");
+    check(world.run_until(3, [&] { return s.connected(); }), "B is back");
+    const auto before = s.chat_channel();
+    check(s.chat_submit("/g Anyone selling a Gold Floppy?", world.now) == chat::Action::send && s.chat_channel() == before, "/g sends");
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 8 && world.hub.chat_sends[7].second.channel == S::global &&
+              world.hub.chat_sends[7].second.text == "Anyone selling a Gold Floppy?",
+          "CHAT_SEND global");
+    answer(world.hub.chat_sends[7].second.req, w::ChatResultCode::too_fast, 9);
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::global, 0, 6, "kim", "", "WTB Gold Floppy"}), world.now);
+    world.run(0.2);
+    check(chat_count(s, "You can write in Global chat again in 9 seconds.") == 1 && chat_count(s, "(G) kim: WTB Gold Floppy") == 1,
+          "Global's wait and a Global line");
+    s.set_chat_global(false);
+    check(s.chat_submit("/g hi", world.now) == chat::Action::local && chat_count(s, chat::kGlobalOff) == 1, "off: /g refused here");
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::global, 0, 6, "kim", "", "still selling"}), world.now);
+    world.run(0.2);
+    check(world.hub.chat_sends.size() == 8 && chat_count(s, "(G) kim: still selling") == 0 && s.connected(),
+          "off: nothing sent, the Global line dropped");
+    s.set_chat_global(true);
+    // CH4: the channel buttons and Y (the place, Instance when B's
+    // INSTANCE_INFO is back after the reconnect, the whisper partner ann),
+    // the card's Whisper, Block (a command line; the line's channel stays)
+    // and Report (REPORT reason 5 with no shared instance).
+    {
+        const auto list = s.chat_channels();
+        check(list.size() == (s.chat_context().in_instance ? 3u : 2u) && list.front() == chat::Current{} &&
+                  list.back() == chat::Current{chat::Channel::whisper, "ann"},
+              "the channel buttons: the place, (Instance,) To ann");
+        s.chat_set_channel(chat::Current{});
+        s.chat_cycle();
+        check(s.chat_channel() == list[1], "Y: the next button");
+        s.chat_whisper("Kim");
+        check(s.chat_channel() == chat::Current{chat::Channel::whisper, "kim"} && s.chat_label("") == "To kim" &&
+                  s.chat_context().whisper_partner == "Kim",
+              "Whisper: the line whispers to kim");
+        s.chat_whisper("no way");
+        check(s.chat_channel().whisper_to == "kim", "Whisper ignores a name the relay never has");
+        const std::size_t sends = world.hub.chat_sends.size();
+        check(s.chat_block("Kim", world.now) == chat::Action::send && s.chat_channel().whisper_to == "kim", "Block sends, the channel stays");
+        world.run(0.2);
+        check(world.hub.chat_sends.size() == sends + 1 && world.hub.chat_sends.back().second.channel == S::command &&
+                  world.hub.chat_sends.back().second.text == "/block kim",
+              "Block: CHAT_SEND command /block kim");
+        answer(world.hub.chat_sends.back().second.req, w::ChatResultCode::done);
+        const std::size_t reports = world.hub.reports.size();
+        check(s.chat_report(6) && !s.chat_report(s.member_id()), "Report: another member only");
+        world.run(0.2);
+        check(world.hub.reports.size() == reports + 1 && world.hub.reports.back().second.member == 6 &&
+                  world.hub.reports.back().second.reason == w::ReportReason::chat && world.hub.reports.back().second.wid == 0,
+              "REPORT member 6, reason 5, no shared instance");
+        s.chat_set_channel(chat::Current{});
+    }
+}
+
+// Release 0.2.6, the chat design's C4 (3: chat is presentation only): two
+// members sealed in one instance play the same pads twice, once with chat
+// lines both ways while they play (CHAT_SEND, the echo to both, CHAT_RESULT)
+// and once without. Every pass's ticks and net fingerprints are the same in
+// both runs, and the two machines agree at every tick (CH4S / CH4N play the
+// same on real clients in a solo instance).
+void chat_keeps_ticks() {
+    using Trace = std::vector<std::array<std::uint64_t, 4>>; // per pass: a's tick and fingerprint, b's
+    const auto play = [](bool chat, std::size_t& lines) {
+        World world;
+        auto& a = world.add("a", 1);
+        auto& b = world.add("b", 2);
+        co_arrive(world, a, b);
+        // (Pads by the tick alone: the same in both runs.)
+        a.input = [](const fake::Client& c) { return (c.session->tick() / 7) % 3 == 0 ? dw4::pad_button::a : 0u; };
+        b.input = [](const fake::Client& c) { return (c.session->tick() / 5) % 4 == 1 ? dw4::pad_button::b : 0u; };
+        Trace trace;
+        std::map<std::uint64_t, std::uint64_t> fa, fb;
+        std::size_t answered = 0;
+        for (int pass = 0; pass < int(12.0 / World::kPass); ++pass) {
+            if (chat && pass % 90 == 0) {
+                check(a.session->chat_enter("a line " + std::to_string(pass), world.now), "a's Enter sends");
+                check(b.session->chat_enter("/i b line " + std::to_string(pass), world.now), "b's Enter sends");
+            }
+            // The relay's part: every line echoed to both, then answered.
+            for (; answered < world.hub.chat_sends.size(); ++answered) {
+                const auto& [member, send] = world.hub.chat_sends[answered];
+                const auto channel = send.channel == w::ChatSendChannel::instance ? w::ChatChannel::instance : w::ChatChannel::room;
+                for (const std::uint32_t to : {1u, 2u})
+                    world.hub.send(to, w::Type::chat,
+                                   w::encode(w::Chat{channel, std::uint8_t(to == member ? w::Chat::own : 0), member, member == 1 ? "a" : "b", "",
+                                                     send.text}),
+                                   world.now);
+                world.hub.send(member, w::Type::chat_result, w::encode(w::ChatResult{send.req, w::ChatResultCode::done, 0, {}}), world.now);
+            }
+            world.run(World::kPass);
+            trace.push_back({a.session->tick(), a.engine.net_fingerprint(), b.session->tick(), b.engine.net_fingerprint()});
+            fa[a.session->tick()] = a.engine.net_fingerprint();
+            fb[b.session->tick()] = b.engine.net_fingerprint();
+        }
+        check(a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed, "both still sealed");
+        std::size_t common = 0;
+        for (const auto& [tick, fp] : fa)
+            if (const auto it = fb.find(tick); it != fb.end()) {
+                ++common;
+                check(it->second == fp, "a and b agree at tick " + std::to_string(tick));
+            }
+        check(common > 500, "a and b share ticks (" + std::to_string(common) + ")");
+        lines = world.hub.chat_sends.size();
+        for (const auto* c : {&a, &b})
+            check(chat_count(*c->session, chat::kNotSent) == 0, "every line answered");
+        return trace;
+    };
+    std::size_t with = 0, without = 0;
+    const Trace chatting = play(true, with);
+    const Trace quiet = play(false, without);
+    check(with >= 20 && without == 0, "lines in one run only (" + std::to_string(with) + ")");
+    check(chatting.size() == quiet.size() && chatting.back()[0] > 600, "the same passes, ticks played");
+    for (std::size_t i = 0; i < chatting.size(); ++i)
+        check(chatting[i] == quiet[i], "pass " + std::to_string(i) + ": the same ticks and fingerprints with and without chat (tick " +
+                                           std::to_string(chatting[i][0]) + ")");
+}
+
 // Round I1a's integration (W6, W7b): HOME for a member that leads its stage
 // group alone comes through JOIN_REQ home; the relay seals only J (HOME,
 // LEAD_FROM J + 1) and the member leads alone again after it. That one sealed
 // tick never filled the pacer's playout buffer (two waiting ticks), so the
 // member froze at J for good (W6: b in dng101b1 after a's gate disc).
+// Release 0.2.6's small party (the chat design 6, SEAMLESS.md 6.3): the
+// session keeps the relay's whole PARTY_STATE (also the connect's empty one,
+// replaced at every state), shows one invite at a time for its seconds,
+// answers it with PARTY_OP, sends leave, promote and remove, opens /p and the
+// Party channel in a party; MEMBER_INFO's relation 2 is the green tag's flag.
+void party_session() {
+    World world;
+    world.hub.party_at_connect = true;
+    auto& b = guest_of_nine(world);
+    auto& s = *b.session;
+    using K = w::PartyOpKind;
+    using R = w::PartyRow;
+    const auto state = [&](const w::PartyState& st) {
+        world.hub.send(2, w::Type::party_state, w::encode(st), world.now);
+        world.run(0.2);
+    };
+    const auto system = [&](const char* text) {
+        world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::system, 0, 0, "", "", text}), world.now);
+        world.run(0.2);
+    };
+    const auto last_op = [&] { return world.hub.party_ops.empty() ? w::PartyOp{} : world.hub.party_ops.back().second; };
+    check(!s.in_party() && s.party() == w::PartyState{} && !s.party_invite(world.now) && !s.party_leave(),
+          "the connect's empty state: no party, no invite, nothing to leave");
+    // Invite: by a typed name (lower case) and from the card; never oneself; an impossible name stays here.
+    check(s.party_invite_name("Kim", world.now) && s.party_invite_member(9) && !s.party_invite_member(2) &&
+              !s.party_invite_name("k!m", world.now),
+          "invite by name and from the card");
+    world.run(0.2);
+    check(world.hub.party_ops.size() == 2 && world.hub.party_ops[0] == std::make_pair(std::uint32_t(2), w::PartyOp{K::invite, 0, "kim"}) &&
+              world.hub.party_ops[1].second == w::PartyOp{K::invite, 9, ""} && chat_count(s, "k!m is not available.") == 1,
+          "PARTY_OP invite by name and by member; the impossible name answered here");
+    system("Invite sent.");
+    check(chat_count(s, "Invite sent.") == 1, "the relay's answer is a system line");
+    // An invite: the notice (who, 60 s) and its line in the log.
+    const std::string kim_line = "kim invites you to a party. Answer it in F1 > Online.";
+    state({0, {}, 11, 9, "kim", 1, 60});
+    const auto* invite = s.party_invite(world.now);
+    check(invite && invite->id == 11 && invite->from == 9 && Session::party_invite_text(*invite) == "kim invites you to a party." &&
+              chat_count(s, kim_line) == 1,
+          "the invite's notice and its line");
+    // The same invite again (another state): the relay's newer seconds, no second line.
+    state({0, {}, 11, 9, "kim", 1, 50});
+    check(chat_count(s, kim_line) == 1 && s.party_invite(world.now + 49.5) && !s.party_invite(world.now + 50.5), "the same invite again");
+    // B declines: PARTY_OP 3, the notice hides at once; a state the relay sent before the answer does not bring it back.
+    check(s.party_answer(false, world.now) && !s.party_invite(world.now) && !s.party_answer(true, world.now), "B declines");
+    world.run(0.2);
+    check(last_op() == w::PartyOp{K::decline, 11, ""}, "PARTY_OP decline 11");
+    state({0, {}, 11, 9, "kim", 1, 49});
+    check(!s.party_invite(world.now), "a state from before the answer does not show it again");
+    // Expiry: an invite nobody answers goes after its seconds; A then sends nothing.
+    state({0, {}, 12, 4, "ann", 2, 60});
+    invite = s.party_invite(world.now);
+    check(invite && invite->id == 12 && Session::party_invite_text(*invite) == "ann invites you to a party (2 members).", "an invite into a party of two");
+    const auto ops_before = world.hub.party_ops.size();
+    world.run(60.5);
+    check(!s.party_invite(world.now) && !s.party_answer(true, world.now) && world.hub.party_ops.size() == ops_before, "the invite ran out");
+    state({});
+    // A second invite waits at the relay and comes with the next state (one at a time).
+    state({0, {}, 13, 9, "kim", 1, 60});
+    check(s.party_invite(world.now) && s.party_invite(world.now)->id == 13 && chat_count(s, kim_line) == 2, "the next invite shows");
+    // A accepts: PARTY_OP 2; MEMBER_INFO 2 and the party's state; not the leader.
+    check(s.party_answer(true, world.now), "A accepts");
+    world.run(0.2);
+    check(last_op() == w::PartyOp{K::accept, 13, ""}, "PARTY_OP accept 13");
+    world.hub.send(2, w::Type::member_info, w::encode(w::MemberInfo{9, "kim", 5, w::MemberInfo::own_instance | w::MemberInfo::party}), world.now);
+    const w::PartyState three{77,
+                              {{9, "kim", "stag0101", 7, 5, 300, 450, R::leader | R::connected},
+                               {2, "lee", "stag0101", 7, 3, 100, 120, R::connected | R::you},
+                               {4, "ann", "stagml11", 0, 8, 90, 90, R::connected}},
+                              0, 0, "", 0, 0};
+    state(three);
+    check(s.in_party() && s.party() == three && !s.party_leader() && (s.member_flags(9) & w::MemberInfo::party) && !s.party_invite(world.now),
+          "in kim's party, the green tag's flag");
+    check(!s.party_promote(4) && !s.party_remove(4), "not the leader: no promote, no remove");
+    // /p and the Party channel.
+    check(s.chat_enter("/p  hi all", world.now), "/p in the party");
+    world.run(0.2);
+    check(world.hub.chat_sends.back().second.channel == w::ChatSendChannel::party && world.hub.chat_sends.back().second.text == "hi all",
+          "CHAT_SEND party");
+    s.chat_tab("");
+    s.chat_tab("");
+    check(s.chat_channel().channel == chat::Channel::party && s.chat_label("") == "Party", "Tab: Instance, then Party");
+    // The leader leaves: the relay's lines and state; the own row leads now.
+    system("kim left the party.");
+    system("lee leads the party now.");
+    world.hub.send(2, w::Type::member_info, w::encode(w::MemberInfo{9, "kim", 5, w::MemberInfo::own_instance}), world.now);
+    const w::PartyState led{77, {{2, "lee", "stag0101", 7, 3, 100, 120, R::leader | R::connected | R::you}, {4, "ann", "", 0, 8, 0, 0, 0}}, 0, 0, "", 0, 0};
+    state(led);
+    check(s.party_leader() && s.party().rows.size() == 2 && !(s.member_flags(9) & w::MemberInfo::party) && chat_count(s, "lee leads the party now.") == 1,
+          "the hand-over: the own row leads, kim's tag is plain again");
+    // Promote takes a connected row only; remove any other row; never the own.
+    check(!s.party_promote(4) && !s.party_promote(2) && !s.party_remove(2) && !s.party_remove(9), "promote offline, the own row, a stranger");
+    check(s.party_remove(4), "remove ann");
+    world.run(0.2);
+    check(last_op() == w::PartyOp{K::remove, 4, ""}, "PARTY_OP remove 4");
+    state({77, {{2, "lee", "stag0101", 7, 3, 100, 120, R::leader | R::connected | R::you}, {4, "ann", "stagml11", 0, 8, 90, 90, R::connected}}, 0, 0, "", 0, 0});
+    check(s.party_promote(4), "promote ann, connected again");
+    world.run(0.2);
+    check(last_op() == w::PartyOp{K::promote, 4, ""}, "PARTY_OP promote 4");
+    // Leave: PARTY_OP 4; the relay's line and the empty state end the Party channel.
+    check(s.party_leave(), "Leave");
+    world.run(0.2);
+    check(last_op() == w::PartyOp{K::leave, 0, ""}, "PARTY_OP leave");
+    system("You left the party.");
+    state({});
+    check(!s.in_party() && s.chat_channel() == chat::Current{} && !s.party_leave() && chat_count(s, "You left the party.") == 1,
+          "out of the party: back to the place's channel");
+    check(s.chat_enter("/p still?", world.now), "/p after the party");
+    world.run(0.2);
+    check(chat_count(s, chat::kNotInParty) == 1 && world.hub.chat_sends.back().second.text == "hi all", "/p outside a party sends nothing");
+    // Removed while the link was down: the reconnect's state replaces the whole party, and brings a new invite.
+    state(three);
+    check(s.in_party(), "in a party again");
+    world.hub.party_states[2] = w::PartyState{0, {}, 21, 4, "ann", 1, 30};
+    world.hub.drop(2);
+    world.run(1.0);
+    check(s.in_party() && s.wants_transport(), "the party stays while the link is down");
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return !s.in_party(); }), "the connect's state replaces the party");
+    check(s.party() == world.hub.party_states[2] && s.party_invite(world.now) && s.party_invite(world.now)->id == 21 && s.party_leave() == false,
+          "... and brings its open invite");
+    // The empty state at the next connect clears the invite too.
+    world.hub.party_states.erase(2);
+    world.hub.drop(2);
+    world.run(1.0);
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-3");
+    check(world.run_until(5, [&] { return !s.party_invite(world.now); }) && s.party() == w::PartyState{}, "an empty connect state ends the invite");
+    // Review fixes: a restarted relay numbers its invites from 1 again; the
+    // number answered last does not hide the next invite that carries it
+    // (a state without it, or the next WELCOME, forgets it).
+    state({0, {}, 3, 9, "kim", 1, 60});
+    check(s.party_answer(false, world.now) && !s.party_invite(world.now), "fix: kim's invite 3 declined");
+    state({0, {}, 3, 9, "kim", 1, 59});
+    check(!s.party_invite(world.now), "fix: ... a state from before the answer still does not show it");
+    state({});
+    state({0, {}, 3, 4, "ann", 1, 60});
+    check(s.party_invite(world.now) && s.party_invite(world.now)->from == 4, "fix: the next invite 3 (another relay run) shows");
+    check(s.party_answer(false, world.now), "fix: ann's invite 3 declined");
+    world.hub.party_states[2] = w::PartyState{0, {}, 3, 9, "kim", 1, 60};
+    world.hub.drop(2);
+    world.run(1.0);
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-4");
+    check(world.run_until(5, [&] { return s.party_invite(world.now) != nullptr; }) && s.party_invite(world.now)->from == 9,
+          "fix: after a reconnect the connect's invite 3 shows (the relay restarted)");
+    // A block of the inviter (the card's Block or /block: the relay's answer)
+    // hides the shown invite without a decline, also when a state or the
+    // reconnect's state brings it again; the unblock lets the next one show.
+    const auto ops_block = world.hub.party_ops.size();
+    system("You block kim now: neither of you sees the other's chat.");
+    world.run(0.2);
+    check(!s.party_invite(world.now) && world.hub.party_ops.size() == ops_block, "fix: blocking kim hides kim's invite, nothing sent");
+    state({0, {}, 3, 9, "kim", 1, 50});
+    check(!s.party_invite(world.now), "fix: ... a later state does not show it");
+    world.hub.drop(2);
+    world.run(1.0);
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-5");
+    world.run(1.0);
+    check(s.connected() && !s.party_invite(world.now), "fix: ... nor the reconnect's state");
+    state({0, {}, 4, 4, "ann", 1, 60});
+    check(s.party_invite(world.now) && s.party_invite(world.now)->from == 4, "fix: another player's invite shows");
+    check(s.party_answer(false, world.now), "fix: ann's invite 4 declined");
+    system("You no longer block Kim.");
+    state({0, {}, 5, 9, "kim", 1, 60});
+    check(s.party_invite(world.now) && s.party_invite(world.now)->id == 5, "fix: after the unblock kim's next invite shows");
+    world.hub.party_states.erase(2);
+    state({});
+    check(!s.party_invite(world.now) && s.party() == w::PartyState{}, "fix: back to no party, no invite");
+    // P2: the invites sent from here (the Party page's pending invites; the
+    // relay answers each in order) and the card's grey.
+    world.run(11.0);
+    check(s.party_sent(world.now).empty() && s.party_invite_grey(9, world.now).empty() && s.party_invite_grey(2, world.now) == "That's you.",
+          "P2: nothing sent; kim may be invited, oneself not");
+    check(s.party_invite_member(9, world.now), "P2: the card's invite");
+    world.run(0.2);
+    auto sent = s.party_sent(world.now);
+    check(sent.size() == 1 && sent[0].member == 9 && sent[0].name == "kim" && !sent[0].taken &&
+              s.party_invite_grey(9, world.now) == "Invite sent: waiting for an answer.",
+          "P2: sending; kim's Invite to party greyed");
+    system("Invite sent.");
+    sent = s.party_sent(world.now);
+    check(sent.size() == 1 && sent[0].taken && sent[0].until > world.now + 55, "P2: the relay took it (its 60 s)");
+    check(s.party_invite_name("Ann", world.now) && s.chat_enter("/invite Sam now", world.now), "P2: a typed invite, then /invite in the chat");
+    world.run(0.2);
+    system("ann is not available.");
+    system("Invite sent.");
+    sent = s.party_sent(world.now);
+    check(sent.size() == 2 && sent[0].name == "kim" && sent[1].name == "sam" && sent[1].taken, "P2: the refusal took ann's, the next answer sam's");
+    system("You already invited kim.");
+    system("kim joined the party.");
+    sent = s.party_sent(world.now);
+    check(sent.size() == 1 && sent[0].name == "sam", "P2: a stray answer changes nothing; kim joined");
+    system("Your invite to sam is closed.");
+    check(s.party_sent(world.now).empty(), "P2: sam's invite closed");
+    check(s.party_invite_member(4, world.now), "P2: an invite the relay never answers");
+    world.run(10.5);
+    check(s.party_sent(world.now).empty(), "P2: ... goes after 10 s");
+    const w::PartyState four{88,
+                             {{2, "lee", "stag0101", 7, 3, 100, 120, R::leader | R::connected | R::you},
+                              {9, "kim", "stag0101", 7, 5, 300, 450, R::connected},
+                              {4, "ann", "", 0, 8, 0, 0, 0},
+                              {6, "sam", "stagml11", 0, 2, 60, 60, R::connected}},
+                             0, 0, "", 0, 0};
+    state(four);
+    check(s.party_invite_grey(9, world.now) == "Already in your party." && s.party_invite_grey(12, world.now) == "Your party is full.",
+          "P2: a member greyed, a stranger greyed while the party is full");
+    world.hub.drop(2);
+    world.run(1.0);
+    check(s.party_invite_grey(12, world.now) == "Not connected to the server.", "P2: no link, no invite");
+}
+
 void solo_leader_home() {
     World world;
     world.hub.co_arrival_hold = 0.3;
@@ -2062,6 +2843,39 @@ void go_along_session() {
             check(b.engine.gos == 1, "and the GO runs");
 #endif
         }
+    }
+    {
+        // Release 0.2.6, the GM tools (GM3a): a STAFF event reaches both engines once, at its tick and the same frame, with its
+        // payload, and never waits behind a membership event (a GO the busy hook holds; development builds).
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        co_arrive(world, a, b);
+        world.run(3);
+        b.session->take_notices();
+#ifdef DW4_ONLINE_DEV
+        const auto busy_at = world.hub.stamp_test(2, w::TestHook::busy, 600);
+        const auto go_at = world.hub.stamp_go(2, "dng101b1", 0);
+#endif
+        const auto staff_at = world.hub.stamp_staff(2, 77, 1, {0, 10, 50, 2});
+#ifdef DW4_ONLINE_DEV
+        check(busy_at == staff_at && go_at == staff_at, "the busy hook, the GO and the STAFF event share their tick");
+#else
+        (void)staff_at;
+#endif
+        world.run(2);
+        check(a.engine.staff_calls.size() == 1 && b.engine.staff_calls.size() == 1, "the STAFF event reached both engines once");
+        const auto& sa = a.engine.staff_calls[0];
+        const auto& sb = b.engine.staff_calls[0];
+        check(sa.frame == sb.frame && sa.late == 0 && sb.late == 0, "at its tick, at the same frame on both machines");
+        check(sa.id == 77 && sa.slot == b.session->own_slot() && sa.op == 1 && sa.args == std::array<std::int32_t, 4>{0, 10, 50, 2} &&
+                  sb.id == 77 && sb.args == sa.args,
+              "with its id, slot, op and arguments");
+#ifdef DW4_ONLINE_DEV
+        check(a.engine.go_calls.empty() && b.engine.go_calls.empty(), "while the GO before it still waits");
+#endif
     }
     {
         // The offers, the notice, INTENT 4, the withdraw and the refusals.
@@ -2601,6 +3415,422 @@ void delay_table(bool print) {
         check(needed > 0 && needed <= with_playout, "the delay with the playout tick is enough");
     }
 }
+// Release 0.2.6, the name tags (owner decision 19.12, option A): the member
+// in each slot of the own stage group, as the session hands it to the labels
+// (Session::slot_member). Each INSTANCE_INFO row names the member's slot in
+// the receiver's stage group (0xFF: none); the session takes it only for a
+// present slot whose engine membership agrees: no JOIN, LEAVE, HOME or GO of
+// it waits or came after that INSTANCE_INFO, which names this engine's own
+// slot. A JOIN before the INSTANCE_INFO that names its slot is named by it;
+// the third member of a running group names the two before it; two JOINs
+// before one INSTANCE_INFO are both named; a held LEAVE never hands the
+// leaver's player to another member, nor does a slot freed and taken again
+// before the engine applied both; an INSTANCE_INFO whose own row names no
+// slot (a spectator's, a joiner's before its JOIN went out, one before the
+// link resumed) or that does not fit this engine names nobody; a reconnect
+// the relay does not resume keeps the own member in the own slot.
+void slot_names() {
+    constexpr int none = w::InstanceMember::no_slot;
+    using Row = std::pair<std::uint32_t, int>; // member, its slot in the receiver's stage group (none: 0xFF)
+    const auto shape = [](std::uint32_t member, w::BarrierOk& ok) {
+        if (ok.decision == w::Decision::dissolve) {
+            ok.owner = member;
+            ok.story_mode = w::StoryMode::replace;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = 1;
+        ok.owner = 1;
+        ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::auto_join;
+        if (member != 1) ok.story_mode = w::StoryMode::replace;
+    };
+    // INSTANCE_INFO of instance 7 to `to`: `group` in its stage group (flag 16) with their slots, `apart` elsewhere (0xFF).
+    const auto info = [](World& world, std::uint32_t to, const std::vector<Row>& group, const std::vector<std::uint32_t>& apart = {},
+                         w::Role role = w::Role::guest) {
+        w::InstanceInfo i;
+        i.wid = 7;
+        i.host = 1;
+        i.area = "death_valley";
+        for (const auto& [m, slot] : group) i.members.push_back({m, "stag0101", 5, std::uint8_t(1 | (m == 1 ? 8 : 0) | 16), std::uint8_t(slot)});
+        for (const auto m : apart) i.members.push_back({m, "stag0102", 5, std::uint8_t(1 | (m == 1 ? 8 : 0))});
+        i.taken = std::uint8_t(i.members.size());
+        i.role = to == 1 ? w::Role::host : role;
+        world.hub.send(to, w::Type::instance_info, w::encode(i), world.now);
+    };
+    const auto named = [](const fake::Client& c, int slot) { return c.session->slot_member(slot).value_or(0); };
+    const auto walk_in = [](fake::Client& c) { c.input = press_in({{"stagis10", 20}, {"stagml11", 100}}, fake::kExitButton); };
+    {
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = shape;
+        auto& a = world.add("kim", 1);
+        walk_in(a);
+        check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "names: A hosts instance 7");
+        info(world, 1, {{1, 0}});
+        world.run(0.3);
+        auto& b = world.add("lee", 2);
+        walk_in(b);
+        check(world.run_until(30, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "names: B joined A");
+        world.run(0.3);
+        check(b.session->own_slot() == 1 && named(a, 1) == 0 && named(b, 0) == 0 && named(a, 0) == 1 && named(b, 1) == 2,
+              "names: no INSTANCE_INFO names B's slot yet: A's slot 1 and B's slot 0 unknown, the own slots named");
+        // An INSTANCE_INFO whose own row names no slot (a spectator's, a link not resumed, a JOIN not sent yet) names nobody,
+        // nor does one that does not fit this engine (another member in the own slot, the own member in another slot).
+        info(world, 1, {{1, none}, {2, 1}});
+        info(world, 2, {{1, 0}, {2, none}}, {}, w::Role::spectator);
+        world.run(0.3);
+        check(named(a, 1) == 0 && named(b, 0) == 0, "names: an INSTANCE_INFO that names no own slot names nobody");
+        info(world, 1, {{1, 0}, {2, 0}});
+        info(world, 2, {{1, 1}, {2, 0}});
+        world.run(0.3);
+        check(named(a, 1) == 0 && named(b, 0) == 0, "names: an INSTANCE_INFO that does not fit the engine's slots names nobody");
+        info(world, 1, {{1, 0}, {2, 1}});
+        info(world, 2, {{1, 0}, {2, 1}});
+        world.run(0.3);
+        check(named(a, 1) == 2 && named(b, 0) == 1, "names: the JOIN came before the INSTANCE_INFO: that INSTANCE_INFO names the slot");
+        // C joins as the third member. The relay's INSTANCE_INFO once C holds its seat names C's slot 0xFF (its JOIN is not
+        // sealed yet), to C too (its own row); the next, after the JOIN went out, names every slot.
+        auto& c = world.add("sam", 3);
+        walk_in(c);
+        check(world.run_until(30, [&] { return c.session->wid() == 7; }), "names: C's BARRIER_OK (JOIN)");
+        info(world, 1, {{1, 0}, {2, 1}, {3, none}});
+        info(world, 2, {{1, 0}, {2, 1}, {3, none}});
+        info(world, 3, {{1, 0}, {2, 1}, {3, none}});
+        check(world.run_until(30, [&] {
+                  return a.session->present() == 0b111 && b.session->present() == 0b111 && c.session->present() == 0b111 &&
+                         c.session->mode() == Mode::sealed;
+              }),
+              "names: C joined");
+        world.run(0.3);
+        check(c.session->own_slot() == 2 && named(a, 2) == 0 && named(b, 2) == 0 && named(c, 0) == 0 && named(c, 1) == 0,
+              "names: no INSTANCE_INFO names C's slot or C's own slot yet: those slots unknown");
+        for (const std::uint32_t to : {1u, 2u, 3u}) info(world, to, {{1, 0}, {2, 1}, {3, 2}});
+        world.run(0.3);
+        check(named(c, 0) == 1 && named(c, 1) == 2 && named(c, 2) == 3,
+              "names: the third member names the two before it by their slots (before: the saves' names)");
+        check(named(a, 2) == 3 && named(a, 1) == 2 && named(b, 2) == 3 && named(b, 0) == 1, "names: A and B name C");
+        // C leaves while every engine holds membership events (a busy step); the relay's INSTANCE_INFO without C comes while
+        // the LEAVE waits: C's player keeps C's name until the LEAVE applies.
+        const auto busy_at = world.hub.stamp_test(2, w::TestHook::busy, 900);
+        check(world.run_until(10, [&] { return a.session->tick() > busy_at + 2 && b.session->tick() > busy_at + 2; }), "names: the busy steps began");
+        const auto leave_at = world.hub.stamp_leave(3);
+        world.hub.drop(3);
+        check(world.run_until(10, [&] { return a.session->tick() > leave_at + 2 && b.session->tick() > leave_at + 2; }), "names: the LEAVE's tick passed");
+        check(a.session->present() == 0b111 && b.session->present() == 0b111, "names: the LEAVE waits for the busy step's end");
+        info(world, 1, {{1, 0}, {2, 1}});
+        info(world, 2, {{1, 0}, {2, 1}});
+        world.run(0.3);
+        check(named(a, 2) == 3 && named(b, 2) == 3 && named(a, 1) == 2 && named(b, 0) == 1,
+              "names: while the LEAVE waits, nothing moves (the INSTANCE_INFO without C names nobody in slot 2)");
+        // Slot 2 freed and taken again: D walks in once the relay freed C's slot, while A and B still hold C's LEAVE. The relay's
+        // INSTANCE_INFO names D in slot 2 at once (as a relay that ran ahead would): until A and B applied both C's LEAVE and
+        // D's JOIN, slot 2 never takes D's name.
+        const auto inst = a.session->inst();
+        check(world.run_until(10, [&] { return !world.hub.instances[inst].slots.contains(2); }), "names: the relay freed slot 2");
+        auto& d = world.add("max", 4);
+        walk_in(d);
+        check(world.run_until(30, [&] { return d.session->wid() == 7; }), "names: D's BARRIER_OK (JOIN into slot 2)");
+        check(d.session->own_slot() == 2, "names: D takes the freed slot 2");
+        for (const std::uint32_t to : {1u, 2u, 4u}) info(world, to, {{1, 0}, {2, 1}, {4, 2}});
+        // (The engine's joins of slot 2 so far: C's. D's JOIN applies after C's LEAVE, maybe in the same step.)
+        const auto joins_of_2 = [](const fake::Client& x) {
+            return std::count_if(x.engine.joined.begin(), x.engine.joined.end(), [](const auto& j) { return j.slot == 2; });
+        };
+        const auto before_a = joins_of_2(a), before_b = joins_of_2(b);
+        bool wrong = false;
+        check(world.run_until(60, [&] {
+                  if ((joins_of_2(a) == before_a && named(a, 2) == 4) || (joins_of_2(b) == before_b && named(b, 2) == 4)) wrong = true;
+                  return joins_of_2(a) > before_a && joins_of_2(b) > before_b && d.session->mode() == Mode::sealed;
+              }),
+              "names: A and B applied C's LEAVE and D's JOIN");
+        check(!wrong, "names: slot 2 never named D before D's JOIN applied (C's player stood in it, or nobody)");
+        world.run(0.3);
+        for (const std::uint32_t to : {1u, 2u, 4u}) info(world, to, {{1, 0}, {2, 1}, {4, 2}});
+        world.run(0.3);
+        check(named(a, 2) == 4 && named(b, 2) == 4 && named(d, 0) == 1 && named(d, 1) == 2,
+              "names: the INSTANCE_INFO after D's JOIN names D in the reused slot, and D names A and B");
+        // A reconnect the relay does not resume, its WELCOME still naming the instance: B plays on apart, in slot 1.
+        world.hub.welcome_wid[2] = 7;
+        world.hub.wid_forgotten.insert(2);
+        world.hub.drop(2);
+        world.run(1.0);
+        b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+        world.run(1.0);
+        check(b.session->mode() == Mode::solo && b.session->wid() == 7 && b.session->own_slot() == 1, "names: B plays on apart in slot 1");
+        check(named(b, 1) == 2 && named(b, 0) == 0, "names: B's own member stays in its own slot (before: slot 0 took it)");
+    }
+    {
+        // Two JOINs before one INSTANCE_INFO: B and C walk into A's stage group one after the other, no INSTANCE_INFO in
+        // between; A's next one names both (before: two unknown slots stayed unknown).
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = shape;
+        auto& a = world.add("kim", 1);
+        walk_in(a);
+        check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "names 2: A hosts");
+        info(world, 1, {{1, 0}});
+        auto& b = world.add("lee", 2);
+        walk_in(b);
+        check(world.run_until(30, [&] { return a.session->present() == 0b11 && b.session->mode() == Mode::sealed; }), "names 2: B joined");
+        auto& c = world.add("sam", 3);
+        walk_in(c);
+        check(world.run_until(30, [&] { return a.session->present() == 0b111 && c.session->mode() == Mode::sealed; }), "names 2: C joined");
+        world.run(0.3);
+        check(named(a, 1) == 0 && named(a, 2) == 0, "names 2: no INSTANCE_INFO named them yet");
+        for (const std::uint32_t to : {1u, 2u, 3u}) info(world, to, {{1, 0}, {2, b.session->own_slot()}, {3, c.session->own_slot()}});
+        world.run(0.3);
+        check(named(a, b.session->own_slot()) == 2 && named(a, c.session->own_slot()) == 3 && named(b, 0) == 1 && named(c, 0) == 1,
+              "names 2: one INSTANCE_INFO after both JOINs names both slots");
+        check(named(b, c.session->own_slot()) == 3 && named(c, b.session->own_slot()) == 2, "names 2: B and C name each other");
+    }
+}
+// Release 0.2.6 (GM4): the GM ops' paths on the client. A hub's STAFF_OP goes
+// into the engine's staff queue and is answered after the step that applied
+// it; one that comes in a UI stage (stagIS*, the title) waits unanswered and
+// is answered moved once the stage group changed; one for another instance or
+// visit, while parked at a barrier, or into a field group never reaches the
+// engine and is answered moved; a sealed
+// group's STAFF event is answered by its target alone, and a resync's replay
+// of it answers nothing, while one the replay ran first is answered at the
+// resync's end (GM4's review); JOIN_REQ kind 4 seals J for a solo leader; an answer
+// made while the link is down goes after the next WELCOME.
+void staff_session() {
+    const auto applied = std::uint8_t(dw4::engine::StaffResult::applied);
+    const auto moved = std::uint8_t(dw4::engine::StaffResult::moved);
+    const auto dones = [](const fake::Hub& hub, std::uint32_t id) {
+        std::vector<std::pair<std::string, w::StaffDoneMsg>> out;
+        for (const auto& d : hub.staff_dones)
+            if (d.second.id == id) out.push_back(d);
+        return out;
+    };
+    const auto only = [&](const fake::Hub& hub, std::uint32_t id, const std::string& name, const w::StaffDoneMsg& want) {
+        const auto d = dones(hub, id);
+        return d.size() == 1 && d[0].first == name && d[0].second == want;
+    };
+    {
+        // The hub path. First the UI stage (the fake's start, stagis10, as the title).
+        World world;
+        auto& a = world.add("kim", 1);
+        check(world.run_until(5, [&] { return a.session->mode() == Mode::solo && a.session->hub(); }), "kim is in the title's hub group");
+        world.run(0.5);
+        world.hub.send_staff_op(1, 40, 6, {0, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(a.engine.staff_calls.empty() && dones(world.hub, 40).empty(), "an op in a UI stage waits, unanswered");
+        const auto title_inst = a.session->inst(), title_visit = a.session->visit();
+        a.input = press_in({{"stagis10", a.session->tick() + 20}}, fake::kExitButton);
+        check(world.run_until(5, [&] { return a.engine.stage() == "stagml11" && a.session->mode() == Mode::solo &&
+                                                    (a.session->inst() != title_inst || a.session->visit() != title_visit); }),
+              "kim goes on to the hub stagml11");
+        world.run(0.3);
+        check(a.engine.staff_calls.empty() && only(world.hub, 40, "kim", {40, moved, 0, 0}), "then it is answered moved, never applied");
+        const auto inst = a.session->inst(), visit = a.session->visit();
+        world.hub.send_staff_op(1, 41, 6, {7, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(a.engine.staff_calls.size() == 1 && a.engine.staff_calls[0].id == 41 && a.engine.staff_calls[0].slot == a.session->own_slot() &&
+                  a.engine.staff_calls[0].op == 6 && a.engine.staff_calls[0].args == std::array<std::int32_t, 4>{7, 0, 0, 0} &&
+                  a.engine.staff_calls[0].late == 0,
+              "the hub's STAFF_OP reached the engine once, with its id, slot, op and arguments");
+        check(only(world.hub, 41, "kim", {41, applied, 0, 7}), "answered applied once, after the step that applied it");
+        check(a.session->take_staff_applied().empty(), "GM4b: a presence op (6, heal) is not named in an upload");
+        world.hub.send_staff_op(1, 42, 6, {0, 0, 0, 0}, world.now, std::make_pair(inst, visit + 1));
+        world.hub.send_staff_op(1, 43, 6, {0, 0, 0, 0}, world.now, std::make_pair(inst + 100, visit));
+        world.run(0.5);
+        check(a.engine.staff_calls.size() == 1, "an op for another visit or instance never reaches the engine");
+        check(only(world.hub, 42, "kim", {42, moved, 0, 0}) && only(world.hub, 43, "kim", {43, moved, 0, 0}), "both are answered moved");
+        // An op that waits (the slot is not staff-safe) is answered when it applies; the link breaks meanwhile: the
+        // answer goes after the next WELCOME, once.
+        a.engine.staff_hold = true;
+        world.hub.send_staff_op(1, 44, 6, {3, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(a.engine.staff_calls.size() == 2 && dones(world.hub, 44).empty(), "a waiting op is not answered yet");
+        world.hub.drop(1);
+        world.run(0.5);
+        a.engine.staff_hold = false;
+        world.run(0.5);
+        check(a.session->mode() == Mode::solo && a.session->wants_transport() && dones(world.hub, 44).empty(),
+              "applied while the link is down: the answer waits");
+        a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+        check(world.run_until(5, [&] { return !dones(world.hub, 44).empty(); }), "the answer goes after the next WELCOME");
+        world.run(1.0);
+        check(only(world.hub, 44, "kim", {44, applied, 0, 3}), "applied, once");
+        // At a barrier (parked, the relay's answer not there yet) the hub's op is answered moved.
+        world.hub.answer_barriers = false;
+        a.input = press_in({{"stagml11", a.session->tick() + 20}}, fake::kExitButton);
+        check(world.run_until(5, [&] { return a.session->mode() == Mode::parked; }), "kim parks at the hub's exit");
+        const auto parked_inst = a.session->inst(), parked_visit = a.session->visit();
+        world.hub.send_staff_op(1, 45, 6, {0, 0, 0, 0}, world.now, std::make_pair(parked_inst, parked_visit));
+        world.run(0.3);
+        check(a.session->mode() == Mode::parked && a.engine.staff_calls.size() == 2 && only(world.hub, 45, "kim", {45, moved, 0, 0}),
+              "an op that reaches a parked member is answered moved, never applied");
+        world.hub.answer_barriers = true;
+    }
+    {
+        // A solo-led field group: STAFF_OP is answered moved (the group is logged); JOIN_REQ kind 4 seals J with the
+        // STAFF event, the leader leads alone again from J + 1.
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 4;
+        auto& b = guest_of_nine(world);
+        world.run(2.0);
+        check(b.session->mode() == Mode::solo && !b.session->hub(), "lee leads a field group alone");
+        world.hub.send_staff_op(2, 51, 6, {0, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(b.engine.staff_calls.empty() && only(world.hub, 51, "lee", {51, moved, 0, 0}),
+              "a STAFF_OP into a field group never reaches the engine and is answered moved");
+        const auto joins = world.hub.join_ats;
+        world.hub.ask_staff(2, 52, 4, {500, 0, 1, 0}, world.now);
+        check(world.run_until(10, [&] { return !dones(world.hub, 52).empty(); }), "the op of JOIN_REQ staff is answered");
+        check(world.hub.join_ats == joins + 1, "lee answered JOIN_AT");
+        check(b.engine.staff_calls.size() == 1 && b.engine.staff_calls[0].id == 52 && b.engine.staff_calls[0].late == 0,
+              "SEALED(J)'s STAFF event reached the engine at its tick");
+        check(only(world.hub, 52, "lee", {52, applied, 0, 500}), "answered applied");
+        check(b.session->take_staff_applied() == std::vector<std::uint32_t>{52}, "GM4b: the applied data op (4, bits) is named");
+        check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }), "lee leads alone again from J + 1");
+    }
+    {
+        // A sealed group: only the target answers; a resync replays the STAFF event and answers nothing.
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        co_arrive(world, a, b);
+        world.run(3);
+        world.hub.stamp_staff(2, 77, 1, {9, 10, 50, 2});
+        world.run(3);
+        check(a.engine.staff_calls.size() == 1 && b.engine.staff_calls.size() == 1, "the STAFF event reached both engines");
+        check(only(world.hub, 77, "lee", {77, applied, 0, 9}), "only its target answers, applied");
+        check(b.session->take_staff_applied() == std::vector<std::uint32_t>{77} && a.session->take_staff_applied().empty(),
+              "GM4b: only the target's uploads name it");
+        check(world.hub.netfp_mismatches == 0, "equal fingerprints");
+        b.engine.state_ ^= 0x55; // a desync on B's machine
+        world.run(2);
+        const auto restores = b.engine.restores;
+        world.hub.resync(2, world.now);
+        check(world.run_until(10, [&] { return b.engine.restores > restores && b.session->mode() == Mode::sealed; }), "B resynced");
+        check(b.engine.staff_calls.size() == 2, "the replay applied the STAFF event again");
+        world.run(3);
+        check(only(world.hub, 77, "lee", {77, applied, 0, 9}), "a replayed step answers nothing");
+        check(b.session->take_staff_applied() == std::vector<std::uint32_t>{77}, "GM4b: the replay's applied op is named again (kept once)");
+        check(world.hub.staff_dones.size() == 1, "no other answer");
+    }
+    {
+        // GM4's review: the relay stamps a resyncing member's op too. Its
+        // engine runs it first in the catch-up's replay; nobody else answers
+        // for the slot, so the resync's end does (from the engine's ring).
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        co_arrive(world, a, b);
+        world.run(3);
+        b.engine.state_ ^= 0x55; // a desync on B's machine
+        world.run(2);
+        const auto restores = b.engine.restores;
+        world.hub.state_pacing = 1.0; // (the sealed ticks go first, the stamped one among them)
+        world.hub.resync(2, world.now);
+        world.hub.stamp_staff(2, 78, 4, {500, 0, 0, 0});
+        check(world.run_until(10, [&] { return b.engine.restores > restores && b.session->mode() == Mode::sealed; }), "B resynced");
+        world.run(3);
+        check(b.engine.staff_calls.size() == 1 && b.engine.staff_calls[0].id == 78 && b.engine.staff_calls[0].replay,
+              "B's engine met the op first in the replay");
+        check(a.engine.staff_calls.size() == 1 && !a.engine.staff_calls[0].replay, "A's engine ran it live");
+        check(only(world.hub, 78, "lee", {78, applied, 0, 500}), "the resync's end answered it, once, as its target");
+        check(b.session->take_staff_applied() == std::vector<std::uint32_t>{78} && a.session->take_staff_applied().empty(),
+              "GM4b: the target's uploads name it once");
+        check(world.hub.staff_dones.size() == 1, "no other answer");
+        // A second resync replays it again: answered already, nothing more.
+        b.engine.state_ ^= 0x55;
+        world.run(2);
+        const auto restores2 = b.engine.restores;
+        world.hub.resync(2, world.now);
+        check(world.run_until(10, [&] { return b.engine.restores > restores2 && b.session->mode() == Mode::sealed; }), "B resynced again");
+        world.run(3);
+        check(world.hub.staff_dones.size() == 1, "a second resync answers nothing again");
+    }
+    const auto line_of = [](const fake::Hub& hub, const std::string& text) {
+        for (std::size_t i = 0; i < hub.log_lines.size(); ++i)
+            if (hub.log_lines[i].rfind(text, 0) == 0) return int(i);
+        return -1;
+    };
+    {
+        // The 0.2.6 security round (relay-1, 026_SECURITY_carry.md): a JOIN
+        // replaces the member's engine and its carry holds no staff part. The
+        // own slot's op that waits there goes back as STAFF_DONE moved at
+        // BARRIER_OK, before READY (the relay stamps it again in the new
+        // group); the fallback's engine holds none of it.
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "kim leads stag0101 alone");
+        world.run(3);
+        auto& b = world.add("lee", 2);
+        b.input = press_in({{"stagis10", 30}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo && b.session->hub(); }),
+              "lee is in the hub");
+        world.run(0.5);
+        b.engine.staff_hold = true;
+        world.hub.send_staff_op(2, 60, 4, {500, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(b.engine.staff_calls.size() == 1 && b.engine.staff_waiting_.size() == 1 && dones(world.hub, 60).empty(),
+              "lee's op waits in its engine (not staff-safe)");
+        b.input = press_in({{"stagml11", b.session->tick() + 20}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }),
+              "lee joins kim's stag0101");
+        check(only(world.hub, 60, "lee", {60, moved, 0, 0}), "the waiting op went back as moved, once");
+        const int handed = line_of(world.hub, "staff_done lee 60"), ready = line_of(world.hub, "ready lee");
+        check(handed >= 0 && ready > handed, "the moved went before lee's READY");
+        check(b.engine.staff_waiting_.empty() && b.engine.staff_calls.size() == 1 && b.session->take_staff_applied().empty(),
+              "nothing of it waits or applied on lee's side");
+        check(world.hub.netfp_mismatches == 0, "equal fingerprints");
+    }
+    {
+        // A co-arrival: lee's op waits in its hub engine when it leaves; at
+        // BARRIER_OK co_arrive it goes back as moved, once. A co-arrival has no
+        // catch-up (on_state's co_arrival branch: the base's load snapshot, a
+        // member from tick 0, the group sealed after every SNAPHASH), so an op
+        // the relay stamps for it while it waits for that state runs live on
+        // both engines and only lee answers it, once.
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
+        b.input = press_in({{"stagis10", 20}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo && b.session->hub(); }),
+              "lee is in the hub");
+        b.engine.staff_hold = true;
+        world.hub.send_staff_op(2, 61, 4, {300, 0, 0, 0}, world.now);
+        world.run(0.5);
+        check(b.engine.staff_waiting_.size() == 1 && dones(world.hub, 61).empty(), "lee's op waits in its engine");
+        check(world.run_until(10, [&] { return a.session->mode() == Mode::parked; }), "kim parks first (the base)");
+        b.input = press_in({{"stagml11", b.session->tick() + 10}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return b.session->mode() == Mode::waiting_state; }), "lee co-arrives and waits for the state");
+        check(only(world.hub, 61, "lee", {61, moved, 0, 0}), "the waiting op went back as moved at BARRIER_OK co_arrive, once");
+        b.engine.staff_hold = false;
+        world.hub.stamp_staff(2, 79, 4, {500, 0, 0, 0});
+        check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "both sealed");
+        world.run(3);
+        check(line_of(world.hub, "co-arrival kim + lee") >= 0, "a co-arrival");
+        check(b.engine.staff_calls.size() == 2 && b.engine.staff_calls[1].id == 79 && !b.engine.staff_calls[1].replay && a.engine.staff_calls.size() == 1 &&
+                  a.engine.staff_calls[0].id == 79 && !a.engine.staff_calls[0].replay,
+              "the op stamped for the co-arriver ran live on both engines (no catch-up)");
+        std::string answers;
+        for (const auto& d : world.hub.staff_dones)
+            answers += " " + d.first + ":" + std::to_string(d.second.id) + "/" + std::to_string(unsigned(d.second.result));
+        check(only(world.hub, 79, "lee", {79, applied, 0, 500}) && world.hub.staff_dones.size() == 2, "only lee answered it, once (" + answers + ")");
+        check(b.session->take_staff_applied() == std::vector<std::uint32_t>{79} && a.session->take_staff_applied().empty(),
+              "GM4b: the target's uploads name it once");
+        check(world.hub.netfp_mismatches == 0, "equal fingerprints");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2617,6 +3847,8 @@ int main(int argc, char** argv) {
     try {
         std::cout << "solo, join, fork\n";
         solo_join_fork();
+        std::cout << "travel JOIN: the spawn and the hold\n";
+        travel_join_hold();
         snapshot_ask();
         presence_tracks();
         presence2_tracks();
@@ -2652,8 +3884,14 @@ int main(int argc, char** argv) {
         room_story();
         std::cout << "world session\n";
         world_session();
+        std::cout << "world: the members in the slots (name tags)\n";
+        slot_names();
         std::cout << "world: the arrival prompt, gate form\n";
         prompt_gate_form();
+        std::cout << "world: the arrival prompt's second step (JT4)\n";
+        prompt_travel_step();
+        std::cout << "world: a travel into another stage (JT4)\n";
+        travel_other_stage();
         std::cout << "world: the arrival prompt, loading-screen form\n";
         prompt_loading_form();
         std::cout << "world: a restart's story key\n";
@@ -2667,6 +3905,13 @@ int main(int argc, char** argv) {
         ignore_home_hook();
         std::cout << "world: CLOSE stopping reconnects\n";
         close_stopping_reconnects();
+        std::cout << "world: the chat (release 0.2.6)\n";
+        chat_session();
+        chat_keeps_ticks();
+        std::cout << "world: the small party (release 0.2.6)\n";
+        party_session();
+        std::cout << "world: the GM ops' paths (release 0.2.6, GM4)\n";
+        staff_session();
         std::cout << "world: the barrier fallback\n";
         fallback_in_world();
         std::cout << "world: a kept leave, the host away, the end\n";

@@ -371,6 +371,11 @@ void ModelCtrlManager::release_subcommands(Engine& engine, ModelRam& ram) {
 }
 
 void ModelCtrlManager::select_sequence(Engine& engine, ModelRam& ram, std::string_view name) {
+    // (Far sounds: a sequence another model's update, a script, a strike or
+    // the quick panel starts is caused by those members; one of the model's
+    // own update is its own. Presentation, SEAMLESS.md 5.3.)
+    const auto& origin = engine.sound_origin();
+    ram.sound_members = origin.self && origin.index == ram.index && origin.model == ram.info_name ? std::uint8_t(0) : origin.members;
     // DW4_TRACE_SEQ=<model> logs that model's sequence changes (=* every
     // model's, to set beside the Dolphin S log of 8030E978).
     if (static const char* trace = std::getenv("DW4_TRACE_SEQ"); trace && (ram.info_name == trace || std::string_view(trace) == "*"))
@@ -848,6 +853,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ram.hitboxes.clear();
         ram.sounds.clear();
         ++ram.hitbox_generation;
+        ram.struck = 0;
+        ++ram.life;
         // beNDMWMdlPEBaseInfoWork (players and enemies, 803398B0) holds the
         // status work: _dispRamNoList, _dispPosNoList, _timerList,
         // _isFirstList, _downDataList and _upDataList (+0xF0..+0x10C) are
@@ -1421,6 +1428,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             } else if (start_alone) {
                 Packet sound;
                 sound.strings.emplace_back("CURSOR_NG");
+                const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index));
                 messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
             }
             finish();
@@ -1491,6 +1499,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             if (!run.bools.empty() && run.bools[0]) {
                 Packet sound;
                 sound.strings.emplace_back("CURSOR_NG");
+                const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index));
                 messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
             } else {
                 Packet status;
@@ -1996,10 +2005,17 @@ void ModelCtrlManager::update_slot(Engine& engine, int slot) {
     const auto count = std::size_t(std::upper_bound(first, update_order_.end(), slot,
                                                     [](int r, const UpdateEntry& e) { return r < e.rank; }) - first);
     const auto begin = std::size_t(first - update_order_.begin());
+    const bool follow = engine.scenes_scoped(); // (far sounds: the sounds and effects of a model's update are its own)
     for (std::size_t i = begin; i < begin + count && i < update_order_.size(); ++i) {
         const auto& entry = update_order_[i];
         auto& ram = *entry.ram;
         if (!ram.generated) continue;
+        std::optional<Engine::OriginScope> own_update;
+        if (follow) {
+            auto origin = sound_origin(ram);
+            origin.self = true;
+            own_update.emplace(engine, std::move(origin));
+        }
         // 8030CB2C: an erased model is removed on its next update (the
         // player's bit capsule and an item's name label went with the SQ_ERAS
         // start, player_erase_hook / item_erase_hook).
@@ -2371,6 +2387,7 @@ void ModelCtrlManager::update_effects(Engine& engine, ModelRam& ram, std::size_t
 void ModelCtrlManager::update_sounds(Engine& engine, ModelRam& ram, std::size_t count) {
     const float step = engine.system_step();
     auto* sound = engine.get<SoundManager>();
+    const bool follow = engine.scenes_scoped();
     static const bool trace = std::getenv("DW4_TRACE_SOUND") != nullptr;
     for (std::size_t i = 0; i < count && i < ram.sounds.size();) {
         auto& entry = ram.sounds[i];
@@ -2384,6 +2401,7 @@ void ModelCtrlManager::update_sounds(Engine& engine, ModelRam& ram, std::size_t 
         // (Online: a member's own copy of a window model plays its member's
         // sounds, SEAMLESS.md 5.3; an original's belong to the instance.)
         const SoundManager::OwnSounds own(sound, Engine::own_copy_slot(ram.info_name));
+        const Engine::OriginScope origin(engine, follow ? sound_origin(ram) : SoundOrigin{});
         const std::uint64_t id = sound ? sound->play_model_sound(engine, entry.name, type) : 0;
         if (trace)
             engine.log("sound subcommand " + entry.name + " of " + ram.info_name + "#" + std::to_string(ram.index) + " (delay " +
@@ -2703,6 +2721,7 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
         return;
     }
     std::string request = ram.ai_request;
+    int presser = -1; // the player a switch saw (far sounds)
     // 0x803085B4: 8031E238 on the named AITIMER (missing = expired; the end
     // against the 2^18 ns quantised clock with a strict '<').
     if (ai_timer_expired(ram, engine.time())) {
@@ -2762,6 +2781,7 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
             }
             const auto& o = target->node->matrix;
             goal = {o(3, 0), o(3, 1), o(3, 2)};
+            if (ram.info_name.starts_with("g_")) presser = target->index;
             if (!nearest) {
                 // 8031C158..8031C190: the chosen player's squared distance.
                 const float dx = m(3, 0) - o(3, 0), dy = m(3, 1) - o(3, 1), dz = m(3, 2) - o(3, 2);
@@ -2785,7 +2805,18 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
     ram.key_input = request == "SQ_WALK";
     ram.ai_request = request;
     if (request.empty() || request == "SQ_NONE") apply_control(engine, ram);
-    else if (request != ram.seq_name) select_sequence(engine, ram, request);
+    else if (request != ram.seq_name) {
+        // (Far sounds: a floor switch is pressed by the member on it, from the
+        // first commands of its sequence on, which select_sequence runs: what
+        // they open or move is that member's doing too.)
+        std::optional<Engine::OriginScope> pressed;
+        if (presser >= 0 && request.starts_with("SQ_SW") && engine.scenes_scoped()) {
+            auto origin = sound_origin(ram);
+            origin.members = std::uint8_t(1u << (presser & 3));
+            pressed.emplace(engine, std::move(origin));
+        }
+        select_sequence(engine, ram, request);
+    }
 }
 
 void ModelCtrlManager::update_enemy(Engine& engine, ModelRam& ram) {
@@ -2883,6 +2914,15 @@ bool ModelCtrlManager::hit_check(Engine& engine, ModelRam& ram, Packet& packet) 
     if (const auto* shooter = find(packet.string(0), packet.integer(1, -1)); shooter && shooter->is_player) trigger = shooter->index;
     {
         const Engine::TriggerScope scope(engine, trigger);
+        // (Far sounds: the hit is the shooting member's and happens to the
+        // target, a member's Digimon or another model.)
+        std::optional<Engine::OriginScope> strike;
+        if (engine.scenes_scoped()) {
+            auto origin = sound_origin(ram);
+            origin.members = std::uint8_t((ram.is_player ? 1u << (ram.index & 3) : 0u) | (trigger >= 0 ? 1u << (trigger & 3) : 0u));
+            if (trigger >= 0) ram.struck |= std::uint8_t(1u << (trigger & 3));
+            strike.emplace(engine, std::move(origin));
+        }
         // Seamless co-op: an NPC talk or a map recorder (the class
         // local_scene, the hit_n_* scripts) is the talking member's own scene
         // (SEAMLESS.md 5.3): its run, its demo works and its posts in that

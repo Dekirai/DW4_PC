@@ -2276,7 +2276,7 @@ checklist below is open.
   and Online panels as an overlay window "Second screen" over the game, off
   by default; F1 > Settings > Second screen > "Panels over the game"
   (`[screen2] overlay`) or its close button switch it. The Menu tab is
-  missing there: F1 is the menu. A PC player sees nothing new unless he
+  missing there: F1 is the menu. A PC player sees nothing new unless it
   turns it on (pictures below).
 - F1 > Settings > **Second screen**: on Android "Lower screen: Automatic /
   Off" (`[screen2] mode`) with what the device reports ("Now on display 4

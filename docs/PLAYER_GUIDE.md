@@ -34,6 +34,7 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [Controls](#controls)
 - [Controllers and button pictures](#controllers-and-button-pictures)
 - [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
+- [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Achievements](#achievements)
@@ -175,7 +176,8 @@ Details:
 
 ## Display and graphics
 
-**Display** (F1 > Settings; `[window]` in settings.ini):
+**Display** (F1 > Settings, on Android F1 > Display; `[window]` in
+settings.ini):
 
 - *Fullscreen* is borderless (also **F11**).
 - *Menu size*: the size of the port's menus (this menu, the first start's
@@ -184,6 +186,15 @@ Details:
   `auto` is written only once a size was chosen).
 - *Widescreen*: the 3D view fills wide windows at the original vertical field
   of view while the 2D layers stay 4:3 and full-screen fades stretch.
+- *Next level in the HUD*: under each player's level in the HUD a line
+  "Next LV: 21411" says how much EXP that player still needs for the next
+  level ("----" at level 999), in the game's own font and the colour of
+  "LV". *Online* (the default) shows it only while you play online, on every
+  panel of your instance with that player's own values; *Everywhere* shows it
+  offline, in couch co-op and on LAN too; *Off* never (`[hud] next_level`:
+  `off`, `online`, `everywhere`). It is only this PC's picture: members with
+  different choices play together as usual. The row is greyed if the game
+  font lacks a letter of the line (a damaged disc extract or a font mod).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off; the game
   always updates 60 times a second).
 - *Smooth motion*: above about 75 presents per second the picture blends
@@ -332,7 +343,7 @@ The game recognizes the controller in use and draws every button picture for
 it, in the game's own texts (the GameCube button symbols, the word START, the
 title's PRESS START) and in the port's menus and notices. The pictures follow
 the last device player 1 used (keyboard or controller) from the next frame on;
-in the character select every player's own lines show his own controller's
+in the character select every player's own lines show their own controller's
 pictures. F1 > Controls > *Button prompts* can fix one family instead. Each
 picture shows the button bound to that game button, so rebinding changes it.
 All pictures are drawn by the program itself (no console logos).
@@ -541,6 +552,86 @@ breaks and sells the start weapons; see [LAN and direct play](#lan-and-direct-pl
 by an older release whose recorded presses walked through these menus may
 replay differently; the game says so when it loads one.
 
+## The Appraisal Keeper: weapon fusion and loot boxes
+
+Since 0.2.6 the Appraisal Keeper opens a menu of three lines instead of his
+list at once: *Appraise an Item.* (as before), *Upgrade a Weapon.* and *Buy a
+Loot Box.* Both new things are additions of this port; the original game has
+neither. They work alone, in local co-op (the player who talks pays and
+receives), on LAN and online.
+
+**Weapon fusion.** Five weapons with the same name and the same letter become
+one weapon of the next letter: five Kamikiri Maru α become one Kamikiri Maru
+β. After ε the series goes on to the next weapon of the line: five Kamikiri
+Maru ε become one Kurogane Maru α. The new weapon takes the best +N and the
+best Mods of the five, and an equipped weapon among them stays equipped. The
+fee is half the new weapon's shop price, so a fusion never earns bits. The list
+shows how many of each weapon you hold (five are needed); the next window
+lists exactly which five go, and says before the question when a better +N or
+Mods of one of them is lost, or when none of your Digimon can hold the new
+weapon yet (then the cursor starts on *No, go back.*). Start weapons,
+signature weapons, unknown items and the last weapon of a line are never
+listed. Chips in a weapon are folder devices of their own and are never lost.
+Every form keeps a weapon it can use, as with Break and Sell.
+
+**Loot boxes.** A box costs **10,000 bits** and holds one thing. Bits only:
+the port never sells boxes for real money, and there are no timers, no
+limited boxes and no buying several at once. *Show the odds.* shows the whole
+table below before you pay, and the question's cursor starts on *No.*
+Before the money goes the keeper checks, whatever the box holds: 10,000 bits
+in hand (the bank does not count) and a free place in the Device Folder. With
+more than 8,999 X-Data the question warns that X-Data over 9,999 is lost.
+
+What is in it (out of 100 boxes):
+
+| Content | Chance |
+| --- | --- |
+| a weapon (10 lines, equally likely) | 35 |
+| a Mod Chip (15 families, equally likely) | 25 |
+| a Board (14 kinds, equally likely) | 20 |
+| X-Data: 200 (60 of 100), 500 (30) or 1,000 (10) | 12 |
+| a Core (3 lines, equally likely) | 8 |
+
+How good it is:
+
+| Luck | Chance | Weapon, Core | Board, chip |
+| --- | --- | --- | --- |
+| Normal | 60 | the base grade | the base grade |
+| Good | 28 | 1 grade better | the base grade |
+| Great | 10 | 2 grades better | 1 grade better |
+| Super | 2 | 3 grades better | 2 grades better, at most the last one |
+
+*Great!* and *Super!* are shown only when the grade really is higher.
+Mods (weapons and Cores): none 40, one 28, two 18, three 9, four 4, five 1 of
+100. +N (weapons, Cores, Boards): half of them have one, from +1 up to +100,
+but never above your level. Chips have no +N.
+
+The base grade follows the **highest level any of your Digimon's forms has**
+(switching forms changes nothing): weapons the best grade the weapon shop
+stocks at that level, at most grade 22 of 25 (grade 1 up to level 9, 7 at
+37-41, 10 at 52-60, 14 at 78-82, 18 at 98-102, 22 from 118); Cores two grades
+below the best your level can wear, at most grade 6 of 9; Boards α up to level
+112 and β from 113; chips α up to level 72 and β from 73. So a Board or a chip
+from a box is at most γ, and at most δ in the four RAM and Defence ROM families
+(they have five grades; ε is never in a box). The odds pages 3 and 4 show the
+four grades for your own character. Below level 60 the first page says that
+better things come with a higher level.
+
+**Your series.** The boxes are numbered (*Box No.*), and what box No. N holds
+depends only on your character (its ID and name), N and your highest level:
+the same box every time you get there. Loading an older save brings back the
+bits, the folder and the number together, so the next box is the same one
+again; a copy of your save on another PC goes on with the same series; every
+character, and every local player, has a series of its own. Online the server
+keeps the number with your character: a box opened and then lost by a crash
+before the next upload is the same box when you come back. The number is
+stored in three bytes of the save box that the original game never uses
+([SAVES.md](SAVES.md)).
+
+**Playing together.** The keeper's menu needs the same release on every
+machine: LAN version 47 and online protocol 55 (0.2.6). A 0.2.5 game is
+refused on LAN and gets "Update required" online.
+
 ## Saves
 
 The game saves like on the GameCube: in the save room, onto the memory card
@@ -737,7 +828,20 @@ colour of its HUD ring (red, blue, yellow, green). When the picture hides a
 player (a wall or a pillar between it and the camera) its tag turns faint, so
 it still shows where the player is. The text uses Windows' Segoe UI Bold
 (else Arial Bold, else the menu's font). Online, other players in your stage
-show their tags too.
+show their tags too, but never your own Digimon (auto and all act as others
+there). Online every other player's tag shows the account name, as chat, the
+Party page and the player card do (the name of the save only until the
+account name has come in), coloured by how you know the player: party members
+green, friends blue, staff gold, everyone else white. This holds for the
+players you play with in your own instance, also when you join a group that
+is already playing, as well as for those of other instances in your stage.
+For a moment while a player joins or leaves your group, its tag may show the
+name of its save, white, until the server has confirmed who stands where.
+The lines at the bottom of the screen that name another player of your group
+("Watching Kim", "Waiting for Kim", "Kim stays here unless asked along",
+"Kim is leaving this area - come along?") and the second screen's *Status* tab
+use the same names. Couch co-op and LAN keep the setting as it is and show
+the names of the saves.
 
 ## Discord Rich Presence
 
@@ -787,8 +891,8 @@ account screens over the title:
   Windows account in `saves/online`; no password is stored).
 - **Register:** user names have 3 to 20 letters, digits, `_` and `-`;
   passwords at least 10 characters; the e-mail address is optional and never
-  shown to other players (the server's staff can see it; password resets by
-  e-mail are not offered yet; the recovery code is the way back in). The
+  shown to other players (only the server's admins can see it; password resets
+  by e-mail are not offered yet; the recovery code is the way back in). The
   **recovery code** is shown once: write it down. An account can also be
   created on the server's website.
 - **Forgot the password?** sets a new password with the recovery code (and
@@ -817,14 +921,31 @@ keyboard), the keyboard and the mouse.
 
 **The server's website** (its address is in the notes of each release on the
 [Releases page](https://github.com/Dekirai/DW4_PC/releases); log in with the
-same account) keeps your friends
-(friend requests, the friends list with where they play, recently played
-with), blocked players, your online preferences and profile (public or
-private), the online achievements, your sessions, the cloud save (download or
-delete) and the deletion of the account. Its privacy page lists what the
-server stores and for how long. Friends are added there; the game has no
-friends list of its own yet (it marks a friend's instance in the arrival
-prompt).
+same account) shows the server's news, the patch notes of every release, the
+leaderboards, the online achievements, the open instances and the public
+profiles (`/u/<name>`: the online character with every form and its stats,
+Bits, Data, the gear and the cards). Signed in, it keeps your friends (friend
+requests, the friends list with where they play, recently played with), blocked
+players, your online preferences (who may whisper you, whose party invites you
+get, where you play is shown to whom, the default visibility), your profile,
+your sessions, the cloud save (download or delete) and the deletion of the
+account. Its privacy page lists what the server stores and for how long.
+Friends are added there; the game has no friends list of its own yet (it marks
+a friend's instance in the arrival prompt). F1 > Online (on the PC and in
+Android's menu, so on the Thor too) has **Open my profile** and
+**Leaderboards**: they
+open your profile page and the leaderboards in your browser (on the Thor its
+browser app), and the line below them shows the address, should no browser
+open.
+
+Your profile's switches are on *Account > Profile and privacy*: public or
+private (a private profile is never on a leaderboard, and visitors see only
+that it is private), listed on the leaderboards or not, and who sees your
+friends list (nobody, the default; your friends; everyone). *View as visitor*
+shows the profile as others see it. The leaderboards (Level, Achievement
+points, Story on Normal, Hard and Very Hard, Enemies defeated, Collection) list
+public profiles only, staff accounts not, and are read again about once a
+minute; staff can take a player off them.
 
 ### The world
 
@@ -848,28 +969,61 @@ asks which: while you confirm the gate's destination (or the return mat's
 *Yes*) it asks the server first and shows the rows over the gate's menu: each
 instance with its host, where the host is, *Here (n)* for players at the very
 stage you arrive in, its story point, ping and settings, and states such as
-*Boss fight* (choosing it waits for the fight's end), *Loading*, *Arriving
-now* (its players are on their way to that stage: you join them there),
+*Loading*, *Arriving now* (its players are on their way to that stage: you join them there),
 *Full* or *Story not here yet* (greyed). The cursor starts on the row the
 server suggests: a friend's instance, or one with players at your arrival
 stage; otherwise on **New instance**, with Left/Right choosing its visibility
-(*Public*, *Friends*, *Private*; remembered as your default). A chooses, X
-shows a row's members, B keeps you standing at the gate (the pictures are
-those of your controller). If the answer cannot come in time, the same prompt
-appears on the loading screen, with B taking you back to the lobby.
+(*Public*, *Friends*, *Private*; it starts on your default visibility and the
+choice counts for that instance only). You set the default yourself: *Default
+visibility* in the Online settings, or on the website's account page; it is
+*Public* unless you change it. A chooses, X shows a row's members, B keeps
+you standing at the gate (the pictures are those of your controller). If the
+answer cannot come in time, the same prompt appears on the loading screen,
+with B taking you back to the lobby.
+
+A on an instance asks where to enter, in the same window ("Kim's instance -
+Kim is in Ancient Ruins B2"):
+
+- **Go to Kim** (preselected, one more A): you appear right next to the host,
+  in whatever stage of the area the host is (also another field or a
+  dungeon's first floor than the one you walked into), behind the host where there is room,
+  else beside or in front, facing the same way, with the game's own entry
+  animation. While the host is in the air (a jump, a fall), talks to someone
+  or reads a recorder, or has no control (a warp, a scripted move), you wait
+  up to three seconds: you appear next to the host as soon as the host stands
+  again, else next to another player of that stage who stands, else at the
+  entrance of the host's stage. On a moving platform or in a narrow spot you
+  may appear on the host's own spot.
+- **Enter at <your stage>**: you start at the entrance of the stage you walked
+  into, as before (with the instance's players there, if any).
+- B goes back to the list. A *Story not here yet* row can be chosen too; it
+  offers only *Go to*.
+- When going to the host is not possible right now, the line says why:
+  *(reconnecting: waits)* and *(busy: waits)* can still be chosen and wait; *(other quest)*, *(too far to catch up)* and *(saving)*
+  are greyed, *Enter at* still works.
+- *Go to* reaches a field or a dungeon's first floor. A host on a dungeon's
+  second or later floor shows *(other quest)*: enter at your stage and walk
+  there, or use *Go along* (below).
+- A host who fights a boss where *Go to* reaches: you land right next to the
+  host in the running fight.
+- When you walk onto a boss's floor while its fight runs, you wait outside
+  the closed arena door until the fight ends, as in the original game; then
+  everyone stands in the arena.
+- When the host stays busy too long (a cutscene, a door) you enter at your
+  stage instead ("Kim was busy; you entered at Goblin Pass.").
 
 - Players who take the same gate within a few seconds of you arrive together
   (also two who both choose *New instance*), as far as the visibility each of
   you plays with lets the other in.
 - **Private stays private.** With *Private*, whether you choose it for the
-  new instance or it is your remembered default when you choose nothing (no
+  new instance or it is your default visibility when you choose nothing (no
   prompt came, or its answer got lost), you never land in anyone else's
   instance, not even a friend's: not with players who take the gate at the
   same moment, not in one that is just starting, not in one you would
   otherwise join automatically. Only a row you choose yourself in the prompt
   takes you into another player's instance.
 - **Friends means the host is your friend.** With *Friends*, whether you
-  choose it or it is your remembered default, you land only in an instance
+  choose it or it is your default visibility, you land only in an instance
   whose host is your friend (and nobody blocked either way). The other
   players in it, and others who take the gate with you, can be strangers to
   you. When several players take a gate at the same moment, who lands with
@@ -881,13 +1035,13 @@ appears on the loading screen, with B taking you back to the lobby.
   visibility and host it ("New instance (Public). View: Online menu").
 - Only instances whose visibility lets you in are listed (*Public*; *Friends*
   for the host's friends; *Private* for nobody else; a moderator sees every
-  instance in the prompt as his own choice, never in an automatic join).
+  instance in the prompt as their own choice, never in an automatic join).
 
 **Go along.** When members of your instance go into a dungeon while you are in
 a field, a line at the top asks "Kim went into Ancient Ruins B1. Go along?"
 for 20 s; the F1 menu's button opens the *Instance* page, whose *Go along* box
 sends you after them (to the floor where the first of them is, waiting while
-that floor is in a boss fight or loading) or closes the question. "Going
+that floor loads or plays a cutscene) or closes the question. "Going
 along..." follows; B on a loading screen that waits too long takes you back to
 the lobby (the host is asked "End the instance for everyone?" first).
 
@@ -896,11 +1050,11 @@ opens a player card: **Report** with a reason (griefing, cheating, name,
 other; "Report sent. Thank you.", a daily limit per player) for everyone, and
 for the host (and a moderator playing) **Remove** ("Remove Kim from your
 instance? They can't rejoin it for a while."): the removed player goes home on
-his own story and the instance is hidden from him for a while. Moderators work
+their own story and the instance is hidden from them for a while. Moderators work
 off the reports on the server's website (*Admin > Reports*).
 
 **The instance's story is its host's.** A guest plays the host's story (its
-chapter, quests and opened ways) with his own level, items, Bits and Digimon,
+chapter, quests and opened ways) with their own level, items, Bits and Digimon,
 and everybody's field progress counts for the host's story. Going home (the
 gate disc, an exit into the lobby, the game over, *Leave instance*) gives you
 your own story back ("Back on your own story."); the EXP, items and Bits you
@@ -908,23 +1062,24 @@ earned stay yours.
 
 **The Online menu** is the F1 menu's *Online* tab (View/Back on the pad, F1 on
 the keyboard; online it pauses nothing): the instance's host, its visibility
-(the host changes it with A; the members are told), the members with their
-stage, level and connection, and **Leave instance** ("Leave Kim's instance?
-You return to your lobby."; for the host "End the instance for everyone?").
-When the host leaves, is defeated or does not come back within a minute after
-losing the connection ("Kim lost the connection. Waiting for Kim..."), the
-instance ends for everyone ("Kim left. The instance ends.") and every member
-goes home. A host who comes back in time after a single drop plays on with
+(the host changes it with A, for this instance only; the members are told),
+the members with their stage, level and connection, and **Leave instance**
+("Leave Kim's instance? You return to your lobby."; for the host "End the
+instance for everyone?"). When the host leaves, is defeated or does not come
+back within a minute after losing the connection ("Kim lost the connection.
+Waiting for Kim..."), the instance ends for everyone ("Kim left. The instance
+ends.") and every member goes home.
+A host who comes back in time after a single drop plays on with
 the group. One whose connection keeps dropping gets less time to come back
-with each drop until he has played on long enough again (the countdown shows
-it), and if he still holds the others up he is set apart: he plays on in a
-stage instance of his own, still the host, and the instance goes on. So he
-cannot hold the others up for long. A host whose connection drops right as
+with each drop until they have played on long enough again (the countdown
+shows it), and if they still hold the others up they are set apart: they play
+on in a stage instance of their own, still the host, and the instance goes on.
+So no host can hold the others up for long. A host whose connection drops right as
 the group takes an exit gets the full minute: the others go on without
 waiting. The same goes for every member whose connection keeps stalling
 for a few seconds at a time: the stalls add up, and whoever holds the others
-up much longer than he plays along with them is set apart (he plays on alone
-in his stage and meets the others again at a stage change); a hiccup now and
+up much longer than they play along with them is set apart (and plays on
+alone in that stage, meeting the others again at a stage change); a hiccup now and
 then costs nothing. While the host's connection hangs, the others' game
 decides when a newcomer may join. **Go offline** saves the online character
 and returns to the title.
@@ -934,9 +1089,7 @@ the status window (START), NPC talks and the map recorders in fields and
 dungeons are the member's own - they open on that member's screen only (the
 others see "Kim is in the menu" or "Kim is talking" over the name tag), their
 sounds (the cursor, choosing, opening and closing) play on that member's
-machine only (since 0.2.4; before, these windows were silent online; a map
-recorder's own opening and closing and the strike that starts a talk are the
-stage's sounds, which everyone in the instance hears),
+machine only (since 0.2.4; before, these windows were silent online),
 several members can have their menus open at once, and they pause nothing:
 enemies, generators, the other members, timers and music run on, and a member
 in a menu stands still and can be hit. Only one NPC talk runs in a stage
@@ -944,9 +1097,246 @@ instance at a time, as in local co-op: while Kim talks, another member's NPC
 does not answer yet. An NPC's exchange trades with the talking member's own
 folders.
 
+**You hear what you see.** Online everyone can be anywhere in the stage, so
+what goes on around another member's Digimon is heard only while it is on
+your own screen or close to your own Digimon: its strikes, techniques, steps
+and voices, the enemies it fights, the switches it presses, the doors and
+lifts they move and the map recorders it reads. A sound fades in and out as
+its source comes into the picture and leaves it. Always heard: what your own
+Digimon does or what happens to it (also the far door your lever opens),
+whatever happens close to your Digimon (also behind the camera), what nobody
+set off (an enemy's own attack or roar, a torch, a cannon, a lift) unless it
+is nearer another member than you, your own windows, the music and the
+ambience, shared countdowns, and the scenes everyone watches. Alone in a stage
+you hear everything, as before. (Up to 0.2.5 all of it was heard across the
+whole stage.) Offline and in LAN sessions, where the players stay on one
+screen, nothing changes.
+
+### Chat
+
+Online (from release 0.2.6) you can chat with the other players. The chat is
+text only and never changes the game: typing never pauses anything, and
+your Digimon stands still while the input line is open.
+
+**Writing (PC keyboard).** Press **T** (the chat key, F1 > Settings > *Online
+chat* > *Chat key*) to
+open the input line at the left edge; the `/` on the keypad opens it with
+`/` typed. **Enter** sends (an empty line just closes), **Esc** closes and
+keeps what you typed for the next time. **Up** / **Down** bring back the last
+20 lines you sent, **PageUp** / **PageDown** and the mouse wheel scroll the
+box back, **Ctrl+V** pastes. While the line is open every key belongs to it
+(F1 and F11 still work); when it closes, the game waits until you let go of
+every key, so the Enter that sent a line never presses A. A line holds at most
+120 characters, and only the characters the game's own font can show.
+
+**Channels.** A plain line goes to the channel named in front of the input
+line; **Tab** switches it (the place, Instance, your last whisper partner).
+
+| Channel | Type | Who reads it |
+| --- | --- | --- |
+| Lobby | a plain line at home | everyone in the lobby |
+| Room (the stage's name) | a plain line elsewhere, or `/s text` | everyone on the same stage, in any instance; in a Private instance only its members |
+| Instance | `/i text` (`/i` alone makes it the line's channel) | your instance |
+| Whisper | `/w name text`, `/r text` replies to the last whisper | that player (pink) |
+| Global | `/g text` (also `/global`) | everyone online, wherever they are (orange, marked `(G)`); one line every 15 seconds |
+| Party | `/p text` | your party's members (see **Parties** below); outside a party: "You're not in a party." |
+
+Other lines that start with `/` are commands for the server: `/help` lists
+them. In a command, **Tab** completes a player's name.
+
+**Parties.** Up to four players form a party with a leader. Any member can
+invite: `/invite name` in the chat, **Invite to party** on a player's card (A
+on another member of your instance in F1 > Online, or on a player's line in
+the chat log, see **The player card**) or a name on the Party page. The
+card's button is greyed with the
+reason when the invite cannot go: the player is already in your party, your
+party is full, your invite to that player is still open, or there is no
+connection. The invited player sees "kim invites you to a party." at the top
+of the screen with a bar over its 60 seconds; F1 (View / Back on a
+controller) shows it first in **Online**, where A accepts and B declines, and
+an invite nobody answers counts as declined. Blocking the player who invites
+you closes that invite (for the other player it closes as if it ran out). A
+player who is offline, takes party invites from
+friends only (an online preference on the website), or has a block with you
+or with a member of your party answers "name is not available."; there is no
+other answer for these cases.
+
+The **Party** page (on the PC the Party section of F1 > Online, in
+Android's menu F1 > Online > Party, on the AYN Thor's lower screen the Party
+header at the top of the Chat tab) shows an open invite with Accept and
+Decline, the members in the order they joined with the leader marked, where
+each one is ("Offline" without a connection), their level and HP, the
+invites you sent that are still open, **Invite** by name and **Leave
+party**. The leader can **Promote** another member who is online (greyed for
+one who is offline) and **Remove** a member (in Android's menu: A on that
+member's row). Party members' name tags show green, and `/p` or the Party
+channel (the channel buttons, Tab) reaches the party. A leader who leaves,
+or is offline for a minute, hands the party to the member who has been in it
+longest. `/leave` leaves the party too. It ends when one member is left,
+when every member has been offline for 10 minutes, or when the server
+restarts. Going through the gate together as a party (following the leader,
+arriving as one group) comes in a later release.
+
+**With a controller.** No pad button is free during play, so the chat lives
+in the F1 menu: open it (View / Select, or the Thor's Back key) and go to
+**Online**: on the PC the **Chat** section of the Online tab, in Android's
+menu **Online > Chat** (the log, the channel and Write show while you play
+online). The page shows the chat log with the time of each line,
+the channel (on the PC the channel buttons; in Android's menu Left / Right),
+**Write** and the **quick phrases**. A on Write opens the chat's own
+on-screen keyboard: the D-pad moves, A types, X deletes, Y switches the
+capitals, START sends, B closes and keeps what you typed; its pages hold
+letters, symbols and accented letters (only characters the game's font can
+show). X on Write in Android's menu, or the **Quick phrases** entry (a
+button on the PC), lists 16 short lines ("Hello!",
+"Thanks!", "Need help?", "Follow me", ...); A sends one into the channel. You
+can change them in settings.ini (`[chat] phrase1` to `phrase16`; a phrase
+like `/g Anyone around?` goes to Global).
+
+**The player card.** A on another player's line in the chat log of the F1
+menu (above; a click on the PC, a tap in the Thor's Chat tab) opens that
+player's card; the box at the left edge only shows the lines and opens no
+card. On the card **Whisper** makes the
+channel a whisper to them, **Block** (after a question) hides each other's
+chat lines everywhere, **Report** sends a report with a reason, among them
+**Offensive chat**. The card of a player
+in your instance (F1 > Online, their row) has Whisper and Block too.
+
+**Blocks, reports and limits.** `/block name` does the same as the card's
+Block (the website's friends page has the same list): neither of you sees
+the other's lines in any channel, whispers and party invites included, and
+the blocked player is never told. `/unblock name` lifts it. A whisper that
+cannot arrive (the player is offline, the name is unknown, one of you blocks
+the other, or the player takes whispers only from friends or from nobody, an
+online preference on the website) always answers the same "name is not
+available.". `/report name` (or the card's Report with **Offensive chat**)
+lets the staff read that player's lines of the half hour before. Five lines
+can go at once, then one every 2 seconds ("You're sending too fast."), the
+same line at most twice in 30 seconds ("Please don't repeat yourself.");
+many refused lines within a minute mute you for 5 minutes. The server may
+show some words as dashes or refuse a line with them ("This word isn't
+allowed.").
+
+**Staff.** Staff names show gold. A moderator or admin can mute a player:
+"You're muted for 10 more minutes." comes at once and at every login, and
+every line is refused with the time left, except whispers to staff (to ask
+about the mute) and commands. A staff warning is a gold line only you see.
+Notices (below) come from the server's admins.
+
+**On the AYN Thor.** The lower screen has a **Chat** tab ("Chat (3)" counts
+the new lines): the whole log (it never fades), the channel buttons, the
+quick phrases as buttons and a Write field; a tap on it opens Android's
+keyboard. While you type there your Digimon stands still, as with the
+chat line on the PC. With the box set to **Auto** (the Thor's default) the box on the
+upper screen then shows new lines only briefly. Without the lower screen
+(switched off, video out) the chat works as on the PC: F1 > Online > Chat
+with the pad, or a Bluetooth keyboard with T.
+
+**The box.** New lines show in the box at the left edge, above the first
+player's status panel (on a widescreen window it starts in the dark bar beside
+the picture). Each line stays 10 seconds and then fades; while you type or
+scroll the whole box shows, with up to 12 rows. Colours: Lobby and Room white,
+Instance light blue, Whisper pink, Global orange, the server's own lines grey,
+notices and warnings gold; names of staff show gold, friends blue. During
+movies and story scenes the box hides; the lines still come in. A whisper or
+party line you did not see (the box off, or it came during a scene and faded
+before the box was back) gets a small "2 new" marker at the box for 10
+seconds; opening the input line with **T** clears it (the line is in the box,
+PageUp scrolls back to older ones).
+
+**Notices.** A notice from the server's admins shows big across the screen,
+above your Digimon, over everything (also over F1), for a few seconds, and
+stays in the box as a gold line; several show one after the other.
+
+**Settings** (on the PC F1 > Settings > *Online chat*, in Android's menu
+F1 > Online > Chat; `[chat]` in settings.ini): the box on,
+auto (on, but brief while the Thor's lower screen shows the Chat tab),
+whispers and party only, or off; the line time (5 to 30 seconds or always);
+timestamps; name colours; hiding during scenes; the join and leave lines;
+Global chat on or off (off hides Global lines on this machine and refuses
+`/g`); the text size; on the PC the chat key. If the chat key is also bound
+to a control on the keyboard, online it opens the chat instead (F1 shows a
+note).
+
+The server keeps chat lines for 30 days, whispers included.
+
+### Staff
+
+A server's staff are its moderators and admins (an admin sets the role on
+the server's website). In the game they show with a gold *Staff* tag while
+they play in an instance, and their chat names are gold.
+
+**When staff change your character** (from release 0.2.6). The server holds
+your online character; staff can change it on the server's website or with a
+command. While you are in the world, what the running game can take (BITS,
+X-Data, HP and MP, a level, a reached form, skills and boosts, a device given
+or taken away, a disk count, a card) changes at once on every machine of your
+instance, and a grey line in the chat says what changed ("Staff changed your
+character: BITS 45,000 ..."); anything else (the name, the current form, the
+equipment, the story) comes at your next *Play* ("... More at your next
+Play."). Your saves meanwhile keep what you gain: nothing is lost and no save
+is refused. When staff want you to load a change now, the game leaves the
+world with "Staff changed your character. Press Play to load it."; press
+*Play*. A save your game could not send before a crash, made on an older
+version of your character than the server's, is kept in the `backups` folder
+of your online card and the server's character loads; the game tells you.
+"A moderator ended this instance." means staff closed the instance you were
+in; you go home.
+
+**For moderators and admins.** `/help` in the chat lists the commands your
+role may use; an unknown command and one your role may not use answer the
+same "Unknown command. Type /help.". Every staff command is written to the
+server's audit log.
+
+| Command | Role | What it does |
+| --- | --- | --- |
+| `/who name`, `/players`, `/info` | moderator | where a player is, who is online, the server's version and load |
+| `/remove name (reason)` | moderator | takes a player out of their instance to the lobby (removing the host ends the instance) |
+| `/kick name (minutes) (reason)` | moderator | closes a player's world connection and bars re-entry for a while |
+| `/ban name hours\|perm reason` | moderator | bans an account |
+| `/mute`, `/unmute`, `/warn` | moderator | the chat rules (a moderator's mute lasts at most 7 days by default, never for ever) |
+| `/gmlog (n)` | moderator | your last commands and what became of them |
+| `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
+| `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | full HP and MP in a running game, a step next to a player of your stage group, an item dropped in front of you |
+| `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
+
+The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
+what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
+without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
+its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
+and hyphens do not count).
+
+**Ranks** (from release 0.2.6). An admin acts on every account. A moderator
+acts on player accounts only: other moderators and admins only an admin can
+remove, kick, ban, lock, mute or take off the leaderboards ("Only admins can
+act on staff accounts."). What an admin set (a lock, a ban, a chat mute, a
+leaderboard exclusion, a flagged unlock) only an admin lifts or changes ("An
+admin set this, so only an admin can change it."); a moderator lifts what a
+moderator set and the server's own automatic mutes and flags. This stays so
+when the admin's account later loses the admin role. A moderator ends an
+instance, or removes its host, only while no other staff member plays in it
+("Staff play in this instance, so only an admin can end it."); the
+moderator's own seat does not count. A moderator changes no visibility of an
+instance another staff member hosts. A kick or ban of a player who hosts an
+instance ends that instance, as the host's own leaving does.
+
+In the arrival prompt staff see every instance with its visibility (Public,
+Friends, Private) and can choose it. On the server's website (*Admin*) staff
+find the accounts, the reports, the instances (end one, remove a member) and,
+for admins, the GM page (the same commands as forms) and the character editor
+(moderators may look at it, only admins change values; its *Check* shows what
+reaches the running game at once and what waits for the next *Play*). E-mail
+addresses are shown to admins only: a moderator finds an account by its user
+name or its account id, and an account page shows a moderator the instances of
+player accounts and of the moderator's own account only. Scripts that use the
+website's admin API sign in on the website: the game's login is not accepted
+there.
+
 ### Connection, logs and achievements
 
-While you play online, a small box in the lower left corner shows the ping
+While you play online, a small box in the lower left corner (in the upper
+left corner while the HUD shows the Next LV lines, below a quest's timer and
+name where the window has no room beside the picture) shows the ping
 (the network's round trip to the server) and, while others share your stage,
 the input delay: every member's input waits this many 60 Hz ticks so that all
 machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at
@@ -1003,9 +1393,10 @@ shown on the server's website with their rarity.
 
 ### Known limits
 
-- The instance browser (joining a friend wherever he is) and parties come
-  later; until then friends meet by taking the gate into the area of the
-  friend's instance (the arrival prompt lists it), or by arriving together.
+- The instance browser (joining a friend wherever that friend is) and a
+  party's travel together come later; until then friends meet by taking
+  the gate into the area of the friend's instance (the arrival prompt lists
+  it), or by arriving together.
   Friends are added on the server's website; the game has no friends list of
   its own yet.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
@@ -1017,7 +1408,7 @@ shown on the server's website with their rarity.
   part of the floor it shows.
 - Pits still darken every member's screen in the stage instance.
 - Story progress that guests make while the host reconnects is held and kept
-  only if he comes back; an instance that ends drops what was not saved yet.
+  only if the host comes back; an instance that ends drops what was not saved yet.
 - Nothing of the online play comes back into the local save; F1 > Saves >
   Cloud backup keeps one copy of the local save on the server.
 - Ghost figures appear only in the lobby stages; in the fields and dungeons
@@ -1211,10 +1602,11 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels`, `label_scale`, `label_numbers`; see [Name tags](#name-tags) |
+| `[hud]` | `overhead_labels`, `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`; see [Display and graphics](#display-and-graphics)) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box) |
+| `[chat]` | `box` (`on`, `auto`: the Thor's default, `whispers`, `off`), `fade` (seconds a line shows, 5-30; 0 = always), `timestamps`, `name_colours`, `hide_in_scenes`, `system_lines` (join and leave lines), `global` (Global chat), `scale` (text size in percent, 100-200), `key` (the chat key, default `T`), `phrase1` to `phrase16` (the quick phrases; empty: the default line); see [Chat](#chat) |
 | `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
 | `[overflow]` | No longer read (Data Overflow was removed); an old `npc` line stays in the file unused |
 | `[mods]` | `textures` (texture pack folder), `dump_textures`, `disabled` (mod ids) |

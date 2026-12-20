@@ -1,5 +1,7 @@
 #include "subwnd_windows.hpp"
 
+#include "dw4/engine/weapon_fusion.hpp"
+
 namespace dw4::engine {
 
 namespace subwnd {
@@ -411,18 +413,9 @@ struct SlotWindow : Window {
     // it now (journaled online like every load_common_now), and a new weapon
     // in hand is hung on the model with its sequence labels, the moveset (a
     // direct start's GENERATE, model_ctrl.cpp). The original never sends
-    // PLAYERARMS here: a port-only send.
-    void commit_weapons(Engine& engine, const std::string& before) {
-        auto* p = player_slot(engine);
-        auto* weapons = engine.get<WeaponManager>();
-        if (!p || !weapons) return;
-        for (const auto& weapon : p->weapons)
-            if (!weapon.empty() && !weapons->labels(weapon)) engine.load_common_now("_common/" + weapon + ".igb");
-        if (p->weapons[0].empty() || p->weapons[0] == before) return;
-        const Messenger::PortOnly port_only(engine.messenger());
-        Packet arms;
-        engine.messenger().send(engine, "PLAYERARMS", p->weapons[0], player, "GENERATE", arms);
-    }
+    // PLAYERARMS here: a port-only send. (load_hand_weapons, weapon_fusion.cpp:
+    // a fusion of an equipped weapon does the same.)
+    void commit_weapons(Engine& engine, const std::string& before) { load_hand_weapons(engine, player, before); }
     // Port (the quick equip): the stats with the chosen device in the first
     // socket or slot (as the Device Folder lists preview a folder device),
     // shown while the socket or slot cursor runs.

@@ -30,6 +30,8 @@
 // instance allows them), the host steps the engine, after_step() reports
 // (LOG, NETFP every 60 ticks, STATE, SPLIT, BARRIER). Catch-up steps run in
 // poll().
+#include "chat.hpp"
+#include "chat_page.hpp"
 #include "engine_link.hpp"
 #include "net_log.hpp"
 #include "net_stats.hpp"
@@ -58,8 +60,9 @@ namespace dw4::game::online {
 // Round I1b (19.24): development builds answer the arrival prompt without a
 // person (DW4_ONLINE_AUTOCHOICE): first = the first choosable row by 19.7.3's
 // order (New instance when none), new = New instance, cursor = the
-// preselection, back = B.
-enum class AutoChoice : std::uint8_t { none, first, new_instance, cursor, back };
+// preselection, back = B; travel (protocol 55) = *Go to <host>* of the first
+// row whose travel is choosable (CHOICE 4), else as first.
+enum class AutoChoice : std::uint8_t { none, first, new_instance, cursor, back, travel, enter };
 
 struct SessionConfig {
     std::string ticket;
@@ -206,8 +209,32 @@ struct PromptView {
     std::string notice_host;            // the host the notice names: kept through refreshes while no row of his is choosable
     int rtt_ms = -1;                    // the own round trip (the header's "Your ping"); -1 unknown
     double opened_at = 0;
+    // Round 026's JT4 (join design 1.3): A on an instance row opens its
+    // second step in the same window: *Go to <host>* (the travel, CHOICE 4)
+    // and *Enter at <arrival place>* (the walk-in, CHOICE 1); B goes back to
+    // the list. `step` is that row's index while it shows (-1: the list; the
+    // cursor stays on the row). The session fills the lines, also after a
+    // refresh: "Kim's instance - Kim is in Ancient Ruins B2", "Go to Kim" or
+    // with the travel's state "Go to Kim (boss fight: waits)", "Enter at
+    // Goblin Pass" (empty: the row's walk-in cannot be chosen, e.g. *Story
+    // not here yet*: only *Go to*). The cursor rests on a choosable line
+    // only; *Go to* is preselected when it can be chosen.
+    int step = -1;
+    std::size_t step_cursor = 0;        // 0 *Go to*, 1 *Enter at*
+    bool step_moved = false;            // the player moved it (a refresh keeps it)
+    std::string step_header, go_to, enter_at;
+    bool go_to_choosable = false;
     bool new_instance() const { return cursor >= rows.size(); }
+    bool in_step() const { return step >= 0; }
 };
+// JT4: the words of a row's travel in its *Go to* line: "" (possible now),
+// "boss fight: waits", "reconnecting: waits", "busy: waits", "other quest",
+// "too far to catch up", "saving".
+const char* travel_word(wire::TravelState state) noexcept;
+// A row opens its second step when its walk-in or its travel can be chosen
+// (a *Story not here yet* row by its travel alone); a full row never (the
+// seats are the travel's too).
+bool row_openable(const wire::OptionRow& row) noexcept;
 // Round I1b (docs/SEAMLESS.md 19.30.5-19.30.6): a go-along offer as this
 // member sees it (OFFER), with its notice.
 struct GoOffer {
@@ -272,6 +299,12 @@ public:
     double audio_ratio() const { return paces() ? pace_.ratio() : 1.0; }
     bool take_engine_replaced();
     std::vector<std::string> take_notices();
+    // Release 0.2.6 (GM4b): the ids of the own slot's staff ops the engine
+    // applied that are data ops (1-5, 7, 8, 13-17), live and replayed steps
+    // alike (a replay repeats an id: CharacterSync keeps each once), oldest
+    // first, since the last call (at most kStaffApplied, the oldest dropped).
+    // The online character's uploads name them (CharacterSync::staff_applied).
+    std::vector<std::uint32_t> take_staff_applied() { return std::exchange(staff_applied_, {}); }
     Overlay overlay(double now) const;
     const std::map<std::uint32_t, RemoteMember>& remote() const { return remote_; }
     // Name tags of room members outside the own instance, interpolated (and
@@ -286,6 +319,12 @@ public:
     // The relation flags of a member's last PRESENCE / MEMBER_INFO (wire::
     // MemberInfo: 1 friend, 2 party, 4 staff tag, 8 in the own instance).
     std::uint8_t member_flags(std::uint32_t member) const;
+    // Release 0.2.6 (the name tags): the member in a GameSystem slot of the
+    // own instance (nullopt: none known yet), and a member's account name as
+    // this session heard it (MEMBER_INFO, a notice, chat, the party; empty:
+    // not yet, unlike member_name's "Player N").
+    std::optional<std::uint32_t> slot_member(int slot) const;
+    std::string heard_name(std::uint32_t member) const;
     // Round I1a: the own instance as the relay last described it
     // (INSTANCE_INFO; wid 0 = home), and the instance this engine is in
     // (BARRIER_OK's wid; 0 = home).
@@ -390,6 +429,100 @@ public:
     // you."). The wid is the instance both share (0 when not). False when the
     // world session is not connected or the member is the own.
     bool report(std::uint32_t member, wire::ReportReason reason);
+
+    // ---- Release 0.2.6: the chat (the chat design 4-5; chat.hpp). Presentation
+    // only: never sealed, never near the engine's state or the fingerprints.
+    // The log: CHAT lines, the answers to the own lines (CHAT_RESULT as text,
+    // "Not sent." after kChatAnswerSeconds without one), the WORLD_NOTICE
+    // toasts as system lines, the client's own refusals.
+    const chat::Log& chat_log() const { return chat_log_; }
+    chat::Context chat_context() const;
+    // [chat] global (Addendum G): off refuses /g and drops arriving Global
+    // lines on this machine (the app sets it every frame).
+    void set_chat_global(bool on) { chat_global_ = on; }
+    const chat::Current& chat_channel() const { return chat_current_; }
+    // The input line's label for what is typed now ("Lobby", "Goblin Pass", "To kim").
+    std::string chat_label(std::string_view typed) const { return chat::label_of(typed, chat_context(), chat_current_); }
+    // Enter on a typed line: CHAT_SEND, a new channel for the line or a
+    // system line. False when there was nothing to do (an empty line).
+    bool chat_enter(std::string_view typed, double now);
+    // The same with what the line did (the input line: a send closes it, a
+    // prefix empties it, a refusal keeps the text for a fix).
+    chat::Action chat_submit(std::string_view typed, double now);
+    // Tab: a name in a "/command"'s first argument (again: the next one),
+    // else the next channel; returns the line. Any other key ends a run of
+    // Tabs (chat_tab_reset).
+    std::string chat_tab(std::string_view typed);
+    void chat_tab_reset() { chat_tab_ = {}; }
+    // The names this session heard (MEMBER_INFO, WORLD_NOTICE, CHAT), the own left out.
+    std::vector<std::string> chat_names() const;
+    static constexpr double kChatAnswerSeconds = 5.0;
+    // CH4 (the pad's chat page, the Thor's Chat tab, chat_page.hpp): Y and
+    // the channel buttons (the place's channel, Instance, the last whisper
+    // partner: chat::channels), the card's Whisper (the line's channel is a
+    // whisper to `name` now), Block ("/block name" to the relay's command
+    // table) and Report (REPORT reason 5, offensive chat).
+    void chat_cycle() { chat_current_ = chat::cycle(chat_current_, chat_context()); }
+    void chat_set_channel(const chat::Current& current) { chat_current_ = current; }
+    std::vector<chat::Current> chat_channels() const { return chat::channels(chat_context()); }
+    void chat_whisper(std::string_view name);
+    chat::Action chat_block(std::string_view name, double now);
+    bool chat_report(std::uint32_t member) { return report(member, wire::ReportReason::chat); }
+
+    // ---- Release 0.2.6: the small party (the chat design 6; SEAMLESS.md 6.3
+    // "Round 026"; session_party.cpp). Relay memory and presentation only:
+    // nothing here reaches the engine, the fingerprints or the sealed record.
+    // Each PARTY_STATE replaces the whole state, the rows and the open invite
+    // (also the empty one every connect brings). The green name tags follow
+    // MEMBER_INFO's relation 2 (member_flags), not this state.
+    const wire::PartyState& party() const { return party_; }
+    bool in_party() const { return party_.party != 0; }
+    // The own row leads the party (Promote and Remove are the leader's).
+    bool party_leader() const;
+    // The open invite as the notice shows it: the relay's oldest one (one at
+    // a time; a second one waits at the relay and comes with the
+    // PARTY_STATE after this one is answered or has run out), from its
+    // arrival until its seconds have run out or it was answered here.
+    struct PartyInvite {
+        std::uint32_t id = 0, from = 0;
+        std::string from_name;
+        int size = 1;         // the members of the party it joins (1: the inviter is in none)
+        double shown_at = 0;  // the session clock when it came
+        double until = 0;     // ... and when it runs out (the relay's seconds left at its arrival)
+    };
+    const PartyInvite* party_invite(double now) const;
+    // "kim invites you to a party." ("... to a party (2 members).").
+    static std::string party_invite_text(const PartyInvite& invite);
+    // PARTY_OP. Invite: a member the relay introduced (the player card) or a
+    // typed name (a name the relay can never know answers here as an
+    // unknown one does: "<name> is not available."); the shown invite's
+    // answer (A accept, B decline; it hides at once); Leave; the leader's
+    // Promote and Remove of a row. False when nothing went (no link, no
+    // party or invite, not the leader, not a row). The relay answers with
+    // CHAT system lines and a new PARTY_STATE.
+    bool party_invite_member(std::uint32_t member, double now = 0);
+    bool party_invite_name(std::string_view name, double now);
+    bool party_answer(bool accept, double now);
+    bool party_leave();
+    bool party_promote(std::uint32_t member);
+    bool party_remove(std::uint32_t member);
+    // P2: the invites this machine sent and the relay took ("Invite sent."),
+    // while they are open: the Party page's pending invites and the card's
+    // grey. The relay answers every invite in order with one system line
+    // (`World/Party.cs`), so the oldest unanswered one takes the next answer;
+    // a refusal drops it, "Invite sent." keeps it for the invite's 60 s; the
+    // invited player's answer, the invite's end or the player joining ends it.
+    struct PartySent {
+        std::uint32_t member = 0; // 0: invited by a typed name
+        std::string name;         // as the relay names it in its answers (lower case when typed)
+        double until = 0;         // the session clock when it runs out
+        bool taken = false;       // the relay answered "Invite sent."
+    };
+    std::vector<PartySent> party_sent(double now) const;
+    // Why the player card's *Invite to party* would be refused now, as far as
+    // this machine knows (empty: it may go; the relay may still answer "not
+    // available" for a block, the preference or another party).
+    std::string party_invite_grey(std::uint32_t member, double now) const;
     // The own settings change (the Game Start's difficulty, Online > Settings).
     void set_own_settings(const wire::Settings& settings) { config_.own_settings = settings; }
     void send_heading(const std::string& stage, int point);
@@ -428,6 +561,12 @@ public:
     // first (Overlay::go_back_line), A there ends it, B keeps waiting
     // (19.30.7 step 4). True when the leave was sent.
     bool go_back_press(bool a, bool b);
+    // JT4: the loading screen's boss question (BARRIER_WAIT boss lock; the
+    // Overlay's boss_choice): A waits for the fight's end, B goes alone (a
+    // travel: enters where the player walked in). prompt_input reads these
+    // presses while no prompt is open; after A the question stays for B.
+    bool boss_choice() const { return boss_choice_; }
+    void boss_press(bool a, bool b);
     // The notices on screen now (newest first, at most three) and how long
     // the newest has been up (the half second before View focuses it).
     std::vector<const GoOffer*> go_notices(double now) const;
@@ -463,7 +602,8 @@ private:
     void withdraw_plan(std::uint16_t plan, const char* why);
     void on_options(const wire::Options& options, double now);
     void open_prompt(PromptForm form, const wire::Options& options, double now);
-    void answer_prompt(bool back, double now);
+    // A on a row sends CHOICE join, or travel (protocol 55: *Go to <host>*).
+    void answer_prompt(bool back, double now, bool travel = false);
     void close_prompt(const char* why);
     void auto_answer(double now);
     void prompt_lost(double now);
@@ -487,6 +627,7 @@ private:
     bool chosen_join_ = false;          // the arrival came from a row the player chose (the toasts)
     bool chosen_here_ = false;          // and that row had players at the arrival stage ("Joining <host>...", 19.5.3)
     std::string chosen_host_;
+    bool chosen_travel_ = false;        // JT4: the choice was *Go to <host>* (the boss line, the BARRIER_OK's notice)
 
     struct PendingEvent {
         std::uint32_t tick;
@@ -510,6 +651,21 @@ private:
     // A kept *Leave instance* wish goes out once the INTENT can (leave_instance).
     void send_pending_leave();
     void on_world_notice(const wire::WorldNotice& notice);
+    void on_world_notice_toasts(const wire::WorldNotice& notice);
+    // Release 0.2.6: the chat's frames, the answer timer, a line again after a reconnect.
+    void on_chat(const wire::Chat& m, double now);
+    void on_chat_result(const wire::ChatResult& m, double now);
+    void chat_system(std::string text, double now, bool toast = false);
+    void chat_timers(double now);
+    void chat_resend(double now);
+    // Release 0.2.6: the small party's PARTY_STATE and its PARTY_OPs.
+    void on_party_state(wire::PartyState m, double now);
+    bool party_send(wire::PartyOp op);
+    void party_sent_answer(const std::string& text, double now); // a relay system line
+    void party_block_line(std::string_view text, double now);     // the relay's /block and /unblock answers
+    bool party_blocked(std::uint32_t from, std::string_view from_name) const; // an invite's sender
+    void party_sent_prune(double now);
+    void set_member_flags(std::uint32_t member, std::uint8_t flags); // (traced when they change)
     // Round I1b (session_go.cpp): an OFFER; the notices' wait (each poll); a
     // GO refused; the step's GO events (one Engine::online_go per target);
     // a GO that expired; the own departure's barrier.
@@ -530,6 +686,27 @@ private:
     void on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t tick, wire::TickBody body, double now);
     void on_barrier_ok(const wire::BarrierOk& ok, double now);
     void on_state(wire::StateData state, double now);
+    // Release 0.2.6 (GM4, the GM design 3's lobby path): STAFF_OP into the
+    // engine's staff queue while the stage group is still that hub instance
+    // and visit, else STAFF_DONE moved.
+    void on_staff_op(const wire::StaffOpMsg& m);
+    bool staff_op_here(const wire::StaffOpMsg& m) const;
+    // The ops held in a UI stage: answered moved once the stage group changed.
+    void staff_held_check();
+    // The engine's finished staff ops: the own slot's go out as STAFF_DONE
+    // (`live`: after a live step, before a restore), a replayed step's are
+    // dropped; the own slot's applied data ops of both into staff_applied_.
+    // `why`: a trace suffix (the hand-back's " (hand back: join)").
+    void staff_results(bool live, const char* why = "");
+    // One own STAFF_DONE: now, or after the next WELCOME while the link is
+    // down; a final one (not moved) joins staff_answered_.
+    void staff_answer(const wire::StaffDoneMsg& done);
+    // GM4's review, a resync's end: the own slot's finished ops
+    // (EngineLink::staff_finished) that no answer of this session named. (A
+    // co-arrival has no catch-up: on_state's co_arrival branch starts it at
+    // tick 0 of the sealed group, its ops run live; a joiner's slot is absent
+    // until its JOIN, the relay stamps its ops after that.)
+    void staff_answer_finished();
     void lose_connection(double now);
     bool apply_events(bool replaying);
     std::array<PadSample, 4> pads_of(const wire::TickBody& body) const;
@@ -546,7 +723,15 @@ private:
     void join_toast(double now);
     void finish_resync(double now);
     void go_alone();
-    std::uint32_t roster_member_for(int slot) const;
+    // Release 0.2.6, the name tags (owner decision 19.12, option A): each
+    // other present slot takes the member INSTANCE_INFO's row names in it
+    // when the engine's membership of that slot agrees (name_slots); the
+    // claims of the newest INSTANCE_INFO (take_info_slots); the slots a
+    // membership event changes (membership_slots: JOIN, LEAVE, GO its slot,
+    // HOME its mask).
+    void name_slots();
+    void take_info_slots();
+    static std::uint8_t membership_slots(const wire::Event& e);
     void run_catch_up(double now);
     void send_input_ahead(const wire::WirePad& pad);
     // A pad for a tick the relay sealed already, sampled while a backlog runs
@@ -588,6 +773,9 @@ private:
     std::string slot_name(int slot) const;
     std::string host_name() const;
     std::string stage_title(std::string_view stage) const { return config_.stage_name ? config_.stage_name(stage) : std::string(stage); }
+    std::string floor_title(std::string_view stage) const { return config_.floor_name ? config_.floor_name(stage) : stage_title(stage); }
+    void fill_step(PromptView& v) const;
+    std::string boss_line() const;
     // Round J (6.13.4-6.13.5).
     void checkpoint_tick(double now);
     void upload_checkpoint();
@@ -625,6 +813,13 @@ private:
     bool hub_ = true;
     static constexpr std::uint32_t kNoMember = 0xFFFFFFFFu;
     std::array<std::uint32_t, 4> slot_members_{kNoMember, kNoMember, kNoMember, kNoMember}; // member id per slot
+    // The newest INSTANCE_INFO's member in each other slot of the own stage
+    // group (its rows' slots; kNoMember: none), and the slots it no longer
+    // speaks for: a JOIN, LEAVE, HOME or GO of the slot received after it, a
+    // barrier's new slots, a state's replayed ticks, a disagreement (each
+    // INSTANCE_INFO clears it). Names only: nothing the engine sees.
+    std::array<std::uint32_t, 4> info_slots_{kNoMember, kNoMember, kNoMember, kNoMember};
+    std::uint8_t info_stale_ = 0xF;
     std::map<std::uint32_t, wire::TickBody> ticks_; // sealed / live ticks not executed yet
     std::deque<PendingEvent> events_;
     std::array<PadSample, 4> last_pads_{};
@@ -655,7 +850,9 @@ private:
     std::string barrier_stage_;          // the BARRIER's target stage
     std::vector<std::uint8_t> own_carry_;
     std::string loading_;
-    bool boss_choice_ = false;
+    bool boss_choice_ = false;           // the relay holds the barrier for a boss fight: A wait, B alone
+    bool boss_wait_sent_ = false;        // A was sent (the question stays for B)
+    std::vector<std::string> boss_names_; // the BARRIER_WAIT's names
 
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
@@ -778,6 +975,49 @@ private:
     PresenceTracks tracks_;
     std::map<std::uint32_t, std::string> names_;
     std::vector<std::string> notices_;
+    // Release 0.2.6: the chat. A line waits for its CHAT_RESULT (req: a
+    // random start, then one up per line; the same req when it goes again
+    // after a reconnect).
+    struct ChatPending {
+        wire::ChatSend line;
+        double sent_at = 0;
+    };
+    chat::Log chat_log_;
+    chat::Current chat_current_;
+    chat::TabState chat_tab_;
+    std::vector<ChatPending> chat_pending_;
+    std::uint32_t chat_req_ = 0;
+    std::string chat_last_whisperer_, chat_whisper_partner_;
+    bool chat_global_ = true;
+    bool chat_resend_due_ = false; // a WELCOME after a reconnect: the waiting lines go again
+    // Release 0.2.6: the small party (the relay's last PARTY_STATE), the shown
+    // invite (id 0: none) and the last one answered here (a state the relay
+    // sent before the answer reached it does not show it again; forgotten at
+    // the next state without it and at every WELCOME: the relay numbers its
+    // invites from 1 again after a restart).
+    wire::PartyState party_;
+    PartyInvite party_invite_;
+    std::uint32_t party_answered_ = 0;
+    // The players this machine blocked in this session (the relay's answer to
+    // /block, lower case; its /unblock answer takes the name out): their
+    // invites are not shown (the relay keeps such an invite open until it runs
+    // out, and a reconnect's state brings it again).
+    std::vector<std::string> party_blocked_;
+    std::vector<PartySent> party_sent_; // P2: the invites sent from here, oldest first
+    // Release 0.2.6 (GM4): STAFF_DONE answers made while the link was down (the
+    // oldest dropped past kStaffUnsent), sent after the next WELCOME.
+    static constexpr std::size_t kStaffUnsent = 64;
+    std::vector<wire::StaffDoneMsg> staff_unsent_;
+    std::vector<wire::StaffOpMsg> staff_held_; // STAFF_OP that came in a UI stage (stagIS*), at most kStaffUnsent
+    bool staff_resend_due_ = false;
+    // GM4b: take_staff_applied's ids (nobody takes them without an online character).
+    static constexpr std::size_t kStaffApplied = 64;
+    std::vector<std::uint32_t> staff_applied_;
+    // GM4's review: the ids of the own final answers this session gave (live,
+    // held or at a resync's end; newest last, the oldest dropped past
+    // kStaffAnswered, more than the engine's ring of 16 holds).
+    static constexpr std::size_t kStaffAnswered = 64;
+    std::vector<std::uint32_t> staff_answered_;
     bool engine_replaced_ = false;
 
     // Network facts and the input latency (net_stats.hpp).

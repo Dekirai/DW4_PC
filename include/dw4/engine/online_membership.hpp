@@ -23,6 +23,14 @@ namespace dw4::engine {
 // joined forced on), its bit capsule (bit_chips[slot]) and its personal
 // session values. `record` is the host's copy of the member's 3,316-byte
 // card record (empty unless the client fills it; the engine ignores it).
+// 0.2.6 security round (relay-1, 026_SECURITY_carry.md): the carry holds
+// player bytes only, no staff part (the relay passes it on unread, so a staff
+// part would be the sender's word). An op still waiting in the member's
+// engine when a JOIN or a co-arrival replaces it is handed back as moved
+// (Engine::staff_hand_back); the relay stamps it again in the new group, and
+// a JOIN clears whatever staff state its slot still had. A carry with bytes
+// after the record (the int-026 layout with a staff part, or a forged one)
+// fails decode_carry: every engine drops that JOIN or co-arrival alike.
 struct PlayerCarry {
     GameSystem::PlayerSlot slot;
     GameSystem::BitChip chip;
@@ -61,7 +69,8 @@ struct BarrierResult {
 };
 
 // Byte layouts (StateArchive). The carry: the PlayerSlot and BitChip as the
-// stage snapshot writes them, the personal values, the record.
+// stage snapshot writes them, the personal values, the record, the staff
+// ring and waiting ops (version 45).
 std::vector<std::uint8_t> encode_carry(const PlayerCarry& carry);
 PlayerCarry decode_carry(std::span<const std::uint8_t> bytes); // throws on damaged data
 std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier);

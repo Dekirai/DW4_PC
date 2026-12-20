@@ -1,0 +1,110 @@
+#pragma once
+
+// "Next LV: <amount>" under each player's level in the HUD (0.2.6,
+// 026_NEXTLV_HUD_design.md). Presentation only, as the overhead labels: the
+// host builds the line after the step from GameSystem's player stats and the
+// presented draw list and inserts it into a copy of that list (present_scene),
+// right after the panel's level digits, so everything the original draws later
+// (windows, talks, fades) still covers it. It never sends a message, never
+// adds a TEXTCTL line or NUMBERCTRL RAM and never touches the engine's list:
+// tick state, save states, snapshots, STATEHASH and the wire stay as they are.
+//
+// The look (NL1, hidden 1280x960 runs in dng101b1, four players): the panel's
+// "LV" is part of its stpnlwn01 picture (LVShape), white at the top fading to
+// a light blue at the bottom, 9 HUD units high, its left edge 44 units left of
+// the panel's origin; the level digits (NUMBERCTRL lvnm, one RAM per slot,
+// node lvnm1..4) stand under it; under them the MP line bends down to y -55.
+// The band below, down to the screen's lower edge (y -80 from the panel), is
+// free: the line stands there, left-aligned with "LV", in the game's text font
+// (game_font.hpp) at the label's letter height, with the label's gradient. A
+// quick panel (L / R / Z) opens above the level row and never reaches it.
+
+#include "game_font.hpp"
+#include "next_level_mode.hpp"
+
+#include "dw4/engine/managers.hpp"
+#include "dw4/engine/scene_graph.hpp"
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dw4::game {
+
+// The status window's rule (subwnd.cpp, STWINFONT06 font071): the EXP still
+// needed, "----" at level 999, "0" when the EXP already passed the mark.
+std::string next_level_amount(const engine::GameSystem::Stats& stats);
+// "Next LV: " and the amount.
+std::string next_level_text(const engine::GameSystem::Stats& stats);
+// Every character a line can hold ("Next LV: ", the digits, "-").
+inline constexpr std::u16string_view kNextLevelGlyphs = u"Next LV: 0123456789-";
+
+// The capitals' box in a glyph cell of font00 (NL1, the dumped atlas: every
+// cell is 27 texels high; the ink of 'L' and 'N' covers texel rows 1..21 from
+// the cell's foot, the digits 1..22, 'e' and 'x' 1..16): the capitals' foot
+// and top as fractions of the cell's height.
+inline constexpr float kCapBottom = 1.0f / 27.0f, kCapTop = 22.0f / 27.0f;
+
+// The line's place and look in the panel's space (the level digits' node).
+struct NextLevelLook {
+    float left = -44.0f;          // x of the line's start ("LV"'s left edge)
+    float cap_top = -59.0f;       // y of the capitals' top
+    float cap_height = 9.0f;      // "LV"'s letter height
+    float max_width = 140.0f;     // a panel's room (panels stand 150 apart)
+    std::uint32_t top = 0xFFFFFFFFu;    // the label's colours (RGBA8 bytes in memory order: R, G, B, A)
+    std::uint32_t bottom = 0xFFFCE5D4u; // (212, 229, 252)
+    // The font's capital box in font units (NL1: the glyph cells of 'L', 'N'
+    // and the digits in font00): from the pen up to the capitals' top and
+    // down to their foot.
+    float font_cap_top = 0.0f, font_cap_bottom = 0.0f;
+    // Font units to panel units (0 before the font is known).
+    float scale() const;
+};
+
+// One line to insert right after the draw item of `anchor`.
+struct HudInsert {
+    const engine::Node* anchor{};
+    engine::DrawItem item;
+};
+
+// `in` with each insert placed directly after the first item drawn from its
+// anchor node, in the inserts' order; an insert whose anchor is not in `in`
+// is left out. `out` is replaced. Returns the number placed.
+std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,
+                                 std::vector<engine::DrawItem>& out);
+
+// The line's draw item for one panel: the anchor's (the level digits') state,
+// node, layer, order and placement, the font's texture, the gradient
+// colours, the anchor's fade carried by the modulation.
+engine::DrawItem next_level_item(const engine::DrawItem& anchor, const engine::GeometryData& line, const engine::FontImage& font,
+                                 const NextLevelLook& look);
+
+class NextLevelHud {
+public:
+    // The lines of the joined, ready players whose level digits are in `in`,
+    // inserted into `out` (a copy of `in`). False when no line is drawn (no
+    // font, a missing glyph, no anchor): `out` is then left as it was and the
+    // caller presents `in` unchanged.
+    bool add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out);
+    // The font's first missing character of the line's set (the F1 row's
+    // lock, one log line), checked whenever the font changes.
+    std::optional<char16_t> missing(const engine::Engine& engine);
+    // The last check's answer (the F1 menu has no engine; present_scene
+    // checks every picture, which costs nothing while the font stays).
+    std::optional<char16_t> known_missing() const { return missing_; }
+    const NextLevelLook& look() const { return look_; }
+
+private:
+    bool prepare(const engine::FontImage& font);
+    NextLevelLook look_;
+    const engine::FontImage* checked_ = nullptr;
+    const engine::Attribute* checked_binding_ = nullptr;
+    std::optional<char16_t> missing_;
+    std::array<GameTextLine, 4> lines_;
+    std::array<std::pair<std::u16string, float>, 4> squeeze_{}; // each slot's text and its squeeze
+    std::vector<HudInsert> inserts_;
+};
+
+} // namespace dw4::game

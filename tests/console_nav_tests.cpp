@@ -284,6 +284,20 @@ void modals() {
     d.nav.open_modal(ModalKind::capture, "b", 0, 0, d.t, d.buttons);
     out = d.tap(Button::b, rows);
     check(out.empty(), "a capture takes nothing (host_event binds it)");
+    d.nav.close_modal(d.buttons);
+    // CH4: the chat's keys modal: the D-pad moves the key cursor, A presses,
+    // X deletes, Y capitals, START sends, B closes; L1 / R1 do nothing.
+    d.nav.open_modal(ModalKind::keys, "chat.write", 50, 0, d.t, d.buttons);
+    out = d.tap(Button::left, rows);
+    check(out.size() == 1 && out[0].cmd == Cmd::key_move && out[0].dir == -1, "Left: key_move -1");
+    out = d.tap(Button::down, rows);
+    check(out.size() == 1 && out[0].cmd == Cmd::key_move && out[0].dir == 2, "Down: key_move +2");
+    out = d.tap(Button::a, rows);
+    check(has(out, Cmd::key_press) && !has(out, Cmd::modal_ok), "A presses the key at once");
+    check(has(d.tap(Button::x, rows), Cmd::key_erase) && has(d.tap(Button::y, rows), Cmd::key_shift), "X deletes, Y capitals");
+    out = d.tap(Button::r1, rows);
+    check(out.empty() && d.nav.category() == 0, "R1 does nothing in the keys");
+    check(has(d.tap(Button::start, rows), Cmd::modal_ok) && has(d.tap(Button::b, rows), Cmd::modal_cancel), "START sends, B closes");
 }
 
 void touch_mode_first_press() {

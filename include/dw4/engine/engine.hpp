@@ -163,6 +163,22 @@ private:
     bool made_ = false;
 };
 
+// Where the sounds started now come from and whose they are, for the output
+// of one machine (online, docs/SEAMLESS.md 5.3 "Far sounds"; SoundManager::
+// follow_sounds reads it). Presentation only: it goes along with the script
+// runs, demo works and posts of a step, but it is in no snapshot, tick state
+// or fingerprint and nothing in the simulation reads it. Empty (`own` false,
+// no place): the instance's, heard everywhere.
+struct SoundOrigin {
+    std::uint8_t members{}; // bit per member: it caused the sound, or the sound happens to it; its machine always plays it
+    bool own{};             // `members`' own window: no other machine plays it
+    bool self{};            // the update of `model` itself (Engine::OriginScope in ModelCtrlManager::update_slot)
+    int member = -1;        // the place: that member's Digimon, whichever it is now
+    std::string model;      // the place: this model (MODELCTRL info name and row)
+    int index = -1;
+    bool placed() const { return member >= 0 || !model.empty(); }
+};
+
 struct DeferredMessage {
     std::int64_t time{};
     std::string category;
@@ -182,6 +198,7 @@ struct DeferredMessage {
     // Online co-op: the member whose own window or scene posted it
     // (Engine::scene_scope, docs/SEAMLESS.md 5.3; -1 none, always offline).
     int scope = -1;
+    SoundOrigin origin; // presentation: whose sounds the delivery starts (not in the tick state)
 };
 
 class Messenger {
@@ -231,6 +248,8 @@ public:
     void set_trigger(int slot) { trigger_ = slot; }
     // The scene scope posts take (Engine::SceneScope).
     void set_scope(int slot) { scope_ = slot; }
+    // The sound origin posts take (Engine::OriginScope; presentation).
+    void follow_origin(const SoundOrigin* origin) { origin_ = origin; }
     // The tick state (tick_state.cpp): the deferred messages, the message
     // objects and the pause (the rows are topology).
     void tick_state(TickArchive& a);
@@ -239,6 +258,7 @@ public:
 private:
     int trigger_ = -1;
     int scope_ = -1;
+    const SoundOrigin* origin_{};
     bool modelling() const { return port_only_ == 0; }
     std::size_t dispatch(Engine& engine, std::string_view category, std::optional<std::string_view> name,
                          std::int32_t index, std::string_view command, Packet& packet, bool model);
@@ -297,6 +317,7 @@ struct DemoWork {
     std::size_t cursor{};
     int trigger = -1; // the trigger slot of the script run that started it (Engine::trigger_slot)
     int scope = -1;   // online: the member whose own scene started it (Engine::scene_scope, -1 none)
+    SoundOrigin origin; // presentation: whose sounds its records start (not in the tick state)
 };
 
 class DemoManager {
@@ -328,6 +349,8 @@ public:
     void set_trigger(int slot) { trigger_ = slot; }
     // The scene scope new works take (Engine::SceneScope).
     void set_scope(int slot) { scope_ = slot; }
+    // The sound origin new works take (Engine::OriginScope; presentation).
+    void follow_origin(const SoundOrigin* origin) { origin_ = origin; }
     // The tick state (tick_state.cpp): the running works. Between steps no
     // work is under construction; a work with a port record (the exit
     // port's) is not state-safe yet (has_port).
@@ -338,6 +361,7 @@ public:
 private:
     int trigger_ = -1;
     int scope_ = -1;
+    const SoundOrigin* origin_{};
     std::unique_ptr<DemoWork> current_;
     bool in_switch_{};
     std::vector<std::unique_ptr<DemoWork>> running_;
@@ -461,6 +485,11 @@ struct StageSnapshot {
     // slots' personal session values (all off / empty offline).
     OnlineRules online;
     std::array<std::optional<PersonalSession>, 4> personal;
+    // The loot boxes (0.2.6, FUSION_LOOTBOX D14): the Appraisal Keeper offers
+    // his old list (no new menu) until the next stage load. Set only by a
+    // restored 43 / 44 state, whose recorded presses met that list; a stage
+    // load clears it. Snapshot 45, at the end.
+    bool classic_keeper{};
 };
 
 // Save state files: a snapshot as bytes and back (throws on damaged or
@@ -469,6 +498,8 @@ struct StageSnapshot {
 // decoded into a running engine.
 std::vector<std::uint8_t> encode_snapshot(const StageSnapshot& snapshot, SnapshotForm form = SnapshotForm::raw);
 StageSnapshot decode_snapshot(std::span<const std::uint8_t> bytes);
+// The bytes an older release wrote (43 to the current version; tests).
+std::vector<std::uint8_t> encode_snapshot_as(const StageSnapshot& snapshot, std::uint32_t version);
 // The snapshot layout version (kSnapshotVersion; protocols follow it).
 std::uint32_t snapshot_version();
 
@@ -551,7 +582,38 @@ public:
     // Before a step (at the JOIN's tick, when joinable()): the member enters
     // the running stage at `entrance_point`'s point group (any species: its
     // packages load now), with SQ_ENTR, its HUD panels and its capsule.
-    void online_join_player(int slot, const PlayerCarry& carry, int entrance_point);
+    // `spawn` 0-3 (a 0.2.6 travel): next to join_anchor(spawn)'s player at
+    // place_next_to, decided from the state before this JOIN; no anchor (or
+    // kJoinSpawnEntrance): the entrance point.
+    void online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn = kJoinSpawnEntrance);
+    // The member a travel JOIN appears next to: slot `spawn` when ready,
+    // else the lowest present slot that is ready; -1 for none or an entrance
+    // spawn.
+    int join_anchor(int spawn) const;
+    // Session::apply_events' hold of a travel JOIN `waited` ticks after its
+    // tick: while no member is ready, up to kJoinSpawnWaitTicks.
+    bool join_spawn_waits(int spawn, std::uint32_t waited) const;
+    // 0.2.6 travel (online_travel.cpp; nothing here changes the state): a
+    // present member a travelling joiner may appear next to: not leaving,
+    // alive with its model, on the ground (no jump, no fall), under its own
+    // control (no OFCTRL) and in no scene of its own.
+    bool join_spawn_ready(int slot) const;
+    // The stage's own spacing of its four players (entrance group 0: the
+    // first point's distance to its nearest other one), within a sane band.
+    float join_spacing() const;
+    static constexpr float kJoinSpacingMin = 4.0f, kJoinSpacingMax = 20.0f, kJoinSpacingFallback = 10.0f;
+    // Where `slot`'s player appears next to `anchor`'s: behind, at either
+    // side, then in front of it at join_spacing(), the first spot with no wall
+    // on the way out from the anchor, ground in the anchor's own floor window
+    // (CHECKLAND as its cylinder) within half the spacing of its height, no
+    // other player on it and off every mat (MATCTRL box, grown by the
+    // joiner's half-width) the anchor does not stand on: an exit, a floor
+    // portal, a pit, an event's trigger; else the anchor's exact spot.
+    // Facing the way the anchor faces. Nullopt without the anchor's model.
+    // The same result on every machine (shared state, no trigonometry).
+    // `front_first` (a staff drop, slot -1): in front of the anchor first,
+    // then its -X side, its +X side, behind it.
+    std::optional<Mat4> place_next_to(int slot, int anchor, bool front_first = false) const;
     // Before a step (LEAVE, when membership_safe()): the slot's player, HUD
     // panels, quick panel, item label, capsule and weapon go; joined off.
     void online_remove_player(int slot);
@@ -562,6 +624,42 @@ public:
     // Before a step: a port choice of a present slot (round S3 uses
     // go_without; give_up forks the defeated member off alone).
     void online_intent(int slot, IntentKind kind, int argument);
+    // Release 0.2.6, the GM tools (online_staff.cpp, 026_GM_design.md 3.1):
+    // before a step, a STAFF event at its tick (op.waited: the steps since
+    // that tick). It joins OnlineRules::staff.pending; every online step
+    // applies, before its simulation, the waiting ops whose slot is
+    // staff-safe, in their order, one queue per slot. An op for a slot that is
+    // not present ends at once as moved; so do the waiting ops of a slot that
+    // leaves this engine (a LEAVE, the other side of a fork). An id that
+    // waits or is in a ring already is dropped (a faulty relay's second).
+    void online_staff(const StaffOp& op);
+    // Staff-safe for `slot` (026_GM_design.md 3.1): present and not leaving,
+    // the engine membership-safe (not loading, no demo record, no shared
+    // window, no fork pending), no own window or scene of the slot; for a
+    // presence op also its player generated and alive.
+    bool staff_safe(int slot, bool presence) const;
+    // An op whose slot is staff-safe but that still waits for its own reason:
+    // a data op in a UI stage (stagIS*); a level, skill, boost or HP / MP op
+    // on the current form while the player is not ready or at 0 HP; a
+    // teleport while the slot's or the target's player is not where a
+    // traveller could appear (join_spawn_ready).
+    bool staff_op_waits(const StaffOp& op) const;
+    // The ops finished since the last call, with their slots (the client's
+    // STAFF_DONE). Not simulation state: a restore starts with none.
+    std::vector<std::pair<int, StaffDone>> take_staff_results();
+    // 0.2.6 security round (relay-1, 026_SECURITY_carry.md): the client hands
+    // a slot's waiting ops back when a JOIN or a co-arrival replaces this
+    // engine (the carry holds no staff part): they end as moved, in queue
+    // order (take_staff_results gives them), the ring and the one-hit / God
+    // bits stay. Callable while parked. Returns the count.
+    int staff_hand_back(int slot);
+    // The GM tools' one-hit and God for a slot (026_GM_design.md 4): the
+    // offline cheat, or online the slot's staff bit (OnlineRules::staff,
+    // set only while the slot's player is alone; 0 offline). Read at the
+    // four places: the damage a player's shot deals (one-hit), change_hp,
+    // MDLaddHp and poison (God).
+    bool one_hit_for(int slot) const;
+    bool god_for(int slot) const;
     // Round I1a (docs/SEAMLESS.md 19.6.5): HOME, before a step (a stamped
     // event, at a membership-safe step): exactly the present slots of `mask`
     // take the home departure, defeated or not: the gate disc's records
@@ -658,8 +756,9 @@ public:
     // the models' rotations, the sound manager's random value, the online
     // rules, the personal values, the cameras' state and the session context.
     std::uint64_t net_fingerprint();
-    // boss_lock (6.5): set by boss_mat / boss_intro runs, cleared by
-    // boss_end runs and at every barrier (round S3 wires the scripts).
+    // boss_lock (6.5): no caller in release 0.2.6 (the owner's decision: a
+    // boss fight stays joinable, docs/SEAMLESS.md 5.1 / 19.9.3); unit tests
+    // set it. Cleared at every barrier.
     void set_boss_lock(bool on) { online_.boss_lock = on; }
     // The lowest present slot (0 offline).
     int leader() const;
@@ -722,6 +821,42 @@ public:
         Engine& engine_;
         int saved_scope_;
         int saved_trigger_;
+    };
+    // ---- Far sounds (sound_origins.cpp, docs/SEAMLESS.md 5.3): where a sound
+    // started now comes from and whose it is, so that each machine's output
+    // plays it only while its source is in that machine's picture. Online
+    // outside the hub stages only; presentation, read by nothing in the
+    // simulation.
+    const SoundOrigin& sound_origin() const { return sound_origin_; }
+    // A script the member `slot` triggered: its sounds are that member's, at
+    // its Digimon. Empty for -1.
+    static SoundOrigin member_origin(int slot);
+    // The quick panel or an exit prompt of the member `slot`.
+    static SoundOrigin own_window_origin(int slot);
+    // The exit prompt's models (i_zzstchgwb, i_zzstchgwn): row N is the member
+    // N's, left out of the other members' pictures (picture_hidden_roots).
+    static bool prompt_window(std::string_view model) { return model == "i_zzstchgwb" || model == "i_zzstchgwn"; }
+    // What a delivery or a demo work goes on with: the origin it took, or its
+    // trigger's when it has none (after a restore: the state keeps triggers).
+    static SoundOrigin origin_or_trigger(const SoundOrigin& origin, int trigger);
+    class OriginScope {
+    public:
+        OriginScope(Engine& engine, SoundOrigin origin) : engine_(engine), on_(engine.scenes_scoped()) {
+            if (on_) {
+                saved_ = std::move(engine.sound_origin_);
+                engine.sound_origin_ = std::move(origin);
+            }
+        }
+        ~OriginScope() {
+            if (on_) engine_.sound_origin_ = std::move(saved_);
+        }
+        OriginScope(const OriginScope&) = delete;
+        OriginScope& operator=(const OriginScope&) = delete;
+
+    private:
+        Engine& engine_;
+        bool on_;
+        SoundOrigin saved_;
     };
     // The messenger's hook for a message inside a scene scope: rewrites the
     // target (a window model to the member's own copy, made on first use; the
@@ -1084,6 +1219,9 @@ public:
     // (0x802F8B54), set by its state 8, the step after start.lua
     // (0x802F9B68). The managers' updates run only while it is set.
     bool stage_active() const { return stage_active_; }
+    // The Appraisal Keeper's old list (StageSnapshot::classic_keeper): kept
+    // from a restored snapshot until the next stage load.
+    bool classic_keeper() const { return classic_keeper_; }
     // A stage load is running (NEXTSTAGE to first.lua).
     bool loading() const { return loader_state_ != -1; }
     // Fast loading (a PC option, Cheats::fast_loading as it was when the
@@ -1268,6 +1406,7 @@ private:
     bool loader_common_{true};               // see StageSnapshot::loader_common
     bool loader_fast_{};                     // see fast_loading()
     bool stage_active_{}; // beSystem +0x2C, see stage_active()
+    bool classic_keeper_{}; // see classic_keeper()
     bool soft_reset_allowed_{}; // stage data +63, set after first.lua outside the title stages
     ConsoleReset console_reset_;   // beSystem +0x5F..0x62 and the controllers' reset combination
     bool rebooting_{};             // the reset button restarted the console (rebooting())
@@ -1328,6 +1467,27 @@ private:
     // personal values (`before`: the rules before the step).
     void membership_changed(const OnlineRules& before);
     void despawn_player(int slot);
+    // The GM tools (online_staff.cpp): the step's pass over the waiting ops,
+    // one op's effect, an op's end (into the slot's ring unless moved, and
+    // into staff_results_), the waiting ops of a slot that leaves (moved),
+    // the staff state across a barrier (the slots as the players move).
+    void apply_staff_ops();
+    // The invariant of one-hit / God (026_GM_design.md 4), at the start of
+    // every online step: with more than one slot present or leaving both
+    // masks become 0 (a JOIN in the step it applies, a co-arrival in its
+    // first step), on every engine alike.
+    void staff_alone_rule();
+    StaffDone run_staff_op(const StaffOp& op);
+    void finish_staff(int slot, const StaffDone& done);
+    void drop_staff(int slot);
+    // The slot's waiting ops end as moved, in queue order; the count.
+    int end_slot_ops_moved(int slot);
+    // A JOIN (online_join_player, every engine at its step): the slot's
+    // waiting ops are erased without a result, its ring and its one-hit /
+    // God bits cleared (relay-1: an absent slot never holds a legal op).
+    void staff_join_purge(int slot);
+    StaffState barrier_staff(const std::array<int, 4>& origin, std::uint8_t present, bool home) const;
+    std::vector<std::pair<int, StaffDone>> staff_results_;
     void install_online_lua();
     // The camera, leash and Lua side of a rules change (set_online and every
     // membership step): the camera mask's box hand-over, the leash ring, the
@@ -1359,6 +1519,7 @@ private:
         messenger_.set_trigger(slot);
         demo_.set_trigger(slot);
     }
+    SoundOrigin sound_origin_; // OriginScope (presentation)
     // Own windows and scenes (online_scenes.cpp, SEAMLESS.md 5.3).
     int scene_scope_ = -1;
     std::uint8_t scoped_pads_off_{};                  // STAGECTL PADINPUT DISABLE inside a slot's scope

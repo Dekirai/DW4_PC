@@ -18,9 +18,11 @@
 #include <chrono>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace dw4::game::online;
@@ -212,7 +214,7 @@ void cache_state() {
     storied[dw4::save::kStoryOffset + 5] = 1;
     check(record_digest(storied) == sent.sent && record_digest(make_record(4242, 4)) != sent.sent, "the digest is the record outside the story");
     const auto store = card.store();
-    check(store.kind() == dw4::save::CardStore::Kind::single_file && store.save_path(0) == card.file(), "slot A is the cache file");
+    check(store.kind() == dw4::save::CardStore::Kind::memory && store.save_path(0) == card.file(), "slot A in memory, its crash copy the cache file");
     check(!store.slot_exists(1), "card B is absent");
     check(online_card_folder("x", "Kim.Lee") == std::filesystem::path("x") / "kim_lee", "account folder");
     std::filesystem::remove_all(card.folder());
@@ -285,7 +287,8 @@ void save_room_and_conflict() {
     check(!notices.empty() && notices.back().find("another PC") != std::string::npos, "the player is told");
     check(std::filesystem::exists(card.backups()) && !std::filesystem::is_empty(card.backups()), "the local cache was kept in backups");
     auto [reload_id, get] = http.take();
-    check(get.method == "GET" && get.path == "/online-character", "the server's character is loaded again");
+    check(get.method == "GET" && get.path == "/online-character", "the server's character is loaded again (no load of the game)");
+    check(character_api::get_request(true).path == "/online-character?load=1", "the room entry's GET is the game's load");
     const auto other = make_record(42, 14, "Kim");
     sync.on_response(reload_id, answer(200, character_json(6, other, 9000)));
     check(record_of_box(*card.read(), 0) == other && card.state().revision == 6 && !card.state().pending, "the card holds revision 6");
@@ -1028,6 +1031,202 @@ void own_story_follows_the_session() {
     std::filesystem::remove_all(card.folder());
 }
 
+// 0.2.6, the DB design's stage C: the card in play is built in memory from the server's answer; the cache file is a
+// crash-recovery copy that is written but never read for play. A player who edits online_card.dat (or its state file)
+// between two sessions, or while the game runs, cannot change what the title loads.
+namespace stage_c {
+
+// The bytes behind the 64-byte directory entry (its time differs between two builds of a card).
+std::vector<std::uint8_t> after_entry(const std::vector<std::uint8_t>& gci) {
+    return {gci.begin() + std::ptrdiff_t(dw4::save::kGciEntrySize), gci.end()};
+}
+
+// Writes `gci` as the cache file behind the store's back (an editor, not the game).
+void edit_file(const OnlineCard& card, const std::vector<std::uint8_t>& gci) {
+    check(dw4::save::write_file_atomic(card.file(), gci, false), "the edited cache file is written");
+}
+
+// A wait that answers the next request with the next scripted answer (and checks its method).
+struct Script {
+    FakeHttp& http;
+    std::deque<std::pair<std::string, HttpResponse>> answers;
+    std::vector<HttpRequest> asked;
+    HttpResponse operator()(std::uint64_t id) {
+        auto [sent_id, request] = http.take();
+        check(sent_id == id, "settle waits for the request it sent");
+        check(!answers.empty(), "a scripted answer for " + request.method);
+        auto [method, response] = answers.front();
+        answers.pop_front();
+        check(request.method == method, "the request is a " + method);
+        asked.push_back(request);
+        return response;
+    }
+};
+
+void edited_cache_file_is_never_played() {
+    const OnlineCard card(fresh_folder("stagec_edit"));
+    // The last session's cache, then edited: level 99 in box 0 and a stranger in box 2, a marker in the header.
+    auto edited = card_with_record(nullptr, make_record(8, 99), 0, true, 0);
+    edited = card_with_record(&edited, make_record(31337, 99, "Cheat"), 2, true, 0);
+    edited[dw4::save::kGciEntrySize + 100] = 0x5A;
+    edit_file(card, edited);
+    card.set_state({3, 100, false, 0, 8});
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    const auto server = make_record(8, 4);
+    check(sync.enter(answer(200, character_json(3, server, 100)), error), "enter");
+    check(sync.settle(nullptr, error), "nothing to settle");
+    const auto played = *card.read();
+    check(after_entry(played) == after_entry(card_with_record(nullptr, server, 0, false, 0)), "the card is the server's record alone");
+    const auto store = card.store();
+    check(store.read(0) == played && !store.read(1) && !store.slot_exists(1), "the engine's store reads the card in memory; card B absent");
+    // Edited while the game runs: the store still reads the card in memory.
+    edit_file(card, edited);
+    check(card.store().read(0) == played && card.read() == played, "an edit of the file during play changes nothing");
+    check(http.sent.empty(), "nothing goes up");
+    // The engine's write (the save room) goes to memory and to the crash copy.
+    const auto saved = make_record(8, 5);
+    const auto written = card_with_record(&played, saved, 0, true, 0);
+    check(store.write(0, written), "the save room's write");
+    check(card.read() == written && dw4::save::read_whole_file(card.file()) == written, "memory and crash copy hold the write");
+    check(store.usage(0).files == 1 && store.describe(0).find("memory") == 0, "usage and description of the memory card");
+    std::filesystem::remove_all(card.folder());
+}
+
+void recovered_save_refused() {
+    const OnlineCard card(fresh_folder("stagec_refused"));
+    // An edited cache with a pending save of the server's revision: it goes up, the server refuses it (422).
+    const auto cheat = make_record(8, 99);
+    edit_file(card, card_with_record(nullptr, cheat, 1, true, 0));
+    card.set_state({3, 100, true, 1, 8});
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    const auto server = make_record(8, 4);
+    check(sync.enter(answer(200, character_json(3, server, 100)), error), "enter");
+    check(record_of_box(*card.read(), 0) == server && !record_of_box(*card.read(), 1).value_or(CharacterRecord{})[0],
+          "until the answer the card holds the server's record");
+    Script wait{http, {{"PUT", answer(422, "{\"code\":\"invalid_record\",\"title\":\"level out of range\"}")}}, {}};
+    check(sync.settle(std::ref(wait), error), "settled by the refusal");
+    check(body_record(wait.asked[0]) == cheat, "the cache's save went up (the server judges it)");
+    check(after_entry(*card.read()) == after_entry(card_with_record(nullptr, server, 0, false, 0)), "the card is the server's record");
+    check(record_of_box(*dw4::save::read_whole_file(card.file()), 0) == server, "the crash copy too");
+    check(!card.state().pending && card.state().revision == 3 && card.state().box == 0, "nothing pending");
+    bool kept = false;
+    for (const auto& entry : std::filesystem::directory_iterator(card.backups()))
+        if (const auto bytes = dw4::save::read_whole_file(entry.path()); bytes && record_of_box(*bytes, 1) == cheat) kept = true;
+    check(kept, "the refused save is kept in backups/");
+    check(!sync.take_notices().empty() && sync.box() == 0, "the player is told");
+    // The next save goes up on the server's revision from the server's record.
+    sync.auto_save(make_record(8, 5), CharacterSync::Why::stage_change);
+    auto [id, put] = http.take();
+    (void)id;
+    check(header(put, "If-Match") == "\"3\"", "the next save on revision 3");
+    std::filesystem::remove_all(card.folder());
+}
+
+void recovered_save_taken() {
+    const OnlineCard card(fresh_folder("stagec_taken"));
+    const auto unsent = make_record(8, 5);
+    edit_file(card, card_with_record(nullptr, unsent, 2, true, 0));
+    card.set_state({3, 150, true, 2, 8});
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    check(sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error), "enter");
+    // The server takes it as revision 4 and (a database edit merged in) holds level 6: the card is the server's.
+    const auto merged = make_record(8, 6);
+    Script wait{http, {{"PUT", answer(200, "{\"revision\":4}")}, {"GET", answer(200, character_json(4, merged, 150))}}, {}};
+    check(sync.settle(std::ref(wait), error), "settled");
+    check(body_record(wait.asked[0]) == unsent && header(wait.asked[0], "If-Match") == "\"3\"", "the unsent save went up on 3");
+    check(after_entry(*card.read()) == after_entry(card_with_record(nullptr, merged, 0, false, 0)), "the card is the server's record read again");
+    check(!card.state().pending && card.state().revision == 4 && sync.revision() == 4 && sync.box() == 0, "revision 4");
+    std::filesystem::remove_all(card.folder());
+}
+
+void recovered_save_without_an_answer() {
+    const OnlineCard card(fresh_folder("stagec_noanswer"));
+    const auto unsent = make_record(8, 5);
+    const auto cache = card_with_record(nullptr, unsent, 0, true, 0);
+    edit_file(card, cache);
+    card.set_state({3, 150, true, 0, 8});
+    for (const int status : {0, 503, 429, 401}) {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error), "enter");
+        Script wait{http, {{"PUT", answer(status, status ? "{\"code\":\"x\"}" : "")}}, {}};
+        check(!sync.settle(std::ref(wait), error) && !error.empty(), "not settled: the room is not entered (" + std::to_string(status) + ")");
+        check(record_of_box(*card.read(), 0) == make_record(8, 4), "the card never held the unsent save");
+        check(dw4::save::read_whole_file(card.file()) == cache, "the cache file keeps the save");
+        check(card.state().pending && card.state().revision == 3 && card.state().box == 0, "still pending for the next Play");
+    }
+    {
+        // The upload was taken, but the server's record cannot be read again: not settled either.
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error), "enter");
+        Script wait{http, {{"PUT", answer(200, "{\"revision\":4}")}, {"GET", answer(0, "")}}, {}};
+        check(!sync.settle(std::ref(wait), error) && !error.empty(), "the reload failed: not settled");
+        check(record_of_box(*card.read(), 0) == make_record(8, 4) && !card.state().pending && card.state().revision == 4,
+              "the next Play loads revision 4 from the server");
+    }
+    std::filesystem::remove_all(card.folder());
+}
+
+void recovered_save_conflict_and_new_character() {
+    {
+        const OnlineCard card(fresh_folder("stagec_conflict"));
+        const auto unsent = make_record(8, 5);
+        edit_file(card, card_with_record(nullptr, unsent, 0, true, 0));
+        card.set_state({3, 150, true, 0, 8});
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(3, make_record(8, 4), 100)), error), "enter");
+        const auto newer = make_record(8, 9);
+        Script wait{http,
+                    {{"PUT", answer(409, "{\"code\":\"revision_conflict\",\"currentRevision\":5}")}, {"GET", answer(200, character_json(5, newer, 300))}},
+                    {}};
+        check(sync.settle(std::ref(wait), error) && sync.blocked(), "settled by the conflict's reload");
+        check(record_of_box(*card.read(), 0) == newer, "the card holds the server's newest");
+        bool kept = false;
+        for (const auto& entry : std::filesystem::directory_iterator(card.backups()))
+            if (const auto bytes = dw4::save::read_whole_file(entry.path()); bytes && record_of_box(*bytes, 0) == unsent) kept = true;
+        check(kept, "the unsent save is kept in backups/");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // A new character whose first upload never arrived (404), refused now: no card, the new game flow.
+        const OnlineCard card(fresh_folder("stagec_new"));
+        edit_file(card, card_with_record(nullptr, make_record(600, 99), 0, true, 0));
+        card.set_state({0, 10, true, 0, 600});
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(404, "{\"code\":\"no_online_character\"}"), error), "enter without a character");
+        check(!card.read() && !card.store().slot_exists(0), "no card until the server took it");
+        Script wait{http, {{"PUT", answer(422, "{\"code\":\"invalid_record\"}")}}, {}};
+        check(sync.settle(std::ref(wait), error), "settled by the refusal");
+        check(!card.read() && !std::filesystem::exists(card.file()) && card.state() == CardCacheState{}, "the new game flow");
+        // Taken instead: the card is the server's record read again.
+        edit_file(card, card_with_record(nullptr, make_record(600, 2), 0, true, 0));
+        card.set_state({0, 10, true, 0, 600});
+        FakeHttp http2;
+        auto sync2 = make_sync(card, http2);
+        check(sync2.enter(answer(404, "{\"code\":\"no_online_character\"}"), error), "enter again");
+        Script wait2{http2, {{"PUT", answer(201, "{\"revision\":1}")}, {"GET", answer(200, character_json(1, make_record(600, 2), 10))}}, {}};
+        check(sync2.settle(std::ref(wait2), error), "settled");
+        check(header(wait2.asked[0], "If-None-Match") == "*" && record_of_box(*card.read(), 0) == make_record(600, 2) && sync2.revision() == 1,
+              "the new character from the server");
+        std::filesystem::remove_all(card.folder());
+    }
+}
+
+} // namespace stage_c
+
 void sha256_vectors() {
     check(sha256_hex({}) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "SHA-256 of nothing");
     const std::string abc = "abc";
@@ -1108,6 +1307,128 @@ void cloud_backup() {
     std::filesystem::remove_all(folder);
 }
 
+// GM4b (character.hpp, "The staff ops an upload names").
+using Ids = std::vector<std::uint32_t>;
+Ids body_staff_ops(const HttpRequest& r) {
+    const auto v = json::parse(r.body);
+    check(v && v->find("staffOps") && (*v)["staffOps"].kind == json::Value::Kind::array, "the PUT carries staffOps (an array)");
+    Ids out;
+    for (const auto& item : (*v)["staffOps"].items) out.push_back(std::uint32_t(item.i64().value_or(0)));
+    return out;
+}
+
+void staff_ops_named() {
+    using Why = CharacterSync::Why;
+    {
+        // Named until an accepted upload named them; the 422 staff_op_unknown retry.
+        const OnlineCard card(fresh_folder("staff"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, make_record(42, 10, "Kim"), 100)), error), "enter revision 5");
+        sync.auto_save(make_record(42, 11, "Kim"), Why::stage_change);
+        auto [id1, put1] = http.take();
+        check(body_staff_ops(put1).empty() && put1.body.find("staffCheats") == std::string::npos, "no op yet: staffOps [], no staffCheats");
+        sync.on_response(id1, answer(200, "{\"revision\":6}"));
+        // Two applied data ops (70 twice: a replayed step's), then a save names both.
+        sync.staff_applied(70);
+        sync.staff_applied(71);
+        sync.staff_applied(70);
+        check(sync.staff_named() == Ids{70, 71}, "each id once, oldest first");
+        sync.auto_save(make_record(42, 12, "Kim"), Why::stage_change);
+        auto [id2, put2] = http.take();
+        check(header(put2, "If-Match") == "\"6\"" && body_staff_ops(put2) == Ids{70, 71}, "the upload on revision 6 names 70 and 71");
+        // 72 applies while it flies; the next save waits and names all three (70 and 71 are not accepted yet).
+        sync.staff_applied(72);
+        sync.auto_save(make_record(42, 13, "Kim"), Why::stage_change);
+        check(http.sent.empty(), "one upload at a time");
+        sync.on_response(id2, answer(200, "{\"revision\":8}")); // (merged on the GM revision 7)
+        check(sync.staff_named() == Ids{72}, "the accepted upload's ids leave the list");
+        auto [id3, put3] = http.take();
+        check(header(put3, "If-Match") == "\"8\"" && body_staff_ops(put3) == Ids{70, 71, 72},
+              "the waiting save names what its record holds (70 and 71 again: the base holds them, harmless)");
+        // 422 staff_op_unknown with ids [71]: exactly 71 dropped, the same save (same revision, same record) again.
+        sync.on_response(id3, answer(422, "{\"code\":\"staff_op_unknown\",\"title\":\"x\",\"ids\":[71]}"));
+        auto [id4, put4] = http.take();
+        check(header(put4, "If-Match") == "\"8\"" && body_record(put4) == make_record(42, 13, "Kim") && body_staff_ops(put4) == Ids{70, 72},
+              "the same save again without 71");
+        check(sync.take_notices().empty(), "no notice for the retry");
+        // A second staff_op_unknown for that save refuses it like any 422: no third try, and 72 is dropped too.
+        sync.on_response(id4, answer(422, "{\"code\":\"staff_op_unknown\",\"ids\":[72]}"));
+        check(http.sent.empty() && sync.staff_named().empty(), "the same save goes again once only; 72 left the list");
+        check(!sync.take_notices().empty(), "the refusal is told");
+        // A refused id never comes back (a replay applies 71 again); a new op is named.
+        sync.staff_applied(71);
+        sync.staff_applied(72);
+        sync.staff_applied(73);
+        sync.auto_save(make_record(42, 14, "Kim"), Why::stage_change);
+        auto [id5, put5] = http.take();
+        check(header(put5, "If-Match") == "\"8\"" && body_staff_ops(put5) == Ids{73}, "refused ids are never named again");
+        // A 422 staff_op_unknown without ids (no 0.2.6 server) is a plain refusal.
+        sync.on_response(id5, answer(422, "{\"code\":\"staff_op_unknown\"}"));
+        check(http.sent.empty() && sync.staff_named() == Ids{73}, "no ids: refused, nothing dropped");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // Overflow: the oldest id leaves the list unnamed; an upload names at most 32.
+        const OnlineCard card(fresh_folder("staff_full"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, make_record(42, 10, "Kim"), 100)), error), "enter");
+        for (std::uint32_t id = 1000; id < 1040; ++id) sync.staff_applied(id);
+        check(sync.staff_named().size() == CharacterSync::kStaffNamed && sync.staff_named().front() == 1008 &&
+                  sync.staff_named().back() == 1039 && sync.staff_overflow() == 8,
+              "40 applied without an upload: the newest 32 stay, 8 left unnamed");
+        sync.auto_save(make_record(42, 11, "Kim"), Why::leave);
+        auto [id, put] = http.take();
+        check(body_staff_ops(put).size() == 32 && body_staff_ops(put).front() == 1008, "the upload names 32");
+        (void)id;
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // The card boxes: a call plays that box's record, so the list becomes the one it was written with; a new
+        // character holds none; staffCheats while the own one-hit / God is on.
+        const OnlineCard card(fresh_folder("staff_card"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, make_record(42, 10, "Kim"), 100)), error), "enter");
+        sync.staff_applied(80);
+        const auto room = make_record(42, 11, "Kim");
+        const auto before = card.read();
+        card.write(card_with_record(&*before, room, 1, true, 0));
+        sync.card_written(1); // (the save room wrote box 1 with 80 applied)
+        auto [id1, put1] = http.take();
+        check(body_record(put1) == room && body_staff_ops(put1) == Ids{80}, "the save room's upload names 80");
+        sync.staff_applied(81); // (applied after the write: the box does not hold it)
+        sync.on_response(id1, answer(422, "{\"code\":\"invalid_record\"}"));
+        check(sync.staff_named() == Ids{80, 81}, "a refused save accepts nothing");
+        sync.character_called(1, 42);
+        sync.game_started();
+        check(sync.staff_named() == Ids{80}, "box 1 called: its list (81 is not in the game any more)");
+        sync.staff_applied(82);
+        auto context = character_api::Context{};
+        context.staff_cheats = true;
+        sync.set_context(context);
+        sync.auto_save(make_record(42, 12, "Kim"), Why::stage_change); // (into box 1, the online character's)
+        auto [id2, put2] = http.take();
+        check(body_staff_ops(put2) == Ids{80, 82}, "the auto save names 80 and 82");
+        const auto v = json::parse(put2.body);
+        check(v && (*v)["context"]["staffCheats"].flag() == true && (*v)["context"]["cheats"].flag() == false,
+              "staffCheats: true in the context, cheats stays false");
+        sync.on_response(id2, answer(200, "{\"revision\":7}"));
+        check(sync.staff_named().empty(), "accepted: nothing left to name");
+        sync.staff_applied(83);
+        sync.character_called(1, 42);
+        check(sync.staff_named().empty(), "box 1 (written with 80, 82, both accepted since): nothing to name");
+        sync.staff_applied(84);
+        sync.new_game(99);
+        check(sync.staff_named().empty(), "a new character holds no op");
+        std::filesystem::remove_all(card.folder());
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1133,8 +1454,14 @@ int main() {
         guest_records_keep_the_own_story();
         owner_records_keep_the_engine_story();
         own_story_follows_the_session();
+        stage_c::edited_cache_file_is_never_played();
+        stage_c::recovered_save_refused();
+        stage_c::recovered_save_taken();
+        stage_c::recovered_save_without_an_answer();
+        stage_c::recovered_save_conflict_and_new_character();
         sha256_vectors();
         cloud_backup();
+        staff_ops_named();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;

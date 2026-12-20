@@ -156,9 +156,12 @@ void test_resolve() {
         "\t∧Wisdom Chip α\t∧Weisheits-Chip α\n"
         "\tSword Mods:\tSchwert-Mods:\n"
         "\tLevel 2\tStufe 2\n"
-        "\tShort\tKurz\tsqueeze=0.95\n");
+        "\tShort\tKurz\tsqueeze=0.95\n"
+        "\tOpen Box No. # for # BITS?\tBox Nr. # für # BITS öffnen?\n"
+        "\tGrade # of #.\tStufe # von #.\tsqueeze=0.92\n"
+        "\tPrice #\tPreis\n");
     const auto& catalog = *parsed.catalog;
-    check(parsed.accepted == 6, "The resolve fixture loads");
+    check(parsed.accepted == 9, "The resolve fixture loads");
     auto text = [&](std::u16string_view english, std::string_view id = {}) {
         const auto resolved = catalog.resolve(english, id);
         return resolved ? resolved->text : std::u16string(u"<none>");
@@ -177,6 +180,13 @@ void test_resolve() {
     check(text(u"") == u"<none>", "The empty text resolves to nothing");
     check(std::fabs(catalog.resolve(u"⊆Short")->squeeze - 0.95f) < 1e-6f, "A compound keeps its core's squeeze");
     check(text(u"Unknown") == u"<none>", "An unknown text stays English (nullopt)");
+    // The port's texts with numbers: '#' in the row for each number.
+    check(text(u"Open Box No. 42 for 10,000 BITS?") == u"Box Nr. 42 für 10,000 BITS öffnen?", "Numbers go back in their order");
+    check(text(u"Grade 3 of 25.") == u"Stufe 3 von 25." && std::fabs(catalog.resolve(u"Grade 3 of 25.")->squeeze - 0.92f) < 1e-6f,
+          "A pattern row keeps its squeeze; the full stop after a number stays text");
+    check(text(u"Price 10,000") == u"<none>", "A row with another count of '#' does not apply");
+    check(text(u"Level 23") == u"<none>" && text(u"Grade 3 of 25") == u"<none>", "Only the whole pattern applies");
+    check(text(u"Grade #3 of 25.") == u"<none>", "A text with a '#' of its own is no pattern");
 }
 
 void test_language_ini() {

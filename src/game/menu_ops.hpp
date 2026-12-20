@@ -11,6 +11,7 @@
 //
 // The side effects outside Settings go through Effects (host_view.cpp gives
 // the window's; tests/menu_ops_tests.cpp a recording fake).
+#include "next_level_mode.hpp"
 #include "overhead_labels.hpp"
 #include "pad_family.hpp"
 #include "settings.hpp"
@@ -61,9 +62,20 @@ void set_movie_volume(Target t, int percent);   // [audio] movies
 void set_label_mode(Target t, LabelMode mode);
 void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);
+void set_next_level(Target t, NextLevelMode mode); // [hud] next_level
 void set_achievements(Target t, bool on);
 void set_achievement_popups(Target t, bool on);
 void set_net_indicator(Target t, bool on);
+// ---- The online chat's [chat] (release 0.2.6, chat_overlay.hpp)
+void set_chat_box(Target t, const std::string& word); // "on", "whispers", "off"
+void set_chat_fade(Target t, int seconds);            // 5-30, 0: always
+void set_chat_timestamps(Target t, bool on);
+void set_chat_name_colours(Target t, bool on);
+void set_chat_hide_in_scenes(Target t, bool on);
+void set_chat_system_lines(Target t, bool on);
+void set_chat_scale(Target t, int percent);           // 100-200
+void set_chat_global(Target t, bool on);
+void set_chat_key(Target t, SDL_Scancode key);
 void set_discord(Target t, bool on);
 // ---- Controls
 void set_prompts(Target t, std::optional<PadFamily> family); // nullopt: automatic

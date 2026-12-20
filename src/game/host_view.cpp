@@ -47,17 +47,26 @@ void PictureState::reset() {
     movie_drawn = 0;
     last_picture_slot = -1;
     ghost_items.clear();
+    hud_items.clear();
     ghost_shadow = {};
     documents_digest = 0;
     documents_count = 0;
 }
 
-LabelMode HostView::label_mode() const {
+LabelMode HostView::label_mode(bool online) const {
     if (test_run) {
         const char* mode = std::getenv("DW4_LABELS");
-        return mode ? parse_label_mode(mode) : trace_labels ? LabelMode::all : LabelMode::off;
+        return effective_label_mode(mode ? parse_label_mode(mode) : trace_labels ? LabelMode::all : LabelMode::off, online);
     }
-    return parse_label_mode(settings.overhead_labels);
+    return effective_label_mode(parse_label_mode(settings.overhead_labels), online);
+}
+
+NextLevelMode HostView::next_level_mode() const {
+    if (test_run) {
+        const char* mode = std::getenv("DW4_NEXT_LEVEL");
+        return mode ? parse_next_level_mode(mode) : NextLevelMode::off;
+    }
+    return parse_next_level_mode(settings.next_level);
 }
 
 bool HostView::smooth_blending() const {
@@ -646,6 +655,16 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             *remote.cost_max =
                 std::max(*remote.cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
     }
+    // The HUD's Next LV line (hud_next_level.hpp): into a copy of the list
+    // this picture presents, right after each panel's level digits; never the
+    // simulation's list. Off (or nothing to add): the list as it is.
+    // (The font check runs every picture, also with the line off: the F1
+    // row's lock; it costs nothing while the font stays.)
+    auto& hud_items = picture.hud_items;
+    hud_items.clear();
+    (void)view.next_level.missing(engine);
+    if (next_level_shown(view.next_level_mode(), engine.online().enabled) && view.next_level.add(engine, *frame_items, hud_items))
+        frame_items = &hud_items;
     renderer->set_shadow(frame_shadow);
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(view.window, &width, &height);
@@ -669,7 +688,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // Overhead name tags: where they stand on this picture and whether it
     // hides their players (its depth buffer, read right after the scene is
     // drawn).
-    const auto tag_mode = view.label_mode();
+    const auto tag_mode = view.label_mode(engine.online().enabled);
     scene.tag_mode = tag_mode;
     auto& tags = scene.tags;
     auto& tag_view = scene.tag_view;
@@ -1134,6 +1153,15 @@ void settings_display_section(HostView& view) {
         // (Every change through the ops: menu_ops.hpp, the console menu's too.)
         if (bool on = settings.widescreen; ImGui::Checkbox("Widescreen (the 3D view fills wide windows, 2D stays 4:3)", &on))
             ops::set_widescreen(host_ops(view), on);
+        {
+            // The HUD's Next LV line (hud_next_level.hpp; this machine's picture only).
+            const bool locked = view.next_level.known_missing().has_value();
+            ImGui::BeginDisabled(locked);
+            int mode = int(parse_next_level_mode(settings.next_level));
+            if (ImGui::Combo("Next level in the HUD", &mode, menu::kNextLevelNames, 3)) ops::set_next_level(host_ops(view), NextLevelMode(mode));
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("%s", locked ? menu::kNextLevelLocked : "Next LV under each level in the HUD. Online: only while you play online.");
+        }
         if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
         if (int fps = settings.fps_limit; ImGui::SliderInt("Frame limit", &fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))
             ops::set_frame_limit(host_ops(view), fps);
@@ -1353,6 +1381,7 @@ void settings_presence_section(HostView& view, const char* discord_status) {
         // (LabelMode order: automatic, all, others, off.)
         int mode = int(parse_label_mode(settings.overhead_labels));
         if (ImGui::Combo("Name tags", &mode, menu::kLabelModeNames, 4)) ops::set_label_mode(host_ops(view), LabelMode(mode));
+        ImGui::TextDisabled("Online: never over your own Digimon.");
         if (int size = settings.label_scale; ImGui::SliderInt("Name tag size", &size, 50, 200, "%d%%")) ops::set_label_scale(host_ops(view), size);
         if (bool on = settings.label_numbers; ImGui::Checkbox("HP / MP numbers on name tags", &on)) ops::set_label_numbers(host_ops(view), on);
         ImGui::TextDisabled("Name, level, HP and MP over the players' Digimon (not in cutscenes, menus and loads).");
@@ -1371,6 +1400,54 @@ void settings_presence_section(HostView& view, const char* discord_status) {
         ImGui::TextDisabled("Ping and input delay in the lower left corner while you play online (details in F1 > Online).");
         ImGui::PopTextWrapPos();
     }
+}
+
+void settings_chat_section(HostView& view) {
+    auto& settings = view.settings;
+    if (!ImGui::CollapsingHeader("Online chat")) return;
+    ImGui::PushTextWrapPos(0.0f);
+    int box = 0;
+    for (int i = 0; i < 4; ++i)
+        if (settings.chat_box == menu::kChatBoxWords[i]) box = i;
+    if (ImGui::Combo("Chat box", &box, menu::kChatBoxNames, 4)) ops::set_chat_box(host_ops(view), menu::kChatBoxWords[box]);
+    ImGui::TextDisabled("Off: the lines still go into the chat log.");
+    {
+        int fade = 0;
+        const int n = int(std::size(menu::kChatFadeValues));
+        for (int i = 0; i < n; ++i)
+            if (menu::kChatFadeValues[i] == settings.chat_fade) fade = i;
+        const char* names[] = {"5 s", "10 s", "15 s", "20 s", "30 s", "Always"};
+        static_assert(std::size(names) == std::size(menu::kChatFadeValues));
+        if (ImGui::Combo("Line time", &fade, names, n)) ops::set_chat_fade(host_ops(view), menu::kChatFadeValues[fade]);
+    }
+    if (bool on = settings.chat_timestamps; ImGui::Checkbox("Timestamps", &on)) ops::set_chat_timestamps(host_ops(view), on);
+    ImGui::SameLine();
+    if (bool on = settings.chat_name_colours; ImGui::Checkbox("Name colours", &on)) ops::set_chat_name_colours(host_ops(view), on);
+    if (bool on = settings.chat_hide_in_scenes; ImGui::Checkbox("Hide in scenes", &on)) ops::set_chat_hide_in_scenes(host_ops(view), on);
+    ImGui::SameLine();
+    if (bool on = settings.chat_system_lines; ImGui::Checkbox("Join and leave lines", &on)) ops::set_chat_system_lines(host_ops(view), on);
+    if (bool on = settings.chat_global; ImGui::Checkbox("Global chat", &on)) ops::set_chat_global(host_ops(view), on);
+    ImGui::TextDisabled("Lines everyone online reads (/g). Off: hidden here, /g refused.");
+    if (int size = settings.chat_scale; ImGui::SliderInt("Chat text size", &size, 100, 200, "%d%%")) ops::set_chat_scale(host_ops(view), size);
+#ifndef SDL_PLATFORM_ANDROID
+    {
+        const int n = int(std::size(menu::kChatKeyNames));
+        int key = -1;
+        for (int i = 0; i < n; ++i)
+            if (SDL_GetScancodeFromName(menu::kChatKeyNames[i]) == settings.chat_key) key = i;
+        const char* own = SDL_GetScancodeName(settings.chat_key);
+        if (ImGui::BeginCombo("Chat key", key >= 0 ? menu::kChatKeyNames[key] : (own && *own ? own : "?"))) {
+            for (int i = 0; i < n; ++i)
+                if (ImGui::Selectable(menu::kChatKeyNames[i], i == key)) ops::set_chat_key(host_ops(view), SDL_GetScancodeFromName(menu::kChatKeyNames[i]));
+            ImGui::EndCombo();
+        }
+        if (const char* clash = chat_key_clash(settings))
+            ImGui::TextDisabled("%s is also %s's key in the keyboard bindings: online it opens the chat instead.", own ? own : "?", clash);
+        else
+            ImGui::TextDisabled("Opens the chat line online. Enter sends, Esc closes.");
+    }
+#endif
+    ImGui::PopTextWrapPos();
 }
 
 namespace {
@@ -1398,6 +1475,10 @@ void settings_keyboard_section(HostView& view) {
         ImGui::TextDisabled("Click a key to change it, right-click to clear it.");
         ImGui::TextDisabled("As on the GameCube the main stick walks, the D-pad and the C-stick move the");
         ImGui::TextDisabled("quick panels' cursor (L / R), the main stick and the D-pad move menu cursors.");
+        if (const char* clash = chat_key_clash(settings)) {
+            const char* key = SDL_GetScancodeName(settings.chat_key);
+            ImGui::TextDisabled("Online, %s opens the chat line, not %s (Settings > Online chat).", key ? key : "?", clash);
+        }
         for (int group = 0; group < 4; ++group) {
             ImGui::SeparatorText(pad_group_name(PadGroup(group)));
             if (!ImGui::BeginTable(("keys" + std::to_string(group)).c_str(), 4, ImGuiTableFlags_SizingStretchSame)) continue;

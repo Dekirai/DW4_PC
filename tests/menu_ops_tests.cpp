@@ -92,9 +92,33 @@ void ops_match_direct_assignment() {
     same("label mode", [](ops::Target t) { ops::set_label_mode(t, LabelMode::others); }, [](Settings& s) { s.overhead_labels = "others"; });
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });
+    same("next level", [](ops::Target t) { ops::set_next_level(t, NextLevelMode::everywhere); }, [](Settings& s) { s.next_level = "everywhere"; });
     same("achievements", [](ops::Target t) { ops::set_achievements(t, false); }, [](Settings& s) { s.achievements = false; });
     same("popups", [](ops::Target t) { ops::set_achievement_popups(t, false); }, [](Settings& s) { s.achievement_popups = false; });
     same("net indicator", [](ops::Target t) { ops::set_net_indicator(t, false); }, [](Settings& s) { s.net_indicator = false; });
+    same("chat box", [](ops::Target t) { ops::set_chat_box(t, "whispers"); }, [](Settings& s) { s.chat_box = "whispers"; });
+    same("chat box unknown", [](ops::Target t) { ops::set_chat_box(t, "loud"); }, [](Settings& s) { s.chat_box = "on"; });
+    same("chat box auto", [](ops::Target t) { ops::set_chat_box(t, "auto"); }, [](Settings& s) { s.chat_box = "auto"; });
+    same("chat fade", [](ops::Target t) { ops::set_chat_fade(t, 2); }, [](Settings& s) { s.chat_fade = 5; });
+    same("chat fade always", [](ops::Target t) { ops::set_chat_fade(t, 0); }, [](Settings& s) { s.chat_fade = 0; });
+    same("chat timestamps", [](ops::Target t) { ops::set_chat_timestamps(t, true); }, [](Settings& s) { s.chat_timestamps = true; });
+    same("chat name colours", [](ops::Target t) { ops::set_chat_name_colours(t, false); }, [](Settings& s) { s.chat_name_colours = false; });
+    same("chat scenes", [](ops::Target t) { ops::set_chat_hide_in_scenes(t, false); }, [](Settings& s) { s.chat_hide_in_scenes = false; });
+    same("chat system lines", [](ops::Target t) { ops::set_chat_system_lines(t, false); }, [](Settings& s) { s.chat_system_lines = false; });
+    same("chat scale", [](ops::Target t) { ops::set_chat_scale(t, 400); }, [](Settings& s) { s.chat_scale = 200; });
+    same("chat global", [](ops::Target t) { ops::set_chat_global(t, false); }, [](Settings& s) { s.chat_global = false; });
+    same("chat key", [](ops::Target t) { ops::set_chat_key(t, SDL_SCANCODE_Y); }, [](Settings& s) { s.chat_key = SDL_SCANCODE_Y; });
+    {
+        Settings s;
+        check(chat_key_clash(s) == nullptr, "the default chat key T is bound to no control");
+        s.chat_key = SDL_SCANCODE_K;
+        check(chat_key_clash(s) && std::string(chat_key_clash(s)) == "A", "K is A's key: the chat key's clash names it");
+        s.chat_global = false;
+        s.chat_scale = 150;
+        s.store();
+        const Settings back = Settings::parse(s.ini());
+        check(!back.chat_global && back.chat_scale == 150 && back.chat_key == SDL_SCANCODE_K, "[chat] global, scale and key read back");
+    }
     same("prompts", [](ops::Target t) { ops::set_prompts(t, PadFamily::thor); }, [](Settings& s) { s.prompts = family_id(PadFamily::thor); });
     same("prompts auto", [](ops::Target t) { ops::set_prompts(t, std::nullopt); }, [](Settings& s) { s.prompts = "auto"; });
     same("thor style", [](ops::Target t) { ops::set_thor_style(t, ThorStyle::xbox); }, [](Settings& s) { s.thor_style = ThorStyle::xbox; }, {"thor"});
@@ -137,8 +161,15 @@ void ops_match_direct_assignment() {
 void tables() {
     check(std::string(menu::kPresetNames[2]) == "Custom" && std::string(menu::kLoadingNames[1]) == "Fast", "preset and loading labels");
     check(std::size(menu::kMsaaValues) == std::size(menu::kMsaaNames), "MSAA values and names");
+    check(std::size(menu::kNextLevelNames) == 3 && std::string(menu::kNextLevelNames[int(NextLevelMode::everywhere)]) == "Everywhere",
+          "Next LV names in the mode's order");
     check(std::size(menu::kPromptNames) == std::size(menu::kPromptFamilies) + 1, "prompt names: Automatic and every family");
     check(std::size(menu::kTextureMemoryValues) == std::size(menu::kTextureMemoryNames), "texture memory values and names");
+    // Register's e-mail note: only the server's admins see the address (0.2.6
+    // security round), as on the website; no "staff" left in it.
+    const std::string note = menu::kRegisterNote;
+    check(note.find("only the server's admins can see it") != std::string::npos && note.find("staff") == std::string::npos,
+          "register note: only the admins see the e-mail address");
     check(std::string(menu::kLabelModeNames[0]) == "Auto (two or more players)", "the PC's label");
     check(std::string(menu::kScreen2ModeNames[0]).rfind(menu::kScreen2ModeShort[0], 0) == 0, "the short screen2 name starts the long one");
 }
@@ -166,9 +197,37 @@ void choice_arithmetic() {
 }
 } // namespace
 
+// settings.ini [hud] next_level (the HUD's Next LV line): online when the
+// key is absent, every value through the op, store and parse again, any
+// case, an unknown word falls back to the default.
+void next_level_setting() {
+    auto s = Settings::parse(dw4::IniFile::parse(""));
+    check(s.next_level == "online", "next_level: online when absent");
+    check(parse_next_level_mode(s.next_level) == NextLevelMode::online, "next_level: the default parses as online");
+    for (const NextLevelMode mode : {NextLevelMode::off, NextLevelMode::everywhere, NextLevelMode::online}) {
+        bool changed = false;
+        Recorder fx;
+        ops::set_next_level({s, changed, fx}, mode);
+        check(changed && fx.calls.empty(), "next_level: the op flags the change, no side effect");
+        s.store();
+        const std::string text = s.ini().text();
+        check(text.find(std::string("next_level=") + next_level_mode_name(mode)) != std::string::npos, "next_level: written by name");
+        const auto again = Settings::parse(dw4::IniFile::parse(text));
+        check(parse_next_level_mode(again.next_level) == mode && again.next_level == next_level_mode_name(mode), "next_level: round trip");
+    }
+    check(Settings::parse(dw4::IniFile::parse("[hud]\nnext_level=Everywhere\n")).next_level == "everywhere", "next_level: any case");
+    check(Settings::parse(dw4::IniFile::parse("[hud]\nnext_level=sometimes\n")).next_level == "online", "next_level: an unknown word");
+    check(Settings::parse(dw4::IniFile::parse("[hud]\nnext_level=off\n")).next_level == "off", "next_level: off");
+    // Where it shows: off never, online only with the online rules, everywhere always.
+    check(!next_level_shown(NextLevelMode::off, true) && !next_level_shown(NextLevelMode::online, false) &&
+              next_level_shown(NextLevelMode::online, true) && next_level_shown(NextLevelMode::everywhere, false),
+          "next_level: where it shows");
+}
+
 int main() {
     try {
         ops_match_direct_assignment();
+        next_level_setting();
         tables();
         choice_arithmetic();
     } catch (const std::exception& error) {

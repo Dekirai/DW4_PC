@@ -129,7 +129,7 @@ const std::vector<std::string_view>& online_forbidden_env() {
         "DW4_FIXED_RANDOM", "DW4_CLOCK_FILE", "DW4_DISC_CLOCK", "DW4_AX_PHASE",
         // test characters and their values
         "DW4_LEVEL", "DW4_BITS", "DW4_DEVICES", "DW4_DISKS", "DW4_FORMS", "DW4_XDATA", "DW4_FLAG_FOLDER",
-        "DW4_CARD_RECORD", "DW4_LEVEL_ON_LOAD", "DW4_DISKS_ON_LOAD",
+        "DW4_CARD_RECORD", "DW4_LEVEL_ON_LOAD", "DW4_DISKS_ON_LOAD", "DW4_BOXES",
         // test run starts
         "DW4_COUNTERS", "DW4_DIFFICULTY", "DW4_ENTRY", "DW4_PLAYERS",
         // the randomizer, load timing, data and cards (the room's settings decide them online)
@@ -156,11 +156,13 @@ const std::vector<std::string_view>& online_presentation_env() {
     // An entry ending in '*' is a prefix.
     static const std::vector<std::string_view> names = {
         "DW4_TRACE_*", "DW4_DEV_*", "DW4_AUDIO_*", "DW4_CAMPAIGN_*", "DW4_MENU_TAB", "DW4_MENU_SECTION", "DW4_FARM_*",
-        "DW4_ACHIEVEMENTS", "DW4_AX_COMPRESSOR", "DW4_AVOID_MATS", "DW4_DISCORD_PIPE", "DW4_DRAW_DUMP", "DW4_DUMP_SEQ",
-        "DW4_DUMP_TEXTURES", "DW4_LABELS", "DW4_MAT_SEQUENCE", "DW4_MAT_SWITCH", "DW4_MIGRATE_FROM", "DW4_MSAA",
+        "DW4_ACHIEVEMENTS", "DW4_AX_COMPRESSOR", "DW4_AVOID_MATS", "DW4_CHAT_PREVIEW", "DW4_DISCORD_PIPE", "DW4_DRAW_DUMP", "DW4_DUMP_SEQ",
+        "DW4_DUMP_TEXTURES", "DW4_LABELS", "DW4_NEXT_LEVEL", "DW4_MAT_SEQUENCE", "DW4_MAT_SWITCH", "DW4_MIGRATE_FROM", "DW4_MSAA",
         "DW4_NO_ERROR_BOX", "DW4_OPEN_MENU", "DW4_PRESENCE_ART_ALL", "DW4_PROFILE", "DW4_RENDER",
         "DW4_SCENE_REPORT", "DW4_SEEK_DIRECT", "DW4_SMOKE_STAGES", "DW4_STAGE_STATES",
         "DW4_TEXTURE_PACK", "DW4_WIDESCREEN", "DW4_WINDOW",
+        // --export-web's source probe (web_export.cpp; a tool mode that writes files and ends before a game starts)
+        "DW4_WEB_EXPORT_PROBE",
         // a test run's Graphics options and texture streaming switches (graphics_options.hpp, gl_renderer.cpp:
         // texture quality, filtering, LOD bias, sharpening, shadow map size, texture memory, the CPU decode of
         // block formats, the upload time per pass, quality changes at given frames and a pack texture's upload
@@ -240,6 +242,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // and the part of a long pass that counts as the relay's silence (DW4_ONLINE_DEV builds only, online_run.cpp,
         // session.cpp: when the client gives up waiting for the relay; the relay decides, the simulation is the same)
         "DW4_ONLINE_TEST_BARRIER_STALL", "DW4_ONLINE_TEST_BARRIER_LIMIT",
+        // 0.2.6 GM4b's G4H: an upload names an id the server never sent (DW4_ONLINE_DEV builds only, online_run.cpp: the
+        // 422 staff_op_unknown path; what an upload names, the simulation is the same)
+        "DW4_ONLINE_TEST_STAFF_UNKNOWN",
         // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
         // program; the simulation never sees either)
         "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
@@ -540,20 +545,30 @@ PlayerCarry Engine::carry_player(int slot) const {
         carry.chip = sys->bit_chips[std::size_t(s)];
     }
     carry.personal = personal_session(s);
+    // (No staff state: 026_SECURITY_carry.md. The session hands the slot's
+    // waiting ops back as moved when a JOIN or co-arrival replaces this
+    // engine, Engine::staff_hand_back.)
     return carry;
 }
 
-void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance_point) {
+void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn) {
     const detail::MxcsrGuard mxcsr; // (spawns between steps: 6.12)
     if (!online_.enabled || slot < 0 || slot > 3 || (online_.present & bit(slot))) return;
     auto* sys = get<GameSystem>();
     if (!sys) return;
+    // A travel (0.2.6): the spot next to a ready member, decided from the
+    // state before this JOIN changes anything (online_travel.cpp).
+    std::optional<Mat4> beside;
+    if (const int anchor = join_anchor(spawn); anchor >= 0) beside = place_next_to(slot, anchor);
     const OnlineRules before = online_;
     auto& player = sys->players[std::size_t(slot)];
     player = carry.slot;
     player.joined = true;
     sys->bit_chips[std::size_t(slot)] = carry.chip;
     personal_[std::size_t(slot)] = carry.personal;
+    // (0.2.6 security round, relay-1: the JOIN clears whatever staff state
+    // its slot still has, on every engine at the JOIN's step.)
+    staff_join_purge(slot);
     online_.present |= bit(slot);
     online_.leaving &= std::uint8_t(~bit(slot));
     membership_changed(before);
@@ -576,8 +591,11 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
     // their state.
     const Messenger::PortOnly port_only(messenger_);
     Packet generate;
-    if (auto* points = get<PlayerPointManager>())
+    if (beside) {
+        generate.matrices.push_back(*beside);
+    } else if (auto* points = get<PlayerPointManager>()) {
         if (const auto m = points->point_matrix(entrance_point, slot)) generate.matrices.push_back(*m);
+    }
     messenger_.send(*this, "PLAYER", player.digimon, slot, "GENERATE", generate);
     Packet capsule;
     messenger_.send(*this, "PLAYER2", std::nullopt, slot, "GENESTAGE", capsule);
@@ -601,6 +619,9 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
 }
 
 void Engine::despawn_player(int slot) {
+    // (0.2.6: its waiting staff ops end as moved; the relay sends them to
+    // the engine the member is on.)
+    drop_staff(slot);
     auto* sys = get<GameSystem>();
     auto* models = get<ModelCtrlManager>();
     const Messenger::PortOnly port_only(messenger_);
@@ -759,6 +780,10 @@ void Engine::apply_barrier() {
     rules.enabled = true;
     rules.leaving = 0;
     rules.boss_lock = false;
+    // (0.2.6: the staff state follows the players, `origin` the old slot of
+    // each new slot.)
+    std::array<int, 4> origin{-1, -1, -1, -1};
+    // (A co-arrival brings no staff state: 026_SECURITY_carry.md.)
     switch (b.decision) {
     case Decision::dissolve: {
         const int own = std::clamp(b.own_slot, 0, 3);
@@ -785,6 +810,7 @@ void Engine::apply_barrier() {
         personal_ = {};
         split_identity_ = 0;
         rules.present = 1;
+        origin[0] = own;
         break;
     }
     case Decision::new_instance: {
@@ -797,6 +823,7 @@ void Engine::apply_barrier() {
             players[std::size_t(to)] = std::move(sys->players[std::size_t(s)]);
             chips[std::size_t(to)] = std::move(sys->bit_chips[std::size_t(s)]);
             personal[std::size_t(to)] = personal_[std::size_t(s)];
+            origin[std::size_t(to)] = s;
         }
         for (const auto& [slot, carry] : b.co_arrivals) {
             if (slot < 0 || slot > 3) continue;
@@ -804,6 +831,7 @@ void Engine::apply_barrier() {
             players[std::size_t(slot)].joined = true;
             chips[std::size_t(slot)] = carry.chip;
             personal[std::size_t(slot)] = carry.personal;
+            origin[std::size_t(slot)] = -1;
         }
         // 3.6: slot 0 is occupied at a stage load.
         if (!players[0].joined)
@@ -812,6 +840,7 @@ void Engine::apply_barrier() {
                     std::swap(players[0], players[std::size_t(s)]);
                     std::swap(chips[0], chips[std::size_t(s)]);
                     std::swap(personal[0], personal[std::size_t(s)]);
+                    std::swap(origin[0], origin[std::size_t(s)]);
                     break;
                 }
         sys->players = std::move(players);
@@ -832,6 +861,9 @@ void Engine::apply_barrier() {
     // when it has one member, with its own cameras and no leash otherwise.
     rules.player_cameras = 0;
     rules.leash_off = false;
+    // (A co-arrival, origin -1, starts with no staff state: its waiting ops
+    // came back to the relay as moved, 026_SECURITY_carry.md.)
+    rules.staff = barrier_staff(origin, rules.present, b.story_mode == StoryMode::replace);
     online_ = rules;
     // (The stage's boxes were cleared with the module reset: every member's
     // box camera starts with SETBOXCAMERA's first run.)
@@ -889,6 +921,30 @@ std::uint64_t Engine::net_fingerprint() {
     h.value(online_.present);
     h.value(online_.leaving);
     h.value(online_.boss_lock);
+    // (0.2.6, the GM tools: the staff state, only once there is one, so a
+    // session without staff ops hashes as before.)
+    if (const auto& staff = online_.staff; !staff.empty()) {
+        h.value(staff.one_hit);
+        h.value(staff.god);
+        h.value(std::uint32_t(staff.pending.size()));
+        for (const auto& op : staff.pending) {
+            h.value(op.id);
+            h.value(op.slot);
+            h.value(op.op);
+            for (const auto v : {op.a, op.b, op.c, op.d}) h.value(v);
+            h.value(op.waited);
+        }
+        for (const auto& ring : staff.done) {
+            h.value(std::uint32_t(ring.size()));
+            for (const auto& d : ring) {
+                h.value(d.id);
+                h.value(d.op);
+                h.value(d.result);
+                h.value(d.where);
+                h.value(d.value);
+            }
+        }
+    }
     for (const auto& personal : personal_) {
         h.value(personal.has_value());
         if (!personal) continue;

@@ -187,6 +187,7 @@ void GeneraterManager::refresh(Engine& engine, GeneRam& ram, bool last_pass) {
     for (std::size_t i = 0; i < ram.enemies.size();) {
         const std::string& name = i < ram.enemy_models.size() ? ram.enemy_models[i] : ram.enemy_name;
         auto* model = models ? models->find(name, ram.enemies[i]) : nullptr;
+        if (model) ram.struck |= model->struck;
         if (model && model->generated) {
             // Randomizer watchdog (shuffled generators only): a swapped enemy
             // that fell or never lands is erased and counts as defeated
@@ -689,6 +690,7 @@ void GeneraterManager::update(Engine& engine) {
         }
         case 1: {
             const int total = counts ? counts.i32(2) : 1;
+            ram.struck = 0;
             ram.remaining = total - spawn(engine, ram, max_count);
             ram.state = 2;
             if (ram.remaining <= 0) ram.state = 3;
@@ -732,6 +734,11 @@ void GeneraterManager::update(Engine& engine) {
             ++ram.clears;
             if (const auto lua = ram.data.str(13); !lua.empty()) {
                 engine.log("generator " + std::string(ram.data.str(2)) + " cleared -> " + std::string(lua));
+                // (Far sounds: what the cleared wave starts - a door, a gate -
+                // is caused by the members that fought it.)
+                SoundOrigin fighters;
+                fighters.members = ram.struck;
+                const Engine::OriginScope origin(engine, std::move(fighters));
                 engine.run_script(lua);
             }
             break;

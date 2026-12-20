@@ -73,6 +73,44 @@ void records() {
     check(threw, "Short record rejected");
 }
 
+// Record bytes 1-3 (0.2.6, the loot boxes): the boxes opened, 24 bits big
+// endian; a record without boxes is byte for byte what it was before.
+void boxes() {
+    auto r = sample();
+    const auto plain = save::encode(r);
+    check(plain[1] == 0 && plain[2] == 0 && plain[3] == 0 && save::decode(plain).boxes_opened == 0, "No boxes: bytes 1-3 stay 0");
+    r.boxes_opened = 0x123456;
+    const auto bytes = save::encode(r);
+    check(bytes[1] == 0x12 && bytes[2] == 0x34 && bytes[3] == 0x56, "The boxes opened at 1-3, big endian");
+    bool only = true;
+    for (std::size_t i = 0; i < bytes.size(); ++i)
+        if ((i < 1 || i > 3) && bytes[i] != plain[i]) only = false;
+    check(only && bytes[0] == 1 && bytes[4] == 0x0C, "The number changes bytes 1-3 only (ISUSE and UNIQUE stay)");
+    const auto back = save::decode(bytes);
+    check(back.boxes_opened == 0x123456 && save::encode(back) == bytes, "Boxes round trip byte-exact");
+    r.boxes_opened = 0xFFFFFF;
+    check(save::decode(save::encode(r)).boxes_opened == 0xFFFFFF, "0xFFFFFF fits");
+    r.boxes_opened = 0x1000000;
+    check(save::decode(save::encode(r)).boxes_opened == 0xFFFFFF, "Above 24 bits is written as 0xFFFFFF");
+    // Any bytes 1-3 a record carries come back unchanged (the original game
+    // carries them through its saves; so does the port, decode -> encode).
+    auto foreign = plain;
+    foreign[1] = 0x01, foreign[2] = 0x00, foreign[3] = 0xFE;
+    check(save::encode(save::decode(foreign)) == foreign && save::decode(foreign).boxes_opened == 0x0100FE, "Foreign bytes 1-3 stay");
+    // Through the file (both copies, the checksum over them).
+    std::vector<std::uint8_t> header(save::kHeaderSize, 0);
+    std::vector<save::Record> records(save::kRecordsPerCopy);
+    records[0] = sample();
+    records[2] = sample();
+    records[2].unique = 77;
+    records[2].boxes_opened = 3;
+    const auto file = save::write_file(header, records);
+    check(file[0x2000 + 8 + 2 * 0x2000 + 3] == 3 && file[0xC000 + 8 + 2 * 0x2000 + 3] == 3, "Both copies hold the number");
+    const auto read = save::read_file(file);
+    check(read && (*read)[2].boxes_opened == 3 && (*read)[0].boxes_opened == 0, "File round trip keeps each record's number");
+    check(read && save::write_file(header, *read) == file, "File round trip byte-exact");
+}
+
 void files() {
     std::vector<std::uint8_t> header(save::kHeaderSize, 0);
     header[0] = 'D';
@@ -207,6 +245,7 @@ void card_timing() {
 int main() {
     try {
         records();
+        boxes();
         files();
         gci();
         card_timing();

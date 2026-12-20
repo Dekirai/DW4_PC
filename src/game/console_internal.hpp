@@ -9,6 +9,7 @@
 #include "console_nav.hpp"
 #include "f1_actions.hpp"
 #include "menu_ops.hpp"
+#include "online/chat_page.hpp"
 
 #include <array>
 #include <functional>
@@ -88,6 +89,7 @@ struct Row {
     std::vector<Cell> cells;
     PadKey key = PadKey::a;
     std::function<void(int)> clear_cell; // binding: X / a long press
+    std::function<void()> second_run;    // X on another row (CH4: Write's quick phrases)
     // entry
     std::string right;
     float progress = -1;
@@ -121,7 +123,7 @@ struct Layout {
 struct Hit {
     enum Kind : std::uint8_t {
         row, arrow_left, arrow_right, cell_button, category, back, close, picker_entry, picker_outside, confirm_button, capture_cancel, capture_clear,
-        text_done, text_cancel, card,
+        text_done, text_cancel, card, key, // (key: the keys modal's key `index`: row * 10 + column)
         list_area, sidebar_area // (a column's background: a drag or a fling starts there; a tap does nothing)
     } kind = row;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // px of the drawing context
@@ -175,6 +177,12 @@ struct State {
     int text_frames = 0;
     bool text_logged_active = false;
     bool text_release = false; // the field lets go (ClearActiveID in the context that shows it)
+    // the keys modal (CH4: the chat's own on-screen keyboard): its row, its
+    // title (the channel), the keys; `keys_done` gets the text and whether
+    // it was sent (START, Send) or closed (B, the menu closing: a draft)
+    std::string keys_row, keys_title;
+    online::chat::Keys keys;
+    std::function<void(const std::string&, bool)> keys_done;
     // the capture
     CaptureClock capture;
     PadKey capture_key = PadKey::a;
@@ -248,6 +256,10 @@ std::string row_value_text(const Row& row);
 
 // ---- console_menu.cpp, for the pages
 void open_confirm(State& st, std::shared_ptr<Confirm> confirm);
+// CH4: the chat's own on-screen keyboard over the page (the row that opened
+// it, the title, the draft, what to do with the text: sent or closed).
+void open_keys(State& st, const std::string& row, const std::string& title, const std::string& draft,
+               std::function<void(const std::string&, bool)> done);
 void log_change(State& st, const Row& row, const std::string& value);
 void log_action(State& st, const Row& row, const std::string& action, bool confirmed);
 void request_close(State& st, const char* input);

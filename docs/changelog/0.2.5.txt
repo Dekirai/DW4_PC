@@ -7,7 +7,7 @@ server, and a LAN game says which side has to update.
 * The dungeon map shows where you are: the map of a dungeon floor, which you get from the floor's map recorder, now
   scrolls with you and shows the blinking markers of the players, as in the original. No version of DW4_PC did that
   before, offline, in local co-op, on LAN or online: the map stood still and the markers were missing. Online the map
-  stays centred on you and shows the other members of your instance around you; a member who joins on the way gets his
+  stays centred on you and shows the other members of your instance around you; a member who joins on the way gets its
   marker too. Offline and on LAN it is centred between the players, as in the original.
 * The practice weapons can go: the weapons a new game starts with (Blunt Axe, Slash Sword, Shot Pistol, Crush Arm and
   the rest) can be broken in the START menu (Folder > Device Folder > a weapon > Break) and sold in the shop, for 0

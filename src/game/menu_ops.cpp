@@ -1,5 +1,7 @@
 #include "menu_ops.hpp"
 
+#include <algorithm>
+
 namespace dw4::game::ops {
 
 Effects& no_effects() {
@@ -92,6 +94,11 @@ void set_label_numbers(Target t, bool on) {
     t.changed = true;
 }
 
+void set_next_level(Target t, NextLevelMode mode) {
+    t.settings.next_level = next_level_mode_name(mode);
+    t.changed = true;
+}
+
 void set_achievements(Target t, bool on) {
     t.settings.achievements = on;
     t.changed = true;
@@ -104,6 +111,52 @@ void set_achievement_popups(Target t, bool on) {
 
 void set_net_indicator(Target t, bool on) {
     t.settings.net_indicator = on;
+    t.changed = true;
+}
+
+void set_chat_box(Target t, const std::string& word) {
+    t.settings.chat_box = word == "off" || word == "whispers" || word == "auto" ? word : "on";
+    t.changed = true;
+}
+
+void set_chat_fade(Target t, int seconds) {
+    t.settings.chat_fade = seconds <= 0 ? 0 : std::clamp(seconds, 5, 30);
+    t.changed = true;
+}
+
+void set_chat_timestamps(Target t, bool on) {
+    t.settings.chat_timestamps = on;
+    t.changed = true;
+}
+
+void set_chat_name_colours(Target t, bool on) {
+    t.settings.chat_name_colours = on;
+    t.changed = true;
+}
+
+void set_chat_hide_in_scenes(Target t, bool on) {
+    t.settings.chat_hide_in_scenes = on;
+    t.changed = true;
+}
+
+void set_chat_system_lines(Target t, bool on) {
+    t.settings.chat_system_lines = on;
+    t.changed = true;
+}
+
+void set_chat_scale(Target t, int percent) {
+    t.settings.chat_scale = std::clamp(percent, 100, 200);
+    t.changed = true;
+}
+
+void set_chat_global(Target t, bool on) {
+    t.settings.chat_global = on;
+    t.changed = true;
+}
+
+void set_chat_key(Target t, SDL_Scancode key) {
+    if (key == SDL_SCANCODE_UNKNOWN) return;
+    t.settings.chat_key = key;
     t.changed = true;
 }
 

@@ -24,9 +24,12 @@
 #include "achievements.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
+#include "chat_overlay.hpp"
+#include "game_font.hpp"
 #include "ghost_figures.hpp"
 #include "folder_notice.hpp"
 #include "presence_art.hpp"
+#include "web_export.hpp"
 #include "presence_data.hpp"
 #include "online_run.hpp"
 #include "cloud_backup_panel.hpp"
@@ -50,6 +53,7 @@
 #include "dw4/sim_math.hpp"
 #include "online/env_check.hpp"
 #include "online/server_config.hpp"
+#include "online/website.hpp"
 #include "program_output.hpp"
 #include "crash_report.hpp"
 #include "save_import_page.hpp"
@@ -162,6 +166,7 @@ struct Options {
     // [gameplay] loading (test runs: else DW4_FAST_LOADING=1).
     std::optional<bool> fast_loading;
     std::filesystem::path export_art; // --export-presence-art FOLDER
+    std::filesystem::path export_web; // --export-web FOLDER (the website profile's pictures and tables)
 };
 
 
@@ -175,8 +180,8 @@ using dw4::game::write_bmp;
 // and "frame GOTO x z [duration]",
 // which steers player 1's stick toward world (x, z) relative to the camera, and
 // "frame SEEK duration [target]", which walks to the nearest pickup or live
-// enemy and presses A next to it (target: a model prefix first, mat:<name> a
-// route onto a mat, explore:<mat> play through the stage to that mat,
+// enemy and presses A next to it (target: a model prefix first, <model>#N that
+// one model on a route around walls, mat:<name> a route onto a mat, explore:<mat> play through the stage to that mat,
 // campaign: the story from a new game, src/game/campaign.cpp), and
 // "frame SEND CATEGORY COMMAND [argument]".
 struct ScriptedInput {
@@ -281,7 +286,9 @@ struct ScriptedInput {
             if (p.slot == slot && frame >= p.frame && frame < p.frame + p.duration) directions |= p.push;
         return directions;
     }
-    // SEEK may name a model prefix to go for first (e.g. g_b01cpole).
+    // SEEK may name a model prefix to go for first (e.g. g_b01cpole); with
+    // "#N" (n_digilfm#2) only that model, walked to on a route around walls
+    // like a mat (a shopkeeper behind a counter).
     struct Goto { int frame; float x, z; int duration; bool seek = false; std::string target; };
     std::vector<Goto> gotos;
     const Goto* active_goto(int frame) const {
@@ -1180,6 +1187,8 @@ void go_facts(dw4::game::OnlineScriptFacts& facts, const dw4::game::online::Sess
 
 int run(const Options& options, dw4::game::Settings& settings) {
     int exit_code = 0; // (a test run's failed check: DW4_STATE_TEST)
+    // F1 > Online's website buttons (0.2.6 W9) open the system browser (Android: the browser app).
+    dw4::game::online::set_url_opener([](const std::string& url) { return SDL_OpenURL(url.c_str()); });
     // The engine is replaced in place when a save state loads (same storage,
     // so `engine` keeps naming the running one).
     std::optional<dw4::engine::Engine> engine_storage;
@@ -1534,9 +1543,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // the relay cannot be reached.
     //
     // The online character's virtual card (docs/SEAMLESS.md 9): card A is
-    // saves/online/<account>/online_card.dat, built from the server's
-    // character (OnlineRun::load_character), card B is absent; every engine
-    // of the session plays from it, never from the player's own saves.
+    // in memory, built from the server's character (OnlineRun::load_character;
+    // saves/online/<account>/online_card.dat is only its crash-recovery copy),
+    // card B is absent; every engine of the session plays from it, never from
+    // the player's own saves.
     auto open_room = [&](dw4::game::OnlineRoom room, std::unique_ptr<dw4::game::online::HttpWorker> http, bool created,
                          std::string& error) -> bool {
         std::cout << "online: the world as " << room.account << " (box " << room.box << ", camera " << room.settings.camera_mode << ", light "
@@ -2042,7 +2052,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (options.smoke_frames) {
             if (const char* overlay = std::getenv("DW4_SCREEN2_OVERLAY")) settings.screen2_overlay = std::atoi(overlay) != 0;
             if (const char* tab = std::getenv("DW4_SCREEN2_TAB"))
-                for (const auto id : {dw4::game::Screen2Tab::online, dw4::game::Screen2Tab::status, dw4::game::Screen2Tab::menu})
+                for (const auto id : {dw4::game::Screen2Tab::online, dw4::game::Screen2Tab::status, dw4::game::Screen2Tab::menu, dw4::game::Screen2Tab::chat})
                     if (std::string_view(tab) == dw4::game::screen2_tab_id(id)) settings.screen2_tab = id;
             view.menu_on_screen2 = view.show_menu && std::getenv("DW4_SCREEN2_MENU") != nullptr;
             context_loss_frames = context_loss_test().frames;
@@ -2183,7 +2193,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const int trace_labels = options.smoke_frames && std::getenv("DW4_TRACE_LABELS") ? std::atoi(std::getenv("DW4_TRACE_LABELS")) : 0;
         view.trace_labels = trace_labels;
         auto& traced_occlusion = view.traced_occlusion; // the labels the last picture hid (traces)
-        auto label_mode = [&] { return view.label_mode(); };
+        auto label_mode = [&] { return view.label_mode(engine.online().enabled); }; // (online: never over the own player)
         // Discord Rich Presence (settings.ini [discord]). Test runs talk only
         // to a test pipe (DW4_DISCORD_PIPE=<pipe name prefix>), never to a
         // running Discord; DW4_TRACE_PRESENCE=1 prints each new activity.
@@ -2264,6 +2274,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::chrono::steady_clock::time_point until;
         };
         std::deque<Toast> toasts;
+        // Release 0.2.6: the online chat's keys, box and notice (chat_overlay.hpp; presentation only).
+        dw4::game::ChatOverlay chat_overlay;
         dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
         bool go_back_b_held = false; // (round I1b: B on a GO's held loading screen, pressed once)
         bool go_back_a_held = false; // (and A on the host's question there)
@@ -2282,6 +2294,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // After the screens close, the game's pad waits until every button
         // is up (the B that closed them must not also cancel the menu).
         auto& pad_latch = view.pad_latch;
+        // A text field over the running game had the keyboard in the last
+        // pass (the second screen's Chat tab or panels: the overlay, the
+        // Thor's lower screen).
+        bool field_typed = false;
         // A UI test run's presses on the game's pad (dw4::pad_button bits),
         // held until that engine frame.
         std::uint32_t ui_pad = 0;
@@ -2366,6 +2382,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             const auto& cheats = engine.cheats();
             stage_cheats |= cheats.god || cheats.infinite_mp || cheats.one_hit;
+            // (0.2.6: the GM tools' one-hit / God close the gate as the
+            // offline cheats do, 026_GM_design.md 4.)
+            stage_cheats |= (engine.online().staff.one_hit | engine.online().staff.god) != 0;
             stage_rebalanced |= cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100;
             if (stage_cheats) return Gate::cheats;
             if (stage_rebalanced) return Gate::rebalancing;
@@ -3379,7 +3398,22 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
             }
             SDL_Event event;
+            // The online chat (release 0.2.6, chat_overlay.hpp): with an online
+            // world session, no F1 menu and no title screen, T opens the input
+            // line; while it is open the keys are the line's (F1 and F11 pass).
+            // A text field of the panels over the running game (the second
+            // screen's Chat tab, its Online panel: the PC's overlay in this
+            // window's ImGui context, the Thor's lower screen in its own)
+            // has the keyboard: its keys are the field's, as in the chat's
+            // own line. The chat key opens no line then (the field gets the
+            // character; an open line closes, one keyboard owner) and this
+            // machine's pads stay neutral (below). (ImGui's WantTextInput is
+            // the last frame's: a field active there takes this pass's keys.)
+            const bool field_typing = (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || dw4::game::screen2_typing();
+            const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
             while (SDL_PollEvent(&event)) {
+                if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
+                    continue;
                 // A binding being edited, ImGui, quit, the window size,
                 // controllers, the View button, F1 and F11 (host_view.hpp).
                 if (dw4::game::host_event(view, event)) continue;
@@ -3394,6 +3428,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     free_pitch = std::clamp(free_pitch - event.motion.yrel * 0.005f, -1.5f, 1.5f);
                 }
             }
+            // (F1 opened or the session ended: the line closes. A line that
+            // closed latches the pads until every key is up: the Enter that
+            // sent it, the Esc that closed it never reach the game.)
+            chat_overlay.update(chat_available(), view.window);
+            if (chat_overlay.take_closed()) view.pad_latch = true;
+            // (A field that let go of the keyboard latches the pads the same
+            // way: the Enter that sent the Write line, the Esc that left the
+            // field never reach the game.)
+            if (field_typed && !field_typing) view.pad_latch = true;
+            field_typed = field_typing;
+            if (online) online->session().set_chat_global(settings.chat_global);
             if (view.quit_requested) running = false;
             // Back from the background (Android; the loop stood in
             // SDL_PollEvent): the game goes on where it stopped, without
@@ -3448,8 +3493,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (keys[SDL_SCANCODE_E]) free_eye.y += speed;
                 if (keys[SDL_SCANCODE_Q]) free_eye.y -= speed;
                 engine.debug_camera = make_camera(free_eye, free_eye + forward);
-            } else if (!show_menu && !title_online.active) {
-                // The keyboard and the controllers (host_view.hpp).
+            } else if (!show_menu && !title_online.active && !chat_overlay.typing() && !field_typing) {
+                // The keyboard and the controllers (host_view.hpp). (Typing in
+                // the chat's line or a field of the second screen's panels:
+                // the own pads stay neutral, through the normal sealed path,
+                // as with the F1 menu open; chat design 4, plan 1.6.)
                 live = dw4::game::read_live_input(view);
                 if (console_after_close > 0) {
                     --console_after_close;
@@ -3641,9 +3689,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 online->pass(steady_seconds());
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
-                    // and Backspace (read every pass, so a press held when it opens is no answer).
+                    // and Backspace (read every pass, so a press held when it opens is no answer). JT4: the loading
+                    // screen's boss question (A wait, B alone) too, never from the F1 menu's or the chat's presses.
                     std::uint32_t keys = dw4::game::prompt_buttons(live[0].buttons, live[0].stick_directions, live[0].stick.x, live[0].stick.y);
-                    if (online->session().prompt() && !show_menu)
+                    const bool boss_question = !online->session().prompt() && online->session().boss_choice();
+                    const bool typing = chat_overlay.typing() || field_typing;
+                    if (boss_question && (show_menu || typing || view.pad_latch)) keys = 0;
+                    if ((online->session().prompt() || boss_question) && !show_menu && !typing && !view.pad_latch)
                         if (const bool* k = SDL_GetKeyboardState(nullptr)) {
                             if (k[SDL_SCANCODE_UP]) keys |= dw4::pad_button::up;
                             if (k[SDL_SCANCODE_DOWN]) keys |= dw4::pad_button::down;
@@ -3746,7 +3798,64 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     facts.figures = ghosts.staying();
                     const auto out = online_script.update(engine, facts);
                     if (!out.shot.empty() && !options.screenshot.empty()) ui_shot = out.shot;
-                    if (!out.op.empty() && online) {
+                    if (online && (out.type_open || !out.type_text.empty() || out.type_enter)) {
+                        // type LINE (CH4): the events a key press makes, through the
+                        // chat box's own event path (the opening key's own character
+                        // follows it, as SDL sends it; the box swallows it).
+                        SDL_Event key{};
+                        key.type = SDL_EVENT_KEY_DOWN;
+                        key.key.down = true;
+                        key.key.windowID = view.window ? SDL_GetWindowID(view.window) : 0;
+                        auto& session = online->session();
+                        if (out.type_open) {
+                            key.key.scancode = settings.chat_key;
+                            key.key.key = SDL_GetKeyFromScancode(settings.chat_key, SDL_KMOD_NONE, false);
+                            const bool opened = chat_overlay.event(key, &session, chat_available(), settings, steady_seconds(), view.window);
+                            SDL_Event own{};
+                            own.type = SDL_EVENT_TEXT_INPUT;
+                            own.text.text = "t";
+                            if (opened) chat_overlay.event(own, &session, chat_available(), settings, steady_seconds(), view.window);
+                            std::printf("online-script: the chat line %s (frame %d)\n", chat_overlay.typing() ? "is open" : "did not open", frame);
+                            std::fflush(stdout);
+                        }
+                        if (!out.type_text.empty()) {
+                            SDL_Event text{};
+                            text.type = SDL_EVENT_TEXT_INPUT;
+                            text.text.text = out.type_text.c_str();
+                            chat_overlay.event(text, &session, chat_available(), settings, steady_seconds(), view.window);
+                        }
+                        if (out.type_enter) {
+                            key.key.scancode = SDL_SCANCODE_RETURN;
+                            key.key.key = SDLK_RETURN;
+                            chat_overlay.event(key, &session, chat_available(), settings, steady_seconds(), view.window);
+                            std::printf("online-script: Enter, the chat line %s (frame %d)\n", chat_overlay.typing() ? "stays open" : "closed", frame);
+                            std::fflush(stdout);
+                        }
+                    }
+                    if (out.op.rfind("chat ", 0) == 0 && online) {
+                        // chat LINE (0.2.6's integration): the typed line through the session's Enter.
+                        const auto action = online->session().chat_submit(std::string_view(out.op).substr(5), steady_seconds());
+                        static constexpr const char* kAction[] = {"nothing", "sent", "channel", "local"};
+                        std::printf("online-script: chat %s (frame %d)\n", kAction[std::min<std::size_t>(std::size_t(action), 3)], frame);
+                        std::fflush(stdout);
+                    } else if (out.op.rfind("party ", 0) == 0 && online) {
+                        // party OP [NAME] (release 0.2.6): the small party's calls through the session.
+                        std::istringstream words(out.op.substr(6));
+                        std::string verb, name;
+                        words >> verb >> name;
+                        auto& session = online->session();
+                        const double now_s = steady_seconds();
+                        const bool sent = verb == "invite"    ? session.party_invite_name(name, now_s)
+                                          : verb == "card"    ? session.party_invite_member(session.member_by_name(name), now_s)
+                                          : verb == "accept"  ? session.party_answer(true, now_s)
+                                          : verb == "decline" ? session.party_answer(false, now_s)
+                                          : verb == "leave"   ? session.party_leave()
+                                          : verb == "promote" ? session.party_promote(session.member_by_name(name))
+                                          : verb == "remove"  ? session.party_remove(session.member_by_name(name))
+                                                              : false;
+                        std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
+                        std::fflush(stdout);
+                    } else if (!out.op.empty() && online) {
                         // remove NAME / report NAME REASON (round I1b): the player card's buttons through the session.
                         std::istringstream words(out.op);
                         std::string verb, name, why;
@@ -3755,7 +3864,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         const auto member = session.member_by_name(name);
                         static constexpr std::pair<const char*, dw4::game::online::wire::ReportReason> kWhy[] = {
                             {"griefing", dw4::game::online::wire::ReportReason::griefing}, {"cheating", dw4::game::online::wire::ReportReason::cheating},
-                            {"name", dw4::game::online::wire::ReportReason::name}, {"other", dw4::game::online::wire::ReportReason::other}};
+                            {"name", dw4::game::online::wire::ReportReason::name}, {"other", dw4::game::online::wire::ReportReason::other},
+                            {"chat", dw4::game::online::wire::ReportReason::chat}}; // (0.2.6: the card's "Offensive chat")
                         auto reason = dw4::game::online::wire::ReportReason::other;
                         for (const auto& [text, r] : kWhy)
                             if (why == text) reason = r;
@@ -3884,10 +3994,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         } else if (g->seek) {
                             // Named targets, then pickups, then the nearest live enemy.
                             float best = 1e12f, target_y = 0.0f;
+                            const auto hash = g->target.find('#');
+                            const std::string prefix = g->target.substr(0, hash);
+                            const int index = hash == std::string::npos ? -1 : std::atoi(g->target.c_str() + hash + 1);
                             for (int pass = g->target.empty() ? 0 : -1; pass < 2 && best == 1e12f; ++pass)
                                 for (const auto& e : models->rams()) {
                                     if (!e->generated || !e->node) continue;
-                                    if (pass < 0 ? (e->info_name.rfind(g->target, 0) != 0 || e->hp <= 0)
+                                    if (pass < 0 ? (e->info_name.rfind(prefix, 0) != 0 || (index >= 0 && e->index != index) || e->hp <= 0)
                                         : pass == 0 ? (e->category != "ITEM" || e->item_table < 0)
                                                     : (e->category != "ENEMY" || e->hp <= 0))
                                         continue;
@@ -3920,9 +4033,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 }
                             }
                         }
-                        // SEEK mat:<name> walks a route around walls (DW4_SEEK_DIRECT=1:
-                        // a straight line).
-                        if (g->seek && g->target.rfind("mat:", 0) == 0 && !std::getenv("DW4_SEEK_DIRECT")) {
+                        // SEEK mat:<name> and SEEK <model>#N walk a route around walls
+                        // (DW4_SEEK_DIRECT=1: a straight line).
+                        if (g->seek && (g->target.rfind("mat:", 0) == 0 || g->target.find('#') != std::string::npos) &&
+                            !std::getenv("DW4_SEEK_DIRECT")) {
                             static std::vector<dw4::engine::Vec3f> route;
                             static std::size_t route_next = 0;
                             static dw4::engine::Vec3f route_goal{1e9f, 0, 1e9f};
@@ -3960,6 +4074,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (flat(goal, me) > route_from && route_next < route.size()) {
                                 tx = route[route_next].x;
                                 tz = route[route_next].z;
+                                // (A waypoint is walked through, not stopped short of:
+                                // a named model's reach of 8 stalled 5-8 off each one.)
+                                reach = std::min(reach, 16.0f);
                             }
                         }
                         const float dx = tx - p->node->matrix(3, 0), dz = tz - p->node->matrix(3, 2);
@@ -4479,6 +4596,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     remote.push_back({tag.member, tag.name, tag.stage, {tag.x, tag.y, tag.z}, tag.species, tag.level, tag.hp, tag.max_hp, tag.mp,
                                       tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member))});
                 labels.set_remote_players(std::move(remote));
+                // Release 0.2.6 (owner decision 19.12): the members in this engine's slots by their account
+                // names and relation colours, as chat, the party page and the player card name them.
+                std::array<dw4::game::SlotMember, 4> slot_members;
+                for (int s = 0; s < 4; ++s)
+                    if (const auto member = session.slot_member(s))
+                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member)};
+                labels.set_slot_members(slot_members);
                 // The audio device follows the simulation's pace (6.4).
                 if (audio) {
                     const float ratio = float(session.audio_ratio());
@@ -4499,6 +4623,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (audio) SDL_SetAudioStreamFrequencyRatio(audio, 1.0f);
                     online_audio_ratio = 1.0f;
                     labels.set_remote_players({});
+                    labels.set_slot_members(std::nullopt);
                     present_remote.clear();
                     ghosts.clear();
                     if (lobby) lobby->session_ended(reason);
@@ -4673,6 +4798,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
             }
             if (steps > 0 && draw) interpolator.advance();
+            if (!online) labels.set_slot_members(std::nullopt); // (offline couch co-op and LAN: the saves' names)
             if (steps > 0 && (label_mode() != dw4::game::LabelMode::off || trace_labels)) labels.capture(engine, own_slot());
             if (discord) {
                 discord->configure(options.smoke_frames ? true : settings.discord, settings.discord_client_id);
@@ -4706,8 +4832,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const auto& label : labels.current()) {
                     const auto point = dw4::game::project_label(label.head, view);
                     const bool shown = !hidden && (label.hp > 0 || label.capsule) && point && dw4::game::label_visible(label_mode(), label.own, labels.players());
-                    std::printf("[%d] label slot=%d%s '%s' Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
-                                label.slot, label.capsule ? " capsule" : "", label.name.c_str(), label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x,
+                    std::printf("[%d] label slot=%d%s '%s'%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
+                                label.slot, label.capsule ? " capsule" : "", label.name.c_str(),
+                                label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x,
                                 label.head.y, label.head.z, label.head.y - label.feet.y);
                     const auto feet = dw4::game::project_label(label.feet, view, 1.0f);
                     if (point)
@@ -4905,6 +5032,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         room_live.go_rows.push_back(std::move(row));
                     }
                     room_live.go_line = session.go_line();
+                    // Release 0.2.6: the shown party invite (the *Party invite* box).
+                    if (const auto* invite = session.party_invite(steady_seconds())) {
+                        room_live.party_invite = invite->id;
+                        room_live.party_invite_text = dw4::game::online::Session::party_invite_text(*invite);
+                    }
                     if (const auto& info = session.instance(); info && info->wid != 0)
                         for (const auto& e : info->members)
                             room_live.members.push_back({e.member, session.member_name(e.member), e.stage, 0, e.level, 0, 0,
@@ -4913,6 +5045,165 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                          (e.flags & dw4::game::online::wire::InstanceMember::host) != 0});
                 }
                 last_room_live = room_live;
+                // CH4: what the chat pages asked for last frame (the F1 Online
+                // tab's Chat section, the console menu's Chat page, the lower
+                // screen's Chat tab), then their facts for this frame.
+                // Presentation only: lines go out as typed lines do.
+                if (online) {
+                    namespace chat = dw4::game::online::chat;
+                    auto& session = online->session();
+                    auto& ask = online_ui.chat_ask;
+                    const double now = steady_seconds();
+                    if (ask.cycle) session.chat_cycle();
+                    if (ask.channel) session.chat_set_channel(*ask.channel);
+                    if (!ask.whisper.empty()) session.chat_whisper(ask.whisper);
+                    if (!ask.block.empty() && session.chat_block(ask.block, now) == chat::Action::send)
+                        std::cout << "online: chat block at frame " << frame << '\n';
+                    for (const auto& line : ask.send) session.chat_submit(line, now);
+                    ask = {};
+                    auto& facts = online_ui.chat;
+                    const auto& log = session.chat_log();
+                    const chat::PageFilter filter{settings.chat_global, settings.chat_system_lines, true};
+                    const std::uint64_t last = log.size() ? log.lines().back().seq : 0;
+                    if (!facts.active || facts.source != &log || facts.last_seq != last || facts.lines.size() != log.size() ||
+                        facts.filter.global != filter.global || facts.filter.system_lines != filter.system_lines) {
+                        facts.lines = chat::page_lines(log, filter);
+                        facts.source = &log;
+                        facts.filter = filter;
+                        facts.last_seq = last;
+                    }
+                    facts.active = true;
+                    facts.current = session.chat_channel();
+                    facts.label = session.chat_label("");
+                    facts.channels = session.chat_channels();
+                    facts.channel_labels.clear();
+                    const auto context = session.chat_context();
+                    for (const auto& c : facts.channels) facts.channel_labels.push_back(chat::label(context, c));
+                    for (std::size_t i = 0; i < facts.phrases.size(); ++i) facts.phrases[i] = chat::phrase_or_default(settings.chat_phrases[i], i);
+                    // P2: what the Party pages asked for last frame (the F1
+                    // Online tab's Party section, the console menu's Party
+                    // page, the lower screen's Chat tab, the cards' Invite to
+                    // party), then their facts for this frame.
+                    auto& pask = online_ui.party_ask;
+                    if (pask.invite_member && session.party_invite_member(pask.invite_member, now))
+                        std::cout << "online: party invite (card) at frame " << frame << '\n';
+                    if (!pask.invite_name.empty() && session.party_invite_name(pask.invite_name, now))
+                        std::cout << "online: party invite (name) at frame " << frame << '\n';
+                    if (pask.answer) {
+                        const auto* invite = session.party_invite(now);
+                        if (invite && invite->id == pask.answer_id && session.party_answer(pask.answer == 1, now))
+                            std::cout << "online: party invite " << (pask.answer == 1 ? "accepted" : "declined") << " at frame " << frame << '\n';
+                    }
+                    if (pask.leave && session.party_leave()) std::cout << "online: party leave at frame " << frame << '\n';
+                    if (pask.promote && session.party_promote(pask.promote)) std::cout << "online: party promote at frame " << frame << '\n';
+                    if (pask.remove && session.party_remove(pask.remove)) std::cout << "online: party remove at frame " << frame << '\n';
+                    pask = {};
+                    namespace pw = dw4::game::online::wire;
+                    auto& party = online_ui.party;
+                    const auto& state = session.party();
+                    party.active = true;
+                    party.connected = session.connected();
+                    party.party = state.party;
+                    party.leader = session.party_leader();
+                    party.rows.clear();
+                    for (const auto& r : state.rows) {
+                        dw4::game::PartyFacts::Row row;
+                        row.member = r.member;
+                        row.name = r.name;
+                        row.connected = (r.flags & pw::PartyRow::connected) != 0;
+                        row.leader = (r.flags & pw::PartyRow::leader) != 0;
+                        row.you = (r.flags & pw::PartyRow::you) != 0;
+                        row.where = !row.connected ? std::string("Offline")
+                                                   : dw4::game::area_line(r.stage) + (r.wid == 0 && !r.stage.empty() ? ", at home" : "");
+                        row.level = r.level;
+                        row.hp = r.hp;
+                        row.hp_max = r.hp_max;
+                        party.rows.push_back(std::move(row));
+                    }
+                    party.invite = 0;
+                    party.invite_text.clear();
+                    if (const auto* invite = session.party_invite(now)) {
+                        party.invite = invite->id;
+                        party.invite_text = dw4::game::online::Session::party_invite_text(*invite);
+                        party.invite_seconds = int(std::ceil(std::max(0.0, invite->until - now)));
+                    }
+                    party.sent.clear();
+                    for (const auto& x : session.party_sent(now))
+                        party.sent.push_back({x.name, x.taken ? int(std::ceil(std::max(0.0, x.until - now))) : 0});
+                    // (The cards' greys: the instance's members and the chat card's sender.)
+                    party.card_grey.clear();
+                    const auto grey = [&](std::uint32_t member) {
+                        if (member == 0 || party.grey_of(member)) return;
+                        if (auto why = session.party_invite_grey(member, now); !why.empty()) party.card_grey.emplace_back(member, std::move(why));
+                    };
+                    for (const auto& m : last_room_live.members)
+                        if (m.member != last_room_live.member) grey(m.member);
+                    grey(online_ui.chat_card_member);
+                }
+#ifdef DW4_ONLINE_DEV
+                // (Dev builds: DW4_CHAT_PREVIEW=page fills the chat pages with
+                // sample lines without a session, for their hidden screenshots;
+                // what they ask for goes nowhere. page_card: kim's card open,
+                // page_keys: the on-screen keyboard, page_phrases: the phrases.)
+                else if (const char* preview = std::getenv("DW4_CHAT_PREVIEW"); preview && std::string_view(preview).starts_with("page")) {
+                    namespace chat = dw4::game::online::chat;
+                    auto& facts = online_ui.chat;
+                    if (!facts.active) {
+                        static const chat::Log sample = chat::sample_log(0, std::int64_t(std::time(nullptr)));
+                        facts.lines = chat::page_lines(sample, {});
+                        facts.last_seq = sample.last_seq();
+                        chat::Context context;
+                        context.home = false;
+                        context.in_instance = true;
+                        context.stage = "Goblin Pass";
+                        context.whisper_partner = "ann";
+                        facts.channels = chat::channels(context);
+                        for (const auto& c : facts.channels) facts.channel_labels.push_back(chat::label(context, c));
+                        facts.label = facts.channel_labels.front();
+                        for (std::size_t i = 0; i < facts.phrases.size(); ++i) facts.phrases[i] = chat::phrase_or_default(settings.chat_phrases[i], i);
+                        facts.active = true;
+                        const std::string_view mode(preview);
+                        if (mode == "page_card") {
+                            online_ui.chat_card_member = 5;
+                            online_ui.chat_card_name = "kim";
+                        } else if (mode == "page_keys") {
+                            online_ui.chat_keys.open("See you at the gate");
+                            online_ui.chat_keys_open = online_ui.chat_keys_focus = true;
+                        } else if (mode == "page_phrases") {
+                            online_ui.chat_phrases_open = true;
+                        }
+                        // (P2: page_party: a party of three led by this player,
+                        // one offline, an open invite and one sent; page_card
+                        // also greys kim's Invite to party.)
+                        auto& party = online_ui.party;
+                        party = {};
+                        party.active = true;
+                        party.connected = true;
+                        if (mode == "page_party") {
+                            party.party = 7;
+                            party.leader = true;
+                            party.rows.push_back({1, "lee", "Goblin Pass", 24, 310, 420, true, true, true});
+                            party.rows.push_back({5, "kim", "Ancient Ruins B2", 31, 455, 455, false, true, false});
+                            party.rows.push_back({9, "ann", "Offline", 12, 0, 260, false, false, false});
+                            party.invite = 3;
+                            party.invite_text = "max invites you to a party (2 members).";
+                            party.invite_seconds = 42;
+                            party.sent.push_back({"sam", 51});
+                        } else if (mode == "page_card") {
+                            party.card_grey.emplace_back(5, "Invite sent: waiting for an answer.");
+                        }
+                    }
+                    online_ui.chat_ask = {};
+                    online_ui.party_ask = {};
+                    online_ui.report_requested = 0;
+                }
+#endif
+                else if (online_ui.chat.active || !online_ui.chat_ask.send.empty() || online_ui.party.active) {
+                    online_ui.chat = {};
+                    online_ui.chat_ask = {};
+                    online_ui.party = {};
+                    online_ui.party_ask = {};
+                }
                 bool online_tab_now = false;
                 // (Round I1a, 19.5.4: the F1 menu opens on the Online tab while
                 // a world session runs: its Instance page, the status line's View.
@@ -4936,14 +5227,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                             go_state == dw4::game::online::GoState::boss;
                     online_ui.focus_go_id = 0;
                     online_ui.focus_go = false;
+                    // (Release 0.2.6: the party invite's notice up for half a
+                    // second: its row, A accepts; before that the cursor stays
+                    // below, as with a go-along notice.)
+                    const auto* party_invite = go_session.party_invite(steady_seconds());
+                    online_ui.focus_party = party_invite && !go_waiting && steady_seconds() - party_invite->shown_at >= 0.5;
                     if (go_waiting) {
                         online_ui.focus_go = true;
                         online_ui.focus_go_id = go_session.go_offer_id();
-                    } else if (!notices.empty() && steady_seconds() - notices.front()->notice_at >= 0.5) {
+                    } else if (!online_ui.focus_party && !notices.empty() && steady_seconds() - notices.front()->notice_at >= 0.5) {
                         online_ui.focus_go = true;
                         online_ui.focus_go_id = notices.front()->id;
                     }
-                    online_ui.focus_below_go = !online_ui.focus_go && !online_ui.focus_visibility && !go_session.go_offers().empty();
+                    online_ui.focus_below_go = !online_ui.focus_party && !online_ui.focus_go && !online_ui.focus_visibility &&
+                                               (!go_session.go_offers().empty() || party_invite);
                 }
                 menu_shown_before = show_menu;
                 // The console menu: opened (the one-shots), closed (its modals
@@ -4989,6 +5286,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     screen2_facts = dw4::game::screen2_status(engine, view.labels, online ? online->session().own_slot() : 0);
                     screen2_net.lobby = lobby.get();
                     screen2_net.live = online ? &room_live : nullptr;
+                    screen2_net.chat = &online_ui;
                     if (net.active())
                         screen2_net.direct = "Player " + std::to_string(net.local_slot() + 1) + " of " + std::to_string(net.start().players) +
                                              " (input delay " + std::to_string(net.start().delay) + ")";
@@ -5148,6 +5446,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         dw4::game::settings_audio_section(view);
                         dw4::game::settings_presence_section(view, discord ? discord->status().c_str() : "off");
+                        dw4::game::settings_chat_section(view);
                         dw4::game::settings_screen2_section(settings, settings_changed, view.menu_section);
                         if (ImGui::CollapsingHeader("Save states", dw4::game::f1_tree_flags(ImGuiTreeNodeFlags_DefaultOpen))) {
                             ImGui::PushTextWrapPos(0.0f);
@@ -5369,6 +5668,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (ImGui::Button("Go offline")) leave_room();
                             if (online->leave_prompt && ImGui::Button("Stay")) online->leave_prompt = false;
                         }
+                        // CH4: the Chat section (the log, the card, the channel,
+                        // Write, the quick phrases) while a world session runs.
+                        // P2: the Party section above it (the chat design 6).
+                        if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
+                        if (online_ui.chat.active) dw4::game::draw_chat_section(online_ui);
                         // The LAN page under the online screens (offline): a
                         // header, closed until opened (DW4_MENU_EXPAND opens it,
                         // DW4_MENU_SECTION=LAN opens it and scrolls to it).
@@ -5681,7 +5985,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 if (online_ui.report_requested != 0) {
                     if (online && online->session().report(online_ui.report_requested,
-                                                           dw4::game::online::wire::ReportReason(std::clamp(online_ui.report_reason_requested, 1, 4))))
+                                                           dw4::game::online::wire::ReportReason(std::clamp(online_ui.report_reason_requested, 1, 5))))
                         std::cout << "online: report member " << online_ui.report_requested << " at frame " << frame << '\n';
                     online_ui.report_requested = 0;
                     online_ui.report_reason_requested = 0;
@@ -5708,6 +6012,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (online_ui.go_closed) {
                     if (online) online->session().close_go_notices(std::uint16_t(online_ui.go_closed));
                     online_ui.go_closed = 0;
+                }
+                // Release 0.2.6: the *Party invite* box's A / B (the shown invite only).
+                if (online_ui.party_answer) {
+                    if (online) {
+                        auto& session = online->session();
+                        const auto* invite = session.party_invite(steady_seconds());
+                        if (invite && invite->id == online_ui.party_answer_id && session.party_answer(online_ui.party_answer == 1, steady_seconds()))
+                            std::cout << "online: party invite " << (online_ui.party_answer == 1 ? "accepted" : "declined") << " at frame " << frame << '\n';
+                    }
+                    online_ui.party_answer = 0;
+                    online_ui.party_answer_id = 0;
                 }
                 if (online_ui.close_requested) {
                     // ("Play" on the playing screen, here or in F1 Online; A on a
@@ -5736,6 +6051,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (Under the console menu's header while it fills this screen:
                 // 8 u margin, 48 u header, 8 u.)
                 const float notice_y = show_menu && view.console_menu && !view.menu_on_screen2 ? dw4::game::ui_px(64) : dw4::game::ui_px(12);
+                float state_bottom = -1.0f; // (the state notice's lower edge this frame; -1: none shown)
                 if (!state_message.empty() && std::chrono::steady_clock::now() < message_until) {
                     ImGui::SetNextWindowPos(ImVec2(dw4::game::ui_px(12), notice_y));
                     ImGui::SetNextWindowBgAlpha(0.6f);
@@ -5743,6 +6059,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
                     dw4::game::prompt_text(state_message); // ("{B} + {X} + {START}": the controller's pictures)
+                    state_bottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
                     ImGui::End();
                 }
                 // The line under the own status window (19.5.4, presentation
@@ -5830,7 +6147,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const bool keyboard = prompts ? prompts->family() == dw4::game::PadFamily::keyboard : gamepads.empty();
                     dw4::game::draw_arrival_prompt(*online->session().prompt(), keyboard);
                 }
-                if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames); !lines.empty()) {
+                // (Release 0.2.6: online the members by their account names, as their tags; offline and LAN the saves'.)
+                const auto& notice_members = labels.slot_members();
+                if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames, notice_members ? &*notice_members : nullptr);
+                    !lines.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
                     ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - dw4::game::ui_px(24)), ImGuiCond_Always, ImVec2(0.5f, 1));
                     ImGui::SetNextWindowBgAlpha(0.6f);
@@ -5854,16 +6174,29 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                           : quality == dw4::game::online::LinkQuality::fair ? ImVec4(1.0f, 0.85f, 0.3f, 1)
                                                                                             : ImVec4(1.0f, 0.4f, 0.4f, 1);
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
-                    ImGui::SetNextWindowPos(ImVec2(dw4::game::ui_px(12), display.y - dw4::game::ui_px(12)), ImGuiCond_Always, ImVec2(0, 1));
-                    ImGui::SetNextWindowBgAlpha(0.45f);
-                    ImGui::Begin("##net", nullptr,
-                                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
-                                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
                     // (The network's round trip: the relay's less the wait for this game's next pass.)
                     std::string text = net.rtt_ms >= 0 ? "Ping " + std::to_string(int(net.network_rtt_ms() + 0.5)) + " ms" : std::string("Ping -");
                     if (playing)
                         text += "  Delay " + std::to_string(session.delay()) + " (" +
                                 std::to_string(int(session.delay() * dw4::engine::kFieldSeconds * 1000.0 + 0.5)) + " ms)";
+                    // (Lower left, or upper left while the HUD shows the Next LV
+                    // lines: the first panel's stands there; under a state notice
+                    // as tall as it is drawn, and below the quest timer's and
+                    // name's column of the 4:3 picture unless the bar beside it
+                    // holds the box.)
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled)) {
+                        const float box_x = dw4::game::ui_px(12);
+                        const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
+                        const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
+                        ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
+                                                ImGuiCond_Always, ImVec2(0, 0));
+                    } else {
+                        ImGui::SetNextWindowPos(ImVec2(dw4::game::ui_px(12), display.y - dw4::game::ui_px(12)), ImGuiCond_Always, ImVec2(0, 1));
+                    }
+                    ImGui::SetNextWindowBgAlpha(0.45f);
+                    ImGui::Begin("##net", nullptr,
+                                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
                     ImGui::TextColored(colour, "%s", text.c_str());
                     ImGui::End();
                 }
@@ -5882,12 +6215,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // take no game button: View opens the F1 menu on the Instance
                 // page), a bar shrinking over their 20 s; the own request's line
                 // where the notice was. Also over the F1 menu.
-                if (online && online->session().in_instance()) {
+                // Release 0.2.6: the party invite's notice in the same box, also
+                // at home ("kim invites you to a party.  {MENU} answer", a bar
+                // over its seconds; F1 > Online's *Party invite* answers it).
+                if (online) {
                     const auto& session = online->session();
                     const double now_s = steady_seconds();
-                    const auto notices = session.go_notices(now_s);
-                    const std::string line = session.go_line();
-                    if (!notices.empty() || !line.empty()) {
+                    const bool in_instance = session.in_instance();
+                    const auto notices = in_instance ? session.go_notices(now_s) : decltype(session.go_notices(now_s)){};
+                    const std::string line = in_instance ? session.go_line() : std::string();
+                    const auto* party_invite = session.party_invite(now_s);
+                    if (!notices.empty() || !line.empty() || party_invite) {
                         const ImVec2 display = ImGui::GetIO().DisplaySize;
                         ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, 12), ImGuiCond_Always, ImVec2(0.5f, 0));
                         ImGui::SetNextWindowBgAlpha(0.75f);
@@ -5910,9 +6248,34 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             const float left = float(std::clamp(1.0 - (now_s - notice->notice_at) / std::max(1.0, notice->notice_seconds), 0.0, 1.0));
                             ImGui::ProgressBar(left, ImVec2(-1, 3), "");
                         }
+                        if (party_invite) {
+                            ImGui::TextUnformatted(dw4::game::online::Session::party_invite_text(*party_invite).c_str());
+                            ImGui::SameLine(0, 24);
+                            dw4::game::prompt_text_disabled("{MENU} answer");
+                            const double span = std::max(1.0, party_invite->until - party_invite->shown_at);
+                            ImGui::ProgressBar(float(std::clamp((party_invite->until - now_s) / span, 0.0, 1.0)), ImVec2(-1, 3), "");
+                        }
                         ImGui::End();
                     }
                 }
+                // The online chat's box and input line (left, above player 1's
+                // status panel) and the /notice (centred, over everything), in
+                // the game's font (chat_overlay.hpp). Presentation only.
+                if (online) {
+                    const auto& session = online->session();
+                    const bool scene = dw4::game::OverheadLabels::hidden(engine, false) || title_driver.covering();
+                    chat_overlay.set_lower_chat(dw4::game::screen2_chat_shown());
+                    chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), dw4::game::game_font(engine), settings,
+                                      scene, steady_seconds());
+                    chat_overlay.draw_notice(session.chat_log(), dw4::game::game_font(engine), steady_seconds());
+                }
+#ifdef DW4_ONLINE_DEV
+                // (Dev builds: DW4_CHAT_PREVIEW=idle|typing|notice|faded draws the box
+                // with sample lines without a session, for the placement's
+                // hidden screenshots; the game state never sees it.)
+                else if (const char* preview = std::getenv("DW4_CHAT_PREVIEW"))
+                    chat_overlay.preview(preview, dw4::game::game_font(engine), settings, steady_seconds());
+#endif
                 // Achievement notices, top right.
                 while (!toasts.empty() && std::chrono::steady_clock::now() > toasts.front().until) toasts.pop_front();
                 if (!toasts.empty()) {
@@ -6047,8 +6410,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         if (view.console_menu && show_menu && console_open && screen2_menu.tab == "Online") console.request_focus("online", "", false);
                     }
                 } else {
-                    // (No lower screen now: a field of it lets go of the keyboard.)
+                    // (No lower screen now: a field of it lets go of the keyboard;
+                    // its Chat tab no longer shows.)
                     dw4::game::screen2_release_input();
+                    dw4::game::screen2_lower_gone();
                     if (view.menu_on_screen2) {
                         // (The second screen went: the F1 menu shows in the window.)
                         view.menu_on_screen2 = false;
@@ -6326,7 +6691,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 unsigned(item.layer), lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, m(3, 0), m(3, 1), m(3, 2), m(0, 0), m(1, 1),
                                 m(2, 2));
                 }
+                // (The HUD: the draw order, a runtime colour override, the first vertex colour.)
+                std::printf("     order=%u modulate=", unsigned(item.order));
+                if (s.modulate) std::printf("(%.3f,%.3f,%.3f,%.3f)", s.modulate->x, s.modulate->y, s.modulate->z, s.modulate->w);
+                else std::printf("-");
+                std::printf(" vcol0=%08x\n", item.geometry->colors.empty() ? 0u : unsigned(item.geometry->colors[0]));
             }
+            if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                for (int slot = 0; slot < 4; ++slot)
+                    if (const auto* p = models->player(slot))
+                        std::printf("draw player %d panel_open=%d\n", slot, p->panel_open ? 1 : 0);
         }
         // 16-bit stereo PCM WAV at the output rate.
         auto write_wav = [](const char* path, const std::vector<std::int16_t>& samples) {
@@ -6426,6 +6800,7 @@ void print_help() {
                  "                               BOXES: 1,3 (the same boxes) or 1>2,4>1 (box 1 into box 2, ...)\n"
                  "  --convert-rvz IN.rvz OUT.iso convert an RVZ disc image to an ISO\n"
                  "  --export-presence-art FOLDER Discord art asset PNGs from your game data\n"
+                 "  --export-web FOLDER          the online server's profile pictures and tables from your game data\n"
                  "  --help, -h                   this list\n"
                  "\n"
                  "Test runs (https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#test-runs):\n"
@@ -6545,7 +6920,8 @@ int main(int argc, char** argv) {
     bool interactive = !std::getenv("DW4_NO_ERROR_BOX");
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--smoke-test" || arg == "--convert-rvz" || arg == "--import-save" || arg == "--save-info" || arg == "--export-presence-art")
+        if (arg == "--smoke-test" || arg == "--convert-rvz" || arg == "--import-save" || arg == "--save-info" || arg == "--export-presence-art" ||
+            arg == "--export-web")
             interactive = false;
         if (arg == "--env" && i + 1 < argc) {
             const std::string_view value = argv[i + 1];
@@ -6656,6 +7032,7 @@ int main(int argc, char** argv) {
 #endif
             }
             else if (arg == "--export-presence-art") options.export_art = next();
+            else if (arg == "--export-web") options.export_web = next();
             else if (arg == "--loading") {
                 const std::string value = next();
                 if (value != "original" && value != "fast") throw std::runtime_error("--loading takes original or fast");
@@ -6686,6 +7063,7 @@ int main(int argc, char** argv) {
         // (one line there names saves/game.log): its Ctrl+C and its closing
         // end it no more. --help and the tools print there and exit.
         if (options.convert_from.empty() && options.save_info.empty() && options.import_save.empty() && options.export_art.empty() &&
+            options.export_web.empty() &&
             !options.online_calibrate)
             if (!dw4::game::leave_console(game_log, program_name).empty()) dw4::game::set_crash_game_log(game_log);
 #endif
@@ -6760,6 +7138,12 @@ int main(int argc, char** argv) {
             if (!problem.empty()) throw std::runtime_error(problem);
         }
         if (!options.export_art.empty()) return dw4::game::export_presence_art(options.data, options.export_art);
+        if (!options.export_web.empty()) {
+            const auto resources = dw4::MountedResources::open(options.data);
+            const std::string commit = DW4_PC_COMMIT;
+            return dw4::game::export_web(options.data, options.export_web,
+                                         {data_hash(resources), std::string("DW4_PC ") + DW4_PC_VERSION + (commit.empty() ? "" : " " + commit)});
+        }
         return run(options, settings);
     } catch (const std::exception& error) {
         std::cerr << program_name << ": " << error.what() << '\n';

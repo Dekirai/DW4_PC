@@ -20,6 +20,7 @@
 #include "online/transport.hpp"
 #include "online/wire.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <deque>
 #include <functional>
@@ -29,6 +30,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace fake {
@@ -214,6 +216,7 @@ public:
     void step(const std::array<dw4::PadSample, 4>& pads) {
         ++frame_;
         if (test_busy > 0) --test_busy;
+        apply_staff();
         if (home_at_ && frame_ >= home_at_ && !pending_) {
             home_at_ = 0;
             pending_ = "stagml11";
@@ -346,6 +349,9 @@ public:
         leaving_ = 0;
         take_load_snapshot();
         ++restores;
+        staff_waiting_.clear();
+        staff_results_.clear();
+        staff_ring_ = {};
         return true;
     }
     void set_replay(bool on) override { replay_ = on; }
@@ -437,13 +443,89 @@ public:
         if (hook == w::TestHook::defeat) dead = std::uint8_t(dead | (1u << (slot & 3)));
         if (hook == w::TestHook::busy) test_busy = argument;
     }
+    // Release 0.2.6, the GM tools: the STAFF events the session passed on
+    // (the queue itself is the engine's: online_staff_tests.cpp).
+    struct StaffCall {
+        std::uint32_t id{};
+        int slot{}, op{};
+        std::array<std::int32_t, 4> args{};
+        std::uint32_t late{};
+        std::uint64_t frame{};
+        bool replay{}; // a replayed step's (catch-up, resync)
+    };
+    std::vector<StaffCall> staff_calls;
+    void staff(const w::Event& event, std::uint32_t late) override {
+        staff_calls.push_back({event.staff_id, event.slot, event.staff_op, event.staff_args, late, frame_, replay_});
+        state_ = mix(state_, 0xA000 + event.staff_id);
+        // (GM4: as Engine::online_staff, an op for a slot that is not here is
+        // answered moved at once; the others wait for a step.)
+        if (!(present_ & (1u << (event.slot & 3)))) {
+            staff_results_.push_back({event.slot, {event.staff_id, std::uint8_t(dw4::engine::StaffResult::moved), 0, 0}, event.staff_op});
+            return;
+        }
+        staff_waiting_.push_back(
+            {event.slot, {event.staff_id, std::uint8_t(dw4::engine::StaffResult::applied), 0, event.staff_args[0]}, event.staff_op});
+    }
+    // GM4: the waiting ops apply at the next step outside a stage change
+    // (value = the op's a) while staff_hold is off (a slot that is not
+    // staff-safe, e.g. its Device Folder open); a restore is a fresh engine.
+    bool staff_hold = false;
+    std::vector<StaffFinished> staff_waiting_, staff_results_;
+    std::vector<StaffFinished> take_staff_results() override { return std::exchange(staff_results_, {}); }
+    // The 0.2.6 security round (relay-1, Engine::staff_hand_back): the slot's
+    // waiting ops end as moved, in queue order.
+    int staff_hand_back(int slot) override {
+        int count = 0;
+        for (auto it = staff_waiting_.begin(); it != staff_waiting_.end();) {
+            if ((it->slot & 3) != slot) {
+                ++it;
+                continue;
+            }
+            staff_results_.push_back({it->slot, {it->done.id, std::uint8_t(dw4::engine::StaffResult::moved), 0, 0}, it->op});
+            it = staff_waiting_.erase(it);
+            ++count;
+        }
+        return count;
+    }
+    // (GM4's review: the engine's ring, the last 16 final results per slot; a
+    // restore starts empty, as the fake's visit-start snapshots hold none.)
+    std::array<std::vector<StaffFinished>, 4> staff_ring_;
+    std::vector<StaffFinished> staff_finished(int slot) const override {
+        return slot >= 0 && slot <= 3 ? staff_ring_[std::size_t(slot)] : std::vector<StaffFinished>{};
+    }
+    void apply_staff() {
+        if (staff_hold || pending_ || staff_waiting_.empty()) return;
+        for (auto& r : staff_waiting_) {
+            state_ = mix(state_, 0xB000 + r.done.id);
+            staff_results_.push_back(r);
+            auto& ring = staff_ring_[std::size_t(r.slot & 3)];
+            ring.push_back(r);
+            if (ring.size() > 16) ring.erase(ring.begin());
+        }
+        staff_waiting_.clear();
+    }
     std::optional<int> redirected_point;
     bool own_settings_set_back = false;
     std::optional<w::Settings> host_settings;
-    bool join_player(int slot, std::span<const std::uint8_t> carry, int point) override {
+    // The travel JOIN (protocol 55; the placement itself: online_tests.cpp):
+    // a spawn next to a slot waits until a member there is ready, here
+    // spawn_ready_after ticks after the JOIN's tick (every machine alike: the
+    // same JOIN, the same ticks), at most engine::kJoinSpawnWaitTicks.
+    std::uint32_t spawn_ready_after = 0;
+    struct Joined {
+        int slot, spawn;
+        std::uint64_t frame;
+    };
+    std::vector<Joined> joined;
+    bool join_spawn_waits(int spawn, std::uint32_t waited) const override {
+        return spawn >= 0 && spawn <= 3 && waited < std::min(spawn_ready_after, dw4::engine::kJoinSpawnWaitTicks);
+    }
+    bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) override {
         if (carry.empty()) return false; // (a carry the engine cannot read)
         present_ |= std::uint8_t(1u << slot);
         state_ = mix(mix(state_, 0x1000 + std::uint64_t(slot) + std::uint64_t(point)), carry.size());
+        if (spawn != w::kSpawnEntrance) state_ = mix(state_, 0x5000 + std::uint64_t(spawn)); // (the spot next to the member)
+        joined.push_back({slot, spawn, frame_});
         return true;
     }
     void remove_player(int slot) override {
@@ -512,6 +594,7 @@ public:
     struct Member {
         std::uint32_t id = 0;
         std::string name;
+        std::uint8_t travel_spawn = w::kSpawnEntrance; // JT4: the travel's JOIN stamps this spawn (the host's slot)
         std::uint32_t inst = 0;
         int slot = 0;
         Conn* conn = nullptr;
@@ -544,6 +627,7 @@ public:
         std::optional<std::uint32_t> pending_joiner;
         std::optional<std::pair<std::uint8_t, std::uint8_t>> pending_home; // JOIN_REQ home asked of the solo leader: mask, reason
         std::optional<w::Event> pending_go;                               // round I1b: JOIN_REQ go asked of the solo leader
+        std::vector<w::Event> pending_staff;                              // 0.2.6 GM: JOIN_REQ staff asked of the solo leader
         std::map<std::uint32_t, std::map<std::uint32_t, std::uint64_t>> netfp; // tick -> member -> hash
         std::map<std::uint32_t, std::uint64_t> snaphash; // member -> hash
         std::set<std::uint32_t> splits;                  // fork ticks already processed
@@ -579,6 +663,20 @@ public:
     std::vector<w::PromptChoice> choices;
     std::vector<std::uint16_t> barrier_plans; // the plan id of every BARRIER from a hub stage into a field
     std::set<std::uint32_t> prompt_held;
+    // Round 026's JT4: a CHOICE recorded but not decided (the test holds the
+    // barrier itself, e.g. with a boss question, and calls decide); the
+    // BARRIER_CHOICE answers that came; the notice and names the next
+    // decision carries (then none again).
+    bool hold_choices = false;
+    std::vector<w::BarrierChoice> boss_choices;
+    w::Notice next_notice = w::Notice::none;
+    std::vector<std::string> next_names;
+    // JT4: a CHOICE travel to a row in travel_to (wid -> instance id) joins
+    // that instance wherever it plays, next to its lowest slot (the host),
+    // as JT3's relay does; the arrival's BARRIER_OK keeps the arrival stage
+    // (the joiner's own fallback load) and the state is the target's.
+    std::map<std::uint32_t, std::uint32_t> travel_to;
+    std::map<std::uint32_t, std::uint32_t> traveling; // member -> instance
     double co_arrival_hold = 3.0;
     // Round 60: WELCOME announces PRESENCE2 (a hub of this round), and what came.
     bool presence_v2 = false;
@@ -615,6 +713,11 @@ public:
     }
     // A joiner's first READYs answered with its whole state again, as the relay answers a READY mismatch.
     int refuse_ready = 0, ready_refused = 0;
+    // Protocol 55 (the 0.2.6 travel): the spawn byte of the JOINs this hub
+    // stamps (w::kSpawnEntrance a walk-in, 0-3 next to that slot) and the
+    // tick of the last one.
+    std::uint8_t join_spawn = w::kSpawnEntrance;
+    std::uint32_t last_join_tick = 0;
     std::uint64_t presence_frames = 0, presence2_frames = 0, unknown_frames = 0; // (unknown: PRESENCE2 without presence_v2)
     std::vector<w::Presence> presence2_seen; // every PRESENCE2 that came, its member set
     double state_delay = 0.0; // extra delay of STATE_DATA (a slow state transfer)
@@ -662,6 +765,14 @@ public:
     // JOIN_ATs (a JOIN_REQ home answered or not).
     std::vector<std::pair<std::uint32_t, w::InstanceOp>> instance_ops;
     std::vector<std::pair<std::uint32_t, w::Report>> reports;
+    std::vector<std::pair<std::uint32_t, w::ChatSend>> chat_sends; // release 0.2.6: the chat lines that came (member, line)
+    std::vector<std::pair<std::string, w::StaffDoneMsg>> staff_dones; // release 0.2.6 (GM4): STAFF_DONE as received (member name, message)
+    // Release 0.2.6: the PARTY_OPs that came (member, op); with party_at_connect
+    // every WELCOME ends with the member's PARTY_STATE in `party_states` (the
+    // empty one without an entry), as the relay since W-R1.
+    std::vector<std::pair<std::uint32_t, w::PartyOp>> party_ops;
+    bool party_at_connect = false;
+    std::map<std::uint32_t, w::PartyState> party_states;
     int join_ats = 0;
     std::map<std::uint32_t, std::uint32_t> welcome_wid;
     std::set<std::uint32_t> wid_forgotten; // members whose next WELCOME is not resumable (the relay restarted)
@@ -773,6 +884,8 @@ public:
                 send(id, w::Type::member_info, w::encode(w::MemberInfo{c.member, m.name, 1, w::MemberInfo::own_instance}), now);
                 send(c.member, w::Type::member_info, w::encode(w::MemberInfo{id, other.name, 1, w::MemberInfo::own_instance}), now);
             }
+        if (party_at_connect)
+            send(m.id, w::Type::party_state, w::encode(party_states.contains(m.id) ? party_states.at(m.id) : w::PartyState{}), now);
     }
 
     void tick(double now) {
@@ -905,6 +1018,10 @@ public:
         ok.visit = b.visit;
         ok.stage = b.stage;
         ok.point = b.point;
+        ok.notice = next_notice;
+        ok.names = next_names;
+        next_notice = w::Notice::none;
+        next_names.clear();
         if (is_hub_stage(b.stage)) {
             // DISSOLVE: its own solo hub instance, slot 0.
             auto& hub = new_instance(b.stage, 1);
@@ -924,10 +1041,20 @@ public:
             leave_instance_if_empty(from);
             return;
         }
-        // Joinable instance of the target stage?
+        // Joinable instance of the target stage? (JT4: a travel's instance wherever it plays.)
         Instance* target = nullptr;
-        for (auto& [id, inst] : instances)
-            if (inst.stage == b.stage && id != b.inst && !inst.hub && !inst.slots.empty() && inst.slots.size() < 4 && !inst.snapshot.empty()) target = &inst;
+        std::uint8_t spawn = w::kSpawnEntrance;
+        if (const auto t = traveling.find(m.id); t != traveling.end()) {
+            if (auto it = instances.find(t->second);
+                it != instances.end() && !it->second.hub && !it->second.slots.empty() && it->second.slots.size() < 4 && !it->second.snapshot.empty()) {
+                target = &it->second;
+                spawn = std::uint8_t(it->second.slots.begin()->first);
+            }
+            traveling.erase(t);
+        }
+        if (!target)
+            for (auto& [id, inst] : instances)
+                if (inst.stage == b.stage && id != b.inst && !inst.hub && !inst.slots.empty() && inst.slots.size() < 4 && !inst.snapshot.empty()) target = &inst;
         // Another member parked for the same stage: co-arrival (the first parked is the base).
         Member* partner = nullptr;
         for (auto& [id, other] : members)
@@ -975,6 +1102,7 @@ public:
             int slot = 0;
             while (target->slots.contains(slot)) ++slot;
             ok.decision = w::Decision::join;
+            m.travel_spawn = spawn;
             ok.new_inst = target->id;
             ok.new_visit = target->visit;
             ok.own_slot = std::uint8_t(slot);
@@ -1085,6 +1213,47 @@ public:
         const std::uint32_t j = inst.next_seal + ahead;
         inst.events[j].push_back(test);
         return j;
+    }
+    // Release 0.2.6, the GM tools (GM2 stamps it like HOME, beyond every
+    // member's horizon): a STAFF event for `member`'s slot.
+    std::uint32_t stamp_staff(std::uint32_t member, std::uint32_t id, std::uint8_t op, std::array<std::int32_t, 4> args, std::uint32_t ahead = 8) {
+        auto& m = members[member];
+        auto& inst = instances[m.inst];
+        w::Event staff{w::EventKind::staff};
+        staff.slot = std::uint8_t(m.slot);
+        staff.staff_id = id;
+        staff.staff_op = op;
+        staff.staff_args = args;
+        const std::uint32_t j = inst.next_seal + ahead;
+        inst.events[j].push_back(staff);
+        return j;
+    }
+    // GM4, the relay's other two paths: STAFF_OP straight to a member in a hub
+    // (its instance and visit unless given), and JOIN_REQ kind staff to a solo
+    // leader, whose JOIN_AT(J) seals J alone with the STAFF events and
+    // LEAD_FROM(J + 1).
+    void send_staff_op(std::uint32_t member, std::uint32_t id, std::uint8_t op, std::array<std::int32_t, 4> args, double now,
+                       std::optional<std::pair<std::uint32_t, std::uint32_t>> inst_visit = std::nullopt) {
+        auto& m = members[member];
+        const auto& inst = instances[m.inst];
+        w::StaffOpMsg msg{inst.id, inst.visit, id, std::uint8_t(m.slot), op, args};
+        if (inst_visit) std::tie(msg.inst, msg.visit) = *inst_visit;
+        send(member, w::Type::staff_op, w::encode(msg), now);
+        log_lines.push_back("staff_op " + m.name + " " + std::to_string(id));
+    }
+    void ask_staff(std::uint32_t member, std::uint32_t id, std::uint8_t op, std::array<std::int32_t, 4> args, double now) {
+        auto& m = members[member];
+        auto& inst = instances[m.inst];
+        w::Event staff{w::EventKind::staff};
+        staff.slot = std::uint8_t(m.slot);
+        staff.staff_id = id;
+        staff.staff_op = op;
+        staff.staff_args = args;
+        inst.pending_staff.push_back(staff);
+        w::JoinReq req{inst.id, inst.visit, std::uint8_t(1u << m.slot), std::uint8_t(suggested_delay)};
+        req.kind = w::JoinKind::staff;
+        send(member, w::Type::join_req, w::encode(req), now);
+        log_lines.push_back("join_req staff " + m.name);
     }
     std::uint32_t stamp_go(std::uint32_t member, const std::string& stage, std::uint8_t point, std::uint32_t ahead = 8) {
         auto& m = members[member];
@@ -1242,10 +1411,12 @@ public:
             send(id, w::Type::options, w::encode(o), now);
             break;
         }
+        case w::Type::barrier_choice: boss_choices.push_back(w::decode_barrier_choice(f.payload)); break;
         case w::Type::choice: {
             const auto c = w::decode_choice(f.payload);
             choices.push_back(c);
-            if (c.plan != 0 || !m.parked || !prompt_held.contains(id)) break;
+            if (c.choice == w::ChoiceKind::travel && travel_to.contains(c.wid)) traveling[id] = travel_to.at(c.wid);
+            if (c.plan != 0 || !m.parked || !prompt_held.contains(id) || hold_choices) break;
             prompt_held.erase(id);
             if (c.choice == w::ChoiceKind::back) {
                 // *Back to the lobby*: a DISSOLVE redirected to the lobby (19.7.5).
@@ -1417,6 +1588,8 @@ public:
                     if (hash != r.fingerprint) ++netfp_mismatches;
                 }
             w::Event join{w::EventKind::join, std::uint8_t(m.observe_slot), 1, r.carry};
+            join.spawn = m.travel_spawn != w::kSpawnEntrance ? m.travel_spawn : join_spawn;
+            if (inst.sealed) m.travel_spawn = w::kSpawnEntrance; // (solo-led: JOIN_AT stamps it)
             if (!inst.sealed) {
                 // Solo-led: the leader chooses J.
                 inst.pending_joiner = id;
@@ -1425,6 +1598,7 @@ public:
             } else {
                 const std::uint32_t j = inst.next_seal + 8;
                 inst.events[j].push_back(join);
+                last_join_tick = j;
                 inst.slots[m.observe_slot] = id;
                 inst.observers.erase(id);
             }
@@ -1450,6 +1624,21 @@ public:
                 log_lines.push_back("go at " + std::to_string(j.tick));
                 break;
             }
+            if (it != instances.end() && !it->second.pending_staff.empty()) {
+                auto& inst = it->second;
+                for (auto& e : inst.pending_staff) inst.events[j.tick].push_back(e);
+                inst.pending_staff.clear();
+                w::Event lead{w::EventKind::lead_from};
+                lead.tick = j.tick + 1;
+                inst.events[j.tick].push_back(lead);
+                inst.lead_from = j.tick + 1;
+                inst.sealed = true;
+                inst.next_seal = j.tick;
+                const double logged = inst.log.empty() ? 0.0 : double(inst.log.rbegin()->first + 1);
+                inst.s0 = now - double(j.tick) * kFieldSeconds + std::max(0.0, double(j.tick) - logged) * kFieldSeconds + latency;
+                log_lines.push_back("staff at " + std::to_string(j.tick));
+                break;
+            }
             if (it != instances.end() && it->second.pending_home) {
                 auto& inst = it->second;
                 w::Event home{w::EventKind::home};
@@ -1473,7 +1662,11 @@ public:
             const auto joiner = *inst.pending_joiner;
             inst.pending_joiner.reset();
             auto& jm = members[joiner];
-            inst.events[j.tick].push_back(w::Event{w::EventKind::join, std::uint8_t(jm.observe_slot), 1, jm.carry});
+            w::Event join{w::EventKind::join, std::uint8_t(jm.observe_slot), 1, jm.carry};
+            join.spawn = jm.travel_spawn != w::kSpawnEntrance ? jm.travel_spawn : join_spawn;
+            jm.travel_spawn = w::kSpawnEntrance;
+            inst.events[j.tick].push_back(join);
+            last_join_tick = j.tick;
             inst.slots[jm.observe_slot] = joiner; // stays an observer too: the leader's LOG until J comes as LIVE
             inst.sealed = true;
             inst.next_seal = j.tick;
@@ -1561,6 +1754,14 @@ public:
         }
         case w::Type::instance_op: instance_ops.emplace_back(id, w::decode_instance_op(f.payload)); break;
         case w::Type::report: reports.emplace_back(id, w::decode_report(f.payload)); break;
+        case w::Type::chat_send: chat_sends.emplace_back(id, w::decode_chat_send(f.payload)); break;
+        case w::Type::staff_done: {
+            staff_dones.emplace_back(m.name, w::decode_staff_done(f.payload));
+            log_lines.push_back("staff_done " + m.name + " " + std::to_string(staff_dones.back().second.id) + " result " +
+                                std::to_string(unsigned(staff_dones.back().second.result)));
+            break;
+        }
+        case w::Type::party_op: party_ops.emplace_back(id, w::decode_party_op(f.payload)); break;
         case w::Type::statehash: statehashes.emplace_back(m.name, w::decode_statehash(f.payload)); break;
         case w::Type::checkpoint: {
             const auto c = w::decode_checkpoint(f.payload);

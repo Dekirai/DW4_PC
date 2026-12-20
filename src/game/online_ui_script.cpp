@@ -428,15 +428,15 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
         if (!who) fail("no member " + arg(1) + " in the own instance");
         if (c == "card") {
             host.state.card_member = who->member;
-            host.state.card_remove_asked = host.state.card_report_open = false;
+            host.state.card_remove_asked = host.state.card_report_open = host.state.card_block_asked = false;
             host.state.card_focus = true; // (as A on the row: the controller's focus on the card's first button)
             host.state.card_cursor = true;
         } else if (c == "remove") {
             host.state.remove_requested = who->member;
         } else {
-            static constexpr const char* reasons[] = {"griefing", "cheating", "name", "other"};
+            static constexpr const char* reasons[] = {"griefing", "cheating", "name", "other", "chat"};
             int reason = 0;
-            for (int r = 0; r < 4; ++r)
+            for (int r = 0; r < 5; ++r)
                 if (lower(arg(2)) == reasons[r]) reason = r + 1;
             if (reason == 0) fail("unknown report reason " + arg(2));
             host.state.report_requested = who->member;

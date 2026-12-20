@@ -47,6 +47,16 @@ CardStore CardStore::single_file(std::filesystem::path slot_a, std::filesystem::
     return store;
 }
 
+CardStore CardStore::memory(std::shared_ptr<MemoryCard> card) {
+    CardStore store;
+    store.kind_ = Kind::memory;
+    if (!card) card = std::make_shared<MemoryCard>();
+    store.root_ = card->mirror[0].parent_path();
+    store.files_ = card->mirror;
+    store.memory_ = std::move(card);
+    return store;
+}
+
 std::filesystem::path CardStore::slot_folder(int slot) const {
     if (kind_ == Kind::folder) return root_ / (slot_index(slot) == 0 ? "Card A" : "Card B");
     return files_[slot_index(slot)].parent_path();
@@ -59,11 +69,21 @@ std::filesystem::path CardStore::save_path(int slot) const {
 
 bool CardStore::slot_exists(int slot) const {
     std::error_code error;
+    if (kind_ == Kind::memory) {
+        const std::lock_guard hold(memory_->lock);
+        return memory_->slots[slot_index(slot)].has_value();
+    }
     if (kind_ == Kind::folder) return std::filesystem::is_directory(slot_folder(slot), error);
     return std::filesystem::is_regular_file(files_[slot_index(slot)], error);
 }
 
 std::optional<std::vector<std::uint8_t>> CardStore::read(int slot) const {
+    if (kind_ == Kind::memory) {
+        const std::lock_guard hold(memory_->lock);
+        const auto& bytes = memory_->slots[slot_index(slot)];
+        if (!bytes || bytes->size() < kGciEntrySize + kFileSize) return std::nullopt;
+        return *bytes;
+    }
     std::ifstream in(save_path(slot), std::ios::binary);
     if (!in) return std::nullopt;
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
@@ -72,6 +92,15 @@ std::optional<std::vector<std::uint8_t>> CardStore::read(int slot) const {
 }
 
 bool CardStore::write(int slot, std::span<const std::uint8_t> gci, std::string* error) const {
+    if (kind_ == Kind::memory) {
+        auto bytes = story_override_ ? with_story(gci, *story_override_) : std::vector<std::uint8_t>(gci.begin(), gci.end());
+        const std::lock_guard hold(memory_->lock);
+        // (The mirror first: a failed write leaves the memory as it was, as a failed file write leaves the file.)
+        if (const auto& mirror = memory_->mirror[slot_index(slot)]; !mirror.empty() && !write_file_atomic(mirror, bytes, false, error))
+            return false;
+        memory_->slots[slot_index(slot)] = std::move(bytes);
+        return true;
+    }
     if (kind_ == Kind::folder) {
         std::error_code ec;
         std::filesystem::create_directories(slot_folder(slot), ec);
@@ -113,6 +142,14 @@ std::vector<std::uint8_t> with_story(std::span<const std::uint8_t> gci, const St
 CardUsage CardStore::usage(int slot) const {
     CardUsage usage;
     std::error_code error;
+    if (kind_ == Kind::memory) {
+        const std::lock_guard hold(memory_->lock);
+        if (const auto& bytes = memory_->slots[slot_index(slot)]; bytes && bytes->size() >= kGciEntrySize) {
+            usage.blocks = gci_blocks(*bytes);
+            usage.files = 1;
+        }
+        return usage;
+    }
     if (kind_ == Kind::single_file) {
         std::ifstream in(save_path(slot), std::ios::binary);
         std::array<std::uint8_t, kGciEntrySize> head{};
@@ -139,6 +176,7 @@ CardUsage CardStore::usage(int slot) const {
 
 std::string CardStore::describe(int slot) const {
     if (kind_ == Kind::folder) return path_text(slot_folder(slot)) + " (GCI folder)";
+    if (kind_ == Kind::memory) return save_path(slot).empty() ? std::string("memory") : "memory (crash copy " + path_text(save_path(slot)) + ")";
     return path_text(save_path(slot));
 }
 
@@ -253,7 +291,9 @@ std::filesystem::path backup_folder(const CardStore& store) {
 std::optional<std::filesystem::path> backup_save(const CardStore& store, int slot, const std::filesystem::path& folder, std::string* error) {
     const auto source = store.save_path(slot);
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(source, ec)) {
+    // (A memory store's save is its memory, never its mirror file.)
+    const auto held = store.kind() == CardStore::Kind::memory ? store.read(slot) : std::nullopt;
+    if (store.kind() == CardStore::Kind::memory ? !held : !std::filesystem::is_regular_file(source, ec)) {
         if (error) *error = "no save to back up";
         return std::nullopt;
     }
@@ -272,6 +312,14 @@ std::optional<std::filesystem::path> backup_save(const CardStore& store, int slo
     const auto extension = source.extension().string();
     auto target = folder / (stem + stamp + extension);
     for (int n = 2; std::filesystem::exists(target, ec) && n < 100; ++n) target = folder / (stem + stamp + "-" + std::to_string(n) + extension);
+    if (held) {
+        std::string problem;
+        if (!write_file_atomic(target, *held, false, &problem)) {
+            if (error) *error = "cannot write " + path_text(target) + ": " + problem;
+            return std::nullopt;
+        }
+        return target;
+    }
     std::filesystem::copy_file(source, target, std::filesystem::copy_options::none, ec);
     if (ec) {
         if (error) *error = "cannot write " + path_text(target) + ": " + ec.message();

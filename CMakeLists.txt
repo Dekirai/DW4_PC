@@ -45,11 +45,11 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/engine.cpp src/engine/lua_host.cpp src/engine/managers_core.cpp src/engine/model_ctrl.cpp
   src/engine/actor.cpp src/engine/collision.cpp src/engine/ui.cpp src/engine/text_l10n.cpp src/engine/title.cpp src/engine/load_intf.cpp
   src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/randomizer.cpp src/engine/combat.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
-  src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp
+  src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp src/engine/weapon_fusion.cpp src/engine/loot_box.cpp
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
-  src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp
-  src/engine/online_departure.cpp
+  src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp
+  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
 # "Determinism across platforms"): its own line, so branches that add engine
@@ -79,7 +79,8 @@ add_library(dw4_online STATIC
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/transport.cpp
   src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
   src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
-  src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp)
+  src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp src/game/online/chat.cpp src/game/online/chat_ui.cpp src/game/online/chat_page.cpp src/game/online/session_chat.cpp src/game/online/session_party.cpp
+  src/game/online/website.cpp)
 target_include_directories(dw4_online PUBLIC src/game)
 target_link_libraries(dw4_online PUBLIC dw4_engine)
 if(DW4_ONLINE_DEV)
@@ -233,6 +234,13 @@ if(BUILD_TESTING)
   target_include_directories(dw4_labels_tests PRIVATE src/game)
   target_link_libraries(dw4_labels_tests PRIVATE dw4_engine)
   add_test(NAME labels COMMAND dw4_labels_tests)
+  # The HUD's Next LV line (0.2.6): the amount's rule, the insertion into the
+  # presented list, the mode; with DW4_TEST_DATA the real NORMAL font's glyphs
+  # and the longest line's width.
+  add_executable(dw4_hud_next_level_tests tests/hud_next_level_tests.cpp src/game/hud_next_level.cpp src/game/game_font.cpp)
+  target_include_directories(dw4_hud_next_level_tests PRIVATE src/game)
+  target_link_libraries(dw4_hud_next_level_tests PRIVATE dw4_engine)
+  add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
   add_executable(dw4_ghosts_tests tests/ghosts_tests.cpp src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
@@ -247,6 +255,11 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_online_tests PRIVATE dw4_engine dw4_online) # (dw4_online: the GameEngineLink checks)
   target_compile_definitions(dw4_online_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME online COMMAND dw4_online_tests "${DW4_TEST_DATA}")
+  # Release 0.2.6, the GM tools inside the engine (026_GM_design.md 11): the staff state's bytes, the queue, and with the
+  # game data the ops in stag0101 on the host and an engine restored from its load snapshot.
+  add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
+  target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
+  add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
@@ -264,6 +277,12 @@ if(BUILD_TESTING)
   add_executable(dw4_weapon_discard_tests tests/weapon_discard_tests.cpp)
   target_link_libraries(dw4_weapon_discard_tests PRIVATE dw4_engine)
   add_test(NAME weapon_discard COMMAND dw4_weapon_discard_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_weapon_fusion_tests tests/weapon_fusion_tests.cpp)
+  target_link_libraries(dw4_weapon_fusion_tests PRIVATE dw4_engine)
+  add_test(NAME weapon_fusion COMMAND dw4_weapon_fusion_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_loot_box_tests tests/loot_box_tests.cpp)
+  target_link_libraries(dw4_loot_box_tests PRIVATE dw4_engine)
+  add_test(NAME loot_box COMMAND dw4_loot_box_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
@@ -288,6 +307,11 @@ if(BUILD_TESTING)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The online chat's client rules (release 0.2.6): the character list against the relay's file, the parser and labels,
+  # Tab, the log ring, the system lines' texts.
+  add_executable(dw4_chat_tests tests/chat_tests.cpp)
+  target_link_libraries(dw4_chat_tests PRIVATE dw4_online)
+  add_test(NAME chat COMMAND dw4_chat_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
   # The LAN hello over loopback (netplay.cpp, docs/ANDROID.md): one tag on every platform since protocol 51, the update
   # texts in both host directions against the earlier releases' bytes, two games of this build starting a session.
   add_executable(dw4_netplay_tests tests/netplay_tests.cpp src/game/netplay.cpp)
@@ -297,10 +321,21 @@ if(BUILD_TESTING)
   endif()
   add_test(NAME netplay COMMAND dw4_netplay_tests)
   target_compile_definitions(dw4_online_story_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The character tables' golden vectors (data/online/record_golden.json, 0.2.6 database lane): the client's save code
+  # (save::encode / decode, ItemDevice, kPartnerRows) against the server's mapping of the record into the tables.
+  add_executable(dw4_record_golden_tests tests/record_golden_tests.cpp)
+  target_link_libraries(dw4_record_golden_tests PRIVATE dw4_online)
+  target_include_directories(dw4_record_golden_tests PRIVATE src/engine)
+  target_compile_definitions(dw4_record_golden_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  add_test(NAME record_golden COMMAND dw4_record_golden_tests)
   # The online character and the cloud backup (asset free, no server).
   add_executable(dw4_online_character_tests tests/online_character_tests.cpp)
   target_link_libraries(dw4_online_character_tests PRIVATE dw4_online)
   add_test(NAME online_character COMMAND dw4_online_character_tests)
+  # F1 > Online's website buttons (0.2.6 W9): the URL builder and an injected opener (never a browser).
+  add_executable(dw4_online_website_tests tests/online_website_tests.cpp)
+  target_link_libraries(dw4_online_website_tests PRIVATE dw4_online)
+  add_test(NAME online_website COMMAND dw4_online_website_tests)
   # Round I1a's Play (docs/SEAMLESS.md 19.5.1): the title driver's decisions, and with the game data the real
   # title and character select driven into the lobby.
   add_executable(dw4_online_title_tests tests/online_title_tests.cpp)
@@ -362,10 +397,11 @@ if(DW4_BUILD_APP)
   target_include_directories(imgui PUBLIC ${imgui_src_SOURCE_DIR} ${imgui_src_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
   add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
-    src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp
+    src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
-    src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp)
+    src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp)
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
   # The commit a release is built from (scripts/release.ps1 passes the full
@@ -450,6 +486,11 @@ if(DW4_BUILD_APP)
     target_compile_definitions(dw4_game PRIVATE DW4_GHOST_PROBE=1)
   endif()
   if(BUILD_TESTING)
+    # --export-web (WEB_PROFILE stage 3): the game exe's export of the website's pictures and tables on the
+    # extracted disc (DW4_TEST_DATA; skipped without), checked by a CMake script; nothing leaves the build tree.
+    add_test(NAME web_export COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:dw4_game> "-DDATA=${DW4_TEST_DATA}"
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/web_export_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_export_check.cmake)
+    set_tests_properties(web_export PROPERTIES SKIP_REGULAR_EXPRESSION "web_export: skipped" ENVIRONMENT "DW4_NO_ERROR_BOX=1")
     # Keyboard / controller bindings -> GameCube pad input, settings.ini migration (SDL, no device or window).
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)

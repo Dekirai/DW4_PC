@@ -1,0 +1,6 @@
+# The Appraisal Keeper by pad (tools/menu/keeper_talk.sh): stagml12 from its start point, player 1 walks to n_digilfm#2
+# (about -220, 40, 240) on a route around the walls (SEEK <model>#N) and presses A every 20 frames once within 8 units:
+# the stage's own talk (hit_n_digilfm.lua -> n_digilfm_02.lua -> bML01006.lua), its question, then the keeper's menu
+# (connoisseur.lua: SUBWND GENERATE CNOS). The talk check reaches about 8 units ahead of the player: an A from farther
+# away (a straight walk that stalls at a wall) opens nothing.
+300 SEEK 1500 n_digilfm#2

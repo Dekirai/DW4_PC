@@ -1,0 +1,37 @@
+# Weapon fusion at the Appraisal Keeper in the game (tools/menu/weapon_fusion.sh, FUSION_LOOTBOX design 3.4): the new game
+# of newgame_dng101b1.txt (its pads) with player 1 from the test save (DW4_CARD_RECORD: Agumon, a start weapon in socket 1,
+# five Kamikiri Maru alpha (one +2), five of the weapon with the longest names, one other weapon, 5,000 bits, every skill
+# 30; written by dw4_weapon_fusion_tests' save section); the hand-off to the lobby starts stagml12 instead, then there:
+#   the keeper's program (SEND SUBWND GENERATE CNOS): the menu; Upgrade a Weapon.: the list (line 0 Kamikiri Maru, line 1
+#   the long names, whose result nobody can hold yet: the warning colours); A on line 1: the five and the question with
+#   the warning, A: the choice, the cursor on No: A = no; line 0: the five and the question, A: the choice, yes: done;
+#   the list again; B to the menu, B closes.
+1500 START 3
+2000 START 3
+2200 A 3
+2500 A 3
+2650 A 3
+2800 A 3
+2900 START 3
+3100 A 3
+3300 A 3
+3500 START 3
+3600 SEND STAGECTL NEXTSTAGE stagml12
+# The keeper's menu.
+4800 SEND SUBWND GENERATE CNOS/I<0>
+4980 DOWN 3
+5020 A 3    # Upgrade a Weapon.: the list, line 0
+5150 DOWN 3    # line 1: the long names
+5260 A 3    # the five, the question with the warning
+5400 A 3    # the choice (the cursor on No)
+5500 A 3    # No: the list again
+5620 UP 3    # line 0
+5660 A 3    # the five of Kamikiri Maru alpha, the question
+5800 A 3    # the choice (the cursor on Yes)
+5900 A 3    # yes: done
+6040 A 3    # the note: the list again
+6180 B 3    # the menu
+6300 B 3    # closed
+# The weapon shop's three-line menu afterwards: its third line not greyed (the keeper's menu put the colours back).
+6450 SEND SUBWND GENERATE WPU/I<0>
+6700 B 3

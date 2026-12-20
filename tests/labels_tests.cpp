@@ -9,6 +9,7 @@
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <iterator>
@@ -92,6 +93,20 @@ void fade_and_modes() {
     check(label_visible(LabelMode::all, true, 1), "all: also alone");
     check(!label_visible(LabelMode::others, true, 3) && label_visible(LabelMode::others, false, 3), "others: not this machine's player");
     check(!label_visible(LabelMode::off, false, 4), "off");
+    // Online never over the own player (0.2.6 N1): Auto and All act as Others,
+    // Others and Off stay; offline (couch co-op, LAN) keeps every mode.
+    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::others, LabelMode::off}) {
+        check(effective_label_mode(mode, false) == mode, "offline: the setting as it is");
+        const auto online = effective_label_mode(mode, true);
+        for (int players = 1; players <= 4; ++players)
+            check(!label_visible(online, true, players), "online: never the own tag");
+    }
+    check(effective_label_mode(LabelMode::off, true) == LabelMode::off, "online: off stays off");
+    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::others})
+        check(label_visible(effective_label_mode(mode, true), false, 2), "online: the other members' tags show");
+    check(label_visible(effective_label_mode(LabelMode::automatic, false), true, 2) &&
+              label_visible(effective_label_mode(LabelMode::all, false), true, 1),
+          "offline: the own tag as before");
 }
 
 // Round 54's measurement of the 16 forms (world units above the model's
@@ -409,6 +424,58 @@ void engine_capture() {
     check(OverheadLabels::hidden(engine), "no stage: hidden");
 }
 
+// Release 0.2.6 (owner decision 19.12): online every other member's tag
+// names the account and carries its relation colour, in the own instance too;
+// offline couch co-op and LAN keep the saves' names.
+void slot_names() {
+    std::array<SlotMember, 4> members;
+    members[0] = {"Kim", 0};
+    members[1] = {"Robin", 2 | 8}; // party, own instance
+    members[2] = {"GM_Sora", 4 | 8}; // staff tag
+    members[3] = {"", 1};           // not heard yet
+    std::vector<OverheadLabel> tags;
+    for (int slot = 0; slot < 4; ++slot) {
+        auto tag = label(std::uint64_t(slot), {float(slot) * 10.0f - 15.0f, 0, 0});
+        tag.slot = slot;
+        tag.own = slot == 0;
+        name_slot_label(tag, slot, "aaaaaaaa", &members);
+        tags.push_back(tag);
+    }
+    check(tags[1].name == "Robin" && (tags[1].relation & 2), "online: a party member's tag names the account, green");
+    check(tags[2].name == "GM_Sora" && (tags[2].relation & 4) && !(tags[2].relation & 3), "online: staff by its account name, gold");
+    check(tags[3].name == "aaaaaaaa" && tags[3].relation == 0, "an account name not known yet: the save's name, white");
+    // The own tag never shows online (Auto and All act as Others there).
+    const auto mode = effective_label_mode(LabelMode::automatic, true);
+    const auto boxes = layout_overhead_labels(tags, view_4x3(), mode, 4, [](const OverheadLabel&) { return std::make_pair(80.0f, 30.0f); });
+    check(!boxes[0].shown && boxes[1].shown && boxes[2].shown && boxes[3].shown, "online: the others' tags show, the own one never");
+    // Offline couch co-op and LAN hand in no members: the saves' names.
+    for (int slot = 0; slot < 4; ++slot) {
+        auto tag = label(std::uint64_t(slot), {});
+        tag.relation = 2;
+        name_slot_label(tag, slot, slot == 2 ? "" : "Taiki", nullptr);
+        check(tag.name == (slot == 2 ? "Player 3" : "Taiki") && tag.relation == 0, "offline and LAN: the save's name, no relation");
+    }
+    check(effective_label_mode(LabelMode::automatic, false) == LabelMode::automatic, "offline: the own tag as the setting says");
+    // The online notices ("Watching Robin", "Waiting for Robin", "Robin stays here unless asked along", "Robin is leaving
+    // this area - come along?") and the second screen's party panel name a member as its tag does (online_member_name):
+    // online the account name once heard, else the save's name; offline couch co-op and LAN the save's.
+    check(online_member_name(1, "aaaaaaaa", &members) == "Robin" && online_member_name(2, "Taiki", &members) == "GM_Sora",
+          "online notices: the account name");
+    check(online_member_name(3, "aaaaaaaa", &members) == "aaaaaaaa" && online_member_name(3, "", &members) == "Player 4",
+          "online notices: an account name not heard yet: the save's name");
+    check(online_member_name(1, "Taiki", nullptr) == "Taiki" && online_member_name(2, "", nullptr) == "Player 3",
+          "offline and LAN notices: the save's name");
+    check(online_member_name(-1, "Taiki", &members) == "Taiki", "a slot outside 0-3: the save's name");
+    // The labels keep the members the netcode handed in until it takes them back.
+    OverheadLabels labels;
+    check(!labels.slot_members(), "none by default (offline)");
+    labels.set_slot_members(members);
+    labels.reset();
+    check(labels.slot_members() && (*labels.slot_members())[1].name == "Robin", "a stage load keeps them");
+    labels.set_slot_members(std::nullopt);
+    check(!labels.slot_members(), "gone with the session");
+}
+
 } // namespace
 
 // The occlusion from the picture's depth buffer: the probes above the head
@@ -513,6 +580,7 @@ int main() {
         label_follow();
         blending();
         engine_capture();
+        slot_names();
         occlusion();
         layout();
         std::cout << checks << " name tag checks passed\n";

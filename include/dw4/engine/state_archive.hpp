@@ -34,6 +34,14 @@ public:
     // the canonical quiet NaN (dw4::sim::canonical), so its payload and sign
     // (0xFFC00000 from x86, 0x7FC00000 from AArch64) never reach a hash.
     void canonical_floats(bool on) { canonical_floats_ = on; }
+    // The snapshot version of what is read or written; 0 = the current one.
+    // serialize_snapshot sets it after its number, so a field a version
+    // appends inside a nested struct (PlayerSlot::boxes_opened, 45) is read
+    // only from that version on. The tick state and the online carry refuse
+    // other versions and keep 0.
+    std::uint32_t version() const { return version_; }
+    void set_version(std::uint32_t version) { version_ = version; }
+    bool at_least(std::uint32_t version) const { return version_ == 0 || version_ >= version; }
 
     template <class T> void io(T& value) {
         if constexpr (std::is_same_v<T, bool>) {
@@ -128,6 +136,7 @@ private:
     std::span<const std::uint8_t> in_;
     std::size_t position_{};
     bool canonical_floats_{};
+    std::uint32_t version_{};
 };
 
 } // namespace dw4::engine

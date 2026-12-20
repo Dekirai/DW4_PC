@@ -2,8 +2,10 @@
 
 #include "app_paths.hpp"
 #include "online/token_store.hpp"
+#include "online/website.hpp"
 
 #include "button_prompts.hpp"
+#include "menu_choices.hpp"
 
 #include "presence_data.hpp"
 
@@ -219,9 +221,7 @@ void register_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
     label_cell("");
     if (online::tokens_remembered()) ImGui::Checkbox(remember_label().c_str(), &s.reg_remember);
     // (0.2.1: true with and without e-mail on the server; the server sends none by default.)
-    wrapped_disabled("User names: 3 to 20 letters, digits, '_' and '-'. Passwords: at least 10 characters. The e-mail address is "
-                     "optional and never shown to other players (the server's staff can see it); a server that sends e-mail uses it "
-                     "only for password resets. The recovery code resets a forgotten password either way.");
+    wrapped_disabled(menu::kRegisterNote);
     ImGui::Spacing();
     if (button("Register", !lobby.busy(), true) || (submit && !lobby.busy())) {
         lobby.register_account(s.reg_name, s.reg_password, s.reg_again, s.reg_email, s.reg_remember && online::tokens_remembered());
@@ -364,6 +364,15 @@ void reset_character(online::OnlineLobby& lobby, OnlineUiState& s) {
     if (button("Back", !lobby.busy())) lobby.back();
 }
 
+// The website's pages in the system browser (0.2.6 W9): the logged-in player's profile and the leaderboards; the line
+// under them names the address (also when the browser could not be opened).
+void website_buttons(const online::OnlineLobby& lobby) {
+    if (button("Open my profile", !lobby.account().empty())) online::open_website(online::WebPage::profile, lobby.account());
+    ImGui::SameLine();
+    if (button("Leaderboards")) online::open_website(online::WebPage::leaderboards, lobby.account());
+    if (!online::website_note().empty()) wrapped_disabled(online::website_note().c_str());
+}
+
 void home(online::OnlineLobby& lobby) {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Logged in as %s", lobby.account().c_str());
@@ -375,6 +384,7 @@ void home(online::OnlineLobby& lobby) {
     if (button("Account", !lobby.busy())) lobby.go(Screen::account);
     ImGui::SameLine();
     if (button("Log out", !lobby.busy())) lobby.logout();
+    website_buttons(lobby);
     ImGui::Spacing();
     if (const auto& counts = lobby.world_counts())
         ImGui::TextDisabled("Online now: %d %s, %d %s", counts->players, counts->players == 1 ? "player" : "players", counts->instances,
@@ -402,7 +412,7 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
             ImGui::TextDisabled("Loading...");
         }
     }
-    label_cell("New instance");
+    label_cell("Default visibility");
     ImGui::SetNextItemWidth(-1);
     ImGui::Combo("##set_visibility", &s.set_visibility, kVisibilities, 3);
     label_cell("Camera");
@@ -478,8 +488,9 @@ void starting(online::OnlineLobby& lobby) {
 }
 
 // The player card (round I1b, 19.5.2 / 19.5.4 / 19.16) of the member chosen
-// on the Instance page: *Report* with the fixed list of reasons (no free
-// text) and, for the host and staff playing in the instance, *Remove* with
+// on the Instance page: *Whisper* and *Block* (CH4: the chat's line and
+// "/block"), *Report* with the fixed list of reasons (no free text; CH4
+// adds "Offensive chat") and, for the host and staff playing in the instance, *Remove* with
 // its question (19.5.6; the bar's length is the server's
 // World:RemovedBarMinutes, so the question names none). The host sends
 // what was confirmed (INSTANCE_OP remove, REPORT); the relay's answers
@@ -492,7 +503,7 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
     if (!who) {
         // (The member left the instance: the card closes; a question with it.)
         s.card_member = 0;
-        s.card_remove_asked = s.card_report_open = false;
+        s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
         return;
     }
     ImGui::SeparatorText(who->name.c_str());
@@ -518,15 +529,29 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
         if (button("Cancel##remove", !lobby.busy())) s.card_remove_asked = false;
         return;
     }
+    if (s.card_block_asked) {
+        wrapped(("Block " + who->name + "? Neither of you sees the other's chat lines.").c_str());
+        focus();
+        if (button("Block##confirm", !lobby.busy(), true)) {
+            s.chat_ask.block = who->name;
+            s.card_member = 0;
+            s.card_block_asked = false;
+        }
+        ImGui::SameLine();
+        if (button("Cancel##block", !lobby.busy())) s.card_block_asked = false;
+        return;
+    }
     if (s.card_report_open) {
         wrapped(("Report " + who->name + " for:").c_str());
-        static constexpr const char* kReasons[] = {"Griefing", "Cheating", "Name", "Other"};
-        for (int r = 0; r < 4; ++r) {
-            if (r > 0) ImGui::SameLine();
-            if (r == 0) focus();
-            if (button((std::string(kReasons[r]) + "##reason").c_str(), !lobby.busy())) {
+        // (The instance card lists Offensive chat after the four older reasons.)
+        static constexpr int kOrder[] = {1, 2, 3, 0, 4};
+        for (int i = 0; i < 5; ++i) {
+            const auto& reason = online::chat::kReportReasons[kOrder[i]];
+            if (i > 0) ImGui::SameLine();
+            if (i == 0) focus();
+            if (button((std::string(reason.name) + "##reason").c_str(), !lobby.busy())) {
                 s.report_requested = who->member;
-                s.report_reason_requested = r + 1;
+                s.report_reason_requested = int(reason.reason);
                 s.card_member = 0;
                 s.card_report_open = false;
             }
@@ -535,6 +560,23 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
         return;
     }
     focus();
+    if (button("Whisper", !lobby.busy())) {
+        s.chat_ask.whisper = who->name;
+        s.chat_write_focus = true;
+        s.card_member = 0;
+    }
+    // P2: Invite to party (greyed with the reason when the relay would refuse).
+    const std::string* party_grey = nullptr;
+    if (s.party.active) {
+        ImGui::SameLine();
+        party_grey = party_card_button(s, who->member);
+    }
+    ImGui::SameLine();
+    if (button("Block", !lobby.busy())) {
+        s.card_block_asked = true;
+        s.card_focus = true;
+    }
+    ImGui::SameLine();
     if (button("Report", !lobby.busy())) {
         s.card_report_open = true;
         s.card_focus = true;
@@ -548,12 +590,43 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
     }
     ImGui::SameLine();
     if (button("Close##card", !lobby.busy())) s.card_member = 0;
+    if (party_grey) ImGui::TextDisabled("%s", party_grey->c_str());
 }
 
 // The playing screen: the F1 Online tab's *Instance* page (19.5.4): the own
 // instance's host, visibility (the host cycles it), members and *Leave
 // instance*; at home the own lobby. Then the character and *Go offline*.
 void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live) {
+    // Release 0.2.6 (the chat design 6): the party invite first: A accepts,
+    // B on the row (or Decline) declines, and the menu closes.
+    if (live && live->active && live->party_invite != 0) {
+        ImGui::SeparatorText("Party invite");
+        wrapped(live->party_invite_text.c_str());
+        const std::uint32_t id = live->party_invite;
+        if (s.focus_party && !ImGui::IsWindowAppearing()) {
+            ImGui::SetKeyboardFocusHere();
+            ImGui::SetNavCursorVisible(true);
+            s.focus_party = false;
+            s.focus_pending = false;
+        }
+        if (button("Accept##party", true)) {
+            s.party_answer = 1;
+            s.party_answer_id = id;
+            s.close_requested = true;
+        }
+        const bool focused = ImGui::IsItemFocused();
+        ImGui::SameLine();
+        if (button("Decline##party", true) ||
+            (focused && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))) {
+            s.party_answer = 2;
+            s.party_answer_id = id;
+            s.close_requested = true;
+        }
+        ImGui::SameLine();
+        prompt_text_disabled("{OK} Accept  {BACK} Decline");
+    } else {
+        s.focus_party = false;
+    }
     // Round I1b (19.30.6): the *Go along* box first: A goes along (on the own
     // waiting row A cancels), B closes the menu and that offer's notices.
     if (live && live->active && !live->go_rows.empty()) {
@@ -603,7 +676,16 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
         }
     } else {
         s.focus_go = false;
-        s.focus_below_go = false;
+        // (Only the party invite's box above: the same first item below it.)
+        if (live && live->active && live->party_invite != 0) {
+            if (s.focus_below_go && !ImGui::IsWindowAppearing()) {
+                ImGui::SetKeyboardFocusHere();
+                s.focus_below_go = false;
+                s.focus_pending = false;
+            }
+        } else {
+            s.focus_below_go = false;
+        }
     }
     ImGui::SeparatorText("Instance");
     if (!live || !live->active) {
@@ -649,7 +731,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                 else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
                     // (A on another member's row: its player card below the table, round I1b.)
                     s.card_member = s.card_member == m.member ? 0 : m.member;
-                    s.card_remove_asked = s.card_report_open = false;
+                    s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
                     s.card_focus = s.card_member != 0;
                 }
                 ImGui::TableNextColumn();
@@ -695,6 +777,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     if (const auto& counts = lobby.world_counts())
         ImGui::TextDisabled("Online now: %d %s, %d %s", counts->players, counts->players == 1 ? "player" : "players", counts->instances,
                             counts->instances == 1 ? "instance" : "instances");
+    website_buttons(lobby);
     if (live && live->leave_prompt) prompt_text("Go offline? (you held {B} + {X} + {START})", false, ImGui::GetColorU32(kAccent));
     if (!s.leave_asked && !(live && live->leave_prompt)) {
         if (live && live->active) {
@@ -819,7 +902,445 @@ void keyboard_popup(OnlineUiState::Keyboard& k) {
     ImGui::EndPopup();
 }
 
+// ---- CH4: the chat section (the chat design 5.3)
+
+ImVec4 chat_colour(std::uint32_t rgba) {
+    return ImVec4(float((rgba >> 24) & 0xFF) / 255.0f, float((rgba >> 16) & 0xFF) / 255.0f, float((rgba >> 8) & 0xFF) / 255.0f,
+                  float(rgba & 0xFF) / 255.0f);
+}
+
+// (The Write field takes only the chat's characters, chat_charset.txt.)
+int chat_char_filter(ImGuiInputTextCallbackData* data) { return online::chat::drawable(char32_t(data->EventChar)) ? 0 : 1; }
+
+void chat_send(OnlineUiState& s, const std::string& text) {
+    if (online::chat::clean(text).empty()) return;
+    s.chat_ask.send.push_back(text);
+}
+
+// The chat's own on-screen keyboard (a modal): chat::Keys' grid, the
+// controller's D-pad moves through it as ImGui's navigation does, A presses,
+// X deletes, Y switches the capitals, START sends, B closes (the text goes
+// back into the Write field). The mouse clicks the keys too.
+void chat_keys_popup(OnlineUiState& s) {
+    if (!s.chat_keys_open) return;
+    auto& k = s.chat_keys;
+    if (!ImGui::IsPopupOpen("##chatkeys")) ImGui::OpenPopup("##chatkeys");
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal("##chatkeys", nullptr,
+                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
+                                    ImGuiWindowFlags_NoSavedSettings))
+        return;
+    bool send = false, close = false;
+    const float key = ImGui::GetFrameHeight() * 1.6f;
+    const float row_width = key * 10 + ImGui::GetStyle().ItemSpacing.x * 9;
+    ImGui::Text("%s  (%zu / %zu)", s.chat.label.c_str(), k.length(), k.max_chars());
+    {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        ImGui::BeginChild("##chattyped", ImVec2(row_width, ImGui::GetFrameHeightWithSpacing() * 2), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
+        ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().FramePadding.x, ImGui::GetStyle().FramePadding.y));
+        ImGui::PushTextWrapPos(row_width - ImGui::GetStyle().FramePadding.x);
+        ImGui::TextColored(kAccent, "%s_", k.text().c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < online::chat::Keys::kColumns; ++col) {
+            ImGui::PushID(row * 16 + col);
+            if (col) ImGui::SameLine();
+            const std::string label = k.label(row, col);
+            ImGui::BeginDisabled(label.empty());
+            if (ImGui::Button(label.empty() ? " " : label.c_str(), ImVec2(key, key))) k.press_at(row, col);
+            ImGui::EndDisabled();
+            if (row == 1 && col == 0) {
+                ImGui::SetItemDefaultFocus();
+                if (s.chat_keys_focus) {
+                    ImGui::SetKeyboardFocusHere(-1);
+                    s.chat_keys_focus = false;
+                }
+            }
+            ImGui::PopID();
+        }
+    const float wide = (row_width - ImGui::GetStyle().ItemSpacing.x * 4) / 5;
+    for (int i = 0; i < online::chat::Keys::kWideKeys; ++i) {
+        ImGui::PushID(100 + i);
+        if (i) ImGui::SameLine();
+        const bool last = i == online::chat::Keys::kWideKeys - 1;
+        if (last) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.42f, 0.78f, 1.0f));
+        if (ImGui::Button(k.label(4, i * 2).c_str(), ImVec2(wide, key)) && k.press_at(4, i * 2)) send = true;
+        if (last) ImGui::PopStyleColor();
+        ImGui::PopID();
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) k.erase();
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) k.toggle_shift();
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) send = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+    prompt_text_disabled("{OK} Type     {DEL} Delete     {OPT} Capitals     {START} Send     {BACK} Close");
+    if (send || close) {
+        if (send) {
+            chat_send(s, k.text());
+            k.clear();
+        }
+        std::snprintf(s.chat_write, sizeof s.chat_write, "%s", k.text().c_str());
+        s.chat_keys_open = false;
+        s.chat_write_focus = true;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 } // namespace
+
+void draw_chat_section(OnlineUiState& s, bool touch) {
+    namespace chat = online::chat;
+    const ChatFacts& f = s.chat;
+    if (!f.active) {
+        s.chat_card_member = 0;
+        s.chat_keys_open = false;
+        return;
+    }
+    if (!touch) ImGui::SeparatorText("Chat");
+    // The log: every line with its time; another member's line opens its card.
+    const float line_h = ImGui::GetTextLineHeightWithSpacing();
+    float log_h = line_h * 9 + ImGui::GetStyle().WindowPadding.y * 2;
+    if (touch) {
+        // (The second screen: the log takes what the controls below leave.)
+        const float controls = ImGui::GetFrameHeightWithSpacing() * (6.5f + (s.chat_card_member != 0 ? 2.5f : 0.0f));
+        log_h = std::max(ImGui::GetContentRegionAvail().y - controls, line_h * 6);
+    }
+    ImGui::BeginChild("##chatlog", ImVec2(0, log_h), ImGuiChildFlags_Borders);
+    // (It follows new lines while its end shows; scrolled up it stays.)
+    bool& stick = s.chat_stick[touch ? 1 : 0];
+    stick = ImGui::GetScrollMaxY() <= 0 || ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - line_h * 0.5f || (stick && ImGui::IsWindowAppearing());
+    if (f.lines.empty()) ImGui::TextDisabled("No chat lines yet.");
+    const float width = ImGui::GetContentRegionAvail().x;
+    for (const auto& line : f.lines) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 size = ImGui::CalcTextSize(line.text.c_str(), nullptr, false, width);
+        ImGui::PushID(int(line.seq & 0x7FFFFFFF));
+        if (line.card) {
+            if (ImGui::Selectable("##chatline", s.chat_card_member == line.sender, ImGuiSelectableFlags_None, ImVec2(width, size.y))) {
+                const bool same = s.chat_card_member == line.sender;
+                s.chat_card_member = same ? 0 : line.sender;
+                s.chat_card_name = line.sender_name;
+                s.chat_card_step = 0;
+                s.chat_card_focus = !same;
+            }
+        } else {
+            ImGui::Dummy(ImVec2(width, size.y));
+        }
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::ColorConvertFloat4ToU32(chat_colour(line.colour)),
+                                            line.text.c_str(), nullptr, width);
+        ImGui::PopID();
+    }
+    if (stick) ImGui::SetScrollHereY(1.0f);
+    ImGui::EndChild();
+    // The card of a line's sender: Whisper, Block (a question), Report (the reasons, Offensive chat first).
+    if (s.chat_card_member != 0) {
+        const auto focus = [&] {
+            if (s.chat_card_focus) {
+                ImGui::SetKeyboardFocusHere();
+                s.chat_card_focus = false;
+            }
+        };
+        ImGui::SeparatorText(s.chat_card_name.c_str());
+        if (s.chat_card_step == 2) {
+            wrapped(("Block " + s.chat_card_name + "? Neither of you sees the other's chat lines.").c_str());
+            focus();
+            if (button("Block##chatconfirm", true, true)) {
+                s.chat_ask.block = s.chat_card_name;
+                s.chat_card_member = 0;
+            }
+            ImGui::SameLine();
+            if (button("Cancel##chatblock")) s.chat_card_step = 0;
+        } else if (s.chat_card_step == 1) {
+            wrapped(("Report " + s.chat_card_name + " for:").c_str());
+            for (std::size_t i = 0; i < std::size(chat::kReportReasons); ++i) {
+                const auto& reason = chat::kReportReasons[i];
+                if (i > 0) ImGui::SameLine();
+                if (i == 0) focus();
+                if (button((std::string(reason.name) + "##chatreason").c_str())) {
+                    s.report_requested = s.chat_card_member;
+                    s.report_reason_requested = int(reason.reason);
+                    s.chat_card_member = 0;
+                }
+            }
+            if (button("Cancel##chatreport")) s.chat_card_step = 0;
+        } else {
+            focus();
+            if (button("Whisper##chatcard")) {
+                s.chat_ask.whisper = s.chat_card_name;
+                s.chat_card_member = 0;
+                s.chat_write_focus = true;
+            }
+            const std::string* party_grey = nullptr;
+            if (s.party.active) {
+                ImGui::SameLine();
+                party_grey = party_card_button(s, s.chat_card_member);
+            }
+            ImGui::SameLine();
+            if (button("Block##chatcard")) {
+                s.chat_card_step = 2;
+                s.chat_card_focus = true;
+            }
+            ImGui::SameLine();
+            if (button("Report##chatcard")) {
+                s.chat_card_step = 1;
+                s.chat_card_focus = true;
+            }
+            ImGui::SameLine();
+            if (button("Close##chatcard")) s.chat_card_member = 0;
+            if (party_grey) ImGui::TextDisabled("%s", party_grey->c_str());
+        }
+    }
+    // The channel buttons (the place, Instance, the last whisper partner;
+    // the second screen: a row of their own, wrapped as they fit).
+    const auto wrap_same_line = [](std::size_t i, const char* text) {
+        if (i == 0) return;
+        ImGui::SameLine();
+        const float w = ImGui::CalcTextSize(text, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2;
+        if (w > ImGui::GetContentRegionAvail().x) ImGui::NewLine();
+    };
+    if (!touch) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Channel");
+        ImGui::SameLine(label_width());
+    }
+    for (std::size_t i = 0; i < f.channels.size() && i < f.channel_labels.size(); ++i) {
+        const std::string label = f.channel_labels[i] + "##chatchannel" + std::to_string(i);
+        if (touch) wrap_same_line(i, label.c_str());
+        else if (i > 0) ImGui::SameLine();
+        if (touch) {
+            // (Buttons for a finger; the line's channel lit.)
+            const bool on = f.current == f.channels[i];
+            if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.42f, 0.78f, 1.0f));
+            if (ImGui::Button(label.c_str())) s.chat_ask.channel = f.channels[i];
+            if (on) ImGui::PopStyleColor();
+        } else if (ImGui::RadioButton(label.c_str(), f.current == f.channels[i])) {
+            s.chat_ask.channel = f.channels[i];
+        }
+    }
+    // Write: Enter or Send sends; a controller's A opens the chat's own keyboard.
+    if (!touch) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Write");
+        ImGui::SameLine(label_width());
+    }
+    const float send_w = ImGui::CalcTextSize("Send").x + ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetNextItemWidth(-(send_w + ImGui::GetStyle().ItemSpacing.x));
+    if (s.chat_write_focus) {
+        ImGui::SetKeyboardFocusHere();
+        s.chat_write_focus = false;
+    }
+    const bool entered = ImGui::InputTextWithHint("##chatwrite", f.label.c_str(), s.chat_write, sizeof s.chat_write,
+                                                  ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCharFilter, chat_char_filter);
+    if (!touch && ImGui::IsItemActivated() &&
+        (GImGui->ActiveIdSource == ImGuiInputSource_Gamepad || ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) || ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp))) {
+        ImGui::ClearActiveID();
+        s.chat_keys.open(s.chat_write);
+        s.chat_keys_open = s.chat_keys_focus = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Send##chat") || entered) {
+        chat_send(s, s.chat_write);
+        s.chat_write[0] = 0;
+        if (entered) s.chat_write_focus = true;
+    }
+    // The quick phrases (16, [chat] phrase1..16): one press sends one into the channel.
+    if (touch) {
+        // (The second screen: always there, as many to a row as fit.)
+        for (std::size_t i = 0; i < f.phrases.size(); ++i) {
+            const std::string label = f.phrases[i] + "##chatphrase" + std::to_string(i);
+            wrap_same_line(i, label.c_str());
+            if (ImGui::Button(label.c_str())) chat_send(s, f.phrases[i]);
+        }
+        return;
+    }
+    if (button(s.chat_phrases_open ? "Hide quick phrases" : "Quick phrases")) s.chat_phrases_open = !s.chat_phrases_open;
+    if (s.chat_phrases_open)
+        for (std::size_t i = 0; i < f.phrases.size(); ++i) {
+            if (i % 4 != 0) ImGui::SameLine();
+            if (ImGui::Button((f.phrases[i] + "##chatphrase" + std::to_string(i)).c_str())) chat_send(s, f.phrases[i]);
+        }
+    chat_keys_popup(s);
+}
+
+// P2 (the chat design 6): the Party section. What it asks for goes through
+// state.party_ask (game_main sends it through the session).
+void draw_party_section(OnlineUiState& s, bool touch) {
+    const PartyFacts& f = s.party;
+    if (!f.active) {
+        s.party_step = 0;
+        s.party_row = 0;
+        return;
+    }
+    if (touch) {
+        // (The lower screen: a header above the chat, its count or the open invite in the label.)
+        const std::string label = (f.party != 0  ? "Party (" + std::to_string(f.rows.size()) + ")"
+                                   : f.invite ? std::string("Party (invite)")
+                                              : std::string("Party")) +
+                                  "###party";
+        if (f.invite != 0) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        if (!ImGui::CollapsingHeader(label.c_str())) return;
+    } else {
+        ImGui::SeparatorText("Party");
+    }
+    const bool link = f.connected;
+    // The open invite to this player: Accept or Decline (the notice's answer;
+    // the PC's F1 Online tab has it in the Party invite box at its top).
+    if (f.invite != 0 && touch) {
+        wrapped_colored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), f.invite_text + " (" + std::to_string(f.invite_seconds) + " s)");
+        if (button("Accept##partyinvite", link, true)) {
+            s.party_ask.answer = 1;
+            s.party_ask.answer_id = f.invite;
+        }
+        ImGui::SameLine();
+        if (button("Decline##partyinvite", link)) {
+            s.party_ask.answer = 2;
+            s.party_ask.answer_id = f.invite;
+        }
+    }
+    // A question first: Leave the party, or the leader's Remove of a member.
+    const PartyFacts::Row* asked = nullptr;
+    for (const auto& r : f.rows)
+        if (r.member == s.party_row && !r.you) asked = &r;
+    if (s.party_step == 1 && f.party != 0) {
+        wrapped("Leave the party? The party ends when one member is left.");
+        if (button("Leave##partyconfirm", link, true)) {
+            s.party_ask.leave = true;
+            s.party_step = 0;
+        }
+        ImGui::SameLine();
+        if (button("Cancel##partyleave")) s.party_step = 0;
+        return;
+    }
+    if (s.party_step == 2 && asked && f.leader) {
+        wrapped(("Remove " + asked->name + " from the party?").c_str());
+        if (button("Remove##partyconfirm", link, true)) {
+            s.party_ask.remove = asked->member;
+            s.party_step = 0;
+            s.party_row = 0;
+        }
+        ImGui::SameLine();
+        if (button("Cancel##partyremove")) s.party_step = 0;
+        return;
+    }
+    s.party_step = 0;
+    if (f.party == 0) {
+        wrapped_disabled("You're not in a party. Invite a player from the player card, by name below or with /invite name in the chat; "
+                         "up to four play together.");
+    } else if (touch) {
+        // (The lower screen is narrow: each member on two lines, the leader's buttons under them.)
+        for (const auto& r : f.rows) {
+            ImGui::PushID(int(r.member & 0x7FFFFFFF));
+            const std::string name = r.name + (r.leader && r.you ? " (leader, you)" : r.leader ? " (leader)" : r.you ? " (you)" : "");
+            if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
+            else ImGui::TextUnformatted(name.c_str());
+            std::string line = r.where;
+            if (r.level > 0) line += "   Lv " + std::to_string(r.level);
+            if (r.hp_max > 0) line += "   HP " + std::to_string(r.hp) + " / " + std::to_string(r.hp_max);
+            wrapped_disabled(line.c_str());
+            if (f.leader && !r.you) {
+                if (button("Promote", link && r.connected)) s.party_ask.promote = r.member;
+                ImGui::SameLine();
+                if (button("Remove", link)) {
+                    s.party_row = r.member;
+                    s.party_step = 2;
+                }
+                if (!r.connected) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(offline: no Promote)");
+                }
+            }
+            ImGui::PopID();
+        }
+    } else {
+        // The members: the leader marked, where they are (Offline without a link), level and HP.
+        const int columns = f.leader ? 5 : 4;
+        if (ImGui::BeginTable("##partyrows", columns, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Member");
+            ImGui::TableSetupColumn("Where", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Lv");
+            ImGui::TableSetupColumn("HP");
+            if (f.leader) ImGui::TableSetupColumn("##partyactions");
+            ImGui::TableHeadersRow();
+            for (const auto& r : f.rows) {
+                ImGui::PushID(int(r.member & 0x7FFFFFFF));
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                const std::string name = r.name + (r.leader && r.you ? " (leader, you)" : r.leader ? " (leader)" : r.you ? " (you)" : "");
+                if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
+                else ImGui::TextUnformatted(name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (r.connected) ImGui::TextUnformatted(r.where.c_str());
+                else ImGui::TextDisabled("%s", r.where.c_str());
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (r.level > 0) ImGui::Text("%d", r.level);
+                else ImGui::TextDisabled("-");
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                if (r.hp_max > 0) ImGui::Text("%d / %d", r.hp, r.hp_max);
+                else ImGui::TextDisabled("-");
+                if (f.leader) {
+                    ImGui::TableNextColumn();
+                    if (!r.you) {
+                        // (Promote takes a connected member only: the relay answers an offline one "That player is offline.")
+                        if (button("Promote", link && r.connected)) s.party_ask.promote = r.member;
+                        if (!r.connected) ImGui::SetItemTooltip("That player is offline.");
+                        ImGui::SameLine();
+                        if (button("Remove", link)) {
+                            s.party_row = r.member;
+                            s.party_step = 2;
+                        }
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+    }
+    // The invites this player sent that are still open.
+    if (!f.sent.empty()) {
+        std::string line = "Invited: ";
+        for (std::size_t i = 0; i < f.sent.size(); ++i)
+            line += (i ? ", " : "") + f.sent[i].name + (f.sent[i].seconds > 0 ? " (" + std::to_string(f.sent[i].seconds) + " s)" : std::string(" (sending)"));
+        wrapped_disabled(line.c_str());
+    }
+    // Invite by name (Enter or Invite), then Leave party.
+    OnlineUiState::Keyboard* const before = g_keyboard;
+    if (!touch) g_keyboard = &s.keyboard;
+    bool go = false;
+    if (touch) {
+        const float invite_w = ImGui::CalcTextSize("Invite").x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SetNextItemWidth(-(invite_w + ImGui::GetStyle().ItemSpacing.x));
+        go = ImGui::InputTextWithHint("##partyname", "A player's name", s.party_name, sizeof s.party_name, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+    } else {
+        go = field("Invite", "##partyname", s.party_name);
+    }
+    g_keyboard = before;
+    if ((button("Invite##partyname", link && s.party_name[0] != 0) || (go && link)) && s.party_name[0]) {
+        s.party_ask.invite_name = s.party_name;
+        s.party_name[0] = 0;
+    }
+    if (f.party != 0) {
+        if (!touch) ImGui::SameLine();
+        if (button("Leave party", link)) s.party_step = 1;
+    }
+    if (!touch) keyboard_popup(s.keyboard);
+}
+
+const std::string* party_card_button(OnlineUiState& s, std::uint32_t member) {
+    if (!s.party.active) return nullptr;
+    const std::string* grey = s.party.grey_of(member);
+    if (button("Invite to party", grey == nullptr)) s.party_ask.invite_member = member;
+    return grey;
+}
 
 std::string online_play_time(std::int64_t seconds) { return play_time(seconds); }
 std::string online_clears_text(int clears) { return clears_text(clears); }

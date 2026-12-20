@@ -366,6 +366,7 @@ void Messenger::post(std::int64_t time, std::string category, std::optional<std:
     DeferredMessage message{time, std::move(category), std::move(name), index, std::move(command), std::move(arguments)};
     message.trigger = trigger_;
     message.scope = scope_;
+    if (origin_) message.origin = *origin_;
     if (modelling()) {
         // 80305F9C resets the current object (or makes all), the poster's
         // arguments go into it, 803061BC swaps it into the record.
@@ -418,6 +419,7 @@ void Messenger::update(Engine& engine) {
         // (Online: a message a member's own window or scene posted is
         // delivered in its scope again, SEAMLESS.md 5.3.)
         const Engine::SceneScope scope(engine, message.scope);
+        const Engine::OriginScope origin(engine, Engine::origin_or_trigger(message.origin, message.trigger));
         std::optional<std::string_view> name;
         if (message.name) name = *message.name;
         if (static const bool trace = std::getenv("DW4_TRACE_POSTS") != nullptr; trace)
@@ -493,6 +495,7 @@ void DemoManager::run() {
     if (!current_ || in_switch_) return;
     current_->trigger = trigger_;
     current_->scope = scope_;
+    if (origin_) current_->origin = *origin_;
     running_.push_back(std::move(current_));
     current_.reset();
     in_switch_ = false;
@@ -540,6 +543,7 @@ void DemoManager::update(Engine& engine) {
         std::size_t cursor = work->cursor;
         const Engine::TriggerScope trigger(engine, work->trigger);
         const Engine::SceneScope scope(engine, work->scope);
+        const Engine::OriginScope origin(engine, Engine::origin_or_trigger(work->origin, work->trigger));
         while (cursor < records.size()) {
             bool block = false;
             const DemoRecord record = records[cursor];
@@ -629,6 +633,8 @@ Engine::Engine(MountedResources resources) : resources_(std::move(resources)) {
     // seeds 5150), so an online session's fresh engine starts every machine
     // on the same stream.
     fight::generator().seed(SystemRandom::kBootSeed);
+    messenger_.follow_origin(&sound_origin_);
+    demo_.follow_origin(&sound_origin_);
     register_default_managers(*this);
 }
 
@@ -826,6 +832,10 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     if (auto* sound = get<SoundManager>()) snapshot.sound = sound->persistent();
     snapshot.online = online_;
     snapshot.personal = personal_;
+    // (D14: a live stage load ends the keeper's old list; a restore keeps
+    // its snapshot's, so a state saved again in this stage keeps it too.)
+    classic_keeper_ = restoring && restoring->classic_keeper;
+    snapshot.classic_keeper = classic_keeper_;
     snapshot.serial = ++snapshot_serial_;
     snapshot_ = std::move(snapshot);
     // Online (round J): from here every member of the visit has the game SNDF
@@ -1967,6 +1977,11 @@ void Engine::step(const std::array<PadSample, 4>& samples) {
     cheats_ = online_cheats(cheats_);
     const auto effective = online_samples(samples);
     close_leaving_prompt();
+    // 0.2.6 (GM tools): one-hit / God only for a player alone, then the
+    // waiting staff ops whose slot is staff-safe, before the step's
+    // simulation (online_staff.cpp).
+    staff_alone_rule();
+    apply_staff_ops();
     step_impl(effective);
     finish_online_step(effective);
 }
@@ -2093,6 +2108,10 @@ void Engine::step_impl(const std::array<PadSample, 4>& samples) {
     // Round J: the visit's load end (the tick state's K; read by nothing in
     // the simulation).
     if (!load_end_frame_ && stage_active_ && loader_state_ == -1 && pending_stage_.empty()) load_end_frame_ = frame_;
+    // Far sounds: this machine's output follows the sources of its sounds
+    // into and out of its picture of this step (presentation).
+    if (online_.enabled)
+        if (auto* sound = get<SoundManager>()) sound->follow_sounds(*this);
 }
 
 // The scheduler run (8028B7B0): the managers scheduled at registration, then

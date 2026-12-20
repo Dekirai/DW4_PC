@@ -561,8 +561,9 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* model = context_model();
         if (!model) return number(0);
         if (method == "MDLaddHp") {
-            // God mode cheat (DW4_GOD in test runs) keeps the players alive.
-            if (cheats().god && model->is_player && to_int(arg(0)) < 0) return {};
+            // God mode cheat (DW4_GOD in test runs; online the staff God of
+            // the slot, 0.2.6) keeps the players alive.
+            if (model->is_player && god_for(model->index) && to_int(arg(0)) < 0) return {};
             model->hp = std::clamp(model->hp + to_int(arg(0)), 0, std::max(model->max_hp, model->hp + to_int(arg(0))));
             // 8030B6EC publishes a player's HP to its game RAM row.
             if (model->is_player)
@@ -636,10 +637,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         if (!slot || !model || !context) return number(0);
         auto result =
             fight::player_damage(*this, *slot, model->record, bullet_kind, to_int(arg(0)) != 0, down_of(model, 5));
-        // Rebalancing option, then the one-hit cheat (all the target's HP).
+        // Rebalancing option, then the one-hit cheat (all the target's HP;
+        // online the shooter slot's staff one-hit, 0.2.6).
         if (cheats().damage_dealt != 100 && result.damage > 0)
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
-        if (cheats().one_hit && result.damage > 0) result.damage = std::max(result.damage, model->hp);
+        if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
         context->attribute = result.attribute;
         context->damage_flag = result.flag;
