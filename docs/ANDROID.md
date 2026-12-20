@@ -107,6 +107,16 @@ warning) is `DW4_PC-0.2.5-android-arm64.apk`, the game 0.50.0, versionCode
 changed, so it meets no 0.2.4 game, online or on LAN), signed with the same
 release key: it installs over 0.2.4 or 0.2.3 as an update.
 
+**Release 0.2.6** (round int-026, docs/ROUND_026_INT_NOTES.md: the chat, the
+party, the GM tools, weapon fusion and the loot boxes, Next LV in the HUD,
+the join teleport, the name tags with account names) is
+`DW4_PC-0.2.6-android-arm64.apk`, the game 0.51.0, versionCode 510000,
+arm64-v8a, online protocol 55 and LAN protocol 47 (the simulation changed, so
+it meets no 0.2.5 game, online or on LAN), signed with the same release key:
+it installs over 0.2.5 as an update. The chat on Android: Online > Chat in the
+menu and the lower screen's Chat tab (the log, the player card, the Party
+page); Android has no chat key row.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
@@ -195,13 +205,13 @@ asks whether to keep the data), OpenGL ES 3.0 required, landscape.
     MAJOR * 10000000 + MINOR * 10000 + PATCH * 100 + BUILD
 
 with `BUILD` 0..99 (`-Pdw4.build=N`, default 0; `scripts/release.ps1 -Build
-N`) for a rebuild of the same version. 0.50.0 is 500000 (0.49.0, release
-0.2.4's, was 490000; 0.48.0, 0.2.3's, 480000; 0.47.0, the unpublished 0.2.2
-draft's, 470000). Any
+N`) for a rebuild of the same version. 0.51.0 is 510000 (0.50.0, release
+0.2.5's, was 500000; 0.49.0, 0.2.4's, 490000; 0.48.0, 0.2.3's, 480000; 0.47.0,
+the unpublished 0.2.2 draft's, 470000). Any
 change of the version happens in `CMakeLists.txt` only. The release number of
 the packages follows the server (`server/DW4Online/Directory.Build.props`,
-0.2.5: the APK is `DW4_PC-0.2.5-android-arm64.apk`), the game shows its own
-version (0.50.0: the versionName, the start-up line, the online client's
+0.2.6: the APK is `DW4_PC-0.2.6-android-arm64.apk`), the game shows its own
+version (0.51.0: the versionName, the start-up line, the online client's
 version).
 
 ## Building

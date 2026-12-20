@@ -9,21 +9,23 @@ the server's release kit: `server/DW4Online/deploy/DEPLOY.md`.
 
 **The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept since): the
 release number follows the server
-(`server/DW4Online/Directory.Build.props`, 0.2.5): it names the folder
+(`server/DW4Online/Directory.Build.props`, 0.2.6): it names the folder
 `dist/release/<release>/`, the Windows zip, the APK, the server zip and the
 changelog. The game keeps its own version (CMake's `project(DW4_PC VERSION
-...)`, 0.50.0): the APK's versionName and versionCode (500000), the start-up
+...)`, 0.51.0): the APK's versionName and versionCode (510000), the start-up
 line of every program of the release and the version the online client sends,
 so the server's `Play:CurrentClientVersion` and `Play:MinimumClientVersion` are
-game versions (0.50.0), never release numbers. The game's minor version moves
+game versions (0.51.0), never release numbers. The game's minor version moves
 with every online protocol change (0.47.0: 51, 0.48.0: 52, 0.49.0: 53,
-0.50.0: 54). The
-snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`, 44 since
-0.2.0) is no release number either: it follows the snapshot's format, which
-0.2.3, 0.2.4 and 0.2.5 leave as it was (a save state of 0.2.1 loads; the game
-says when its replay differs). The online tick state's version is the snapshot
-version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
-0.2.4 and 0.2.5 change the tick state's values, not its layout).
+0.50.0: 54, 0.51.0: 55). The
+snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`, 45 since
+0.2.6, 44 from 0.2.0 to 0.2.5) is no release number either: it follows the
+snapshot's format, which 0.2.3, 0.2.4 and 0.2.5 left as it was and 0.2.6
+extends (the GM tools' staff state, the loot box numbers; a version 44 save
+state still loads, and the game says when its replay differs). The online tick
+state's version is the snapshot version times 1000 plus the tick layout
+(`kTickLayout`, 3 since 0.2.3: 44003, 45003 since 0.2.6; 0.2.4 to 0.2.6 change
+the tick state's values, not its layout).
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -32,7 +34,7 @@ version times 1000 plus the tick layout (`kTickLayout`, 3 since 0.2.3: 44003;
 | 0.2.3 (02.12.2026) | 0.48.0 | 52 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the first published release by it) |
 | 0.2.4 | 0.49.0 | 53 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.5 | 0.50.0 | 54 | 46 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
-| 0.2.6 (in progress) | set at the release | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| 0.2.6 | 0.51.0 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -55,7 +57,10 @@ weapon fusion and the loot boxes, because the Appraisal Keeper's new menu of
 three lines answers the same presses differently from 0.2.5's list. A 0.2.5
 game gets "Update required" online and is refused on LAN by either side's
 hello. The server must be installed before the clients: its `WorldProtocol`
-55 and the record codec that keeps bytes 1-3 come with it.
+55 and the record codec that keeps bytes 1-3 come with it, and its update
+runs the migrations 0015 to 0019 (schema 19, DEPLOY.md section 9.13). The
+release branch is one squashed commit of the integration (`DW4_PC 0.2.6:
+...`) and the release commits on top (step 2's squash).
 
 **A server-only release** (none so far; the way was written for the restart warning,
 docs/ROUND_RESTART_WARNING_NOTES.md, before 0.2.5 became a full release) changes the server and
@@ -180,7 +185,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 
    (`sh scripts/release.sh -DryRun` in Git Bash. From 0.2.4 on the run finds
    the previous release in `dist/release/`: for 0.2.5 the main worktree's
-   `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`; a run in
+   `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`, for
+   0.2.6 its `dist/release/0.2.5/` the published 0.2.5's; a run in
    a branch's worktree needs a copy of that `manifest.json` in its own
    `dist/release/0.2.4/` (the folder is ignored by git) or
    `-PreviousManifest` naming it, and `-CompareWith` the 0.2.4 zip for the
@@ -216,7 +222,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 4. Publish by hand: the server first (DEPLOY.md section 8 and the
    release's section: for 0.2.3 sections 9.4 and 9.5 together, its server
    went from 0.2.1's protocol 50 straight to 52; for 0.2.4 section 9.6, 52 to
-   53; for 0.2.5 section 9.7, 53 to 54; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
+   53; for 0.2.5 section 9.7, 53 to 54; for 0.2.6 section 9.13, 54 to 55 with
+   the migrations 0015 to 0019 and the right `DROP` once; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
    client versions, the server release, `/api/v1/status` checked), the server
    values of `manifest.json` into the server's `appsettings.Production.json`.
    Before the clients go out, the release APK runs on a real device (the
@@ -291,7 +298,14 @@ protocol 53, so the protocol counts as changed): `Play:CurrentClientVersion`
 "0.50.0", `Play:MinimumClientVersion` "0.50.0", `Play:CurrentProtocol` 54 and
 `Play:MinimumProtocol` 54; a 0.2.4 client (0.49.0, protocol 53) gets "Update
 required" (DEPLOY.md section 9.7, with the way back to 0.2.4's 53, 53,
-"0.49.0" and "0.49.0").
+"0.49.0" and "0.49.0"). For 0.2.6 (online protocol 55, LAN protocol 47; the
+previous release 0.2.5 from its `manifest.json`, protocol 54, so the protocol
+counts as changed): `Play:CurrentClientVersion` "0.51.0",
+`Play:MinimumClientVersion` "0.51.0", `Play:CurrentProtocol` 55 and
+`Play:MinimumProtocol` 55; a 0.2.5 client (0.50.0, protocol 54) gets "Update
+required" (DEPLOY.md section 9.13, with the way back to 0.2.5's 54, 54,
+"0.50.0" and "0.50.0" and the restore of the backup taken before the update:
+schema 19 cannot be undone).
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
 with the previous release's `manifest.json` (the newest in `dist/release/`
@@ -565,9 +579,9 @@ zips of 14.11.2026 lie in the `android-f` worktree's `dist/`: they are not
 the live 0.1.9 package; deleting them is the owner's choice).
 
 **The version players see** (decided by the owner for 0.2.1 and 0.2.2, kept
-since): the release number follows the server (0.2.5 names the
+since): the release number follows the server (0.2.6 names the
 folder, the packages and the changelog's first line `Changelog (<the run's
-date>) - DW4_PC 0.2.5`), and the game shows its own version (0.50.0: the APK's
+date>) - DW4_PC 0.2.6`), and the game shows its own version (0.51.0: the APK's
 versionName, the start-up line, the online client's version). The changelog
 may name both.
 
@@ -585,7 +599,7 @@ may name both.
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
-| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
+| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, 0.2.6: 0.2.5's in `dist/release/0.2.5/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |

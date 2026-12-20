@@ -1369,8 +1369,8 @@ shown on the server's website with their rarity.
   play is not affected.
 - Online play needs the same game release on every machine: a release older
   than the server's protocol gets "Update required" (since this release,
-  0.2.5, the online protocol is 54, since the dungeon map follows you and the
-  start weapons can go; 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and
+  0.2.6, the online protocol is 55, for the chat, the GM tools, weapon fusion
+  and the loot boxes; 0.2.5 played 54, 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and
   earlier protocol 50: none of them can meet it). The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
