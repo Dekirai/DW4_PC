@@ -1447,8 +1447,15 @@ int Session::steps_allowed(int host_steps, double elapsed) {
 
 double Session::present_phase() const { return paces() ? std::clamp(pace_.phase(), 0.0, 1.0) : 0.0; }
 
-double Session::present_accumulator(double host_accumulator) const {
-    return paces() ? present_phase() * kFieldSeconds : host_accumulator;
+double Session::present_accumulator(double host_accumulator) {
+    switch (mode_) {
+    case Mode::solo:
+    case Mode::transition: held_present_ = host_accumulator; break;
+    case Mode::sealed:
+    case Mode::observing: held_present_ = present_phase() * kFieldSeconds; break;
+    default: break; // (no steps run: the picture holds where it stood)
+    }
+    return held_present_;
 }
 
 bool Session::step_ready() const {

@@ -1136,6 +1136,32 @@ void present_phase_sealed() {
         check(sum / double(passes) > 0.25 && sum / double(passes) < 0.75, who + "the pictures stand between the steps (mean " + std::to_string(sum / double(passes)) + ")");
         for (const auto q : quarters) check(q * 8 > passes, who + "the places spread over the whole field");
     }
+    // A mode without steps holds the picture: B's connection drops (lost,
+    // the engine stands with the overlay over it). The host's accumulator
+    // runs on there; a blend over it rocked the frozen scene by one step.
+    world.hub.drop(2);
+    check(world.run_until(2, [&] { return b.session->mode() == Mode::lost; }), "B lost");
+    const double held = b.present;
+    const int b_steps = b.steps;
+    bool holds = true, host_runs = false;
+    double host_first = b.accumulator;
+    for (int i = 0; i < 240; ++i) { // 1 s of passes
+        world.run(World::kPass);
+        holds = holds && b.session->mode() == Mode::lost && b.present == held;
+        host_runs = host_runs || b.accumulator != host_first;
+    }
+    check(b.steps == b_steps, "lost: no steps");
+    check(host_runs, "lost: the host's accumulator runs on");
+    check(holds, "lost: the picture holds where it stood");
+    check(held >= 0 && held <= kFieldSeconds, "lost: within the two steps");
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::sealed && b.session->tick() + 4 >= a.session->tick(); }), "B resumes");
+    bool within = true;
+    for (int i = 0; i < 480; ++i) {
+        world.run(World::kPass);
+        within = within && b.present >= 0 && b.present <= kFieldSeconds;
+    }
+    check(within, "resumed: every picture within the two steps");
 }
 
 void pacing_and_lag() {

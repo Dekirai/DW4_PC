@@ -304,12 +304,17 @@ public:
     // the pads never read it.
     double present_phase() const;
     // What present_scene takes as its accumulator (seconds since the last
-    // step): present_phase() in seconds while the session paces, else the
-    // host's own `host_accumulator` (solo, transition: the host's clock runs
+    // step): present_phase() in seconds while the session paces, the host's
+    // own `host_accumulator` in solo and transition (the host's clock runs
     // the steps). Release 0.2.7: a group's pictures all stood at the
     // previous step before (alpha 0 in every pass: held two or three
-    // refreshes at 144 Hz, one step later).
-    double present_accumulator(double host_accumulator) const;
+    // refreshes at 144 Hz, one step later). In a mode that runs no steps
+    // (connecting, parked, waiting_state, catching_up, lost, closed) the
+    // value of the last call holds: the host's accumulator runs on there
+    // while the engine stands, and a blend over it rocked the frozen scene
+    // back and forth by one step's motion (a lost connection's overlay).
+    // Call once per picture.
+    double present_accumulator(double host_accumulator);
     bool take_engine_replaced();
     std::vector<std::string> take_notices();
     // Release 0.2.6 (GM4b): the ids of the own slot's staff ops the engine
@@ -914,6 +919,7 @@ private:
 
     // Pacing and lag (INSTANCE_INFO's and WORLD_NOTICE's lagging members).
     PaceController pace_;
+    double held_present_ = 0; // present_accumulator's last value (held while no step runs)
     std::set<std::uint32_t> lagging_members_;
     // Round I1a: the world (19.18). The instance this engine is in (BARRIER_OK),
     // its host, how this member came into it (the toast waits for
