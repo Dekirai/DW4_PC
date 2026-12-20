@@ -1,8 +1,8 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.2.6
 
-Online protocol 55 and LAN version 47: the server and every client update together. 0.2.5 and 0.2.6 cannot play
-together, online or on LAN: a 0.2.5 game gets "Update required" from the 0.2.6 server, and a LAN game says which side
-has to update.
+The game's own version is 0.51.0. Online protocol 55 and LAN version 47: the server and every client update together.
+0.2.5 and 0.2.6 cannot play together, online or on LAN: a 0.2.5 game (0.50.0) gets "Update required" from the 0.2.6
+server, and a LAN game says which side has to update.
 
 * Weapon fusion: the Appraisal Keeper has a menu now (Appraise an Item. / Upgrade a Weapon. / Buy a Loot Box.).
   Upgrade a Weapon. turns five weapons with the same name and letter into one of the next letter (five Kamikiri Maru
@@ -48,7 +48,8 @@ has to update.
   too. Couch co-op and LAN keep the names of the saves.
 * Joining another player: A on an instance asks where to enter: Go to the host (you appear right beside the host)
   or Enter at your stage, as before. Each instance is Public, Friends or Private; the default visibility is in the
-  Online settings and on the website.
+  Online settings and on the website. A choice at New instance counts for that instance only, and the default changes
+  only when you set it: the update sets everyone's default back to Public once.
 * You hear what you see: online, what goes on around another member's Digimon is heard only while it is on your
   screen or close to your own Digimon. Alone in a stage, offline and on LAN nothing changes.
 * The server's website shows news, the patch notes of every release, leaderboards (Level, Achievement points, Story,
@@ -57,3 +58,15 @@ has to update.
 * Server staff have chat commands and a GM page on the website (mute, warn, remove or kick a player; fix an online
   character's Bits, items, levels or story). A fix for a player in the world reaches the running game at once, the
   same on every machine of the instance; otherwise it is there at the next load.
+* Staff ranks: an admin acts on every account, a moderator on player accounts only. What an admin set (a lock, a ban,
+  a chat mute, a leaderboard exclusion, a flagged unlock) only an admin lifts or changes. A role, lock or ban set by
+  the server's staff counts in a running game within a minute.
+* Security: only the server's admins see your e-mail address (the account and registration pages say so), and the
+  website's admin pages answer only on the website's own address.
+* Online input delay: short stalls that every member of an instance shares (all inputs late at the same moments on
+  the way to the server) no longer raise the input delay for half a minute and more. Stalls that keep coming for about
+  half a minute still raise it, and so does a member's own lateness.
+* Save states: a save state of 0.2.5 still loads (the game says when its replay differs). Normal saves are not
+  affected.
+* Android: 0.2.6 installs over 0.2.5 and keeps your files (the same release key): adb install -r, or open the APK on
+  the device. Never uninstall to update.
