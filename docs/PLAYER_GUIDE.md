@@ -204,7 +204,9 @@ settings.ini):
   that turns or moves too far in one update) is drawn as it is in that update,
   UV scroll included, instead of being blended backwards, and the picture also
   keeps what the previous update's camera still saw at its edges. None of it
-  changes the game.
+  changes the game. Online with other players in your instance it blends the
+  same way since 0.2.7 (before, a group's picture stayed at the previous
+  update, which felt like 30 frames per second on a fast display).
 - *Anti-aliasing* (MSAA 2x / 4x / 8x) applies at the next start. If the
   driver refuses it, the window opens without it.
 - *Window size*: 1280x960, 1440x1080, 1920x1440, 1280x720, 1920x1080,
@@ -629,8 +631,8 @@ stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
 **Playing together.** The keeper's menu needs the same release on every
-machine: LAN version 47 and online protocol 55 (0.2.6). A 0.2.5 game is
-refused on LAN and gets "Update required" online.
+machine: LAN version 47 and online protocol 55 (0.2.6 and 0.2.7, which play
+together). A 0.2.5 game is refused on LAN and gets "Update required" online.
 
 ## Saves
 
@@ -1368,10 +1370,11 @@ shown on the server's website with their rarity.
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
 - Online play needs the same game release on every machine: a release older
-  than the server's protocol gets "Update required" (since this release,
-  0.2.6, the online protocol is 55, for the chat, the GM tools, weapon fusion
-  and the loot boxes; 0.2.5 played 54, 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and
-  earlier protocol 50: none of them can meet it). The Android version plays online, LAN and the cloud
+  than the server's protocol gets "Update required" (since 0.2.6 the online
+  protocol is 55, for the chat, the GM tools, weapon fusion and the loot boxes;
+  this release, 0.2.7, keeps it, so 0.2.6 and 0.2.7 play together; 0.2.5
+  played 54, 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and earlier protocol
+  50: none of them can meet it). The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the

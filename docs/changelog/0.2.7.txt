@@ -1,0 +1,16 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.7
+
+The game's own version is 0.51.1. Online protocol 55 and LAN version 47, as in 0.2.6: this update is optional. 0.2.6
+and 0.2.7 play together online (in one instance too) and on LAN, and the server needs no update for it.
+
+* Smooth online play in a group: as soon as at least one other player was in your instance, the game showed each step
+  unchanged for several refreshes of a 90, 120 or 144 Hz display (two or three at 144 Hz) and drew every picture at
+  the step before the newest, so playing together felt like 30 frames per second while playing alone stayed smooth.
+  Smooth motion now draws a group's pictures between the game's steps exactly as it does alone: as smooth as solo on
+  fast displays, and the picture follows your input up to 17 ms sooner (about 8 ms on average). The game itself runs
+  exactly as before: the same steps, the same inputs, the same results on every machine. Offline, alone online and in
+  LAN games nothing changes.
+* The online log (saves\online.log on the PC) notes every ten seconds where the pictures stood between two steps, for
+  bug reports.
+* Android: 0.2.7 installs over 0.2.6 and keeps your files (the same release key): adb install -r, or open the APK on
+  the device. Never uninstall to update.

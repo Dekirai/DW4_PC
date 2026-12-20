@@ -9,15 +9,16 @@ the server's release kit: `server/DW4Online/deploy/DEPLOY.md`.
 
 **The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept since): the
 release number follows the server
-(`server/DW4Online/Directory.Build.props`, 0.2.6): it names the folder
+(`server/DW4Online/Directory.Build.props`, 0.2.7): it names the folder
 `dist/release/<release>/`, the Windows zip, the APK, the server zip and the
 changelog. The game keeps its own version (CMake's `project(DW4_PC VERSION
-...)`, 0.51.0): the APK's versionName and versionCode (510000), the start-up
+...)`, 0.51.1): the APK's versionName and versionCode (510100), the start-up
 line of every program of the release and the version the online client sends,
 so the server's `Play:CurrentClientVersion` and `Play:MinimumClientVersion` are
-game versions (0.51.0), never release numbers. The game's minor version moves
+game versions (0.51.1), never release numbers. The game's minor version moves
 with every online protocol change (0.47.0: 51, 0.48.0: 52, 0.49.0: 53,
-0.50.0: 54, 0.51.0: 55). The
+0.50.0: 54, 0.51.0: 55); a client release that keeps both protocols raises
+its patch version (0.51.1: release 0.2.7, still 55). The
 snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`, 45 since
 0.2.6, 44 from 0.2.0 to 0.2.5) is no release number either: it follows the
 snapshot's format, which 0.2.3, 0.2.4 and 0.2.5 left as it was and 0.2.6
@@ -36,6 +37,7 @@ the tick state's values, not its layout).
 | 0.2.5 | 0.50.0 | 54 | 46 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.6 | 0.51.0 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.6.1 | 0.51.0 | 55 | 47 | server zip only (`publish.ps1`): the admin area behind a proxy that names the host in X-Forwarded-Host |
+| 0.2.7 | 0.51.1 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the server's code is 0.2.6.1's; an optional update that plays with 0.2.6) |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -62,6 +64,22 @@ hello. The server must be installed before the clients: its `WorldProtocol`
 runs the migrations 0015 to 0019 (schema 19, DEPLOY.md section 9.13). The
 release branch is one squashed commit of the integration (`DW4_PC 0.2.6:
 ...`) and the release commits on top (step 2's squash).
+
+0.2.7 is a client release that keeps both protocols (online 55, LAN 47) and
+the game data hash: smooth motion draws a group's pictures between the steps
+(the pace's phase, `PaceController::phase`, `Session::present_accumulator`),
+where before every picture of a sealed or observing session stood at the
+previous step; the steps, the sealed ticks, the pads and the fingerprints are
+unchanged (the det gates' reference stays). So 0.2.6 (0.51.0) and 0.2.7
+(0.51.1) play together: online in one instance (the server's version gate asks
+for at least `Play:MinimumClientVersion`, which stays "0.51.0", and neither the
+world nor the relay compares game versions: the relay's hello names the
+protocol, the data hash and the settings), and on LAN (the hello compares the
+LAN version, the game's tag and the data hash, never the game's version). The
+release number 0.2.7 comes from the server's `Directory.Build.props` as always,
+so the run builds `DW4Online-0.2.7.zip` too: the code of 0.2.6.1 with the new
+number and the 0.2.7 notes on the website's patch notes. The players' update
+needs no server update (DEPLOY.md section 9.15).
 
 **A server-only release** (the way was written for the restart warning, docs/ROUND_RESTART_WARNING_NOTES.md, before
 0.2.5 became a full release; the first one is 0.2.6.1) changes the server and
@@ -192,13 +210,15 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    (`sh scripts/release.sh -DryRun` in Git Bash. From 0.2.4 on the run finds
    the previous release in `dist/release/`: for 0.2.5 the main worktree's
    `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`, for
-   0.2.6 its `dist/release/0.2.5/` the published 0.2.5's; a run in
+   0.2.6 its `dist/release/0.2.5/` the published 0.2.5's, for 0.2.7 its
+   `dist/release/0.2.6/` the published 0.2.6's (the server-only 0.2.6.1 has
+   none); a run in
    a branch's worktree needs a copy of that `manifest.json` in its own
-   `dist/release/<previous release>/` (for 0.2.6 `dist/release/0.2.5/`; the
+   `dist/release/<previous release>/` (for 0.2.7 `dist/release/0.2.6/`; the
    folder is ignored by git) or `-PreviousManifest` naming it, and
    `-CompareWith` the previous release's zip for the file list's comparison
-   (for 0.2.6 the main worktree's
-   `dist\release\0.2.5\DW4_PC-0.2.5-windows-x64.zip`, read only). A checkout
+   (for 0.2.7 the main worktree's
+   `dist\release\0.2.6\DW4_PC-0.2.6-windows-x64.zip`, read only). A checkout
    whose `dist/` holds the release's server package `DW4Online-<release>.zip`
    already is refused by the preflight (for 0.2.5 the main worktree's
    `DW4Online-0.2.5.zip`, the server-only package that never went out): run
@@ -233,7 +253,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    release's section: for 0.2.3 sections 9.4 and 9.5 together, its server
    went from 0.2.1's protocol 50 straight to 52; for 0.2.4 section 9.6, 52 to
    53; for 0.2.5 section 9.7, 53 to 54; for 0.2.6 section 9.13, 54 to 55 with
-   the migrations 0015 to 0019 and the right `DROP` once; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
+   the migrations 0015 to 0019 and the right `DROP` once; for 0.2.7 section
+   9.15, no server update, only `Play:CurrentClientVersion`; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
    client versions, the server release, `/api/v1/status` checked), the server
    values of `manifest.json` into the server's `appsettings.Production.json`.
    Before the clients go out, the release APK runs on a real device (the
@@ -264,7 +285,10 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    account names, the chat (CH4's device check: the lower screen's chat tab
    and its Write field, F1 > Online > Chat with the game's on-screen keyboard
    and the quick phrases, a whisper), a party invite accepted on the Thor and
-   the Party page on both; docs/ROUND_026_INT_NOTES.md 13.6),
+   the Party page on both; docs/ROUND_026_INT_NOTES.md 13.6; for 0.2.7: the
+   update keeps the app's files, then online with a PC in one instance, once
+   with a 0.2.7 PC and once with a 0.2.6 PC: both play on together and the
+   group's motion is as smooth as alone),
    best before the server update, and online play right after it. The run's
    det gates start `dw4_det` on the emulator, never the app, and an APK
    players have cannot be taken back: a problem found here is fixed by a new
@@ -326,7 +350,14 @@ counts as changed): `Play:CurrentClientVersion` "0.51.0",
 `Play:MinimumProtocol` 55; a 0.2.5 client (0.50.0, protocol 54) gets "Update
 required" (DEPLOY.md section 9.13, with the way back to 0.2.5's 54, 54,
 "0.50.0" and "0.50.0" and the restore of the backup taken before the update:
-schema 19 cannot be undone).
+schema 19 cannot be undone). For 0.2.7 (online protocol 55, LAN protocol 47;
+the previous release 0.2.6 from its `manifest.json`, protocol 55, so the
+protocol is unchanged): `Play:CurrentClientVersion` "0.51.1",
+`Play:MinimumClientVersion` "0.51.0" (the previous release's value),
+`Play:CurrentProtocol` 55 and `Play:MinimumProtocol` 55; a 0.2.6 client
+(0.51.0) plays on and shows "A newer version of the game is available. This
+one still works with the server." once `Play:CurrentClientVersion` is
+"0.51.1" (DEPLOY.md section 9.15; the setting alone, no server update).
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
 with the previous release's `manifest.json` (the newest in `dist/release/`
@@ -600,9 +631,9 @@ zips of 14.11.2026 lie in the `android-f` worktree's `dist/`: they are not
 the live 0.1.9 package; deleting them is the owner's choice).
 
 **The version players see** (decided by the owner for 0.2.1 and 0.2.2, kept
-since): the release number follows the server (0.2.6 names the
+since): the release number follows the server (0.2.7 names the
 folder, the packages and the changelog's first line `Changelog (<the run's
-date>) - DW4_PC 0.2.6`), and the game shows its own version (0.51.0: the APK's
+date>) - DW4_PC 0.2.7`), and the game shows its own version (0.51.1: the APK's
 versionName, the start-up line, the online client's version). The changelog
 may name both.
 
@@ -620,7 +651,7 @@ may name both.
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
-| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, 0.2.6: 0.2.5's in `dist/release/0.2.5/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
+| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, 0.2.6: 0.2.5's in `dist/release/0.2.5/`, 0.2.7: 0.2.6's in `dist/release/0.2.6/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |

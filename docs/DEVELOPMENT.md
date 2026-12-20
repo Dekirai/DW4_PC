@@ -968,8 +968,9 @@ make no PDB; a build with one (RelWithDebInfo) names the PDB's absolute path.
 
 The game's release zip is `DW4_PC-<version>-windows-x64.zip`; the release
 number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
-the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6), the game's own version stays
-the CMake project version (0.46.0, 0.47.0, 0.48.0, 0.49.0, 0.50.0, 0.51.0).
+the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7), the game's own version
+stays the CMake project version (0.46.0, 0.47.0, 0.48.0, 0.49.0, 0.50.0, 0.51.0,
+0.51.1).
 `cmake --install` produces exactly its layout:
 
 | Path | From |
