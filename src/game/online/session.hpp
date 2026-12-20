@@ -297,6 +297,19 @@ public:
     // Presentation.
     bool backlog_run() const { return pace_.catching_up(); } // no pictures for these steps
     double audio_ratio() const { return paces() ? pace_.ratio() : 1.0; }
+    // Smooth motion's place of this pass's picture between the previous step
+    // and the last one, in fields (0..1): while the session paces the steps
+    // (sealed / observing, where the host keeps no accumulator of its own)
+    // the pace's phase, else 0. Presentation only: the steps, the ticks and
+    // the pads never read it.
+    double present_phase() const;
+    // What present_scene takes as its accumulator (seconds since the last
+    // step): present_phase() in seconds while the session paces, else the
+    // host's own `host_accumulator` (solo, transition: the host's clock runs
+    // the steps). Release 0.2.7: a group's pictures all stood at the
+    // previous step before (alpha 0 in every pass: held two or three
+    // refreshes at 144 Hz, one step later).
+    double present_accumulator(double host_accumulator) const;
     bool take_engine_replaced();
     std::vector<std::string> take_notices();
     // Release 0.2.6 (GM4b): the ids of the own slot's staff ops the engine

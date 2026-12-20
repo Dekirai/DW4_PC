@@ -13,6 +13,8 @@
 #include "online/wire.hpp"
 #include "online/prompt_wire.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -1177,6 +1179,49 @@ void pacing() {
     check(pace.due_steps(0.01, 2) == 1, "starts with one tick in reserve");
     const int burst = pace.due_steps(0.3, 19);
     check(pace.catching_up() && burst == 18, "a backlog above three ticks runs at once, keeping one");
+    check(pace.phase() == 0, "a backlog run's picture stands at its last step");
+    // Release 0.2.7: smooth motion's phase. Before the first step 0; a due tick
+    // that has not arrived holds it at one field (the debt kept), never beyond.
+    {
+        PaceController p;
+        check(p.phase() == 0 && p.due_steps(0.05, 1) == 0 && p.phase() == 0, "no phase before the playout buffer fills");
+        check(p.due_steps(0.004, 2) == 1 && p.phase() > 0 && p.phase() < 1, "the first step, then the pass's time since it");
+        check(p.due_steps(0.004, 1) == 0 && p.phase() > 0.4 && p.phase() < 0.6, "a pass without a step moves the phase on");
+        check(p.due_steps(0.1, 0) == 0 && p.phase() == 1.0, "a late tick holds the phase at one field");
+        check(p.due_steps(0.1, 0) == 0 && p.phase() == 1.0, "and never beyond");
+        check(p.due_steps(0.004, 1) == 1 && p.phase() < 1, "its arrival runs at once");
+    }
+    // At 90, 120, 144 and 240 Hz with arrivals on time the pictures spread over
+    // the field between two steps (none stuck at a step) and stay within it.
+    for (const double hz : {90.0, 120.0, 144.0, 240.0}) {
+        PaceController p;
+        const double pass = 1.0 / hz;
+        double now = 0, next_arrival = 0.03, last = 0;
+        std::size_t arrived = 0, executed = 0, passes = 0, at_step = 0, moved_back = 0;
+        std::array<std::size_t, 4> quarters{};
+        while (now < 60.0) {
+            now += pass;
+            while (next_arrival <= now) {
+                ++arrived;
+                next_arrival += kFieldSeconds;
+            }
+            const int due = p.due_steps(pass, arrived - executed);
+            executed += std::size_t(due);
+            const double phase = p.phase();
+            check(phase >= 0 && phase <= 1.0, "the phase stays within one field");
+            if (now > 5.0) {
+                ++passes;
+                if (phase < 0.001) ++at_step;
+                ++quarters[std::size_t(std::min(3, int(phase * 4.0)))];
+                if (due == 0 && phase < last) ++moved_back;
+            }
+            last = phase;
+        }
+        const std::string at = " at " + std::to_string(int(hz)) + " Hz";
+        check(at_step * 100 < passes, "almost no picture at a step's own time" + at);
+        check(moved_back == 0, "a pass without a step never goes back" + at);
+        for (const auto q : quarters) check(q * 6 > passes, "the phases spread over the field" + at);
+    }
     // Round 62: an excess below the backlog rule that lasts (a join's long step left three ticks waiting) drains by
     // extra steps within about a second instead of 17 s per tick at +0.1 %.
     {

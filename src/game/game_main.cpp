@@ -4962,7 +4962,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const auto notice = view.switch2.current(); switch2_reader && !options.smoke_frames && switch2_noted.insert(notice).second)
                     if (const std::string text = dw4::game::switch2_toast_text(notice); !text.empty())
                         toasts.push_back({"Controllers", text, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
-                const auto scene = dw4::game::present_scene(view, engine, accumulator, smooth_blending, report_blend, remote_view);
+                // Smooth motion's place between the last two steps: the host's
+                // accumulator, or while an online session paces the steps
+                // (sealed / observing; the host's accumulator stays 0 there)
+                // the pace's own (release 0.2.7: a group's pictures stood at the
+                // previous step before). Presentation only.
+                const double present_accumulator = online ? online->session().present_accumulator(accumulator) : accumulator;
+                const auto scene = dw4::game::present_scene(view, engine, present_accumulator, smooth_blending, report_blend, remote_view);
 #ifdef DW4_GHOST_PROBE
                 const double probe_draw_ms = probe_report ? ghost_cost_max : 0.0;
 #endif

@@ -556,6 +556,9 @@ struct Client {
     std::function<std::uint32_t(const Client&)> input;
     int steps = 0;
     std::uint64_t pictures = 0;
+    // What the pass's picture gives present_scene as its accumulator
+    // (Session::present_accumulator, as game_main.cpp does).
+    double present = 0;
 
     void frame(double now, double elapsed) {
         session->poll(now);
@@ -576,6 +579,7 @@ struct Client {
             session->after_step(now);
             ++steps;
         }
+        present = session->present_accumulator(accumulator);
         session->poll(now);
     }
 };

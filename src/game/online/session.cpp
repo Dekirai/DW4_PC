@@ -1445,6 +1445,12 @@ int Session::steps_allowed(int host_steps, double elapsed) {
     }
 }
 
+double Session::present_phase() const { return paces() ? std::clamp(pace_.phase(), 0.0, 1.0) : 0.0; }
+
+double Session::present_accumulator(double host_accumulator) const {
+    return paces() ? present_phase() * kFieldSeconds : host_accumulator;
+}
+
 bool Session::step_ready() const {
     // (The Game Start's hold, round G-core: the title waits for the room story.)
     if (story_hold_) return false;

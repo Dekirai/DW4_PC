@@ -9,6 +9,7 @@
 #include "online_fake_hub.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -1080,6 +1081,61 @@ void taken_out_continues_alone() {
     bool notice = false;
     for (const auto& n : b.session->take_notices()) notice |= n.find("on your own") != std::string::npos;
     check(notice, "B is told");
+}
+
+// Release 0.2.7: smooth motion in a group. A sealed pass draws its picture at
+// the pace's phase between the previous step and the last one (before, the
+// host's accumulator, which a paced session keeps at 0: every picture of a
+// group stood at the previous step); solo the host's own accumulator as
+// before. Within one field, never beyond (no extrapolation).
+void present_phase_sealed() {
+    {
+        World world;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "A plays solo");
+        bool same = true;
+        for (int i = 0; i < 480; ++i) {
+            world.run(World::kPass);
+            same = same && a.session->present_phase() == 0 && a.present == a.accumulator;
+        }
+        check(same, "solo: the picture takes the host's accumulator, as before");
+    }
+    World world;
+    world.hub.co_arrival_hold = 3.0;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 100}}, fake::kExitButton);
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 120}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "sealed");
+    world.run(2);
+    for (auto* c : {&a, &b}) {
+        std::size_t passes = 0, at_step = 0, beyond = 0, moved_back = 0;
+        std::array<std::size_t, 4> quarters{};
+        double sum = 0, last = 0;
+        int last_steps = c->steps;
+        for (int i = 0; i < 2400 && c->session->mode() == Mode::sealed; ++i) { // 10 s of passes at 240 Hz
+            world.run(World::kPass);
+            const double alpha = c->present / kFieldSeconds;
+            ++passes;
+            sum += alpha;
+            if (alpha < 0.001) ++at_step;
+            if (alpha < 0 || alpha > 1.0) ++beyond;
+            ++quarters[std::size_t(std::clamp(int(alpha * 4.0), 0, 3))];
+            // (A pass without a step moves on between the two, or holds at the step when its tick is late.)
+            if (c->steps == last_steps && alpha < last) ++moved_back;
+            last = alpha;
+            last_steps = c->steps;
+            if (c->accumulator != 0) ++beyond; // (the host's own stays 0: the session runs the steps)
+        }
+        const std::string who = c->name + ": ";
+        check(passes == 2400, who + "sealed throughout");
+        check(beyond == 0, who + "every picture within the two steps, never beyond");
+        check(at_step * 50 < passes, who + "almost no picture at the previous step (" + std::to_string(at_step) + " of " + std::to_string(passes) + ")");
+        check(moved_back == 0, who + "a pass without a step never goes back");
+        check(sum / double(passes) > 0.25 && sum / double(passes) < 0.75, who + "the pictures stand between the steps (mean " + std::to_string(sum / double(passes)) + ")");
+        for (const auto q : quarters) check(q * 8 > passes, who + "the places spread over the whole field");
+    }
 }
 
 void pacing_and_lag() {
@@ -3943,6 +3999,8 @@ int main(int argc, char** argv) {
         checkpoint_check_tick();
         std::cout << "checkpoint join: READY at the check tick\n";
         checkpoint_join_ready_at_check_tick();
+        std::cout << "smooth motion in a group (release 0.2.7)\n";
+        present_phase_sealed();
         std::cout << "pacing, lag\n";
         pacing_and_lag();
         std::cout << "input delay\n";

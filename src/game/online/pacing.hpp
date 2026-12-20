@@ -37,6 +37,12 @@ public:
     bool catching_up() const { return catching_up_; }
     // The playout buffer held its tick once since the last reset (steps run).
     bool primed() const { return primed_; }
+    // Where this pass stands between the last step and the next one: the
+    // time the pace accumulated since the last step, in fields (0 before the
+    // first step, after a reset and after a backlog run; up to 1 while a due
+    // tick has not arrived: the debt kept is one field at most). Smooth
+    // motion draws the picture there (presentation only, release 0.2.7).
+    double phase() const { return accumulator_ / kFieldSeconds; }
     // The smoothed number of waiting ticks (diagnostics, tests).
     double level() const { return level_; }
     // Steps that found no sealed tick when they were due (diagnostics).
