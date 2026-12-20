@@ -35,6 +35,7 @@ the tick state's values, not its layout).
 | 0.2.4 | 0.49.0 | 53 | 45 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.5 | 0.50.0 | 54 | 46 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.6 | 0.51.0 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
+| 0.2.6.1 | 0.51.0 | 55 | 47 | server zip only (`publish.ps1`): the admin area behind a proxy that names the host in X-Forwarded-Host |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -62,11 +63,16 @@ runs the migrations 0015 to 0019 (schema 19, DEPLOY.md section 9.13). The
 release branch is one squashed commit of the integration (`DW4_PC 0.2.6:
 ...`) and the release commits on top (step 2's squash).
 
-**A server-only release** (none so far; the way was written for the restart warning,
-docs/ROUND_RESTART_WARNING_NOTES.md, before 0.2.5 became a full release) changes the server and
+**A server-only release** (the way was written for the restart warning, docs/ROUND_RESTART_WARNING_NOTES.md, before
+0.2.5 became a full release; the first one is 0.2.6.1) changes the server and
 nothing the players install: no game code, no protocol, no client version. It takes the next release number (the
 server's `Directory.Build.props`) while the game keeps its version (`CMakeLists.txt` stays), and it is made
-without `release.ps1`, which always builds, signs and checks the Windows zip and the APK of a new game build:
+without `release.ps1`, which always builds, signs and checks the Windows zip and the APK of a new game build.
+A fix of a release's server alone may add a fourth part to that release's number, as 0.2.6.1 did (the admin area
+behind a proxy that names the visitor's host only in `X-Forwarded-Host`, DEPLOY.md section 9.14): the server's
+version, its zip `DW4Online-0.2.6.1.zip`, `/api/v1/status` and the website's footer show it, and the website lists its
+notes (`ChangelogCatalog` reads x.y.z and x.y.z.n). `release.ps1` keeps x.y.z for the client releases: the next one is
+0.2.7. The steps:
 
 1. The notes `docs/changelog/<release>.txt`: the usual first line (`Changelog (dd.mm.yyyy) - DW4_PC <release>`), a
    second line that starts with `SERVER ONLY: ` (as 0.2.2's `NEVER RELEASED: `), then what players notice (the game

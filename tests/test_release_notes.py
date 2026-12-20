@@ -279,7 +279,7 @@ class ReleaseNotesTest(unittest.TestCase):
 
     def test_every_server_only_release_is_in_the_table(self):
         # (docs/RELEASE.md's table names the server-only releases "server zip only"; their notes carry the mark, and no
-        # other notes do: 0.2.5, first prepared as a server-only release, became a full one. None so far.)
+        # other notes do: 0.2.5, first prepared as a server-only release, became a full one. The first one: 0.2.6.1.)
         with open(os.path.join(ROOT, 'docs', 'RELEASE.md'), encoding='utf-8') as f:
             rows = re.findall(r'^\| ([0-9.]+)[^|]*\|.*\| server zip only', f.read(), re.M)
         self.assertNotIn('0.2.5', rows)
