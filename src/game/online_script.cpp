@@ -114,7 +114,7 @@ bool OnlineScript::known_condition(std::string_view key) {
                                                  "slot",  "sealed",  "time",    "epoch",  "answered", "hp",          "prompt",
                                                  "asking", "asked",  "partnerdead", "apart", "near", "stagechange", "level",
                                                  "menu",  "menus",   "talking", "scenes", "lost", "enemy", "ghosts",
-                                                 "figures", "members", "offers", "notices", "go", "offerstage", "goback", "waited",
+                                                 "figures", "members", "offers", "notices", "go", "offerstage", "goback", "follow", "waited",
                                                  "window"};
     if (key.starts_with("onmat:") || key.starts_with("onme:") || key.starts_with("offme:")) return key.find(':') + 1 < key.size();
     if (key.starts_with("flag:")) return key.size() > 5 && key.find_first_not_of("0123456789", 5) == std::string_view::npos;
@@ -240,6 +240,7 @@ bool OnlineScript::holds(engine::Engine& engine, const OnlineScriptFacts& facts,
     if (c.key == "offers") return compare(facts.offers);
     if (c.key == "notices") return compare(facts.notices);
     if (c.key == "go") return facts.go == c.text;
+    if (c.key == "follow") return facts.follow == c.text;
     if (c.key == "offerstage") return lower(facts.offer_stage) == lower(c.text);
     if (c.key == "goback") return compare(facts.go_back ? 1 : 0);
     if (c.key == "stagechange") return lower(engine.stage_name()) != step_stage_;
@@ -676,7 +677,7 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
     }
     if (step.action == "party") {
         // party OP [NAME] (release 0.2.6): invite NAME, card NAME, accept, decline, leave,
-        // promote NAME, remove NAME through the session; once.
+        // promote NAME, remove NAME, follow, stay, join [NAME], cancelfollow through the session; once.
         if (!op_sent_ && !step.args.empty()) {
             op_sent_ = true;
             out.op = "party " + step.args[0] + (step.args.size() > 1 ? " " + step.args[1] : "");

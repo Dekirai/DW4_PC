@@ -35,7 +35,9 @@ void parse_steps() {
                                             "hold B+X+START 240 fail stagechange\n"
                                             "errand talk:n_digilfm#1 until flag:409=1 # a model's #N is no comment\n"
                                             "chat /w bob  hi until or fail \n"
-                                            "party invite kim\n");
+                                            "party invite kim\n"
+                                            "idle until follow=offer fail follow=none,frames>=9\n"
+                                            "party cancelfollow\n");
     OnlineScript script;
     std::string error;
     check(script.load(path, error), "the script loads: " + error);

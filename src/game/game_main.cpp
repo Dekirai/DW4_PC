@@ -1190,6 +1190,10 @@ void go_facts(dw4::game::OnlineScriptFacts& facts, const dw4::game::online::Sess
     static const char* kGo[] = {"none", "asked", "waiting", "boss", "stamped", "going"};
     facts.go = kGo[std::min<std::size_t>(std::size_t(session.go_state()), 5)];
     facts.go_back = session.overlay(now).go_back;
+    // (Protocol 58: the popup counts once a click takes it, half a second after it came up.)
+    static const char* kFollow[] = {"none", "waiting", "boss", "menu", "leaving", "joining", "full", "defeated"};
+    if (const auto* request = session.follow_request()) facts.follow = kFollow[std::min<std::size_t>(std::size_t(request->state), 7)];
+    else if (const auto* prompt = session.follow_prompt(); prompt && now - prompt->shown_at >= 0.5) facts.follow = "offer";
     for (const auto& offer : session.go_offers())
         if (offer.open) {
             facts.go_ready = session.go_grey(offer).empty();
@@ -3871,6 +3875,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                           : verb == "leave"   ? session.party_leave()
                                           : verb == "promote" ? session.party_promote(session.member_by_name(name))
                                           : verb == "remove"  ? session.party_remove(session.member_by_name(name))
+                                          : verb == "follow"  ? session.follow_click(true, now_s)
+                                          : verb == "stay"    ? session.follow_click(false, now_s)
+                                          : verb == "join"    ? (name.empty() ? session.follow_join_leader() : session.follow_join(session.member_by_name(name)))
+                                          : verb == "cancelfollow" ? session.follow_cancel()
                                                               : false;
                         std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
                         std::fflush(stdout);
