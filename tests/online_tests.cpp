@@ -3606,6 +3606,71 @@ void solo_status(const std::filesystem::path& data) {
     check(compare(a, joined, sc.name) > 900, "solo: catch-up during pause agrees at every live step");
 }
 
+// Protocol 58 (Session::menu_yield): somebody waits while a lone member
+// stands in its START window. The member's own B, 3 of 30 steps, backs out of
+// it from every page, the JOIN applies then, and an engine that takes the
+// recorded pads follows bit for bit.
+void solo_status_yields(const std::filesystem::path& data) {
+    namespace b = dw4::pad_button;
+    constexpr std::uint64_t opened = 1500, yields = 1790;
+    const std::vector<std::pair<const char*, std::vector<std::uint32_t>>> pages = {
+        {"the first page", {}},
+        {"one page in", {b::a}},
+        {"two pages in", {b::a, b::a}},
+        {"four presses in", {b::a, b::a, b::a, b::a}},
+        {"the second row, two pages in", {b::down, b::a, b::a}},
+        {"the third row, two pages in", {b::down, b::down, b::a, b::a}},
+        {"the fourth row, two pages in", {b::down, b::down, b::down, b::a, b::a}},
+        {"the last row, two pages in", {b::up, b::a, b::a}},
+    };
+    std::uint64_t longest = 0;
+    for (const auto& [name, presses] : pages) {
+        Scenario sc;
+        sc.name = std::string("menu yield from ") + name;
+        sc.stage = "dng101b1";
+        sc.species = {"p_agumon"};
+        sc.steps = 2700;
+        sc.join_at = 1740; // (the joiner restores inside the window, catches up and goes on through the yield)
+        Planned join;
+        join.kind = Planned::join;
+        join.slot = 1;
+        join.earliest = yields;
+        join.carry = carry_of("p_dorumon", 3, "w_common01");
+        sc.plan = {join};
+        bool open = false, at_yield = false;
+        std::uint64_t steps = 0, closed = 0;
+        std::map<std::uint64_t, std::uint32_t> pressed; // the recorded run's own pad, what the others replay
+        sc.shape = [&](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            pads = {};
+            pads[0].connected = pads[1].connected = true;
+            if (const auto it = pressed.find(frame); it != pressed.end()) {
+                pads[0].buttons = it->second;
+                return;
+            }
+            std::uint32_t buttons = frame == opened ? std::uint32_t(b::start) : 0u;
+            for (std::size_t i = 0; i < presses.size(); ++i)
+                if (frame == opened + 90 + 40 * i) buttons = presses[i];
+            if (frame >= yields && open && steps++ % 30 < 3) buttons = b::b;
+            pads[0].buttons = pressed[frame] = buttons;
+        };
+        sc.observe = [&](Engine& engine, std::uint64_t frame) {
+            const bool now = engine.get<SubWindowManager>()->shared_status_open();
+            if (frame == yields) at_yield = now;
+            if (open && !now && frame > yields && !closed) closed = frame;
+            open = now;
+        };
+        const auto a = run_scenario(data, sc, nullptr);
+        check(at_yield, sc.name + ": the window was open");
+        check(closed && closed - yields < 15 * 60, sc.name + ": B leaves the window within 15 seconds");
+        check(a.applied.size() == 1 && a.applied[0].frame < yields + 15 * 60 && a.final_present == 0b0011, sc.name + ": the JOIN applied");
+        const auto joined = run_joiner(data, sc, a);
+        check(compare(a, joined, sc.name) > 900, sc.name + ": the joiner replays the presses and stays equal");
+        std::cout << "  " << sc.name << ": closed after " << closed - yields << " steps, JOIN after " << a.applied[0].frame - yields << '\n';
+        longest = std::max(longest, closed - yields);
+    }
+    check(longest > 30, "menu yield: some page took more than one press");
+}
+
 // A hit still reaches a member in the START menu. When the capsule comes
 // out its screen follows the survivor, with the dungeon behind the players.
 void defeat_in_status(const std::filesystem::path& data) {
@@ -3667,6 +3732,9 @@ void data_scenarios(const std::filesystem::path& data) {
     } else if (only && std::string_view(only) == "travel") {
         travel_joins(data);
         return;
+    } else if (only && std::string_view(only) == "yield") {
+        solo_status_yields(data);
+        return;
     } else if (only && std::string_view(only) == "defeat") {
         crowned_enemy(data);
         solo_status(data);
@@ -3675,6 +3743,7 @@ void data_scenarios(const std::filesystem::path& data) {
     }
     crowned_enemy(data);
     solo_status(data);
+    solo_status_yields(data);
     defeat_in_status(data);
     home_with_data(data);
     cross_stage_restore(data);

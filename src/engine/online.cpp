@@ -245,6 +245,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // 0.2.6 GM4b's G4H: an upload names an id the server never sent (DW4_ONLINE_DEV builds only, online_run.cpp: the
         // 422 staff_op_unknown path; what an upload names, the simulation is the same)
         "DW4_ONLINE_TEST_STAFF_UNKNOWN",
+        // 0.2.10's PF6c: a lone member's START window does not make way for a join (DW4_ONLINE_DEV builds only,
+        // online_run.cpp: the own pad stays the player's, recorded as always; the simulation is the same)
+        "DW4_ONLINE_TEST_NO_YIELD",
         // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
         // program; the simulation never sees either)
         "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
