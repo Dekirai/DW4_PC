@@ -729,6 +729,13 @@ void target_moves_on() {
     auto& b = world.add("lee", 2);
     b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
     check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "B waits for A's state");
+    // (The event rates of the BARRIER_OK that ends the join: the relay's own
+    // rates for the fallback's stage group, not those of the failed join.)
+    const dw4::engine::BonusRates rates{200, 150, 100, 25};
+    world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+        if (member == 2) ok.bonus = rates;
+    };
+    const auto rate_calls = b.engine.bonus_calls.size();
     const auto a_tick = a.session->tick();
     a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
         return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
@@ -738,6 +745,8 @@ void target_moves_on() {
     print_log(world.hub);
     check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1, "B alone in slot 0 of its own load");
     check(b.engine.restores >= 1 && b.session->inst() != 0, "restored from the fallback, a registered instance");
+    check(b.engine.bonus_calls.size() == rate_calls + 1 && b.engine.bonus_calls.back().second == rates,
+          "the fallback takes the event rates of its BARRIER_OK");
     world.run(2);
     check(!world.hub.instances[b.session->inst()].snapshot.empty(), "B uploaded the fallback as its instance's snapshot");
     bool notice = false;

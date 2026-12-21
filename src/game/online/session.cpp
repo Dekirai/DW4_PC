@@ -2250,6 +2250,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         engine_replaced_ = true;
         engine_.start_online(slot_, present_);
         engine_.set_equip_any(slot_, (ok.equip_any & 1) != 0);
+        engine_.set_bonus_rates(ok.bonus); // (the snapshot holds the failed join's rates)
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
         notice(ok.decision == w::Decision::new_instance ? "The group moved on; you play this stage on your own." : "");
