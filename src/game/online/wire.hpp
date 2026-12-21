@@ -172,6 +172,10 @@ enum class Type : std::uint8_t {
     chat = 0x9D,
     chat_result = 0x9E,
     staff_op = 0x9F,
+    // protocol 58 (docs/SEAMLESS.md 6.3 "Round 026"): party follow, to
+    // protocol 58 clients only (presentation and the own departure, never
+    // sealed)
+    follow = 0xA0,
 };
 const char* type_name(Type type) noexcept;
 
@@ -672,6 +676,7 @@ struct BarrierWait {
     std::vector<std::string> names;
     std::uint8_t flags{};
     static constexpr std::uint8_t choice_needed = 1;
+    static constexpr std::uint8_t target_menu = 2; // protocol 58: the target's START menu holds the join
 };
 struct Fork {          // u32 tick | u8 leaver mask (the child side) | u8 kind | u8 side (0 stayers, 1 leavers: the side that leads to the instance)
     std::uint32_t tick{};
@@ -900,8 +905,12 @@ struct StaffDoneMsg {
 // PARTY_OP (client): u8 op | u32 argument | str name. Invite: the member id
 // from the card and an empty name, or 0 and the typed name (at most 20);
 // accept / decline: PARTY_STATE's invite id; leave: 0; promote / remove: a
-// row's member id. Anything else is a protocol error (the relay closes the
-// link). The answers are CHAT system lines.
+// row's member id. Protocol 58: follow_yes / follow_no: FOLLOW's offer id;
+// follow_join: a row's member id and an empty name, or 0 and a name (empty:
+// the party's leader); follow_cancel: 0; follow_moved: FOLLOW's request id
+// (its DEPART could not start); 8 is reserved. Anything else is a protocol
+// error (the relay closes the link). The answers are CHAT system lines, those
+// of the follow ops FOLLOW.
 // PARTY_STATE (server): u32 party (0: none) | u8 count (0-4; 0 exactly when
 // party is 0) | rows in the order the members joined (member u32, name str,
 // stage str (at most 16, empty while offline), wid u32, level u16, hp u16,
@@ -910,7 +919,10 @@ struct StaffDoneMsg {
 // size (members of the party it joins), u8 seconds left. The whole state
 // each time (also an empty one at every connect): the client replaces its
 // own with it.
-enum class PartyOpKind : std::uint8_t { invite = 1, accept = 2, decline = 3, leave = 4, promote = 5, remove = 6 };
+enum class PartyOpKind : std::uint8_t {
+    invite = 1, accept = 2, decline = 3, leave = 4, promote = 5, remove = 6,
+    follow_yes = 7, follow_no = 9, follow_join = 10, follow_cancel = 11, follow_moved = 12,
+};
 struct PartyOp {
     PartyOpKind op{};
     std::uint32_t argument{};
@@ -936,6 +948,36 @@ struct PartyState {
 };
 inline constexpr std::size_t kPartyMaxMembers = 4;
 inline constexpr std::size_t kPartyStageChars = 16;
+
+// ---- Protocol 58: party follow (docs/SEAMLESS.md 6.3; the server's golden
+// bytes in tests/online_wire_tests.cpp). FOLLOW (server): u8 op | u32 id |
+// u32 member | u32 inst | u32 visit | u8 state | u8 reason | u16 seconds |
+// str name | str stage. One layout for every op, unused fields 0 or empty.
+// An op, state or reason this build does not know is no wire error: the
+// session drops the frame or uses its general text.
+enum class FollowOp : std::uint8_t {
+    offer = 1,        // the party's leader left the lobby: id = offer, member, name, stage = the leader's, seconds to answer
+    offer_closed = 2, // id = offer, reason
+    status = 3,       // id = request, member, name, stage = the target's, state, seconds left (0: no limit)
+    end = 4,          // id = request (0: refused before one existed), member, name, stage, reason
+    depart = 5,       // id = request, inst + visit = the receiver's hub visit: leave it now
+    knock = 6,        // member, name = who waits for the receiver's START menu, inst + visit = its stage group, state = how many wait
+};
+enum class FollowState : std::uint8_t { none = 0, waiting = 1, boss = 2, menu = 3, leaving = 4, joining = 5, no_slot = 6, nobody_alive = 7 };
+enum class FollowReason : std::uint8_t {
+    none = 0, arrived = 1, cancelled = 2, not_in_party = 3, not_out = 4, offline = 5, full = 6, removed = 7, not_available = 8,
+    other_data = 9, already_there = 10, others_with_you = 11, guest_elsewhere = 12, busy = 13, timed_out = 14, too_long = 15,
+    failed = 16, moved_on = 17, yourself = 18,
+};
+struct Follow {
+    FollowOp op{};
+    std::uint32_t id{}, member{}, inst{}, visit{};
+    std::uint8_t state{};
+    FollowReason reason{};
+    std::uint16_t seconds{};
+    std::string name, stage;
+    bool operator==(const Follow&) const = default;
+};
 
 // A UTF-8 text's code points; nullopt for an invalid sequence (an overlong
 // form, a surrogate, above U+10FFFF, a cut sequence), as .NET's strict decoder.
@@ -1016,10 +1058,11 @@ std::vector<std::uint8_t> encode(const Chat&);
 std::vector<std::uint8_t> encode(const ChatResult&);
 std::vector<std::uint8_t> encode(const StaffOpMsg&);
 std::vector<std::uint8_t> encode(const StaffDoneMsg&);
-// Throw on the forms the relay refuses (an op outside 1-6, both or neither of
+// Throw on the forms the relay refuses (an op outside 1-7 and 9-12, both or neither of
 // member and name, a field the op does not take; PARTY_STATE's rules).
 std::vector<std::uint8_t> encode(const PartyOp&);
 std::vector<std::uint8_t> encode(const PartyState&);
+std::vector<std::uint8_t> encode(const Follow&);
 std::vector<std::uint8_t> encode(const Offer&);
 std::vector<std::uint8_t> encode(const Ping&);
 std::vector<std::uint8_t> encode(const NetStat&);
@@ -1076,6 +1119,7 @@ StaffOpMsg decode_staff_op(std::span<const std::uint8_t>);
 StaffDoneMsg decode_staff_done(std::span<const std::uint8_t>);
 PartyOp decode_party_op(std::span<const std::uint8_t>);
 PartyState decode_party_state(std::span<const std::uint8_t>);
+Follow decode_follow(std::span<const std::uint8_t>);
 Offer decode_offer(std::span<const std::uint8_t>);
 Ping decode_ping(std::span<const std::uint8_t>);
 NetStat decode_netstat(std::span<const std::uint8_t>);

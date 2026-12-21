@@ -114,7 +114,10 @@ namespace dw4::game {
 // 56: solo START, Power Socket cycling and the server-owned equipment override.
 // 57 (0.2.9): admin teleport in STAFF and JOIN, timed bonuses in fresh
 // BARRIER_OK and sealed ticks. Snapshot 47 also preserves active rates.
-inline constexpr std::uint32_t kOnlineProtocol = 57;
+// 58 (0.2.10): party follow (PARTY_OP 7 and 9-12, FOLLOW 0xA0) and
+// BARRIER_WAIT's flag 2. Nothing in the ticks changed: a 57 client still plays
+// with a 58 one, and the relay admits both.
+inline constexpr std::uint32_t kOnlineProtocol = 58;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
