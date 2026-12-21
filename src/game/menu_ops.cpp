@@ -129,6 +129,11 @@ void set_net_indicator(Target t, bool on) {
     t.changed = true;
 }
 
+void set_follow_popup(Target t, bool on) {
+    t.settings.follow_popup = on;
+    t.changed = true;
+}
+
 void set_chat_box(Target t, const std::string& word) {
     t.settings.chat_box = word == "off" || word == "whispers" || word == "auto" ? word : "on";
     t.changed = true;

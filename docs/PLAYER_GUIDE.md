@@ -1728,7 +1728,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[hud]` | `overhead_labels`, `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`; see [Display and graphics](#display-and-graphics)) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
-| `[online]` | `net_indicator` (the ping box) |
+| `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |
 | `[chat]` | `box` (`on`, `auto`: the Thor's default, `whispers`, `off`), `fade` (seconds a line shows, 5-30; 0 = always), `timestamps`, `name_colours`, `hide_in_scenes`, `system_lines` (join and leave lines), `global` (Global chat), `scale` (text size in percent, 100-200), `key` (the chat key, default `T`), `phrase1` to `phrase16` (the quick phrases; empty: the default line); see [Chat](#chat) |
 | `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
 | `[overflow]` | No longer read (Data Overflow was removed); an old `npc` line stays in the file unused |

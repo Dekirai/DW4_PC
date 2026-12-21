@@ -2162,6 +2162,9 @@ void online_root(Builder& b) {
     HostView& view = b.view;
     b.toggle("online.net_indicator", "Network indicator", view.settings.net_indicator, [&view](bool on) { ops::set_net_indicator(host_ops(view), on); })
         .desc = "Ping and input delay in online sessions.";
+    b.toggle("online.follow_popup", "Ask to follow the party leader", view.settings.follow_popup,
+             [&view](bool on) { ops::set_follow_popup(host_ops(view), on); })
+        .desc = "A question when your party's leader leaves the lobby. Off: join on the Party page or with /follow.";
     {
         // (CH4: the chat page opens with the focus on Write while a world
         // session runs; else on its settings.)

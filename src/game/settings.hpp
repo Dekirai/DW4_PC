@@ -231,6 +231,9 @@ struct Settings {
     // [online] net_indicator: the small ping / input delay box in online
     // sessions (round 62).
     bool net_indicator = true;
+    // [online] follow_popup: "Follow Kim to Dry Land?" when the party's leader
+    // leaves the lobby. Off: every offer is answered Stay, with the chat line.
+    bool follow_popup = true;
     // [lan] the F1 menus' LAN page (lan_page.hpp): the port it hosts on and
     // the address it joined last. Written only once they are not the
     // defaults (a file without a LAN game stays as it was).
