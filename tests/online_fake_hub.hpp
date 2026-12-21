@@ -783,6 +783,7 @@ public:
     int story_wait = 0;      // the next STORY frames are answered "wait" for every key (a visit too young, 8.7)
     int story_queued = 0;    // the next STORY frames are answered "queued" for every key (earned, merged later; round G-core)
     int stories = 0, story_acks = 0;
+    std::string refuse_hello; // the answer to every HELLO ("ERR ticket\n"; empty: OK)
     // Round I1a: every BARRIER_OK passes shape_ok (a test makes it a world
     // decision: wid, host, arrival, owner, story mode, settings, redirect).
     std::function<void(std::uint32_t member, w::BarrierOk&)> shape_ok;
@@ -952,6 +953,10 @@ public:
                         continue;
                     }
                     const auto hello = w::parse_hello(c->line);
+                    if (hello && !refuse_hello.empty()) {
+                        c->outbound.emplace_back(now + latency, std::vector<std::uint8_t>(refuse_hello.begin(), refuse_hello.end()));
+                        continue;
+                    }
                     const std::string answer = hello ? "OK " + std::to_string(c->member) + " 1000\n" : "ERR protocol\n";
                     c->outbound.emplace_back(now + latency, std::vector<std::uint8_t>(answer.begin(), answer.end()));
                     c->hello = hello.has_value();

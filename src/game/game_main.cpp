@@ -4645,6 +4645,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // PC's leaving save stays pending in the card cache instead of overwriting that.)
                     if (session.replaced()) online->replaced();
                     online->save_on_leave(); // (the automatic save when leaving the room, SEAMLESS.md 9)
+                    // (What became of that save: a refused one names its backup file.)
+                    if (auto* character = online->character())
+                        for (auto& notice : character->take_notices()) {
+                            std::cout << "online: character: " << notice << '\n';
+                            toasts.push_back({"Online character", notice, std::chrono::steady_clock::now() + std::chrono::seconds(15)});
+                        }
                     const auto reason = dw4::game::online::tidy_reason(session.close_reason());
                     std::cout << "online: " << reason << '\n';
                     toasts.push_back({"Online", reason, std::chrono::steady_clock::now() + std::chrono::seconds(8)});

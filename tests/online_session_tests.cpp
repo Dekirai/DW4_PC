@@ -2937,6 +2937,14 @@ void follow_session() {
     s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
     run(0.5);
     check(!s.follow_request() && !s.follow_prompt(), "follow: a new connection starts empty");
+
+    // The server does not take the running game back (a trade on the website meanwhile): out of the world with a text that says what to do.
+    world.hub.drop(2);
+    run(0.5);
+    world.hub.refuse_hello = "ERR ticket\n";
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-3");
+    run(0.5);
+    check(s.closed() && s.close_reason().find("a trade. Press Play again") != std::string::npos, "ERR ticket at a reconnect: load the character again");
 }
 
 // An END on the way: the failed join's own notices stay away until the way

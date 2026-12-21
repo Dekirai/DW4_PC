@@ -1188,7 +1188,9 @@ from the Device Folder, wallet Bits, or both. Move bank items into the
 folder first. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
-The server transfers both offers together and keeps their history.
+The server transfers both offers together and keeps their history. A game
+that lost its connection while you traded can't go on with the old character:
+it goes offline, and **Play** loads the new one.
 
 ### Online events
 

@@ -382,6 +382,11 @@ void Session::leave(const std::string& reason) {
     close_reason_ = reason.empty() || reason == "left" ? std::string("You went offline.") : reason;
 }
 
+namespace {
+constexpr const char* kLoadAgainText = "The server did not take this game back: your online character may have changed meanwhile, for example "
+                                       "by a trade. Press Play again to load it and go on.";
+} // namespace
+
 std::size_t Session::read_hello(double now) {
     std::size_t used = 0;
     while (used < inbox_.size() && !hello_done_) {
@@ -403,7 +408,10 @@ std::size_t Session::read_hello(double now) {
             mode_ = Mode::closed;
             // (ERR protocol: the relay speaks another online protocol than
             // this client, e.g. a client of a newer release than its server.)
-            close_reason_ = code == "protocol" ? "The server runs another version of the game's online protocol (this game's is " +
+            // (ERR ticket for a member that comes back: the server does not take this running game again. After a trade on
+            // the website it holds an old character; Play loads it anew.)
+            close_reason_ = code == "ticket" && member_id_ != 0 ? std::string(kLoadAgainText)
+                            : code == "protocol" ? "The server runs another version of the game's online protocol (this game's is " +
                                                      std::to_string(config_.protocol) + "): the game or the server needs an update."
                                                : "The relay refused the connection (" + code + ").";
             return inbox_.size();
