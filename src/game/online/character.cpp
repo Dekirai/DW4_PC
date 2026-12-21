@@ -887,7 +887,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // A 409 that names the very revision this save was based on is no save
     // from elsewhere: the server's write lost a race (a database deadlock
     // with another account's write). The same save goes again shortly.
-    if (response.status == 409 && api::current_revision(response) == revision_ && races_ < 3) {
+    const bool reload_code = response.status == 409 && code == "character_reload";
+    if (response.status == 409 && !reload_code && api::current_revision(response) == revision_ && races_ < 3) {
         ++races_;
         // (The server is still at the save's base revision: it holds no lost earlier write of flying_ either.)
         resend_ = false;
@@ -898,8 +899,9 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         return true;
     }
     if (response.status == 409 || (response.status == 404 && revision_ > 0)) {
-        // Saved from another PC (or reset) meanwhile: never overwrite it.
+        // Saved from another PC (or traded with on the website, or reset) meanwhile: never overwrite it.
         blocked_ = true;
+        reload_asked_ = reload_code;
         waiting_.reset();
         resend_ = false;
         last_problem_ = "the online character changed on the server";
@@ -910,7 +912,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         card_settled_ = true;
         blocked_backup_ = kept;
         trace("conflict " + code + " current " + std::to_string(api::current_revision(response).value_or(-1)) + ": reloading");
-        notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile (or reset). " + kThisMachineTextStart +
+        notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile, traded or reset. " + kThisMachineTextStart +
                "'s progress was NOT uploaded" +
                (kept ? " (kept in " + kept->generic_string() + ")" : std::string()) +
                "; the card now holds the server's character. Go offline and press Play again to go on with it.");

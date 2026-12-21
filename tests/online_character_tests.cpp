@@ -297,6 +297,26 @@ void save_room_and_conflict() {
     std::filesystem::remove_all(card.folder());
 }
 
+// A trade on the website while the game was cut off: the refused save names
+// "character_reload" and the game leaves the world; the save stays as a backup.
+void a_trade_asks_for_a_fresh_load() {
+    const OnlineCard card(fresh_folder("trade"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    check(sync.enter(answer(200, character_json(5, make_record(42, 10, "Kim"), 7200)), error), "trade: enter");
+    sync.auto_save(make_record(42, 12, "Kim"), CharacterSync::Why::leave);
+    auto [id, put] = http.take();
+    // (Even at the save's own base revision: no lost race.)
+    sync.on_response(id, answer(409, "{\"code\":\"character_reload\",\"currentRevision\":5}"));
+    check(sync.blocked() && sync.reload_asked(), "trade: uploads stop and the game is asked to load again");
+    check(std::filesystem::exists(card.backups()) && !std::filesystem::is_empty(card.backups()), "trade: the save was kept in backups");
+    auto [reload_id, get] = http.take();
+    sync.on_response(reload_id, answer(200, character_json(6, make_record(42, 11, "Kim"), 7300)));
+    check(sync.idle() && card.state().revision == 6, "trade: the card holds the server's character");
+    std::filesystem::remove_all(card.folder());
+}
+
 void retries_and_recovery() {
     const OnlineCard card(fresh_folder("retry"));
     {
@@ -1497,6 +1517,7 @@ int main() {
         cache_state();
         new_character();
         save_room_and_conflict();
+        a_trade_asks_for_a_fresh_load();
         retries_and_recovery();
         lost_answer_with_a_newer_save_waiting();
         newer_save_after_the_lost_answer();

@@ -109,6 +109,10 @@ std::optional<ServerStatus> parse_status(const HttpResponse& response);
 std::optional<Login> parse_login(const HttpResponse& response);
 std::optional<WorldEntry> parse_world_entry(const HttpResponse& response);
 std::optional<std::string> parse_ticket(const HttpResponse& response);
+// The answer to POST /world/ticket that refuses this running game for good:
+// the account's character changed on the server (a trade on the website while
+// the game was cut off), so it must be loaded again (Play), never carried on.
+bool ticket_wants_reload(const HttpResponse& response);
 std::optional<WorldCounts> parse_world_counts(const HttpResponse& response);
 // The friends whose presence says online (a friend who shows nothing has presence null).
 std::optional<int> parse_friends_online(const HttpResponse& response);
