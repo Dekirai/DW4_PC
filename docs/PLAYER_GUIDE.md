@@ -1251,7 +1251,9 @@ line; **Tab** switches it (the place, Instance, your last whisper partner).
 | Party | `/p text` | your party's members (see **Parties** below); outside a party: "You're not in a party." |
 
 Other lines that start with `/` are commands for the server: `/help` lists
-them. In a command, **Tab** completes a player's name.
+them. In a command, **Tab** completes a player's name. `/follow` (or `/join`)
+takes you to your party's leader, `/join name` to that party member (see
+**Follow your party** below).
 
 **Parties.** Up to four players form a party with a leader. Any member can
 invite: `/invite name` in the chat, **Invite to party** on a player's card (A
@@ -1284,8 +1286,30 @@ channel (the channel buttons, Tab) reaches the party. A leader who leaves,
 or is offline for a minute, hands the party to the member who has been in it
 longest. `/leave` leaves the party too. It ends when one member is left,
 when every member has been offline for 10 minutes, or when the server
-restarts. Going through the gate together as a party (following the leader,
-arriving as one group) comes in a later release.
+restarts.
+
+**Follow your party.** When your party's leader leaves the lobby for a field
+or a dungeon, you are asked "Follow kim to Dry Land?" in your own lobby:
+**Follow** (A, Enter, or a click) takes you there, **Stay** (B, Backspace)
+keeps you where you are. The question waits while you talk, shop or read a
+menu, and answers itself with Stay after 20 seconds. You can come along later
+at any time: **Join** on the Party page (it is there for every member who is
+out in a field or dungeon), or `/follow` and `/join name` in the chat. When
+you can't be taken in at once, for example in a boss fight, a line at the top
+says what you wait for; F1 cancels it. In your own field you are taken there
+only while nobody else plays with you.
+
+You can follow into areas your own story has not reached yet, and into an
+instance that is private or for friends. You are a guest there, as in any
+instance: Bits, EXP and items are yours, your own story stays as it is. The
+instance still holds four players at most, and the host can still remove a
+member. The question can be switched off in F1 > Settings ("Ask to follow the
+party leader", in Android's menu F1 > Online); the chat then says where the
+leader went.
+
+A player who is alone in a field and has the START menu open no longer keeps
+others from arriving: the menu closes when somebody joins, and START opens it
+again afterwards.
 
 **With a controller.** No pad button is free during play, so the chat lives
 in the F1 menu: open it (View / Select, or the Thor's Back key) and go to
