@@ -145,4 +145,34 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
     ImGui::End();
 }
 
+std::string follow_prompt_text(const online::Session::FollowPrompt& p) { return "Follow " + p.name + " to " + header_of(p.stage) + "?"; }
+
+int draw_follow_prompt(const online::Session::FollowPrompt& p, bool keyboard, double now) {
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.45f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowBgAlpha(0.88f);
+    // (NoNav: the pad and the keys go through the session alone; the buttons are the pointer's.)
+    ImGui::Begin("##follow_prompt", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    const std::string title = follow_prompt_text(p);
+    ImGui::TextUnformatted(title.c_str());
+    ImGui::Separator();
+    const float width = std::max(ImGui::CalcTextSize(title.c_str()).x, ImGui::GetFontSize() * 14.0f);
+    int pressed = 0;
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+    static constexpr const char* kRows[] = {"Follow", "Stay"};
+    for (int i = 0; i < 2; ++i) {
+        const bool here = p.cursor == i;
+        ImGui::PushStyleColor(ImGuiCol_Button, here ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered) : ImVec4(0, 0, 0, 0));
+        if (ImGui::Button((std::string(here ? "> " : "  ") + kRows[i] + "##follow" + std::to_string(i)).c_str(), ImVec2(width, 0))) pressed = i + 1;
+        ImGui::PopStyleColor();
+    }
+    ImGui::PopStyleVar();
+    ImGui::ProgressBar(float(std::clamp((p.until - now) / std::max(1.0, p.seconds), 0.0, 1.0)), ImVec2(width, 3), "");
+    prompt_text(keyboard ? "Enter: Choose   Backspace: Stay" : "{A} Choose   {B} Stay");
+    ImGui::End();
+    return pressed;
+}
+
 } // namespace dw4::game

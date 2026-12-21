@@ -1556,6 +1556,18 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
         if (s.focus_party) focus = "online.party_invite";
     }
     s.focus_party = false;
+    // Protocol 58: the way to a party member, where the line's "{MENU} cancel" leads.
+    if (live && live->active && !live->follow_line.empty()) {
+        b.section("Party");
+        Row& r = b.add(RowKind::entry, "online.follow", live->follow_line);
+        if (live->follow_cancellable) {
+            r.right = "Cancel";
+            r.ok_hint = "Cancel";
+            r.run = [&s] { s.party_ask.join_cancel = true; };
+        } else {
+            r.locked = "You're on the way: nothing to cancel now.";
+        }
+    }
     if (live && live->active && !live->go_rows.empty()) {
         b.section("Go along");
         std::string first;
@@ -1798,7 +1810,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
         if (st.online_screen == int(Screen::friends)) wipe_text(s.friend_name);
         st.online_screen = int(screen);
         for (std::size_t i = first_row; i < b.page.rows.size() && !st.online_focus_set; ++i)
-            if (b.page.rows[i].nav().focusable && b.page.rows[i].id != "online.party_invite") {
+            if (b.page.rows[i].nav().focusable && b.page.rows[i].id != "online.party_invite" && b.page.rows[i].id != "online.follow") {
                 st.nav.focus_id = b.page.rows[i].id;
                 st.nav.focus = -1;
                 st.reveal = true;
@@ -1877,10 +1889,15 @@ void online_party(Builder& b) {
             r.desc = desc;
             r.right = m.connected ? "online" : "offline";
             r.right_tone = m.connected ? InfoTone::ok : InfoTone::warn;
-            if (f.leader && !m.you) {
-                // (The leader's A on another member: Promote and Remove.)
+            if (m.following) {
+                r.right = "following";
+                r.desc = m.line;
+            }
+            if (!m.you && (f.leader || m.out || m.following)) {
+                // (A on another member: Join while it is out (protocol 58), the leader's Promote and Remove.)
                 const std::string page = "m." + std::to_string(m.member);
-                r.ok_hint = "Promote, Remove";
+                r.ok_hint = m.following ? "Cancel" : m.out ? "Join" : "";
+                if (f.leader) r.ok_hint += r.ok_hint.empty() ? "Promote, Remove" : ", Promote, Remove";
                 r.run = [&st, page] {
                     st.nav.open_page(page);
                     st.buttons.latch();
@@ -1913,15 +1930,17 @@ void online_party(Builder& b) {
     }
 }
 
-// P2: the leader's choices for another member: Promote (greyed while that
-// member is offline) and Remove (a question).
+// P2: the choices for another member: Join while it is out in a field or
+// dungeon (protocol 58; the menu closes) or Cancel while the own request for it
+// runs; the leader's Promote (greyed while that member is offline) and Remove
+// (a question).
 void online_party_member(Builder& b, std::uint32_t member) {
     State& st = b.st;
     OnlineUiState* ui = b.a.online_ui;
     const PartyFacts::Row* who = nullptr;
-    if (ui && ui->party.active && ui->party.leader)
+    if (ui && ui->party.active)
         for (const auto& m : ui->party.rows)
-            if (m.member == member && !m.you) who = &m;
+            if (m.member == member && !m.you && (ui->party.leader || m.out || m.following)) who = &m;
     if (!who) {
         b.page.valid = false;
         return;
@@ -1933,6 +1952,23 @@ void online_party_member(Builder& b, std::uint32_t member) {
     };
     b.section(who->name);
     b.info(who->where + (who->level > 0 ? "   Lv " + std::to_string(who->level) : std::string()), InfoTone::normal);
+    if (who->following) {
+        b.info(who->line);
+        Row& cancel = b.action("party.cancel", "Cancel", [ui, back] {
+            ui->party_ask.join_cancel = true;
+            back();
+        });
+        cancel.desc = "Do not follow " + who->name + ".";
+        cancel.locked = !who->cancellable ? std::string("You're on the way.") : wait;
+    } else if (who->out) {
+        Row& join = b.action("party.join", "Join", [ui, member, back] {
+            ui->party_ask.join = member;
+            back();
+        });
+        join.desc = "Travel to " + who->name + "'s place.";
+        join.locked = who->join_grey;
+    }
+    if (!ui->party.leader) return;
     Row& promote = b.action("party.promote", "Promote", [ui, member, back] {
         ui->party_ask.promote = member;
         back();

@@ -3716,8 +3716,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     std::uint32_t keys = dw4::game::prompt_buttons(live[0].buttons, live[0].stick_directions, live[0].stick.x, live[0].stick.y);
                     const bool boss_question = !online->session().prompt() && online->session().boss_choice();
                     const bool typing = chat_overlay.typing() || field_typing;
-                    if (boss_question && (show_menu || typing || view.pad_latch)) keys = 0;
-                    if ((online->session().prompt() || boss_question) && !show_menu && !typing && !view.pad_latch)
+                    // Protocol 58: the follow popup waits while anything of the port's own is in front of the lobby.
+                    const bool elsewhere = show_menu || typing || view.pad_latch || title_online.active || title_driver.covering() || online->leave_prompt;
+                    online->session().set_follow_popup(settings.follow_popup);
+                    online->session().set_follow_blocked(elsewhere);
+                    const bool follow_question = online->session().follow_prompt() != nullptr;
+                    if ((boss_question || follow_question) && (show_menu || typing || view.pad_latch)) keys = 0;
+                    if ((online->session().prompt() || boss_question || follow_question) && !show_menu && !typing && !view.pad_latch)
                         if (const bool* k = SDL_GetKeyboardState(nullptr)) {
                             if (k[SDL_SCANCODE_UP]) keys |= dw4::pad_button::up;
                             if (k[SDL_SCANCODE_DOWN]) keys |= dw4::pad_button::down;
@@ -5101,6 +5106,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         room_live.party_invite = invite->id;
                         room_live.party_invite_text = dw4::game::online::Session::party_invite_text(*invite);
                     }
+                    room_live.follow_line = session.follow_line();
+                    room_live.follow_cancellable = session.follow_request() && session.follow_request()->cancellable();
                     if (const auto& info = session.instance(); info && info->wid != 0)
                         for (const auto& e : info->members)
                             room_live.members.push_back({e.member, session.member_name(e.member), e.stage, 0, e.level, 0, 0,
@@ -5161,6 +5168,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (pask.leave && session.party_leave()) std::cout << "online: party leave at frame " << frame << '\n';
                     if (pask.promote && session.party_promote(pask.promote)) std::cout << "online: party promote at frame " << frame << '\n';
                     if (pask.remove && session.party_remove(pask.remove)) std::cout << "online: party remove at frame " << frame << '\n';
+                    // Protocol 58: *Join* (the menu closes: the way starts once the player is free), *Cancel*, the lower screen's popup.
+                    if (pask.join && session.follow_join(pask.join)) {
+                        std::cout << "online: follow join at frame " << frame << '\n';
+                        if (show_menu) online_ui.close_requested = true;
+                    }
+                    if (pask.join_cancel && session.follow_cancel()) std::cout << "online: follow cancel at frame " << frame << '\n';
+                    if (pask.follow) {
+                        const auto* prompt = session.follow_prompt();
+                        if (prompt && prompt->id == pask.follow_id) session.follow_click(pask.follow == 1, now);
+                    }
                     pask = {};
                     namespace pw = dw4::game::online::wire;
                     auto& party = online_ui.party;
@@ -5182,7 +5199,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         row.level = r.level;
                         row.hp = r.hp;
                         row.hp_max = r.hp_max;
+                        row.out = row.connected && !row.you && r.wid != 0;
+                        const auto* request = session.follow_request();
+                        row.following = request && request->member == r.member;
+                        if (row.following) {
+                            row.cancellable = request->cancellable();
+                            row.line = session.follow_line();
+                        }
+                        if (row.out) row.join_grey = session.party_join_grey(r.member);
                         party.rows.push_back(std::move(row));
+                    }
+                    party.follow = 0;
+                    if (const auto* prompt = session.follow_prompt()) {
+                        party.follow = prompt->id;
+                        party.follow_text = dw4::game::follow_prompt_text(*prompt);
                     }
                     party.invite = 0;
                     party.invite_text.clear();
@@ -5247,7 +5277,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             party.party = 7;
                             party.leader = true;
                             party.rows.push_back({1, "lee", "Goblin Pass", 24, 310, 420, true, true, true});
-                            party.rows.push_back({5, "kim", "Ancient Ruins B2", 31, 455, 455, false, true, false});
+                            party.rows.push_back({5, "kim", "Ancient Ruins B2", 31, 455, 455, false, true, false, true});
                             party.rows.push_back({9, "ann", "Offline", 12, 0, 260, false, false, false});
                             party.invite = 3;
                             party.invite_text = "max invites you to a party (2 members).";
@@ -6222,6 +6252,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const bool keyboard = prompts ? prompts->family() == dw4::game::PadFamily::keyboard : gamepads.empty();
                     dw4::game::draw_arrival_prompt(*online->session().prompt(), keyboard);
                 }
+                // Protocol 58: "Follow Kim to Dry Land?" over the lobby.
+                if (online && online->session().follow_prompt() && !show_menu) {
+                    const auto* prompts = dw4::game::ButtonPrompts::active_prompts();
+                    const bool keyboard = prompts ? prompts->family() == dw4::game::PadFamily::keyboard : gamepads.empty();
+                    const double now_s = steady_seconds();
+                    if (const int pressed = dw4::game::draw_follow_prompt(*online->session().follow_prompt(), keyboard, now_s); pressed != 0)
+                        online->session().follow_click(pressed == 1, now_s);
+                }
                 // (Release 0.2.6: online the members by their account names, as their tags; offline and LAN the saves'.)
                 const auto& notice_members = labels.slot_members();
                 if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames, notice_members ? &*notice_members : nullptr);
@@ -6301,7 +6339,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const auto notices = in_instance ? session.go_notices(now_s) : decltype(session.go_notices(now_s)){};
                     const std::string line = in_instance ? session.go_line() : std::string();
                     const auto* party_invite = session.party_invite(now_s);
-                    if (!notices.empty() || !line.empty() || party_invite) {
+                    // (Protocol 58: the way to a party member, also at home; F1 > Online's Party section cancels it.)
+                    const std::string follow_line = session.follow_line();
+                    if (!notices.empty() || !line.empty() || !follow_line.empty() || party_invite) {
                         const ImVec2 display = ImGui::GetIO().DisplaySize;
                         ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, 12), ImGuiCond_Always, ImVec2(0.5f, 0));
                         ImGui::SetNextWindowBgAlpha(0.75f);
@@ -6317,6 +6357,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             // the keyboard; round I1b's integration.)
                             dw4::game::prompt_text(line + (cancellable ? "  {MENU} cancel" : ""));
                         }
+                        if (!follow_line.empty())
+                            dw4::game::prompt_text(follow_line + (session.follow_request()->cancellable() ? "  {MENU} cancel" : ""));
                         for (const auto* notice : notices) {
                             ImGui::TextUnformatted(session.go_notice_text(*notice).c_str());
                             ImGui::SameLine(0, 24);

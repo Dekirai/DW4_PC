@@ -723,6 +723,12 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     } else {
         s.focus_party = false;
     }
+    // Protocol 58: the way to a party member, where the line's "{MENU} cancel" leads.
+    if (live && live->active && !live->follow_line.empty()) {
+        ImGui::SeparatorText("Party");
+        wrapped(live->follow_line.c_str());
+        if (live->follow_cancellable && button("Cancel##followline")) s.party_ask.join_cancel = true;
+    }
     // Round I1b (19.30.6): the *Go along* box first: A goes along (on the own
     // waiting row A cancels), B closes the menu and that offer's notices.
     if (live && live->active && !live->go_rows.empty()) {
@@ -1300,6 +1306,19 @@ void draw_party_section(OnlineUiState& s, bool touch) {
         s.party_row = 0;
         return;
     }
+    if (touch && f.follow != 0) {
+        // (Protocol 58: the popup's two buttons under the finger too.)
+        wrapped_colored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), f.follow_text);
+        if (button("Follow##followprompt", f.connected, true)) {
+            s.party_ask.follow = 1;
+            s.party_ask.follow_id = f.follow;
+        }
+        ImGui::SameLine();
+        if (button("Stay##followprompt", f.connected)) {
+            s.party_ask.follow = 2;
+            s.party_ask.follow_id = f.follow;
+        }
+    }
     if (touch) {
         // (The lower screen: a header above the chat, its count or the open invite in the label.)
         const std::string label = (f.party != 0  ? "Party (" + std::to_string(f.rows.size()) + ")"
@@ -1366,6 +1385,13 @@ void draw_party_section(OnlineUiState& s, bool touch) {
             if (r.level > 0) line += "   Lv " + std::to_string(r.level);
             if (r.hp_max > 0) line += "   HP " + std::to_string(r.hp) + " / " + std::to_string(r.hp_max);
             wrapped_disabled(line.c_str());
+            if (r.following) {
+                if (r.cancellable && button("Cancel##follow", link)) s.party_ask.join_cancel = true;
+                wrapped_disabled(r.line.c_str());
+            } else if (r.out) {
+                if (button("Join", link && r.join_grey.empty())) s.party_ask.join = r.member;
+                if (!r.join_grey.empty()) wrapped_disabled(r.join_grey.c_str());
+            }
             if (f.leader && !r.you) {
                 if (button("Promote", link && r.connected)) s.party_ask.promote = r.member;
                 ImGui::SameLine();
@@ -1382,13 +1408,14 @@ void draw_party_section(OnlineUiState& s, bool touch) {
         }
     } else {
         // The members: the leader marked, where they are (Offline without a link), level and HP.
-        const int columns = f.leader ? 5 : 4;
+        // (Protocol 58: *Join* for everybody, then the leader's buttons.)
+        const int columns = 5;
         if (ImGui::BeginTable("##partyrows", columns, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
             ImGui::TableSetupColumn("Member");
             ImGui::TableSetupColumn("Where", ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("Lv");
             ImGui::TableSetupColumn("HP");
-            if (f.leader) ImGui::TableSetupColumn("##partyactions");
+            ImGui::TableSetupColumn("##partyactions");
             ImGui::TableHeadersRow();
             for (const auto& r : f.rows) {
                 ImGui::PushID(int(r.member & 0x7FFFFFFF));
@@ -1410,8 +1437,17 @@ void draw_party_section(OnlineUiState& s, bool touch) {
                 ImGui::AlignTextToFramePadding();
                 if (r.hp_max > 0) ImGui::Text("%d / %d", r.hp, r.hp_max);
                 else ImGui::TextDisabled("-");
+                ImGui::TableNextColumn();
+                if (r.following) {
+                    if (button("Cancel##follow", link && r.cancellable)) s.party_ask.join_cancel = true;
+                    ImGui::SetItemTooltip("%s", r.line.c_str());
+                    if (f.leader) ImGui::SameLine();
+                } else if (r.out) {
+                    if (button("Join", link && r.join_grey.empty())) s.party_ask.join = r.member;
+                    if (!r.join_grey.empty()) ImGui::SetItemTooltip("%s", r.join_grey.c_str());
+                    if (f.leader) ImGui::SameLine();
+                }
                 if (f.leader) {
-                    ImGui::TableNextColumn();
                     if (!r.you) {
                         // (Promote takes a connected member only: the relay answers an offline one "That player is offline.")
                         if (button("Promote", link && r.connected)) s.party_ask.promote = r.member;
