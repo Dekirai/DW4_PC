@@ -991,9 +991,9 @@ public:
     // (TITLE2, title.cpp): while the host sets it, the cursor goes down from
     // Option to it, and A there sets title_online_request for the host (which
     // opens its online screens over the menu; the menu stays). Off in every
-    // new engine: test runs, replays and online sessions never turn it on,
-    // and neither field is in a snapshot or the fingerprint, so a run without
-    // it is the original.
+    // new engine. The host can also show it after a return to the title
+    // with an online session still running. Neither field is in a snapshot
+    // or the fingerprint.
     bool title_online_entry = false;
     bool title_online_request = false;
     // TITLE2 GAMESTART sets it (the title's Game Start, every time: Game

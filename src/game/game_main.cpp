@@ -3716,11 +3716,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
             // The title menu's third entry "Online" (Engine::title_online_entry):
-            // offline with the online screens only (never in an online session,
-            // a direct session or a test run without --online-ui; DW4_TITLE_ONLINE=1
-            // shows it in a test run without them, for pictures of the menu).
+            // after a manual save the player can return to the title in the
+            // same world. Online reopens its screens, just as F1 Online does.
+            // DW4_TITLE_ONLINE=1 also shows the row in an offline picture test.
             static const bool title_online_test = options.smoke_frames && std::getenv("DW4_TITLE_ONLINE") != nullptr;
-            engine.title_online_entry = (lobby || title_online_test) && !online && !net.active() && !net.in_lobby() && !title_entry.failed();
+            engine.title_online_entry = title_entry.enabled(title_menu ? title_menu->state() : -1, lobby && !title_driver.active(),
+                                                            online != nullptr, net.active() || net.in_lobby(), title_online_test);
             // Online: a step runs once every player's input for it is here.
             std::uint64_t net_frame = 0;
             for (int i = 0; i < steps; ++i) {

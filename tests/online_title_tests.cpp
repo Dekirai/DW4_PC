@@ -9,11 +9,13 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
+#include "dw4/engine/save_menu.hpp"
 #include "dw4/pad.hpp"
 #include "dw4/save_data.hpp"
 #include "online/character.hpp"
 #include "online/engine_link.hpp"
 #include "online/title_driver.hpp"
+#include "title_entry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -57,6 +59,12 @@ TitleView panel_view(int state, int sub, int detail) {
 using Kind = TitleDriver::Want::Kind;
 
 void decisions() {
+    const dw4::game::TitleEntry entry;
+    check(!entry.enabled(-1, true, true, false), "no Online entry outside TITLE2");
+    check(entry.enabled(2, true, false, false) && entry.enabled(2, true, true, false), "Online opens the screens before and during a session");
+    check(!entry.enabled(2, true, false, true) && !entry.enabled(2, true, true, true), "LAN keeps the Online entry out");
+    check(!entry.enabled(2, false, false, false) && !entry.enabled(2, false, true, false), "no Online entry without the screens");
+    check(entry.enabled(2, false, false, false, true) && !entry.enabled(2, false, true, false, true), "the picture test is offline only");
     TitleDriver d;
     d.start({2, std::nullopt, 5400});
     auto v = title_view();
@@ -244,6 +252,44 @@ struct Drive {
     bool dialog = false;
 };
 
+// From the online lobby, save the called character over its own box and
+// decline Continue. The room stays connected on the way back to TITLE2.
+void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
+    dw4::game::TitleEntry entry;
+    engine.title_game_start = false;
+    engine.set_port_events(true);
+    engine.request_stage("stagis12");
+    bool wrote = false;
+    for (int i = 0; i < 4500 && !engine.title_online_request; ++i) {
+        std::array<dw4::PadSample, 4> pads{};
+        pads[0].connected = true;
+        const auto v = read_title(engine);
+        engine.title_online_entry = entry.enabled(v.title_state, !driver.active(), engine.online().enabled, false);
+        if (v.ready && v.stage == "stagis12") {
+            // Confirm through Done saving. After the box closes, move to
+            // No in the Continue prompt before the next confirmation.
+            if (i % 45 == 0) pads[0].buttons = button::a;
+            if (wrote && i % 45 == 23) {
+                auto* ctrl = engine.get<dw4::engine::SaveCtrlManager>();
+                if (ctrl && !ctrl->common().players[0].card) pads[0].buttons = button::down;
+            }
+        } else if (v.ready && v.stage == "stagis10" && i % 30 == 0) {
+            if (v.title_state == 1) pads[0].buttons = button::start;
+            if (v.title_state == 2 && v.title_sub == 1 && v.title_step == 1)
+                pads[0].buttons = v.title_cursor == 2 ? button::a : button::down;
+        }
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+        for (const auto& event : engine.take_port_events())
+            if (event.kind == dw4::engine::PortEvent::Kind::card_written && event.extra == 0) wrote = true;
+    }
+    const auto v = read_title(engine);
+    check(wrote, "the manual save wrote the online character to box 0");
+    check(v.stage == "stagis10" && engine.online().enabled, "Continue: No returns to the title in the same room");
+    check(v.title_cursor == 2 && engine.title_online_request && !engine.title_game_start,
+          "after saving, Start, Down, Down, A opens Online without starting another game");
+}
+
 // The title from stagIS10 with the online card (box `box` holds the
 // character) and the online rules; `idle` steps before the driver starts;
 // `player` answers the dialog as a player would when the driver hands it over.
@@ -303,6 +349,7 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
         out.unique = sys->players[0].unique;
         out.difficulty = sys->difficulty;
     }
+    if (out.reached && box == 0 && idle == 0) save_and_return(engine, driver);
     engine.set_online(dw4::engine::OnlineRules{});
     std::filesystem::remove_all(folder);
     return out;

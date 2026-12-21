@@ -39,10 +39,12 @@ public:
     // frame (the slides and the layout move per frame, as the model's own
     // animations do). Returns whether the third row was drawn.
     bool apply(std::vector<engine::DrawItem>& items, bool menu_open, bool cursor_online, std::uint64_t frame);
-    // The texture had no usable glyphs (other data, a different layout):
-    // the host leaves the entry out then, so the cursor never reaches an
-    // entry that cannot be drawn.
-    bool failed() const { return text_failed_; }
+    // Continue: No in the save room takes an online player back to the
+    // title in the same room. Online opens those screens again. Leave
+    // out the entry when its glyphs could not be drawn or LAN owns the game.
+    bool enabled(int title_state, bool screens, bool online, bool lan, bool picture_test = false) const {
+        return title_state >= 0 && (screens || (picture_test && !online)) && !lan && !text_failed_;
+    }
     // DW4_TRACE_TITLE_ENTRY=1 (test runs): the 2D items (texture, place, vertices).
     static void trace(const std::vector<engine::DrawItem>& items, std::uint64_t frame);
 
