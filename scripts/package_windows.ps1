@@ -92,7 +92,9 @@ $environmentScript = Join-Path $buildDirectory 'compiler-env.cmd'
 $compilerEnvironment = & $env:ComSpec /d /c $environmentScript
 if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the Visual Studio compiler environment.' }
 foreach ($line in $compilerEnvironment) {
-    if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process') }
+    # Windows PowerShell deletes the variable when SetEnvironmentVariable receives an empty value.
+    # Keep inherited empty values (e.g. Git's indexed config entries) intact across vcvars64.
+    if ($line -match '^([^=]+)=(.+)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process') }
 }
 $cmakeExe = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 if (-not (Test-Path -LiteralPath $cmakeExe)) { $cmakeExe = (Get-Command cmake -ErrorAction Stop).Source }
