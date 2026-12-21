@@ -302,14 +302,6 @@ std::optional<std::string> parse_ticket(const HttpResponse& response) {
     return t;
 }
 
-bool ticket_wants_reload(const HttpResponse& response) {
-    if (response.status != 409) return false;
-    // (The one other 409 of the ticket: the game data's hash.)
-    const auto v = json::parse(response.body);
-    const auto code = v ? (*v)["code"].str() : std::nullopt;
-    return !code || *code != "unsupported_data";
-}
-
 std::string problem_text(const HttpResponse& response) {
     if (response.status == 0) return response.error.empty() ? std::string("no answer from the server") : response.error;
     if (const auto v = json::parse(response.body)) {

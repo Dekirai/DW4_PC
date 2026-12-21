@@ -217,12 +217,6 @@ void api_calls() {
     r.status = 403;
     r.body = R"({"type":"about:blank","title":"Forbidden","status":403,"detail":"The account can't play online.","code":"account_inactive"})";
     check(!api::parse_world_entry(r) && api::problem_text(r) == "The account can't play online.", "problem details");
-    check(!api::ticket_wants_reload(r), "an ordinary refusal of a ticket: tried again");
-    r.status = 409;
-    r.body = R"({"title":"Conflict","status":409,"detail":"Load your character again.","code":"character_reload"})";
-    check(api::ticket_wants_reload(r) && !api::parse_ticket(r), "a trade meanwhile: the running game leaves the world");
-    r.body = R"({"title":"Conflict","status":409,"code":"unsupported_data"})";
-    check(!api::ticket_wants_reload(r), "the game data's 409 is not a trade");
     HttpResponse none;
     none.error = "WinHTTP error 12029";
     check(api::problem_text(none) == "WinHTTP error 12029", "transport errors");

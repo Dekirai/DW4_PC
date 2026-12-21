@@ -355,9 +355,6 @@ public:
     bool idle() const { return in_flight_ == 0 && !reload_ && (blocked() || (!waiting_ && !resend_)); }
     // The uploads stopped for this room session (409 or a refused account).
     bool blocked() const { return blocked_ || auth_blocked_; }
-    // A refused save named "character_reload": the character was traded with
-    // while this game held it. The game leaves the world (Play loads it again).
-    bool reload_asked() const { return reload_asked_; }
     int revision() const { return revision_; }
     int box() const { return box_; } // the online character's box in the card cache (0-3)
     std::uint32_t unique() const { return unique_; }
@@ -415,7 +412,6 @@ private:
     std::optional<CharacterRecord> confirmed_; // the last record the server confirmed (identical saves are skipped)
     std::uint64_t reload_ = 0;        // the GET after a conflict
     bool blocked_ = false;            // 409: the server's character changed; nothing goes up or into the cache
-    bool reload_asked_ = false;       // ... with the code character_reload
     bool auth_blocked_ = false;       // 401 / 403 / 426: nothing goes up, the saves stay pending in the cache
     bool foreign_ = false;            // the game is a character made new while the online character exists
     enum class TitleChoice : std::uint8_t { none, made_new, called };

@@ -296,10 +296,6 @@ void OnlineRun::test_cut_at_park(double now) {
 #endif
 }
 
-namespace {
-constexpr const char* kReloadText = "Your online character changed on the server (a trade). Press Play again to go on with it.";
-} // namespace
-
 void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
@@ -315,12 +311,6 @@ void OnlineRun::pass(double now) {
             character_->set_own_story(online::record_story_bytes(*own));
         }
         character_->tick(now);
-        // (A refused save that names it: this game holds a character from before a trade.)
-        if (character_->reload_asked() && !left_ && !session_->closed()) {
-            log_.line("a save was refused: the server asks for a fresh load of the character: going offline");
-            leave(8.0, kReloadText);
-            return;
-        }
     }
     // The own story changed (the session's own STORY_ACK above, a 409's reload,
     // round G-core's review): the engine's card store writes the newer one from
@@ -434,13 +424,6 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
     if (id != ticket_request_) return;
     ticket_request_ = 0;
     next_reconnect_ = now + 2.0;
-    if (online::api::ticket_wants_reload(response) && !left_ && !session_->closed()) {
-        // (The save goes up first; the server refuses one based on the older character, and CharacterSync keeps it as a
-        // backup file, never over the server's.)
-        log_.line("the server asks for a fresh load of the character (%s): going offline", online::api::problem_text(response).c_str());
-        leave(8.0, kReloadText);
-        return;
-    }
     const auto ticket = online::api::parse_ticket(response);
     if (!ticket || left_ || session_->closed() || !session_->wants_transport()) return;
     std::string error;
