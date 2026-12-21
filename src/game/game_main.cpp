@@ -25,7 +25,6 @@
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
-#include "game_font.hpp"
 #include "ghost_figures.hpp"
 #include "folder_notice.hpp"
 #include "presence_art.hpp"
@@ -562,14 +561,20 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
             if (!w.tag_font && std::filesystem::is_regular_file(file, error)) w.tag_font = fonts.AddFontFromFileTTF(file.string().c_str(), 18.0f);
         }
     if (!w.tag_font) w.tag_font = fonts.AddFontDefaultVector();
-    // The online screens over the title: a regular system face beside
-    // the bold one (Segoe UI, Arial), else ImGui's scalable one.
+    // The online screens and chat use a medium weight where available.
+    // Rasterise at the display size, including on the Thor's lower screen.
     if (const char* windows = std::getenv("WINDIR"))
-        for (const char* face : {"segoeui.ttf", "arial.ttf"}) {
+        for (const char* face : {"seguisb.ttf", "segoeui.ttf", "arial.ttf"}) {
             const auto file = std::filesystem::path(windows) / "Fonts" / face;
             std::error_code error;
             if (!w.body_font && std::filesystem::is_regular_file(file, error)) w.body_font = fonts.AddFontFromFileTTF(file.string().c_str(), 18.0f);
         }
+#ifdef SDL_PLATFORM_ANDROID
+    for (const char* file : {"/system/fonts/Roboto-Medium.ttf", "/system/fonts/Roboto-Regular.ttf"}) {
+        std::error_code error;
+        if (!w.body_font && std::filesystem::is_regular_file(file, error)) w.body_font = fonts.AddFontFromFileTTF(file, 18.0f);
+    }
+#endif
     if (!w.body_font) w.body_font = fonts.AddFontDefaultVector();
     dw4::game::update_ui_scale(w.window, settings, test_run);
     dw4::game::request_frame_rate(settings);
@@ -986,6 +991,7 @@ using dw4::game::KeyCapture;
 struct LoggedStep {
     std::array<dw4::engine::PadSample, 4> pads;
     bool drawn{};
+    bool legacy_controls{};
 };
 
 struct SaveState {
@@ -998,7 +1004,9 @@ struct SaveState {
 
 // Save state files (saves/states/state<N>.dw4state next to the program):
 // "DW4STATE", version, the snapshot bytes, then the logged steps.
-constexpr std::uint32_t kStateFileVersion = 1;
+// v2 keeps the size of v1's drawn byte. Bit 1 marks a step originally
+// recorded before weapon cycling, even after loading and saving again.
+constexpr std::uint32_t kStateFileVersion = 2;
 
 bool write_state_file(const std::filesystem::path& path, const SaveState& state) {
     std::vector<std::uint8_t> out;
@@ -1022,7 +1030,8 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
             a.io(pad.right.y);
             a.io(pad.buttons);
         }
-        a.io(step.drawn);
+        std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0);
+        a.io(flags);
     }
     std::uint64_t fingerprint = state.fingerprint;
     a.io(fingerprint);
@@ -1045,7 +1054,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
         a.io(magic);
         std::uint32_t version = 0;
         a.io(version);
-        if (std::string(magic.data(), 8) != "DW4STATE" || version != kStateFileVersion) return std::nullopt;
+        if (std::string(magic.data(), 8) != "DW4STATE" || version < 1 || version > kStateFileVersion) return std::nullopt;
         SaveState state;
         std::vector<std::uint8_t> snapshot;
         a.io(snapshot);
@@ -1064,7 +1073,10 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
                 a.io(pad.right.y);
                 a.io(pad.buttons);
             }
-            a.io(step.drawn);
+            std::uint8_t flags = 0;
+            a.io(flags);
+            step.drawn = (flags & 1) != 0;
+            step.legacy_controls = version == 1 || (flags & 2) != 0;
         }
         a.io(state.fingerprint);
         std::int32_t frame = 0;
@@ -2283,6 +2295,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // menu's third entry "Online" opens them), the F1 Online tab, the test
         // run's script (--online-ui).
         dw4::game::OnlineUiState online_ui;
+        online_ui.chat_font = body_font;
         dw4::game::TitleEntry title_entry; // the title menu's third entry in the picture
         dw4::game::TitleOnline title_online;
         bool title_online_shown = false; // the screens over the title (the last frame)
@@ -2631,7 +2644,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto replay_started = std::chrono::steady_clock::now();
             std::chrono::steady_clock::duration audio_time{};
             for (const auto& step : state.inputs) {
-                engine.step(step.pads);
+                engine.step(step.pads, step.legacy_controls);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     sound->render(scratch.data(), std::size_t(step_samples(engine.frame()))); // music position
@@ -5660,6 +5673,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // game (the LAN page below, --host / --join) shows the
                         // LAN page instead: online play and LAN never together.
                         online_tab_now = true;
+                        const bool online_font = body_font && (lobby || online || online_ui.chat.active);
+                        if (online_font) ImGui::PushFont(body_font, 16.0f);
                         if (net.active() || net.in_lobby()) {
                             ImGui::SeparatorText(dw4::game::lan::kTitle);
                             dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
@@ -5682,6 +5697,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // P2: the Party section above it (the chat design 6).
                         if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
                         if (online_ui.chat.active) dw4::game::draw_chat_section(online_ui);
+                        if (online_font) ImGui::PopFont();
                         // The LAN page under the online screens (offline): a
                         // header, closed until opened (DW4_MENU_EXPAND opens it,
                         // DW4_MENU_SECTION=LAN opens it and scrolls to it).
@@ -6269,21 +6285,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 // The online chat's box and input line (left, above player 1's
                 // status panel) and the /notice (centred, over everything), in
-                // the game's font (chat_overlay.hpp). Presentation only.
+                // the online screens' font (chat_overlay.hpp). Presentation only.
                 if (online) {
                     const auto& session = online->session();
                     const bool scene = dw4::game::OverheadLabels::hidden(engine, false) || title_driver.covering();
                     chat_overlay.set_lower_chat(dw4::game::screen2_chat_shown());
-                    chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), dw4::game::game_font(engine), settings,
-                                      scene, steady_seconds());
-                    chat_overlay.draw_notice(session.chat_log(), dw4::game::game_font(engine), steady_seconds());
+                    chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), body_font, settings, scene, steady_seconds());
+                    chat_overlay.draw_notice(session.chat_log(), body_font, steady_seconds());
                 }
 #ifdef DW4_ONLINE_DEV
                 // (Dev builds: DW4_CHAT_PREVIEW=idle|typing|notice|faded draws the box
                 // with sample lines without a session, for the placement's
                 // hidden screenshots; the game state never sees it.)
                 else if (const char* preview = std::getenv("DW4_CHAT_PREVIEW"))
-                    chat_overlay.preview(preview, dw4::game::game_font(engine), settings, steady_seconds());
+                    chat_overlay.preview(preview, body_font, settings, steady_seconds());
 #endif
                 // Achievement notices, top right.
                 while (!toasts.empty() && std::chrono::steady_clock::now() > toasts.front().until) toasts.pop_front();

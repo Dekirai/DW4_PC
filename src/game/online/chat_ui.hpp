@@ -11,6 +11,7 @@
 
 #include "chat.hpp"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -19,6 +20,27 @@
 #include <vector>
 
 namespace dw4::game::online::chat {
+
+// On the wire, in the input line and in moderation logs these are ordinary
+// chat characters. Only the displayed message packs a code to one cell so
+// even a long word wraps between emotes. No font or OS emoji dependency.
+enum class Face { smile, laugh, wink, love, sad, wow, angry, cool };
+struct Emote {
+    Face face;
+    const char* name;
+    std::string_view code;
+};
+inline constexpr std::array<Emote, 8> kEmotes{{
+    {Face::smile, "Smile", ":smile:"}, {Face::laugh, "Laugh", ":laugh:"},
+    {Face::wink, "Wink", ":wink:"},    {Face::love, "Love", ":love:"},
+    {Face::sad, "Sad", ":sad:"},       {Face::wow, "Wow", ":wow:"},
+    {Face::angry, "Angry", ":angry:"}, {Face::cool, "Cool", ":cool:"},
+}};
+inline constexpr char32_t kFirstEmote = 0xE000; // outside the chat alphabet
+constexpr const Emote* emote_at(char32_t c) {
+    return c >= kFirstEmote && c - kFirstEmote < kEmotes.size() ? &kEmotes[c - kFirstEmote] : nullptr;
+}
+std::u32string emote_text(std::u32string_view text);
 
 // ---- The input line (T opens it, keypad '/' opens it with "/", Enter sends,
 // Esc closes and keeps the text, Up / Down the last 20 sent lines).
@@ -39,6 +61,7 @@ public:
     // Typed text at the cursor: only characters the game font draws, up to
     // kMaxChars; returns how many characters were refused.
     std::size_t insert(std::string_view utf8);
+    bool insert_emote(std::size_t index); // one complete code or no change
     void backspace();
     void erase(); // Delete
     void left();

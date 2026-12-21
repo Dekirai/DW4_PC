@@ -565,6 +565,10 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             // the slot, 0.2.6) keeps the players alive.
             if (model->is_player && god_for(model->index) && to_int(arg(0)) < 0) return {};
             model->hp = std::clamp(model->hp + to_int(arg(0)), 0, std::max(model->max_hp, model->hp + to_int(arg(0))));
+            // The hit script selects SQ_DDMG before BLTcalcEXPUp. At zero
+            // HP that sequence clears the icon in status_sequence_check.
+            if (port_events_enabled() && context && model->hp == 0 && model->status && model->status->timer[10] != 0)
+                context->crowned_on_hit = true;
             // 8030B6EC publishes a player's HP to its game RAM row.
             if (model->is_player)
                 if (auto* sys = get<GameSystem>()) sys->players[std::size_t(std::clamp(model->index, 0, 3))].hp = model->hp;
@@ -682,7 +686,15 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* sys = get<GameSystem>();
         if (!model || !sys || !context) return number(0);
         const int killer = context->shooter_name.starts_with('p') ? context->shooter : -1;
-        if (port_events_enabled()) port_event({PortEvent::Kind::enemy_defeated, killer, model->record, 0, model->info_name});
+        if (port_events_enabled()) {
+            // The original enemy's RARITY selects the crown (i_rareicon,
+            // SETRAREICON). Its status may already be clear at 0 HP. A
+            // script can also set that status independently of the record.
+            const auto* db = get<DatabaseManager>();
+            const bool crowned = context->crowned_on_hit || (model->status && model->status->timer[10] != 0) ||
+                                 (db && db->number("enemy", model->record, "RARITY").value_or(0) > 0);
+            port_event({PortEvent::Kind::enemy_defeated, killer, model->record, crowned ? 1 : 0, model->info_name});
+        }
         const int gain = sys->experience_up(*this, killer, model->record);
         return number(gain);
     }

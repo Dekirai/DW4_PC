@@ -102,6 +102,7 @@ struct Row {
     // The hint bar's words for A (action / entry rows; default: the row's
     // label) and for a row's own B (default: "Close").
     std::string ok_hint, back_hint;
+    std::u32string chat_text; // display cells for chat rows with inline emotes
 
     NavRow nav() const;
 };

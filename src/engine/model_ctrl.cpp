@@ -1434,6 +1434,18 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             finish();
             return;
         }
+        // Gameplay only. A fresh D-pad press outside a panel changes the
+        // hand without interrupting movement, attacks or a button chord.
+        if ((trigger == dw4::pad_button::left || trigger == dw4::pad_button::right) && pad.buttons.held == trigger &&
+            (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && !engine.legacy_controls()) {
+            if (auto* windows = engine.get<SubWindowManager>()) {
+                const bool changed = windows->cycle_weapon(engine, ram.index, trigger == dw4::pad_button::right);
+                Packet sound;
+                sound.strings.emplace_back(changed ? "CURSOR_MOVE" : "CURSOR_NG");
+                const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index));
+                messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
+            }
+        }
         if (has_panel && (trigger & dw4::pad_button::y)) {
             if (!panel("GENEEMGHEAL").bools.empty()) ram.panel_open = true;
             finish();
@@ -1493,7 +1505,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
         // CURSOR_NG while a panel of any player runs (NDMWPANEL ISRUN, row -1).
         if (start_alone && messenger.count("SUBWND", std::nullopt, -1)) {
             Packet run;
-            // (Online outside the hub stages the window is the member's own:
+            // (Online in a group outside the hub stages the window is the member's own:
             // only its own quick panel refuses it, SEAMLESS.md 5.3.)
             messenger.send(engine, "NDMWPANEL", std::nullopt, engine.scenes_scoped() ? ram.index : -1, "ISRUN", run);
             if (!run.bools.empty() && run.bools[0]) {

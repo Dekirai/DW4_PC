@@ -77,6 +77,7 @@ public:
     bool restore(std::span<const std::uint8_t> snapshot) override;
     void set_replay(bool on) override;
     void start_online(int own_slot, std::uint8_t present) override;
+    void set_equip_any(int slot, bool enabled) override;
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
     void set_barrier(const wire::BarrierOk& decision) override;

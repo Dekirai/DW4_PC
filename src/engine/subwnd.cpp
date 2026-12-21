@@ -73,19 +73,42 @@ Window& add_status_page(Window& parent, Engine& engine, int mode) {
 // The slot windows' +128: weapons need the species bit in SOUBI and the
 // SKILL level, boards and accessories the player LEVEL.
 static bool can_equip_device(Engine& engine, const GameSystem::PlayerSlot* p, int device, bool weapon) {
-    auto* db = engine.get<DatabaseManager>();
     const auto* d = p ? p->device(device) : nullptr;
-    if (!d || !db) return false;
-    const char* table = device_table(*d);
-    if (weapon) {
-        const int species = p->stats.species;
-        const std::uint32_t soubi = std::uint32_t(db->number(table, d->record, "SOUBI").value_or(0));
-        const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
-        const int skill = db->number(table, d->record, "SKILL").value_or(0);
-        const int level = skill >= 0 && skill < int(p->stats.skill.size()) ? p->stats.skill[std::size_t(skill)] : 0;
-        return fits && level >= db->number(table, d->record, "SKILLPOINT").value_or(0);
+    if (!d || (weapon ? d->type != 0 : d->type != 1 && d->type != 2)) return false;
+    return meets_equipment_requirements(engine, *p, *d);
+}
+
+bool meets_equipment_requirements(Engine& engine, const GameSystem::PlayerSlot& p, const ItemDevice& d) {
+    auto* db = engine.get<DatabaseManager>();
+    if (!db || d.type < 0 || d.type > 2 || DeviceList::unknown(d)) return false;
+    const char* table = device_table(d);
+    // Every peer evaluates this for the actual wearer, including remote players.
+    // Neither a character save nor the local view slot can grant permission.
+    const auto& rules = engine.online();
+    if (rules.enabled && rules.equip_any) {
+        const auto* sys = engine.get<GameSystem>();
+        for (std::size_t slot = 0; sys && slot < sys->players.size(); ++slot)
+            if (&sys->players[slot] == &p && (rules.present & rules.equip_any & (1u << slot)))
+                return db->number(table, d.record, d.type == 0 ? "SOUBI" : "LVPOINT").has_value();
     }
-    return p->stats.level >= db->number(table, d->record, "LVPOINT").value_or(0);
+    if (d.type == 0) {
+        const int species = p.stats.species;
+        const std::uint32_t soubi = std::uint32_t(db->number(table, d.record, "SOUBI").value_or(0));
+        const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
+        const int skill = db->number(table, d.record, "SKILL").value_or(0);
+        const int level = skill >= 0 && skill < int(p.stats.skill.size()) ? p.stats.skill[std::size_t(skill)] : 0;
+        return fits && level >= db->number(table, d.record, "SKILLPOINT").value_or(0);
+    }
+    return p.stats.level >= db->number(table, d.record, "LVPOINT").value_or(0);
+}
+
+// Chips stay in the folder while installed. Releasing them needs no free
+// device slots, even when changing weapons with a full folder.
+static void release_chips(GameSystem::PlayerSlot& p, std::vector<int>& pockets) {
+    for (int& entry : pockets) {
+        if (entry >= 0 && entry < int(p.devices.size())) p.devices[std::size_t(entry)].flag = false;
+        entry = -1;
+    }
 }
 
 // Select00 (80390730): Equipment / Folder / Skill.
@@ -570,11 +593,7 @@ struct SlotWindow : Window {
     }
     void clear_pockets(Engine& engine) {
         auto* p = player_slot(engine);
-        if (!p || !pockets(*p)) return;
-        for (int& entry : *pockets(*p)) {
-            if (entry >= 0 && entry < int(p->devices.size())) p->devices[std::size_t(entry)].flag = false;
-            entry = -1;
-        }
+        if (p && pockets(*p)) release_chips(*p, *pockets(*p));
     }
     void preview_pocket(Engine& engine, int arg) {
         auto* p = player_slot(engine);
@@ -1109,6 +1128,41 @@ bool SubWindowManager::window_open() const {
     return false;
 }
 
+bool SubWindowManager::cycle_weapon(Engine& engine, int slot, bool next) {
+    auto* sys = engine.get<GameSystem>();
+    if (!sys || slot < 0 || slot >= 4 || shared_window_open() || own_window_open(slot)) return false;
+    auto& p = sys->players[std::size_t(slot)];
+    auto& sockets = p.power_socket;
+    if (!p.joined || p.hp <= 0 || sockets.size() != 3) return false;
+
+    // Socket 1 is always the hand. Rotate the device indices, leaving gaps
+    // and unusable weapons in place. The reverse order undoes that rotation.
+    auto equipped = [&](int index) {
+        const auto* d = p.device(index);
+        return d && d->flag && d->type == 0 && !subwnd::DeviceList::unknown(*d);
+    };
+    // Eligibility applies to the new hand. Stored equipment may outlive
+    // e.g. a staff override, in which case switching away must still work.
+    if (!equipped(sockets[0])) return false;
+    std::size_t previous = 0;
+    for (std::size_t i = 1; i < sockets.size(); ++i) {
+        const std::size_t other = next ? i : sockets.size() - i;
+        const int index = sockets[other];
+        if (index == sockets[previous] || !equipped(index) || !subwnd::can_equip_device(engine, &p, index, true)) continue;
+        std::swap(sockets[previous], sockets[other]);
+        previous = other;
+    }
+    if (!previous) return false;
+
+    const auto before = p.weapons[0];
+    subwnd::release_chips(p, p.power_pocket);
+    sys->recalc_player(engine, slot);
+    load_hand_weapons(engine, slot, before);
+    sys->change_hp(engine, slot, 0);
+    sys->change_mp(engine, slot, 0);
+    return true;
+}
+
 bool SubWindowManager::own_status_covers_world(int slot) const {
     if (!own_window_open(slot)) return false;
     const auto& window = own_[std::size_t(slot)].window;
@@ -1170,24 +1224,27 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
         for (int i = 0; i < 11; ++i)
             if (name == programs[i]) program = i;
         const int player = packet.integer(0, 0);
-        // Online outside the hub stages the status window is the member's
-        // own: it opens at once, also while other members have theirs, and
+        // A solo instance uses the original pause below. Its shared window
+        // keeps JOINs pending until unfreeze (Engine::membership_safe).
+        // In a group outside the hub stages the window is the member's own:
+        // it opens at once, also while other members have theirs, and
         // pauses nothing. Only the member's player stops taking its pad (what
         // the original's MODELCTRL freeze kept from the window's buttons; it
         // keeps its control, Engine::hold_own_input); the enemies, generators,
         // other members, timers, sounds and posted messages run on, and the
         // player can be hit (SEAMLESS.md 5.3).
         if (program == 0 && engine.scenes_scoped() && player >= 0 && player < 4 && (engine.online().present & (1u << player))) {
-            // (Only the member's player stops taking its pad: see below.)
-            auto& own = own_[std::size_t(player)];
-            if (own.running || main_.running) return true;
-            own = Program{};
-            own.program = 0;
-            own.player = player;
-            own.running = true;
-            // (Not OFCTRL: a player off control takes no hit.)
-            engine.hold_own_input(player, true, true);
-            return true;
+            if (own_window_open(player) || main_.running) return true;
+            if (engine.online().present != (1u << player)) {
+                auto& own = own_[std::size_t(player)];
+                own = Program{};
+                own.program = 0;
+                own.player = player;
+                own.running = true;
+                // (Not OFCTRL: a player off control takes no hit.)
+                engine.hold_own_input(player, true, true);
+                return true;
+            }
         }
         if (main_.running) return true;
         main_.program = program;
@@ -1373,6 +1430,14 @@ void SubWindowManager::update(Engine& engine) {
             messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", music);
         }
         ++main_.state;
+    }
+    // A disconnected solo owner has no leader to close START for it. Let
+    // the queued LEAVE (and any waiting JOIN) reach a safe step. A forced
+    // close skips StatusCtrl00's normal DISPON, so restore those layers too.
+    if (main_.program == 0 && engine.scenes_scoped() && main_.window && main_.window->state < 2 &&
+        main_.player >= 0 && main_.player < 4 && (engine.online().leaving & (1u << main_.player))) {
+        main_.window->layers(engine, true);
+        main_.window->next_state(2);
     }
     if (main_.window) main_.window->run(engine);
     if (main_.window && main_.window->running) return;

@@ -122,7 +122,7 @@ void staff_bytes() {
     s.online.enabled = true;
     s.online.present = 0b0011;
     s.random_wait_min = 120.0f;
-    const auto plain = encode_snapshot(s);
+    const auto plain = encode_snapshot_as(s, 45);
     // A version 44 state: the 45 bytes without the staff state and the loot
     // boxes' classic_keeper (one byte; no player slots here), under the number 44.
     const auto empty_tail = staff_bytes_of({});
@@ -135,7 +135,7 @@ void staff_bytes() {
     {
         auto old_list = s;
         old_list.classic_keeper = true; // (D14: a 44 state's presses met the keeper's old list)
-        check(encode_snapshot(from44) == encode_snapshot(old_list), "and encodes as a 45 state");
+        check(encode_snapshot(from44) == encode_snapshot(old_list), "and encodes as a current state");
     }
     // A full staff state survives the bytes.
     s.online.staff.one_hit = 0b0001;
@@ -150,7 +150,7 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 1, "the staff state and classic_keeper are the 45 part at the end");
+    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2, "staff state and keeper in 45, equipment mask in 46");
     // Its 44 form reads empty, the rest the same.
     auto old = bytes;
     old.resize(v44.size());

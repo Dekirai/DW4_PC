@@ -5,6 +5,7 @@
 #include "online/website.hpp"
 
 #include "button_prompts.hpp"
+#include "chat_draw.hpp"
 #include "menu_choices.hpp"
 
 #include "presence_data.hpp"
@@ -15,6 +16,7 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -1003,11 +1005,12 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
     }
     if (!touch) ImGui::SeparatorText("Chat");
     // The log: every line with its time; another member's line opens its card.
-    const float line_h = ImGui::GetTextLineHeightWithSpacing();
+    const ChatInk ink{ImGui::GetFont(), ImGui::GetFontSize()};
+    const float line_h = ink.px + ImGui::GetStyle().ItemSpacing.y;
     float log_h = line_h * 9 + ImGui::GetStyle().WindowPadding.y * 2;
     if (touch) {
         // (The second screen: the log takes what the controls below leave.)
-        const float controls = ImGui::GetFrameHeightWithSpacing() * (6.5f + (s.chat_card_member != 0 ? 2.5f : 0.0f));
+        const float controls = ImGui::GetFrameHeightWithSpacing() * (7.8f + (s.chat_card_member != 0 ? 2.5f : 0.0f));
         log_h = std::max(ImGui::GetContentRegionAvail().y - controls, line_h * 6);
     }
     ImGui::BeginChild("##chatlog", ImVec2(0, log_h), ImGuiChildFlags_Borders);
@@ -1018,10 +1021,11 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
     const float width = ImGui::GetContentRegionAvail().x;
     for (const auto& line : f.lines) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        const ImVec2 size = ImGui::CalcTextSize(line.text.c_str(), nullptr, false, width);
+        const float height = line.rich.empty() ? ink.font->CalcTextSizeA(ink.px, FLT_MAX, width, line.text.c_str()).y
+                                               : ink.block(line.rich, width);
         ImGui::PushID(int(line.seq & 0x7FFFFFFF));
         if (line.card) {
-            if (ImGui::Selectable("##chatline", s.chat_card_member == line.sender, ImGuiSelectableFlags_None, ImVec2(width, size.y))) {
+            if (ImGui::Selectable("##chatline", s.chat_card_member == line.sender, ImGuiSelectableFlags_None, ImVec2(width, height))) {
                 const bool same = s.chat_card_member == line.sender;
                 s.chat_card_member = same ? 0 : line.sender;
                 s.chat_card_name = line.sender_name;
@@ -1029,10 +1033,13 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
                 s.chat_card_focus = !same;
             }
         } else {
-            ImGui::Dummy(ImVec2(width, size.y));
+            ImGui::Dummy(ImVec2(width, height));
         }
-        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), at, ImGui::ColorConvertFloat4ToU32(chat_colour(line.colour)),
-                                            line.text.c_str(), nullptr, width);
+        if (ImGui::IsItemVisible()) {
+            const auto colour = ImGui::ColorConvertFloat4ToU32(chat_colour(line.colour));
+            if (line.rich.empty()) ImGui::GetWindowDrawList()->AddText(ink.font, ink.px, at, colour, line.text.c_str(), nullptr, width);
+            else ink.block(line.rich, width, ImGui::GetWindowDrawList(), at, colour);
+        }
         ImGui::PopID();
     }
     if (stick) ImGui::SetScrollHereY(1.0f);
@@ -1147,6 +1154,27 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
         chat_send(s, s.chat_write);
         s.chat_write[0] = 0;
         if (entered) s.chat_write_focus = true;
+    }
+    // Like quick phrases, each button sends once and leaves the draft alone.
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float gap = ImGui::GetStyle().ItemSpacing.x;
+    const float frame = ImGui::GetFrameHeight();
+    const float label = ImGui::CalcTextSize("Send emote").x + gap;
+    const auto columns = available + gap >= (frame + gap) * chat::kEmotes.size() ? chat::kEmotes.size() : chat::kEmotes.size() / 2;
+    const bool inline_label = available + gap - label >= (frame + gap) * chat::kEmotes.size();
+    const float space = (available + gap - (inline_label ? label : 0)) / float(columns) - gap;
+    const float side = std::clamp(std::floor(space), frame, frame * 1.25f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Send emote");
+    for (std::size_t i = 0; i < chat::kEmotes.size(); ++i) {
+        const auto& emote = chat::kEmotes[i];
+        if (inline_label || i % columns != 0) ImGui::SameLine();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::PushID(emote.name);
+        if (ImGui::Button("##emote", ImVec2(side, side))) chat_send(s, std::string(emote.code));
+        draw_chat_emote(ImGui::GetWindowDrawList(), emote.face, {at.x + side * 0.5f, at.y + side * 0.5f}, side * 0.8f, 1);
+        if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) ImGui::SetTooltip("Send %s  %s", emote.name, emote.code.data());
+        ImGui::PopID();
     }
     // The quick phrases (16, [chat] phrase1..16): one press sends one into the channel.
     if (touch) {

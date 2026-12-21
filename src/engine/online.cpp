@@ -325,6 +325,12 @@ constexpr const char* kPanelAt[4] = {"V<-260,-160,0>", "V<-110,-160,0>", "V<40,-
 // ---------------------------------------------------------------------------
 // Rules and predicates
 // ---------------------------------------------------------------------------
+void Engine::set_equip_any(int slot, bool enabled) {
+    if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
+    if (enabled) online_.equip_any |= bit(slot);
+    else online_.equip_any &= std::uint8_t(~bit(slot));
+}
+
 void Engine::set_online(const OnlineRules& rules) {
     if (rules.enabled && !counted_online_) {
         if (detail::g_live_engines > 1)
@@ -337,6 +343,7 @@ void Engine::set_online(const OnlineRules& rules) {
     }
     const OnlineRules before = online_;
     online_ = rules;
+    online_.equip_any &= online_.enabled ? online_.present : std::uint8_t(0);
     // (Round J's review: the Lua collector counts strings per content online
     // only; offline it stays as before, the rule "offline bit-identical".)
     if (lua_) lua_->set_strings_by_content(online_.enabled);
@@ -570,6 +577,7 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
     // its slot still has, on every engine at the JOIN's step.)
     staff_join_purge(slot);
     online_.present |= bit(slot);
+    online_.equip_any &= std::uint8_t(~bit(slot));
     online_.leaving &= std::uint8_t(~bit(slot));
     membership_changed(before);
     if (player.digimon.empty()) player.digimon = "p_agumon";
@@ -652,6 +660,7 @@ void Engine::despawn_player(int slot) {
     }
     personal_[std::size_t(slot)].reset();
     online_.present &= std::uint8_t(~bit(slot));
+    online_.equip_any &= online_.present;
     online_.leaving &= std::uint8_t(~bit(slot));
 }
 
@@ -739,6 +748,7 @@ bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
     const std::uint8_t earlier = pending_fork_ ? pending_fork_->other : std::uint8_t(0);
     pending_fork_ = PendingFork{leavers, kept, std::uint8_t((take ? stayers : leavers) | earlier), child, kind == ForkKind::in_stage, take};
     online_.present = take ? leavers : stayers;
+    online_.equip_any &= online_.present;
     return take;
 }
 
@@ -865,6 +875,7 @@ void Engine::apply_barrier() {
     // came back to the relay as moved, 026_SECURITY_carry.md.)
     rules.staff = barrier_staff(origin, rules.present, b.story_mode == StoryMode::replace);
     online_ = rules;
+    online_.equip_any &= online_.present;
     // (The stage's boxes were cleared with the module reset: every member's
     // box camera starts with SETBOXCAMERA's first run.)
     membership_changed(OnlineRules{});
@@ -921,6 +932,7 @@ std::uint64_t Engine::net_fingerprint() {
     h.value(online_.present);
     h.value(online_.leaving);
     h.value(online_.boss_lock);
+    if (online_.equip_any) h.value(online_.equip_any);
     // (0.2.6, the GM tools: the staff state, only once there is one, so a
     // session without staff ops hashes as before.)
     if (const auto& staff = online_.staff; !staff.empty()) {

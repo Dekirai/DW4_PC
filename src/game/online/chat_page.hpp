@@ -40,6 +40,7 @@ struct PageFilter {
 struct PageLine {
     std::uint64_t seq = 0;
     std::string text;           // "18:42 kim: hello"
+    std::u32string rich;        // display cells for a line with emotes, otherwise empty
     std::uint32_t colour = 0;   // line_colour (0xRRGGBBAA)
     std::uint32_t sender = 0;   // the sender's member id (0: none)
     std::string sender_name;

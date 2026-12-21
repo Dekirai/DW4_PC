@@ -596,7 +596,7 @@ level, that panel's player's EXP still needed (the status window's rule:
 `----` at level 999). Presentation only: `present_scene` inserts the lines
 into a copy of the presented list right after each panel's level digits
 (`NumberCtrlManager::geometry_node("lvnm", slot)`), in the game's NORMAL font
-(`game_font.hpp`, shared with the chat overlay), never into the engine's list.
+(`game_font.hpp`), never into the engine's list.
 Play: `settings.ini [hud] next_level` (`next_level_mode.hpp`; online by
 default, F1 > Display "Next level in the HUD"; the row is locked when the
 font lacks a glyph of the line, `NextLevelHud::known_missing`, checked every
@@ -604,7 +604,7 @@ picture). Test runs: `DW4_NEXT_LEVEL=off|online|everywhere` (default off, so
 the reference pictures stay); `DW4_DRAW_DUMP` lists the engine's list,
 without the lines.
 
-### Online chat (PC keys, box, notice)
+### Online chat (PC keys, box, emotes, notice)
 
 `chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no
 title screen, `settings.ini [chat] key` (T) opens the input line and keypad
@@ -614,13 +614,21 @@ is not called, so the sealed record holds neutral pads, a normal input), and
 when it closes `HostView::pad_latch` waits until every key is up, so the
 Enter that sent a line never presses A. The rules without SDL or ImGui are
 in `online/chat_ui.hpp` (`InputLine`, `box_view`: wrap, fade, the channel
-filter, scrolling; `Unread`; `NoticeQueue`), tested by `chat_tests`. The box
-and the `/notice` draw on ImGui's draw lists in the game's NORMAL font
-(`GameText`: the font atlas as an own texture, `overlay_text` in
-`game_font.hpp`; NORMAL lacks `/` and `;`, which the chat allows, so
-`overlay_text` composes them from `|`, `:` and `,`; `hud_next_level_tests`
-checks every chat character against the real font). Presentation only: the
-engine, the sealed record and the fingerprints never see it. Dev builds:
+filter, scrolling, `Unread` and `NoticeQueue`), tested by `chat_tests`. Since
+0.2.8 the box, notice and online screens use the same scalable UI font.
+Windows prefers Segoe UI Semibold, Android Roboto Medium. Both fall back
+to ImGui's scalable font. The text size setting still scales the HUD box.
+The engine, sealed record and fingerprints never see the display changes.
+
+While typing, Ctrl+1 through Ctrl+8 insert `:smile:`, `:laugh:`, `:wink:`,
+`:love:`, `:sad:`, `:wow:`, `:angry:` and `:cool:` in that order. The
+F1 and touch chat's **Send emote** buttons and the console menu's
+**Online > Chat > Emotes** page send one face into the selected channel
+and preserve the draft. The codes are plain text for history, filtering,
+reports and the relay's character limit. `chat::emote_text` collapses a
+recognised code in a player's message to one display cell before wrapping.
+`ChatInk` in `chat_draw.hpp` measures and draws the face inline. Names,
+admin notices and relay replies stay literal. In dev builds
 `DW4_CHAT_PREVIEW=idle|typing|notice|faded` draws the box with sample lines
 without a session (the placement's hidden screenshots).
 
@@ -633,7 +641,8 @@ are `draw_chat_section` (online_ui.cpp: the PC's F1 Online tab, and with
 `DW4_CHAT_PREVIEW=page|page_card|page_keys|page_phrases|page_party` fills them with
 `chat::sample_log` without a session (with `DW4_OPEN_MENU=1
 DW4_MENU_TAB=Online`, the console menu's `DW4_MENU_PAGE=online/chat#chat.write`
-and `DW4_MENU_DIALOG=keys:chat.write`, or `DW4_SCREEN2_OVERLAY=1
+and `DW4_MENU_DIALOG=keys:chat.write`, `DW4_MENU_PAGE=online/chat/emotes#chat.emote.1`
+for the picker, or `DW4_SCREEN2_OVERLAY=1
 DW4_SCREEN2_TAB=chat`). The party's pages (P2: `draw_party_section`, the
 console menu's `online/party`) take `page_party`: a party of three the
 player leads (one member offline), an open invite and an invite sent;
@@ -968,9 +977,9 @@ make no PDB; a build with one (RelWithDebInfo) names the PDB's absolute path.
 
 The game's release zip is `DW4_PC-<version>-windows-x64.zip`; the release
 number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
-the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7), the game's own version
+the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7, 0.2.8), the game's own version
 stays the CMake project version (0.46.0, 0.47.0, 0.48.0, 0.49.0, 0.50.0, 0.51.0,
-0.51.1).
+0.51.1, 0.52.0).
 `cmake --install` produces exactly its layout:
 
 | Path | From |

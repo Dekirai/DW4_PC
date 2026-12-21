@@ -3,8 +3,8 @@
 // The online chat on the PC (release 0.2.6, the chat design 3, 5.1, 5.2,
 // 5.5): the keys (T opens the input line, keypad '/' opens it with "/",
 // Enter sends, Esc closes, Up / Down the history, Tab, PageUp / PageDown and
-// the wheel scroll), the box and the /notice in the game's own font
-// (GameText: the NORMAL font's glyph quads on ImGui's draw lists).
+// the wheel scroll, Ctrl+1..8 insert an emote), the box and the /notice
+// in the online screens' scalable font.
 //
 // Presentation only, after the step: nothing here reaches the engine, the
 // sealed record or the fingerprints. While the line is open the keys are the
@@ -22,44 +22,13 @@
 #include <string>
 #include <string_view>
 
-struct ImDrawList;
-
-namespace dw4::engine {
-struct FontImage;
-}
+struct ImFont;
 
 namespace dw4::game {
 struct Settings;
 namespace online {
 class Session;
 }
-
-// The game font on ImGui's draw lists: the NORMAL font's atlas as an own
-// texture (decoded from the disc once per font), the quads of
-// engine::layout_text. Never a foreign font: a missing glyph draws nothing.
-class GameText {
-public:
-    // The atlas is uploaded (once per font); false without a GL context or font data.
-    bool ready(const engine::FontImage& font);
-    // In font units: the height from the lowest glyph foot to the highest top,
-    // a line's width (layout_text's ink width).
-    float height() const { return ascent_ - descent_; }
-    float width(std::u16string_view text) const;
-    // A line with its upper edge at `top` (pixels), `scale` pixels a font
-    // unit, RGBA (0xRRGGBBAA) times alpha, with a dark outline; the first
-    // `split` characters in `rgba_split` (a sender's name).
-    void draw(ImDrawList* draw, std::u16string_view text, float x, float top, float scale, std::uint32_t rgba, float alpha,
-              bool outline = true, std::size_t split = 0, std::uint32_t rgba_split = 0) const;
-
-private:
-    const engine::FontImage* font_ = nullptr;
-    const void* image_ = nullptr;
-    unsigned texture_ = 0;
-    bool failed_ = false;
-    float ascent_ = 0, descent_ = 0;
-};
-
-std::u16string to_u16(std::u32string_view text);
 
 class ChatOverlay {
 public:
@@ -78,10 +47,10 @@ public:
     }
     // The box (and the input line while typing) on the background of ImGui's
     // windows; `hide`: a movie or a story scene (with [chat] hide_in_scenes).
-    void draw(const online::chat::Log& log, const std::string& label, const engine::FontImage* font, const Settings& settings, bool hide,
+    void draw(const online::chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
               double now);
     // The /notice, centred over everything (also the F1 menu).
-    void draw_notice(const online::chat::Log& log, const engine::FontImage* font, double now);
+    void draw_notice(const online::chat::Log& log, ImFont* font, double now);
     const online::chat::InputLine& line() const { return line_; }
     // CH4: the lower screen (or the overlay) shows the Chat tab: with
     // [chat] box=auto the box shows new lines only, briefly.
@@ -89,7 +58,7 @@ public:
 #ifdef DW4_ONLINE_DEV
     // Dev builds (DW4_CHAT_PREVIEW=idle|typing|notice|faded): the box with sample
     // lines and no session, for the placement's hidden screenshots.
-    void preview(std::string_view mode, const engine::FontImage* font, const Settings& settings, double now);
+    void preview(std::string_view mode, ImFont* font, const Settings& settings, double now);
 #endif
 
 private:
@@ -101,14 +70,13 @@ private:
     online::chat::InputLine line_;
     online::chat::Unread unread_;
     online::chat::NoticeQueue notices_;
-    GameText text_;
     std::size_t scroll_ = 0;
     std::size_t page_ = 6;      // the rows the box showed last (PageUp / PageDown)
     std::uint64_t last_seq_ = 0; // the log's newest line when the box drew last
     const void* log_ = nullptr;  // the log the box drew last (a new session's starts afresh)
     bool closed_ = false;
     bool swallow_ = false; // the opening key's own text (same pass)
-    bool logged_font_ = false;
+    double full_until_ = 0; // a shortcut could not fit the complete code
     bool lower_chat_ = false;
 };
 

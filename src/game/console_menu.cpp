@@ -1,4 +1,5 @@
 #include "console_internal.hpp"
+#include "chat_draw.hpp"
 
 #include "host_view.hpp"
 #include "pad_family.hpp"
@@ -991,7 +992,8 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             return g;
         }
         g.label_w = inner;
-        g.label_h = ink.size(16, break_paths(ink, 16, r.label, inner), inner).y;
+        g.label_h = r.chat_text.empty() ? ink.size(16, break_paths(ink, 16, r.label, inner), inner).y
+                                        : ChatInk{ink.font, ink.u(16)}.block(r.chat_text, inner);
         for (const auto& line : r.extra) g.extra_h += ink.u(2) + ink.size(16, break_paths(ink, 16, line.text, inner), inner).y;
         int lines = 0;
         glyph_spots(ink, r, inner, &lines);
@@ -1026,7 +1028,8 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
         g.label_w = inner - (r.kind == RowKind::link ? ink.u(28) : 0);
         if (r.kind == RowKind::entry && (!r.right.empty() || r.progress >= 0)) g.label_w -= ink.u(120);
     }
-    g.label_h = ink.size(19, r.label, g.label_w).y;
+    g.label_h = r.chat_text.empty() ? ink.size(19, r.label, g.label_w).y
+                                    : ChatInk{ink.font, ink.u(19)}.block(r.chat_text, g.label_w);
     if (!r.desc.empty()) g.desc_h = ink.u(3) + ink.size(15, r.desc, g.label_w).y;
     for (const auto& line : r.extra) g.extra_h += ink.u(3) + ink.size(15, line.text, g.label_w).y;
     if (!r.locked.empty()) g.locked_h = ink.u(3) + ink.size(15, r.locked, g.label_w).y;
@@ -1456,7 +1459,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 continue;
             }
             // (A path wider than the row: broken after its separators.)
-            ink.text(16, tx, y0 + U(6), tone_colour(r.tone), break_paths(ink, 16, r.label, g.label_w), g.label_w);
+            if (r.chat_text.empty()) ink.text(16, tx, y0 + U(6), tone_colour(r.tone), break_paths(ink, 16, r.label, g.label_w), g.label_w);
+            else ChatInk{ink.font, U(16)}.block(r.chat_text, g.label_w, ink.dl, {tx, y0 + U(6)}, tone_colour(r.tone));
             float ey = y0 + U(6) + g.label_h;
             for (const auto& line : r.extra) {
                 ey += U(2);
@@ -1511,7 +1515,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             const float block = g.label_h + g.desc_h + g.extra_h + g.locked_h + g.badge_h;
             cy = y0 + std::max(U(10), (g.h - block) * 0.5f);
         }
-        ink.text(19, tx, cy, label_col, r.label, g.label_w);
+        if (r.chat_text.empty()) ink.text(19, tx, cy, label_col, r.label, g.label_w);
+        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {tx, cy}, label_col);
         float ly = cy + g.label_h;
         if (!r.desc.empty()) {
             ly += U(3);

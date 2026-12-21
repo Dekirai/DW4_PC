@@ -759,6 +759,8 @@ void status_panel(Window& parent, Engine& engine, int player, bool shop);
 Window& add_status_page(Window& parent, Engine& engine, int mode);
 // beNDMWStatusCtrlEquip (subwnd.cpp); mode 1 is the Digi-Lab's variant.
 Window& add_equip_page(Window& parent, Engine& engine, int mode);
+// The same requirements for the equipment page and the shop's inventory preview.
+bool meets_equipment_requirements(Engine& engine, const GameSystem::PlayerSlot& player, const ItemDevice& device);
 // Port (the pause Device Folder's quick equip, subwnd.cpp): whether the
 // player may use the folder device (a weapon by its form and skill, a board
 // or an accessory by the level: the slot windows' rule, their +128), and the

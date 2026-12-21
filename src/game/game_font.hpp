@@ -3,8 +3,8 @@
 // The game's own text font for lines the port adds in the game's look
 // (presentation only): font00 "NORMAL" of bectext.igb, the font of every menu
 // and dialog and of the HUD's quick panels. The HUD's "Next LV" line
-// (hud_next_level.hpp) draws it in the scene's draw list; the chat overlay
-// shares it (026_PLAN.md 1.7). Nothing here reads or changes the simulation:
+// (hud_next_level.hpp) draws it in the scene's draw list.
+// Nothing here reads or changes the simulation:
 // the font is the TEXTCTL manager's, loaded once from the disc.
 
 #include "dw4/engine/managers.hpp"
@@ -30,8 +30,7 @@ std::optional<char16_t> missing_glyph(const engine::FontImage& font, std::u16str
 // units): the right edge of its last glyph.
 float text_width(const engine::FontImage& font, std::u16string_view text);
 
-// One line for the overlays that draw the game font on ImGui's draw lists
-// (the chat box, the /notice; chat_overlay.hpp): the glyph quads on one pen
+// One line for overlays drawn in the game font: the glyph quads on one pen
 // as layout_text lays a single line (x0 = pen + x offset, the glyph on the
 // pen's y 0), plus two characters the chat allows and NORMAL lacks, composed
 // from the font's own glyphs: '/' is the '|' stroke sheared, ';' is the

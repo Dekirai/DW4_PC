@@ -46,6 +46,10 @@ std::vector<PageLine> page_lines(const Log& log, const PageFilter& filter) {
         PageLine p;
         p.seq = line.seq;
         p.text = (filter.timestamps ? clock_text(line.wall) + " " : std::string()) + display(line);
+        if (line.text.find(':') != std::string::npos) {
+            auto text = box_text(line, filter.timestamps, nullptr);
+            if (std::any_of(text.begin(), text.end(), emote_at)) p.rich = std::move(text);
+        }
         p.colour = line_colour(line);
         p.card = card_line(line);
         if (p.card) {
@@ -81,7 +85,7 @@ Log sample_log(double at, std::int64_t wall) {
     };
     add(C::system, 0, "", "ann joined your instance.");
     add(C::room, 5, "kim", "Anyone up for the Goblin Pass boss?", w::Chat::staff);
-    add(C::instance, 6, "ann", "On my way!", w::Chat::friend_);
+    add(C::instance, 6, "ann", "On my way! :cool:", w::Chat::friend_);
     add(C::whisper_from, 6, "ann", "Meet me at the gate.");
     add(C::whisper_to, 2, "lee", "See you there.", w::Chat::own, "ann");
     add(C::room, 2, "lee", "Thanks!", w::Chat::own);

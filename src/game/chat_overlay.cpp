@@ -1,20 +1,14 @@
 // The online chat on the PC (chat_overlay.hpp).
 #include "chat_overlay.hpp"
 
-#include "game_font.hpp"
+#include "chat_draw.hpp"
 #include "host_view.hpp"
 #include "online/session.hpp"
 #include "settings.hpp"
 
-#include "dw4/engine/managers.hpp"
-#include "dw4/textures.hpp"
-
-#include <SDL3/SDL_opengl.h>
-#include <imgui.h>
-
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
-#include <cstdio>
 #include <ctime>
 
 namespace dw4::game {
@@ -29,9 +23,9 @@ ImU32 im_colour(std::uint32_t rgba, float alpha) {
 // The box's place and size (the chat design 5.1): the window's left edge
 // (on 16:9 it starts in the bar beside the 4:3 picture), its foot at 62 % of
 // the height: above the quick panel that opens over player 1's status
-// panel, below the quest timer. Rows of 11 / 480 of the height at scale 100.
+// panel, below the quest timer. Rows of 14 / 480 of the height at scale 100.
 constexpr float kBoxFoot = 0.62f;
-constexpr float kRowOf480 = 11.0f;
+constexpr float kRowOf480 = 14.0f;
 
 // The label's colour (the channel the line goes to).
 std::uint32_t label_colour(const std::string& label) {
@@ -45,90 +39,89 @@ std::uint32_t label_colour(const std::string& label) {
 }
 } // namespace
 
-std::u16string to_u16(std::u32string_view text) {
-    std::u16string out;
-    out.reserve(text.size());
-    // (The chat's characters are all in the BMP: chat_charset.txt.)
-    for (const char32_t c : text) out.push_back(c <= 0xFFFF ? char16_t(c) : u'?');
-    return out;
-}
-
-bool GameText::ready(const engine::FontImage& font) {
-    if (!font.binding || !font.binding->image.document()) return false;
-    const void* image = &font.binding->image;
-    if (texture_ && font_ == &font && image_ == image) return true;
-    if (failed_ && font_ == &font) return false;
-    if (texture_) {
-        GLuint old = texture_;
-        glDeleteTextures(1, &old);
-        texture_ = 0;
-    }
-    font_ = &font;
-    image_ = image;
-    failed_ = true;
-    RgbaImage atlas;
-    try {
-        atlas = decode_igb_texture(*font.binding->image.document(), font.binding->image.reference());
-    } catch (const std::exception& error) {
-        std::printf("chat: the game font's atlas does not decode: %s\n", error.what());
-        return false;
-    }
-    if (atlas.width == 0 || atlas.height == 0 || atlas.rgba.size() < std::size_t(atlas.width) * atlas.height * 4) return false;
-    GLuint name = 0;
-    glGenTextures(1, &name);
-    glBindTexture(GL_TEXTURE_2D, name);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, GLsizei(atlas.width), GLsizei(atlas.height), 0, GL_RGBA, GL_UNSIGNED_BYTE, atlas.rgba.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    texture_ = name;
-    failed_ = false;
-    // (The rows' height: the chat's characters, not the font's button cells.)
-    ascent_ = descent_ = 0;
-    bool first = true;
-    for (const char32_t c : chat::charset()) {
-        const auto found = font.glyphs.find(std::uint32_t(c));
-        if (found == font.glyphs.end() || found->second.height <= 0) continue;
-        const float top = found->second.y_offset + found->second.height, foot = found->second.y_offset;
-        ascent_ = first ? top : std::max(ascent_, top);
-        descent_ = first ? foot : std::min(descent_, foot);
-        first = false;
-    }
-    if (height() <= 0) ascent_ = font.line_height > 0 ? font.line_height : 1.0f, descent_ = 0;
-    return true;
-}
-
-float GameText::width(std::u16string_view text) const {
-    // The pen's advance (a caret after a space stands after the space).
-    return font_ ? overlay_advance(*font_, text) : 0.0f;
-}
-
-void GameText::draw(ImDrawList* draw, std::u16string_view text, float x, float top, float scale, std::uint32_t rgba, float alpha,
-                    bool outline, std::size_t split, std::uint32_t rgba_split) const {
-    if (!draw || !font_ || !texture_ || text.empty() || alpha <= 0) return;
-    const TextRun run = overlay_text(*font_, text);
-    const std::size_t split_quads = run.first_quad[std::min(split, text.size())];
-    const ImTextureRef texture(ImTextureID(static_cast<std::uintptr_t>(texture_)));
-    const auto quads = [&](float dx, float dy, ImU32 first, ImU32 rest) {
-        for (std::size_t q = 0; q < run.quads.size(); ++q) {
-            const auto& quad = run.quads[q];
-            ImVec2 p[4], uv[4];
-            for (std::size_t k = 0; k < 4; ++k) {
-                p[k] = ImVec2(x + dx + quad.corner[k][0] * scale, top + dy + (ascent_ - quad.corner[k][1]) * scale);
-                uv[k] = ImVec2(quad.uv[k][0], quad.uv[k][1]);
-            }
-            draw->AddImageQuad(texture, p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], q < split_quads ? first : rest);
-        }
+// A face is a few primitives in a local square, independent of the system's
+// emoji fonts. Use the same shapes in the shortcut strip and the log.
+void draw_chat_emote(ImDrawList* draw, chat::Face face, ImVec2 centre, float side, float alpha) {
+    if (!draw || alpha <= 0 || side <= 0) return;
+    using chat::Face;
+    const auto pt = [&](float x, float y) { return ImVec2(centre.x + side * x, centre.y + side * y); };
+    const ImU32 dark = im_colour(0x231A32FFu, alpha), pink = im_colour(0xEA3860FFu, alpha), blue = im_colour(0x52C9FFFFu, alpha);
+    const float stroke = std::max(1.0f, side * 0.075f);
+    const auto dot = [&](float x, float y, float r, ImU32 colour) { draw->AddCircleFilled(pt(x, y), r * side, colour, 12); };
+    const auto line = [&](float x, float y, float xx, float yy) { draw->AddLine(pt(x, y), pt(xx, yy), dark, stroke); };
+    const auto arc = [&](float x, float y, float radius, bool below) {
+        const float pi = 3.14159265f, mid = (below ? 0.5f : 1.5f) * pi;
+        draw->PathArcTo(pt(x, y), side * radius, mid - 1.15f, mid + 1.15f, 8);
+        draw->PathStroke(dark, stroke);
     };
-    if (outline) {
-        // (A thin dark outline like the name tags'.)
-        const float o = std::max(1.0f, scale * height() / 18.0f);
-        const ImU32 dark = im_colour(0x000000FFu, alpha * 0.8f);
-        for (const auto& [dx, dy] : {std::pair{-o, 0.0f}, std::pair{o, 0.0f}, std::pair{0.0f, -o}, std::pair{0.0f, o}}) quads(dx, dy, dark, dark);
+    dot(0, 0.02f, 0.49f, dark);
+    dot(0, -0.02f, 0.45f, im_colour(face == Face::angry ? 0xFF7956FFu : 0xFFCA48FFu, alpha));
+    for (float x : {-0.17f, 0.17f}) {
+        if (face == Face::love) {
+            dot(x - 0.054f, -0.15f, 0.088f, pink);
+            dot(x + 0.054f, -0.15f, 0.088f, pink);
+            draw->AddTriangleFilled(pt(x - 0.138f, -0.13f), pt(x + 0.138f, -0.13f), pt(x, 0.04f), pink);
+        } else if (face == Face::cool) {
+            draw->AddRectFilled(pt(x - 0.145f, -0.19f), pt(x + 0.145f, 0.025f), dark, 0.06f * side);
+            draw->AddLine(pt(x - 0.09f, -0.05f), pt(x, -0.15f), blue, stroke * 0.55f);
+        } else if (face == Face::laugh || (face == Face::wink && x > 0)) {
+            arc(x, -0.04f, 0.09f, false);
+        } else {
+            dot(x, -0.085f, 0.063f, dark);
+            if (face == Face::angry) line(x * 1.7f, -0.27f, x * 0.45f, -0.14f);
+        }
     }
-    quads(0, 0, im_colour(rgba_split, alpha), im_colour(rgba, alpha));
+    if (face == Face::cool) line(-0.4f, -0.18f, 0.4f, -0.18f);
+    if (face == Face::sad) dot(0.25f, 0.09f, 0.082f, blue);
+    if (face == Face::wow) dot(0, 0.17f, 0.125f, dark);
+    else if (face == Face::laugh) {
+        draw->PathArcTo(pt(0, 0.08f), side * 0.235f, 0, 3.14159265f, 10);
+        draw->PathFillConvex(dark);
+        draw->AddLine(pt(-0.08f, 0.24f), pt(0.08f, 0.24f), pink, stroke);
+    } else if (face == Face::sad || face == Face::angry) arc(0, 0.325f, 0.18f, false);
+    else arc(0, 0.025f, 0.225f, true);
+}
+
+namespace {
+// Measure and paint exactly the same runs, including their spaces. A colour
+// change at a player's name is a boundary between runs too.
+float chat_run(const ChatInk& ink, std::u32string_view text, ImDrawList* draw, ImVec2 at, ImU32 colour, bool shadow) {
+    const auto alpha = (colour >> IM_COL32_A_SHIFT) & 255;
+    float advance = 0;
+    while (!text.empty()) {
+        if (const auto* emote = chat::emote_at(text.front())) {
+            if (draw) draw_chat_emote(draw, emote->face, {at.x + advance + ink.px * 0.5f, at.y + ink.px * 0.5f}, ink.px, float(alpha) / 255.0f);
+            advance += ink.px;
+            text.remove_prefix(1);
+        } else {
+            const auto count = std::size_t(std::find_if(text.begin(), text.end(), chat::emote_at) - text.begin());
+            const std::string run = online::wire::encode_utf8(text.substr(0, count));
+            if (draw) {
+                if (shadow) draw->AddText(ink.font, ink.px, {at.x + advance + 1, at.y + 1}, IM_COL32(0, 0, 0, alpha * 3 / 4), run.c_str());
+                draw->AddText(ink.font, ink.px, {at.x + advance, at.y}, colour, run.c_str());
+            }
+            advance += ink.font->CalcTextSizeA(ink.px, FLT_MAX, 0, run.c_str()).x;
+            text.remove_prefix(count);
+        }
+    }
+    return advance;
+}
+} // namespace
+
+float ChatInk::width(std::u32string_view text) const { return chat_run(*this, text, nullptr, {}, 0, false); }
+
+void ChatInk::row(ImDrawList* draw, std::u32string_view text, ImVec2 at, ImU32 colour, bool shadow) const {
+    chat_run(*this, text, draw, at, colour, shadow);
+}
+
+float ChatInk::block(std::u32string_view text, float width_px, ImDrawList* draw, ImVec2 at, ImU32 colour) const {
+    const auto lines = chat::wrap(text, width_px, [&](std::u32string_view run) { return width(run); });
+    if (draw)
+        for (const auto& line : lines) {
+            row(draw, line, at, colour);
+            at.y += px;
+        }
+    return float(lines.size()) * px;
 }
 
 // ---- The keys.
@@ -173,6 +166,10 @@ bool ChatOverlay::event(const SDL_Event& e, online::Session* session, bool avail
     if (e.key.key == SDLK_F1 || e.key.key == SDLK_F11) return false;
     if (e.key.scancode != SDL_SCANCODE_TAB) session->chat_tab_reset();
     const bool ctrl = (e.key.mod & SDL_KMOD_CTRL) != 0;
+    if (ctrl && !(e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && e.key.scancode >= SDL_SCANCODE_1 && e.key.scancode <= SDL_SCANCODE_8) {
+        if (!e.key.repeat) full_until_ = line_.insert_emote(std::size_t(e.key.scancode - SDL_SCANCODE_1)) ? 0 : now + 1.5;
+        return true;
+    }
     switch (e.key.scancode) {
     case SDL_SCANCODE_ESCAPE:
         if (!e.key.repeat) close(window);
@@ -214,6 +211,7 @@ void ChatOverlay::update(bool available, SDL_Window* window) {
 }
 
 void ChatOverlay::open(bool command, SDL_Window* window) {
+    full_until_ = 0;
     if (command) line_.open_command();
     else line_.open();
     swallow_ = true;
@@ -252,7 +250,7 @@ void ChatOverlay::scroll_by(long rows) {
 
 // ---- The box.
 
-void ChatOverlay::draw(const chat::Log& log, const std::string& label, const engine::FontImage* font, const Settings& settings, bool hide,
+void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
                        double now) {
     if (&log != log_ || log.last_seq() < last_seq_) {
         log_ = &log;
@@ -260,23 +258,20 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, const eng
         scroll_ = 0;
     }
     last_seq_ = log.last_seq();
-    if (!font || !text_.ready(*font)) {
-        if (!logged_font_ && log.size() > 0) {
-            std::printf("chat: the game font is not loaded: the box waits for it\n");
-            logged_font_ = true;
-        }
-        return;
-    }
+    if (!font) return;
     const bool typing = line_.is_open();
     if (hide && settings.chat_hide_in_scenes && !typing) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     if (display.x <= 0 || display.y <= 0) return;
-    const float row = display.y * kRowOf480 / 480.0f * float(settings.chat_scale) / 100.0f;
-    const float scale = row * 0.8f / text_.height();
+    const float row = std::round(std::max(16.0f, display.y * kRowOf480 / 480.0f) * float(settings.chat_scale) / 100.0f);
+    const ChatInk ink{font, std::round(row * 0.82f)};
     const float pad = row * 0.35f;
     const float left = row * 0.5f;
-    const float width = std::min(display.x - 2 * left, std::max(display.x * 0.4f, display.y * 0.55f));
-    const auto measure = [&](std::u32string_view run) { return text_.width(to_u16(run)) * scale; };
+    const float width = std::min(display.x - 2 * left, std::max({display.x * 0.4f, display.y * 0.6f, row * 18}));
+    if (width <= 2 * pad) return;
+    const float foot = std::round(display.y * kBoxFoot);
+    const float input_height = typing ? row * 2 + pad : 0;
+    const auto measure = [&](std::u32string_view run) { return ink.width(run); };
 
     chat::BoxInput in;
     in.mode = chat::parse_box_mode(settings.chat_box);
@@ -288,6 +283,11 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, const eng
     in.scroll = scroll_;
     in.now = now;
     in.lower_chat = lower_chat_;
+    // At 200% or in a small window scroll sooner instead of losing the
+    // oldest lines beyond the top edge of the screen.
+    const auto fit = std::size_t(std::max(1.0f, std::floor((foot - input_height - 2 * pad) / row) - (scroll_ ? 1 : 0)));
+    in.rows = std::min(in.rows, fit);
+    in.rows_typing = std::min(in.rows_typing, fit);
     const auto view = chat::box_view(log, in, width - 2 * pad, measure);
     scroll_ = view.scroll;
     page_ = typing ? in.rows_typing : in.rows;
@@ -296,91 +296,110 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, const eng
     unread_.drawn(log, view, now);
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    const float foot = display.y * kBoxFoot;
-    const float input_height = typing ? row + pad : 0;
-    float top = foot - input_height - float(view.rows.size()) * row - 2 * pad;
+    const float top = foot - input_height - float(view.rows.size() + (scroll_ ? 1 : 0)) * row - 2 * pad;
     if (view.visible) {
         float strongest = 0;
         for (const auto& r : view.rows) strongest = std::max(strongest, r.alpha);
-        const float panel = typing || scroll_ > 0 ? 0.62f : 0.42f * strongest;
+        const float panel = typing || scroll_ > 0 ? 0.86f : 0.64f * strongest;
         // (The game's message windows: a dark blue, translucent.)
         draw->AddRectFilled(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x101A38FFu, panel), row * 0.3f);
         if (typing || scroll_ > 0)
-            draw->AddRect(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x8CA0D2FFu, 0.7f), row * 0.3f, 0, std::max(1.0f, row / 14));
+            draw->AddRect(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x8CA0D2FFu, 0.7f), row * 0.3f, std::max(1.0f, row / 14));
         float y = top + pad;
         for (const auto& r : view.rows) {
             const std::uint32_t colour = chat::line_colour(*r.line);
             const std::uint32_t name = settings.chat_name_colours ? chat::name_colour(*r.line) : colour;
-            text_.draw(draw, to_u16(r.text), left + pad, y + row * 0.1f, scale, colour, r.alpha, true, r.name, name);
+            const auto text = std::u32string_view(r.text);
+            const auto prefix = text.substr(0, r.name);
+            ImVec2 at{left + pad, std::round(y + (row - ink.px) * 0.5f)};
+            ink.row(draw, prefix, at, im_colour(name, r.alpha), true);
+            at.x += ink.width(prefix);
+            ink.row(draw, text.substr(r.name), at, im_colour(colour, r.alpha), true);
             y += row;
         }
         if (scroll_ > 0) {
-            const std::u16string more = u"(more below: PageDown)";
-            const float w = text_.width(more) * scale * 0.8f;
-            text_.draw(draw, more, left + width - pad - w, foot - input_height - row * 0.85f, scale * 0.8f, 0xB9B9B9FFu, 1.0f);
+            const ChatInk hint{font, std::round(ink.px * 0.85f)};
+            constexpr auto more = U"More below / PageDown";
+            hint.row(draw, more, {left + width - pad - hint.width(more), y}, im_colour(0xB9C9E4FFu, 1.0f));
         }
     }
     if (typing) {
-        // The input line: "(Lobby) " in the channel's colour, the text, the caret.
-        const float y = foot - pad - row;
+        // Leave the shortcodes editable. The strip previews the graphics
+        // without changing the cursor's unit (one typed character).
+        const float y = foot - pad - 2 * row;
         draw->AddLine(ImVec2(left + pad, y - pad * 0.5f), ImVec2(left + width - pad, y - pad * 0.5f), im_colour(0x8CA0D2FFu, 0.5f));
-        const std::u16string tag = to_u16(U"(") + std::u16string(label.begin(), label.end()) + u") ";
-        const float tag_width = text_.width(tag) * scale;
-        text_.draw(draw, tag, left + pad, y + row * 0.1f, scale, label_colour(label), 1.0f);
-        const std::u16string typed = to_u16(line_.chars());
+        const auto tag = U"(" + online::wire::decode_utf8(label).value_or(U"?") + U") ";
+        const float tag_width = std::min(ink.width(tag), (width - 2 * pad) * 0.55f);
         const float x0 = left + pad + tag_width, room = width - 2 * pad - tag_width;
-        const float caret = text_.width(std::u16string_view(typed).substr(0, line_.cursor())) * scale;
-        // (A line longer than the room scrolls with the caret.)
+        const float baseline = std::round(y + (row - ink.px) * 0.5f);
+        draw->PushClipRect({left + pad, y}, {x0, y + row}, true);
+        ink.row(draw, tag, {left + pad, baseline}, im_colour(label_colour(label), 1.0f));
+        draw->PopClipRect();
+        const auto typed = line_.chars();
+        const float caret = ink.width(typed.substr(0, line_.cursor()));
         const float shift = std::max(0.0f, caret - room + row * 0.5f);
-        draw->PushClipRect(ImVec2(x0, y - pad), ImVec2(left + width - pad, y + row + pad), true);
-        text_.draw(draw, typed, x0 - shift, y + row * 0.1f, scale, 0xFFFFFFFFu, 1.0f);
+        draw->PushClipRect({x0, y}, {left + width - pad, y + row}, true);
+        ink.row(draw, typed, {x0 - shift, baseline}, im_colour(0xFFFFFFFFu, 1.0f));
         if (std::fmod(now, 1.0) < 0.6)
-            draw->AddRectFilled(ImVec2(x0 - shift + caret, y + row * 0.08f), ImVec2(x0 - shift + caret + std::max(1.0f, row / 12), y + row * 0.92f),
+            draw->AddRectFilled({x0 - shift + caret, baseline}, {x0 - shift + caret + std::max(1.0f, row / 12), baseline + ink.px},
                                 im_colour(0xFFFFFFFFu, 0.9f));
         draw->PopClipRect();
-    }
-    // "2 new": whispers and party lines the box did not show.
-    if (!typing) {
+
+        const ChatInk keys{font, std::round(std::min(ink.px * 0.86f, (width - 2 * pad) / 22))};
+        const float middle = y + row * 1.5f, key_y = std::round(middle - keys.px * 0.5f);
+        if (now < full_until_) {
+            keys.row(draw, U"No room for that emote.", {left + pad, key_y}, im_colour(0xFFD24BFFu, 1.0f));
+        } else {
+            const ImU32 colour = im_colour(0xB9C9E4FFu, 1.0f);
+            keys.row(draw, U"Ctrl +", {left + pad, key_y}, colour);
+            const float start = left + pad + keys.width(U"Ctrl + ");
+            const float step = (left + width - pad - start) / float(chat::kEmotes.size());
+            for (std::size_t i = 0; i < chat::kEmotes.size(); ++i) {
+                const float x = start + step * float(i);
+                const char32_t digit = U'1' + char32_t(i);
+                keys.row(draw, std::u32string_view(&digit, 1), {x, key_y}, colour);
+                draw_chat_emote(draw, chat::kEmotes[i].face, {x + step * 0.55f, middle}, std::min(step * 0.5f, row * 0.8f), 1.0f);
+            }
+        }
+    } else {
         const std::string marker = unread_.text(now);
         if (!marker.empty()) {
-            const std::u16string text(marker.begin(), marker.end());
-            const float w = text_.width(text) * scale + 2 * pad;
+            const std::u32string text(marker.begin(), marker.end());
+            const float w = ink.width(text) + 2 * pad;
             const float y = view.visible ? foot + pad * 0.5f : foot - row - pad;
-            draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.62f), row * 0.3f);
-            text_.draw(draw, text, left + pad, y + row * 0.1f + pad * 0.25f, scale, 0xFFA0D2FFu, 1.0f);
+            draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.75f), row * 0.3f);
+            ink.row(draw, text, {left + pad, y + row * 0.1f + pad * 0.25f}, im_colour(0xFFA0D2FFu, 1.0f), true);
         }
     }
 }
 
-void ChatOverlay::draw_notice(const chat::Log& log, const engine::FontImage* font, double now) {
+void ChatOverlay::draw_notice(const chat::Log& log, ImFont* font, double now) {
     notices_.take(log, now);
     const auto shown = notices_.current(now);
-    if (shown.text.empty() || !font || !text_.ready(*font)) return;
+    if (shown.text.empty() || !font) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    // About 2.5 times the box's text, "Notice" in gold above, at most two
-    // lines, over everything (also the F1 menu and the loading screens).
-    const float row = display.y * kRowOf480 / 480.0f * 2.5f;
-    const float scale = row * 0.8f / text_.height();
-    const auto measure = [&](std::u32string_view run) { return text_.width(to_u16(run)) * scale; };
-    auto lines = chat::wrap(online::wire::decode_utf8(shown.text).value_or(U"?"), display.x * 0.85f, measure);
+    if (display.x <= 0 || display.y <= 0) return;
+    // Large, centred, at most two lines over the game and menus.
+    const float row = std::round(display.y * 27.5f / 480.0f);
+    const ChatInk ink{font, std::round(row * 0.8f)}, title{font, std::round(row * 0.5f)};
+    auto lines = chat::wrap(online::wire::decode_utf8(shown.text).value_or(U"?"), display.x * 0.85f,
+                            [&](std::u32string_view run) { return ink.width(run); });
     if (lines.size() > 2) lines.resize(2);
-    const float title_scale = scale * 0.6f, title_row = row * 0.6f;
+    const float title_row = row * 0.6f;
     const float height = title_row + row * float(lines.size());
     float y = display.y * 0.32f - height * 0.5f;
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled(ImVec2(0, y - row * 0.3f), ImVec2(display.x, y + height + row * 0.3f), im_colour(0x000000FFu, 0.55f * shown.alpha));
-    const std::u16string title = u"Notice";
-    text_.draw(draw, title, (display.x - text_.width(title) * title_scale) * 0.5f, y, title_scale, 0xFFD24BFFu, shown.alpha);
+    draw->AddRectFilled(ImVec2(0, y - row * 0.3f), ImVec2(display.x, y + height + row * 0.3f), im_colour(0x000000FFu, 0.7f * shown.alpha));
+    title.row(draw, U"Notice", {(display.x - title.width(U"Notice")) * 0.5f, y}, im_colour(0xFFD24BFFu, shown.alpha), true);
     y += title_row;
     for (const auto& line : lines) {
-        const std::u16string text = to_u16(line);
-        text_.draw(draw, text, (display.x - text_.width(text) * scale) * 0.5f, y, scale, 0xFFFFFFFFu, shown.alpha);
+        ink.row(draw, line, {(display.x - ink.width(line)) * 0.5f, y}, im_colour(0xFFFFFFFFu, shown.alpha), true);
         y += row;
     }
 }
 
 #ifdef DW4_ONLINE_DEV
-void ChatOverlay::preview(std::string_view mode, const engine::FontImage* font, const Settings& settings, double now) {
+void ChatOverlay::preview(std::string_view mode, ImFont* font, const Settings& settings, double now) {
     static chat::Log log;
     // ("faded": a frozen clock and lines of several ages, the box mid-fade.)
     static double start = now;
@@ -404,12 +423,12 @@ void ChatOverlay::preview(std::string_view mode, const engine::FontImage* font, 
         };
         add(C::system, "", "ann joined your instance.");
         add(C::room, "kim", "Anyone up for the Goblin Pass boss?", online::wire::Chat::staff);
-        add(C::instance, "ann", "On my way!", online::wire::Chat::friend_);
+        add(C::instance, "ann", "On my way! :cool:", online::wire::Chat::friend_);
         add(C::whisper_from, "ann", "Meet me at the gate.");
-        add(C::whisper_to, "", "See you there.", 0, "ann");
+        add(C::whisper_to, "", "See you there. :wink:", 0, "ann");
         add(C::room, "bob", "The Bomb Mines are much harder with four players, bring "
                             "some Recovery Floppies and keep the Digivolve gauge full before the last room.");
-        add(C::global, "lee", "Anyone selling a Gold Floppy?");
+        add(C::global, "lee", "Anyone selling a Gold Floppy? :smile:");
         if (mode == "notice") add(C::notice, "", "Server restart at 20:00. Please finish your quests before then.");
     }
     Settings shown = settings;

@@ -421,6 +421,54 @@ chat::Line make(w::ChatChannel channel, std::string name, std::string text, doub
     return line;
 }
 
+void emotes() {
+    using C = w::ChatChannel;
+    for (std::size_t i = 0; i < chat::kEmotes.size(); ++i) {
+        const auto& face = chat::kEmotes[i];
+        const std::string code(face.code);
+        const auto sent = chat::parse(code, field(), {});
+        check(chat::phrase_usable(code) && sent.action == chat::Action::send && sent.text == code, "plain chat code: " + code);
+        const auto cells = chat::emote_text(*w::decode_utf8(code));
+        check(cells.size() == 1 && chat::emote_at(cells.front()) == &face, "one distinct face: " + code);
+    }
+    check(chat::emote_text(U":no: :Smile: 12:45 :smil") == U":no: :Smile: 12:45 :smil", "only complete, exact codes");
+    check(chat::emote_text(std::u32string(1, chat::kFirstEmote)) == U"?", "raw marker cannot inject an emote");
+    const auto cells = chat::emote_text(U"hi:smile::wink:!");
+    auto rows = chat::wrap(cells, 3, measure);
+    check(cells.size() == 5 && rows.size() == 2 && chat::emote_at(rows[0].back()) == &chat::kEmotes[0] &&
+              chat::emote_at(rows[1].front()) == &chat::kEmotes[2], "adjacent faces wrap as whole cells");
+    chat::InputLine in;
+    in.open();
+    in.insert("hi!");
+    in.left();
+    check(in.insert_emote(0) && in.text() == "hi:smile:!" && in.cursor() == 9, "shortcut inserts at cursor");
+    in.sent();
+    in.open();
+    in.up();
+    check(in.text() == "hi:smile:!" && !in.insert_emote(chat::kEmotes.size()), "history keeps the editable code");
+    in.set(std::string(114, 'a'));
+    check(!in.insert_emote(0) && in.text() == std::string(114, 'a'), "no partial code past 120");
+    in.backspace();
+    check(in.insert_emote(0) && in.text().size() == 120, "fits exactly");
+    in.set("/" + std::string(192, 'a'));
+    check(in.insert_emote(0) && in.text().size() == 200 && !in.insert_emote(0), "commands still have 200 characters");
+    auto room = make(C::room, "kim", "hi:smile::wink:!", 1);
+    room.sender = 6;
+    chat::Log log;
+    log.add(room);
+    const auto lines = chat::page_lines(log, {});
+    check(lines.size() == 1 && lines[0].card && lines[0].sender == 6 && lines[0].text.ends_with("kim: " + room.text) &&
+              lines[0].rich == chat::box_text(room, true, nullptr) && lines[0].rich.ends_with(cells),
+          "page and overlay agree, original text and sender card survive");
+    for (auto channel : {C::system, C::notice, C::warn})
+        check(chat::box_text(make(channel, "", ":wink:", 2), false, nullptr).ends_with(U":wink:"), "relay lines stay literal");
+    auto global = make(C::global, ":smile:", ":wink:", 3);
+    std::size_t name = 0;
+    const auto shown = chat::box_text(global, false, &name);
+    check(shown.starts_with(U"(G) :smile:") && name == 11 && chat::emote_at(shown.back()) == &chat::kEmotes[2],
+          "no expansion in channel marks and names");
+}
+
 void box() {
     using C = w::ChatChannel;
     // Fade: 10 s full, then 0.5 s down.
@@ -808,6 +856,7 @@ int main(int argc, char** argv) {
         texts();
         input_line();
         wrapping();
+        emotes();
         box();
         notices();
         global();

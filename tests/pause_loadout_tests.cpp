@@ -37,6 +37,7 @@
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/i18n/game_text.hpp"
 #include "dw4/save_data.hpp"
+#include "../src/engine/subwnd_windows.hpp"
 
 #include <algorithm>
 #include <array>
@@ -98,11 +99,11 @@ struct Rig {
     LogTap tap;
     std::vector<std::uint64_t> prints; // the net fingerprint after every press
     GameSystem::PlayerSlot& p() { return engine->get<GameSystem>()->players[0]; }
-    void step(std::uint32_t buttons = 0) {
+    void step(std::uint32_t buttons = 0, bool legacy_controls = false) {
         std::array<PadSample, 4> pads{};
         pads[0].connected = true;
         pads[0].buttons = buttons;
-        engine->step(pads);
+        engine->step(pads, legacy_controls);
         if (!engine->held()) engine->traverse_scene();
         tap.take(*engine);
     }
@@ -201,6 +202,64 @@ Picks set_up(Rig& rig) {
 }
 
 namespace b = dw4::pad_button;
+
+// In play the D-pad rotates only equipped, usable weapons. A chip remains
+// the same folder device even at capacity, and leaves its pocket only on a
+// successful change. Recorded inputs from before 0.2.8 keep their meaning.
+void cycle(const std::filesystem::path& data) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    const auto picks = set_up(rig);
+    auto& p = rig.p();
+    auto& engine = *rig.engine;
+    auto* sys = engine.get<GameSystem>();
+    const std::string x = model_of(engine, p.devices[3]);
+    p.devices[1].flag = false;
+    p.devices[3].flag = true;
+    p.power_socket[1] = 3;
+    p.devices.resize(36);
+    sys->recalc_player(engine, 0);
+    const auto initial = p.power_socket;
+    rig.step(b::right, true);
+    rig.step();
+    rig.press(b::left | b::right);
+    rig.press(b::right | b::up);
+    check(p.power_socket == initial && p.power_pocket[0] == 5, "cycle: old recordings and chords leave the hand alone");
+    rig.press(b::l);
+    const auto* player = engine.get<ModelCtrlManager>()->player(0);
+    check(player && player->panel_open, "cycle: opened the quick panel");
+    rig.press(b::right);
+    rig.press(b::l);
+    check(p.power_socket == initial && p.power_pocket[0] == 5, "cycle: panel input leaves the hand alone");
+    rig.tap.lines.clear();
+    for (int i = 0; i < 32; ++i) rig.step(b::right);
+    rig.step();
+    check(!rig.window() && p.power_socket == std::vector<int>({3, 2, 0}), "cycle: a held direction rotates only once");
+    check(p.stats.weapon_model == x && p.weapons[0] == x && loaded(engine, x) && rig.tap.has("player 0 arms " + x + ":"),
+          "cycle: a new package, stats, model and moveset");
+    check(p.devices.size() == 36 && p.power_pocket[0] == -1 && p.devices[5].record == picks.chip && !p.devices[5].flag &&
+              p.devices[0].flag && p.devices[2].flag && p.devices[3].flag, "cycle: full folder keeps the chip and weapons");
+    rig.press(b::left);
+    check(p.power_socket == initial, "cycle: left reverses right");
+    p.devices[3].flag = false;
+    p.power_socket[1] = -1;
+    sys->recalc_player(engine, 0);
+    rig.press(b::right);
+    check(p.power_socket == std::vector<int>({2, -1, 0}), "cycle: skip an empty socket");
+    p.devices[0].flag = false;
+    p.devices[4].flag = true;
+    p.power_socket[2] = 4;
+    p.devices[5].flag = true;
+    p.power_pocket[0] = 5;
+    sys->recalc_player(engine, 0);
+    rig.press(b::left);
+    check(p.power_socket == std::vector<int>({2, -1, 4}) && p.power_pocket[0] == 5 && p.devices[5].flag,
+          "cycle: no usable spare keeps chips installed");
+    p.power_socket = {4, -1, 2};
+    sys->recalc_player(engine, 0);
+    rig.press(b::right);
+    check(p.power_socket == std::vector<int>({2, -1, 4}), "cycle: an ineligible hand can switch to a usable spare");
+}
 
 // START > Equipment > Weapon Slot: the socket cursor on socket 1.
 void open_weapon_slot(Rig& rig) {
@@ -645,6 +704,42 @@ std::shared_ptr<const dw4::i18n::GameTextCatalog> german() {
 #endif
 }
 
+void admin_equipment(const std::filesystem::path& data) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    auto* db = engine.get<DatabaseManager>();
+    auto& p = rig.p();
+    const auto picks = pick(rig);
+    auto above_level = [&](const char* table, int unknown) {
+        for (int r = 0; r < db->rows(table); ++r)
+            if (r != unknown && db->number(table, r, "LVPOINT").value_or(0) > p.stats.level) return r;
+        throw std::runtime_error(std::string("missing high-level device in ") + table);
+    };
+    p.devices.push_back({0, picks.unusable});
+    p.devices.push_back({1, above_level("armor1", 31)});
+    p.devices.push_back({2, above_level("armor2", 44)});
+    p.devices.push_back({0, 276});
+    p.devices.push_back({3, picks.chip});
+    p.devices.push_back({0, db->rows("weapon")});
+    engine.get<GameSystem>()->players[1] = p;
+    auto usable = [&](int slot, int device) { return subwnd::device_usable(engine, slot, device); };
+    for (int d = 3; d <= 5; ++d) check(!usable(0, d), "offline requirements still apply");
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 3;
+    engine.set_online(rules);
+    engine.set_equip_any(1, true);
+    for (int d = 3; d <= 5; ++d) {
+        check(!usable(0, d), "the admin's partner still needs the required skill and level");
+        check(usable(1, d), "the admitted admin can equip the weapon, board and accessory");
+    }
+    for (int d = 6; d <= 8; ++d) check(!usable(1, d), "unidentified gear, chips and invalid rows stay unavailable");
+    engine.set_equip_any(1, false);
+    check(!usable(1, 3), "revoking permission restores requirements");
+    engine.set_online(OnlineRules{});
+}
+
 std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_german) {
     Rig rig;
     start(rig, data, "dng101b1");
@@ -828,6 +923,8 @@ int main(int argc, char** argv) {
         setenv("DW4_L10N_MISSES", misses.c_str(), 1);
 #endif
         const std::string only = argc > 2 ? argv[2] : "";
+        if (only.empty() || only == "cycle") cycle(data);
+        if (only.empty() || only == "admin") admin_equipment(data);
         if (only.empty() || only == "walk") {
             const auto first = walk(data, true);
             const auto second = walk(data, false);

@@ -810,18 +810,7 @@ struct ShopSales : Window {
     // 803A41BC
     bool can_equip(Engine& engine, const ItemDevice& d) {
         auto* p = player_slot(engine);
-        auto* db = engine.get<DatabaseManager>();
-        if (!p || !db) return false;
-        if (d.type == 3) return true;
-        const char* table = device_table(d);
-        if (d.type == 1 || d.type == 2) return p->stats.level >= db->number(table, d.record, "LVPOINT").value_or(0);
-        if (d.type != 0) return false;
-        const int species = p->stats.species;
-        const std::uint32_t soubi = std::uint32_t(db->number(table, d.record, "SOUBI").value_or(0));
-        const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
-        const int skill = db->number(table, d.record, "SKILL").value_or(0);
-        const int have = skill >= 0 && skill < int(p->stats.skill.size()) ? p->stats.skill[std::size_t(skill)] : 0;
-        return fits && have >= db->number(table, d.record, "SKILLPOINT").value_or(0);
+        return p && (d.type == 3 ? engine.get<DatabaseManager>() != nullptr : meets_equipment_requirements(engine, *p, d));
     }
     // 803A4344: the stats with the cursor's device in the first slot of its
     // kind (weapons and boards without chips).

@@ -186,6 +186,15 @@ void travel_messages() {
     const auto walk_back = w::read_tick(wr);
     check(walk_back == walk_in && walk_back.events[0].spawn == w::kSpawnEntrance && walk_back.events[0].carry == std::vector<std::uint8_t>{7},
           "walk-in JOIN round trip");
+    {
+        auto admin = walk_in;
+        admin.events[0].equip_any = true;
+        w::Writer writer;
+        w::write_tick(writer, admin);
+        check(hex(writer.out) == "00010104008103ff07", "relay-approved JOIN sets only bit 7 of the slot");
+        w::Reader reader{writer.out};
+        check(w::read_tick(reader) == admin, "JOIN seat, spawn and carry survive an equipment grant");
+    }
     for (const std::uint8_t spawn : {0, 1, 2, 3}) {
         auto t = walk_in;
         t.events[0].spawn = spawn;
@@ -464,6 +473,9 @@ void world_messages() {
                   back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.co_arrivals == ok.co_arrivals,
               "BARRIER_OK world round trip");
         check(hex(w::encode(ok)).find("01" "04030201" "00000000") != std::string::npos, "golden co-arrival row with a u32 member");
+        ok.equip_any = 0b1010;
+        const auto granted = w::decode_barrier_ok(w::encode(ok));
+        check(granted.equip_any == 0b1010 && granted.own_slot == ok.own_slot, "BARRIER_OK keeps seat and equipment mask separate");
     }
     {
         w::InstanceInfo info;

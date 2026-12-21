@@ -38,6 +38,7 @@ the tick state's values, not its layout).
 | 0.2.6 | 0.51.0 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` |
 | 0.2.6.1 | 0.51.0 | 55 | 47 | server zip only (`publish.ps1`): the admin area behind a proxy that names the host in X-Forwarded-Host |
 | 0.2.7 | 0.51.1 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the server's code is 0.2.6.1's; an optional update that plays with 0.2.6) |
+| 0.2.8 | 0.52.0 | 56 | 48 | Windows zip, Android APK and server zip via `scripts/release.ps1`. Update clients and server together. |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the

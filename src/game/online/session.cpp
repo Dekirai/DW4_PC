@@ -1106,6 +1106,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     visit_ = m.visit;
     slot_ = m.slot;
     present_ = std::uint8_t(1u << slot_);
+    engine_.set_equip_any(slot_, (m.flags & w::Welcome::equip_any) != 0);
     slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
     slot_members_[std::size_t(slot_)] = member_id_;
     info_stale_ = 0xF;
@@ -1557,6 +1558,7 @@ bool Session::apply_events(bool replaying) {
                 }
                 break;
             }
+            engine_.set_equip_any(slot, e.equip_any);
             present_ = std::uint8_t(present_ | (1u << slot));
             // (Its member: name_slots after this pass, by INSTANCE_INFO's row slot.)
             trace("join applied inst=%u visit=%u tick=%u slot=%d present=%x spawn=%u stamped=%u anchor=%d%s", inst_, visit_, tick_, slot,
@@ -2143,6 +2145,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             solo.slot_map = {-1, -1, -1, -1};
             solo.slot_map[std::size_t(slot_)] = 0;
             solo.co_arrivals.clear();
+            solo.equip_any = std::uint8_t((ok.equip_any >> ok.own_slot) & 1);
             solo.own_slot = 0;
             solo.mode = w::Mode::solo;
             engine_.set_barrier(solo);
@@ -2216,6 +2219,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         mode_of_instance_ = w::Mode::solo;
         engine_replaced_ = true;
         engine_.start_online(slot_, present_);
+        engine_.set_equip_any(slot_, (ok.equip_any & 1) != 0);
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
         notice(ok.decision == w::Decision::new_instance ? "The group moved on; you play this stage on your own." : "");

@@ -111,7 +111,8 @@ namespace dw4::game {
 // client (0.2.5) gets "Update required". LAN 47 with it (weapon fusion and
 // the loot boxes at the Appraisal Keeper, FUSION_LOOTBOX design 6.1; the
 // snapshot 45 also carries each player slot's box number).
-inline constexpr std::uint32_t kOnlineProtocol = 55;
+// 56: solo START, Power Socket cycling and the server-owned equipment override.
+inline constexpr std::uint32_t kOnlineProtocol = 56;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

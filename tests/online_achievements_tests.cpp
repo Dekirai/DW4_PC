@@ -273,8 +273,9 @@ void counters_batches() {
     h.take("/rooms/ABC123");
     auto step = room_step(0, false);
     std::vector<PortEvent> kills(30, PortEvent{Kind::enemy_defeated, 0, 1, 0, "e_numemon"});
+    kills[0].extra = 1;
     kills.push_back({Kind::critical_hit, 0, 0, 0, {}});
-    kills.push_back({Kind::enemy_defeated, 1, 1, 0, "e_goburi"}); // the partner's
+    kills.push_back({Kind::enemy_defeated, 1, 1, 1, "e_goburi"}); // the partner's crown
     h.sync->observe(step, kills, AchievementGate::open, false, 1, 1);
     for (int i = 0; i < 3596; ++i) h.sync->observe(step, {}, AchievementGate::open, false, 1, 1); // 3597 live fields
     h.take("/achievements/unlock");
@@ -284,6 +285,7 @@ void counters_batches() {
     auto stats = h.take("/stats");
     check(stats.size() == 1, "a batch after a minute");
     auto d = body(stats[0])["deltas"];
+    check(d["crowned_defeated"].i64() == 1, "a crown is counted only for its killer");
     check(d["enemies_defeated"].i64() == 30 && d["numemon_defeated"].i64() == 30 && d["critical_hits"].i64() == 1 &&
               d["play_seconds"].i64() == 3597 * 1001 / 60000 && !d.find("defeats") && !d.find("bosses_defeated"),
           "the deltas by the server's keys: " + stats[0].request.body);

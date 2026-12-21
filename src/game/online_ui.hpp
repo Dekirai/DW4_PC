@@ -230,6 +230,7 @@ struct OnlineUiState {
     // question) and the controller's focus requests.
     ChatFacts chat;
     ChatAsk chat_ask;
+    ImFont* chat_font = nullptr;
     char chat_write[484]{};
     online::chat::Keys chat_keys;
     bool chat_keys_open = false, chat_keys_focus = false;

@@ -76,7 +76,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 45, "snapshot version 45");
+    check(snapshot_version() == 46, "snapshot version 46");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -124,6 +124,14 @@ void snapshot_bytes() {
     check(online_hash(bytes) == online_hash(encode_snapshot(back)), "equal bytes, equal hash");
     // Without sound streams the canonical form is the raw form.
     check(encode_snapshot(s, SnapshotForm::canonical) == bytes, "no streams: canonical == raw");
+    const auto v45 = encode_snapshot_as(s, 45);
+    {
+        auto admin = s;
+        admin.online.equip_any = 0b0100;
+        check(decode_snapshot(encode_snapshot(admin)).online == admin.online, "only slot 2 has the equipment grant");
+        check(v45.size() + 1 == bytes.size() && encode_snapshot_as(admin, 45) == v45 && decode_snapshot(v45).online.equip_any == 0,
+              "snapshot 45 lacks the equipment mask and grants no one an exemption");
+    }
     // A version 44 state (release 0.2.5) still loads: its bytes are a 45 state's without the fields 45 adds (release 0.2.6:
     // every player slot's boxes opened, the GM tools' staff state, here empty, online_staff_tests checks a full one, and
     // classic_keeper at the end), under the number 44. encode_snapshot_as writes that layout; its size is checked
@@ -135,7 +143,7 @@ void snapshot_bytes() {
         serialize(tail, none);
     }
     const auto v44 = encode_snapshot_as(s, 44);
-    check(v44[0] == 44 && bytes.size() - v44.size() == 4 * sizeof(std::uint32_t) + staff_tail.size() + 1,
+    check(v44[0] == 44 && v45.size() - v44.size() == 4 * sizeof(std::uint32_t) + staff_tail.size() + 1,
           "44 lacks four slot numbers, the staff state and classic_keeper");
     const auto from44 = decode_snapshot(v44);
     check(from44.random_wait_min == 120.0f && from44.stage == "dng101b1" && from44.personal[2] == personal && from44.online == s.online,
@@ -150,7 +158,7 @@ void snapshot_bytes() {
         expect_system->players[1].boxes_opened = 0;
         expect.system = expect_system;
         expect.classic_keeper = true;
-        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot encodes as 45 (no boxes, the old list)");
+        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes and the old list");
         check(decode_snapshot(encode_snapshot(from44)).classic_keeper, "saved again, a 44 state's old list stays");
     }
     // A version 43 state (before round I1b's integration: no minimum at the end) still loads, with the minimum 0.
@@ -164,7 +172,7 @@ void snapshot_bytes() {
     // A 44 state under the number 43 (four bytes left over) is refused, never half read; so is a 45 state under the number 44.
     auto relabelled = v44;
     relabelled[0] = 43;
-    auto relabelled44 = bytes;
+    auto relabelled44 = v45;
     relabelled44[0] = 44;
     bool refused44 = false;
     try {
@@ -190,16 +198,16 @@ void snapshot_bytes() {
         refused = true;
     }
     check(refused, "a version 42 snapshot is refused");
-    // A newer one (46) is refused too, never half read.
+    // A newer one is refused too, never half read.
     auto newer = bytes;
-    newer[0] = 46;
-    bool refused46 = false;
+    newer[0] = std::uint8_t(snapshot_version() + 1);
+    bool refused_newer = false;
     try {
         (void)decode_snapshot(newer);
     } catch (const std::exception&) {
-        refused46 = true;
+        refused_newer = true;
     }
-    check(refused46, "a version 46 snapshot is refused");
+    check(refused_newer, "a newer snapshot is refused");
 }
 
 void carries_and_barriers() {
@@ -238,6 +246,7 @@ void carries_and_barriers() {
     barrier.dropped.flags = {300};
     barrier.rules.enabled = true;
     barrier.rules.scoped_scenes = true;
+    barrier.rules.equip_any = 0b0100;
     const auto b = encode_barrier(barrier);
     const auto bb = decode_barrier(b);
     check(bb.decision == Decision::new_instance && bb.slot_map == barrier.slot_map && bb.own_slot == 1, "the barrier's decision and slots");
@@ -343,6 +352,9 @@ void rules_cheats_and_resets() {
     check(!engine.cheats().god && engine.cheats().exp_rate == 100, "online: no cheats, no rebalancing");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
+    engine.set_equip_any(0, true);
+    engine.set_equip_any(1, true);
+    check(engine.online().equip_any == 1, "an empty slot cannot inherit a grant");
     engine.set_reset_enabled(true);
     std::array<PadSample, 4> pads{};
     engine.step(pads);
@@ -3414,6 +3426,116 @@ void travel_joins(const std::filesystem::path& data) {
     }
 }
 
+// Goburimon's own hit script and the records used by stag0102's generators.
+// The same model appears with and without a crown. Its defeat event must
+// still name the killer when the icon itself was never drawn.
+void crowned_enemy(const std::filesystem::path& data) {
+    Engine engine(data);
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = true;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    engine.set_online(rules);
+    engine.request_stage("stag0102");
+    for (int i = 0; i < 1800 && !engine.stage_active(); ++i) host_step(engine, {}, nullptr);
+    auto* db = engine.get<DatabaseManager>();
+    auto* enemy = engine.get<ModelCtrlManager>()->find("e_goburi", 0);
+    check(engine.stage_active() && enemy && db, "crown: Goburimon and the database are loaded");
+    engine.set_port_events(true);
+    auto defeat = [&](int record, int icon, bool crowned) {
+        Packet spawn;
+        spawn.ints = {record, 1};
+        spawn.vectors = {{0, 0, 0}, {0, 0, 0}};
+        engine.messenger().send(engine, "MODELCTRL", "e_goburi", 0, "GENERATE", spawn);
+        check(enemy->record == record && db->text("enemy", record, "MODEL") == enemy->info_name, "crown: the requested enemy record");
+        if (icon) {
+            Packet rare;
+            rare.ints = {icon};
+            engine.messenger().send(engine, "MODELCTRL", "e_goburi", 0, "SETRAREICON", rare);
+        }
+        sys->prepare_player(engine, 0);
+        auto& player = sys->players[0];
+        player.stats.meichuritsu = player.stats.tsuyosa = 1000;
+        ModelScriptContext hit;
+        hit.category = "ENEMY";
+        hit.name = enemy->info_name;
+        hit.index = 0;
+        hit.shooter = 0;
+        hit.shooter_name = player.digimon;
+        hit.bullet_kind = 10000;
+        engine.push_model_context(std::move(hit));
+        const bool ran = engine.run_script("hit_e_goburi.lua");
+        engine.pop_model_context();
+        int defeats = 0;
+        for (const auto& event : engine.take_port_events()) {
+            if (event.kind != PortEvent::Kind::enemy_defeated) continue;
+            ++defeats;
+            check(event.value == record && event.slot == 0 && event.extra == int(crowned), "crown: correct record, killer and crown");
+        }
+        check(ran && defeats == 1, "crown: the hit script reports exactly one defeat");
+    };
+    defeat(1, 0, false);
+    defeat(379, 0, true);
+    defeat(391, 0, true);
+    defeat(1, 2, true);
+    engine.set_online(OnlineRules{});
+}
+
+// The relay keeps stepping through the original pause. A JOIN first
+// requested under START waits, the next START belongs to just one player,
+// and after a LEAVE solo pause works again even if the owner disconnects.
+void solo_status(const std::filesystem::path& data) {
+    Scenario sc;
+    sc.name = "dng101b1 solo status and weapon cycle";
+    sc.stage = "dng101b1";
+    sc.species = {"p_agumon"};
+    sc.steps = 2520;
+    sc.join_at = 1590;
+    Planned join;
+    join.kind = Planned::join;
+    join.slot = 1;
+    join.earliest = 1570;
+    join.carry = carry_of("p_dorumon", 3, "w_common01");
+    Planned leave;
+    leave.kind = Planned::remove;
+    leave.slot = 1;
+    leave.earliest = 2100;
+    sc.plan = {join, leave};
+    sc.shape = [](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+        namespace b = dw4::pad_button;
+        pads = {};
+        pads[0].connected = pads[1].connected = true;
+        if (frame == 1400) pads[0].buttons = b::right;
+        if (frame == 1500 || frame == 1850 || frame == 2180) pads[0].buttons = b::start;
+        if (frame == 1630 || frame == 1990) pads[0].buttons = b::b;
+        if (frame == 1810) pads[0].buttons = b::left;
+    };
+    sc.edit = [](Engine& engine, std::uint64_t frame) {
+        if (frame == 2320) engine.online_mark_leaving(0);
+    };
+    sc.observe = [](Engine& engine, std::uint64_t frame) {
+        const auto* windows = engine.get<SubWindowManager>();
+        if (frame == 1440 || frame == 1830) {
+            const auto& sockets = engine.get<GameSystem>()->players[0].power_socket;
+            check(sockets == (frame == 1440 ? std::vector<int>{1, 2, 0} : std::vector<int>{0, 1, 2}),
+                  "solo: right before JOIN, left in the group");
+        }
+        if (frame != 1590 && frame != 1790 && frame != 1950 && frame != 2270 && frame != 2470) return;
+        const bool paused = frame == 1590 || frame == 2270;
+        const auto* player = engine.get<ModelCtrlManager>()->player(0);
+        check(player && player->frozen == paused && windows->shared_window_open() == paused, "solo: START freezes only when alone");
+        check(engine.own_window_open(0) == (frame == 1950), "solo: only a group has private START");
+        check(engine.membership_safe() == !paused && engine.joinable() == !paused, "solo: JOIN waits only for the original pause");
+    };
+    const auto a = run_scenario(data, sc, nullptr);
+    check(a.applied.size() == 2 && a.applied[0].frame > 1630 && a.applied[0].frame < 1790 && a.final_present == 1,
+          "solo: JOIN after unfreeze, then LEAVE");
+    const auto joined = run_joiner(data, sc, a);
+    check(compare(a, joined, sc.name) > 900, "solo: catch-up during pause agrees at every live step");
+}
+
 // A hit still reaches a member in the START menu. When the capsule comes
 // out its screen follows the survivor, with the dungeon behind the players.
 void defeat_in_status(const std::filesystem::path& data) {
@@ -3476,9 +3598,13 @@ void data_scenarios(const std::filesystem::path& data) {
         travel_joins(data);
         return;
     } else if (only && std::string_view(only) == "defeat") {
+        crowned_enemy(data);
+        solo_status(data);
         defeat_in_status(data);
         return;
     }
+    crowned_enemy(data);
+    solo_status(data);
     defeat_in_status(data);
     home_with_data(data);
     cross_stage_restore(data);

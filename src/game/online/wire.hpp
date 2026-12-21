@@ -347,6 +347,7 @@ struct Event {
     // JOIN: the spawn (protocol 55, the 0.2.6 travel): kSpawnEntrance the
     // entrance point, 0-3 next to that slot's player.
     std::uint8_t spawn = kSpawnEntrance;
+    bool equip_any = false; // protocol 56: bit 7 of the JOIN seat byte, from the relay
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -588,7 +589,7 @@ struct Welcome {
     static constexpr std::uint8_t resumable = 1;
     static constexpr std::uint8_t presence_v2 = 2;
     static constexpr std::uint8_t checkpoints = 4; // round J: the hub takes STATEHASH / CHECKPOINT / CHECKPOINT_BAD
-    static constexpr std::uint8_t world = 8, seat_held = 16, staff = 32;
+    static constexpr std::uint8_t world = 8, seat_held = 16, staff = 32, equip_any = 64;
     std::uint32_t wid{};
     std::uint8_t box = 1;
 };
@@ -647,6 +648,7 @@ struct BarrierOk {
     StoryMode story_mode{};
     std::string redirect_stage;
     std::uint8_t redirect_point{};
+    std::uint8_t equip_any{}; // protocol 56: admitted slots in the upper nibble of own_slot
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;

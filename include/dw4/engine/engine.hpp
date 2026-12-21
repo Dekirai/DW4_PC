@@ -399,6 +399,7 @@ struct ModelScriptContext {
     Vec3f* world_target{};         // MDLsetWorldPosTarget's destination (AIMAP WPOS, 8053594C)
     // Last FIGHTCALC results of this hit (80535A54..5C): damage, attribute, flag.
     std::int32_t damage{}, attribute = -1, damage_flag{};
+    bool crowned_on_hit{}; // port event only, before the death sequence clears status
 };
 
 // What is in a memory card slot (Engine::card_setting). The card keeps its
@@ -532,6 +533,7 @@ public:
     // online_membership.hpp). Nothing below acts while online().enabled is
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
+    void set_equip_any(int slot, bool enabled);
     // Round G-core: the call shop's run under the online rules (SYSgetPlayerNinzu
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
@@ -788,9 +790,10 @@ public:
 
     // ---- Own windows and scenes online (docs/SEAMLESS.md 5.3, round 63;
     // online_scenes.cpp). Online in a stage that is not a hub or UI stage, a
-    // member's status window (START) and the scenes of the class local_scene
-    // (NPC talks and map recorders, the hit_n_* scripts) belong to that member
-    // alone, also while it is alone in its instance. They run in the
+    // member's status window (START in a group) and the scenes of the class
+    // local_scene (NPC talks and map recorders, the hit_n_* scripts) belong
+    // to that member alone. Solo START uses the original pause. Own windows
+    // and scenes run in the
     // simulation like everything else (every engine of the instance runs them
     // with that member's sealed pads), but they never pause the instance:
     // inside their scope the instance-wide commands are narrowed to the
@@ -964,7 +967,9 @@ public:
     const std::vector<TopologyEntry>& topology_journal() const { return journal_; }
 
     // One fixed 60 Hz simulation step.
-    void step(const std::array<PadSample, 4>& samples);
+    // Pre-0.2.8 offline save states recorded the D-pad before weapon cycling.
+    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false);
+    bool legacy_controls() const { return legacy_controls_; }
     // Collect the draw list for the current state.
     // `shadow` (optional) receives the projected-shadow light and casters.
     void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow = nullptr);
@@ -1450,6 +1455,7 @@ private:
     std::optional<PendingFork> pending_fork_;
     std::optional<SplitResult> split_;
     bool replay_{};
+    bool legacy_controls_{}; // an input property of this step only
     int view_slot_ = 0;
     int trigger_slot_ = -1;
     bool counted_online_{};

@@ -24,7 +24,8 @@ struct PortEvent {
         // devl3 70). value: the difficulty.
         boss_defeated,
         // An enemy fell to a hit (BLTcalcEXPUp). slot: the defeating player
-        // (-1 none), value: its enemy record, text: its model (e_nume, ...).
+        // (-1 none), value: its enemy record, extra: 1 for a crowned enemy,
+        // text: its model (e_nume, ...).
         enemy_defeated,
         // slot reached the level in value.
         level_up,

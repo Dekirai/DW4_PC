@@ -6,6 +6,7 @@
 #include "machine_words.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -152,6 +153,8 @@ std::optional<Character> parse_character(const HttpResponse& response) {
     const auto bytes = base64_decode(*record);
     if (!bytes || bytes->size() != save::kRecordSize) return std::nullopt;
     c.revision = int(*revision);
+    if (const auto base = (*v)["rewardBase"].i64(); base && *base > 0 && *base < c.revision)
+        c.reward_base = int(*base);
     std::copy(bytes->begin(), bytes->end(), c.record.begin());
     c.play_seconds = std::max<std::int64_t>(0, (*v)["playSeconds"].i64().value_or(0));
     c.flagged = (*v)["flagged"].flag().value_or(false);
@@ -279,6 +282,15 @@ CardCacheState OnlineCard::state() const {
             else if (key == "box") s.box = std::clamp(std::stoi(value), 0, int(save::kRecordsPerCopy) - 1);
             else if (key == "unique") s.unique = std::uint32_t(std::stoul(value));
             else if (key == "sent") s.sent = value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos ? value : "";
+            else if (key == "pending_digest") s.pending_digest = value;
+            else if (key == "staff_op") {
+                std::uint32_t id{};
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, id);
+                if (parsed.ec != std::errc{} || parsed.ptr != end || id == 0 || s.staff_ops.size() >= CharacterSync::kStaffNamed ||
+                    std::find(s.staff_ops.begin(), s.staff_ops.end(), id) != s.staff_ops.end()) return CardCacheState{};
+                s.staff_ops.push_back(id);
+            }
         } catch (const std::exception&) {
             return CardCacheState{};
         }
@@ -292,6 +304,10 @@ bool OnlineCard::set_state(const CardCacheState& s) const {
         << "revision=" << s.revision << "\nplay_seconds=" << s.play_seconds << "\npending=" << (s.pending ? 1 : 0) << "\nbox=" << s.box
         << "\nunique=" << s.unique << "\n";
     if (!s.sent.empty()) out << "sent=" << s.sent << "\n";
+    if (s.pending) {
+        if (!s.pending_digest.empty()) out << "pending_digest=" << s.pending_digest << "\n";
+        for (auto id : s.staff_ops) out << "staff_op=" << id << "\n";
+    }
     const auto text = out.str();
     return save::write_file_atomic(state_file(), std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), false);
 }
@@ -455,17 +471,26 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // it (the session ended before it went again: Android ended the app after onStop cut the PUT, the network
         // stayed away, a crash, the leave's wait ran out). The server's next revision (a create: its revision, as the
         // revisions go on after a reset) holding that very record is that write, not another PC's save.
-        const bool own_write = !state.sent.empty() && (state.revision == 0 || server->revision == state.revision + 1) &&
+        const bool own_write = !server->reward_base && !state.sent.empty() && (state.revision == 0 || state.revision == server->revision - 1) &&
                                record_digest(server->record) == state.sent;
         const bool same_character = unsent && record_unique(*cached_record) == unique_;
+        // An award can have exactly the bytes this PC sent. Only the server knows whether it
+        // accepted the upload. Keep the original If-Match so the merge credits the reward once.
+        // A crash between the card and state writes can leave ids for a different record.
+        const bool cache_matches = same_character && (state.pending_digest.empty() ? state.staff_ops.empty()
+                                                                                 : state.pending_digest == record_digest(*cached_record));
+        const bool rewards = cache_matches && (!state.unique || state.unique == unique_) && server->reward_base > 0 &&
+                             state.revision >= server->reward_base && state.revision < server->revision;
         if (same_character && own_write && record_digest(*cached_record) == state.sent) {
             // (The cache's save is that write: nothing newer to upload.)
             trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
-        } else if (same_character && (state.revision == server->revision || own_write)) {
+        } else if (same_character && (state.revision == server->revision || own_write || rewards)) {
             // A save of the last session that never reached the server (a
             // crash or a lost connection): it goes up first (after an own
             // write whose answer was lost: on that write's revision).
             box_ = state.box;
+            if (rewards) revision_ = state.revision;
+            if (cache_matches) card_named_[std::size_t(box_)] = state.staff_ops;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
             // (The card holds the server's record until the server took the save; the cache file keeps the save.)
@@ -476,7 +501,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             trace("enter revision " + std::to_string(revision_) + ": an unsent save of box " + std::to_string(box_) + " goes up" +
                   (own_write ? " (the server holds this PC's earlier save, whose answer was lost)" : ""));
             notice("Uploading the online character's last save, which did not reach the server before.");
-            request(Save{*cached_record, Why::recovered}, false);
+            request(Save{*cached_record, Why::recovered, card_named_[std::size_t(box_)]}, false);
             return true;
         } else if (unsent) {
             if (const auto kept = card.backup(*cached))
@@ -676,6 +701,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         if (!card.write(gci, &problem)) trace("the card cache could not be written: " + problem);
         else card_named_[std::size_t(box_)] = save.staff_ops;
     }
+    pending_digest_ = record_digest(save.record);
     store_state(true, record_unique(save.record));
     if (auth_blocked_) {
         // (Pending in the cache: the next room entry, after a new login, uploads it.)
@@ -695,6 +721,10 @@ void CharacterSync::request(const Save& given, bool write_cache) {
 void CharacterSync::store_state(bool pending, std::uint32_t unique) const {
     CardCacheState s{revision_, play_seconds(), pending, box_, unique_ ? unique_ : unique};
     if (unsettled_) s.sent = record_digest(flying_.record);
+    if (pending) {
+        s.pending_digest = pending_digest_;
+        s.staff_ops = card_named_[std::size_t(box_)];
+    }
     config_.card.set_state(s);
 }
 
@@ -725,8 +755,8 @@ void CharacterSync::send(const Save& save) {
           " box " + std::to_string(box_) + ops);
 }
 
-void CharacterSync::reload() {
-    reload_ = config_.submit(character_api::get_request(false));
+void CharacterSync::reload(bool load) {
+    reload_ = config_.submit(character_api::get_request(load));
 }
 
 void CharacterSync::after_reload(const HttpResponse& response) {
@@ -772,6 +802,8 @@ void CharacterSync::recovery_refused() {
     foreign_boxes_.clear();
     session_play_ = 0;
     if (entry_) {
+        revision_ = entry_->revision;
+        card_named_ = {};
         base_play_ = double(entry_->play_seconds);
         confirmed_ = entry_->record;
         std::string problem;
@@ -839,7 +871,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
             // (Stage C: the card gets the server's record of this revision, read again: the server may have merged an
             // edit into the save.)
             recovering_ = false;
-            reload();
+            reload(true);
         }
         if (waiting_) {
             const Save next = *waiting_;
@@ -925,7 +957,9 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // GM4b: 422 staff_op_unknown names the refused ids: exactly those are dropped (this save, the list, every later
     // upload of the room session), and the same save goes again on the same revision, once (the server wrote nothing;
     // a second one refuses the save like any 422).
-    if (response.status == 422 && code == "staff_op_unknown") {
+    // A stale recovery does not go again
+    // without the ids that account for it. Preserve that save in backups on refusal.
+    if (response.status == 422 && code == "staff_op_unknown" && !(recovering_ && entry_ && entry_->revision > revision_)) {
         if (const auto ids = api::problem_ids(response); !ids.empty()) {
             refused_ops_.insert(ids.begin(), ids.end());
             const auto refused = [&](std::uint32_t id) { return refused_ops_.contains(id); };

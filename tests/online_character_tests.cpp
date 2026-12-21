@@ -62,9 +62,9 @@ HttpResponse answer(int status, std::string body) {
     return r;
 }
 
-std::string character_json(int revision, const CharacterRecord& record, long long play) {
+std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0) {
     return "{\"revision\":" + std::to_string(revision) + ",\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(play) +
-           ",\"flagged\":false,\"summary\":{}}";
+           (reward_base ? ",\"rewardBase\":" + std::to_string(reward_base) : "") + ",\"flagged\":false,\"summary\":{}}";
 }
 
 struct FakeHttp {
@@ -1317,6 +1317,64 @@ Ids body_staff_ops(const HttpRequest& r) {
     return out;
 }
 
+void reward_recovery() {
+    const OnlineCard card(fresh_folder("reward_recovery"));
+    std::string error;
+    const auto unsent = make_record(42, 12);
+    {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        check(sync.enter(answer(200, character_json(3, make_record(42, 10), 100)), error), "enter before the boost");
+        sync.staff_applied(70);
+        sync.auto_save(make_record(42, 11), CharacterSync::Why::stage_change);
+        sync.staff_applied(71);
+        sync.auto_save(unsent, CharacterSync::Why::leave);
+        const auto state = card.state();
+        check(state.pending && state.revision == 3 && state.staff_ops == Ids{70, 71}, "the pending save has its own applied ids");
+        check(state.pending_digest == record_digest(unsent) && state.sent != state.pending_digest,
+              "the waiting save and the older in-flight save are distinct");
+    }
+    {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        const auto paid = make_record(42, 10);
+        check(sync.enter(answer(200, character_json(5, paid, 100, 2)), error), "only rewards since the pending save");
+        check(record_of_box(*card.read(), 0) == paid, "only the server's record is playable before recovery");
+        const auto merged = make_record(42, 13);
+        stage_c::Script wait{http, {{"PUT", answer(200, "{\"revision\":6}")}, {"GET", answer(200, character_json(6, merged, 150))}}, {}};
+        check(sync.settle(std::ref(wait), error), "the reward merge settled");
+        check(header(wait.asked[0], "If-Match") == "\"3\"" && body_record(wait.asked[0]) == unsent &&
+                  body_staff_ops(wait.asked[0]) == Ids{70, 71}, "the original base and the cached ids go up together");
+        check(wait.asked[1].path == "/online-character?load=1" && record_of_box(*card.read(), 0) == merged,
+              "recovery loads the merged record and ends its pending staff changes");
+        check(sync.revision() == 6 && !card.state().pending && card.state().staff_ops.empty(), "the merged revision has no outstanding ids");
+    }
+    {
+        // A live credit could produce the same record as the server's reward revision.
+        // The rejected op must not be dropped and the stale record sent again without it.
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        stage_c::edit_file(card, card_with_record(nullptr, unsent, 1, true, 0));
+        const auto digest = record_digest(unsent);
+        card.set_state({6, 150, true, 1, 42, digest, digest, {80}});
+        check(sync.enter(answer(200, character_json(7, unsent, 150, 6)), error), "matching digest with a reward-only advance");
+        stage_c::Script wait{http, {{"PUT", answer(422, R"({"code":"staff_op_unknown","ids":[80]})")}}, {}};
+        check(sync.settle(std::ref(wait), error) && wait.asked.size() == 1 && body_staff_ops(wait.asked[0]) == Ids{80},
+              "a reward is distinguished from a lost PUT answer even with equal bytes");
+        check(sync.revision() == 7 && card.state().revision == 7 && !card.state().pending &&
+                  !std::filesystem::is_empty(card.backups()), "refusal keeps a backup and the full server revision");
+    }
+    for (const int base : {0, 3, 5, 6}) {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        stage_c::edit_file(card, card_with_record(nullptr, unsent, 0, true, 0));
+        card.set_state({2, 100, true, 0, 42});
+        check(sync.enter(answer(200, character_json(5, make_record(42, 14), 150, base)), error) && http.sent.empty(),
+              "a missing or invalid range or an earlier save from another PC stays protected");
+    }
+    std::filesystem::remove_all(card.folder());
+}
+
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
@@ -1462,6 +1520,7 @@ int main() {
         sha256_vectors();
         cloud_backup();
         staff_ops_named();
+        reward_recovery();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;

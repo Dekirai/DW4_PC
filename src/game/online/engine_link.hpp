@@ -111,6 +111,7 @@ public:
     // The online rules for a member in `slot` (session start, after every
     // restore): rules on, console reset off, cheats from the room.
     virtual void start_online(int own_slot, std::uint8_t present) = 0;
+    virtual void set_equip_any(int, bool) {}
     virtual void set_split_identity(int slot) = 0; // -1: an observer keeps the side that keeps the instance id
     virtual void set_fork_sides(std::span<const wire::Fork> forks) = 0;
     virtual void set_barrier(const wire::BarrierOk& decision) = 0;

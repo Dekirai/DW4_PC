@@ -20,7 +20,8 @@
 // Beside it, online_card.state remembers the revision the cache was built
 // from and whether it holds a save the server has not confirmed yet (a crash
 // between a save and its upload): the next room entry uploads it when the
-// server still has that revision, and the card holds it only once the server
+// server still has that revision or advanced only through reward credits.
+// The card holds it only once the server
 // took it (CharacterSync::settle: the server's record read again after the
 // upload). It also names the save that went up on that
 // revision without an answer that settled it (in flight, its answer lost, a
@@ -78,9 +79,9 @@
 // character called from a box (the title's Game Start, a call in the save
 // room) plays that record, so the list becomes that box's (an op applied after
 // the box was written is not in the game any more and must not be named: the
-// merge would take it away). A recovered save of a crash names none: it goes
-// up only on the revision the server still has, which no op's table write
-// came after. 422 `staff_op_unknown` lists the named ids the server refuses
+// merge would take it away). A crash copy remembers the ids of its own record.
+// The server needs them when merging a pending save across Discord rewards.
+// 422 `staff_op_unknown` lists the named ids the server refuses
 // (`ids`): exactly those are dropped, from this save, the list and every
 // later upload of this room session, and the same save goes again, once.
 #include "http.hpp"
@@ -134,6 +135,7 @@ struct Character {
     CharacterRecord record{};
     std::int64_t play_seconds = 0;
     bool flagged = false;
+    int reward_base = 0; // earliest retained revision followed only by Discord credits, 0 if none
 };
 
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
@@ -171,6 +173,9 @@ struct CardCacheState {
     // record_digest of the save sent on `revision` that no answer settled ("": none): the server may hold it as the
     // revision after `revision` (a create: as its first revision).
     std::string sent;
+    // The pending cache record can be newer than the unsettled upload above.
+    std::string pending_digest;
+    std::vector<std::uint32_t> staff_ops;
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -373,7 +378,7 @@ private:
     void send(const Save& save);
     void notice(std::string text);
     void trace(const std::string& line) const;
-    void reload();
+    void reload(bool load = false);
     void after_reload(const HttpResponse& response);
     // The recovered save's answer refused it for good: the card of the room entry's answer, the cache file's save kept.
     void recovery_refused();
@@ -428,6 +433,7 @@ private:
     // GM4b: the named list, each card box's list (of the record written into it), the ids a 422 refused (this room
     // session), the ids that left the list unnamed, the development hook's id gone out.
     std::vector<std::uint32_t> named_;
+    std::string pending_digest_;
     std::array<std::vector<std::uint32_t>, save::kRecordsPerCopy> card_named_{};
     std::set<std::uint32_t> refused_ops_;
     std::uint64_t staff_overflow_ = 0;

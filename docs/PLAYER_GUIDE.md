@@ -113,7 +113,8 @@ from a command prompt (see [Command line](#command-line)).
 **F1** (or a controller's View, Back, Share, Create or − button, unless a
 binding uses it) opens the menu over the game; settings are saved when it
 closes. While it is open the game pauses (*Pause the game while this menu is
-open*, `[menu] pause`; online nothing pauses). *Pause the game while another
+open*, `[menu] pause`). Online, F1 always leaves the game running. Use
+START to pause when you are alone in your instance. *Pause the game while another
 window is in front (Alt+Tab, minimized)* also pauses it, and mutes it, while
 another program has the focus or the window is minimized
 (`[menu] pause_unfocused`, off by default; offline only, never in a LAN or
@@ -292,7 +293,7 @@ stage change is over in about a third of a second of real time.
 | Original | Keyboard (default, rebindable) | Gamepad (default, rebindable) |
 | --- | --- | --- |
 | Main stick (walk, menus) | W / A / S / D | Left stick |
-| D-pad (menus, quick panel cursor) | Arrow keys | D-pad |
+| D-pad (menus, quick panel cursor, switch weapons) | Arrow keys | D-pad |
 | C-stick (quick panel cursor) | Keypad 8 / 4 / 2 / 6 | Right stick |
 | A (talk, confirm, use the panel's line) | Enter, Space, K | South (Nintendo pads: the A button) |
 | B (cancel) | Backspace, L | East (Nintendo pads: the B button) |
@@ -308,6 +309,12 @@ D-pad or the C-stick only, so walking with a panel open never picks another
 line, and menus take the main stick and the D-pad. With the default keys the
 left hand walks with WASD and opens the panels with Q / E, the right hand
 picks the line with the arrow keys and Space or Enter uses it.
+
+**Switch weapons during play.** While standing still or walking, tap
+**D-pad Right** for the next weapon or **D-pad Left** for the previous one
+(default keyboard **Right Arrow** and **Left Arrow**). Release other buttons
+first. You can keep moving with the main stick or WASD. With a menu or
+quick panel open, these directions still move the cursor.
 
 **Bindings.** F1 > Controls edits the keyboard and controller bindings, up to
 three inputs per control. In settings.ini, `[keyboard]` holds up to three key
@@ -471,6 +478,13 @@ then a socket, opens the Digi-Lab's menu:
   Folder), as in the Digi-Lab, and the new weapon is in your Digimon's hand
   at once, with its look and its moves.
 
+**Switching between sockets.** Online and offline, equip up to three
+weapons here, then tap D-pad Left or Right during play. This rotates the
+usable weapons through socket 1, skipping empty sockets and weapons your
+Digimon cannot use. As with a change in the menu, the old weapon's Mod
+Chips come off. They stay in your Device Folder even when it is full.
+Use **Edit Slot** to fit them to the new weapon.
+
 Armor Slot and Sub Slot work as before (boards, accessories and their
 chips were always in the START menu).
 
@@ -630,9 +644,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** The keeper's menu needs the same release on every
-machine: LAN version 47 and online protocol 55 (0.2.6 and 0.2.7, which play
-together). A 0.2.5 game is refused on LAN and gets "Update required" online.
+**Playing together.** Use the same release on every machine. Release 0.2.8
+uses LAN version 48 and online protocol 56. Players on 0.2.7 or earlier
+need to update before joining.
 
 ## Saves
 
@@ -1086,15 +1100,17 @@ then costs nothing. While the host's connection hangs, the others' game
 decides when a newcomer may join. **Go offline** saves the online character
 and returns to the title.
 
-**Menus do not pause.** Everyone plays for themselves as in an online game:
-the status window (START), NPC talks and the map recorders in fields and
-dungeons are the member's own - they open on that member's screen only (the
-others see "Kim is in the menu" or "Kim is talking" over the name tag), their
-sounds (the cursor, choosing, opening and closing) play on that member's
-machine only (since 0.2.4; before, these windows were silent online),
-several members can have their menus open at once, and they pause nothing:
-enemies, generators, the other members, timers and music run on, and a member
-in a menu stands still and can be hit. Only one NPC talk runs in a stage
+**Pausing alone.** If you are the only player in your online instance, open
+the status window with **START** to pause the action as you would offline.
+Players joining your instance wait until you close the window. F1 and chat
+leave the game running.
+
+**Menus in a group.** In fields and dungeons with other players, START,
+NPC talks and map recorders open on your own screen. Only you hear the menu
+sounds. Others see "Kim is in the menu" or "Kim is talking" over your name
+tag. Several players can open their menus at once. Enemies and timers keep
+running, and your Digimon can be hit. If everyone else leaves while your
+menu is open, close it and press START again to pause. Only one NPC talk runs in a stage
 instance at a time, as in local co-op: while Kim talks, another member's NPC
 does not answer yet. An NPC's exchange trades with the talking member's own
 folders.
@@ -1116,9 +1132,8 @@ screen, nothing changes.
 
 ### Chat
 
-Online (from release 0.2.6) you can chat with the other players. The chat is
-text only and never changes the game: typing never pauses anything, and
-your Digimon stands still while the input line is open.
+Online you can send text and emotes to other players. The game keeps
+running while you type. Your Digimon stands still while the input line is open.
 
 **Writing (PC keyboard).** Press **T** (the chat key, F1 > Settings > *Online
 chat* > *Chat key*) to
@@ -1130,6 +1145,23 @@ box back, **Ctrl+V** pastes. While the line is open every key belongs to it
 (F1 and F11 still work); when it closes, the game waits until you let go of
 every key, so the Enter that sent a line never presses A. A line holds at most
 120 characters, and only the characters the game's own font can show.
+
+**Emotes.** With the input line open, hold **Ctrl** and press a number from
+**1** to **8**. The strip below the line shows each key's face. You can also
+type the code directly, for example `On my way! :cool:`. The full code counts
+towards your character limit. You can edit it until you press Enter.
+
+| Key | Code | Key | Code |
+| --- | --- | --- | --- |
+| Ctrl+1 | `:smile:` | Ctrl+5 | `:sad:` |
+| Ctrl+2 | `:laugh:` | Ctrl+6 | `:wow:` |
+| Ctrl+3 | `:wink:` | Ctrl+7 | `:angry:` |
+| Ctrl+4 | `:love:` | Ctrl+8 | `:cool:` |
+
+For a quick reply, choose a face under **Send emote** in the PC's F1 >
+Online tab or the Thor's lower Chat tab. In the controller menu open
+**Online > Chat > Emotes** and press A on a face. Both send it immediately
+to the selected channel and keep any draft you were writing.
 
 **Channels.** A plain line goes to the channel named in front of the input
 line; **Tab** switches it (the place, Instance, your last whisper partner).
@@ -1334,6 +1366,15 @@ player accounts and of the moderator's own account only. Scripts that use the
 website's admin API sign in on the website: the game's login is not accepted
 there.
 
+**Admin equipment (online only).** On the website, open *Admin > Dashboard >
+My online equipment*. Check *Ignore level and skill requirements for my
+equipment* and choose *Save equipment setting*. The next time you enter an
+area or start playing, your own characters can equip weapons regardless of
+form and skill, and boards and accessories regardless of level. Other players
+keep their usual requirements. Items must be identified and fit the slot.
+Clear the checkbox and save to restore the usual checks on the next entry.
+This setting leaves gear you already wear in place.
+
 ### Connection, logs and achievements
 
 While you play online, a small box in the lower left corner (in the upper
@@ -1369,12 +1410,9 @@ shown on the server's website with their rarity.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Online play needs the same game release on every machine: a release older
-  than the server's protocol gets "Update required" (since 0.2.6 the online
-  protocol is 55, for the chat, the GM tools, weapon fusion and the loot boxes;
-  this release, 0.2.7, keeps it, so 0.2.6 and 0.2.7 play together; 0.2.5
-  played 54, 0.2.4 played 53, 0.2.3 played 52 and 0.2.1 and earlier protocol
-  50: none of them can meet it). The Android version plays online, LAN and the cloud
+- Release 0.2.8 uses online protocol 56. Update the server and the game on
+  every machine together. Older releases, including 0.2.6 and 0.2.7
+  (protocol 55), get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the

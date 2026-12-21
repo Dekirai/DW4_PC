@@ -1475,6 +1475,7 @@ void settings_keyboard_section(HostView& view) {
         ImGui::TextDisabled("Click a key to change it, right-click to clear it.");
         ImGui::TextDisabled("As on the GameCube the main stick walks, the D-pad and the C-stick move the");
         ImGui::TextDisabled("quick panels' cursor (L / R), the main stick and the D-pad move menu cursors.");
+        ImGui::TextDisabled("D-pad left / right cycles equipped weapons. Chips return to the Device Folder.");
         if (const char* clash = chat_key_clash(settings)) {
             const char* key = SDL_GetScancodeName(settings.chat_key);
             ImGui::TextDisabled("Online, %s opens the chat line, not %s (Settings > Online chat).", key ? key : "?", clash);
@@ -1603,6 +1604,7 @@ void settings_controllers_section(HostView& view) {
         ImGui::TextDisabled("Click an input and press a controller button or trigger; right-click clears.");
 #endif
         ImGui::TextDisabled("The left stick is the main stick (walks), the right stick the C-stick.");
+        ImGui::TextDisabled("D-pad left / right cycles equipped weapons. Chips return to the Device Folder.");
         // The names of the inputs: the prompts' family when it is a pad,
         // else the first pad's.
         PadFamily binding_family = view.prompt_family();

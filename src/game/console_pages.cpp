@@ -12,6 +12,7 @@
 #include "language.hpp"
 #include "menu_choices.hpp"
 #include "mods.hpp"
+#include "online/chat_ui.hpp"
 #include "online/cpu_gate.hpp"
 #include "online/lobby.hpp"
 #include "online_ui.hpp"
@@ -887,6 +888,7 @@ void controls_bindings(Builder& b, int group) {
     if (family == PadFamily::gamecube && settings.gamecube_layout == GameCubeLayout::original)
         b.info("A GameCube controller plays 1:1 and does not use these bindings.", InfoTone::warn);
     b.info(std::string("Pictures: ") + family_name(family));
+    if (group == int(PadGroup::dpad)) b.info("Left / right cycles equipped weapons. Chips return to the Device Folder.");
     static const char* ids[] = {"buttons", "stick", "dpad", "cstick"};
     for (std::size_t k = 0; k < settings.pad.size(); ++k) {
         if (pad_key_group(PadKey(k)) != PadGroup(group)) continue;
@@ -2077,10 +2079,11 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
     for (std::size_t i = f.lines.size() > kChatPageLines ? f.lines.size() - kChatPageLines : 0; i < f.lines.size(); ++i) {
         const auto& line = f.lines[i];
         if (!line.card) {
-            b.info(line.text, InfoTone::normal);
+            b.info(line.text, InfoTone::normal).chat_text = line.rich;
             continue;
         }
         Row& r = b.add(RowKind::entry, "chat.line." + std::to_string(line.seq), line.text);
+        r.chat_text = line.rich;
         r.ok_hint = "Player card";
         r.run = [&st, &ui, member = line.sender, name = line.sender_name] {
             ui.chat_card_member = member;
@@ -2115,9 +2118,10 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
         menu_log("menu: page " + st.nav.path());
     };
     b.link("chat.phrases", "Quick phrases", "phrases", "16 short lines, one press sends one.");
+    b.link("chat.emotes", "Emotes", "emotes", "Send one face into the selected channel.");
 }
 
-void online_chat_phrases(Builder& b) {
+void online_chat_phrases(Builder& b, bool emotes) {
     OnlineUiState* ui = b.a.online_ui;
     if (!ui || !ui->chat.active) {
         b.page.valid = false;
@@ -2125,6 +2129,20 @@ void online_chat_phrases(Builder& b) {
     }
     State& st = b.st;
     b.info("Into: " + ui->chat.label + " (Channel on the chat page)", InfoTone::normal);
+    if (emotes) {
+        for (std::size_t i = 0; i < online::chat::kEmotes.size(); ++i) {
+            const auto& emote = online::chat::kEmotes[i];
+            const std::string label = std::string(emote.name) + "   " + std::string(emote.code);
+            Row& row = b.action("chat.emote." + std::to_string(i + 1), label, [&st, ui, code = std::string(emote.code)] {
+                ui->chat_ask.send.push_back(code);
+                back_to_write(st, "an emote");
+            });
+            row.ok_hint = "Send";
+            row.chat_text = {online::chat::kFirstEmote + char32_t(i), U' ', U' '};
+            row.chat_text.append(label.begin(), label.end());
+        }
+        return;
+    }
     for (std::size_t i = 0; i < ui->chat.phrases.size(); ++i)
         b.action("chat.phrase." + std::to_string(i + 1), ui->chat.phrases[i], [&st, ui, text = ui->chat.phrases[i]] {
              ui->chat_ask.send.push_back(text);
@@ -2291,6 +2309,7 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (root == "online" && id == "report") return "Report";
     if (root == "online" && id == "card") return "Player card";
     if (root == "online" && id == "phrases") return "Quick phrases";
+    if (root == "online" && id == "emotes") return "Emotes";
     if (root == "online" && id.rfind("m.", 0) == 0) return "Party member";
     return id;
 }
@@ -2411,7 +2430,7 @@ void build_page(State& st, HostView& view, Page& page) {
         if (sub.empty()) online_root(b);
         else if (sub == "connection") online_connection(b);
         else if (sub == "chat" && sub2.empty()) online_chat(b);
-        else if (sub == "chat" && sub2 == "phrases") online_chat_phrases(b);
+        else if (sub == "chat" && (sub2 == "phrases" || sub2 == "emotes")) online_chat_phrases(b, sub2 == "emotes");
         else if (sub == "chat" && sub2 == "card") online_chat_card(b, stack.size() > 3 && stack[3] == "report");
         else if (sub == "lan") online_lan(b);
         else if (sub == "party" && sub2.empty()) online_party(b);

@@ -331,7 +331,7 @@ void write_tick(Writer& w, const TickBody& tick) {
         switch (e.kind) {
         case EventKind::join:
             if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
-            p.u8(e.slot);
+            p.u8(std::uint8_t(e.slot | (e.equip_any ? 0x80 : 0)));
             p.u8(e.point);
             p.u8(e.spawn);
             p.raw(e.carry);
@@ -395,6 +395,8 @@ TickBody read_tick(Reader& r) {
         switch (e.kind) {
         case EventKind::join:
             e.slot = p.u8();
+            e.equip_any = (e.slot & 0x80) != 0;
+            e.slot &= 0x7f;
             e.point = p.u8();
             e.spawn = p.u8();
             if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
@@ -1220,7 +1222,7 @@ std::vector<std::uint8_t> encode(const BarrierOk& m) {
     w.u32(m.new_visit);
     put_stage(w, m.stage, true);
     w.u8(m.point);
-    w.u8(m.own_slot);
+    w.u8(std::uint8_t(m.own_slot | (m.equip_any << 4)));
     for (const auto s : m.slot_map) w.i8(s);
     w.u8(std::uint8_t(m.mode));
     w.u8(m.delay);
@@ -1263,6 +1265,8 @@ BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
     m.stage = stage_of(r, true);
     m.point = r.u8();
     m.own_slot = r.u8();
+    m.equip_any = m.own_slot >> 4;
+    m.own_slot &= 0x0f;
     if (m.own_slot > 3) throw WireError("own slot above 3");
     for (auto& s : m.slot_map) {
         s = r.i8();

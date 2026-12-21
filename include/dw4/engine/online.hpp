@@ -173,6 +173,9 @@ struct OnlineRules {
     // back as moved, a JOIN clears its slot's, 026_SECURITY_carry.md); the
     // snapshot writes it after the version 45 point.
     StaffState staff;
+    // Protocol 56. One bit per admitted admin. The relay supplies this on entry,
+    // outside the opaque character carry and any persistent character data.
+    std::uint8_t equip_any = 0;
     bool operator==(const OnlineRules&) const = default;
 };
 

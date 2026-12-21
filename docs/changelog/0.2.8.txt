@@ -1,0 +1,25 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.8
+
+The game's own version is 0.52.0. Update the server and all players together for online play (protocol 56).
+Everyone in a LAN game also needs this update (LAN version 48).
+
+* Press Left or Right on the D-pad to switch between the weapons in your three Power Sockets during play,
+  online or offline. Empty slots and weapons you cannot use are skipped. Mod Chips from the weapon you put
+  away return to your Device Folder.
+* Playing alone in an online instance? START now pauses the action just as it does offline. While other players
+  share the instance, each player can open their own menu and the game keeps running.
+* Chat has eight emotes. While typing in the game, press Ctrl+1 through Ctrl+8 to insert one or type a code
+  such as :smile: or :cool:. Use Send emote in the PC chat or on the Thor's lower screen, or open
+  Online > Chat > Emotes in the controller menu, to send one directly to your selected channel.
+* Online screens and chat use a clearer, scalable font. A darker chat background and shadows under the text
+  make new messages easier to read against bright scenery.
+* On the website, open Account > Discord & boost rewards to link Discord. If you already boost the community
+  server when you link, you receive 200 X-Data once. While your boost is active, your online character earns
+  5,000 Bits per UTC day. Multiple boosts count once per account.
+* The Discord bot shows how many players are online and announces every tenth level and victories over crowned
+  enemies. With a private profile, the bot skips level announcements and leaves your name out of crown victories.
+* Administrators can open My online equipment on the website's Admin page to ignore level and skill requirements
+  for their own online character. The setting takes effect the next time they start playing or enter an area.
+* Fixed a missing Online entry on the title screen after saving at a save point online and choosing No at
+  "Continue?".
+* Fixed a bug that unloaded the current map when you died online with the pause menu open.

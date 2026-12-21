@@ -334,6 +334,12 @@ void GameEngineLink::start_online(int own_slot, std::uint8_t present) {
 #endif
 }
 
+void GameEngineLink::set_equip_any(int slot, bool enabled) {
+#ifdef DW4_ONLINE_ENGINE_API
+    e().set_equip_any(slot, enabled);
+#endif
+}
+
 void GameEngineLink::set_split_identity(int slot) {
     if (slot >= 0 && slot < 4) own_slot_ = slot; // (a joiner's slot, after its JOIN)
 #ifdef DW4_ONLINE_ENGINE_API
@@ -417,6 +423,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok) {
     result.rules = e().online();
     result.rules.enabled = true;
     result.rules.present = ok.present();
+    result.rules.equip_any = ok.equip_any;
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
     // sets the own back (the load then reads the files and latches the fast
     // loading of a Game Start with them); an arrival from home into an

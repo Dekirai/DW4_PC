@@ -187,6 +187,7 @@ static_assert(std::size(kOnline) == std::size(kAchievements), "one online form p
 constexpr AchievementCounter kCounters[] = {
     {"kills", "enemies_defeated"},   {"criticals", "critical_hits"}, {"numemon_kills", "numemon_defeated"},
     {"bosses", "bosses_defeated"},   {"defeats", "defeats"},         {"play_fields", "play_seconds"},
+    {"crowned_kills", "crowned_defeated"},
 };
 
 std::string json_text(std::string_view text) {
@@ -542,6 +543,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         case Kind::enemy_defeated:
             if (!local_slot(e.slot)) break;
             add_stat("kills", 1);
+            if (e.extra == 1) add_stat("crowned_kills", 1);
             if (starts_with(e.text, "e_nume")) add_stat("numemon_kills", 1);
             break;
         case Kind::critical_hit:

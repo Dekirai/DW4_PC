@@ -2233,9 +2233,11 @@ public:
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
     // A status / shop window program is open (SUBWND START until its end):
-    // the original program that pauses the stage (offline, hub stages, the
-    // lobby programs) or any member's own status window.
+    // the original program that pauses the stage (offline, solo instances,
+    // hub stages, the lobby programs) or any member's own status window.
     bool window_open() const;
+    // Cycle the usable Power Socket weapons in play, as in Equipment.
+    bool cycle_weapon(Engine& engine, int slot, bool next);
     // The original program alone (it pauses the whole engine).
     bool shared_window_open() const { return main_.running; }
     // Online (docs/SEAMLESS.md 5.3): a member's own status window. It runs

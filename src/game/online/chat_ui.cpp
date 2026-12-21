@@ -8,6 +8,28 @@
 namespace dw4::game::online::chat {
 namespace w = wire;
 
+std::u32string emote_text(std::u32string_view text) {
+    std::u32string out;
+    out.reserve(text.size());
+    while (!text.empty()) {
+        std::size_t count = 1;
+        char32_t cell = emote_at(text.front()) ? U'?' : text.front();
+        if (cell == U':') {
+            for (std::size_t i = 0; i < kEmotes.size(); ++i) {
+                const auto code = kEmotes[i].code;
+                if (text.size() >= code.size() && std::equal(code.begin(), code.end(), text.begin())) {
+                    cell = kFirstEmote + char32_t(i);
+                    count = code.size();
+                    break;
+                }
+            }
+        }
+        out += cell;
+        text.remove_prefix(count);
+    }
+    return out;
+}
+
 // ---- The input line.
 
 void InputLine::open() {
@@ -44,6 +66,14 @@ std::size_t InputLine::insert(std::string_view utf8) {
     }
     edited();
     return refused;
+}
+
+bool InputLine::insert_emote(std::size_t index) {
+    if (index >= kEmotes.size()) return false;
+    const auto code = kEmotes[index].code;
+    const auto limit = text_.starts_with(U"/") ? kMaxChars : w::kChatLineChars;
+    if (text_.size() + code.size() > limit) return false;
+    return insert(code) == 0;
 }
 
 void InputLine::backspace() {
@@ -225,6 +255,13 @@ std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_cha
     if (named) name = length(line.sender_name) + (line.channel == C::global ? 4 : 0);
     auto text = w::decode_utf8(prefix + shown).value_or(U"?");
     if (name_chars) *name_chars = named ? length(prefix) + name : 0;
+    if (line.channel == C::system || line.channel == C::warn || line.channel == C::notice) return text;
+    // Keep names, timestamps and channel marks literal (including their
+    // colour ranges). Only the player's message can contain emotes.
+    const auto body = length(line.text);
+    if (body > text.size() || line.text.find(':') == std::string::npos) return text;
+    const auto start = text.size() - body;
+    text.replace(start, body, emote_text(std::u32string_view(text).substr(start)));
     return text;
 }
 

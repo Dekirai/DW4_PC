@@ -483,6 +483,7 @@ void Engine::tick_engine(TickArchive& a) {
     // Online.
     a.io(online_);
     a.io(online_.staff); // (0.2.6: the GM tools' staff state)
+    a.io(online_.equip_any); // protocol 56, snapshot 46
     a.io(personal_);
     a.io(scoped_pads_off_);
     a.io(own_window_hold_);

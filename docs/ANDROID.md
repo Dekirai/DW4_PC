@@ -123,6 +123,9 @@ arm64-v8a, online protocol 55 and LAN protocol 47 as 0.2.6 (only the
 presentation changed, so it plays with 0.2.6 games online and on LAN), signed
 with the same release key: it installs over 0.2.6 as an update.
 
+**Release 0.2.8** uses game 0.52.0, versionCode 520000, arm64-v8a, online
+protocol 56 and LAN protocol 48. Update all clients and the server together.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
