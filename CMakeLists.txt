@@ -412,10 +412,11 @@ if(DW4_BUILD_APP)
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
+  # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)
   set(release_props "${CMAKE_CURRENT_SOURCE_DIR}/cmake/release.props")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${release_props}")
   file(STRINGS "${release_props}" release_line REGEX "<Version>")
-  if(NOT release_line MATCHES "<Version>([0-9]+[.][0-9]+[.][0-9]+)</Version>")
+  if(NOT release_line MATCHES "<Version>([0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?)</Version>")
     message(FATAL_ERROR "No DW4_PC release number in ${release_props}")
   endif()
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${CMAKE_MATCH_1}")
