@@ -2242,6 +2242,10 @@ public:
     // in the simulation with that member's pads, pauses nothing (only the
     // member's player stops taking its pad) and several can be open at once.
     bool own_window_open(int slot) const { return slot >= 0 && slot < 4 && own_[std::size_t(slot)].running; }
+    // StatusCtrl00 covers the world after its background opens. The HUD
+    // layers WN00 and WN01 have their own switches, also used by talks.
+    static constexpr const char* status_layers[] = {"BG01", "BG02", "BG03", "GM01", "GM03"};
+    bool own_status_covers_world(int slot) const;
     // A LEAVE or the other side of a fork: the member's own window goes at
     // once (its models and lines are the member's own copies, which hide).
     void end_own_window(Engine& engine, int slot);

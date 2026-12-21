@@ -442,8 +442,18 @@ void Engine::scoped_picture_hidden(std::vector<const Node*>& out) {
             for (const auto* group : layers->groups()) out.push_back(group);
             return;
         }
-        for (const auto& name : off)
+        // A defeat in START bypasses the status window's normal DISPON.
+        // The switches are in the tick state and net fingerprint. Keep them
+        // identical to older peers and limit the mask to the window's life
+        // here, including when watching a survivor through its camera.
+        const auto* windows = get<SubWindowManager>();
+        const auto& world = SubWindowManager::status_layers;
+        const bool stale = windows && !windows->own_status_covers_world(view_slot_) &&
+                           std::ranges::all_of(world, [&](const char* layer) { return std::ranges::find(off, layer) != off.end(); });
+        for (const auto& name : off) {
+            if (stale && std::ranges::find(world, name) != std::end(world)) continue;
             if (const Node* group = layers->group(name)) out.push_back(group);
+        }
     }
 }
 

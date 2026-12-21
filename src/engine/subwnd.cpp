@@ -1109,6 +1109,14 @@ bool SubWindowManager::window_open() const {
     return false;
 }
 
+bool SubWindowManager::own_status_covers_world(int slot) const {
+    if (!own_window_open(slot)) return false;
+    const auto& window = own_[std::size_t(slot)].window;
+    // StatusCtrl00 sends DISPOFF at the end of 0/1. A defeat can take
+    // it straight to the close states 2/3, skipping 1/4's DISPON.
+    return window && ((window->state == 0 && window->sub >= 2) || window->state == 1);
+}
+
 SubWindowManager::Program& SubWindowManager::program_of(Engine&, int slot) {
     if (slot >= 0 && slot < 4 && own_[std::size_t(slot)].running) return own_[std::size_t(slot)];
     return main_;

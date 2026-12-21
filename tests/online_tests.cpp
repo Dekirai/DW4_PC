@@ -3414,15 +3414,72 @@ void travel_joins(const std::filesystem::path& data) {
     }
 }
 
+// A hit still reaches a member in the START menu. When the capsule comes
+// out its screen follows the survivor, with the dungeon behind the players.
+void defeat_in_status(const std::filesystem::path& data) {
+    Scenario sc;
+    sc.name = "dng101b1 defeat in own status window";
+    sc.stage = "dng101b1";
+    sc.players = 2;
+    sc.species = {"p_agumon", "p_dorumon"};
+    sc.steps = 1900;
+    Planned hit;
+    hit.kind = Planned::kill;
+    hit.slot = 0;
+    hit.earliest = 1620;
+    sc.plan = {hit};
+    sc.edit = [](Engine& engine, std::uint64_t frame) {
+        if (frame != 0) return;
+        auto rules = engine.online();
+        rules.player_cameras = rules.present;
+        rules.leash_off = true;
+        engine.set_online(rules);
+    };
+    sc.shape = [](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+        pads = {};
+        pads[0].connected = pads[1].connected = true;
+        if (frame >= 1500 && frame < 1503) pads[0].buttons = dw4::pad_button::start;
+    };
+    sc.listen = [](Engine& engine) {
+        const auto frame = engine.frame();
+        if (frame != 1440 && frame != 1590 && frame != 1650 && frame != 1850) return;
+        const bool menu = frame == 1590;
+        check(engine.own_window_open(0) == menu && !engine.own_window_open(1), "defeat: only the victim opens START, then it closes");
+        check(engine.own_input_held(0) == menu, "defeat: the menu releases the player's input");
+        const auto* layers = engine.get<LayerManager>();
+        int groups = 0;
+        for (const char* name : {"BG01", "BG02", "BG03", "GM01", "GM03"}) {
+            const auto* group = layers ? layers->group(name) : nullptr;
+            if (!group) continue;
+            ++groups;
+            check(picture_leaves_out(engine, group) == (menu && engine.view_slot() == 0),
+                  "defeat: " + std::string(name) + " hidden only in the open menu, view " +
+                      std::to_string(engine.view_slot()) + " frame " + std::to_string(frame));
+        }
+        check(groups > 0, "defeat: the stage has world layers");
+        if (frame == 1850)
+            check(engine.picture_slot() == 1 && !engine.get<ModelCtrlManager>()->player(0),
+                  "defeat: both pictures now follow the living member");
+    };
+    const auto a = run_scenario(data, sc, nullptr, 0);
+    check(a.applied.size() == 1 && a.applied[0].frame == hit.earliest && a.final_stage == sc.stage, "defeat: the dungeon stays loaded");
+    const auto b = run_scenario(data, sc, &a.applied, 1);
+    check(compare(a, b, sc.name) == a.fingerprints.size(), "defeat: both views agree at every step");
+}
+
 void data_scenarios(const std::filesystem::path& data) {
-    // (Development shortcuts: only the 0.2.6 travel gate, only the travel JOINs.)
+    // Development shortcuts for the travel gate, travel JOINs and defeat in START.
     if (const char* only = std::getenv("DW4_ONLINE_TESTS_ONLY"); only && std::string_view(only) == "cross") {
         cross_stage_restore(data);
         return;
     } else if (only && std::string_view(only) == "travel") {
         travel_joins(data);
         return;
+    } else if (only && std::string_view(only) == "defeat") {
+        defeat_in_status(data);
+        return;
     }
+    defeat_in_status(data);
     home_with_data(data);
     cross_stage_restore(data);
     travel_joins(data);

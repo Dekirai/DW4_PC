@@ -234,7 +234,7 @@ struct SubWindowManager::Window {
         return !p.bools.empty() && p.bools[0];
     }
     void layers(Engine& engine, bool on) {
-        for (const char* layer : {"BG01", "BG02", "BG03", "GM01", "GM03"}) {
+        for (const char* layer : SubWindowManager::status_layers) {
             Packet p;
             p.strings = {layer, on ? "DISPON" : "DISPOFF"};
             engine.messenger().send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
