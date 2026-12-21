@@ -1291,7 +1291,7 @@ when every member has been offline for 10 minutes, or when the server
 restarts.
 
 **Follow your party.** When your party's leader leaves the lobby for a field
-or a dungeon, you are asked "Follow kim to Dry Land?" in your own lobby:
+or a dungeon, you are asked "Follow kim to Dry Land: Mummy Desert?" in your own lobby:
 **Follow** (A, Enter, or a click) takes you there, **Stay** (B, Backspace)
 keeps you where you are. The question waits while you talk, shop or read a
 menu, and answers itself with Stay after 20 seconds. You can come along later
