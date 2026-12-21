@@ -93,7 +93,7 @@ w::PlanPurpose purpose_of(engine::DepartureChoice::Purpose p) {
 } // namespace
 
 std::array<PadSample, 4> Session::before_step(const PadSample& local, double now) {
-    return step_pads(gate_filter(local, now), now);
+    return step_pads(menu_yield(gate_filter(local, now), now), now);
 }
 
 PadSample Session::gate_filter(const PadSample& local, double now) {

@@ -686,7 +686,8 @@ void Session::track_figure(double now) {
 bool Session::informational(w::Type type) noexcept {
     return type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
-           type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state;
+           type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state ||
+           type == w::Type::follow;
 }
 
 void Session::handle(const w::Frame& frame, double now) {
@@ -778,7 +779,9 @@ void Session::handle(const w::Frame& frame, double now) {
         if (mode_ == Mode::parked) parked_at_ = now; // the server holds the barrier: it answered
         loading_ = m.reason == w::WaitReason::co_arrival ? "Waiting for " + names + "..."
                    : boss_choice_                         ? boss_line()
-                                                          : "Joining " + names + "...";
+                   : (m.flags & w::BarrierWait::target_menu) != 0
+                       ? names + (m.names.size() == 1 ? " has" : " have") + " the START menu open. You join when it closes."
+                       : "Joining " + names + "...";
         break;
     }
     case w::Type::state_data: {
@@ -967,6 +970,8 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::chat_result: on_chat_result(w::decode_chat_result(p), now); break;
     // Release 0.2.6: the small party (presentation only, as the chat).
     case w::Type::party_state: on_party_state(w::decode_party_state(p), now); break;
+    // Protocol 58: party follow and the knock at a START window (an undecodable one is skipped as well).
+    case w::Type::follow: on_follow(w::decode_follow(p), now); break;
     default: break;                  // unknown frames from a newer server are skipped
     }
 }
@@ -1490,6 +1495,8 @@ bool Session::apply_events(bool replaying) {
     // let the remaining member lead alone at its tick, or nobody seals the
     // ticks it waits for; S19b on real game clients).
     bool held = false;
+    event_held_ = join_held_ = false; // (menu_yield)
+    bool own_join_held = false;
     // Round I1b (19.30.7): the GO events of this step, applied together (one
     // Engine::online_go per target) before the next membership event and at
     // the end.
@@ -1538,6 +1545,11 @@ bool Session::apply_events(bool replaying) {
                 continue;
             }
             if (held) {
+                if (e.kind == w::EventKind::join || e.kind == w::EventKind::leave || e.kind == w::EventKind::home) event_held_ = true;
+                if (e.kind == w::EventKind::join) {
+                    join_held_ = true;
+                    if (e.slot == slot_ && mode_ == Mode::observing) own_join_held = true;
+                }
                 // 6.5: a LEAVE whose tick came plays the neutral, connected
                 // pad from here, and the leader's pad answers its prompts
                 // and windows, so the step the LEAVE waits for comes (an exit
@@ -1667,6 +1679,8 @@ bool Session::apply_events(bool replaying) {
     }
     if (!gos.empty()) apply_gos(gos, replaying);
     if (changed) name_slots();
+    if (!own_join_held) own_join_held_since_ = -1;
+    else if (own_join_held_since_ < 0) own_join_held_since_ = now_;
     return changed;
 }
 
@@ -2267,6 +2281,8 @@ void Session::begin_visit(double now) {
     // barrier, and a joiner's LIVE ticks that came during the transition stay.)
     tick_ = 0;
     events_.clear();
+    event_held_ = join_held_ = false;
+    own_join_held_since_ = -1;
     log_.clear();
     log_first_ = 0;
     stats_.forget_in_flight();
@@ -2972,6 +2988,9 @@ Overlay Session::overlay(double now) const {
     Overlay o;
     o.loading = loading_;
     if (o.loading.empty() && story_hold_) o.loading = "Loading your story...";
+    // (The own JOIN waits in the target's stage: its START menu, a scene.)
+    if (o.loading.empty() && mode_ == Mode::observing && own_join_held_since_ >= 0 && now - own_join_held_since_ > 2.0)
+        o.loading = "Waiting for " + waited_for() + "...";
     o.boss_choice = boss_choice_;
     o.connection_lost = mode_ == Mode::lost || (resume_after_lost_ && !hello_done_);
     if (o.connection_lost && o.loading.empty() && mode_ == Mode::lost) o.loading = "Connection lost, reconnecting...";

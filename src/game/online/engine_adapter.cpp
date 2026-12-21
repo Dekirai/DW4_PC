@@ -196,6 +196,11 @@ std::uint8_t GameEngineLink::present_mask() const {
     return std::uint8_t(1u << (own_slot_ & 3));
 }
 
+bool GameEngineLink::shared_status_open() const {
+    const auto* windows = e().get<engine::SubWindowManager>();
+    return windows && windows->shared_status_open();
+}
+
 std::vector<std::uint8_t> GameEngineLink::carry(int slot) const {
 #ifdef DW4_ONLINE_ENGINE_API
     return engine::encode_carry(e().carry_player(slot));

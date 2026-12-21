@@ -2743,6 +2743,107 @@ void fallback_in_world() {
     }
 }
 
+// Protocol 58, the START window makes way (Session::menu_yield): a due JOIN or
+// the relay's KNOCK backs a lone member out of its own window with B presses
+// of its own pad, and START does not open it again meanwhile. Everything goes
+// through the recorded pads: the joiner replays the same window closing.
+void menu_yields() {
+    using O = w::FollowOp;
+    constexpr auto kStart = dw4::pad_button::start, kB = dw4::pad_button::b;
+    // The JOIN decided before anybody knew of the window (no KNOCK): A opens it three pages deep and stays in it.
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        auto& a = world.add("kim", 1);
+        a.engine.status_pages = 3;
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "yield: A in stag0101");
+        world.run(3);
+        const auto open_at = a.session->tick() + 5;
+        a.input = press_in({{"stag0101", open_at}}, kStart);
+        world.run(1);
+        check(a.engine.shared_status_open() && a.engine.status_opens == 1, "yield: A's START window is open");
+        world.run(3);
+        check(a.engine.status_depth_ == 3, "yield: nobody waits, the window stays");
+        auto& b = world.add("lee", 2);
+        b.engine.status_pages = 3;
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed && b.session->present() == 3; }),
+              "yield: B joins although A never touched the window");
+        check(a.engine.status_opens == 1 && !a.engine.shared_status_open() && has_notice(a.session->take_notices(), "A player is joining you."),
+              "yield: the window closed, A is told once");
+        world.run(5);
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 2, "yield: B replayed the same closing (equal fingerprints)");
+    }
+    // The KNOCK, alone in the field.
+    World world;
+    auto& a = world.add("kim", 1);
+    auto& s = *a.session;
+    a.engine.status_pages = 2;
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && s.mode() == Mode::solo; }), "knock: A in stag0101");
+    world.run(3);
+    const auto knock = [&](std::uint32_t inst, std::uint32_t visit) {
+        world.hub.send(1, w::Type::follow, w::encode(w::Follow{O::knock, 0, 258, inst, visit, 1, w::FollowReason::none, 0, "lee", ""}), world.now);
+    };
+    std::uint32_t held = 0;
+    a.input = [&held](const fake::Client&) { return held; };
+    const auto tap = [&](std::uint32_t button) {
+        held = button;
+        world.run(0.1);
+        held = 0;
+        world.run(0.1);
+    };
+    tap(kStart);
+    check(a.engine.status_depth_ == 2, "knock: the window is open");
+    knock(s.inst(), s.visit() + 1);
+    knock(s.inst() + 1, s.visit());
+    world.run(2);
+    check(a.engine.status_depth_ == 2, "knock: a KNOCK for another stage group changes nothing");
+    s.take_notices();
+    knock(s.inst(), s.visit());
+    world.run(1.5);
+    check(!a.engine.shared_status_open() && has_notice(s.take_notices(), "lee is joining you."), "knock: the window closed, with who waits");
+    // Still wanted: START is masked out, everything else goes through.
+    knock(s.inst(), s.visit());
+    world.run(0.1);
+    held = kStart | kB;
+    world.run(3.5);
+    check(a.engine.status_opens == 1, "knock: START opens nothing while somebody waits, nor by the same press afterwards");
+    held = 0;
+    world.run(0.2);
+    tap(kStart);
+    check(a.engine.status_opens == 2 && a.engine.shared_status_open(), "knock: the next press after it opens the window again");
+    // At most 15 s: then the pad is the player's until 5 s without a wish.
+    a.engine.status_depth_ = 1000;
+    for (int i = 0; i < 8; ++i) {
+        knock(s.inst(), s.visit());
+        world.run(2);
+    }
+    const int depth = a.engine.status_depth_;
+    check(depth < 990 && depth > 960, "knock: B every half second (" + std::to_string(1000 - depth) + " pages)");
+    knock(s.inst(), s.visit());
+    world.run(2);
+    check(a.engine.status_depth_ == depth, "knock: after 15 s the player's own pad");
+    world.run(9);
+    knock(s.inst(), s.visit());
+    world.run(1);
+    check(a.engine.status_depth_ < depth, "knock: and again after 5 s without a wish");
+    world.run(4);
+    // Another program of the window (a shop) is not closed.
+    a.engine.status_depth_ = 0;
+    a.engine.shop_open = true;
+    const auto state = a.engine.frame_;
+    s.take_notices();
+    world.run(6);
+    knock(s.inst(), s.visit());
+    held = dw4::pad_button::x;
+    world.run(1);
+    held = 0;
+    check(a.engine.frame_ > state && s.take_notices().empty(), "knock: a shop window keeps the player's pad");
+}
+
 // Round I1a's review: *Leave instance* while the INTENT cannot go is kept and
 // sent once it can: at a barrier (sent in the next stage), and for an engine
 // playing on apart from its instance after a reconnect (the relay files its
@@ -4064,6 +4165,8 @@ int main(int argc, char** argv) {
         party_session();
         std::cout << "world: the GM ops' paths (release 0.2.6, GM4)\n";
         staff_session();
+        std::cout << "a lone START window makes way (protocol 58)\n";
+        menu_yields();
         std::cout << "world: the barrier fallback\n";
         fallback_in_world();
         std::cout << "world: a kept leave, the host away, the end\n";

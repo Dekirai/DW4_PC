@@ -95,6 +95,9 @@ struct SessionConfig {
     // JOIN_REQ kind home goes unanswered, as from a modified client that
     // keeps playing after its removal; the relay then detaches the group.
     bool test_ignore_home = false;
+    // DW4_ONLINE_TEST_NO_YIELD (development builds): menu_yield off, so a lone
+    // host's START window holds a join as long as it is open.
+    bool test_no_yield = false;
     // DW4_ONLINE_TEST_BARRIER_STALL=SECONDS (development builds, 0.2.1's W4bs): at the
     // first barrier the relay holds, the client's pass stalls this long and
     // the relay's holds that came meanwhile are dropped, as from a relay that
@@ -615,6 +618,14 @@ private:
     // form at a held barrier (19.7.5), the automatic answer of test runs.
     enum class GatePhase : std::uint8_t { idle, waiting, open, release, cancel };
     PadSample gate_filter(const PadSample& local, double now);
+    // Protocol 58 (session_follow.cpp): a lone member's START window (the
+    // original shared one, which pauses the stage) holds every membership
+    // event. While somebody waits for it (the relay's KNOCK, or a due JOIN,
+    // LEAVE or HOME in this session) the own pad backs out of it with B, and
+    // START does not open it again: ordinary presses of the own pad, recorded
+    // like any other, so every engine replays the same.
+    PadSample menu_yield(const PadSample& local, double now);
+    void on_follow(const wire::Follow& m, double now);
     std::array<PadSample, 4> step_pads(const PadSample& local, double now);
     void send_plan(double now);
     void withdraw_plan(std::uint16_t plan, const char* why);
@@ -794,6 +805,8 @@ private:
     std::string floor_title(std::string_view stage) const { return config_.floor_name ? config_.floor_name(stage) : stage_title(stage); }
     void fill_step(PromptView& v) const;
     std::string boss_line() const;
+    // Who an observer waits for: the present members' first known name.
+    std::string waited_for() const;
     // Round J (6.13.4-6.13.5).
     void checkpoint_tick(double now);
     void upload_checkpoint();
@@ -887,6 +900,20 @@ private:
     double catch_up_started_ = 0;
     double starved_ = 0, starved_since_ = 0; // catch-up time spent waiting for ticks (not part of the wall-clock rate)
     std::uint32_t gap_traced_ = 0xFFFFFFFFu; // the tick a catch-up waits for, traced once
+
+    // menu_yield: the last KNOCK, whether the last step held a due JOIN / LEAVE
+    // / HOME (event_held_; a JOIN among them: join_held_), since when the own
+    // JOIN waits while observing (-1: not), the running attempt.
+    static constexpr double kKnockAge = 3.0, kYieldLimit = 15.0, kYieldRest = 5.0;
+    std::uint32_t knock_inst_ = 0, knock_visit_ = 0;
+    std::string knock_name_;
+    double knock_at_ = -100;
+    bool event_held_ = false, join_held_ = false;
+    double own_join_held_since_ = -1;
+    double yield_since_ = -1, yield_wanted_at_ = -100;
+    std::uint64_t yield_steps_ = 0;
+    bool yield_told_ = false;
+    bool yield_start_up_ = true; // (START masked until it was up once)
 
     // Reports.
     std::uint8_t state_flags_ = 0xFF;

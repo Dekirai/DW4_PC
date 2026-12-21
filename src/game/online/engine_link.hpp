@@ -87,6 +87,10 @@ public:
     virtual std::uint8_t alive_mask() const = 0;
     // The instance's present slots as the engine has them (OnlineRules::present).
     virtual std::uint8_t present_mask() const = 0;
+    // Protocol 58: the original shared status window (START) is open, as a
+    // lone player's is outside the hub stages; other programs (a shop) do not
+    // count. Read by Session::menu_yield.
+    virtual bool shared_status_open() const { return false; }
     virtual std::vector<std::uint8_t> carry(int slot) const = 0;
     virtual std::optional<SplitInfo> take_split() = 0;
     virtual std::optional<HeadingInfo> take_heading() { return std::nullopt; }

@@ -66,6 +66,7 @@ public:
     std::uint64_t session_context_hash() const override;
     std::uint8_t alive_mask() const override;
     std::uint8_t present_mask() const override;
+    bool shared_status_open() const override;
     std::vector<std::uint8_t> carry(int slot) const override;
     std::optional<SplitInfo> take_split() override;
     std::optional<HeadingInfo> take_heading() override;
