@@ -795,6 +795,9 @@ void ModelCtrlManager::tick_state(TickArchive& a) {
         a.io(r.item_table);
         a.io(r.item_record);
         a.io(r.item_device);
+        a.io(r.item_bits_rate);
+        if (r.item_bits_rate < 100 || r.item_bits_rate > 1000)
+            throw TickStateError("models", "invalid bonus rate on item");
         a.io(r.item_label);
         a.io(r.item_lit);
         a.io(r.item_color_timer);

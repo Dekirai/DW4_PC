@@ -527,6 +527,25 @@ void general_root(Builder& b) {
         b.link("general.mods", "Mods", "mods", std::to_string(a.mods->size()) + " mods, " + std::to_string(on) + " on");
     }
     b.link("general.files", "Files", "files");
+    b.link("general.updates", "Updates", "updates");
+}
+
+void general_updates(Builder& b) {
+    auto& view = b.view;
+    b.page.live = true;
+    const bool android = b.st.platform == MenuPlatform::android;
+    b.toggle("updates.auto", "Automatic updates", view.settings.auto_update,
+             [&view](bool on) { ops::set_auto_update(host_ops(view), on); })
+        .desc = android ? "Check GitHub at startup. Android asks to install at the title screen."
+                        : "Check GitHub at startup and install updates when the game closes.";
+    if (!view.settings.auto_update || view.test_run) return;
+    b.info(view.updates.status());
+    if (android && view.updates.ready()) {
+        auto& install = b.action("updates.install", "Install update", [&view] { view.updates.install(); });
+        if (!view.updates.at_title) install.locked = "Return to the title screen before installing.";
+    } else {
+        b.action("updates.check", "Check now", [&view] { view.updates.check(); });
+    }
 }
 
 void general_mods(Builder& b) {
@@ -634,7 +653,28 @@ void display_root(Builder& b) {
     }
     b.toggle("display.screen2_overlay", "Panels over the game", settings.screen2_overlay, [&view](bool on) { ops::set_screen2_overlay(host_ops(view), on); })
         .desc = "The Status and Online panels as a window over the game.";
+    b.link("display.minimap", "Minimap", "minimap");
     b.link("display.advanced", "Advanced", "advanced");
+}
+
+void display_minimap(Builder& b) {
+    auto& view = b.view;
+    const auto& map = view.settings.minimap;
+    b.toggle("minimap.enabled", "Global minimap", map.enabled,
+             [&view](bool on) { ops::set_map_option(host_ops(view), &MapOptions::enabled, on); })
+        .desc = "Off restores the original map in dungeons with a map recorder.";
+    if (!map.enabled) return;
+    b.toggle("minimap.fit", "Fit whole area", map.fit,
+             [&view](bool on) { ops::set_map_option(host_ops(view), &MapOptions::fit, on); });
+    for (const auto& scale : kMapScales) {
+        if (map.fit && scale.value == &MapOptions::zoom) continue;
+        b.values(RowKind::stepper, std::string("minimap.") + scale.key, scale.label, menu::grid(scale.low, scale.high, 5),
+                 map.*scale.value, percent, [&view, scale](double v) { ops::set_map_scale(host_ops(view), scale, int(std::lround(v))); });
+    }
+    b.section("Markers");
+    for (const auto& layer : kMapLayers)
+        b.toggle(std::string("minimap.") + layer.key, layer.label, map.*layer.visible,
+                 [&view, layer](bool on) { ops::set_map_option(host_ops(view), layer.visible, on); });
 }
 
 void display_advanced(Builder& b) {
@@ -1315,6 +1355,10 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
+    b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
+    b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
+    b.action("online.home.trade", "Player trade", [&lobby] { online::open_website(online::WebPage::trade, lobby.account()); }).desc =
+        "Open the trading page. Leave the world before exchanging items or Bits.";
     // (0.2.6 W9: the website's pages in the system browser.)
     b.action("online.home.profile", "Open my profile", [&lobby] { online::open_website(online::WebPage::profile, lobby.account()); }).desc =
         "Your profile page on the server's website, in the browser.";
@@ -1324,6 +1368,91 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     world_counts(b, lobby);
     b.info("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts you into an "
            "instance of that area: a running one you may join, or a new one you host.");
+}
+
+void lobby_quests(Builder& b, online::OnlineLobby& lobby) {
+    b.action("quests.refresh", "Refresh quests", [&lobby] { lobby.refresh_quests(); }).locked =
+        lobby.can_refresh_quests() ? "" : "Wait a moment before refreshing.";
+    if (!lobby.quest_error().empty()) b.info(lobby.quest_error(), InfoTone::warn);
+    else if (!lobby.quests()) b.info("Loading quests...");
+    else {
+        const auto& board = *lobby.quests();
+        int index = 0;
+        for (const bool weekly : {false, true}) {
+            b.section(weekly ? "Weekly quests" : "Daily quests");
+            b.info("Resets " + (weekly ? board.weekly_reset : board.daily_reset));
+            for (const auto& q : board.quests) {
+                if (q.weekly != weekly) continue;
+                auto& row = b.add(RowKind::entry, "quests." + std::to_string(++index), q.title);
+                row.progress = float(q.progress) / float(q.goal);
+                row.right = std::to_string(q.progress) + " / " + std::to_string(q.goal);
+                if (q.paid) row.right_tone = InfoTone::ok;
+                row.extra.push_back({q.paid ? InfoTone::ok : InfoTone::dim, q.reward_text()});
+                row.desc = "Progress updates with online stats. Rewards arrive automatically.";
+            }
+        }
+        b.info("Online stats update about once a minute. Rewards arrive automatically.");
+    }
+}
+
+void lobby_friends(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    using online::api::FriendAction;
+    const auto wait = lobby.friends_busy() ? "Updating friends..." : busy_lock(lobby);
+    b.section(lobby.friends_label());
+    b.action("friends.refresh", "Refresh", [&lobby] { lobby.refresh_friends(); }).locked =
+        lobby.can_refresh_friends() ? "" : "Wait a moment before refreshing.";
+    if (!lobby.friends_error().empty()) b.info(lobby.friends_error(), InfoTone::warn);
+    form_text(b, "friends.name", "User name", s.friend_name, true).next_focus = "friends.send";
+    Row& add = b.action("friends.send", "Send friend request", [&lobby, &s] {
+        if (lobby.friend_action(FriendAction::send, s.friend_name)) wipe_text(s.friend_name);
+    });
+    add.locked = wait;
+    add.desc = "Enter the player's exact account name.";
+    if (!lobby.friends()) {
+        if (lobby.friends_error().empty()) b.info("Updating friends...");
+        return;
+    }
+    const auto& list = *lobby.friends();
+    // The confirmation may outlive this GET. Capture the name rather
+    // than a row index or a pointer to a previous list.
+    if (!list.incoming.empty()) b.section("Received requests");
+    for (const auto& name : list.incoming) {
+        Row& r = b.add(RowKind::entry, "friends.in." + name, name);
+        r.locked = wait;
+        r.right = "Answer";
+        r.confirm = confirm("Friend request", "Become friends with " + name + "?", {"Accept", "Decline", "Cancel"},
+                            {[&lobby, name] { lobby.friend_action(FriendAction::accept, name); },
+                             [&lobby, name] { lobby.friend_action(FriendAction::decline, name); }, {}}, 2);
+    }
+    if (!list.outgoing.empty()) b.section("Sent requests");
+    for (const auto& name : list.outgoing) {
+        Row& r = b.add(RowKind::entry, "friends.out." + name, name);
+        r.locked = wait;
+        r.right = "Withdraw";
+        r.confirm = confirm("Cancel request?", "Withdraw your friend request to " + name + "?", {"Withdraw", "Keep"},
+                            {[&lobby, name] { lobby.friend_action(FriendAction::cancel, name); }, {}}, 1, 0);
+    }
+    b.section("Your friends");
+    if (list.players.empty()) b.info("No friends yet. Enter a player's exact account name above.");
+    for (const auto& player : list.players) {
+        const auto& name = player.name;
+        Row& r = b.add(RowKind::entry, "friends.player." + name, name);
+        r.locked = wait;
+        r.right = player.online ? "Online" : player.status;
+        if (player.online) r.right_tone = InfoTone::ok;
+        if (player.online && player.status != "Online") r.extra.push_back({InfoTone::normal, player.status});
+        const auto remove = [&lobby, name] { lobby.friend_action(FriendAction::remove, name); };
+        const auto lock = friend_invite_lock(s.party, player);
+        if (lock.empty()) {
+            r.ok_hint = "Invite, Remove";
+            r.confirm = confirm(name, "Invite " + name + " to your party or remove them from your friends?", {"Invite", "Remove friend", "Cancel"},
+                                {[&s, name] { s.party_ask.invite_name = name; }, remove, {}}, 2, 1);
+        } else {
+            if (s.party.active) r.desc = lock;
+            r.ok_hint = "Remove";
+            r.confirm = confirm("Remove friend?", "Remove " + name + " from your friends?", {"Remove", "Cancel"}, {remove, {}}, 1, 0);
+        }
+    }
 }
 
 void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
@@ -1550,6 +1679,10 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
         off.confirm = confirm("Go offline?", "The online game ends and you return to the title; your online character is saved first.", {"Go offline", "Stay"},
                               {[&lobby] { lobby.request_leave(); }, {}}, 1);
     }
+    if (lobby.logged_in() && !(live && live->leave_prompt))
+        b.action("online.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
+    if (lobby.logged_in() && !(live && live->leave_prompt))
+        b.action("online.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
     st.online_leave_prompt = live && live->leave_prompt;
     if (!focus.empty()) {
         st.nav.request_focus("online", focus, true);
@@ -1620,11 +1753,16 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::reset_character: lobby_reset_character(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;
     case Screen::settings: lobby_settings(b, lobby, s); break;
+    case Screen::quests: lobby_quests(b, lobby); break;
+    case Screen::friends:
+        lobby_footer(b, lobby);
+        lobby_friends(b, lobby, s);
+        break;
     case Screen::confirm: lobby_confirm(b, lobby); break;
     case Screen::starting: lobby_starting(b, lobby); break;
     case Screen::playing: lobby_playing(b, lobby, s, live); break;
     }
-    lobby_footer(b, lobby);
+    if (screen != Screen::friends) lobby_footer(b, lobby);
     // B goes back a screen (draw_title_online's rule; not while a request
     // runs; the recovery code waits for "I saved it"; the first screen's B is
     // the sidebar's, as on every root page).
@@ -1657,6 +1795,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     // rules, the status line's visibility. Never on 0.2.6's party invite,
     // where A accepts: the playing screen's first build may bring one.)
     if (st.online_screen != int(screen)) {
+        if (st.online_screen == int(Screen::friends)) wipe_text(s.friend_name);
         st.online_screen = int(screen);
         for (std::size_t i = first_row; i < b.page.rows.size() && !st.online_focus_set; ++i)
             if (b.page.rows[i].nav().focusable && b.page.rows[i].id != "online.party_invite") {
@@ -2394,9 +2533,11 @@ void build_page(State& st, HostView& view, Page& page) {
         if (sub.empty()) general_root(b);
         else if (sub == "mods") general_mods(b);
         else if (sub == "files") general_files(b);
+        else if (sub == "updates") general_updates(b);
         else page.valid = false;
     } else if (root == "display") {
         if (sub.empty()) display_root(b);
+        else if (sub == "minimap") display_minimap(b);
         else if (sub == "advanced" && sub2.empty()) display_advanced(b);
         else if (sub == "advanced" && sub2 == "performance") display_performance(b);
         else page.valid = false;

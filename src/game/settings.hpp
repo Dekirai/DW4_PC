@@ -4,6 +4,7 @@
 // level, keyboard bindings and the extracted game data folder. The F1 menu
 // edits them while playing and writes them back.
 #include "graphics_options.hpp"
+#include "map_options.hpp"
 
 #include "dw4/ini.hpp"
 #include "dw4/pad.hpp"
@@ -190,6 +191,8 @@ struct Settings {
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,
     // online (only while the engine's online rules are on) or everywhere.
     std::string next_level = "online";
+    MapOptions minimap;
+    bool auto_update = true;
     // [chat] (release 0.2.6, the chat design 5.6; online only, chat_overlay.hpp):
     // the box on / whispers (whispers, party, notices) / off, the seconds a
     // line shows (5-30, 0 = always), timestamps in the box, the senders'

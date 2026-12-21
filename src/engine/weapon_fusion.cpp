@@ -56,7 +56,7 @@ std::vector<FusionGroup> fusion_groups(Engine& engine, int slot) {
     const auto& p = sys->players[std::size_t(std::clamp(slot, 0, 3))];
     std::array<int, 250> held{};
     for (const auto& d : p.devices)
-        if (d.type == 0 && fusion_record_allowed(d.record)) ++held[std::size_t(d.record)];
+        if (d.type == 0 && !d.favorite && fusion_record_allowed(d.record)) ++held[std::size_t(d.record)];
     for (const bool complete : {true, false})
         for (int r = 0; r < 250; ++r)
             if (held[std::size_t(r)] > 0 && (held[std::size_t(r)] >= 5) == complete)
@@ -79,12 +79,12 @@ FusionPlan fusion_plan(Engine& engine, int slot, int record) {
     // The record's weapons: the equipped ones in socket order, then the loose ones.
     std::vector<int> equipped, loose;
     for (const int index : p.power_socket)
-        if (const auto* d = p.device(index); d && d->type == 0 && d->record == record &&
+        if (const auto* d = p.device(index); d && !d->favorite && d->type == 0 && d->record == record &&
                                              std::find(equipped.begin(), equipped.end(), index) == equipped.end())
             equipped.push_back(index);
     for (int i = 0; i < n; ++i) {
         const auto& d = p.devices[std::size_t(i)];
-        if (d.type != 0 || d.record != record) continue;
+        if (d.type != 0 || d.favorite || d.record != record) continue;
         ++plan.held;
         if (d.flag || in_socket(p, i)) {
             if (std::find(equipped.begin(), equipped.end(), i) == equipped.end()) equipped.push_back(i);

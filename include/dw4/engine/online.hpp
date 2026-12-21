@@ -153,6 +153,17 @@ struct StaffState {
     bool operator==(const StaffState&) const = default;
 };
 
+// Protocol 57. Applied by the relay at the same tick for every peer. The
+// first three rates are percentages, the last is a chance in basis points
+// for a plain weapon dropped on Normal to acquire a blue +value.
+struct BonusRates {
+    std::uint16_t exp = 100, bits = 100, drop = 100, blue = 0;
+    constexpr bool valid() const {
+        return exp >= 100 && exp <= 1000 && bits >= 100 && bits <= 1000 && drop >= 100 && drop <= 1000 && blue <= 10000;
+    }
+    bool operator==(const BonusRates&) const = default;
+};
+
 // The switches that turn the online-only behaviour on (7.2). Simulation
 // state: part of the stage snapshot (a joiner restores it) and of the net
 // fingerprint, not of Engine::fingerprint. Defaults are all off. Changed only
@@ -176,6 +187,7 @@ struct OnlineRules {
     // Protocol 56. One bit per admitted admin. The relay supplies this on entry,
     // outside the opaque character carry and any persistent character data.
     std::uint8_t equip_any = 0;
+    BonusRates bonus;
     bool operator==(const OnlineRules&) const = default;
 };
 

@@ -80,7 +80,7 @@ public:
     void set_equip_any(int slot, bool enabled) override;
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
-    void set_barrier(const wire::BarrierOk& decision) override;
+    void set_barrier(const wire::BarrierOk& decision, bool join_redirect = false) override;
     bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn) override;
     bool join_spawn_waits(int spawn, std::uint32_t waited) const override;
     int join_anchor(int spawn) const override;
@@ -91,6 +91,7 @@ public:
     bool depart_home() override;
     bool go(std::uint8_t mask, const std::string& stage, int point) override;
     void test_hook(int slot, wire::TestHook hook, int argument) override;
+    void set_bonus_rates(engine::BonusRates rates) override;
     void staff(const wire::Event& event, std::uint32_t late) override;
     std::vector<StaffFinished> take_staff_results() override;
     int staff_hand_back(int slot) override;

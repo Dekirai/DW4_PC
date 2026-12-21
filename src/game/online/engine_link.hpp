@@ -114,7 +114,9 @@ public:
     virtual void set_equip_any(int, bool) {}
     virtual void set_split_identity(int slot) = 0; // -1: an observer keeps the side that keeps the instance id
     virtual void set_fork_sides(std::span<const wire::Fork> forks) = 0;
-    virtual void set_barrier(const wire::BarrierOk& decision) = 0;
+    // join_redirect is local: only the fallback NEW made here from an
+    // authenticated JOIN after a staff departure may redirect its HOME.
+    virtual void set_barrier(const wire::BarrierOk& decision, bool join_redirect = false) = 0;
     // False when the carry could not be decoded (damaged bytes from the
     // network): the join is dropped, alike on every member (the same bytes).
     // `spawn`: the JOIN's spawn (engine::kJoinSpawnEntrance, or 0-3 for a
@@ -162,6 +164,7 @@ public:
     // its tick on every member (`late`: the ticks since that tick); the
     // engine queues it until its slot is staff-safe (Engine::online_staff).
     // The default: an engine without it (test fakes) does nothing.
+    virtual void set_bonus_rates(engine::BonusRates) {}
     virtual void staff(const wire::Event& event, std::uint32_t late) { (void)event, (void)late; }
     // Release 0.2.6 (GM4): the staff ops the engine finished since the last
     // call, in order (Engine::take_staff_results: the slot, STAFF_DONE's

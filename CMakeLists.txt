@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.52.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.53.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -243,6 +243,14 @@ if(BUILD_TESTING)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
+  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_map_markers_tests PRIVATE src/game)
+  target_link_libraries(dw4_map_markers_tests PRIVATE dw4_engine)
+  add_test(NAME map_markers COMMAND dw4_map_markers_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_map_floor_tests tests/map_floor_tests.cpp src/game/map_floor.cpp)
+  target_include_directories(dw4_map_floor_tests PRIVATE src/game)
+  target_link_libraries(dw4_map_floor_tests PRIVATE dw4_engine)
+  add_test(NAME map_floor COMMAND dw4_map_floor_tests)
   add_executable(dw4_ghosts_tests tests/ghosts_tests.cpp src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
@@ -401,7 +409,25 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp)
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
+    src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
+  # Release tags use the server package number, not the game's network version.
+  set(release_props "${CMAKE_CURRENT_SOURCE_DIR}/cmake/release.props")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${release_props}")
+  file(STRINGS "${release_props}" release_line REGEX "<Version>")
+  if(NOT release_line MATCHES "<Version>([0-9]+[.][0-9]+[.][0-9]+)</Version>")
+    message(FATAL_ERROR "No DW4_PC release number in ${release_props}")
+  endif()
+  target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${CMAKE_MATCH_1}")
+  if(WIN32)
+    target_sources(dw4_game PRIVATE src/game/windows_update.cpp)
+    if(BUILD_TESTING)
+      add_executable(dw4_windows_update_tests tests/windows_update_tests.cpp)
+      target_include_directories(dw4_windows_update_tests PRIVATE ${stb_src_SOURCE_DIR})
+      target_link_libraries(dw4_windows_update_tests PRIVATE dw4_online)
+      add_test(NAME windows_update COMMAND dw4_windows_update_tests)
+    endif()
+  endif()
   target_include_directories(dw4_game PRIVATE ${pl_mpeg_src_SOURCE_DIR} ${stb_src_SOURCE_DIR})
   target_compile_definitions(dw4_game PRIVATE DW4_PC_VERSION="${PROJECT_VERSION}")
   # The commit a release is built from (scripts/release.ps1 passes the full

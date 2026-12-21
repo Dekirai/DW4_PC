@@ -175,6 +175,25 @@ text does not match the release the game knows, with a message saying which.
 Details:
 [L10N.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N.md).
 
+### Minimap and updates
+
+**F1 → Settings → Minimap** opens the global map controls. With the
+console menu, use **Display → Minimap**. The map follows your arrow
+in the upper right of the play area. Turn on **Fit whole area** to see
+the full floor. Resize the map or adjust opacity in either mode.
+You can zoom while following the player.
+
+Use **Markers** to show party members, other online players in the area,
+enemies, bosses, NPCs, save points, items, boxes, interactive objects,
+exits and enemy spawners independently. The last layer starts hidden.
+Turn off **Global minimap** to restore the original dungeon recorder
+and its cursor. This leaves your recorder progress untouched.
+
+**F1 → Settings → Updates** (console menu **General → Updates**) controls
+the automatic check on startup. Windows applies a verified update when you
+quit normally. On Android, return to the title screen to confirm installation.
+See the README for manual updates.
+
 ## Display and graphics
 
 **Display** (F1 > Settings, on Android F1 > Display; `[window]` in
@@ -314,7 +333,10 @@ picks the line with the arrow keys and Space or Enter uses it.
 **D-pad Right** for the next weapon or **D-pad Left** for the previous one
 (default keyboard **Right Arrow** and **Left Arrow**). Release other buttons
 first. You can keep moving with the main stick or WASD. With a menu or
-quick panel open, these directions still move the cursor.
+quick panel open, these directions still move the cursor. The D-pad keeps
+your weapon mods in the shared pockets. If a lower-rank weapon has fewer
+open pockets, the other mods stay installed and take effect again when
+you switch back.
 
 **Bindings.** F1 > Controls edits the keyboard and controller bindings, up to
 three inputs per control. In settings.ini, `[keyboard]` holds up to three key
@@ -443,6 +465,13 @@ settings.ini keeps the choices in `[gamepad]`:
 | `thor_style` | `auto` / `standard` / `xbox` (the AYN Thor's controller style) |
 
 ## The START menu: loadout and discards
+
+**Favorites.** Open **START → Folder → Device Folder**, highlight a
+device and press **X**. An **F** marks it. Press X again to remove the
+mark. **Y** still equips a device. You can equip and store favorites.
+Remove the mark before selling, breaking, discarding, giving away,
+trading or fusing one. The mark stays with the item after saving or
+changing areas.
 
 Since this release the START menu (the status window) changes the weapons
 in the Weapon Slot, which only the Digi-Lab in the Main Lobby could do
@@ -644,8 +673,8 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Use the same release on every machine. Release 0.2.8
-uses LAN version 48 and online protocol 56. Players on 0.2.7 or earlier
+**Playing together.** Use the same release on every machine. Release 0.2.9
+uses LAN version 49 and online protocol 57. Players on 0.2.8 or earlier
 need to update before joining.
 
 ## Saves
@@ -946,8 +975,16 @@ players, your online preferences (who may whisper you, whose party invites you
 get, where you play is shown to whom, the default visibility), your profile,
 your sessions, the cloud save (download or delete) and the deletion of the
 account. Its privacy page lists what the server stores and for how long.
-Friends are added there; the game has no friends list of its own yet (it marks
-a friend's instance in the arrival prompt). F1 > Online (on the PC and in
+
+**Friends in the game.** Open **Online > Friends** at the title screen or
+**F1 > Online > Friends** during play. Enter the exact account name to send a
+request. You can accept or decline incoming requests, cancel outgoing ones
+and remove friends. While playing, select an online friend to invite them to
+your party. The list refreshes every ten seconds while open. Status and
+location follow each friend's privacy settings. The arrival prompt also
+marks a friend's instance.
+
+F1 > Online (on the PC and in
 Android's menu, so on the Thor too) has **Open my profile** and
 **Leaderboards**: they
 open your profile page and the leaderboards in your browser (on the Thor its
@@ -1130,6 +1167,44 @@ you hear everything, as before. (Up to 0.2.5 all of it was heard across the
 whole stage.) Offline and in LAN sessions, where the players stay on one
 screen, nothing changes.
 
+### Daily and weekly quests
+
+Open **Online → Daily and weekly quests** before entering the world or
+from F1 during play. The website has the same board under **Account**.
+Three daily quests reset at midnight UTC. Three weekly quests reset
+on Monday at midnight UTC. All forms share one set of goals per account.
+
+The server counts the online achievement counters it accepts in each
+period, usually in batches about a minute apart. A batch that crosses
+midnight counts in the new period. Rewards arrive automatically. If
+your wallet is full, the rest stays reserved until you have space, even
+after the next reset.
+
+### Player trade
+
+Leave the world and choose **Online → Player trade** to open the website.
+Both players must be friends. Each side can offer one unequipped item
+from the Device Folder, wallet Bits, or both. Move bank items into the
+folder first. You can cancel until both players have confirmed the same
+exchange. An offer expires after 15 minutes. If a save, reward or edit
+changed the inventory, check the new balance and start a fresh trade.
+The server transfers both offers together and keeps their history.
+
+### Online events
+
+A notice in the field shows the current event rates. Your group switches
+together, including if you were already playing when the event started.
+100% is the usual amount. At 200%, enemy EXP and the value of dropped Bits
+double. A Bits pickup keeps the rate in effect when it dropped.
+Gifts, shop sales and Discord rewards keep their usual amounts.
+
+The drop multiplier increases the chance that an enemy leaves loot, up to
+100%. It preserves guaranteed drops and does not add extra quest keys.
+The **Normal blue chance** is a separate roll for plain weapons already
+in that area's Normal loot table. A success grants a blue +value from +1
+to +30. Better weapons retain their values. Hard and Very Hard retain
+their usual weapon quality.
+
 ### Chat
 
 Online you can send text and emotes to other players. The game keeps
@@ -1181,7 +1256,8 @@ them. In a command, **Tab** completes a player's name.
 **Parties.** Up to four players form a party with a leader. Any member can
 invite: `/invite name` in the chat, **Invite to party** on a player's card (A
 on another member of your instance in F1 > Online, or on a player's line in
-the chat log, see **The player card**) or a name on the Party page. The
+the chat log, see **The player card**), **Invite to party** in Friends, or
+a name on the Party page. The
 card's button is greyed with the
 reason when the invite cannot go: the player is already in your party, your
 party is full, your invite to that player is still open, or there is no
@@ -1331,8 +1407,14 @@ server's audit log.
 | `/mute`, `/unmute`, `/warn` | moderator | the chat rules (a moderator's mute lasts at most 7 days by default, never for ever) |
 | `/gmlog (n)` | moderator | your last commands and what became of them |
 | `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
-| `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | full HP and MP in a running game, a step next to a player of your stage group, an item dropped in front of you |
+| `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
 | `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
+
+`/tp name` follows the player into their instance, including private groups
+and boss fights. The four-player limit still applies. Travel can wait up to
+two minutes for a load or a safe moment to join. In the field the final step
+uses the player's position in that simulation tick. In the lobby it uses
+their latest validated position. Only the admin moves.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
 what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
@@ -1410,9 +1492,9 @@ shown on the server's website with their rarity.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.2.8 uses online protocol 56. Update the server and the game on
-  every machine together. Older releases, including 0.2.6 and 0.2.7
-  (protocol 55), get "Update required". The Android version plays online, LAN and the cloud
+- Release 0.2.9 uses online protocol 57. Update the server and the game on
+  every machine together. Older releases, including 0.2.8 (protocol 56),
+  get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -1438,8 +1520,6 @@ shown on the server's website with their rarity.
   party's travel together come later; until then friends meet by taking
   the gate into the area of the friend's instance (the arrival prompt lists
   it), or by arriving together.
-  Friends are added on the server's website; the game has no friends list of
-  its own yet.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
@@ -1635,6 +1715,8 @@ the few keys without a menu entry. Close the game before editing it.
 
 | Section | Keys |
 | --- | --- |
+| `[updates]` | `automatic` (default true) |
+| `[minimap]` | `enabled`, `fit`, `size` (60–160), `zoom` (50–250), `opacity` (25–100), `team`, `online`, `enemies`, `bosses`, `npcs`, `saves`, `items`, `boxes`, `objects`, `exits`, `spawners` |
 | `[window]` | `width`, `height` (default 1280 x 960), `fullscreen` (borderless, also F11), `widescreen`, `vsync`, `fps_limit` (0 = off), `smooth_motion`, `msaa` (2/4/8 samples, applied at start-up), `ui_scale` (the menus' size in percent, `auto`) |
 | `[audio]` | `volume` (the master volume, percent); `music` (the background music), `effects` (sound effects, voices and the ambience), `movies` (the movies' sound): percent of the master volume, 100 (the default, the original mix) is written only once changed |
 | `[menu]` | `pause` (pause while the menu is open), `pause_unfocused` (pause while another window is in front; default `false`) |

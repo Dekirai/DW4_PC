@@ -48,6 +48,7 @@
 //               tick, never behind a waiting membership event; the engine
 //               keeps its own queue, Engine::online_staff)
 // Unknown event types are skipped (a newer server).
+#include "dw4/engine/online.hpp"
 #include "dw4/engine/online_story.hpp"
 #include "pad_wire.hpp"
 
@@ -70,6 +71,10 @@ inline constexpr std::size_t kMaxInputPads = 32;      // INPUT: 1..32 pads
 inline constexpr std::size_t kMaxLogPads = 1200;      // LOG: 1..1200 pads
 inline constexpr std::size_t kMaxCarry = 65535 - 3;   // BARRIER / READY carry (it becomes a JOIN event with a u16 length: slot, point, spawn, carry)
 inline constexpr std::uint8_t kSpawnEntrance = 0xFF;  // JOIN's spawn: the entrance point (engine::kJoinSpawnEntrance)
+// Protocol 57: the relay's staff travel to slot 0..3, including in an
+// otherwise locked boss fight. A carry or equipment grant never sets it.
+constexpr bool staff_spawn(std::uint8_t spawn) { return spawn >= 0x80 && spawn <= 0x83; }
+constexpr bool valid_spawn(std::uint8_t spawn) { return spawn <= 3 || spawn == kSpawnEntrance || staff_spawn(spawn); }
 inline constexpr std::size_t kMaxStage = 24;          // stage names
 inline constexpr std::uint32_t kNoTick = 0xFFFFFFFFu; // WELCOME without a last tick
 // Protocol 48 (the READY check of a join from a checkpoint, SEAMLESS.md
@@ -256,7 +261,7 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 // operation of 22 bytes (the GM tools, step GM3a; the designs' "23" miscounts
 // the fields: 4 + 1 + 1 + 4 * 4). JOIN gains u8 spawn after
 // the entrance point with the join teleport lane.
-enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, test = 0xF0 };
+enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, test = 0xF0 };
 inline constexpr std::size_t kStaffEventBytes = 22;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
 // stage group (argument = hook | value << 8; a relay without World:TestHooks
@@ -348,6 +353,7 @@ struct Event {
     // entrance point, 0-3 next to that slot's player.
     std::uint8_t spawn = kSpawnEntrance;
     bool equip_any = false; // protocol 56: bit 7 of the JOIN seat byte, from the relay
+    engine::BonusRates bonus{};
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -621,8 +627,11 @@ struct CoArrival {     // u8 slot | u32 member | blob carry
 // | u32 host member | u8 visibility | u8 arrival | settings (the instance's;
 // at a DISSOLVE the member's own) | u64 settings hash | u32 owner member | u8
 // owner box (the story owner of the visit that starts) | u8 story mode (0
-// merge, 1 replace) | str redirect stage (empty: none; DISSOLVE only) | u8
-// redirect point. (Protocol 49; the dropped blob of 48 is gone.)
+// merge, 1 replace) | str redirect stage (empty: none; DISSOLVE or a
+// protocol 57 staff JOIN's fallback from HOME) | u8
+// redirect point. As of protocol 57, NEW and CO_ARRIVE can append the
+// eight BONUS bytes (u16 EXP, Bits and drop percentages, u16 blue basis
+// points). Omission restores normal rates. JOIN replays the target state.
 struct BarrierOk {
     std::uint32_t inst{}, visit{};
     Decision decision{};
@@ -649,6 +658,7 @@ struct BarrierOk {
     std::string redirect_stage;
     std::uint8_t redirect_point{};
     std::uint8_t equip_any{}; // protocol 56: admitted slots in the upper nibble of own_slot
+    engine::BonusRates bonus{};
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;

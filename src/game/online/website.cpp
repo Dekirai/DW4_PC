@@ -46,6 +46,7 @@ std::string percent_encode(std::string_view text) {
 std::string web_page_url(const ServerEndpoint& endpoint, WebPage page, std::string_view name) {
     const auto base = site_base(endpoint);
     if (page == WebPage::profile) return base + "/u/" + percent_encode(name);
+    if (page == WebPage::trade) return base + "/account/trade";
     return base + "/leaderboards";
 }
 

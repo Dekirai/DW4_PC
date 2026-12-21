@@ -188,6 +188,29 @@ public class DW4Activity extends SDLActivity {
         LowerScreen.setWanted(wanted);
     }
 
+    /** Called from the game thread. The release tag differs from the APK's versionName. */
+    public static void startGameUpdate(String release) {
+        final SDLActivity activity = mSingleton;
+        if (activity != null) {
+            GameUpdater.check(activity.getApplicationContext(), release);
+        }
+    }
+
+    public static String gameUpdateStatus() {
+        return GameUpdater.status();
+    }
+
+    public static boolean gameUpdateReady() {
+        return GameUpdater.ready();
+    }
+
+    public static void installGameUpdate() {
+        final SDLActivity activity = mSingleton;
+        if (activity != null) {
+            activity.runOnUiThread(() -> GameUpdater.install(activity));
+        }
+    }
+
     /**
      * Called by the game (JNI, platform_android.cpp) after it started SDL's
      * text input again with another kind (a password field after a text
@@ -330,6 +353,13 @@ public class DW4Activity extends SDLActivity {
     protected void onResume() {
         super.onResume();
         scheduleImmersive(0);
+        GameUpdater.onResume(this);
+    }
+
+    @Override
+    protected void onPause() {
+        GameUpdater.onPause();
+        super.onPause();
     }
 
     @Override

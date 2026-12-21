@@ -318,6 +318,20 @@ Settings read_settings(Reader& r) {
     return s;
 }
 
+static void write_bonus(Writer& w, const engine::BonusRates& b) {
+    if (!b.valid()) throw WireError("invalid event rates");
+    w.u16(b.exp);
+    w.u16(b.bits);
+    w.u16(b.drop);
+    w.u16(b.blue);
+}
+
+static engine::BonusRates read_bonus(Reader& r) {
+    const engine::BonusRates b{r.u16(), r.u16(), r.u16(), r.u16()};
+    if (!b.valid()) throw WireError("invalid event rates");
+    return b;
+}
+
 // ---- tick records
 void write_tick(Writer& w, const TickBody& tick) {
     check_mask(tick.present);
@@ -330,7 +344,7 @@ void write_tick(Writer& w, const TickBody& tick) {
         Writer p;
         switch (e.kind) {
         case EventKind::join:
-            if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
+            if (!valid_spawn(e.spawn)) throw WireError("JOIN spawn out of range");
             p.u8(std::uint8_t(e.slot | (e.equip_any ? 0x80 : 0)));
             p.u8(e.point);
             p.u8(e.spawn);
@@ -362,6 +376,7 @@ void write_tick(Writer& w, const TickBody& tick) {
             p.u8(e.hook);
             p.i32(e.argument);
             break;
+        case EventKind::bonus: write_bonus(p, e.bonus); break;
         case EventKind::staff:
             p.u32(e.staff_id);
             p.u8(e.slot);
@@ -399,7 +414,7 @@ TickBody read_tick(Reader& r) {
             e.slot &= 0x7f;
             e.point = p.u8();
             e.spawn = p.u8();
-            if (e.spawn > 3 && e.spawn != kSpawnEntrance) throw WireError("JOIN spawn out of range");
+            if (!valid_spawn(e.spawn)) throw WireError("JOIN spawn out of range");
             e.carry = p.rest();
             break;
         case EventKind::leave: e.slot = p.u8(); break;
@@ -428,6 +443,7 @@ TickBody read_tick(Reader& r) {
             e.hook = p.u8();
             e.argument = p.i32();
             break;
+        case EventKind::bonus: e.bonus = read_bonus(p); break;
         case EventKind::staff:
             if (length != kStaffEventBytes) throw WireError("STAFF event of another length");
             e.staff_id = p.u32();
@@ -1250,6 +1266,11 @@ std::vector<std::uint8_t> encode(const BarrierOk& m) {
     w.u8(std::uint8_t(m.story_mode));
     put_stage(w, m.redirect_stage, true);
     w.u8(m.redirect_point);
+    if (m.bonus != engine::BonusRates{}) {
+        if (m.decision != Decision::new_instance && m.decision != Decision::co_arrive)
+            throw WireError("event rates require a new instance");
+        write_bonus(w, m.bonus);
+    }
     return std::move(w.out);
 }
 BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
@@ -1307,6 +1328,11 @@ BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
     m.story_mode = StoryMode(mode);
     m.redirect_stage = stage_of(r, true);
     m.redirect_point = r.u8();
+    if (r.at != r.in.size()) {
+        if (m.decision != Decision::new_instance && m.decision != Decision::co_arrive)
+            throw WireError("unexpected event rates");
+        m.bonus = read_bonus(r);
+    }
     r.end();
     return m;
 }

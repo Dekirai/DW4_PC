@@ -66,6 +66,7 @@ constexpr ScreenName kScreens[] = {
     {Screen::registered, "registered"}, {Screen::recover, "recover"}, {Screen::recovered, "recovered"},
     {Screen::account, "account"},   {Screen::change_password, "password"}, {Screen::reset_character, "reset"}, {Screen::home, "home"},
     {Screen::settings, "settings"}, {Screen::confirm, "confirm"},   {Screen::starting, "starting"}, {Screen::playing, "playing"},
+    {Screen::friends, "friends"}, {Screen::quests, "quests"},
 };
 
 } // namespace
@@ -140,6 +141,14 @@ void OnlineLobby::set_screen(Screen screen) {
 
 void OnlineLobby::go(Screen screen) {
     if (screen == screen_) return;
+    if (screen == Screen::quests) {
+        if (!logged_in()) return;
+        refresh_quests();
+    }
+    if (screen == Screen::friends) {
+        if (!logged_in()) return;
+        refresh_friends();
+    }
     if (!is_root(screen) && screen_ != Screen::starting && screen_ != Screen::confirm) history_.push_back(screen_);
     set_screen(screen);
     error_.clear();
@@ -227,6 +236,9 @@ void OnlineLobby::update(double now, bool shown) {
     }
     if (!busy()) busy_text_.clear();
     if (!shown || gate_ != Gate::open) return;
+    if (screen_ == Screen::quests && now - quests_at_ >= 10.0) refresh_quests();
+    if (screen_ == Screen::friends && ((!friends_ && friends_error_.empty()) || now - friends_at_ >= 10.0))
+        refresh_friends();
     if ((screen_ == Screen::home || screen_ == Screen::playing) && !in_flight(Call::world) && now - counts_at_ >= config_.world_interval) refresh_world();
 }
 
@@ -375,9 +387,37 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         }
         return;
     }
+    case Call::quests:
+        quests_at_ = now_;
+        if (screen_ == Screen::quests && handle_common(response, true)) return;
+        quests_ = api::parse_quests(response);
+        quest_error_ = quests_ ? "" : "Could not load quests. Try again shortly.";
+        return;
     case Call::friends:
-        // (Background: a refusal or an older server without friends leaves the count unknown.)
-        if (const auto online = api::parse_friends_online(response)) friends_online_ = online;
+        // The welcome and the friends page share one rate-limited request.
+        friends_at_ = now_;
+        if (screen_ == Screen::friends && handle_common(response, true)) return;
+        friends_ = api::parse_friends(response);
+        friends_online_.reset();
+        if (friends_) {
+            friends_online_ = friends_->online;
+            friends_error_.clear();
+        } else {
+            // Do not keep old locations after a refused refresh.
+            friends_error_ = response.ok() ? "Could not read the friends list." : problem();
+        }
+        return;
+    case Call::friend_action:
+        if (handle_common(response, true)) return;
+        if (screen_ == Screen::friends) {
+            if (response.ok()) info_text_ = api::friend_action_message(friend_action_, response);
+            else error_ = problem();
+        }
+        // The site can also have changed the relation. Only the server
+        // knows whether a request crossed one already on its way.
+        friends_.reset();
+        friends_online_.reset();
+        friends_error_.clear();
         return;
     case Call::prefs:
         if (handle_common(response, true)) return;
@@ -442,6 +482,16 @@ void OnlineLobby::become_logged_out(const std::string& why) {
         forget_token(config_.folder, account_);
         remove_account(config_.folder);
     }
+    std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::quests; });
+    quests_.reset();
+    quest_error_.clear();
+    quests_at_ = -1e9;
+    // A reply from the previous account must never populate the new list.
+    std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::friends || p.call == Call::friend_action; });
+    friends_.reset();
+    friends_online_.reset();
+    friends_error_.clear();
+    friends_at_ = -1e9;
     token_.clear();
     http_->set_token({});
     remembered_ = false;
@@ -594,9 +644,55 @@ void OnlineLobby::refresh_account() {
     if (!in_flight(Call::me)) send(Call::me, api::me_request());
 }
 
+std::string OnlineLobby::friends_label() const {
+    if (!friends_) return "Friends";
+    std::string label = "Friends (" + std::to_string(friends_->online) + " online";
+    if (const auto n = friends_->incoming.size()) label += ", " + std::to_string(n) + (n == 1 ? " request" : " requests");
+    return label + ")";
+}
+
+bool OnlineLobby::friends_busy() const {
+    return in_flight(Call::friends) || in_flight(Call::friend_action);
+}
+
+bool OnlineLobby::can_refresh_friends() const {
+    // Default server limit: one GET per two seconds. Count from the reply
+    // because a slow login or a save may have delayed the HTTP worker.
+    return logged_in() && !friends_busy() && now_ - friends_at_ >= 2.1;
+}
+
+bool OnlineLobby::can_refresh_quests() const {
+    return logged_in() && !in_flight(Call::quests) && now_ - quests_at_ >= 3.0;
+}
+
+void OnlineLobby::refresh_quests() {
+    if (!can_refresh_quests()) return;
+    quest_error_.clear();
+    send(Call::quests, api::quests_request());
+}
+
 void OnlineLobby::refresh_friends() {
-    if (!logged_in() || in_flight(Call::friends)) return;
+    if (!can_refresh_friends()) return;
+    friends_error_.clear();
     send(Call::friends, api::friends_request());
+}
+
+bool OnlineLobby::friend_action(api::FriendAction action, const std::string& name) {
+    if (screen_ != Screen::friends || !logged_in() || friends_busy() || busy()) return false;
+    error_.clear();
+    info_text_.clear();
+    auto request = api::friend_action_request(action, name);
+    if (!request) {
+        error_ = "Enter a user name of 3 to 20 letters, digits, '_' or '-'.";
+        return false;
+    }
+    if (lower(name) == lower(account_)) {
+        error_ = "That is your own name.";
+        return false;
+    }
+    friend_action_ = action;
+    send(Call::friend_action, std::move(*request));
+    return true;
 }
 
 void OnlineLobby::refresh_world() {

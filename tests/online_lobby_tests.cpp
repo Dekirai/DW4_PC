@@ -279,6 +279,76 @@ struct Harness {
     bool refuse_enter = false;
 };
 
+void friends(const std::filesystem::path& root) {
+    Harness h(root / "friends");
+    auto& lobby = *h.lobby;
+    lobby.open();
+    h.pass();
+    lobby.go(Screen::friends);
+    check(lobby.screen() == Screen::welcome && !h.queue->sent_path("GET", "/friends"), "friends require login");
+    lobby.login("kim", "correct horse", false);
+    h.pass();
+    int reads = 0;
+    bool accepted = false;
+    bool refuse = false;
+    h.queue->handler = [&](const HttpRequest& r, const std::string& token) {
+        if (r.path.starts_with("/friends")) check(token == h.good_token, "friend actions use the account token");
+        if (r.path == "/friends") {
+            ++reads;
+            if (refuse) return problem(429, "rate_limit", "Wait a moment.");
+            return answer(200, accepted ? R"({"friends":[{"username":"Lee","presence":{"online":true,"status":"Playing"}}]})"
+                                        : R"({"friends":[],"requestsIn":[{"username":"Lee"}]})");
+        }
+        if (r.path == "/friends/requests/Lee/accept") {
+            accepted = true;
+            return answer(200, R"({"result":"friends"})");
+        }
+        return h.serve(r, token);
+    };
+    lobby.go(Screen::friends);
+    check(lobby.friends_busy() && !lobby.busy() && lobby.can_back(), "friends load without blocking navigation");
+    h.pass();
+    check(lobby.friends() && lobby.friends_label() == "Friends (0 online, 1 request)" && reads == 1, "request count");
+    lobby.refresh_friends();
+    check(reads == 1 && !lobby.can_refresh_friends(), "refresh obeys the server limit");
+    using Act = api::FriendAction;
+    check(!lobby.friend_action(Act::send, "KIM") && !lobby.friend_action(Act::send, "k/m"), "invalid requests stay local");
+    check(lobby.friend_action(Act::accept, "Lee") && !lobby.friend_action(Act::accept, "Lee"), "one action at a time");
+    h.pass();
+    check(!lobby.friends() && reads == 1 && lobby.info() == "You are now friends.", "wait for the rate limit after accepting");
+    h.pass(24);
+    check(lobby.friends() && lobby.friends_online() == 1 && reads == 2, "fresh server state after accepting");
+    lobby.back();
+    check(lobby.screen() == Screen::home, "friends return to home");
+    h.pass(105);
+    check(reads == 2, "friends do not poll in the background");
+    lobby.session_started();
+    lobby.go(Screen::friends);
+    h.pass();
+    check(lobby.screen() == Screen::friends && lobby.in_world() && reads == 3, "friends are available while playing");
+    h.pass(105);
+    check(reads == 4, "presence refreshes automatically on the list");
+    refuse = true;
+    h.pass(25);
+    lobby.refresh_friends();
+    h.pass();
+    check(!lobby.friends() && !lobby.friends_online() && lobby.friends_error() == "Wait a moment.", "invalidated presence on error");
+    refuse = false;
+    h.pass(25);
+    lobby.refresh_friends();
+    h.pass();
+    lobby.back();
+    check(lobby.screen() == Screen::playing && lobby.friends_online() == 1, "friends return to the running game");
+    lobby.session_ended("");
+    h.pass(25);
+    lobby.go(Screen::friends);
+    lobby.back();
+    lobby.logout();
+    std::reverse(h.queue->done.begin(), h.queue->done.end()); // the logout response beats the pending GET
+    h.pass();
+    check(!lobby.logged_in() && !lobby.friends() && !lobby.friends_online(), "logout discards late presence answers");
+}
+
 void gates(const std::filesystem::path& root) {
     {
         LobbyConfig c;
@@ -571,7 +641,8 @@ int main() {
     std::filesystem::remove_all(root);
     int failed = 0;
     for (const auto& [name, test] : std::initializer_list<std::pair<const char*, std::function<void()>>>{
-             {"api calls", api_calls}, {"gates", [&] { gates(root); }}, {"accounts", [&] { accounts(root); }}, {"world", [&] { world(root); }}}) {
+             {"api calls", api_calls}, {"gates", [&] { gates(root); }}, {"accounts", [&] { accounts(root); }}, {"friends", [&] { friends(root); }},
+             {"world", [&] { world(root); }}}) {
         try {
             test();
             std::cout << "ok   " << name << '\n';

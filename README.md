@@ -102,7 +102,14 @@ together with PCs ([Android](#android-ayn-thor) below).
 
 ### Updating
 
-Extract the new zip into the same folder and replace the files. Your
+Install 0.2.9 once by hand if you are on 0.2.8 or earlier. From 0.2.9,
+the installed Windows game checks this repository's latest stable release
+at startup and downloads a newer build in the background. Quit normally
+to install it. Start the game again to use the update. The previous files
+are kept under `.dw4-update/previous-<version>`. To disable this or check
+again, open **F1 → Settings → Updates**.
+
+For a manual update, extract the new zip into the same folder and replace the files. Your
 `settings.ini`, `saves\`, `mods\` and `data\` (the languages imported from
 your PS2 disc among it) are not in the zip and stay. The zip's
 `lang\de\game.tsv` (the German fan translation) replaces a `game.tsv` of your
@@ -128,7 +135,12 @@ Back up `saves\`, then delete the folder.
 3. Play with the Thor's controller; the *Back* button (or a tap on the menu
    button right of the picture, or in the top right corner) opens the F1 menu.
 
-**Updating:** install the newer APK over the installed one (open it, or `adb
+From 0.2.9 the app checks for updates on startup. Android asks you to
+approve installation at the title screen. On the first update, allow this
+app to install packages when Android asks. The switch and **Check now**
+are under **General → Updates**.
+
+For a manual update, install the newer APK over the installed one (open it, or `adb
 install -r`). Android keeps the app's data: the disc copy, the saves and the
 settings stay. Never uninstall to update: uninstalling deletes the app's
 folder with the disc copy and the saves.
@@ -231,13 +243,14 @@ goes through the server).
   lists their instance when you arrive (unless it is *Private*). Or take the
   same gate at about the same time (neither of you on *Private*: *Private*
   never lands you in anyone else's instance, not even a friend's). Joining a
-  friend from a list and parties come later
+  friend directly from the list comes later
   ([known limits](docs/PLAYER_GUIDE.md#known-limits)).
 - **The server's website** (its address is in the notes of each release on
   the [Releases page](https://github.com/Dekirai/DW4_PC/releases)) keeps your
   friends list, blocked players, profile and online achievements, and has a
-  privacy page about what the server stores. Friends are added there; the
-  game has no friends list of its own yet.
+  privacy page about what the server stores. In the game, **Online > Friends**
+  uses the same list. Send and answer requests, see who is online and invite
+  friends to your party while playing.
 - **Cloud backup:** F1 > Saves > *Cloud backup* keeps a copy of your local
   save on the server.
 - When the server needs a newer game version, the game says *Update

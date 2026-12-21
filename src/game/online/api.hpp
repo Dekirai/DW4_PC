@@ -22,8 +22,24 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace dw4::game::online::api {
+
+struct Quest {
+    std::string title;
+    bool weekly = false;
+    int progress = 0, goal = 0, bits = 0, xdata = 0;
+    bool paid = false;
+    std::string progress_text() const;
+    std::string reward_text() const;
+};
+struct QuestBoard {
+    std::string daily_reset, weekly_reset;
+    std::vector<Quest> quests;
+};
+HttpRequest quests_request();
+std::optional<QuestBoard> parse_quests(const HttpResponse& response);
 
 struct ServerStatus {
     int current_protocol = 0, minimum_protocol = 0;
@@ -70,9 +86,22 @@ HttpRequest world_enter_request(int box, int protocol, std::uint64_t data_hash, 
 HttpRequest world_ticket_request(int protocol, std::uint64_t data_hash, const std::string& client_version);
 HttpRequest world_leave_request();
 HttpRequest world_counts_request();
-// GET /friends (round I2-social; the friends' presence since I1a's web lane): the lobby's welcome counts
-// the friends online.
+// The server filters presence according to each friend's privacy settings.
+// Never fill a hidden location from other players or cached world data.
+struct Friend {
+    std::string name, status;
+    bool online = false;
+};
+struct Friends {
+    std::vector<Friend> players;
+    std::vector<std::string> incoming, outgoing;
+    int online = 0;
+};
+enum class FriendAction { send, accept, decline, cancel, remove };
 HttpRequest friends_request();
+std::optional<HttpRequest> friend_action_request(FriendAction action, const std::string& name);
+std::optional<Friends> parse_friends(const HttpResponse& response);
+std::string friend_action_message(FriendAction action, const HttpResponse& response);
 HttpRequest online_prefs_request();
 HttpRequest put_online_prefs_request(const OnlinePrefs& prefs);
 

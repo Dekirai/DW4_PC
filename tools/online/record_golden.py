@@ -51,6 +51,8 @@ def get32(b: bytes, at: int) -> int:
 
 def word(d: dict) -> int:
     w = d["record_no"] | (0x400 if d.get("equip") else 0) | KINDS.index(d["kind"]) << 12 | d["mods"] << 16 | d["plus"] << 20
+    if d.get("favorite"):
+        w |= 0x800
     return w - (1 << 32) if w >= 1 << 31 else w
 
 
@@ -134,9 +136,11 @@ def decompose(b: bytes) -> dict:
             w = get32(b, at + 4 * i) & 0xFFFFFFFF
             if w == 0xFFFFFFFF:
                 break
-            assert w & 0x800 == 0 and (w >> 12) & 0xF < 4
+            assert (w >> 12) & 0xF < 4
             d = {"folder": folder, "sort": i + 1, "kind": KINDS[(w >> 12) & 0xF], "record_no": w & 0x3FF,
                  "mods": (w >> 16) & 0xF, "plus": (w >> 20) & 0x7FF}
+            if w & 0x800:
+                d["favorite"] = True
             place = equipped.get(i) if folder == "folder" else None
             assert bool(w & 0x400) == (place is not None)
             if place:
@@ -277,7 +281,7 @@ EDGES = [
     ("a new Agumon", "disk slot 4 empty", 244 + 16, 4, -1, "clamped:disk_empty"),
     ("a new Agumon", "disk slot 4 holds 10", 244 + 16, 4, 4 | 4 << 12 | 10 << 16, "clamped:disk_count"),
     ("a new Agumon", "Device Folder place 0 Mods 6", 100, 4, 6 << 16 | 3 << 12 | 1, "clamped:device_mods"),
-    ("a new Agumon", "Device Folder place 0 bit 11", 100, 4, 0x800 | 1, "clamped:device_reserved_bit"),
+    ("a new Agumon", "Device Folder place 0 favorite", 100, 4, 0x800 | 1, "exact"),
     ("a new Agumon", "Device Folder place 0 armor1 #31", 100, 4, 1 << 12 | 31, "exact"),
     ("a new Agumon", "Device Folder place 0 armor1 #32", 100, 4, 1 << 12 | 32, "refused:device_record"),
     ("a new Agumon", "Device Folder place 0 kind 4", 100, 4, 4 << 12, "refused:device_kind"),

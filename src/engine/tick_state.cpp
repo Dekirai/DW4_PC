@@ -24,6 +24,7 @@ namespace dw4::engine {
 
 void serialize(StateArchive& a, Cheats& v);           // save_state.cpp
 void serialize(StateArchive& a, OnlineRules& v);      // save_state.cpp
+void serialize(StateArchive& a, BonusRates& v);       // save_state.cpp
 void serialize(StateArchive& a, StaffState& v);       // save_state.cpp (0.2.6)
 void serialize(StateArchive& a, PersonalSession& v);  // save_state.cpp
 void serialize_system(StateArchive& a, GameSystem& v); // save_state.cpp
@@ -484,6 +485,7 @@ void Engine::tick_engine(TickArchive& a) {
     a.io(online_);
     a.io(online_.staff); // (0.2.6: the GM tools' staff state)
     a.io(online_.equip_any); // protocol 56, snapshot 46
+    a.io(online_.bonus); // protocol 57, snapshot 47
     a.io(personal_);
     a.io(scoped_pads_off_);
     a.io(own_window_hold_);

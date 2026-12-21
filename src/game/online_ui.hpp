@@ -156,6 +156,8 @@ struct OnlineUiState {
     char rec_name[32]{}, rec_code[96]{}, rec_password[160]{}, rec_again[160]{};
     char pw_current[160]{}, pw_next[160]{}, pw_again[160]{};
     char reset_password[160]{};
+    char friend_name[24]{};
+    std::string friend_remove;
     // Online > Settings (round I1a): the online preferences' form, filled
     // from the server's when the screen opens.
     int set_visibility = 0, set_camera = 0, set_light = 1;
@@ -319,6 +321,8 @@ void draw_chat_section(OnlineUiState& state, bool touch = false);
 // the invites sent that are open, Invite by name and Leave party. `touch`:
 // the lower screen's Chat tab, as a header above the chat.
 void draw_party_section(OnlineUiState& state, bool touch = false);
+// Both friends menus send a normal party invite by account name.
+std::string friend_invite_lock(const PartyFacts& party, const online::api::Friend& player);
 // The members' card's *Invite to party* (the instance card and the chat
 // card): the button, greyed with the reason when the relay would refuse.
 const std::string* party_card_button(OnlineUiState& state, std::uint32_t member); // (nullptr: usable or not shown)

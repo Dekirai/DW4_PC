@@ -323,6 +323,12 @@ void rule(const std::filesystem::path& data) {
     // 2. A second weapon the form can equip.
     set_folder(rig, {weapon(t), weapon(picks.x)}, -1);
     check(may(0) && may(1), "rule: with a second equippable weapon either may leave");
+    const auto plain = p.devices[1].pack();
+    p.devices[1].favorite = true;
+    check(!may(1) && may(0) && sys.device_may_leave(engine, 0, 1, true), "favorite: allow deposits only");
+    check(p.devices[1].pack() == (plain | 0x800u) && ItemDevice::unpack(plain | 0x800u).favorite &&
+              ItemDevice::unpack(plain).pack() == plain && !ItemDevice::unpack(plain).favorite,
+          "favorite: bit 11 round trips and old devices retain their bytes");
     set_folder(rig, {weapon(t), weapon(t2)}, -1);
     check(may(0) && may(1), "rule: two start weapons: either may leave");
     // 3. A second weapon the form cannot equip does not count.
@@ -339,6 +345,8 @@ void rule(const std::filesystem::path& data) {
     // 5. Boards, accessories and chips always leave, even without any weapon.
     set_folder(rig, {ItemDevice{1, picks.board, false, 0, 0}, ItemDevice{2, 0, false, 0, 0}, ItemDevice{3, 0, false, 0, 0}}, -1);
     check(may(0) && may(1) && may(2), "rule: non-weapons are unaffected");
+    for (auto& d : p.devices) d.favorite = true;
+    check(!may(0) && !may(1) && !may(2), "favorite: protect both armors and chips from sale, giving and discard");
     set_folder(rig, {weapon(t), ItemDevice{1, picks.board, false, 0, 0}}, -1);
     check(may(1) && !may(0), "rule: a board leaves beside the only weapon, the weapon does not");
     check(!may(-1) && !may(5), "rule: no device, no leave");
@@ -462,6 +470,16 @@ std::vector<std::uint64_t> folder(const std::filesystem::path& data, bool report
     auto& p = rig.p();
     const int t1 = p.devices[0].record, t2 = p.devices[1].record, t3 = p.devices[2].record;
     const auto picks = pick(rig);
+
+    set_folder(rig, {weapon(t1), weapon(t2), weapon(t3)}, 0);
+    p.devices[1].favorite = true;
+    open_device_folder(rig);
+    break_line(rig, 1);
+    check(rig.tap.has("This Item cannot be damaged.") && !rig.tap.has("Break Item?"),
+          "folder: a marked spare cannot be broken");
+    rig.press(b::a, 60);
+    check(p.devices.size() == 3 && p.devices[1].favorite, "folder: the marked spare stays");
+    rig.close_all();
 
     // 1. Socket 1 keeps T1; T2 and T3 unequipped, U and a board.
     set_folder(rig, {weapon(t1), weapon(t2), weapon(t3), weapon(picks.u), ItemDevice{1, picks.board, false, 0, 0}}, 0);
@@ -645,6 +663,12 @@ void shop(const std::filesystem::path& data) {
     const int price_t2 = sell_price(rig, weapon(t2));
     const int price_s = sell_price(rig, weapon(picks.s));
 
+    set_folder(rig, {weapon(t1), weapon(t2), weapon(t3)}, 0);
+    p.devices[1].favorite = true;
+    open_sell_list(rig);
+    check(!offer(rig, 1) && p.devices.size() == 3 && p.devices[1].favorite, "shop: a favorite cannot be sold");
+    rig.close_all();
+
     // 1. Socket 1 keeps T1: T1 greyed (equipped), T2 sold at its price.
     set_folder(rig, {weapon(t1), weapon(t2), weapon(t3), weapon(picks.u)}, 0);
     p.bits = 1000;
@@ -695,12 +719,14 @@ void shop(const std::filesystem::path& data) {
     // form can equip greyed.
     set_folder(rig, {weapon(t1), weapon(t2), weapon(picks.u)}, 0);
     p.bank_devices.clear();
+    p.devices[1].favorite = true;
     open_program(rig, "BANK");
     rig.press(b::a, 60); // Deposit
     rig.press(b::a, 90); // Devices
     rig.press(b::down, 20);
     rig.press(b::a, 60); // T2
-    check(p.bank_devices.size() == 1 && p.bank_devices[0].record == t2 && p.devices.size() == 2, "bank: T2 deposited");
+    check(p.bank_devices.size() == 1 && p.bank_devices[0].record == t2 && p.bank_devices[0].favorite && p.devices.size() == 2,
+          "bank: T2 deposited with its favorite mark");
     rig.close_all();
     set_folder(rig, {weapon(t1), weapon(picks.u)}, -1);
     open_program(rig, "BANK");
@@ -729,7 +755,9 @@ void saves(const std::filesystem::path& data, const std::filesystem::path& gci_o
     // 1. X in socket 1, no start weapon left, written with the port's save
     // writer and loaded back by a new engine.
     set_folder(rig, {weapon(picks.x), weapon(picks.u)}, 0);
-    p.bank_devices.clear();
+    p.devices[0].favorite = true;
+    p.bank_devices = {weapon(picks.u)};
+    p.bank_devices[0].favorite = true;
     const auto path = write_save(rig, scratch() / "weapon_nostart.gci");
     set_env("DW4_CARD_RECORD", path.string() + ":0");
     Rig back;
@@ -741,6 +769,9 @@ void saves(const std::filesystem::path& data, const std::filesystem::path& gci_o
               q.devices[0].flag,
           "save: the folder without a start weapon comes back, X in socket 1");
     check(q.stats.weapon_model == back.db().text("weapon", picks.x, "MODEL"), "save: X in hand after the load");
+    check(q.devices[0].favorite && !q.devices[1].favorite && q.bank_devices.size() == 1 && q.bank_devices[0].favorite,
+          "save: two otherwise equal copies keep distinct marks across an actual GCI");
+    p.bank_devices.clear();
     std::cout << "  save: a folder without a start weapon loads back, X in hand\n";
 
     // 2. The scripted menu run's save (tools/menu/weapon_discard.sh): the

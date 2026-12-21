@@ -202,9 +202,13 @@ src/main/java`), because `SDLActivity` refuses to start when its version and
 the native library's differ. `DW4Activity` extends `SDLActivity`; it loads
 `SDL3` and then `main`.
 
-The manifest: `INTERNET` and `VIBRATE`, no camera, microphone or storage
-permissions, `allowBackup="false"`, `hasFragileUserData="true"` (uninstalling
-asks whether to keep the data), OpenGL ES 3.0 required, landscape.
+The manifest requests `INTERNET`, `VIBRATE` and `REQUEST_INSTALL_PACKAGES`.
+The updater checks the release digest, package name, signing identity and
+version code before offering the APK to Android's installer at the title
+screen. The user approves installation. The app needs no camera, microphone
+or storage permissions. `allowBackup="false"` and `hasFragileUserData="true"`
+let Android ask whether to keep the data at uninstall. OpenGL ES 3.0 and
+landscape orientation are required.
 
 ## Version
 

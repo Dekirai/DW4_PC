@@ -174,6 +174,7 @@ bool host_event(HostView& view, const SDL_Event& event) {
         ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330");
         if (view.renderer) view.renderer->reset_context();
         if (view.prompts) view.prompts->reset_context();
+        view.minimap.reset_context();
         console_glyphs().reset(); // (the console menu's pictures)
         view.picture.items_current = false;
         return false;
@@ -218,7 +219,8 @@ bool host_event(HostView& view, const SDL_Event& event) {
     if (event.type == SDL_EVENT_FINGER_DOWN && view.window) {
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(view.window, &width, &height);
-        on_button = touch_menu_rect(float(width), float(height)).contains(event.tfinger.x * float(width), event.tfinger.y * float(height));
+        const float below = view.show_menu ? 0.f : view.minimap.below();
+        on_button = touch_menu_rect(float(width), float(height), below).contains(event.tfinger.x * float(width), event.tfinger.y * float(height));
     }
     // The button is drawn over everything (ImGui's foreground draw list), so
     // a tap on it is the button's even where a large menu reaches under it
@@ -531,6 +533,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
         picture.rendered_serial = serial;
         view.interpolator.reset();
         view.labels.reset();
+        view.minimap.new_stage();
         ghosts.clear(); // (a new stage: no figure fades across the load)
         changed = true;
     }
@@ -660,6 +663,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // simulation's list. Off (or nothing to add): the list as it is.
     // (The font check runs every picture, also with the line off: the F1
     // row's lock; it costs nothing while the font stays.)
+    if (view.settings.minimap.enabled && engine.presenting())
+        frame_items = &view.minimap.replace_floor(engine, *frame_items);
     auto& hud_items = picture.hud_items;
     hud_items.clear();
     (void)view.next_level.missing(engine);
@@ -1117,6 +1122,48 @@ int texture_filters_offered(const GlRenderer::Caps& caps) {
     else
         while (count > 2 && float(anisotropy(TextureFilter(count - 1))) > caps.max_anisotropy) --count;
     return count;
+}
+
+void settings_map_section(HostView& view) {
+    auto& map = view.settings.minimap;
+    if (!ImGui::CollapsingHeader("Minimap")) return;
+    ImGui::PushID("global_map");
+    if (bool on = map.enabled; ImGui::Checkbox("Global minimap", &on))
+        ops::set_map_option(host_ops(view), &MapOptions::enabled, on);
+    ImGui::TextWrapped("Off restores the original dungeon map after you use its map recorder.");
+    ImGui::BeginDisabled(!map.enabled);
+    if (bool fit = map.fit; ImGui::Checkbox("Fit whole area", &fit))
+        ops::set_map_option(host_ops(view), &MapOptions::fit, fit);
+    for (const auto& scale : kMapScales) {
+        ImGui::BeginDisabled(map.fit && scale.value == &MapOptions::zoom);
+        int value = map.*scale.value;
+        if (ImGui::SliderInt(scale.label, &value, scale.low, scale.high, "%d%%"))
+            ops::set_map_scale(host_ops(view), scale, value);
+        ImGui::EndDisabled();
+    }
+    ImGui::SeparatorText("Markers");
+    if (ImGui::BeginTable("layers", 2)) {
+        for (const auto& layer : kMapLayers) {
+            ImGui::TableNextColumn();
+            GlobalMap::legend(layer);
+            bool visible = map.*layer.visible;
+            if (ImGui::Checkbox(layer.label, &visible)) ops::set_map_option(host_ops(view), layer.visible, visible);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+}
+
+void settings_updates_section(HostView& view) {
+    if (!ImGui::CollapsingHeader("Updates")) return;
+    bool enabled = view.settings.auto_update;
+    if (ImGui::Checkbox("Automatic updates", &enabled)) ops::set_auto_update(host_ops(view), enabled);
+    ImGui::TextWrapped("Check GitHub at startup. Verified updates install when you close the game.");
+    ImGui::BeginDisabled(!enabled || view.test_run);
+    if (ImGui::Button("Check now")) view.updates.check();
+    ImGui::EndDisabled();
+    if (!view.test_run) ImGui::TextWrapped("%s", view.updates.status().c_str());
 }
 
 void settings_display_section(HostView& view) {
@@ -1716,12 +1763,12 @@ float update_ui_scale(SDL_Window* window, const Settings& settings, bool test_ru
 
 // ---------------------------------------------------------------- touch
 
-TouchRect touch_menu_rect(float width, float height) {
+TouchRect touch_menu_rect(float width, float height, float below) {
     const float side = ui_px(44.0f), margin = ui_px(10.0f);
     TouchRect r;
     r.x1 = width - margin;
     r.x0 = r.x1 - side;
-    r.y0 = margin;
+    r.y0 = std::min(height - side, height * below + margin);
     r.y1 = r.y0 + side;
     // The bar right of the 4:3 picture: the button stands in its middle when
     // it fits there.
@@ -1744,7 +1791,7 @@ void draw_touch_menu_button(HostView& view) {
         if (since > kTouchButtonSeconds) alpha = float(1.0 - (since - kTouchButtonSeconds) / 0.5);
     }
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const TouchRect r = touch_menu_rect(size.x, size.y);
+    const TouchRect r = touch_menu_rect(size.x, size.y, view.show_menu ? 0.f : view.minimap.below());
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const auto a = [&](float value) { return int(std::lround(std::clamp(value * alpha, 0.0f, 1.0f) * 255.0f)); };
     const float side = r.x1 - r.x0;

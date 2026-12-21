@@ -30,15 +30,18 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_membership.hpp"
+#include "dw4/engine/random.hpp"
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/engine/tick_state.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -150,7 +153,8 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2, "staff state and keeper in 45, equipment mask in 46");
+    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 8,
+          "staff state and keeper in 45, equipment mask in 46, bonus rates in 47");
     // Its 44 form reads empty, the rest the same.
     auto old = bytes;
     old.resize(v44.size());
@@ -347,6 +351,26 @@ void hand_back_without_data() {
     check(engine.staff_hand_back(1) == 0 && engine.staff_hand_back(-1) == 0 && engine.staff_hand_back(4) == 0 && engine.take_staff_results().empty() &&
               engine.log_lines().size() == lines,
           "nothing more to hand back: no result, no log line");
+    engine.set_online(OnlineRules{});
+}
+
+// The target slot can be reused before the next safe frame.
+void teleport_scope_without_data() {
+    Engine engine{dw4::MountedResources{}};
+    auto* sys = engine.get<GameSystem>();
+    sys->players[0] = joined_player("p_agumon");
+    sys->players[1] = joined_player("p_vmon");
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 3;
+    engine.set_online(rules);
+    engine.online_staff(op_of(520, 0, StaffOpKind::teleport, 1, 1));
+    check(engine.online().staff.pending.size() == 1, "an exact teleport waits for its stage");
+    engine.online_remove_player(1);
+    const auto results = engine.take_staff_results();
+    check(results.size() == 1 && results[0].first == 0 && results[0].second.id == 520 &&
+              results[0].second.result == std::uint8_t(StaffResult::gone) && engine.online().staff.pending.empty(),
+          "the exact teleport ends when its target leaves, before the next occupant of that slot");
     engine.set_online(OnlineRules{});
 }
 
@@ -813,6 +837,8 @@ void script_b(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pad
         r.seen["distance_after"] = std::int64_t(player_distance(engine, 0, 1) * 100.0f);
         r.seen["spacing"] = std::int64_t(engine.join_spacing() * 100.0f);
     }
+    if (frame == kOps + 10) engine.online_staff(op_of(133, 1, StaffOpKind::teleport, 0, 1));
+    if (host && frame == kOps + 11) r.seen["exact"] = player_distance(engine, 0, 1) == 0.0f;
     // A K.O.: the EXP of the first enemy row that gives some (the same on both engines).
     if (frame == kKo) {
         const auto* db = engine.get<DatabaseManager>();
@@ -891,7 +917,168 @@ void staff_ops_b(const std::filesystem::path& data) {
     check(seen("distance_after") > 0 && seen("distance_after") <= seen("spacing") + 50,
           "slot 1 stands next to slot 0 (within the stage's spacing)");
     check(is(a, 131, StaffResult::invalid, at) && is(a, 132, StaffResult::gone, at), "teleport to itself: invalid; to nobody: gone");
+    check(is(a, 133, StaffResult::applied, at + 10) && seen("exact") == 1, "protocol 57 TP lands on the target");
     same_runs(a, restored_run(data, a, script_b, kEnd2), 600, 15);
+}
+
+void bonus_events(const std::filesystem::path& data) {
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_staff_tests_cards");
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = true;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    engine.set_online(rules);
+    engine.set_split_identity(0);
+    engine.request_stage("stag0101");
+    std::array<PadSample, 4> pads{};
+    pads[0].connected = true;
+    auto step = [&] {
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+    };
+    for (int i = 0; i < 1000; ++i) step();
+    auto* models = engine.get<ModelCtrlManager>();
+    auto* generators = engine.get<GeneraterManager>();
+    auto& p = sys->players[0];
+    check(engine.staff_safe(0, true) && p.stats.ready, "bonus: a live player");
+    // Normal GENE-01 has a 2,970/10,000 table. Reuse its first
+    // enemy with controlled draws from the game's real generator.
+    auto gen = [&](std::string_view command, bool all = false) {
+        Packet packet;
+        if (!all) packet.strings.emplace_back("GENE-01");
+        engine.messenger().send(engine, "GENERATER", std::nullopt, -1, command, packet);
+    };
+    gen("RESET", true);
+    auto kill = [&](int roll, int difficulty, BonusRates rates) -> ModelCtrlManager::ModelRam* {
+        engine.set_bonus_rates(rates);
+        sys->difficulty = difficulty;
+        for (auto& m : models->rams())
+            if (m->category == "ITEM" || m->category == "ENEMY") m->generated = false;
+        gen("RESTART");
+        generators->update(engine);
+        gen("STOP");
+        const auto waves = generators->waves();
+        check(waves.size() == 1 && waves[0].name == "GENE-01" && !waves[0].members.empty(), "bonus: the test wave starts");
+        const auto& wave = waves[0];
+        auto* enemy = models->find(wave.enemy, wave.members[0]);
+        enemy->hp = 0;
+        enemy->generated = false;
+        auto& rng = fight::generator();
+        rng.seed(5150);
+        for (int i = 0; i < 10000; ++i) {
+            auto peek = rng;
+            const auto v = int(peek() % 10000u);
+            if (v >= roll && v < roll + 100) break;
+            (void)rng();
+        }
+        generators->update(engine);
+        for (auto& m : models->rams())
+            if (m->category == "ITEM" && m->generated && m->item_table >= 0) return m.get();
+        return nullptr;
+    };
+    const BonusRates event{250, 300, 200, 10000};
+    const int base = sys->experience_up(engine, 0, 0);
+    const int before = p.stats.exp;
+    engine.set_bonus_rates(event);
+    const int award = sys->experience_up(engine, 0, 0);
+    check(base > 0 && award == base * 250 / 100 && p.stats.exp == before + award, "bonus: enemy EXP number and balance agree");
+    engine.online_staff(op_of(600, 0, StaffOpKind::set_bits, 5000, 0, 1));
+    step();
+    check(p.bits == 5000, "bonus: the relay's grant is never multiplied");
+
+    check(!kill(3300, 0, {}), "bonus: a natural miss");
+    auto* extra = kill(3300, 0, event);
+    check(extra && extra->item_table != 2, "bonus: 2x opens the second interval without a story key");
+    check(!kill(6500, 0, event), "bonus: the 2x table still misses beyond its weight");
+    check(kill(9700, 0, {100, 100, 1000, 0}), "bonus: the multiplied table caps at a guaranteed drop");
+
+    auto* normal = kill(0, 0, {});
+    check(normal && normal->item_table == 3 && !normal->item_device.value, "bonus: a plain Normal weapon");
+    const auto unboosted = normal->item_device;
+    const auto rng = fight::generator();
+    auto* baseline = kill(0, 0, {200, 350, 200, 0});
+    check(baseline && baseline->item_device.pack() == unboosted.pack() && fight::generator() == rng,
+          "bonus: a natural hit and its RNG stream are unchanged without a blue chance");
+    auto* blue = kill(0, 0, event);
+    check(blue && blue->item_device.record == unboosted.record && blue->item_device.rank == unboosted.rank &&
+              blue->item_device.value >= 1 && blue->item_device.value <= 30, "bonus: the same weapon really has a blue +value");
+    for (int difficulty : {1, 2}) {
+        auto* hard = kill(0, difficulty, event);
+        check(hard && hard->item_table == 3 && !hard->item_device.value && fight::generator() == rng,
+              "bonus: Hard and Very Hard keep their own natural value and draw count");
+    }
+    auto* bits = kill(1500, 0, event);
+    check(bits && bits->item_bits_rate == 300, "bonus: a generator's Bits carry the rate");
+    const auto tick = engine.save_tick_state();
+    const auto hash = engine.net_fingerprint();
+    auto collect = [&] {
+        const int old = p.bits;
+        for (int i = 0; i < 120 && p.bits == old; ++i) {
+            bits->node->matrix = models->player(0)->node->matrix;
+            step();
+        }
+        return p.bits - old;
+    };
+    bits->item_bits_rate = 100;
+    check(hash != engine.net_fingerprint(), "bonus: the drop's multiplier participates in the peer check");
+    const int plain = collect();
+    engine.set_bonus_rates({});
+    engine.apply_tick_state(tick);
+    check(engine.online().bonus == event && bits->item_bits_rate == 300 && engine.net_fingerprint() == hash,
+          "bonus: a checkpoint restores both the event and the unclaimed drop");
+    engine.set_bonus_rates({});
+    const int boosted = collect();
+    check(plain > 0 && boosted == 3 * plain, "bonus: the actual Bits pickup pays the rate recorded at the kill");
+    engine.set_online({});
+}
+
+void hub_teleport(const std::filesystem::path& data) {
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_staff_tests_cards");
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = true;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    engine.set_online(rules);
+    engine.set_split_identity(0);
+    engine.request_stage("stagml12");
+    std::array<PadSample, 4> pads{};
+    pads[0].connected = true;
+    auto step = [&] {
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+    };
+    const auto ready = [&] { return engine.staff_safe(0, true) && engine.join_spawn_ready(0); };
+    for (int i = 0; i < 2400 && !ready(); ++i) step();
+    check(ready(), "hub: actor on the ground after entry");
+    for (int i = 0; i < 60; ++i) step();
+    auto place = [&] { return engine.get<ModelCtrlManager>()->player(0)->node->matrix; };
+    auto send = [&](unsigned id, float x, float y, float z, StaffResult result) {
+        engine.online_staff(op_of(id, 0, StaffOpKind::teleport, -1, std::bit_cast<std::int32_t>(x),
+                                  std::bit_cast<std::int32_t>(y), std::bit_cast<std::int32_t>(z)));
+        const auto done = engine.take_staff_results();
+        check(done.size() == 1 && done[0].second.id == id && done[0].second.result == std::uint8_t(result) &&
+                  engine.online().staff.pending.empty(), "hub: immediate TP result " + std::to_string(id));
+    };
+    const auto before = place();
+    const float x = before(3, 0) + 10, y = before(3, 1), z = before(3, 2);
+    send(501, std::numeric_limits<float>::quiet_NaN(), y, z, StaffResult::invalid);
+    send(502, x, y, 100001, StaffResult::invalid);
+    send(503, 99999, y, 99999, StaffResult::no_space);
+    send(504, x, y + 100, z, StaffResult::no_space);
+    check(place().m == before.m, "hub: unsafe coordinates do not change the actor");
+    send(505, x, y, z, StaffResult::applied);
+    check(place()(3, 0) == x && place()(3, 1) == y && place()(3, 2) == z, "hub: exact position");
+    check(engine.online_depart_home(), "hub: safe departure");
+    send(506, x, y, z, StaffResult::moved);
+    for (int i = 0; i < 600 && !engine.pending_stage(); ++i) step();
+    check(engine.pending_stage() == std::optional<std::string>("stagml11"), "hub: departure reached HOME barrier");
+    engine.set_online({});
 }
 // ---------------------------------------------------------------------------
 // GM3c: one-hit / God, skill, boost, device remove, HP / MP, disk set; the fork sides
@@ -905,7 +1092,11 @@ void script_c(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pad
     auto& p1 = sys->players[1];
     for (int s = 0; s < 2; ++s) pads[std::size_t(s)].connected = (engine.online().present & (1u << s)) != 0;
     if (frame == kSet3) {
-        // Slot 0: two equal Cores in the folder, a Board in the bank; slot 1 has form 5.
+        // The favorite twins come first. The admin operations name the ordinary copies.
+        p0.devices.push_back(kCore);
+        p0.devices.back().favorite = true;
+        p0.bank_devices.push_back(kBoard);
+        p0.bank_devices.back().favorite = true;
         p0.devices.push_back(kCore);
         p0.devices.push_back(kCore);
         p0.bank_devices.push_back(kBoard);
@@ -965,6 +1156,8 @@ void script_c(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pad
         r.seen["max_hp1_after"] = p1.max_hp;
         r.seen["folder0_after"] = std::int64_t(p0.devices.size());
         r.seen["bank0_after"] = std::int64_t(p0.bank_devices.size());
+        r.seen["favorites_kept"] = !p0.devices.empty() && p0.devices.back().favorite &&
+                                   !p0.bank_devices.empty() && p0.bank_devices.back().favorite;
         r.seen["socket_after"] = p0.device(p0.power_socket[0]) ? std::int64_t(p0.device(p0.power_socket[0])->pack()) : -1;
         r.seen["hp0"] = p0.hp;
         r.seen["hp1"] = p1.hp;
@@ -1056,7 +1249,8 @@ void staff_ops_c(const std::filesystem::path& data) {
     check(is(a, 230, StaffResult::applied, at) && where(230) == int(StaffWhere::folder) && value(230) == std::int32_t(kCore.pack()) &&
               is(a, 231, StaffResult::applied, at) && seen("folder0_after") == seen("folder0") - 2,
           "remove: both Cores from the folder (the equipped bit ignored)");
-    check(is(a, 232, StaffResult::gone, at), "remove: none left: gone");
+    check(is(a, 232, StaffResult::gone, at), "remove: no ordinary copies left: gone");
+    check(seen("favorites_kept") == 1, "remove: matching favorites in the folder and bank were left untouched");
     check(is(a, 233, StaffResult::applied, at) && where(233) == int(StaffWhere::bank) && seen("bank0_after") == seen("bank0") - 1, "remove: from the bank");
     check(seen("socket_word") >= 0 && seen("socket_twins") == 0 && is(a, 234, StaffResult::invalid, at) && seen("socket_after") == seen("socket_word"),
           "remove: the equipped weapon stays (invalid)");
@@ -1351,6 +1545,7 @@ int main(int argc, char** argv) {
         staff_bytes();
         queue_without_data();
         hand_back_without_data();
+        teleport_scope_without_data();
         flags_without_data();
         std::string data = argc > 1 ? argv[1] : "";
         if (data.empty())
@@ -1359,6 +1554,8 @@ int main(int argc, char** argv) {
             std::cout << "staff ops with the game data in " << data << '\n';
             staff_ops(data);
             staff_ops_b(data);
+            bonus_events(data);
+            hub_teleport(data);
             staff_ops_c(data);
             staff_ops_d(data);
             security_carry(data);

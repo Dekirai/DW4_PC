@@ -62,6 +62,8 @@ enum class Screen {
     reset_character,  // the online character's reset (password, a warning)
     home,             // logged in: Play, Settings, Account, Log out, the world's counts
     settings,         // Online > Settings (the online preferences)
+    friends,          // account friends and requests, at home or during play
+    quests,           // per-account daily and weekly progress
     confirm,          // "the offline game ends"
     starting,         // the request and the session start
     playing,          // the world session runs (the F1 Online tab's Instance page)
@@ -147,8 +149,18 @@ public:
     // GET /world: "Online now: <n> players, <m> instances" (nothing yet: none).
     const std::optional<api::WorldCounts>& world_counts() const { return counts_; }
     std::uint64_t counts_serial() const { return counts_serial_; } // counts the answers that arrived
+    const std::optional<api::QuestBoard>& quests() const { return quests_; }
+    const std::string& quest_error() const { return quest_error_; }
+    bool can_refresh_quests() const;
+    void refresh_quests();
     // GET /friends: the friends online (the lobby's welcome, 19.5.1); none until an answer came.
     const std::optional<int>& friends_online() const { return friends_online_; }
+    const std::optional<api::Friends>& friends() const { return friends_; }
+    const std::string& friends_error() const { return friends_error_; }
+    std::string friends_label() const;
+    bool friends_busy() const;
+    bool can_refresh_friends() const;
+    bool friend_action(api::FriendAction action, const std::string& name);
     // The online preferences (GET /me/online-prefs; Online > Settings).
     const std::optional<api::OnlinePrefs>& prefs() const { return prefs_; }
     // The world session runs (Play started it).
@@ -206,7 +218,7 @@ public:
 private:
     enum class Call {
         status, me, character, login, register_account, recover, logout, logout_all, change_password, reset_character, world, prefs, put_prefs,
-        enter, leave, friends
+        quests, enter, leave, friends, friend_action
     };
     struct Pending {
         std::uint64_t id = 0;
@@ -245,7 +257,14 @@ private:
     std::string recovery_code_, recover_name_;
 
     std::optional<api::WorldCounts> counts_;
+    std::optional<api::QuestBoard> quests_;
+    std::string quest_error_;
+    double quests_at_ = -1e9;
     std::optional<int> friends_online_;
+    std::optional<api::Friends> friends_;
+    std::string friends_error_;
+    api::FriendAction friend_action_{};
+    double friends_at_ = -1e9;
     std::uint64_t counts_serial_ = 0;
     double counts_at_ = -1e9;
     std::optional<api::OnlinePrefs> prefs_;

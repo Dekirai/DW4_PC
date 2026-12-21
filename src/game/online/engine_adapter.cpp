@@ -364,7 +364,7 @@ void GameEngineLink::set_fork_sides(std::span<const wire::Fork> forks) {
 #endif
 }
 
-void GameEngineLink::set_barrier(const wire::BarrierOk& ok) {
+void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) {
 #ifdef DW4_ONLINE_ENGINE_API
     engine::BarrierResult result;
     switch (ok.decision) {
@@ -424,6 +424,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok) {
     result.rules.enabled = true;
     result.rules.present = ok.present();
     result.rules.equip_any = ok.equip_any;
+    result.rules.bonus = ok.bonus;
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
     // sets the own back (the load then reads the files and latches the fast
     // loading of a Game Start with them); an arrival from home into an
@@ -439,10 +440,11 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok) {
         apply_room_cheats(host, engine.cheats());
     }
     engine.set_barrier(result);
-    // 19.8.3 (M2): a DISSOLVE's target redirected (the stage and the generate point).
-    if (ok.decision == wire::Decision::dissolve && !ok.redirect_stage.empty()) engine.redirect_pending_stage(ok.redirect_stage, ok.redirect_point);
+    if ((ok.decision == wire::Decision::dissolve || join_redirect) && !ok.redirect_stage.empty())
+        engine.redirect_pending_stage(ok.redirect_stage, ok.redirect_point, join_redirect);
     own_slot_ = ok.own_slot;
 #else
+    (void)join_redirect;
     own_slot_ = ok.own_slot;
 #endif
 }
@@ -521,6 +523,8 @@ void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
     (void)slot, (void)hook, (void)argument;
 #endif
 }
+
+void GameEngineLink::set_bonus_rates(engine::BonusRates rates) { e().set_bonus_rates(rates); }
 
 void GameEngineLink::staff(const wire::Event& event, std::uint32_t late) {
     engine::StaffOp op;

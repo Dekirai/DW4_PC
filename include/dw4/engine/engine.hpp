@@ -534,6 +534,7 @@ public:
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
     void set_equip_any(int slot, bool enabled);
+    void set_bonus_rates(BonusRates rates);
     // Round G-core: the call shop's run under the online rules (SYSgetPlayerNinzu
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
@@ -704,9 +705,9 @@ public:
     // 19.8.3 (M2): a parked DISSOLVE redirected: the pending stage and the
     // generate point (PlayerPointManager's point) replaced, as a NEXTSTAGE to
     // that stage and point would have set them. Only between set_barrier
-    // (BARRIER_OK) and the load step's apply_barrier; false (nothing done)
-    // without a DISSOLVE decision or a pending stage.
-    bool redirect_pending_stage(std::string stage, int point);
+    // (BARRIER_OK) and the load step's apply_barrier. Protocol 57 also
+    // redirects the solo fallback of a staff JOIN after a HOME departure.
+    bool redirect_pending_stage(std::string stage, int point, bool join_redirect = false);
     // Inside a step (the online overrides, Lua NETsplit): a fork of the
     // present members; `mask` is the side that continues the script run
     // (ForkKind). The side rule for defeated members applies. Returns whether
@@ -1486,6 +1487,7 @@ private:
     StaffDone run_staff_op(const StaffOp& op);
     void finish_staff(int slot, const StaffDone& done);
     void drop_staff(int slot);
+    void end_exact_teleports(int target);
     // The slot's waiting ops end as moved, in queue order; the count.
     int end_slot_ops_moved(int slot);
     // A JOIN (online_join_player, every engine at its step): the slot's

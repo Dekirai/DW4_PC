@@ -1496,6 +1496,8 @@ bool Session::apply_events(bool replaying) {
     std::vector<w::Event> gos;
     for (auto it = events_.begin(); it != events_.end() && it->tick <= tick_;) {
         const auto& e = it->event;
+        const bool staff_join = e.kind == w::EventKind::join && w::staff_spawn(e.spawn);
+        const int spawn = staff_join ? e.spawn & 3 : e.spawn;
         if (e.kind == w::EventKind::leave && e.slot == slot_ && !replaying && mode_ == Mode::sealed) {
             // The server took this member out (6.9, 6.10: lag, a resync too
             // long, too many resyncs, a missing hash): it plays on alone.
@@ -1514,13 +1516,16 @@ bool Session::apply_events(bool replaying) {
             // (A travel JOIN, 0.2.6, also waits up to 3 s for a member ready
             // to stand next to: Engine::join_spawn_waits, the same decision on
             // every machine from the same state and the same ticks.)
-            if (!held && e.kind == w::EventKind::join && engine_.joinable(reason) && engine_.join_spawn_waits(e.spawn, tick_ - it->tick) &&
-                (tick_ - it->tick) % 60 == 0)
-                // (Development traces only, read from the engine: the travel waits for a ready member, once a second.)
-                trace("join waits inst=%u visit=%u tick=%u slot=%d spawn=%u waited=%u%s", inst_, visit_, tick_, int(e.slot), unsigned(e.spawn),
-                      tick_ - it->tick, replaying ? " (replay)" : "");
-            held = held || !(e.kind == w::EventKind::join ? engine_.joinable(reason) && !engine_.join_spawn_waits(e.spawn, tick_ - it->tick)
-                                                          : engine_.membership_safe());
+            if (!held && e.kind == w::EventKind::join) {
+                // Only a relay-stamped staff JOIN can pass a boss lock. It
+                // still waits for the entry demo, shared menus and forks.
+                const bool ready = engine_.joinable(reason) ||
+                                   (staff_join && reason == w::NotJoinable::boss && engine_.membership_safe());
+                held = !ready || engine_.join_spawn_waits(spawn, tick_ - it->tick);
+                if (ready && held && (tick_ - it->tick) % 60 == 0)
+                    trace("join waits inst=%u visit=%u tick=%u slot=%d spawn=%u waited=%u%s", inst_, visit_, tick_, int(e.slot), unsigned(e.spawn),
+                          tick_ - it->tick, replaying ? " (replay)" : "");
+            } else if (!held) held = !engine_.membership_safe();
             if (held && e.kind == w::EventKind::go && tick_ >= it->tick + engine::kGoExpiryTicks) {
                 // A GO not applied within 300 ticks after its tick expires on
                 // every engine alike; the membership events behind it go on
@@ -1547,8 +1552,8 @@ bool Session::apply_events(bool replaying) {
         case w::EventKind::join: {
             // (The member a travel stands next to, -1: the entrance point; read before the JOIN changes anything, as the
             // engine decides it. A trace only.)
-            const int anchor = engine_.join_anchor(e.spawn);
-            if (!engine_.join_player(slot, e.carry, e.point, e.spawn)) {
+            const int anchor = engine_.join_anchor(spawn);
+            if (!engine_.join_player(slot, e.carry, e.point, spawn)) {
                 // A carry the engine could not read: every member drops this
                 // join alike (the same bytes).
                 trace("join dropped inst=%u visit=%u tick=%u slot=%d (damaged carry)", inst_, visit_, tick_, slot);
@@ -1595,9 +1600,28 @@ bool Session::apply_events(bool replaying) {
             break;
         }
         case w::EventKind::go: gos.push_back(e); break;
+        case w::EventKind::bonus:
+            trace("bonus inst=%u visit=%u tick=%u exp=%u bits=%u drop=%u blue=%u%s", inst_, visit_, tick_,
+                  unsigned(e.bonus.exp), unsigned(e.bonus.bits), unsigned(e.bonus.drop), unsigned(e.bonus.blue),
+                  replaying ? " (replay)" : "");
+            engine_.set_bonus_rates(e.bonus);
+            break;
         case w::EventKind::staff:
-            // Release 0.2.6, the GM tools: at its tick, never behind a waiting
-            // membership event (the engine keeps its own queue until the slot
+            // A relay can seal the final TP while the corresponding JOIN
+            // still waits for a safe frame. Both the actor and destination
+            // must belong to this membership before resolving the slots.
+            if (e.staff_op == std::uint8_t(engine::StaffOpKind::teleport)) {
+                if (e.staff_args[0] < 0) break; // private hub messages only
+                if (e.staff_args[1] == 1 && held && std::any_of(events_.begin(), it, [&](const auto& earlier) {
+                        return earlier.event.kind == w::EventKind::join &&
+                               (earlier.event.slot == slot || earlier.event.slot == e.staff_args[0]);
+                    })) {
+                    ++it;
+                    continue;
+                }
+            }
+            // Release 0.2.6, the other GM tools: at their tick, never behind a
+            // waiting membership event (the engine keeps its queue until the slot
             // is staff-safe, and changes nothing before the step's pass, so
             // the GOs of the step stay one group).
             trace("staff event inst=%u visit=%u tick=%u slot=%d op=%u id=%u stamped=%u%s", inst_, visit_, tick_, slot, unsigned(e.staff_op),
@@ -2148,7 +2172,13 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             solo.equip_any = std::uint8_t((ok.equip_any >> ok.own_slot) & 1);
             solo.own_slot = 0;
             solo.mode = w::Mode::solo;
-            engine_.set_barrier(solo);
+            // A staff transfer first left via HOME. The fallback snapshot
+            // must load the same field and point as the JOIN, never the
+            // home lobby with the target world's story and settings.
+            const bool redirect = ok.decision == w::Decision::join && ok.wid != 0 && is_same_stage(barrier_stage_, "stagml11") &&
+                                  !ok.redirect_stage.empty() && !is_hub_stage(ok.redirect_stage) &&
+                                  is_same_stage(ok.stage, ok.redirect_stage) && ok.point == ok.redirect_point;
+            engine_.set_barrier(solo, redirect);
         } else {
             engine_.set_barrier(ok);
         }
@@ -2327,6 +2357,25 @@ void Session::on_staff_op(const w::StaffOpMsg& m) {
     if (!here) {
         send(w::Type::staff_done, w::encode(w::StaffDoneMsg{m.id, std::uint8_t(engine::StaffResult::moved), 0, 0}));
         return;
+    }
+    if (m.op == std::uint8_t(engine::StaffOpKind::teleport)) {
+        // A hub has no shared slots. The relay addresses only the current
+        // visit. A stale coordinate or departure cannot follow a respawn,
+        // a visit change or a long menu: ask the relay to resolve it again.
+        const auto refuse = [&](engine::StaffResult result) { staff_answer({m.id, std::uint8_t(result), 0, 0}); };
+        const bool depart = m.args[0] == -2;
+        if ((depart && (m.args[1] || m.args[2] || m.args[3])) || (!depart && m.args[0] != -1))
+            return refuse(engine::StaffResult::invalid);
+        const auto p = engine_.presence(slot_);
+        if (held || !is_hub_stage(engine_.stage()) || !engine_.membership_safe() || engine_.present_mask() != (1u << slot_) ||
+            !(engine_.alive_mask() & (1u << slot_)) || !p.in_stage || p.defeated || p.busy || p.figure_hidden)
+            return refuse(engine::StaffResult::moved);
+        if (depart) {
+            // HOME will post the barrier. Only the eventual placement in
+            // the new visit is a successful completion of this op id.
+            if (!engine_.depart_home()) refuse(engine::StaffResult::moved);
+            return;
+        }
     }
     if (std::any_of(staff_held_.begin(), staff_held_.end(), [&](const w::StaffOpMsg& h) { return h.id == m.id; })) {
         // (GM4's review: a faulty relay's second STAFF_OP of an op held here; one that waits or ran in the engine is dropped there.)

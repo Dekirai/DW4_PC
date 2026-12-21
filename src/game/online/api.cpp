@@ -1,8 +1,10 @@
 #include "api.hpp"
 
+#include "chat.hpp"
 #include "json.hpp"
 #include "machine_words.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 namespace dw4::game::online::api {
@@ -21,6 +23,55 @@ std::optional<json::Value> body_of(const HttpResponse& response) {
     return json::parse(response.body);
 }
 } // namespace
+
+HttpRequest quests_request() {
+    HttpRequest r;
+    r.path = "/quests";
+    return r;
+}
+
+std::string Quest::progress_text() const {
+    return title + "   " + std::to_string(progress) + " / " + std::to_string(goal);
+}
+
+std::string Quest::reward_text() const {
+    std::string line = std::to_string(bits) + " Bits";
+    if (xdata) line += " + " + std::to_string(xdata) + " X-Data";
+    if (progress == goal) line += paid ? "   Delivered" : "   Pending delivery";
+    return line;
+}
+
+std::optional<QuestBoard> parse_quests(const HttpResponse& response) {
+    const auto body = body_of(response);
+    if (!body) return std::nullopt;
+    const auto reset = [](const json::Value& v) -> std::string {
+        const auto s = v.str().value_or("");
+        if (s.size() != 20 || s[4] != '-' || s[7] != '-' || s.substr(10) != "T00:00:00Z") return {};
+        for (std::size_t i = 0; i < 10; ++i)
+            if (i != 4 && i != 7 && (s[i] < '0' || s[i] > '9')) return {};
+        return s.substr(0, 10) + " 00:00 UTC";
+    };
+    QuestBoard board;
+    board.daily_reset = reset((*body)["dailyReset"]);
+    board.weekly_reset = reset((*body)["weeklyReset"]);
+    const auto& rows = (*body)["quests"];
+    if (board.daily_reset.empty() || board.weekly_reset.empty() || rows.kind != json::Value::Kind::array || rows.items.size() != 6)
+        return std::nullopt;
+    int weekly_count = 0;
+    for (const auto& row : rows.items) {
+        const auto title = row["title"].str().value_or("");
+        const auto weekly = row["weekly"].flag(), paid = row["paid"].flag();
+        const auto goal = row["goal"].i64().value_or(-1), progress = row["progress"].i64().value_or(-1);
+        const auto bits = row["bits"].i64().value_or(-1), xdata = row["xData"].i64().value_or(-1);
+        if (!weekly || !paid || title.empty() || title.size() > 80 || goal < 1 || goal > 10000000 ||
+            progress < 0 || progress > goal || (*paid && progress != goal) ||
+            bits < 0 || bits > 9999999 || xdata < 0 || xdata > 9999) return std::nullopt;
+        if (*weekly) ++weekly_count;
+        board.quests.push_back({title, *weekly, int(progress), int(goal), int(bits), int(xdata), *paid});
+    }
+    if (weekly_count != 3) return std::nullopt;
+    return board;
+}
 
 HttpRequest status_request() {
     HttpRequest r;
@@ -87,6 +138,25 @@ HttpRequest friends_request() {
     r.path = "/friends";
     return r;
 }
+std::optional<HttpRequest> friend_action_request(FriendAction action, const std::string& name) {
+    // All valid user names are safe as a single URL path component.
+    if (!chat::user_name(name)) return std::nullopt;
+    const auto request = "/friends/requests/" + name;
+    switch (action) {
+    case FriendAction::send: return post("/friends/requests", "{\"username\":" + json::quote(name) + "}");
+    case FriendAction::accept: return post(request + "/accept", "");
+    case FriendAction::decline: return post(request + "/decline", "");
+    case FriendAction::cancel:
+    case FriendAction::remove: {
+        HttpRequest r;
+        r.method = "DELETE";
+        r.path = action == FriendAction::cancel ? request : "/friends/" + name;
+        return r;
+    }
+    }
+    return std::nullopt;
+}
+
 HttpRequest online_prefs_request() {
     HttpRequest r;
     r.path = "/me/online-prefs";
@@ -152,15 +222,56 @@ std::optional<WorldCounts> parse_world_counts(const HttpResponse& response) {
     return c;
 }
 
-std::optional<int> parse_friends_online(const HttpResponse& response) {
+std::optional<Friends> parse_friends(const HttpResponse& response) {
     const auto v = body_of(response);
-    if (!v) return std::nullopt;
-    const auto& friends = (*v)["friends"];
-    if (friends.kind != json::Value::Kind::array) return std::nullopt;
-    int online = 0;
-    for (const auto& f : friends.items)
-        if (f["presence"]["online"].flag().value_or(false)) ++online;
-    return online;
+    if (!v || (*v)["friends"].kind != json::Value::Kind::array) return std::nullopt;
+    Friends list;
+    for (const auto& row : (*v)["friends"].items) {
+        const auto name = row["username"].str();
+        if (!name || !chat::user_name(*name)) return std::nullopt;
+        const auto& presence = row["presence"];
+        const auto online = presence["online"].flag();
+        Friend player{*name, online ? "Offline" : "Status unavailable", online.value_or(false)};
+        if (player.online) {
+            ++list.online;
+            player.status = presence["status"].str().value_or("Online");
+            if (const auto stage = presence["stage"].str(); stage && !stage->empty()) player.status += " - " + *stage;
+        }
+        list.players.push_back(std::move(player));
+    }
+    // Preserve the server's alphabetical order within each group.
+    std::stable_partition(list.players.begin(), list.players.end(), [](const Friend& f) { return f.online; });
+    const auto requests = [](const json::Value& rows, std::vector<std::string>& names) {
+        if (!rows.is_null() && rows.kind != json::Value::Kind::array) return false;
+        for (const auto& row : rows.items) {
+            const auto name = row["username"].str();
+            if (!name || !chat::user_name(*name)) return false;
+            names.push_back(*name);
+        }
+        return true;
+    };
+    if (!requests((*v)["requestsIn"], list.incoming) || !requests((*v)["requestsOut"], list.outgoing)) return std::nullopt;
+    return list;
+}
+
+std::optional<int> parse_friends_online(const HttpResponse& response) {
+    if (const auto list = parse_friends(response)) return list->online;
+    return std::nullopt;
+}
+
+std::string friend_action_message(FriendAction action, const HttpResponse& response) {
+    switch (action) {
+    case FriendAction::send:
+        // Crossing requests immediately create a friendship. A hidden block
+        // has exactly the same reply as a normal outgoing request.
+        if (const auto v = body_of(response); v && (*v)["result"].str() == "friends") return "You are now friends.";
+        return "Friend request sent.";
+    case FriendAction::accept: return "You are now friends.";
+    case FriendAction::decline: return "Friend request declined.";
+    case FriendAction::cancel: return "Friend request cancelled.";
+    case FriendAction::remove: return "Friend removed.";
+    }
+    return {};
 }
 
 std::string welcome_text(const std::string& name, std::optional<int> players, std::optional<int> friends_online) {

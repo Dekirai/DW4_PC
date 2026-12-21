@@ -767,6 +767,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ram.item_lit = false;
         ram.item_color_timer.reset();
         ram.item_table = -1;
+        ram.item_bits_rate = 100;
         // Drop form (802FCE60): I<record>/I<drop table id>.
         if (ram.category == "ITEM" && packet.ints.size() >= 2) {
             ram.item_record = packet.ints[0];

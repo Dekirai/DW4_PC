@@ -141,7 +141,15 @@ void solo_join_fork() {
     // The joiner's first pads come late by design (the server fills them).
     world.run(1);
     const auto late_after_join = world.hub.late_pads;
-    world.run(30);
+    const dw4::engine::BonusRates rates{200, 150, 100, 25};
+    world.hub.stamp_bonus(1, rates);
+    world.run(1);
+    check(a.engine.bonus_calls.size() == 1 && a.engine.bonus_calls == b.engine.bonus_calls &&
+              a.engine.bonus_calls.front().second == rates, "both clients activate the event on the same frame");
+    world.hub.stamp_bonus(1, {});
+    world.run(29);
+    check(a.engine.bonus_calls.size() == 2 && a.engine.bonus_calls == b.engine.bonus_calls &&
+              a.engine.bonus_calls.back().second == dw4::engine::BonusRates{}, "both clients reset rates on the same frame");
     check(world.hub.netfp_mismatches == 0, "identical net fingerprints every 60 ticks while sealed");
     check(world.hub.netfp_compared >= compared + 25, "about one comparison per second");
     check(a.engine.net_fingerprint() != 0 && a.session->tick() > 1500, "A played on");
@@ -208,6 +216,7 @@ void travel_join_hold() {
         std::uint32_t ready_after, held;
     };
     for (const Case& k : {Case{"next to A, ready", 0, 0, 0}, Case{"next to A, ready after 50 ticks", 0, 50, 50},
+                          Case{"staff visit in a boss fight", 0x80, 50, 50},
                           Case{"next to A, never ready: the entrance after 180 ticks", 0, 100000, 180},
                           Case{"walk-in", w::kSpawnEntrance, 100000, 0}}) {
         const std::string name = std::string("travel JOIN, ") + k.name + ": ";
@@ -217,12 +226,19 @@ void travel_join_hold() {
         world.hub.join_spawn = k.spawn;
         auto& a = world.add("kim", 1);
         a.engine.spawn_ready_after = k.ready_after;
+        a.engine.boss_locked = w::staff_spawn(k.spawn);
         a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
         check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A reaches stag0101 solo");
         world.run(3);
         auto& b = world.add("lee", 2);
         b.engine.spawn_ready_after = k.ready_after;
+        b.engine.boss_locked = a.engine.boss_locked;
         b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        if (w::staff_spawn(k.spawn)) {
+            check(world.run_until(25, [&] { return world.hub.last_join_tick != 0; }), name + "staff JOIN scheduled");
+            world.hub.stamp_staff(2, 91, 10, {0, 1, 0, 0});
+            world.hub.stamp_staff(1, 92, 10, {1, 1, 0, 0});
+        }
         check(world.run_until(25, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }), name + "B joins A; both sealed");
         world.run(1);
         const auto last_join = [](const fake::Engine& e) {
@@ -232,12 +248,19 @@ void travel_join_hold() {
             return found;
         };
         const auto ja = last_join(a.engine), jb = last_join(b.engine);
-        check(ja && jb && ja->spawn == int(k.spawn) && jb->spawn == int(k.spawn), name + "both engines got the JOIN's spawn " + std::to_string(k.spawn));
+        const int expected = w::staff_spawn(k.spawn) ? k.spawn & 3 : k.spawn;
+        check(ja && jb && ja->spawn == expected && jb->spawn == expected, name + "both engines got the JOIN's spawn " + std::to_string(expected));
         const auto stamped = world.hub.last_join_tick;
         std::printf("  %s stamped at %u, applied at frame %llu (A) / %llu (B)\n", name.c_str(), stamped, (unsigned long long)ja->frame,
                     (unsigned long long)jb->frame);
         check(ja->frame == jb->frame, name + "both applied it in the same step");
         check(ja->frame == std::uint64_t(stamped) + k.held, name + "applied " + std::to_string(k.held) + " ticks after its tick");
+        if (w::staff_spawn(k.spawn)) {
+            for (const auto* e : {&a.engine, &b.engine})
+                check(e->staff_calls.size() == 2 && e->staff_calls[0].frame == ja->frame && e->staff_calls[1].frame == ja->frame &&
+                          e->staff_calls[0].late && e->staff_calls[1].late,
+                      name + "both exact placements wait for the missing member");
+        }
         check(a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->own_slot() == 1, name + "both present");
         const auto compared = world.hub.netfp_compared;
         world.run(5);
@@ -3760,6 +3783,31 @@ void staff_session() {
         check(a.session->mode() == Mode::parked && a.engine.staff_calls.size() == 2 && only(world.hub, 45, "kim", {45, moved, 0, 0}),
               "an op that reaches a parked member is answered moved, never applied");
         world.hub.answer_barriers = true;
+    }
+    {
+        // A private hub TP starts HOME only in the addressed visit. Its
+        // success comes later, from the destination's placement.
+        World world;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}}, fake::kExitButton);
+        check(world.run_until(5, [&] { return a.engine.stage() == "stagml11" && a.session->mode() == Mode::solo; }), "TP: in the lobby");
+        world.run(0.5);
+        const auto inst = a.session->inst(), visit = a.session->visit();
+        world.hub.send_staff_op(1, 46, 10, {-2, 0, 0, 0}, world.now, std::make_pair(inst, visit + 1));
+        a.engine.figure_busy = true;
+        world.hub.send_staff_op(1, 47, 10, {-1, 0, 0, 0}, world.now);
+        world.run(0.3);
+        check(only(world.hub, 46, "kim", {46, moved, 0, 0}) && only(world.hub, 47, "kim", {47, moved, 0, 0}) &&
+                  a.engine.staff_calls.empty() && a.engine.homes == 0, "TP: stale departure and busy arrival are retried");
+        a.engine.figure_busy = false;
+        world.hub.send_staff_op(1, 48, 10, {-1, 123, 456, 789}, world.now);
+        world.run(0.3);
+        check(a.engine.staff_calls.size() == 1 && a.engine.staff_calls[0].args == std::array<std::int32_t, 4>{-1, 123, 456, 789},
+              "TP: only the current hub accepts a fresh position");
+        world.hub.answer_barriers = false;
+        world.hub.send_staff_op(1, 49, 10, {-2, 0, 0, 0}, world.now);
+        check(world.run_until(5, [&] { return a.session->mode() == Mode::parked; }) && a.engine.homes == 1 &&
+                  dones(world.hub, 49).empty() && a.engine.staff_calls.size() == 1, "TP: HOME leads to the barrier without a false success");
     }
     {
         // A solo-led field group: STAFF_OP is answered moved (the group is logged); JOIN_REQ kind 4 seals J with the

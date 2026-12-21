@@ -1211,6 +1211,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // motion, the window settings of a settings.ini copy, picture dumps.
     const auto dev = options.smoke_frames ? dw4::game::DevPresent::from_environment() : dw4::game::DevPresent{};
     const bool dev_window = options.smoke_frames && dev.window_settings();
+    // Smoke runs retain the original picture unless they supply a map preference.
+    if (options.smoke_frames) settings.minimap.enabled = false;
     if (dev_window) dev.apply(settings);
     // Steps of the engines a console reboot replaced (Engine::reboot_due):
     // the session's step count for the online frames and the sound output.
@@ -1828,6 +1830,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (host_view.hpp).
         dw4::game::HostView view(settings, dev);
         view.test_run = options.smoke_frames != 0;
+        if (!view.test_run && draw) view.updates.enable(settings.auto_update);
         view.controller_log = controller_log ? &*controller_log : nullptr;
         view.draw = draw;
         view.window = window;
@@ -2286,6 +2289,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::chrono::steady_clock::time_point until;
         };
         std::deque<Toast> toasts;
+        dw4::engine::BonusRates last_bonus;
         // Release 0.2.6: the online chat's keys, box and notice (chat_overlay.hpp; presentation only).
         dw4::game::ChatOverlay chat_overlay;
         dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
@@ -5015,6 +5019,36 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 ui_keys_down.swap(ui_keys);
                 // (A UI test run's controller keys count as a controller's.)
                 dw4::game::new_ui_frame(ui_script.loaded());
+                if (title_driver.covering()) view.minimap.hide();
+                else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height);
+                // Display only the rates the simulation actually adopted. The
+                // relay owns the schedule, including during replay and travel.
+                if (!online) last_bonus = {};
+                else if (engine.presenting() && engine.stage_active() && !engine.loading() && !title_driver.covering() &&
+                         !dw4::game::is_menu_stage(engine.stage_name()) && !dw4::game::online::is_hub_stage(engine.stage_name()) &&
+                         last_bonus != engine.online().bonus) {
+                    last_bonus = engine.online().bonus;
+                    std::ostringstream line;
+                    if (last_bonus == dw4::engine::BonusRates{}) line << "Event ended. Normal rates restored.";
+                    else {
+                        line << "EXP " << last_bonus.exp << "%   Bits " << last_bonus.bits << "%   Drops " << last_bonus.drop << "%";
+                        if (last_bonus.blue) line << "   Normal blue chance " << (last_bonus.blue / 100.0) << "%";
+                    }
+                    toasts.push_back({"Online event", line.str(), std::chrono::steady_clock::now() + std::chrono::seconds(8)});
+                }
+                if (!view.test_run) {
+                    view.updates.enable(settings.auto_update);
+                    view.updates.at_title = !online && !net.active() && !title_online.active && !title_driver.covering() &&
+                                            engine.stage_name() == "stagis10" && engine.stage_active() && !engine.loading();
+#ifdef SDL_PLATFORM_ANDROID
+                    // Android presents its own update consent. Never start the
+                    // installer over gameplay, another menu or an online session.
+                    if (view.updates.at_title && !show_menu && view.updates.notify()) view.updates.install();
+#else
+                    if (view.updates.notify())
+                        toasts.push_back({"Game update", view.updates.status(), std::chrono::steady_clock::now() + std::chrono::seconds(8)});
+#endif
+                }
                 // The running room for the screens (the relay's roster).
                 dw4::game::RoomLive room_live;
                 if (online) {
@@ -5263,6 +5297,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     online_ui.focus_below_go = !online_ui.focus_party && !online_ui.focus_go && !online_ui.focus_visibility &&
                                                (!go_session.go_offers().empty() || party_invite);
+                    // Reopen on pending invitations and decisions even if a
+                    // secondary online page was last visible.
+                    if (lobby && (lobby->screen() == dw4::game::online::Screen::friends ||
+                                  lobby->screen() == dw4::game::online::Screen::quests) &&
+                        (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
+                        lobby->go(dw4::game::online::Screen::playing);
                 }
                 menu_shown_before = show_menu;
                 // The console menu: opened (the one-shots), closed (its modals
@@ -5457,6 +5497,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         // Display, audio, name tags / Discord / achievements
                         // (host_view.hpp; the controls have their own tab).
+                        dw4::game::settings_map_section(view);
+                        dw4::game::settings_updates_section(view);
                         dw4::game::settings_display_section(view);
                         {
                             dw4::game::TexturePackPanel panel;
@@ -6187,7 +6229,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 // The network indicator of a room session (round 62), lower
                 // left: ping and input delay, coloured by the link's quality.
-                if (online && settings.net_indicator && !online->session().closed()) {
+                // Leave the full-screen menu's controller hints unobstructed.
+                if (online && settings.net_indicator && !console_on_top && !online->session().closed()) {
                     const auto& session = online->session();
                     const auto& net = session.net();
                     const bool playing = session.mode() == dw4::game::online::Mode::sealed;
@@ -6766,6 +6809,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         switch2_reader.reset();
         dw4::game::set_ui_view(nullptr);
         g_lifecycle_view = nullptr;
+        if (!view.test_run && !exit_code) {
+            view.updates.enable(settings.auto_update);
+            view.updates.finish();
+        }
         if (button_prompts) dw4::game::ButtonPrompts::set_active(nullptr);
     }
     if (draw) {

@@ -147,7 +147,7 @@ $DetAudio = '396cb219'
 # The disc data det.sh reads (its own fixed path) and the APK's disc copy det_android.sh reads.
 $DetDiscOnDevice = '/storage/emulated/0/Android/data/org.dw4pc.game/files/data/dw4.iso'
 $ApplicationId = 'org.dw4pc.game'
-$ExpectedPermissions = @('android.permission.INTERNET', 'android.permission.VIBRATE')
+$ExpectedPermissions = @('android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES', 'android.permission.VIBRATE')
 
 # ---------------------------------------------------------------------------------------------------------------
 # Helpers

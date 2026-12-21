@@ -1,0 +1,24 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.9
+
+The game's own version is 0.53.0. Update the server and all players together for online play (protocol 57).
+Everyone in a LAN game also needs this update (LAN version 49).
+
+* Switching weapons with the D-pad keeps your Mod Chips installed. On a weapon with fewer open pockets,
+  the extra chips stay in place and take effect again when you switch back.
+* In START > Folder > Device Folder, press X to mark a favorite with an F or remove the mark. Favorites are
+  protected from sale, discard, gifts, trades, breaking and fusion. You can still equip and store them.
+* A new minimap follows you in the top right of the play area. Use Settings > Minimap (Display > Minimap
+  in the controller menu) to fit the whole area, zoom in or choose markers for players, enemies, bosses,
+  items, boxes, interactive objects and more. Turn it off to use the original dungeon map and recorder.
+* Open Online > Friends to manage requests, see who is online and invite a friend to your party while playing.
+  The list uses the same friendships and privacy settings as the website.
+* Complete three daily and three weekly quests for Bits and X-Data. Check your progress in Online or on
+  your account page. Rewards arrive automatically. Daily quests reset at midnight UTC, weekly quests on Monday.
+* Trade equipment and Bits with friends on the website. Leave the online world, open Player trade, check
+  both offers and confirm. Both players must agree within 15 minutes.
+* Server events can boost enemy EXP, Bits and drop rates, with an extra chance of a blue weapon on Normal.
+  Players already in the field get the new rates together when the event starts or ends.
+* Administrators can use /tp across stage groups, including private instances and boss fights, when there
+  is a free place. The command moves the admin to the selected player's position.
+* Install this version by hand once. From now on the game checks for new releases at startup. Windows applies
+  an update when you quit. Android asks for approval at the title screen. You can turn this off under Updates.

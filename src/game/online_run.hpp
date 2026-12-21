@@ -112,7 +112,9 @@ namespace dw4::game {
 // the loot boxes at the Appraisal Keeper, FUSION_LOOTBOX design 6.1; the
 // snapshot 45 also carries each player slot's box number).
 // 56: solo START, Power Socket cycling and the server-owned equipment override.
-inline constexpr std::uint32_t kOnlineProtocol = 56;
+// 57 (0.2.9): admin teleport in STAFF and JOIN, timed bonuses in fresh
+// BARRIER_OK and sealed ticks. Snapshot 47 also preserves active rates.
+inline constexpr std::uint32_t kOnlineProtocol = 57;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

@@ -20,9 +20,11 @@
 // (staff_op_waits).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "online_detail.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <string>
 #include <string_view>
 
@@ -36,6 +38,43 @@ bool ui_stage(std::string_view stage) { return stage.starts_with("stagis"); }
 
 StaffDone done_of(const StaffOp& op, StaffResult result, StaffWhere where = StaffWhere::none, std::int32_t value = 0) {
     return {op.id, op.op, std::uint8_t(result), std::uint8_t(where), value};
+}
+
+// Each member has a private hub simulation. At the relay's fresh presence
+// sample, require a real floor for the actor, clear of walls and floor
+// triggers. A position from another machine is never a trusted matrix.
+StaffDone hub_teleport(Engine& engine, const StaffOp& op) {
+    const detail::MxcsrGuard mxcsr;
+    const auto& stage = engine.stage_name();
+    if ((stage != "stagml02" && stage != "stagml11" && stage != "stagml12" && stage != "stagml13") ||
+        engine.online().present != bit(op.slot)) return done_of(op, StaffResult::invalid);
+    const Vec3f at{std::bit_cast<float>(op.b), std::bit_cast<float>(op.c), std::bit_cast<float>(op.d)};
+    for (const float v : {at.x, at.y, at.z})
+        if (!std::isfinite(v) || std::abs(v) > 100000.0f) return done_of(op, StaffResult::invalid);
+    if (!engine.staff_safe(op.slot, true) || !engine.join_spawn_ready(op.slot) || !engine.online().staff.pending.empty())
+        return done_of(op, StaffResult::moved);
+    const auto* actor = engine.get<ModelCtrlManager>()->player(op.slot);
+    auto* land = engine.get<HitLandManager>();
+    if (!land) return done_of(op, StaffResult::no_space);
+    const auto shape = land->delivery_shape(actor->info_name, op.slot);
+    if (!shape) return done_of(op, StaffResult::no_space);
+    const auto& world = land->world();
+    const auto floor = world.check_land(at, shape->width, shape->up, shape->down);
+    if (!floor.found || !floor.in_range || std::abs(floor.position.y - at.y) > 0.5f ||
+        world.check_wall(at, {1, 0, 0}, shape->width, shape->down, shape->flags, false).hit ||
+        world.check_wall(at, {0, 0, 1}, shape->width, shape->down, shape->flags, false).hit) return done_of(op, StaffResult::no_space);
+    if (const auto* mats = engine.get<MatCtrlManager>())
+        for (const auto& box : mats->mat_boxes())
+            if (at.x >= box.min.x - shape->width && at.x <= box.max.x + shape->width && at.z >= box.min.z - shape->width &&
+                at.z <= box.max.z + shape->width && at.y >= box.min.y - shape->width && at.y <= box.max.y + shape->width)
+                return done_of(op, StaffResult::no_space);
+    Packet packet;
+    auto& m = packet.matrices.emplace_back(actor->node->matrix);
+    m(3, 0) = at.x;
+    m(3, 1) = at.y;
+    m(3, 2) = at.z;
+    engine.messenger().send(engine, "PLAYER", actor->info_name, op.slot, "SETMATRIX", packet);
+    return done_of(op, StaffResult::applied);
 }
 
 const char* result_name(std::uint8_t result) {
@@ -121,6 +160,12 @@ void Engine::online_staff(const StaffOp& op) {
         finish_staff(op.slot, done_of(op, StaffResult::moved));
         return;
     }
+    if (op.op == std::uint8_t(StaffOpKind::teleport) && op.a < 0) {
+        // Never queue a private coordinate across a stage change. A busy
+        // member hands it back so the relay must resolve a fresh sample.
+        finish_staff(op.slot, op.a == -1 ? hub_teleport(*this, op) : done_of(op, StaffResult::invalid));
+        return;
+    }
     online_.staff.pending.push_back(op);
 }
 
@@ -163,6 +208,19 @@ void Engine::drop_staff(int slot) {
     online_.staff.one_hit &= std::uint8_t(~bit(slot));
     online_.staff.god &= std::uint8_t(~bit(slot));
     (void)end_slot_ops_moved(slot);
+    end_exact_teleports(slot);
+}
+
+void Engine::end_exact_teleports(int target) {
+    // Slot numbers belong to a visit. Never follow a departed target's
+    // replacement while waiting for the actor to land or close a menu.
+    auto& pending = online_.staff.pending;
+    for (auto it = pending.begin(); it != pending.end();) {
+        if (it->op == std::uint8_t(StaffOpKind::teleport) && it->b == 1 && (target < 0 || it->a == target)) {
+            finish_staff(it->slot, done_of(*it, StaffResult::gone));
+            it = pending.erase(it);
+        } else ++it;
+    }
 }
 
 int Engine::end_slot_ops_moved(int slot) {
@@ -204,6 +262,7 @@ void Engine::staff_join_purge(int slot) {
     const auto before = staff.pending.size();
     std::erase_if(staff.pending, [&](const StaffOp& op) { return op.slot == slot; });
     const auto dropped = before - staff.pending.size();
+    end_exact_teleports(slot);
     const bool bits = ((staff.one_hit | staff.god) & bit(slot)) != 0;
     staff.one_hit &= std::uint8_t(~bit(slot));
     staff.god &= std::uint8_t(~bit(slot));
@@ -417,9 +476,22 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         // The slot's player next to the target's, as a travelling joiner
         // appears (place_next_to); a SETMATRIX as the TEST mat hook does.
         const int target = op.a;
-        if (target < 0 || target > 3 || target == op.slot) return done_of(op, StaffResult::invalid);
+        if (target < 0 || target > 3 || target == op.slot || (op.b != 0 && op.b != 1) || op.c || op.d)
+            return done_of(op, StaffResult::invalid);
         if (!(online_.present & bit(target)) || (online_.leaving & bit(target))) return done_of(op, StaffResult::gone);
-        const auto spot = place_next_to(op.slot, target);
+        std::optional<Mat4> spot;
+        if (op.b == 1) {
+            // Both players are grounded and ready (staff_op_waits). Take
+            // the target's position at this sealed step, never a packet's
+            // coordinates or the JOIN anchor's earlier place.
+            const auto* models = get<ModelCtrlManager>();
+            const auto& at = models->player(target)->node->matrix;
+            spot = models->player(op.slot)->node->matrix;
+            for (int c = 0; c < 3; ++c) {
+                if (!std::isfinite(at(3, c))) return done_of(op, StaffResult::no_space);
+                (*spot)(3, c) = at(3, c);
+            }
+        } else spot = place_next_to(op.slot, target);
         if (!spot) return done_of(op, StaffResult::gone);
         Packet packet;
         packet.matrices.push_back(*spot);
@@ -486,6 +558,7 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         // (device_may_leave: every form keeps a weapon): both invalid.
         if (op.a < 0 || op.a > 1) return done_of(op, StaffResult::invalid);
         const std::uint32_t word = std::uint32_t(op.b) & ~kEquippedBit;
+        if (word & 0x800u) return done_of(op, StaffResult::invalid); // favorites stay, including in the bank
         if (op.a == 1) {
             auto& bank = player.bank_devices;
             const auto it = std::find_if(bank.begin(), bank.end(), [&](const ItemDevice& d) { return device_word(d) == word; });

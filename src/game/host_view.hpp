@@ -11,6 +11,8 @@
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
 #include "hud_next_level.hpp"
+#include "game_updates.hpp"
+#include "global_map.hpp"
 #include "interpolation.hpp"
 #include "menu_ops.hpp"
 #include "movie_decoder.hpp"
@@ -243,6 +245,8 @@ struct HostView {
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
     NextLevelMode next_level_mode() const;
     NextLevelHud next_level; // the lines' font check and laid-out glyphs
+    GlobalMap minimap;
+    GameUpdates updates;
     // Smooth motion draws between the previous step and this one.
     bool smooth_blending() const;
     // The family a player's prompts show now (0..3): settings.ini [gamepad]
@@ -406,6 +410,8 @@ bool menu_still();
 int f1_tree_flags(int flags = 0);
 
 // ---- The F1 menu's settings sections (inside the Settings tab)
+void settings_map_section(HostView& view);
+void settings_updates_section(HostView& view);
 void settings_display_section(HostView& view);
 // Graphics: texture quality, filtering, LOD bias, sharpening, shadow
 // quality, texture memory and the texture pack (`pack`: its folder, null
@@ -488,14 +494,13 @@ void set_plain_text_field(unsigned id);
 void start_text_input(SDL_Window* window, bool secret, bool numeric = false, bool plain = false);
 
 // ---- Touch (Android; DW4_TOUCH_UI=1 shows it in a PC test run)
-// The menu button's rectangle in window pixels: a small square in the top
-// right corner, inside the bar the 4:3 picture leaves on a wider window (the
-// HUD stays on the 4:3 picture, also in widescreen), never over it there.
+// The menu button stays under the map in play. The normalized bottom edge
+// keeps drawing and hit testing together across window and touch coordinates.
 struct TouchRect {
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
 };
-TouchRect touch_menu_rect(float width, float height);
+TouchRect touch_menu_rect(float width, float height, float below = 0);
 // The button over the picture (ImGui's foreground): three lines on a dark
 // square, shown after a touch for kTouchButtonSeconds and while the F1 menu
 // is open, then fading out; its tap (host_event) opens and closes the menu.

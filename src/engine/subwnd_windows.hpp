@@ -484,7 +484,7 @@ struct DeviceList : Window {
             if (unknown_disable && unknown(d)) ok = false;
             if (unknown_enable) ok = unknown(d);
             if (keep_weapon && !bank && ok)
-                if (auto* sys = engine.get<GameSystem>(); sys && !sys->device_may_leave(engine, player, 12 * page + i)) ok = false;
+                if (auto* sys = engine.get<GameSystem>(); sys && !sys->device_may_leave(engine, player, 12 * page + i, true)) ok = false;
             decide.push_back(ok ? 1 : 0);
         }
         if (pages == 0) pages = 1;
@@ -513,7 +513,7 @@ struct DeviceList : Window {
                     } else {
                         textctl(engine, "STWINFONT14", lines[i], "CANCELCOLOR");
                     }
-                    textset(engine, "STWINFONT16", lines[i], " ");
+                    textset(engine, "STWINFONT16", lines[i], d.favorite ? "F" : " ");
                 }
                 switch_line(engine, "STWINFONT14", lines[i], shown);
                 switch_line(engine, "STWINFONT16", lines[i], shown);
@@ -555,6 +555,19 @@ struct DeviceList : Window {
             model(engine, "i_stcursorleft", 0, page ? "SQ_MOVENEXT" : "SQ_MOVEEND");
             model(engine, "i_stcursorright", 0, "SQ_SELECT");
         }
+        return true;
+    }
+    // START > Folder only. Read the owner's ordinary pad so LAN, online
+    // and replay all mark the same copy, including after a page turn.
+    bool take_favorite(Engine& engine) {
+        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))];
+        if (!(pad.buttons.trigger & pad_button::x)) return false;
+        auto* p = player_slot(engine);
+        const int at = hovered();
+        if (!p || bank || selection < 0 || selection >= 12 || at < 0 || at >= int(p->devices.size())) return false;
+        auto& d = p->devices[std::size_t(at)];
+        d.favorite = !d.favorite;
+        textset(engine, "STWINFONT16", lines[selection], d.favorite ? "F" : " ");
         return true;
     }
     // Port (quick_equip): Y on the idle cursor's line.
@@ -639,6 +652,7 @@ struct DeviceList : Window {
                     engine.messenger().send(engine, "SELECTCTRL", select->cursor, player, "ISFO2TOP", idle);
                     if (idle.bools.empty() || idle.bools[0]) return;
                     if (quick_equip) {
+                        if (take_favorite(engine)) return;
                         take_quick(engine, *select);
                         if (quick >= 0) return;
                     }

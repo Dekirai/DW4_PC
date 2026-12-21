@@ -47,6 +47,9 @@
 //   logout | logout-all
 //   password CURRENT NEW
 //   refresh                    the world's counts (GET /world)
+//   wait-friend STATE NAME [SECONDS] on the friends screen until incoming, outgoing, added, online or removed (60 s)
+//   wait-quests [SECONDS]      both daily and weekly quests on the quests screen (30 s)
+//   wait-party-invite [SECONDS] an incoming party invite (60 s)
 //   play                       Play on the home screen (POST /world/enter; round I1a)
 //   settings [visibility=N] [camera=N] [light=N] [fast] [seed=N] [enemies=N] [zones=N] [drops]
 //                              Online > Settings saved (PUT /me/online-prefs)

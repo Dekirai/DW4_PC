@@ -183,7 +183,7 @@ struct DeviceSell : Window {
                     std::string name = d.flag ? "\x81\xba" : "\x8a\x71";
                     name += db->text(device_table(d), d.record, "NAME");
                     textset(engine, "STWINFONT14", kLines[i], name);
-                    textset(engine, "STWINFONT17", kLines[i], std::to_string(device_price(engine, d, false)));
+                    textset(engine, "STWINFONT17", kLines[i], d.favorite ? "F" : std::to_string(device_price(engine, d, false)));
                     const Vec3f rgb = device_color(d);
                     textctl(engine, "STWINFONT14", kLines[i], "COLOR", &rgb);
                     const bool ok = std::size_t(i) < sellable.size() && sellable[std::size_t(i)];
@@ -1412,7 +1412,7 @@ struct ShopBank : Window {
                     }
                     auto* sys = engine.get<GameSystem>();
                     if (at >= 0 && at < int(p->devices.size()) && !p->devices[std::size_t(at)].flag && sys &&
-                        sys->device_may_leave(engine, player, at)) {
+                        sys->device_may_leave(engine, player, at, true)) {
                         p->bank_devices.push_back(p->devices[std::size_t(at)]);
                         p->remove_device(at);
                     }

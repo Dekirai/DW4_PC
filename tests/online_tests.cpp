@@ -76,7 +76,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 46, "snapshot version 46");
+    check(snapshot_version() == 47, "snapshot version 47");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -86,6 +86,8 @@ void snapshot_bytes() {
     sys->direct_start = true;
     sys->text_call = 67;
     sys->players[1] = sample_player("p_dorumon", 12);
+    sys->players[1].devices.push_back({0, 3, true, 2, 15, true});
+    sys->players[1].bank_devices.push_back({3, 5, false, 0, 0, true});
     sys->gate_stage_name = "stag0101";
     sys->gate_stage_no = 3;
     s.system = sys;
@@ -109,6 +111,9 @@ void snapshot_bytes() {
     const auto* system = static_cast<const GameSystem*>(back.system.get());
     check(system && system->direct_start, "direct_start survives the bytes");
     check(system->text_call == 67, "text_call survives the bytes");
+    check(system->players[1].devices.front().favorite && system->players[1].devices.front().flag &&
+              system->players[1].bank_devices.front().favorite && !system->players[1].bank_devices.front().flag,
+          "favorite: independent of equipped status in a snapshot");
     check(system->players[1].digimon == "p_dorumon" && system->players[1].stats.level == 12, "the player slots survive");
     check(system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0, "the boxes opened survive the bytes");
     {
@@ -124,12 +129,35 @@ void snapshot_bytes() {
     check(online_hash(bytes) == online_hash(encode_snapshot(back)), "equal bytes, equal hash");
     // Without sound streams the canonical form is the raw form.
     check(encode_snapshot(s, SnapshotForm::canonical) == bytes, "no streams: canonical == raw");
+    const auto v46 = encode_snapshot_as(s, 46);
+    {
+        const auto old = decode_snapshot(v46);
+        const auto& loaded = static_cast<const GameSystem*>(old.system.get())->players[1];
+        check(loaded.devices.front().flag && !loaded.devices.front().favorite && !loaded.bank_devices.front().favorite,
+              "favorite: 0.2.8 snapshots keep equipment and start without favorites");
+    }
+    {
+        auto boosted = s;
+        boosted.online.bonus = {200, 125, 350, 2345};
+        check(decode_snapshot(encode_snapshot(boosted)).online == boosted.online, "the current event survives a stage snapshot");
+        check(v46.size() + 8 == bytes.size() && encode_snapshot_as(boosted, 46) == v46 && decode_snapshot(v46).online.bonus == BonusRates{},
+              "snapshot 46 lacks the event and keeps the original rates");
+        auto bad = bytes;
+        bad.back() = 0xff;
+        bool refused = false;
+        try {
+            (void)decode_snapshot(bad);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        check(refused, "out-of-range bonus in a snapshot is refused");
+    }
     const auto v45 = encode_snapshot_as(s, 45);
     {
         auto admin = s;
         admin.online.equip_any = 0b0100;
         check(decode_snapshot(encode_snapshot(admin)).online == admin.online, "only slot 2 has the equipment grant");
-        check(v45.size() + 1 == bytes.size() && encode_snapshot_as(admin, 45) == v45 && decode_snapshot(v45).online.equip_any == 0,
+        check(v45.size() + 1 == v46.size() && encode_snapshot_as(admin, 45) == v45 && decode_snapshot(v45).online.equip_any == 0,
               "snapshot 45 lacks the equipment mask and grants no one an exemption");
     }
     // A version 44 state (release 0.2.5) still loads: its bytes are a 45 state's without the fields 45 adds (release 0.2.6:
@@ -156,6 +184,8 @@ void snapshot_bytes() {
         auto expect = s;
         auto expect_system = std::make_shared<GameSystem>(*sys);
         expect_system->players[1].boxes_opened = 0;
+        expect_system->players[1].devices[0].favorite = false;
+        expect_system->players[1].bank_devices[0].favorite = false;
         expect.system = expect_system;
         expect.classic_keeper = true;
         check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes and the old list");
@@ -213,6 +243,7 @@ void snapshot_bytes() {
 void carries_and_barriers() {
     PlayerCarry carry;
     carry.slot = sample_player("p_vmon", 20);
+    carry.slot.devices.push_back({0, 4, false, 2, 10, true});
     carry.chip.stage = "stag0102";
     carry.chip.bits = 99;
     carry.personal.gate_stage_name = "stag0203";
@@ -224,6 +255,7 @@ void carries_and_barriers() {
     const auto back = decode_carry(bytes);
     check(back.slot.boxes_opened == 0xABCDEF, "the carry's boxes opened");
     check(back.slot.digimon == "p_vmon" && back.slot.stats.level == 20 && back.slot.name == carry.slot.name, "the carry's slot");
+    check(back.slot.devices.size() == 1 && back.slot.devices[0].favorite, "favorite: the mark follows a stage transfer");
     check(back.chip.stage == "stag0102" && back.chip.bits == 99, "the carry's capsule");
     check(back.personal == carry.personal && back.record == carry.record, "the carry's personal values and record");
     check(encode_carry(back) == bytes, "carry bytes are stable");
@@ -247,6 +279,7 @@ void carries_and_barriers() {
     barrier.rules.enabled = true;
     barrier.rules.scoped_scenes = true;
     barrier.rules.equip_any = 0b0100;
+    barrier.rules.bonus = {130, 145, 275, 300};
     const auto b = encode_barrier(barrier);
     const auto bb = decode_barrier(b);
     check(bb.decision == Decision::new_instance && bb.slot_map == barrier.slot_map && bb.own_slot == 1, "the barrier's decision and slots");
@@ -333,6 +366,9 @@ void forbidden_environment() {
 void rules_offline_defaults() {
     Engine engine{dw4::MountedResources{}};
     check(!engine.online().enabled && engine.online() == OnlineRules{}, "online is off by default");
+    const auto hash = engine.net_fingerprint();
+    engine.set_bonus_rates({200, 200, 200, 10000});
+    check(engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash, "no event in an offline engine");
     check(engine.pad_reader_slot(0, 2) == 0 && engine.pad_reader_slot(3, -1) == 3, "offline the pad reader is the index");
     check(engine.leader() == 0, "offline the leader is slot 0");
     check(!engine.pending_stage(), "no pending stage");
@@ -352,6 +388,15 @@ void rules_cheats_and_resets() {
     check(!engine.cheats().god && engine.cheats().exp_rate == 100, "online: no cheats, no rebalancing");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
+    const auto hash = engine.net_fingerprint();
+    engine.set_bonus_rates({200, 250, 300, 1500});
+    check(engine.net_fingerprint() != hash, "a live event participates in the peer check");
+    for (auto rates : {BonusRates{99, 100, 100, 0}, BonusRates{100, 1001, 100, 0},
+                       BonusRates{100, 100, 0, 0}, BonusRates{100, 100, 100, 10001}}) {
+        engine.set_bonus_rates(rates);
+        check(!rates.valid() && engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash,
+              "invalid event rates restore the original peer state");
+    }
     engine.set_equip_any(0, true);
     engine.set_equip_any(1, true);
     check(engine.online().equip_any == 1, "an empty slot cannot inherit a grant");
@@ -748,7 +793,7 @@ void story_at_the_barrier() {
 }
 
 // Round I1a (docs/SEAMLESS.md 19.8.3, 19.8.7, 19.30.4, 19.6.5; without game
-// data): the redirect only for a parked DISSOLVE, with the generate point;
+// data): the redirects of a parked DISSOLVE and a staff JOIN, with the generate point;
 // a guest's NEW takes the host's story (replace) and settings; a DISSOLVE
 // sets the own settings back; a restore keeps the snapshot's cheats (M1);
 // HOME forks exactly its mask (no side rule) and the local way home is only
@@ -780,6 +825,31 @@ void world_paths_without_data() {
         check(!engine.barrier_set() && engine.stage_snapshot() && engine.stage_snapshot()->stage == "stagml11" &&
                   engine.stage_snapshot()->point_no == 3,
               "the load went to the redirect's stage and point");
+        engine.set_online(OnlineRules{});
+    }
+    {
+        // A staff JOIN parks the HOME request while the destination is loading.
+        Engine engine{dw4::MountedResources{}};
+        o::EngineHooks hooks;
+        hooks.engine = [&]() -> Engine& { return engine; };
+        o::GameEngineLink link(hooks, {});
+        link.start_online(0, 1);
+        engine.request_stage("stagml11");
+        w::BarrierOk solo;
+        solo.decision = w::Decision::new_instance;
+        solo.wid = 9;
+        solo.slot_map = {0, -1, -1, -1};
+        solo.stage = solo.redirect_stage = "dng101b1";
+        solo.point = solo.redirect_point = 2;
+        link.set_barrier(solo);
+        check(engine.pending_stage() && *engine.pending_stage() == "stagml11", "a normal NEW never redirects a HOME");
+        link.set_barrier(solo, true);
+        check(engine.pending_stage() && *engine.pending_stage() == "dng101b1" && engine.get<PlayerPointManager>()->point_no() == 2,
+              "a redirected JOIN loads the destination instance's stage and generate point");
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set() && engine.stage_snapshot() && engine.stage_snapshot()->stage == "dng101b1" &&
+                  engine.stage_snapshot()->point_no == 2,
+              "the fallback solo stage matches the redirected JOIN");
         engine.set_online(OnlineRules{});
     }
     {

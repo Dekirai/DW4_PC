@@ -142,9 +142,14 @@ public:
             reason = w::NotJoinable::entry_scene;
             return false;
         }
+        if (boss_locked) {
+            reason = w::NotJoinable::boss;
+            return false;
+        }
         return true;
     }
-    bool boss_lock() const override { return false; }
+    bool boss_locked{};
+    bool boss_lock() const override { return boss_locked; }
     std::uint64_t session_context_hash() const override { return 0x1234; }
     std::uint8_t alive_mask() const override { return std::uint8_t(present_ & ~dead); }
     std::uint8_t present_mask() const override { return present_; }
@@ -358,10 +363,10 @@ public:
     void start_online(int slot, std::uint8_t) override { identity_ = slot; }
     void set_split_identity(int slot) override { identity_ = slot; }
     void set_fork_sides(std::span<const w::Fork>) override {}
-    void set_barrier(const w::BarrierOk& ok) override {
+    void set_barrier(const w::BarrierOk& ok, bool join_redirect = false) override {
         barrier_ = ok;
         // Round I1a (19.8.3, M2): a DISSOLVE redirected: the pending stage replaced.
-        if (ok.decision == w::Decision::dissolve && !ok.redirect_stage.empty() && pending_) {
+        if ((ok.decision == w::Decision::dissolve || join_redirect) && !ok.redirect_stage.empty() && pending_) {
             pending_ = ok.redirect_stage;
             redirected_point = ok.redirect_point;
         }
@@ -453,6 +458,10 @@ public:
         std::uint64_t frame{};
         bool replay{}; // a replayed step's (catch-up, resync)
     };
+    std::vector<std::pair<std::uint64_t, dw4::engine::BonusRates>> bonus_calls;
+    void set_bonus_rates(dw4::engine::BonusRates rates) override {
+        bonus_calls.emplace_back(frame_, rates);
+    }
     std::vector<StaffCall> staff_calls;
     void staff(const w::Event& event, std::uint32_t late) override {
         staff_calls.push_back({event.staff_id, event.slot, event.staff_op, event.staff_args, late, frame_, replay_});
@@ -1217,6 +1226,12 @@ public:
         const std::uint32_t j = inst.next_seal + ahead;
         inst.events[j].push_back(test);
         return j;
+    }
+    void stamp_bonus(std::uint32_t member, dw4::engine::BonusRates rates) {
+        auto& inst = instances[members[member].inst];
+        w::Event event{w::EventKind::bonus};
+        event.bonus = rates;
+        inst.events[inst.next_seal + 8].push_back(event);
     }
     // Release 0.2.6, the GM tools (GM2 stamps it like HOME, beyond every
     // member's horizon): a STAFF event for `member`'s slot.

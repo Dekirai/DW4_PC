@@ -351,22 +351,45 @@ int GeneraterManager::randomized_record(Engine& engine, const std::string& table
     return shuffled[std::size_t(at - rows.begin())];
 }
 
+namespace {
+ObjectView roll_drop(const std::vector<ObjectView>& entries, int percent) {
+    // Keep every original hit and its one draw, including the inclusive
+    // first interval. A full table never changes. Only a miss can turn into
+    // extra loot, drawn proportionally from the same list without keys.
+    int roll = int(fight::random() % 10000u);
+    for (const auto& one : entries) {
+        if (!one) continue;
+        roll -= one.i32(5);
+        if (roll <= 0) return one;
+    }
+    if (percent <= 100) return {};
+    int weight = 0;
+    for (const auto& one : entries)
+        if (one && one.str(2) != "impItem") weight += one.i32(5);
+    if (weight <= 0 || roll * 100 > weight * (percent - 100)) return {};
+    roll = int(fight::random() % std::uint32_t(weight));
+    for (const auto& one : entries) {
+        if (!one || one.str(2) == "impItem") continue;
+        roll -= one.i32(5);
+        if (roll < 0) return one;
+    }
+    return {};
+}
+} // namespace
+
 void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last) {
     const auto players = ram.data.list(14);
     if (players.empty()) return;
     const auto& counts = players[std::size_t(std::clamp(ram.player_count, 1, int(players.size())) - 1)];
     if (!counts) return;
     const auto lists = counts.list(last ? 5 : 4);
-    int difficulty = 0;
-    if (auto* sys = engine.get<GameSystem>()) difficulty = sys->difficulty;
+    const auto* sys = engine.get<GameSystem>();
+    const int difficulty = sys ? sys->difficulty : 0;
     if (lists.empty()) return;
     const auto& data = lists[std::size_t(std::clamp(difficulty, 0, int(lists.size()) - 1))];
     if (!data) return;
-    int roll = int(fight::random() % 10000u);
-    for (const auto& one : data.list(3)) {
-        if (!one) continue;
-        roll -= one.i32(5);
-        if (roll > 0) continue;
+    const auto bonus = engine.online().enabled ? engine.online().bonus : BonusRates{};
+    if (const auto one = roll_drop(data.list(3), bonus.drop)) {
         const std::string table(one.str(2));
         int record = one.i32(3);
         int table_id = -1;
@@ -389,7 +412,19 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         generate.ints = {record, table_id};
         engine.messenger().send(engine, "MODELCTRL", model, find.ints[0], "GENERATE", generate);
         engine.log("drop " + table + " #" + std::to_string(record) + " (" + model + ")");
-        return;
+        // Only the enemy generator grants these bonuses. Shops, staff
+        // commands and other scripted GENERATEs use the same device roll.
+        if (bonus.bits == 100 && !bonus.blue) return;
+        auto* controller = engine.get<ModelCtrlManager>();
+        auto* item = controller ? controller->find(model, find.ints[0]) : nullptr;
+        if (!item || !item->generated || item->item_table != table_id || item->item_record != record) return;
+        if (table_id == 1 && record == 0) item->item_bits_rate = bonus.bits;
+        // device_color: blue is +1..30. Keep the original rank (sockets)
+        // and any natural +value, including the higher colours.
+        auto& device = item->item_device;
+        if (bonus.blue && sys && difficulty == 0 && table_id == 3 && device.value == 0 &&
+            GameSystem::cheat_device_valid(engine, device) && fight::random() % 10000u < bonus.blue)
+            device.value = 1 + int(fight::random() % std::uint32_t(std::clamp(sys->players[0].stats.level, 1, 30)));
     }
 }
 

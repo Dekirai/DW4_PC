@@ -268,6 +268,18 @@ void rules(Rig& rig) {
     expect_five(a, {1, 2, 3, 4, 5}, 1, "five");
     check(a.result.pack() == weapon(R + 1).pack() && a.fee == fee && !a.lost_bonus && !a.nobody_holds,
           "five: plain result, the fee, no warning");
+    p.devices[1].favorite = true;
+    check(plan().refusal == FusionRefusal::too_few && !fusion_apply(engine, 0, a) && p.devices.size() == 6,
+          "favorite: a newly protected weapon invalidates an already displayed fusion");
+    set_folder(rig, {weapon(R, 20), weapon(R), weapon(R), weapon(R), weapon(R), weapon(R), weapon(T)}, {0}, need);
+    p.devices[0].favorite = true;
+    a = plan();
+    check(a.ok() && a.held == 5 && a.result.value == 0 && !a.result.flag &&
+              std::find(a.five.begin(), a.five.end(), 0) == a.five.end(),
+          "favorite: five loose weapons can fuse without using or replacing the protected socket");
+    const auto protected_groups = fusion_groups(engine, 0);
+    check(protected_groups.size() == 1 && protected_groups.front().held == 5,
+          "favorite: fusion list counts only available weapons");
     // Six: the keeper the highest +N, the highest Mods joins, the rest later places first.
     set_folder(rig, {weapon(T), weapon(R), weapon(R, 3), weapon(R), weapon(R, 0, 1), weapon(R), weapon(R)}, {0}, need);
     a = plan();

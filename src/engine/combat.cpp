@@ -860,11 +860,16 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
         v += column(*weapon, c);
         if (value) v += weapon->value;
     };
-    auto chips = [&](int& v, const char* c, const std::vector<int>& list) {
+    auto chips = [&](int& v, const char* c, std::span<const int> list) {
         for (const int index : list)
             if (const auto* d = player.device(index)) v += column(*d, c);
     };
-    auto power_pocket = [&](int& v, const char* c) { chips(v, c, player.power_pocket); };
+    // A lower-rank hand leaves the excess mods installed but inactive.
+    // Include them again as soon as the corresponding pockets reopen.
+    const auto rank = weapon && weapon->rank >= 1 && weapon->rank <= 5 ? weapon->rank : 0;
+    const auto active_mods = std::span<const int>(player.power_pocket).first(
+        std::min(player.power_pocket.size(), std::size_t(rank)));
+    auto power_pocket = [&](int& v, const char* c) { chips(v, c, active_mods); };
     auto main_slot = [&](int& v, const char* c, bool value) {
         if (!armor1) return;
         v += column(*armor1, c);
@@ -989,7 +994,7 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     sub_slot(stats.luck_rate, "LUCKRITSU", false);
     stats.attack_zokusei = -1;
     static const char* elements[] = {"fire", "ice", "thunder", "dark"};
-    for (const int index : player.power_pocket) {
+    for (const int index : active_mods) {
         const auto* chip = player.device(index);
         if (!chip) continue;
         const auto element = db->text("abChip", chip->record, "ZOKUSEI");
@@ -1089,6 +1094,10 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
         exp = slot == killer ? exp / 50 : exp / 100;
         // Rebalancing option: the EXP rate.
         if (engine.cheats().exp_rate != 100) exp = int(std::int64_t(exp) * engine.cheats().exp_rate / 100);
+        // Multiply the actual award after the original party split and
+        // equipment bonuses. The killer's number uses the same amount.
+        if (const auto& rules = engine.online(); rules.enabled && rules.bonus.exp != 100)
+            exp = int(std::int64_t(exp) * rules.bonus.exp / 100);
         if (slot == killer) killer_gain = exp;
         stats.exp += exp;
         apply_level_ups(engine, slot);
@@ -1241,9 +1250,10 @@ bool GameSystem::device_equippable(Engine& engine, int slot, const ItemDevice& d
     return db && equippable(*db, players[std::size_t(std::clamp(slot, 0, 3))], device);
 }
 
-bool GameSystem::device_may_leave(Engine& engine, int slot, int index) const {
+bool GameSystem::device_may_leave(Engine& engine, int slot, int index, bool to_bank) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
-    if (!player.device(index) || !engine.get<DatabaseManager>()) return false;
+    const auto* device = player.device(index);
+    if (!device || (device->favorite && !to_bank) || !engine.get<DatabaseManager>()) return false;
     const int leaving[1] = {index};
     return folder_change_allowed(engine, slot, leaving, -1, ItemDevice{});
 }

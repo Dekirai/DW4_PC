@@ -99,6 +99,21 @@ void set_next_level(Target t, NextLevelMode mode) {
     t.changed = true;
 }
 
+void set_map_option(Target t, bool MapOptions::*field, bool on) {
+    t.settings.minimap.*field = on;
+    t.changed = true;
+}
+
+void set_map_scale(Target t, MapScale scale, int value) {
+    t.settings.minimap.*scale.value = std::clamp(value, scale.low, scale.high);
+    t.changed = true;
+}
+
+void set_auto_update(Target t, bool on) {
+    t.settings.auto_update = on;
+    t.changed = true;
+}
+
 void set_achievements(Target t, bool on) {
     t.settings.achievements = on;
     t.changed = true;

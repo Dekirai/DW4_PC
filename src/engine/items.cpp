@@ -191,7 +191,10 @@ void ModelCtrlManager::update_item(Engine& engine, ModelRam& ram) {
         int lo = 566, hi = 1160;
         for (const auto& band : bands)
             if (first.level <= band[0]) { lo = band[1]; hi = band[2]; break; }
-        const int amount = (lo + int(fight::random() % std::uint32_t(hi - lo))) * (first.bit_rate + 100) / 100;
+        int amount = (lo + int(fight::random() % std::uint32_t(hi - lo))) * (first.bit_rate + 100) / 100;
+        // Only a generator's Bits drop carries a multiplier. A staff drop
+        // uses the same model but always starts with the original rate.
+        if (engine.online().enabled && ram.item_bits_rate != 100) amount = int(std::int64_t(amount) * ram.item_bits_rate / 100);
         slot.bits = std::min(slot.bits + amount, 9999999);
         engine.log("player " + std::to_string(nearest) + " picked up " + std::to_string(amount) + " bits (" +
                    std::to_string(slot.bits) + ")");

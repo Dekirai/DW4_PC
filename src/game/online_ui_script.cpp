@@ -384,6 +384,37 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
         }
         return !lobby.busy() && lobby.screen() != online::Screen::starting;
     }
+    if (c == "wait-quests") {
+        timed(1, 30);
+        if (lobby.screen() != online::Screen::quests) fail("open the quests page first");
+        if (!lobby.quest_error().empty()) fail(lobby.quest_error());
+        if (!lobby.quests()) return false;
+        const auto& board = lobby.quests()->quests;
+        const auto weekly = std::count_if(board.begin(), board.end(), [](const auto& q) { return q.weekly; });
+        if (!weekly || std::size_t(weekly) == board.size()) fail("expected daily and weekly quests");
+        return true;
+    }
+    if (c == "wait-party-invite") {
+        timed(1, 60);
+        return host.live && host.live->party_invite != 0;
+    }
+    if (c == "wait-friend") {
+        timed(3, 60);
+        if (lobby.screen() != online::Screen::friends) fail("open the friends page first");
+        if (!lobby.friends_error().empty()) fail(lobby.friends_error());
+        if (!lobby.friends() || lobby.friends_busy()) return false;
+        const auto& list = *lobby.friends();
+        const auto what = arg(1), name = lower(arg(2));
+        if (what == "incoming" || what == "outgoing") {
+            const auto& requests = what == "incoming" ? list.incoming : list.outgoing;
+            return std::any_of(requests.begin(), requests.end(), [&](const auto& who) { return lower(who) == name; });
+        }
+        const auto found = std::find_if(list.players.begin(), list.players.end(), [&](const auto& who) { return lower(who.name) == name; });
+        if (what == "online") return found != list.players.end() && found->online;
+        if (what == "added") return found != list.players.end();
+        if (what == "removed") return found == list.players.end();
+        fail("unknown friend state");
+    }
     if (c == "wait-session") {
         timed(1, 60);
         return host.online_active && lobby.screen() == online::Screen::playing;

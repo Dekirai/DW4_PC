@@ -1155,7 +1155,8 @@ bool SubWindowManager::cycle_weapon(Engine& engine, int slot, bool next) {
     if (!previous) return false;
 
     const auto before = p.weapons[0];
-    subwnd::release_chips(p, p.power_pocket);
+    // The D-pad rotates the hand only. Keep the shared WU pockets and
+    // their equipped marks, even when the new weapon opens fewer pockets.
     sys->recalc_player(engine, slot);
     load_hand_weapons(engine, slot, before);
     sys->change_hp(engine, slot, 0);

@@ -23,7 +23,7 @@ std::string site_base(const ServerEndpoint& endpoint);
 // other byte of the UTF-8 text becomes %XX (upper-case hex).
 std::string percent_encode(std::string_view text);
 
-enum class WebPage : std::uint8_t { profile, leaderboards };
+enum class WebPage : std::uint8_t { profile, leaderboards, trade };
 // {site}/u/{name} or {site}/leaderboards.
 std::string web_page_url(const ServerEndpoint& endpoint, WebPage page, std::string_view name = {});
 

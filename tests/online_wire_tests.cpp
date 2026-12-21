@@ -195,7 +195,7 @@ void travel_messages() {
         w::Reader reader{writer.out};
         check(w::read_tick(reader) == admin, "JOIN seat, spawn and carry survive an equipment grant");
     }
-    for (const std::uint8_t spawn : {0, 1, 2, 3}) {
+    for (const std::uint8_t spawn : {0, 1, 2, 3, 0x80, 0x81, 0x82, 0x83}) {
         auto t = walk_in;
         t.events[0].spawn = spawn;
         w::Writer sw;
@@ -208,11 +208,13 @@ void travel_messages() {
     four.events[0].spawn = 4;
     check(throws([&] { w::Writer x; w::write_tick(x, four); }), "a spawn of 4 is not written");
     auto damaged = ww.out;
+    damaged[7] = 0x84;
+    check(throws([&] { w::Reader x{damaged}; (void)w::read_tick(x); }), "a fifth staff spawn slot is refused");
     damaged[7] = 0xFE;
     check(throws([&] { w::Reader x{damaged}; (void)w::read_tick(x); }), "a spawn of 0xFE is refused");
     // A 0.2.5 JOIN (protocol 54: slot | point | carry) does not read as 55:
     // its first carry byte would be the spawn. The handshake's protocol check
-    // keeps a 54 client off the relay (kOnlineProtocol 55, WorldProtocol.Version).
+    // keeps a 54 client off the relay (kOnlineProtocol, WorldProtocol.Version).
     const std::vector<std::uint8_t> old_join{0x00, 0x01, 0x01, 0x05, 0x00, 0x01, 0x03, 0x40, 0x41, 0x42};
     check(throws([&] { w::Reader x{old_join}; (void)w::read_tick(x); }), "a protocol 54 JOIN (carry 40 41 42) is refused");
     // The carry limit: the JOIN event's u16 length holds slot, point, spawn and the carry.
@@ -628,6 +630,29 @@ void go_messages() {
         check(hex(w::encode(w::Intent{7, 2, w::IntentKind::test, 2 | (600 << 8)})) == "07000000" "02000000" "7f" "02580200", "golden INTENT test");
         check(w::decode_intent(w::encode(w::Intent{7, 2, w::IntentKind::test, 1})).kind == w::IntentKind::test, "INTENT test decodes");
     }
+    {
+        w::TickBody t;
+        w::Event e;
+        e.kind = w::EventKind::bonus;
+        e.bonus = {200, 300, 150, 125};
+        t.events.push_back(e);
+        w::Writer tw;
+        w::write_tick(tw, t);
+        check(hex(tw.out) == "0001090800c8002c0196007d00", "BONUS tick matches the relay");
+        w::Reader tr{tw.out};
+        check(w::read_tick(tr) == t, "BONUS round trip");
+        for (auto index : {3, 5, 12}) {
+            auto broken = tw.out;
+            broken[index] = index == 12 ? 255 : 0;
+            check(throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); }), "invalid BONUS event rejected");
+        }
+        t.events.front().bonus = {};
+        w::Writer reset;
+        w::write_tick(reset, t);
+        check(hex(reset.out) == "00010908006400640064000000", "BONUS reset");
+        t.events.front().bonus.drop = 1001;
+        check(throws([&] { w::Writer x; w::write_tick(x, t); }), "invalid BONUS rate is never sent");
+    }
     // Release 0.2.6, the GM tools: the STAFF tick event (8): op id u32 | slot u8 | op u8 | a..d i32, 22 bytes.
     {
         w::TickBody t;
@@ -870,6 +895,25 @@ void messages() {
     ok.notice = w::Notice::full;
     ok.names = {"kim", "lee"};
     auto ok2 = w::decode_barrier_ok(w::encode(ok));
+    {
+        auto active = ok;
+        check(ok2.bonus == dw4::engine::BonusRates{}, "no trailer resets event rates");
+        for (auto decision : {w::Decision::new_instance, w::Decision::co_arrive}) {
+            active.decision = decision;
+            active.bonus = {};
+            const auto neutral_size = w::encode(active).size();
+            active.bonus = {200, 300, 150, 125};
+            auto body = w::encode(active);
+            check(body.size() == neutral_size + 8 && hex(body).ends_with("c8002c0196007d00") &&
+                      w::decode_barrier_ok(body).bonus == active.bonus, "fresh instance reads active event");
+            body.pop_back();
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "truncated event trailer rejected");
+        }
+        for (auto decision : {w::Decision::join, w::Decision::dissolve}) {
+            active.decision = decision;
+            check(throws([&] { (void)w::encode(active); }), "no event trailer for replay or dissolution");
+        }
+    }
     check(ok2.decision == w::Decision::new_instance && ok2.new_inst == 8 && ok2.stage == "dng101b1" && ok2.slot_map == ok.slot_map &&
               ok2.co_arrivals == ok.co_arrivals && ok2.story == ok.story && ok2.mode == w::Mode::sealed &&
               ok2.delay == 3 && ok2.notice == w::Notice::full && ok2.names == ok.names,
@@ -1094,7 +1138,7 @@ void messages() {
     check(throws([&] { w::decode_input(wild_stick); }), "a stick value beyond 74 is refused");
     std::vector<std::uint8_t> bad_tick{0x10, 0x00};
     check(throws([&] { w::Reader r{bad_tick}; w::read_tick(r); }), "a mask bit above slot 3 is refused");
-    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x09, 0x02, 0x00, 0xAA, 0xBB};
+    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x0A, 0x02, 0x00, 0xAA, 0xBB};
     {
         w::Reader r{unknown_event};
         const auto skipped = w::read_tick(r);

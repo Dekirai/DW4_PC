@@ -46,13 +46,14 @@ struct ItemDevice {
     int type{}, record{};
     bool flag{};
     int rank{}, value{};
+    bool favorite{}; // Port 0.2.9: bit 11 was unused on the card. The mark belongs to this copy.
     std::uint32_t pack() const {
-        return std::uint32_t(record & 0x3FF) | (flag ? 0x400u : 0u) | (std::uint32_t(type & 0xF) << 12) |
+        return std::uint32_t(record & 0x3FF) | (flag ? 0x400u : 0u) | (favorite ? 0x800u : 0u) | (std::uint32_t(type & 0xF) << 12) |
                (std::uint32_t(rank & 0xF) << 16) | (std::uint32_t(value & 0x7FF) << 20);
     }
     static ItemDevice unpack(std::uint32_t word) {
         return {int((word >> 12) & 0xF), int(word & 0x3FF), (word & 0x400u) != 0, int((word >> 16) & 0xF),
-                int((word >> 20) & 0x7FF)};
+                int((word >> 20) & 0x7FF), (word & 0x800u) != 0};
     }
 };
 // Drop table id (GameSystem::item_tables order) + record -> rolled equipment.
@@ -1964,6 +1965,7 @@ public:
         // RAM timer "COLOR".
         int item_table = -1, item_record{};
         ItemDevice item_device;
+        std::uint16_t item_bits_rate = 100; // rolled by the enemy generator, kept until pickup
         int item_label = -1;
         bool item_lit{};
         std::optional<NodeTimer> item_color_timer;
@@ -2621,9 +2623,10 @@ public:
     // one counts, it stays) and (2) no form loses the last folder weapon it
     // could use (weapon_usable with its own skills; a form not reached yet
     // has 1 in every skill), so every form stays open in the Digi-Lab. Every
-    // other device always. The original's own rules (equipped devices stay,
-    // prices, ISJYOUDO) are checked where they were.
-    bool device_may_leave(Engine& engine, int slot, int index) const;
+    // other device may leave unless marked as a favorite. A deposit keeps
+    // ownership and the mark. The original's own rules (equipped devices
+    // stay, prices, ISJYOUDO) are checked where they were.
+    bool device_may_leave(Engine& engine, int slot, int index, bool to_bank = false) const;
     // The same rule for a folder that changes in more than one place
     // (FUSION_LOOTBOX 3.3, weapon fusion: four leave, one changes): the
     // folder indices `leaving` go and the device at `changed_index` (-1:

@@ -90,17 +90,17 @@ void settings() {
 }
 
 void api_calls() {
-    const auto login = api::login_request("kim", "p\"w", "0.52.0", 44);
+    const auto login = api::login_request("kim", "p\"w", "0.53.0", 57);
     check(login.method == "POST" && login.path == "/auth/login" && !login.authorized, "login request");
     const auto body = json::parse(login.body);
-    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 44, "login body");
+    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 57, "login body");
     // Round I1a (19.19 and the round's contract): Play, the reconnect's ticket, leave, the counts, the prefs.
-    const auto enter = api::world_enter_request(1, 49, 18446744073709551615ull, "0.52.0");
+    const auto enter = api::world_enter_request(1, 57, 18446744073709551615ull, "0.53.0");
     const auto ebody = json::parse(enter.body);
     check(enter.method == "POST" && enter.path == "/world/enter" && enter.authorized && ebody && (*ebody)["box"].i64() == 1 &&
-              (*ebody)["protocol"].i64() == 49 && (*ebody)["dataHash"].u64() == 18446744073709551615ull && (*ebody)["clientVersion"].str() == "0.52.0",
+              (*ebody)["protocol"].i64() == 57 && (*ebody)["dataHash"].u64() == 18446744073709551615ull && (*ebody)["clientVersion"].str() == "0.53.0",
           "world enter request");
-    const auto ticket = api::world_ticket_request(49, 7, "0.52.0");
+    const auto ticket = api::world_ticket_request(57, 7, "0.53.0");
     check(ticket.path == "/world/ticket" && json::parse(ticket.body).value()["box"].is_null(), "world ticket request");
     check(api::world_leave_request().path == "/world/leave" && api::world_counts_request().path == "/world" && !api::world_counts_request().authorized,
           "world paths");
@@ -144,6 +144,25 @@ void api_calls() {
     check(!api::parse_world_entry(r), "no ticket: no entry");
     r.body = R"({"players":41,"playersOnline":41,"instances":12,"areas":{"death_valley":3}})";
     check(api::parse_world_counts(r)->players == 41 && api::parse_world_counts(r)->instances == 12, "world counts");
+    {
+        const auto request = api::quests_request();
+        check(request.path == "/quests" && request.method == "GET" && request.authorized, "quests require the account token");
+        r.body = R"({"dailyReset":"2026-12-22T00:00:00Z","weeklyReset":"2026-12-28T00:00:00Z","quests":[)";
+        for (int i = 0; i < 6; ++i) {
+            if (i) r.body += ",";
+            r.body += R"({"title":"Defeat enemies","progress":10,"goal":10,"bits":1000,"xData":5,"paid":true,"weekly":)";
+            r.body += i < 3 ? "false}" : "true}";
+        }
+        r.body += "]}";
+        const auto board = api::parse_quests(r);
+        check(board && board->quests.size() == 6 && board->daily_reset == "2026-12-22 00:00 UTC" &&
+                  board->quests[5].weekly && board->quests[0].reward_text() == "1000 Bits + 5 X-Data   Delivered",
+              "daily and weekly quests, UTC and delivered amounts");
+        r.body.replace(r.body.find("10"), 2, "11");
+        check(!api::parse_quests(r), "quest progress may not exceed its goal");
+        r.body = "{}";
+        check(!api::parse_quests(r), "a partial quest board is never displayed");
+    }
     // The lobby's welcome after Play (19.5.1): GET /friends (web's I1a answer with the friends' presence).
     r.body = R"({"friends":[{"username":"kim","since":"2026-11-01T10:00:00Z","presence":{"online":true,"status":"In the lobby","area":null,)"
              R"("stage":"stagml11","lastSeenAt":null}},{"username":"lee","since":"2026-11-02T10:00:00Z","presence":null},)"
@@ -151,6 +170,35 @@ void api_calls() {
              R"({"username":"ann","since":"2026-11-03T10:00:00Z","presence":{"online":true,"status":"Playing"}}],"requestsIn":[],"requestsOut":[]})";
     check(api::parse_friends_online(r) == 2, "friends online: two of four (one shows nothing, one offline)");
     check(api::friends_request().path == "/friends" && api::friends_request().method == "GET", "GET /friends");
+    const auto list = api::parse_friends(r);
+    check(list && list->players.size() == 4 && list->online == 2 && list->players[1].name == "ann" &&
+              list->players[1].status == "Playing" && !list->players[2].online && list->players[2].status == "Status unavailable",
+          "online first, hidden presence stays unknown");
+    HttpResponse overview = r;
+    overview.body = R"({"friends":[{"username":"Kim","presence":{"online":true,"status":"Playing in Death Valley","stage":"Goblin Pass"}},)"
+                    R"({"username":"Lee","presence":{"online":false,"stage":"stale"}}],"requestsIn":[{"username":"Ann"}],"requestsOut":[{"username":"Ray"}]})";
+    const auto full = api::parse_friends(overview);
+    check(full && full->players[0].status == "Playing in Death Valley - Goblin Pass" && full->players[1].status == "Offline" &&
+              full->incoming.size() == 1 && full->incoming[0] == "Ann" && full->outgoing.size() == 1 && full->outgoing[0] == "Ray",
+          "locations are for online friends only, incoming and outgoing requests are separate");
+    overview.body = R"({"friends":[],"requestsIn":[{"username":"../player"}]})";
+    check(!api::parse_friends(overview), "invalid account names cannot create a row");
+    using Act = api::FriendAction;
+    check(!api::friend_action_request(Act::accept, "../player") && !api::friend_action_request(Act::remove, "a/b"),
+          "account names must be safe single path components");
+    const auto add = api::friend_action_request(Act::send, "Ann_2");
+    check(add && add->method == "POST" && add->authorized && add->path == "/friends/requests" && add->content_type == "application/json" &&
+              add->body == R"({"username":"Ann_2"})", "send request");
+    for (const auto& action : {Act::accept, Act::decline, Act::cancel, Act::remove}) {
+        const auto call = api::friend_action_request(action, "Ann_2");
+        const auto path = action == Act::accept ? "/friends/requests/Ann_2/accept" : action == Act::decline ? "/friends/requests/Ann_2/decline"
+                         : action == Act::cancel ? "/friends/requests/Ann_2" : "/friends/Ann_2";
+        check(call && call->authorized && call->body.empty() && call->path == path &&
+                  call->method == (action == Act::accept || action == Act::decline ? "POST" : "DELETE"),
+              "friend action matches the website's API");
+    }
+    overview.body = R"({"result":"friends"})";
+    check(api::friend_action_message(Act::send, overview) == "You are now friends.", "crossing requests");
     r.body = R"({"error":"x"})";
     check(!api::parse_friends_online(r), "no friend list: unknown");
     check(api::welcome_text("Kim", 14, 2) == "Welcome back, Kim. 14 players online, 2 friends.", "the welcome with friends (19.5.1)");

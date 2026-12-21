@@ -148,6 +148,7 @@ void DevPresent::apply(Settings& settings) const {
         settings.smooth_motion = file.smooth_motion;
         settings.fast_loading = file.fast_loading;
         settings.skip_intro = file.skip_intro;
+        settings.minimap = file.minimap;
     }
     if (smooth) settings.smooth_motion = *smooth;
     if (widescreen) settings.widescreen = *widescreen;

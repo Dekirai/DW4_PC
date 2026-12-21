@@ -224,10 +224,34 @@ void next_level_setting() {
           "next_level: where it shows");
 }
 
+void minimap_and_updates() {
+    auto s = Settings::parse(dw4::IniFile::parse(""));
+    check(s.auto_update && s.minimap.enabled && !s.minimap.fit && !s.minimap.spawners, "old settings default to auto updates and follow");
+    bool changed = false;
+    Recorder fx;
+    ops::Target target{s, changed, fx};
+    ops::set_auto_update(target, false);
+    ops::set_map_option(target, &MapOptions::enabled, false);
+    ops::set_map_option(target, &MapOptions::fit, true);
+    for (const auto& layer : kMapLayers) ops::set_map_option(target, layer.visible, !(s.minimap.*layer.visible));
+    for (const auto& scale : kMapScales) ops::set_map_scale(target, scale, scale.high + 1);
+    check(changed && fx.calls.empty(), "map and update prefs are local");
+    s.store();
+    auto again = Settings::parse(dw4::IniFile::parse(s.ini().text()));
+    check(!again.auto_update && !again.minimap.enabled && again.minimap.fit, "update and map switches round trip");
+    for (const auto& layer : kMapLayers)
+        check(again.minimap.*layer.visible == s.minimap.*layer.visible, "disabled map retains each layer");
+    for (const auto& scale : kMapScales)
+        check(again.minimap.*scale.value == scale.high, "map slider bounds round trip");
+    auto invalid = Settings::parse(dw4::IniFile::parse("[minimap]\nsize=1000\nzoom=-100\nopacity=0\n"));
+    check(invalid.minimap.size == 160 && invalid.minimap.zoom == 50 && invalid.minimap.opacity == 25, "map file bounds");
+}
+
 int main() {
     try {
         ops_match_direct_assignment();
         next_level_setting();
+        minimap_and_updates();
         tables();
         choice_arithmetic();
     } catch (const std::exception& error) {

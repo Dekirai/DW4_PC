@@ -331,6 +331,10 @@ void Engine::set_equip_any(int slot, bool enabled) {
     else online_.equip_any &= std::uint8_t(~bit(slot));
 }
 
+void Engine::set_bonus_rates(BonusRates rates) {
+    online_.bonus = online_.enabled && rates.valid() ? rates : BonusRates{};
+}
+
 void Engine::set_online(const OnlineRules& rules) {
     if (rules.enabled && !counted_online_) {
         if (detail::g_live_engines > 1)
@@ -344,6 +348,7 @@ void Engine::set_online(const OnlineRules& rules) {
     const OnlineRules before = online_;
     online_ = rules;
     online_.equip_any &= online_.enabled ? online_.present : std::uint8_t(0);
+    set_bonus_rates(rules.bonus);
     // (Round J's review: the Lua collector counts strings per content online
     // only; offline it stays as before, the rule "offline bit-identical".)
     if (lua_) lua_->set_strings_by_content(online_.enabled);
@@ -754,12 +759,15 @@ bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
 
 void Engine::set_barrier(const BarrierResult& barrier) { barrier_ = std::make_unique<BarrierResult>(barrier); }
 
-bool Engine::redirect_pending_stage(std::string stage, int point) {
+bool Engine::redirect_pending_stage(std::string stage, int point, bool join_redirect) {
     // (M2, measured r71: anywhere from BARRIER_OK to the top of apply_barrier
     // this equals a NEXTSTAGE to that stage and point, bit for bit, solo and
     // for a parked guest of a group; the point is part of it. The target is
     // taken as named: the zone remap belongs to NEXTSTAGE.)
-    if (!online_.enabled || pending_stage_.empty() || !barrier_ || barrier_->decision != Decision::dissolve || stage.empty()) return false;
+    if (!online_.enabled || pending_stage_.empty() || !barrier_ || stage.empty()) return false;
+    if (join_redirect) {
+        if (barrier_->decision != Decision::new_instance || pending_stage_ != "stagml11" || hub_stage(stage)) return false;
+    } else if (barrier_->decision != Decision::dissolve) return false;
     request_stage(std::move(stage));
     if (auto* points = get<PlayerPointManager>()) points->set_point_no(point);
     return true;
@@ -875,6 +883,8 @@ void Engine::apply_barrier() {
     // came back to the relay as moved, 026_SECURITY_carry.md.)
     rules.staff = barrier_staff(origin, rules.present, b.story_mode == StoryMode::replace);
     online_ = rules;
+    set_bonus_rates(rules.bonus);
+    end_exact_teleports(-1); // the old visit's target slots are no longer valid
     online_.equip_any &= online_.present;
     // (The stage's boxes were cleared with the module reset: every member's
     // box camera starts with SETBOXCAMERA's first run.)
@@ -920,6 +930,7 @@ std::uint64_t Engine::net_fingerprint() {
     if (const auto* models = get<ModelCtrlManager>())
         for (const auto& ram : models->rams()) {
             if (!ram->generated || !ram->node) continue;
+            if (ram->item_table == 1 && ram->item_record == 0 && ram->item_bits_rate != 100) h.value(ram->item_bits_rate);
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) h.value(ram->node->matrix(r, c));
         }
@@ -933,6 +944,12 @@ std::uint64_t Engine::net_fingerprint() {
     h.value(online_.leaving);
     h.value(online_.boss_lock);
     if (online_.equip_any) h.value(online_.equip_any);
+    if (const auto& rates = online_.bonus; rates != BonusRates{}) {
+        h.value(rates.exp);
+        h.value(rates.bits);
+        h.value(rates.drop);
+        h.value(rates.blue);
+    }
     // (0.2.6, the GM tools: the staff state, only once there is one, so a
     // session without staff ops hashes as before.)
     if (const auto& staff = online_.staff; !staff.empty()) {

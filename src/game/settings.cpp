@@ -385,6 +385,14 @@ Settings Settings::parse(IniFile document) {
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
+    settings.auto_update = ini.get_bool("updates", "automatic", settings.auto_update);
+    auto& map = settings.minimap;
+    map.enabled = ini.get_bool("minimap", "enabled", map.enabled);
+    map.fit = ini.get_bool("minimap", "fit", map.fit);
+    for (const auto& layer : kMapLayers)
+        map.*layer.visible = ini.get_bool("minimap", layer.key, map.*layer.visible);
+    for (const auto& scale : kMapScales)
+        map.*scale.value = std::clamp(ini.get_int("minimap", scale.key, map.*scale.value), scale.low, scale.high);
     settings.discord = ini.get_bool("discord", "enabled", settings.discord);
     settings.discord_client_id = ini.get_or("discord", "client_id", settings.discord_client_id);
     // (An id is digits only; anything else falls back to the default.)
@@ -529,6 +537,11 @@ void Settings::store() {
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set("hud", "next_level", next_level);
+    ini_.set_bool("updates", "automatic", auto_update);
+    ini_.set_bool("minimap", "enabled", minimap.enabled);
+    ini_.set_bool("minimap", "fit", minimap.fit);
+    for (const auto& layer : kMapLayers) ini_.set_bool("minimap", layer.key, minimap.*layer.visible);
+    for (const auto& scale : kMapScales) ini_.set_int("minimap", scale.key, minimap.*scale.value);
     ini_.set_bool("discord", "enabled", discord);
     ini_.set("discord", "client_id", discord_client_id);
     ini_.set_bool("achievements", "enabled", achievements);

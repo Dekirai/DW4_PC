@@ -36,11 +36,9 @@ const Vec3f kListCursor{-121.0f, 128.0f, 0.0f};   // 8045A270 / 8045A274
 const Vec3f kPartnerCursor{-121.0f, 109.0f, 0.0f}; // 8045A270 / 8045A3EC
 const Vec3f kMenuCursor{115.0f, 145.0f, 0.0f};     // 8045A368 / 8045A36C
 // Port (the pause Device Folder's quick equip, docs/ROUND_PAUSE_LOADOUT_NOTES.md
-// stage 5): the list's hint after call 43's "Select an Item.". A game font
-// line: the Y button is the font's glyph cell (SJIS 81DC, U+2312; the
-// catalog's token {Y}, docs/L10N.md), and the font has no '/', ';' or
-// braces. Its German row is in data/lang/de/game.tsv.
-constexpr const char* kQuickEquipHint = "Select an Item.   \x81\xdc Equip";
+// stage 5): use the game's X and Y glyphs in the two shortcuts. The
+// letter F matches the right column and the disabled shop price.
+constexpr const char* kQuickEquipHint = "\x81\xe0 Favorite (F)   \x81\xdc Equip";
 
 // The i_stmenu02 frame for one to three partners (SQ_1xOPEN .. SQ_3xOPEN).
 std::string partner_frame(const char* kind, std::size_t partners) {
@@ -178,7 +176,7 @@ struct DeviceMenu : Window {
                 if (d.flag) {
                     add_message(engine, 144);
                     set_step(10);
-                } else if (d.type != 0 || may_leave(engine)) {
+                } else if (may_leave(engine)) {
                     add_message(engine, 78);
                     set_step(1);
                 } else {

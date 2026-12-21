@@ -386,6 +386,9 @@ void home(online::OnlineLobby& lobby) {
     if (button("Account", !lobby.busy())) lobby.go(Screen::account);
     ImGui::SameLine();
     if (button("Log out", !lobby.busy())) lobby.logout();
+    if (button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
+    if (button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
+    if (button("Player trade (website)")) online::open_website(online::WebPage::trade, lobby.account());
     website_buttons(lobby);
     ImGui::Spacing();
     if (const auto& counts = lobby.world_counts())
@@ -393,6 +396,97 @@ void home(online::OnlineLobby& lobby) {
                             counts->instances == 1 ? "instance" : "instances");
     wrapped_disabled("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts "
                      "you into an instance of that area: a running one you may join, or a new one you host.");
+}
+
+void quest_screen(online::OnlineLobby& lobby) {
+    if (button("Back")) {
+        lobby.back();
+        return;
+    }
+    ImGui::SameLine();
+    if (button("Refresh quests", lobby.can_refresh_quests())) lobby.refresh_quests();
+    if (!lobby.quest_error().empty()) wrapped_colored(kWarn, lobby.quest_error());
+    else if (!lobby.quests()) wrapped_disabled("Loading quests...");
+    else {
+        const auto& board = *lobby.quests();
+        for (const bool weekly : {false, true}) {
+            ImGui::SeparatorText(weekly ? "Weekly quests" : "Daily quests");
+            ImGui::TextDisabled("Resets %s", (weekly ? board.weekly_reset : board.daily_reset).c_str());
+            for (const auto& q : board.quests) {
+                if (q.weekly != weekly) continue;
+                ImGui::TextUnformatted(q.progress_text().c_str());
+                ImGui::ProgressBar(float(q.progress) / float(q.goal), ImVec2(-1, 5), "");
+                ImGui::TextDisabled("%s", q.reward_text().c_str());
+            }
+        }
+        wrapped_disabled("Online stats update about once a minute. Rewards arrive automatically.");
+    }
+}
+
+void friends_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
+    using online::api::FriendAction;
+    ImGui::SeparatorText(lobby.friends_label().c_str());
+    if (button("Back")) {
+        lobby.back();
+        return;
+    }
+    ImGui::SameLine();
+    if (button("Refresh", lobby.can_refresh_friends())) lobby.refresh_friends();
+    const bool ready = !lobby.busy() && !lobby.friends_busy();
+    if (!lobby.friends_error().empty()) wrapped_colored(kWarn, lobby.friends_error());
+    const bool enter = field("User name", "##friend_name", s.friend_name);
+    if ((button("Send friend request", ready && s.friend_name[0]) || enter) && ready &&
+        lobby.friend_action(FriendAction::send, s.friend_name)) wipe(s.friend_name);
+    footer(lobby); // Keep feedback near the input, even with a long list.
+    if (!lobby.friends()) {
+        if (lobby.friends_error().empty()) ImGui::TextDisabled("Updating friends...");
+        return;
+    }
+    const auto& list = *lobby.friends();
+    if (!list.incoming.empty()) ImGui::SeparatorText("Received requests");
+    for (const auto& name : list.incoming) {
+        ImGui::PushID(name.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::SameLine();
+        if (button("Accept", ready)) lobby.friend_action(FriendAction::accept, name);
+        ImGui::SameLine();
+        if (button("Decline", ready)) lobby.friend_action(FriendAction::decline, name);
+        ImGui::PopID();
+    }
+    if (!list.outgoing.empty()) ImGui::SeparatorText("Sent requests");
+    for (const auto& name : list.outgoing) {
+        ImGui::PushID(name.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::SameLine();
+        if (button("Cancel request", ready)) lobby.friend_action(FriendAction::cancel, name);
+        ImGui::PopID();
+    }
+    ImGui::SeparatorText("Your friends");
+    if (list.players.empty()) wrapped_disabled("No friends yet. Enter a player's exact account name above.");
+    for (const auto& player : list.players) {
+        ImGui::PushID(player.name.c_str());
+        ImGui::TextColored(player.online ? kGood : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", player.name.c_str());
+        ImGui::SameLine();
+        wrapped_disabled(player.status.c_str());
+        if (s.friend_remove == player.name) {
+            wrapped(("Remove " + player.name + " from your friends?").c_str());
+            if (button("Cancel")) s.friend_remove.clear();
+            ImGui::SameLine();
+            if (button("Remove friend", ready) && lobby.friend_action(FriendAction::remove, player.name))
+                s.friend_remove.clear();
+        } else {
+            if (s.party.active && player.online) {
+                const auto lock = friend_invite_lock(s.party, player);
+                if (button("Invite to party", lock.empty())) s.party_ask.invite_name = player.name;
+                if (!lock.empty()) ImGui::SetItemTooltip("%s", lock.c_str());
+                ImGui::SameLine();
+            }
+            if (button("Remove...", ready)) s.friend_remove = player.name;
+        }
+        ImGui::PopID();
+    }
 }
 
 const char* kVisibilities[] = {"Public", "Friends", "Private"};
@@ -779,6 +873,8 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     if (const auto& counts = lobby.world_counts())
         ImGui::TextDisabled("Online now: %d %s, %d %s", counts->players, counts->players == 1 ? "player" : "players", counts->instances,
                             counts->instances == 1 ? "instance" : "instances");
+    if (lobby.logged_in() && button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
+    if (lobby.logged_in() && button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
     website_buttons(lobby);
     if (live && live->leave_prompt) prompt_text("Go offline? (you held {B} + {X} + {START})", false, ImGui::GetColorU32(kAccent));
     if (!s.leave_asked && !(live && live->leave_prompt)) {
@@ -1363,6 +1459,19 @@ void draw_party_section(OnlineUiState& s, bool touch) {
     if (!touch) keyboard_popup(s.keyboard);
 }
 
+std::string friend_invite_lock(const PartyFacts& party, const online::api::Friend& player) {
+    if (!party.active || !party.connected) return "Not connected to the server.";
+    if (!player.online) return "That player is offline.";
+    const auto name = online::chat::lower(player.name);
+    for (const auto& row : party.rows)
+        if (online::chat::lower(row.name) == name) return "Already in your party.";
+    for (const auto& sent : party.sent)
+        if (online::chat::lower(sent.name) == name) return "Invite sent. Waiting for an answer.";
+    if (std::max<std::size_t>(1, party.rows.size()) + party.sent.size() >= online::wire::kPartyMaxMembers)
+        return "Your party is full.";
+    return {};
+}
+
 const std::string* party_card_button(OnlineUiState& s, std::uint32_t member) {
     if (!s.party.active) return nullptr;
     const std::string* grey = s.party.grey_of(member);
@@ -1390,7 +1499,8 @@ bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& val
         out = value == "1" || value == "on";
         return true;
     };
-    if (f == "login.name") copy(s.login_name, value);
+    if (f == "friends.name") copy(s.friend_name, value);
+    else if (f == "login.name") copy(s.login_name, value);
     else if (f == "login.password") copy(s.login_password, value);
     else if (f == "login.remember") return flag(s.login_remember);
     else if (f == "register.name") copy(s.reg_name, value);
@@ -1435,6 +1545,10 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     } reset;
     // A new screen: the controller's focus moves to its first (or primary) item.
     if (lobby.screen() != state.last_screen) {
+        if (state.last_screen == Screen::friends) {
+            wipe(state.friend_name);
+            state.friend_remove.clear();
+        }
         state.last_screen = lobby.screen();
         state.focus_pending = true;
         if (lobby.screen() != Screen::playing) {
@@ -1490,12 +1604,14 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     case Screen::reset_character: reset_character(lobby, state); break;
     case Screen::home: home(lobby); break;
     case Screen::settings: settings_screen(lobby, state); break;
+    case Screen::quests: quest_screen(lobby); break;
+    case Screen::friends: friends_screen(lobby, state); break;
     case Screen::confirm: confirm(lobby); break;
     case Screen::starting: starting(lobby); break;
     case Screen::playing: playing(lobby, state, live); break;
     }
     ImGui::Spacing();
-    footer(lobby);
+    if (screen != Screen::friends) footer(lobby);
     keyboard_popup(state.keyboard);
 }
 

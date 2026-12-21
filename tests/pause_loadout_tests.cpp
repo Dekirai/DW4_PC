@@ -204,8 +204,8 @@ Picks set_up(Rig& rig) {
 namespace b = dw4::pad_button;
 
 // In play the D-pad rotates only equipped, usable weapons. A chip remains
-// the same folder device even at capacity, and leaves its pocket only on a
-// successful change. Recorded inputs from before 0.2.8 keep their meaning.
+// installed across rank changes and a save round trip, even at capacity.
+// Recorded inputs from before 0.2.8 keep their meaning.
 void cycle(const std::filesystem::path& data) {
     Rig rig;
     start(rig, data, "dng101b1");
@@ -217,6 +217,7 @@ void cycle(const std::filesystem::path& data) {
     p.devices[1].flag = false;
     p.devices[3].flag = true;
     p.power_socket[1] = 3;
+    p.devices[3].rank = 0;
     p.devices.resize(36);
     sys->recalc_player(engine, 0);
     const auto initial = p.power_socket;
@@ -237,15 +238,21 @@ void cycle(const std::filesystem::path& data) {
     check(!rig.window() && p.power_socket == std::vector<int>({3, 2, 0}), "cycle: a held direction rotates only once");
     check(p.stats.weapon_model == x && p.weapons[0] == x && loaded(engine, x) && rig.tap.has("player 0 arms " + x + ":"),
           "cycle: a new package, stats, model and moveset");
-    check(p.devices.size() == 36 && p.power_pocket[0] == -1 && p.devices[5].record == picks.chip && !p.devices[5].flag &&
-              p.devices[0].flag && p.devices[2].flag && p.devices[3].flag, "cycle: full folder keeps the chip and weapons");
+    check(p.devices.size() == 36 && p.power_pocket[0] == 5 && p.devices[5].record == picks.chip && p.devices[5].flag &&
+              p.devices[0].flag && p.devices[2].flag && p.devices[3].flag, "cycle: full folder keeps mods installed");
+    const auto inactive = p.stats.tsuyosa;
+    p.devices[3].rank = 1;
+    sys->recalc_player(engine, 0);
+    check(p.stats.tsuyosa > inactive, "cycle: mod is effective only with an open pocket");
+    p.devices[3].rank = 0;
+    sys->recalc_player(engine, 0);
     rig.press(b::left);
-    check(p.power_socket == initial, "cycle: left reverses right");
+    check(p.power_socket == initial && p.power_pocket[0] == 5 && p.devices[5].flag, "cycle: left reverses right without detaching mods");
     p.devices[3].flag = false;
     p.power_socket[1] = -1;
     sys->recalc_player(engine, 0);
     rig.press(b::right);
-    check(p.power_socket == std::vector<int>({2, -1, 0}), "cycle: skip an empty socket");
+    check(p.power_socket == std::vector<int>({2, -1, 0}) && p.power_pocket[0] == 5 && p.devices[5].flag, "cycle: skip an empty socket");
     p.devices[0].flag = false;
     p.devices[4].flag = true;
     p.power_socket[2] = 4;
@@ -259,6 +266,10 @@ void cycle(const std::filesystem::path& data) {
     sys->recalc_player(engine, 0);
     rig.press(b::right);
     check(p.power_socket == std::vector<int>({2, -1, 4}), "cycle: an ineligible hand can switch to a usable spare");
+    const auto saved = dw4::save::encode(sys->make_record(engine, 0));
+    sys->apply_record(engine, 0, dw4::save::decode(saved), false);
+    check(rig.p().power_pocket[0] == 5 && rig.p().devices[5].flag && rig.p().devices[5].record == picks.chip,
+          "cycle: a saved game restores the installed mod even on the smaller hand");
 }
 
 // START > Equipment > Weapon Slot: the socket cursor on socket 1.
@@ -689,8 +700,8 @@ void full(const std::filesystem::path& data) {
 // board, 7 an accessory, 8 the unidentified weapon, 9 the board worn (main
 // slot) with 10 a blue chip in its pocket, 11 a red chip in socket 1's
 // pocket, 12 a second usable weapon Z (page 2).
-const char* const kHint = "STWINFONT29/font100: Select an Item.   <2312> Equip";
-const char* const kHintDe = "text shown STWINFONT29/font100: W<00e4>hle ein Item.   <2312> Ausr<00fc>sten";
+const char* const kHint = "STWINFONT29/font100: <2252> Favorite (F)   <2312> Equip";
+const char* const kHintDe = "text shown STWINFONT29/font100: <2252> Favorit (F)   <2312> Ausr<00fc>sten";
 
 std::shared_ptr<const dw4::i18n::GameTextCatalog> german() {
 #ifdef DW4_SOURCE_DIR
@@ -811,10 +822,24 @@ std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_germ
     if (in_german) check(rig.tap.has(kHintDe), "quick: the German hint from data/lang/de/game.tsv");
     else check(!rig.tap.has("text shown STWINFONT29/font100"), "quick: English shows the hint as it is");
 
+    // X is per copy, including an equipped device and a chip. Toggling
+    // does not change the selected line or any equipment flags.
+    rig.tap.lines.clear();
+    rig.press(b::x, 20);
+    check(p.devices[0].favorite && unchanged(start_flags) && rig.tap.has("text STWINFONT16/font000: F"),
+          "favorite: X marks the equipped weapon and fills the right column");
+    rig.press(b::x, 20);
+    check(!p.devices[0].favorite && unchanged(start_flags), "favorite: a second X clears only the mark");
+    rig.press(b::right, 45);
+    rig.press(b::x, 20);
+    check(p.devices[12].favorite && !p.devices[0].favorite, "favorite: X marks the line on page two");
+    rig.press(b::left, 45);
     // 1. Y on an equipped weapon, a chip and the unidentified weapon: CURSOR_NG, nothing opens.
     rig.tap.lines.clear();
     rig.press(b::y, 60);   // line 0: W1 (socket 1)
     rig.presses(b::down, 5);
+    rig.press(b::x, 20);
+    check(p.devices[5].favorite && p.devices[12].favorite && unchanged(start_flags), "favorite: mark a chip independently");
     rig.press(b::y, 60);   // line 5: the red chip
     rig.presses(b::down, 3);
     rig.press(b::y, 60);   // line 8: the unidentified weapon
@@ -888,8 +913,8 @@ std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_germ
     check(p.devices.size() == before.size(), "quick: no device gained or lost");
     if (!in_german) {
         // The hint's glyphs: every one in the game fonts (bectext.igb).
-        const auto hint = decode_game_text("Select an Item.   \x81\xdc Equip");
-        check(hint == u"Select an Item.   ⌒ Equip", "quick: the hint's glyph bytes are the Y button cell");
+        const auto hint = decode_game_text("\x81\xe0 Favorite (F)   \x81\xdc Equip");
+        check(hint == u"≒ Favorite (F)   ⌒ Equip", "quick: the hint's glyph bytes are the X and Y button cells");
         for (const char* name : {"NORMAL", "MINIMUM"}) {
             const auto* font = engine.get<TextCtlManager>()->font(name);
             check(font != nullptr, std::string("quick: the font ") + name);
