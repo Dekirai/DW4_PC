@@ -341,6 +341,7 @@ void Session::attach(std::unique_ptr<Transport> transport, double now, std::stri
     // set goes again on the new one (8.3).
     story_in_flight_.clear();
     story_last_ = {};
+    follow_clear(); // (protocol 58: the relay sends what is open again)
     const auto hello = w::hello_line(config_.ticket, config_.protocol, config_.data_hash, config_.settings_hash);
     if (!transport_->send(std::span(reinterpret_cast<const std::uint8_t*>(hello.data()), hello.size()))) lose_connection(now);
 }
@@ -513,6 +514,7 @@ void Session::poll(double now) {
     if (join_toast_due_ >= 0 && now >= join_toast_due_) join_toast(now);
     if (leave_wanted_) send_pending_leave();
     tick_go(now);
+    tick_follow(now);
     chat_timers(now);
     staff_held_check();
     if (staff_resend_due_ && connected()) {
@@ -1150,6 +1152,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
         leave_wanted_ = false;
         arrival_pending_.reset();
         if (was_in && ok.decision == w::Decision::dissolve) notice("Back on your own story.");
+        if (ok.decision == w::Decision::dissolve) follow_quiet_ = false;
     } else if (ok.arrival != w::Arrival::none) {
         arrival_pending_ = ok.arrival;
         arrival_visibility_ = ok.visibility;
@@ -1198,7 +1201,9 @@ void Session::take_decision(const w::BarrierOk& ok) {
             if (chosen_travel_) notice("You entered at " + floor_title(ok.stage) + ".");
             else notice("You went alone.");
             break;
-        case w::Notice::join_failed: notice("Joining " + (named ? names : std::string("the group")) + " failed; you play this stage on your own."); break;
+        case w::Notice::join_failed:
+            if (follow_quiet_) break; // (FOLLOW END said why; the way home follows)
+            notice("Joining " + (named ? names : std::string("the group")) + " failed; you play this stage on your own."); break;
         default: break;
         }
     }
@@ -2057,6 +2062,7 @@ void Session::park(double now) {
     b.tick = barrier_tick_;
     b.stage = *engine_.pending_stage();
     barrier_stage_ = b.stage;
+    if (!is_hub_stage(b.stage)) follow_quiet_ = false; // (a journey of its own)
     b.point = std::uint8_t(std::clamp(engine_.pending_point(), 0, 255));
     b.alive = engine_.alive_mask();
     b.present = present_;
@@ -2267,7 +2273,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         engine_.set_bonus_rates(ok.bonus); // (the snapshot holds the failed join's rates)
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
-        notice(ok.decision == w::Decision::new_instance ? "The group moved on; you play this stage on your own." : "");
+        notice(ok.decision == w::Decision::new_instance && !follow_quiet_ ? "The group moved on; you play this stage on your own." : "");
         std::erase_if(notices_, [](const std::string& s) { return s.empty(); });
         tick_ = 0;
         hub_ = is_hub_stage(engine_.stage());
@@ -2383,10 +2389,7 @@ void Session::on_staff_op(const w::StaffOpMsg& m) {
         const bool depart = m.args[0] == -2;
         if ((depart && (m.args[1] || m.args[2] || m.args[3])) || (!depart && m.args[0] != -1))
             return refuse(engine::StaffResult::invalid);
-        const auto p = engine_.presence(slot_);
-        if (held || !is_hub_stage(engine_.stage()) || !engine_.membership_safe() || engine_.present_mask() != (1u << slot_) ||
-            !(engine_.alive_mask() & (1u << slot_)) || !p.in_stage || p.defeated || p.busy || p.figure_hidden)
-            return refuse(engine::StaffResult::moved);
+        if (!hub_free()) return refuse(engine::StaffResult::moved);
         if (depart) {
             // HOME will post the barrier. Only the eventual placement in
             // the new visit is a successful completion of this op id.

@@ -126,6 +126,10 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
         if (const auto* area = find_area(stage)) return std::string(area->place);
         return std::string(stage);
     };
+    config.area_name = [](std::string_view stage) {
+        if (const auto* area = find_area(stage)) return area_display_name(*area);
+        return std::string(stage);
+    };
     // Round I1b's go along (19.30.6): a dungeon or boss stage, a stage with
     // its floor ("Ancient Ruins B2": the dungeon key's suffix, b2 -> B2, f1 ->
     // F1), a dungeon's name ("Ancient Ruins").

@@ -98,6 +98,14 @@ std::array<PadSample, 4> Session::before_step(const PadSample& local, double now
 
 PadSample Session::gate_filter(const PadSample& local, double now) {
     PadSample out = local;
+    if (follow_prompt_ || follow_release_) {
+        // (Protocol 58: the follow popup's buttons never reach the lobby, nor the press that answered it.)
+        if (!follow_prompt_ && !(local.buttons & (pad_button::a | pad_button::b | pad_button::start))) follow_release_ = false;
+        else {
+            engine_a_ = false;
+            return neutral(local);
+        }
+    }
     const bool a_held = (local.buttons & pad_button::a) != 0;
     switch (gate_phase_) {
     case GatePhase::idle:
@@ -339,6 +347,10 @@ void Session::fill_step(PromptView& v) const {
 }
 
 void Session::prompt_input(std::uint32_t buttons, double now) {
+    if (follow_prompt_) {
+        follow_input(buttons, now);
+        return;
+    }
     const std::uint32_t pressed = buttons & ~prompt_buttons_;
     prompt_buttons_ = buttons;
     if (pressed == 0) return;

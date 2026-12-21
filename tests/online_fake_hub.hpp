@@ -1531,6 +1531,7 @@ public:
                     ok.slot_map[std::size_t(om.old_slot)] = 0;
                     ok.mode = w::Mode::solo;
                     ok.notice = w::Notice::hold_expired;
+                    if (shape_ok) shape_ok(obs, ok);
                     send(obs, w::Type::barrier_ok, w::encode(ok), now);
                     om.inst = own.id;
                     om.slot = 0;
