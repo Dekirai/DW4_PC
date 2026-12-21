@@ -5289,6 +5289,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             party.invite_text = "max invites you to a party (2 members).";
                             party.invite_seconds = 42;
                             party.sent.push_back({"sam", 51});
+                            party.follow = 1;
+                            party.follow_text = "Follow kim to Dry Land?";
                         } else if (mode == "page_card") {
                             party.card_grey.emplace_back(5, "Invite sent: waiting for an answer.");
                         }
@@ -6266,6 +6268,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (const int pressed = dw4::game::draw_follow_prompt(*online->session().follow_prompt(), keyboard, now_s); pressed != 0)
                         online->session().follow_click(pressed == 1, now_s);
                 }
+#ifdef DW4_ONLINE_DEV
+                // (Dev builds: DW4_CHAT_PREVIEW=follow draws it without a session, for its hidden screenshots.)
+                else if (const char* preview = std::getenv("DW4_CHAT_PREVIEW"); !online && preview && std::string_view(preview) == "follow") {
+                    const dw4::game::online::Session::FollowPrompt sample{1, "kim", "stag0201", 0, 0.0, 12.0, 20.0, true};
+                    (void)dw4::game::draw_follow_prompt(sample, false, 0.0);
+                }
+#endif
                 // (Release 0.2.6: online the members by their account names, as their tags; offline and LAN the saves'.)
                 const auto& notice_members = labels.slot_members();
                 if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames, notice_members ? &*notice_members : nullptr);

@@ -630,7 +630,8 @@ recognised code in a player's message to one display cell before wrapping.
 `ChatInk` in `chat_draw.hpp` measures and draws the face inline. Names,
 admin notices and relay replies stay literal. In dev builds
 `DW4_CHAT_PREVIEW=idle|typing|notice|faded` draws the box with sample lines
-without a session (the placement's hidden screenshots).
+without a session (the placement's hidden screenshots); `follow` draws the
+question of protocol 58 ("Follow kim to Dry Land?").
 
 The pad's and the Thor's chat (CH4, `online/chat_page.hpp`: the quick
 phrases, the log as a page, the card's lines, the channel buttons, `Keys`
