@@ -768,6 +768,11 @@ public:
     // SYSsetGateStage ran: the present slots' personal GATESTAGE follows the
     // engine-wide one (online; 3.7).
     void online_gate_stage_set();
+    // Protocol 58: the return home of a guest who leaves with a gate stage its
+    // own story has not opened (GameEngineLink::set_barrier): the engine-wide
+    // GATESTAGE and the slot's personal one go back to none, so the lobby's
+    // return mat stays off. Before the own DISSOLVE only.
+    void online_forget_gate_stage(int slot);
     // The trigger slot of the running script (5.1): the member that stepped
     // on a mat, the player that shot a hit, -1 none. Demo works keep the
     // trigger of the script run that started them.

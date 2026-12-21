@@ -687,6 +687,70 @@ void dissolve_through_the_link() {
     engine.set_online(OnlineRules{});
 }
 
+// Protocol 58: a guest's return home. The gate stage it brings along stays
+// only when its own story has opened that area: the lobby's return mat would
+// lead there otherwise.
+void return_mat_of_a_guest() {
+    namespace o = dw4::game::online;
+    namespace w = o::wire;
+    check(o::gate_area("stag0202") == 2 && o::gate_area("stag0301") == 3 && o::gate_area("dng401b1") == 4 && o::gate_area("STAG0101") == 1 &&
+              o::gate_area("Player") == 0 && o::gate_area("GateOff") == 0 && o::gate_area("stagML11") == 0 && o::gate_area("stag") == 0 &&
+              o::gate_area("") == 0,
+          "return mat: the areas");
+    struct Case {
+        const char* gate;
+        int phase;    // of the own story
+        bool replace; // the way home from an instance
+        bool kept;
+    };
+    for (const Case& c : {Case{"stag0202", 2, true, false}, Case{"stag0202", 3, true, false}, Case{"stag0202", 4, true, true},
+                          Case{"dng301b1", 4, true, false}, Case{"stag0301", 5, true, true}, Case{"stag0402", 5, true, false},
+                          Case{"stag0402", 6, true, true}, Case{"stag0101", 1, true, true}, Case{"Player", 2, true, true},
+                          Case{"GateOff", 2, true, true}, Case{"stag0202", 2, false, true}}) {
+        const std::string what = std::string("return mat: ") + c.gate + " with phase " + std::to_string(c.phase);
+        Engine engine{dw4::MountedResources{}};
+        auto* sys = engine.get<GameSystem>();
+        sys->players[0] = sample_player("p_agumon", 30);
+        sys->gate_stage_name = "stag0303"; // the host's
+        sys->gate_stage_no = 1;
+        o::EngineHooks hooks;
+        hooks.engine = [&]() -> Engine& { return engine; };
+        o::GameEngineLink link(hooks, {});
+        link.start_online(0, 0b0001);
+        PlayerCarry carry;
+        carry.slot = sample_player("p_dorumon", 7);
+        carry.personal.gate_stage_name = c.gate;
+        carry.personal.gate_stage_no = 2;
+        w::BarrierOk arrive;
+        arrive.decision = w::Decision::new_instance;
+        arrive.slot_map = {0, -1, -1, -1};
+        arrive.co_arrivals.push_back({1, 5, encode_carry(carry)});
+        arrive.mode = w::Mode::sealed;
+        engine.request_stage("stagxx01");
+        link.set_barrier(arrive);
+        std::array<PadSample, 4> pads{};
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        link.set_split_identity(1); // (this machine: the guest in slot 1)
+        RoomStory own;
+        const auto flags = story::phase_flags();
+        own.flags[std::size_t(flags[std::size_t(c.phase - 1)])] = 1;
+        w::BarrierOk home;
+        home.decision = w::Decision::dissolve;
+        home.slot_map = {-1, 0, -1, -1};
+        home.mode = w::Mode::hub;
+        home.story_revision = 3;
+        home.story = story::encode_story(own);
+        home.story_mode = c.replace ? w::StoryMode::replace : w::StoryMode::merge;
+        engine.request_stage("stagml11");
+        link.set_barrier(home);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set() && sys->players[0].digimon == "p_dorumon", what + ": at home");
+        if (c.kept) check(sys->gate_stage_name == std::optional<std::string>(c.gate) && sys->gate_stage_no == 2, what + ": kept");
+        else check(!sys->gate_stage_name && !engine.personal_session(0).gate_stage_name, what + ": forgotten");
+        engine.set_online(OnlineRules{});
+    }
+}
+
 // 8.5 / 8.6: the barrier's room story reaches the engine in the load step,
 // before the membership: the phase rises one-hot, persistent flags, keys and
 // counters come in, temporaries stay, and the values the server dropped while
@@ -4316,6 +4380,7 @@ int main(int argc, char** argv) {
         rules_replay_and_split_without_players();
         barrier_without_data();
         dissolve_through_the_link();
+        return_mat_of_a_guest();
         story_at_the_barrier();
         world_paths_without_data();
         title_application_at_every_game_start();

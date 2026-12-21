@@ -467,6 +467,18 @@ void Engine::online_gate_stage_set() {
         }
 }
 
+void Engine::online_forget_gate_stage(int slot) {
+    if (auto* sys = get<GameSystem>()) {
+        sys->gate_stage_name.reset();
+        sys->gate_stage_no = 0;
+    }
+    if (slot >= 0 && slot < 4)
+        if (auto& personal = personal_[std::size_t(slot)]) {
+            personal->gate_stage_name.reset();
+            personal->gate_stage_no = 0;
+        }
+}
+
 // ---------------------------------------------------------------------------
 // Steps
 // ---------------------------------------------------------------------------
