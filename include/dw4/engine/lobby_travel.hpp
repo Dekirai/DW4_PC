@@ -94,6 +94,12 @@ int script_point(std::string_view stage, int point);
 // (the Commander Room, the console corridor). True when it took the press.
 bool press(Engine& engine, int slot);
 
+// What press() would do now, for a menu's row (reads only, sends nothing):
+// the window opens; somebody is busy (a window, a quick panel, a scene, a
+// jump, an attack); the consoles' corridor, which nobody leaves this way.
+enum class Answer : std::uint8_t { opens, busy, closed };
+Answer would_open(Engine& engine, int slot);
+
 // The window's answer (SubWindowManager::update, after it closed and the
 // world runs again): `choice` is an arrival point of ours, kFigure + the
 // row of the Players page, or anything else for nothing.

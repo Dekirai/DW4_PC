@@ -307,6 +307,11 @@ void WeaponWindowHud::collect(const HudContext& hud, std::vector<HudInsert>& ins
         const auto* node = numbers->geometry_node("hpnm", slot);
         const auto* anchor = drawn_item(hud.items, node);
         if (!anchor || alpha <= 0) continue; // (the panel is not drawn: no window either)
+        // The second side quest's counter stands where the window opens: as
+        // under the game's own quick panel it is covered for that moment, so
+        // the window goes after the later of the two.
+        if (const auto* digits = numbers->geometry_node("questnm0", slot))
+            if (const auto* counter = drawn_item(hud.items, digits); counter && counter > anchor) node = digits;
         items_.clear();
         weapon_window_shapes(*anchor, window.cells, window.refused, alpha, look_, items_);
         if (font && font->binding) {

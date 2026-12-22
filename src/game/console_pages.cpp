@@ -528,7 +528,8 @@ void general_root(Builder& b) {
         comfort_rows(b, ComfortPage::general);
         if (a.open_travel) {
             // (The way in without D-pad keys and by touch: F1Actions.)
-            b.page.live = true; // (grey outside the lobby: it follows the game while the page is open)
+            // Grey with its reason while the window can't open; the page is
+            // built again at every draw, so the row follows the game.
             Row& r = b.action("general.open_travel", kOpenTravel, [&a] { a.open_travel(); });
             if (const std::string why = a.travel_refusal ? a.travel_refusal() : std::string(); !why.empty()) r.locked = why;
         }

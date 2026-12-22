@@ -139,6 +139,15 @@ void toggle_menu(HostView& view) {
     if (!view.show_menu && view.settings_changed && view.settings.save()) view.settings_changed = false;
 }
 
+namespace {
+// Any player's device holds the lobby fast travel's button now.
+bool travel_button_held(const HostView& view) {
+    std::uint32_t held = keyboard_input(view.settings, SDL_GetKeyboardState(nullptr)).buttons;
+    for (std::size_t i = 0; i < view.gamepads.size() && i < 4; ++i) held |= pad_input(view, view.gamepads[i]).buttons;
+    return (held & engine::travel::kButton) != 0;
+}
+} // namespace
+
 // The F1 menu opened or closed by an input, with the input in the log (which
 // control reached the game: a controller's View / Back button, Android's Back
 // key, a touch, F1).
@@ -149,7 +158,10 @@ void toggle_menu_logged(HostView& view, const char* input) {
     toggle_menu(view);
     // (The same line as always; the menu script's "expect log" sees it too.)
     menu_log(std::string("menu: ") + (view.show_menu ? "open" : "closed") + " (" + input + ")");
-    if (console && !view.show_menu) view.pad_latch = true;
+    // (The classic menu lets a walk go on under it. Only the fast travel's
+    // button, still down from the menu's own cursor, waits to be released: in
+    // the lobby it would be a fresh press and open the window.)
+    if (!view.show_menu && (console || travel_button_held(view))) view.pad_latch = true;
 }
 
 namespace {

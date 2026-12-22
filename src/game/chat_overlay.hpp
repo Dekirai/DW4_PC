@@ -55,6 +55,8 @@ public:
     const HudBox& box() const { return box_; }
     // The /notice, centred over everything (also the F1 menu).
     void draw_notice(const online::chat::Log& log, ImFont* font, double now);
+    // Its band in the last draw_notice (empty: none shown).
+    const HudBox& notice_box() const { return notice_box_; }
     const online::chat::InputLine& line() const { return line_; }
     // CH4: the lower screen (or the overlay) shows the Chat tab: with
     // [chat] box=auto the box shows new lines only, briefly.
@@ -82,7 +84,7 @@ private:
     bool swallow_ = false; // the opening key's own text (same pass)
     double full_until_ = 0; // a shortcut could not fit the complete code
     bool lower_chat_ = false;
-    HudBox box_;
+    HudBox box_, notice_box_;
 };
 
 } // namespace dw4::game

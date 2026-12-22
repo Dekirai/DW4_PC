@@ -2330,10 +2330,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // pass (the second screen's Chat tab or panels: the overlay, the
         // Thor's lower screen).
         bool field_typed = false;
-        // A UI test run's presses on the game's pad (dw4::pad_button bits),
-        // held until that engine frame.
-        std::uint32_t ui_pad = 0;
-        std::uint64_t ui_pad_until = 0;
+        // Presses this program makes on player 1's pad: F1's "Open fast travel"
+        // and a UI test run's.
+        dw4::game::FedPress fed_press;
         std::string ui_shot;            // a screenshot the script asked for this frame
         dw4::game::OnlineUiScript ui_script;
         if (!options.online_ui.empty()) {
@@ -2696,6 +2695,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const bool exact = engine.fingerprint() == state.fingerprint;
             // (No achievement counts in the rest of this stage.)
             ++engine_generation;
+            fed_press.clear();
             state_loaded_stage = stage_key();
             labels.reset();
             // The replay loaded with the state's load timing; from the next
@@ -2752,6 +2752,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             frame_base = 0;
             net_submitted = std::uint64_t(started.delay);
             ++engine_generation;
+            fed_press.clear();
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -2804,6 +2805,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!net.active()) apply_test_online(engine);
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
+            fed_press.clear();
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -2820,6 +2822,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // online session's start and end).
         auto restart_presentation = [&] {
             ++engine_generation;
+            fed_press.clear();
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -2897,7 +2900,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // pad connected u8, four f32 sticks, u32 buttons); DW4_PAD_REPLAY=FILE
         // steps with those pads instead of the composed ones wherever the log
         // has the frame (a run resumed with --load-state replays another
-        // process's session: the cross-process join check).
+        // process's session: the cross-process join check). The log holds no
+        // permission for the lobby fast travel: replay a lobby with the same
+        // DW4_LOBBY_TRAVEL as the recording.
         const char* snapshot_dump = options.smoke_frames ? std::getenv("DW4_SNAPSHOT_DUMP") : nullptr;
         std::unique_ptr<std::FILE, int (*)(std::FILE*)> pad_log(nullptr, &std::fclose);
         if (const char* path = options.smoke_frames ? std::getenv("DW4_PAD_LOG") : nullptr) pad_log.reset(std::fopen(path, "wb"));
@@ -3049,13 +3054,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.travel_refusal = [&] {
             return dw4::game::travel_refusal(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(),
                                              engine.main_lobby() && engine.stage_active() && !engine.loading(),
-                                             dw4::engine::travel::part_of(engine.stage_name()).has_value());
+                                             dw4::engine::travel::part_of(engine.stage_name()).has_value(),
+                                             dw4::engine::travel::would_open(engine, 0));
         };
         f1.open_travel = [&] {
             if (view.show_menu) dw4::game::toggle_menu(view);
             view.pad_latch = true; // (the A or Enter of the row is still held: neither beside the button nor in the game)
-            ui_pad = dw4::engine::travel::kButton;
-            ui_pad_until = engine.frame() + 3;
+            fed_press.press(dw4::engine::travel::kButton);
         };
         f1.online_room = [&] { return online != nullptr; };
         f1.can_save = [&] { return can_save(); };
@@ -3837,7 +3842,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (a live analog stick or movement keys, else a bot's
                 // steering); the bots steer only while it is centred.
                 const std::uint32_t script_buttons = scripted.held(frame);
-                std::uint32_t input = live[0].buttons | script_buttons | (engine.frame() < ui_pad_until ? ui_pad : 0u);
+                std::uint32_t input = live[0].buttons | script_buttons | fed_press.take();
                 float stick_x = live[0].stick.x, stick_y = live[0].stick.y;
                 if (stick_x == 0 && stick_y == 0) {
                     const auto keys = live[0].stick_directions;
@@ -4556,6 +4561,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // A catch-up or co-arrival restored another engine.
                 if (session.take_engine_replaced()) {
                     ++engine_generation;
+                    fed_press.clear();
                     labels.reset();
                     input_log.clear();
                     log_serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
@@ -4875,10 +4881,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (!host.shot.empty()) ui_shot = host.shot;
                     if (host.view_button) view_button();
                     if (host.open_screens) open_title_online();
-                    if (host.pad) {
-                        ui_pad = host.pad;
-                        ui_pad_until = engine.frame() + 3; // held for three steps, as an input script's "A 3"
-                    }
+                    if (host.pad) fed_press.press(host.pad); // held for three steps, as an input script's "A 3"
                     ui_keys.insert(ui_keys.end(), host.keys.begin(), host.keys.end());
                     if (host.end) running = false;
                 }
@@ -6485,6 +6488,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), body_font, settings, scene, steady_seconds());
                     view.zones.report(dw4::game::HudZone::chat, chat_overlay.box());
                     chat_overlay.draw_notice(session.chat_log(), body_font, steady_seconds());
+                    view.zones.report(dw4::game::HudZone::notice, chat_overlay.notice_box());
                 }
 #ifdef DW4_ONLINE_DEV
                 // (Dev builds: DW4_CHAT_PREVIEW=idle|typing|notice|faded draws the box

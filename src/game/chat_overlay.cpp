@@ -378,6 +378,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
 }
 
 void ChatOverlay::draw_notice(const chat::Log& log, ImFont* font, double now) {
+    notice_box_ = {};
     notices_.take(log, now);
     const auto shown = notices_.current(now);
     if (shown.text.empty() || !font) return;
@@ -393,7 +394,8 @@ void ChatOverlay::draw_notice(const chat::Log& log, ImFont* font, double now) {
     const float height = title_row + row * float(lines.size());
     float y = display.y * 0.32f - height * 0.5f;
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled(ImVec2(0, y - row * 0.3f), ImVec2(display.x, y + height + row * 0.3f), im_colour(0x000000FFu, 0.7f * shown.alpha));
+    notice_box_ = {0, y - row * 0.3f, display.x, y + height + row * 0.3f};
+    draw->AddRectFilled(ImVec2(0, notice_box_.top), ImVec2(display.x, notice_box_.bottom), im_colour(0x000000FFu, 0.7f * shown.alpha));
     title.row(draw, U"Notice", {(display.x - title.width(U"Notice")) * 0.5f, y}, im_colour(0xFFD24BFFu, shown.alpha), true);
     y += title_row;
     for (const auto& line : lines) {

@@ -41,6 +41,7 @@ enum class HudZone : std::uint8_t {
     group,        // go along, party invite and follow lines, top centre
     online_lines, // the online notices, bottom centre
     chat,         // the chat box, left
+    notice,       // a server notice's band across the picture
     count
 };
 
@@ -75,9 +76,16 @@ struct HudFrame {
 // A GL viewport (pixels, origin bottom left) as a box in ImGui units.
 HudBox viewport_box(int x, int y, int width, int height, int window_height, float dpi_x, float dpi_y);
 
-// How much of the picture's height the players' panels take from below, and
+// How much of the picture's height the players' panels take from below, with
+// a counter over each panel (the second side quest: up to layer y -96), and
 // with a quick panel or the weapon window open (both reach panel y +98).
-inline constexpr float kPanelZone = 0.28f, kOpenPanelZone = 0.38f;
+inline constexpr float kPanelZone = 0.28f, kCounterPanelZone = 0.31f, kOpenPanelZone = 0.38f;
+
+// A boss's HP bar that stands at x, y of the 2D layers: 480 wide and 24 high,
+// with a little air. (Every bar stands at 0, 205 but the first side quest's,
+// which stands at 40, 205.)
+inline constexpr float kBossBarX = 0, kBossBarY = 205;
+HudBox boss_bar_box(const HudFrame& frame, float x = kBossBarX, float y = kBossBarY);
 
 // The game's own HUD: the panels, the quest plates and a boss's HP bar,
 // read from the engine after its step. `weapon_window`: the port's weapon

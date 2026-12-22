@@ -653,9 +653,22 @@ four spots each stand in one table in `lobby_travel.cpp`. With an empty table
 `travel::offered()` is false: the button does nothing, and the menus and the
 hint leave it out. ctest `lobby_travel_*` needs `DW4_TEST_DATA`: it holds the
 story rules against the disc scripts' conditions, stands on every spot in every
-story state, arrives at every place, and checks the button, the window, save
-states and couch co-op. `tools/menu/comfort.sh BUILD OUTDIR travel` plays it in
-the game; the online scenario CF2 travels by places and by players.
+story state, arrives at every place, and checks the button, the window, the
+keepers' signs, save states and couch co-op. `tools/menu/comfort.sh BUILD OUTDIR
+travel` plays it in the game; the online scenario CF2 travels by places and by
+players.
+
+A jump from one keeper's sign to another's stops for two steps off every sign,
+still in the dark (`jump`): the signs are floor mats that share one arrow, panel
+and text line per player, and `MATCTRL` runs the scripts of all mats that change
+in one step in the order of its list, not old before new.
+
+F1's *Open fast travel* presses the button on player 1's pad (`FedPress` in
+`travel_host.hpp`; a UI test run's presses go the same way). The press is
+counted in steps and dropped when another engine takes over. Never time such a
+press by `Engine::frame()`: that number goes back with every loaded state, new
+session and console restart. `travel::would_open` tells the row whether the
+press would open the window.
 
 That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
 plays once with all of them and once without and compares every step's

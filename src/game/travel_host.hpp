@@ -37,12 +37,37 @@ inline std::uint32_t state_file_version(bool travel_step_logged, std::int32_t ar
     return travel_step_logged || arrival_point >= engine::travel::kFirstPoint ? kStateFileTravel : kStateFileVersion;
 }
 
-// Why F1's "Open fast travel" is grey, empty when it works.
-inline std::string travel_refusal(bool on, bool lan, bool lobby, bool part) {
+// A press this program makes on player 1's pad: F1's "Open fast travel", and a
+// UI test run's. It is counted in steps, never in the engine's frames: those
+// go back when a state is loaded, a session starts or the console restarts,
+// and a press that waited for a frame number would then last for minutes, in
+// the save state's log and on the other machines too.
+struct FedPress {
+    std::uint32_t buttons = 0;
+    int steps = 0;
+    void press(std::uint32_t pressed, int for_steps = 3) {
+        buttons = pressed;
+        steps = for_steps;
+    }
+    // The buttons for the step about to run; call it once for each step.
+    std::uint32_t take() {
+        if (steps <= 0) return 0;
+        --steps;
+        return buttons;
+    }
+    // Another engine took over: what is left of the press was not for it.
+    void clear() { steps = 0; }
+};
+
+// Why F1's "Open fast travel" is grey, empty when it works. `answer`: what
+// the button would do now (engine::travel::would_open, asked in a part only).
+inline std::string travel_refusal(bool on, bool lan, bool lobby, bool part, engine::travel::Answer answer) {
     if (lan) return "Not in LAN games.";
     if (!lobby) return "Only in the lobby.";
     if (!part) return "Not in the Commander Room.";
     if (!on) return "Lobby fast travel is off.";
+    if (answer == engine::travel::Answer::closed) return "Not from this corridor.";
+    if (answer == engine::travel::Answer::busy) return "Not now: a window is open or somebody is busy.";
     return {};
 }
 

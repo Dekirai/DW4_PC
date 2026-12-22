@@ -71,6 +71,19 @@ void zones() {
     // A letterboxed picture: GL counts from below.
     const auto bars = viewport_box(0, 100, 800, 600, 900, 1, 1);
     check(near(bars.top, 200) && near(bars.bottom, 800), "a viewport's box from the top");
+
+    // A boss's HP bar is 480 of the 640 units wide and 24 high; the first side quest's stands 40 to the right.
+    const auto bar = boss_bar_box(frame), quest = boss_bar_box(frame, 40, 205);
+    const auto covers = [](const HudBox& box, const HudBox& what) {
+        return box.left <= what.left && box.right >= what.right && box.top <= what.top && box.bottom >= what.bottom;
+    };
+    check(covers(bar, frame.layer_box(-240, 193, 240, 217)) && covers(quest, frame.layer_box(-200, 193, 280, 217)), "the whole bar, wherever it stands");
+    check(near((bar.left + bar.right) / 2, 480) && bar.height() < 30 * frame.unit() && bar.width() < 500 * frame.unit(), "and little more");
+    // The second side quest's counters reach layer y -96, the quick panel panel y 98 (the panel stands at -160).
+    const auto over = [&](float zone) { return frame.wide.bottom - frame.wide.height() * zone; };
+    check(over(kCounterPanelZone) <= frame.layer_box(0, -160, 1, -96).top && over(kPanelZone) > over(kCounterPanelZone) &&
+              over(kOpenPanelZone) <= frame.layer_box(0, -160, 1, -62).top,
+          "the panels' zone reaches over what stands on them");
 }
 
 // The share of a cell's square a picture inks, and whether it stays off the
@@ -167,15 +180,39 @@ void travel_rules() {
     check(state_file_version(true, 0) == 3, "a step with the permission: 0.3.0 refuses the file");
     check(state_file_version(false, engine::travel::kFirstPoint) == 3, "made after an arrival by travel: refused too");
 
-    check(travel_refusal(true, false, true, true).empty(), "the button works in the lobby");
-    check(!travel_refusal(true, true, true, true).empty() && !travel_refusal(true, false, false, false).empty() &&
-              !travel_refusal(true, false, true, false).empty() && !travel_refusal(false, false, true, true).empty(),
+    using engine::travel::Answer;
+    check(travel_refusal(true, false, true, true, Answer::opens).empty(), "the button works in the lobby");
+    check(!travel_refusal(true, true, true, true, Answer::opens).empty() && !travel_refusal(true, false, false, false, Answer::opens).empty() &&
+              !travel_refusal(true, false, true, false, Answer::opens).empty() && !travel_refusal(false, false, true, true, Answer::opens).empty(),
           "grey on LAN, outside the lobby, in the Commander Room, switched off");
+    check(!travel_refusal(true, false, true, true, Answer::busy).empty() && !travel_refusal(true, false, true, true, Answer::closed).empty(),
+          "grey while a window is open or a scene runs, and in the consoles' corridor");
+    check(travel_refusal(true, false, false, false, Answer::busy) == travel_refusal(true, false, false, false, Answer::opens),
+          "outside the lobby that is the reason, whatever else is open");
     PromptFace face;
     check(travel_hint(face, true).find("F1 > General") != std::string::npos && travel_hint(face, false).find("F1 > Settings") != std::string::npos,
           "no key for the button: the menu's row, by the menu's own page name");
     face.key = "Down";
     check(travel_hint(face, false).find("{DDOWN}") == 0, "a key: the button");
+}
+
+// The press F1's row and a UI test run make: some steps, whatever the engine's frame counter does.
+void fed_press() {
+    FedPress fed;
+    check(fed.take() == 0, "nothing pressed");
+    fed.press(pad_button::down);
+    int held = 0;
+    for (int step = 0; step < 100; ++step) held += fed.take() == pad_button::down;
+    check(held == 3 && fed.take() == 0, "held for three steps, then up for good");
+    fed.press(pad_button::down);
+    check(fed.take() == pad_button::down, "down in the first step");
+    fed.clear(); // (a state was loaded, a session started, the console restarted)
+    check(fed.take() == 0 && fed.take() == 0, "a new engine gets nothing of it");
+    fed.press(pad_button::a, 1);
+    check(fed.take() == pad_button::a && fed.take() == 0, "a press of one step");
+    fed.press(pad_button::a);
+    fed.press(pad_button::b);
+    check(fed.take() == pad_button::b, "the newer press");
 }
 
 } // namespace
@@ -187,6 +224,7 @@ int main() {
     panel_items();
     one_list();
     travel_rules();
+    fed_press();
     if (failures) {
         std::cerr << failures << " failure(s)\n";
         return 1;

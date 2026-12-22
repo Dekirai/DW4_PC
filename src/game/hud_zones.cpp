@@ -62,28 +62,32 @@ HudBox viewport_box(int x, int y, int width, int height, int window_height, floa
     return {float(x) / dpi_x, top / dpi_y, float(x + width) / dpi_x, (top + float(height)) / dpi_y};
 }
 
+HudBox boss_bar_box(const HudFrame& frame, float x, float y) { return frame.layer_box(x - 244, y - 14, x + 244, y + 14); }
+
 void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window) {
     const auto* models = engine.get<engine::ModelCtrlManager>();
-    bool panel = weapon_window, quest = false, boss = false;
+    bool panel = weapon_window, counters = false, quest = false;
+    zones.report(HudZone::boss, {});
     if (models) {
         for (int slot = 0; slot < 4; ++slot)
             if (const auto* player = models->player(slot); player && player->panel_open) panel = true;
         for (const auto& ram : models->rams()) {
             if (!ram->generated) continue;
             const std::string_view name = ram->info_name;
-            if (name.starts_with("i_bosshp")) boss = true;
+            if (name.starts_with("i_bosshp"))
+                zones.report(HudZone::boss, ram->node ? boss_bar_box(frame, ram->node->matrix(3, 0), ram->node->matrix(3, 1)) : boss_bar_box(frame));
+            else if (name == "i_questnm0") counters = true;
             else if (name == "i_timenm0" || name == "i_questnm1") quest = true;
         }
     }
-    const float reach = panel ? kOpenPanelZone : kPanelZone;
+    const float reach = panel ? kOpenPanelZone : counters ? kCounterPanelZone : kPanelZone;
     zones.report(HudZone::status, {frame.wide.left, frame.wide.bottom - frame.wide.height() * reach, frame.wide.right, frame.wide.bottom});
     // (The timer's and the name's plates run from their left end to about the
-    // picture's middle; the boss's bar stands at V<0,205> and is 28 high.)
+    // picture's middle.)
     if (quest)
         zones.report(HudZone::quest, {frame.screen.left + frame.screen.width() * kQuestPlatesLeft, frame.screen.top,
                                       frame.screen.left + frame.screen.width() * 0.5f, frame.screen.top + frame.screen.height() * kQuestPlatesBottom});
     else zones.report(HudZone::quest, {});
-    zones.report(HudZone::boss, boss ? frame.layer_box(-170, 191, 170, 219) : HudBox{});
 }
 
 } // namespace dw4::game

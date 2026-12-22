@@ -13,7 +13,10 @@
 //    step with the permission is any other step while D-pad Down moves a
 //    cursor;
 //  - window: the window by pad, inside the part and into the two
-//    others, in all three directions; not remapped by the zone shuffle;
+//    others, in all three directions; not remapped by the zone shuffle; a
+//    first spot that is taken;
+//  - signs: after a jump from keeper to keeper the sign (arrow, panel, text)
+//    is the one an arrival there shows;
 //  - states: the steps of a travel replayed bit by bit, with the
 //    permission as it was recorded; the state file's version;
 //  - couch: two to four players.
@@ -328,6 +331,17 @@ Story open_state(const travel::Place& place) {
         for (int flag = 392; flag <= 396; ++flag) story.on.push_back(flag);
     return story;
 }
+// Puts a player into the corridor of the emergency consoles.
+void into_corridor(Rig& rig, int slot = 0) {
+    Packet packet;
+    auto matrix = rig.model(slot)->node->matrix;
+    matrix(3, 0) = 280;
+    matrix(3, 1) = 40;
+    matrix(3, 2) = -340;
+    packet.matrices.push_back(matrix);
+    rig.engine->messenger().send(*rig.engine, "PLAYER", rig.model(slot)->info_name, slot, "SETMATRIX", packet);
+    rig.step();
+}
 bool stands_on(Rig& rig, const travel::Spot& spot, int slot = 0, float reach = 1.0f) {
     const auto at = rig.position(slot);
     return flat(at, spot.position) <= reach && std::fabs(at.y - spot.position.y) <= 1.5f;
@@ -389,23 +403,37 @@ void buttons(const std::filesystem::path& data) {
         check(!rig.window(), "with another button held it opens nothing");
         rig.press(b::up, 20, true);
         check(!rig.window(), "D-pad Up is not the button (the gestures' in 0.4.0)");
+        // (The menu's row asks before it feeds the press: the same answer.)
+        using travel::Answer;
+        const auto answer = [&](int slot = 0) { return travel::would_open(*rig.engine, slot); };
+        check(answer() == Answer::opens, "the menu's row: it would open");
         press_down(rig, true);
         if (travel::offered()) check(rig.window(), "standing with control it opens the window");
+        check(answer() == Answer::busy, "the menu's row: not over an open window");
         const auto before = rig.position();
         rig.press(b::b, 90);
         check(!rig.window() && flat(before, rig.position()) < 0.5f, "B closes it, the player stays");
         check(rig.settle(600), "control is back after B");
+        rig.press(b::start, 90);
+        check(rig.window() && answer() == Answer::busy, "the menu's row: not over the status window");
+        rig.press(b::b, 90);
+        check(rig.settle(600), "control is back after the status window");
         // The corridor of the emergency consoles: refused by its place, whatever the story says.
-        Packet packet;
-        auto matrix = rig.model()->node->matrix;
-        matrix(3, 0) = 280;
-        matrix(3, 1) = 40;
-        matrix(3, 2) = -340;
-        packet.matrices.push_back(matrix);
-        rig.engine->messenger().send(*rig.engine, "PLAYER", rig.model()->info_name, 0, "SETMATRIX", packet);
-        rig.step();
+        into_corridor(rig);
+        check(answer() == Answer::closed, "the menu's row: not in the corridor of the emergency consoles");
         press_down(rig, true);
         check(!rig.window(), "not in the corridor of the emergency consoles");
+    }
+    // Couch co-op: nobody is taken out of that corridor by a friend outside.
+    if constexpr (travel::kEverybodyTravels) {
+        Rig rig(data, "travel_corridor", 2);
+        tell(rig, {"", 4, kSide, true});
+        if (check(rig.enter("stagml12", 0), "buttons: the Central Area, two players")) {
+            into_corridor(rig, 1);
+            check(travel::would_open(*rig.engine, 0) != travel::Answer::opens, "the menu's row: not while player 2 is in the corridor");
+            press_down(rig, true);
+            check(!rig.window(), "not while player 2 is in the corridor of the emergency consoles");
+        }
     }
     // Where it must stay shut, with the permission given in every step.
     for (const char* stage : {"stagml02", "dng101b1", "stag0101"}) {
@@ -461,10 +489,11 @@ void buttons(const std::filesystem::path& data) {
 // ---------------------------------------------------------------------------
 // The window by pad
 // ---------------------------------------------------------------------------
-// Opens the window and goes to the place of a part's list: the pages stand in
-// the parts' order and the window opens on the page of the own part, the
-// cursor on its first line (subwnd_travel.hpp). False when no window opened.
-bool choose(Rig& rig, const travel::Place& place) {
+// Opens the window and puts the cursor on the place of a part's list: the
+// pages stand in the parts' order and the window opens on the page of the own
+// part, the cursor on its first line (subwnd_travel.hpp). False when no window
+// opened.
+bool point_at(Rig& rig, const travel::Place& place) {
     const auto from = travel::part_of(rig.engine->stage_name());
     const auto list = travel::open_places(*rig.engine, place.part);
     const auto it = std::find(list.begin(), list.end(), &place);
@@ -474,6 +503,11 @@ bool choose(Rig& rig, const travel::Place& place) {
     for (int page = int(*from); page < int(place.part); ++page) rig.press(b::right, 30);
     for (int page = int(*from); page > int(place.part); --page) rig.press(b::left, 30);
     for (auto line = list.begin(); line != it; ++line) rig.press(b::down, 15);
+    return true;
+}
+// ... and takes it.
+bool choose(Rig& rig, const travel::Place& place) {
+    if (!point_at(rig, place)) return false;
     rig.press(b::a, 0);
     return true;
 }
@@ -521,6 +555,28 @@ void window(const std::filesystem::path& data) {
     check(same >= 3 && other >= 6, "both kinds of travel, every direction");
     // Travel to where one stands already does no harm.
     if (go(rig, "to the place one stands at", place_named(Part::central, "Save Keeper"))) check(in_picture(rig), "still in the picture");
+    // Somebody of the lobby on the first spot, held there until the jump: the player gets another spot of the place.
+    if (const auto* place = place_named(Part::central, "Card Keeper"); check(place != nullptr, "a taken spot: the place is in the table")) {
+        const auto& spots = place->spots;
+        ModelCtrlManager::ModelRam* other = nullptr;
+        for (const auto& ram : rig.engine->get<ModelCtrlManager>()->rams()) {
+            if (!ram->generated || !ram->node || !ram->info_name.starts_with("n_")) continue;
+            const auto& m = ram->node->matrix;
+            if (flat({m(3, 0), 0, m(3, 2)}, spots[0].position) > 60) other = ram.get();
+        }
+        if (check(other != nullptr, "a taken spot: somebody to put there") && check(point_at(rig, *place), "a taken spot: the window")) {
+            for (int i = 0; i < 240 && !rig.engine->demo().running(); ++i) {
+                auto& m = other->node->matrix;
+                m(3, 0) = spots[0].position.x;
+                m(3, 1) = spots[0].position.y;
+                m(3, 2) = spots[0].position.z;
+                rig.step(i < 3 ? b::a : 0u);
+            }
+            check(rig.settle(), "a taken spot: control is back");
+            check(std::any_of(spots.begin() + 1, spots.end(), [&](const auto& spot) { return stands_on(rig, spot); }),
+                  "a taken spot: the player stands on another one of the place");
+        }
+    }
     // Twice down in one step's reach: the second press belongs to the window.
     rig.press(b::down, 60, true);
     rig.press(b::down, 20, true);
@@ -534,6 +590,64 @@ void window(const std::filesystem::path& data) {
     tell(shuffled, {"", 4, kSide, true});
     if (check(shuffled.enter("stagml12", 0), "zone shuffle: the Central Area") && go(shuffled, "zone shuffle: to the Weapon Shop", place_named(Part::shops, "Weapon Shop")))
         go(shuffled, "zone shuffle: to the Call Keeper", place_named(Part::terminal, "Call Keeper"));
+}
+
+// What the keepers' signs show now: each player's arrow (number 4 is a lone
+// player's) and where it stands, his panel, and the text lines in the picture.
+std::string sign_of(Rig& rig) {
+    std::string out;
+    for (const char* name : {"i_pointcur", "i_stpnl06"})
+        for (const auto& ram : rig.engine->get<ModelCtrlManager>()->rams()) {
+            if (!ram->generated || !ram->node || ram->info_name != name) continue;
+            if (ram->seq_name.starts_with("SQ_CLOSE") || ram->seq_name.starts_with("SQ_ERAS")) continue;
+            const auto& m = ram->node->matrix;
+            out += std::string(name) + "#" + std::to_string(ram->index) + " (" + std::to_string(std::lround(m(3, 0))) + ", " + std::to_string(std::lround(m(3, 2))) + ") ";
+        }
+    std::vector<DrawItem> items;
+    FrameCamera camera;
+    Vec4f clear;
+    rig.engine->render(items, camera, clear);
+    std::set<std::string> lines;
+    const auto* text = rig.engine->get<TextCtlManager>();
+    for (const auto& item : items)
+        if (const auto line = text ? text->line_of(item.geometry) : std::nullopt; line && line->layer == "POINTFONT00") lines.emplace(line->name);
+    for (const auto& line : lines) out += line + " ";
+    return out;
+}
+
+// The signs are floor mats with one arrow, panel and text line per player for
+// all of them. A jump from one to another has to leave the old one first:
+// every way between the four shops, so both orders of MATCTRL's list.
+void signs(const std::filesystem::path& data) {
+    if (!travel::offered()) return;
+    const char* shops[] = {"Weapon Shop", "Armor Shop", "Weapon Shop", "Chip Shop", "Weapon Shop", "Disk Shop", "Armor Shop", "Chip Shop", "Armor Shop", "Disk Shop", "Chip Shop", "Disk Shop", "Weapon Shop"};
+    // (The barrier to the Junk Shop closed: nothing but the shops is left to wait at.)
+    const std::vector<int> quests{89, 90, 91, 92, 93, 94, 95, 96};
+    for (const int joined : {1, 2}) {
+        const std::string who = "signs, " + std::to_string(joined) + (joined == 1 ? " player" : " players");
+        std::map<std::string, std::string> arrival;
+        for (const char* name : {"Weapon Shop", "Armor Shop", "Chip Shop", "Disk Shop"}) {
+            const auto* place = place_named(Part::shops, name);
+            Rig rig(data, "travel_signs", joined);
+            tell(rig, {"", 4, quests, false});
+            if (!check(place && rig.enter("stagml13", travel::kFirstPoint + place->id), who + ": the arrival at the " + name)) return;
+            rig.idle(90);
+            arrival[name] = sign_of(rig);
+            check(arrival[name].find("i_pointcur") != std::string::npos && arrival[name].find("font0") != std::string::npos,
+                  who + ": the " + name + " has a sign (" + arrival[name] + ")");
+        }
+        Rig rig(data, "travel_signs", joined);
+        tell(rig, {"", 4, quests, false});
+        if (!check(rig.enter("stagml13", 0), who + ": the Shop Area")) return;
+        for (const char* name : shops) {
+            const std::string what = who + ": to the " + name;
+            const auto* place = place_named(Part::shops, name);
+            if (!go(rig, what, place)) return;
+            rig.idle(90);
+            // (Somebody walking by may have moved the player a little back; the sign is the same.)
+            check(sign_of(rig) == arrival[name], what + ": its sign (" + sign_of(rig) + ") is the arrival's (" + arrival[name] + ")");
+        }
+    }
 }
 
 void states(const std::filesystem::path& data) {
@@ -571,6 +685,15 @@ void states(const std::filesystem::path& data) {
         Rig again(data, "travel_states_again");
         check(again.replay_differences(snapshot, log, drawn) == 0, "states: a jump inside the part replayed, every step the same");
         check(flat(again.position(), at) < 0.01f, "states: at the same place");
+    }
+    // From one sign to another, with the stop in the dark between them.
+    if (!go(rig, "states: to the Card Keeper", place_named(Part::central, "Card Keeper"))) return;
+    {
+        const auto snapshot = *rig.engine->stage_snapshot();
+        const auto log = rig.log;
+        const bool drawn = rig.load_drawn;
+        Rig again(data, "travel_states_again");
+        check(again.replay_differences(snapshot, log, drawn) == 0, "states: a jump from sign to sign replayed, every step the same");
     }
     // After an arrival in another part: the new stage's log holds no travel press, its snapshot the point.
     if (!go(rig, "states: to the Weapon Shop", place_named(Part::shops, "Weapon Shop"))) return;
@@ -659,7 +782,7 @@ int main(int argc, char** argv) {
     }
     if (!travel::offered()) check(false, "the table of places is empty: this build offers no travel");
     const std::pair<const char*, void (*)(const std::filesystem::path&)> sections[] = {
-        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"buttons", buttons}, {"window", window}, {"states", states}, {"couch", couch}};
+        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"buttons", buttons}, {"window", window}, {"signs", signs}, {"states", states}, {"couch", couch}};
     try {
         for (const auto& [name, run] : sections) {
             if (!only.empty() && only != name) continue;

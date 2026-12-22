@@ -598,7 +598,7 @@ if(DW4_BUILD_APP)
       src/game/presence_data.cpp)
     target_include_directories(dw4_lobby_travel_tests PRIVATE src/game)
     target_link_libraries(dw4_lobby_travel_tests PRIVATE dw4_engine SDL3::SDL3)
-    foreach(section rules places arrive buttons window states couch)
+    foreach(section rules places arrive buttons window signs states couch)
       add_test(NAME lobby_travel_${section} COMMAND dw4_lobby_travel_tests "${DW4_TEST_DATA}" ${section})
     endforeach()
     # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,

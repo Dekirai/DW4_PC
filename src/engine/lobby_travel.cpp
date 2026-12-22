@@ -163,6 +163,15 @@ std::vector<const ModelRam*> party(const Engine& engine, int opener) {
 bool all_ready(const Engine& engine, const std::vector<const ModelRam*>& who) {
     return !who.empty() && std::all_of(who.begin(), who.end(), [&](const ModelRam* ram) { return ready(engine, *ram); });
 }
+Vec3f stands(const ModelRam& ram) {
+    const auto& m = ram.node->matrix;
+    return {m(3, 0), m(3, 1), m(3, 2)};
+}
+// One of them stands in the consoles' corridor: nobody leaves from there, and
+// nobody is taken out of it either.
+bool in_corridor(Part part, const std::vector<const ModelRam*>& who) {
+    return std::any_of(who.begin(), who.end(), [&](const ModelRam* ram) { return corridor(part, stands(*ram)); });
+}
 // A scene, a warp, a gate's prompt or a load is under way.
 bool under_way(Engine& engine) { return engine.demo().running() != 0 || engine.pending_stage() || engine.loading(); }
 
@@ -180,9 +189,8 @@ bool taken(const Engine& engine, const std::vector<const ModelRam*>& who, const 
     for (const auto& ram : models->rams()) {
         if (!ram->generated || !ram->node || !(ram->is_player || ram->info_name.starts_with("n_"))) continue;
         if (ram->is_player && std::find(who.begin(), who.end(), ram.get()) != who.end()) continue;
-        const auto& m = ram->node->matrix;
-        const Vec3f stands{m(3, 0), m(3, 1), m(3, 2)};
-        if (flat2(stands, at) < kPersonal * kPersonal && std::abs(stands.y - at.y) < 20.0f) return true;
+        const Vec3f where = stands(*ram);
+        if (flat2(where, at) < kPersonal * kPersonal && std::abs(where.y - at.y) < 20.0f) return true;
     }
     return false;
 }
@@ -204,12 +212,14 @@ struct Seats {
     bool done() const { return spots.size() == who.size(); }
 };
 
-// A place of this part: each player his spot, or a little behind it.
+// A place of this part: each player his spot, or a little behind it, or
+// another spot of the place while somebody of the lobby walks by there.
 bool seat_at(const Place& place, Seats& seats) {
     while (!seats.done()) {
         const auto& spot = place.spots[std::min(seats.spots.size(), place.spots.size() - 1)];
         const Vec3f to = ahead(spot.yaw);
-        if (!std::any_of(kBack.begin(), kBack.end(), [&](float back) { return seats.take({spot.position - to * back, spot.yaw}, kNearFloor); }))
+        if (!std::any_of(kBack.begin(), kBack.end(), [&](float back) { return seats.take({spot.position - to * back, spot.yaw}, kNearFloor); }) &&
+            !std::any_of(place.spots.begin(), place.spots.end(), [&](const Spot& other) { return seats.take(other, kNearFloor); }))
             return false;
     }
     return true;
@@ -247,9 +257,68 @@ DemoRecord order(std::string category, std::optional<std::string> name, int inde
     return record;
 }
 
+// The keepers' signs, the floor mats matf*, that a player at `at` stands on
+// (as MATCTRL asks, `wider` this much wider), one bit each.
+std::uint32_t signs(const std::vector<MatCtrlManager::MatBox>& mats, const Vec3f& at, float wider = 0.0f) {
+    std::uint32_t on = 0, bit = 1;
+    for (const auto& mat : mats) {
+        if (!mat.name.starts_with("matf")) continue;
+        if (at.x >= mat.min.x - wider && at.x <= mat.max.x + wider && at.y >= mat.min.y - wider && at.y <= mat.max.y + wider &&
+            at.z >= mat.min.z - wider && at.z <= mat.max.z + wider)
+            on |= bit;
+        bit <<= 1;
+    }
+    return on;
+}
+
+// Ground of this part off every sign, to wait there in the dark: before the
+// part's natural entry, else at a place without a sign. Empty: none is free.
+std::vector<Spot> off_signs(Engine& engine, const std::vector<const ModelRam*>& who, const std::vector<MatCtrlManager::MatBox>& mats) {
+    const auto part = part_of(engine.stage_name());
+    const auto* points = engine.get<PlayerPointManager>();
+    if (!part || !points) return {};
+    const auto off = [&](const std::vector<Spot>& spots) {
+        return std::none_of(spots.begin(), spots.end(), [&](const Spot& spot) { return signs(mats, spot.position, 1.0f) != 0; });
+    };
+    std::vector<Spot> entry;
+    for (const auto* ram : who) {
+        const auto point = points->point_matrix(kPartRows[std::size_t(*part)].entry, ram->index);
+        if (!point) break;
+        const Vec3f at{(*point)(3, 0), (*point)(3, 1), (*point)(3, 2)};
+        const auto floor = engine.standing_floor(ram->index, at, 10.0f, true);
+        if (!floor) break;
+        entry.push_back({{at.x, *floor, at.z}, 0});
+    }
+    if (entry.size() == who.size() && off(entry)) return entry;
+    for (const auto& place : places()) {
+        if (place.part != *part) continue;
+        Seats seats{engine, who, {}};
+        if (seat_at(place, seats) && off(seats.spots)) return seats.spots;
+    }
+    return {};
+}
+
 // The disc's own warp (its pits': black, MOVETRANS, SETBOXCAMERA, light).
 // Records only, so a save state and a tick state in the middle of it go on.
+//
+// From sign to sign there is a stop on the way. Each player has one arrow, one
+// panel and one text line for all signs, and on foot the old sign is left
+// before the next one is reached. In one step MATCTRL would run both signs'
+// scripts in the order of its list: the old one closes what the new one just
+// opened, or the arrow, still there, opens again over the old keeper (the
+// script gives it a place only when it makes a new one). So the players leave
+// the old sign first, still in the dark; two steps later the arrows are taken
+// away and the players stand on the new one.
 void jump(Engine& engine, const std::vector<const ModelRam*>& who, const std::vector<Spot>& spots) {
+    std::vector<MatCtrlManager::MatBox> mats;
+    if (const auto* manager = engine.get<MatCtrlManager>()) mats = manager->mat_boxes();
+    std::vector<Spot> aside;
+    for (std::size_t i = 0; i < who.size() && aside.empty(); ++i) {
+        const auto from = signs(mats, stands(*who[i])), to = signs(mats, spots[i].position);
+        if (from && to && from != to) aside = off_signs(engine, who, mats);
+    }
+    const std::int64_t stop = aside.empty() ? 0 : 2;
+
     auto work = std::make_unique<DemoWork>();
     auto& r = work->records;
     r.push_back(order("STAGECTL", std::nullopt, -1, "PADINPUT", "DISABLE"));
@@ -258,14 +327,26 @@ void jump(Engine& engine, const std::vector<const ModelRam*>& who, const std::ve
         r.push_back(order("MODELCTRL", "i_fadewn01", 0, "ISSEQNAME", "SQ_BLOUT30"));
         r.back().type = type;
     }
-    for (std::size_t i = 0; i < who.size(); ++i) {
-        const auto& at = spots[i].position;
-        r.push_back(order("PLAYER", who[i]->info_name, who[i]->index, "MOVETRANS",
-                          dw4::sim::vector_text(at.x, at.y, at.z) + "/" + dw4::sim::vector_text(0, spots[i].yaw, 0)));
+    const auto move = [&](const std::vector<Spot>& to, std::int64_t delay) {
+        for (std::size_t i = 0; i < who.size(); ++i) {
+            const auto& at = to[i].position;
+            r.push_back(order("PLAYER", who[i]->info_name, who[i]->index, "MOVETRANS",
+                              dw4::sim::vector_text(at.x, at.y, at.z) + "/" + dw4::sim::vector_text(0, to[i].yaw, 0), delay));
+        }
+    };
+    if (!aside.empty()) {
+        move(aside, 0);
+        // (Arrow 4 is a lone player's, else each has his slot's. Nothing here
+        // waits for one: a record that asks a model which is gone never ends.)
+        for (int arrow = 0; arrow <= 4; ++arrow)
+            if (living(engine, "i_pointcur", arrow) &&
+                (arrow == 4 || std::any_of(who.begin(), who.end(), [&](const ModelRam* ram) { return ram->index == arrow; })))
+                r.push_back(order("MODELCTRL", "i_pointcur", arrow, "REMOVE", std::nullopt, stop));
     }
-    r.push_back(order("CAMERA", std::nullopt, -1, "SETBOXCAMERA"));
-    r.push_back(order("MODELCTRL", "i_fadewn01", 0, "SQ_BLIN30", std::nullopt, 10));
-    r.push_back(order("STAGECTL", std::nullopt, -1, "PADINPUT", "ENABLE", 25));
+    move(spots, stop);
+    r.push_back(order("CAMERA", std::nullopt, -1, "SETBOXCAMERA", std::nullopt, stop));
+    r.push_back(order("MODELCTRL", "i_fadewn01", 0, "SQ_BLIN30", std::nullopt, stop + 10));
+    r.push_back(order("STAGECTL", std::nullopt, -1, "PADINPUT", "ENABLE", stop + 25));
     engine.demo().start(std::move(work));
 }
 } // namespace
@@ -321,8 +402,8 @@ bool press(Engine& engine, int slot) {
     Packet panel;
     engine.messenger().send(engine, "NDMWPANEL", std::nullopt, -1, "ISRUN", panel);
     const auto part = part_of(engine.stage_name());
-    const auto& m = opener->node->matrix;
-    if (panel.boolean(0) || !part || corridor(*part, {m(3, 0), m(3, 1), m(3, 2)}) || !all_ready(engine, party(engine, slot))) {
+    const auto who = party(engine, slot);
+    if (panel.boolean(0) || !part || in_corridor(*part, who) || !all_ready(engine, who)) {
         refuse(engine, slot);
         return true;
     }
@@ -333,6 +414,20 @@ bool press(Engine& engine, int slot) {
     return true;
 }
 
+Answer would_open(Engine& engine, int slot) {
+    const auto* opener = player(engine, slot);
+    const auto part = part_of(engine.stage_name());
+    if (!opener || !part || under_way(engine)) return Answer::busy;
+    const auto* models = engine.get<ModelCtrlManager>();
+    const auto* windows = engine.get<SubWindowManager>();
+    if (!models || !windows || windows->window_open()) return Answer::busy;
+    for (const auto& ram : models->rams())
+        if (ram->is_player && ram->generated && ram->panel_open) return Answer::busy;
+    const auto who = party(engine, slot);
+    if (!all_ready(engine, who)) return Answer::busy;
+    return in_corridor(*part, who) ? Answer::closed : Answer::opens;
+}
+
 void leave(Engine& engine, int slot, int choice) {
     const auto part = part_of(engine.stage_name());
     const auto* place = place_of(choice);
@@ -341,7 +436,7 @@ void leave(Engine& engine, int slot, int choice) {
     // the server ordered.)
     if (under_way(engine) || engine.online_shared()) return;
     const auto who = party(engine, slot);
-    if (!all_ready(engine, who) || (place && place->open && !place->open(engine))) {
+    if (!all_ready(engine, who) || in_corridor(*part, who) || (place && place->open && !place->open(engine))) {
         refuse(engine, slot);
         return;
     }

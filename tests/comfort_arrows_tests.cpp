@@ -175,17 +175,21 @@ struct Screen {
 // The overlays of one picture, as hud_zones.hpp knows them.
 struct Shown {
     bool open_panel = false, quest = false, boss = false, messages = false, touch = false, state = false, group = false, chat = false;
-    int map = 100; // 0 off
+    bool counters = false, notice = false;
+    float boss_x = kBossBarX; // (the first side quest's bar stands at 40)
+    int map = 100;            // 0 off
 };
 std::vector<HudBox> taken_by(const Screen& screen, const Shown& shown) {
     const auto& p = screen.picture;
     const float w = p.width(), h = p.height(), k = h / 480;
     HudZones zones;
     zones.begin();
-    zones.report(HudZone::status, {p.left, p.bottom - h * (shown.open_panel ? kOpenPanelZone : kPanelZone), p.right, p.bottom});
+    const float panels = shown.open_panel ? kOpenPanelZone : shown.counters ? kCounterPanelZone : kPanelZone;
+    zones.report(HudZone::status, {p.left, p.bottom - h * panels, p.right, p.bottom});
     const float middle = (p.left + p.right) / 2, left = middle - 320 * k; // the 4:3 part
+    const HudFrame frame{p, {left, p.top, middle + 320 * k, p.bottom}};
     if (shown.quest) zones.report(HudZone::quest, {left + 30 * k, p.top, middle, p.top + 96 * k});
-    if (shown.boss) zones.report(HudZone::boss, {middle - 170 * k, p.top + 21 * k, middle + 170 * k, p.top + 49 * k});
+    if (shown.boss) zones.report(HudZone::boss, boss_bar_box(frame, shown.boss_x));
     float below = p.top;
     if (shown.map) {
         const float unit = std::min(w, h), side = unit * 0.0032f * float(shown.map), margin = unit * 0.022f;
@@ -197,6 +201,7 @@ std::vector<HudBox> taken_by(const Screen& screen, const Shown& shown) {
     if (shown.state) zones.report(HudZone::state, {p.left + 10, p.top + 10, p.left + 0.25f * w, p.top + 0.12f * h});
     if (shown.group) zones.report(HudZone::group, {middle - 0.2f * w, p.top + 0.03f * h, middle + 0.2f * w, p.top + 0.14f * h});
     if (shown.chat) zones.report(HudZone::chat, {p.left + 0.01f * w, p.top + 0.36f * h, p.left + 0.33f * w, p.top + 0.62f * h});
+    if (shown.notice) zones.report(HudZone::notice, {p.left, p.top + 0.26f * h, p.right, p.top + 0.38f * h});
     return zones.boxes();
 }
 
@@ -224,6 +229,7 @@ void places() {
             s.map = map;
             s.open_panel = bits & 1, s.quest = bits & 2, s.boss = bits & 4, s.messages = bits & 8;
             s.touch = bits & 16, s.state = bits & 32, s.group = bits & 64, s.chat = bits & 128;
+            s.counters = bits % 3 == 0, s.notice = bits % 5 == 0, s.boss_x = bits % 7 < 3 ? 40.0f : kBossBarX;
             all.push_back(s);
         }
     std::vector<TeamMark> marks(3);
@@ -279,6 +285,22 @@ void places() {
         for (const auto& p : place_marks(marks, at, wide.picture, usual, {150, 44}, {26, 26})) small += p.size != MarkSize::full;
     }
     check(small == 0, "panels and map alone: every mark with name and bar");
+    // A boss's bar runs nearly over the whole 4:3 part: a mark beside its middle stands under it, not on its ends.
+    for (const float x : {kBossBarX, 40.0f})
+        for (const auto& screen : screens) {
+            Shown fight;
+            fight.boss = true, fight.boss_x = x;
+            const auto taken = taken_by(screen, fight);
+            const auto over = mark_area(screen.picture, taken);
+            const float unit = screen.picture.height() / 480, middle = (screen.picture.left + screen.picture.right) / 2;
+            const HudBox bar{middle + (x - 240) * unit, screen.picture.top + 23 * unit, middle + (x + 240) * unit, screen.picture.top + 47 * unit};
+            const float k = screen.unit / 720;
+            int on_bar = 0;
+            for (int turn = 0; turn < 360; turn += 3)
+                for (const auto& p : place_marks(std::span(marks).first(1), std::vector<EdgeMarker>{on_border(over, float(turn), 100)}, screen.picture, taken, {150 * k, 44 * k}, {26 * k, 26 * k}))
+                    on_bar += p.size != MarkSize::none && p.box.overlaps(bar);
+            check(on_bar == 0, std::string(screen.name) + ": no mark on the boss's bar (" + std::to_string(on_bar) + ")");
+        }
     // Nothing in the way: at its own place. Two at one place: the nearer one keeps it.
     const auto free = place_marks(std::span(marks).first(1), std::vector<EdgeMarker>{on_border(wide.picture, 0, 100)}, wide.picture, {}, {150, 44}, {26, 26});
     check(free.size() == 1 && free[0].size == MarkSize::full && near(free[0].box.right, 1280, 1) && near((free[0].box.top + free[0].box.bottom) / 2, 360, 1), "free: at the edge, at its height");

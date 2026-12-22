@@ -380,7 +380,7 @@ panel or a scene. Fast travel is not available in the Commander Room, in the
 corridor of the emergency consoles, in dungeons or in a LAN game. *Lobby fast
 travel* (F1 > Settings, on Android F1 > General; `[gameplay] lobby_travel`)
 turns it off, and *Open fast travel* beside it opens the window without the
-button.
+button (grey, with the reason, while it can't: with a shop open, for example).
 
 Online the window has one more page, **Players**: your party and the friends who
 are in the same area of the lobby as you, up to twelve names. Press A on someone
