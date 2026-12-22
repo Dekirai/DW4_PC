@@ -99,7 +99,7 @@ USB).
 - **Randomizer:** item drops, enemies and dungeon entrances done (one seed bound to the save, spoiler log); the coupled shuffle of all two-way loading zones remains.
 - **Difficulty rebalancing:** EXP rate and damage dealt / taken options done.
 - **Bug fixes:** reproductions and regression checks against recovered behavior.
-- **Online four-player co-op:** lockstep sessions done; seamless co-op through the project's server is the current plan (server side done, game client next).
+- **Online four-player co-op:** done: lockstep sessions and seamless co-op through the project's server; since 0.2.10 a party follows its leader, joins later and uses `/goto` ([ROUND_0210_NOTES.md](ROUND_0210_NOTES.md)).
 - **Data Overflow (survival mode):** built in rounds O1a and O1b as the user's exception to gate 4's "no new content" (1 November 2026), then discarded by the owner's decision (2 December 2026) and removed from the game, its tests, tools and docs; players' `saves/overflow.dat` files stay on disk unused (docs/ROUND_REMOVE_DO_NOTES.md).
 
 Keep each increment buildable and publish source progress to this repository.
