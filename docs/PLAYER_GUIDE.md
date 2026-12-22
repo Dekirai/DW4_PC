@@ -183,6 +183,13 @@ in the upper right of the play area. Turn on **Fit whole area** to see
 the full floor. Resize the map or adjust opacity in either mode.
 You can zoom while following the player.
 
+The map makes room for the game's own picture. It goes away during talks,
+scenes and open windows and comes back with your HUD. Where it would cover
+a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+defeat it follows the partner you are watching, or on a shared screen a
+player who is still standing. Your capsule shows among the items. With
+nobody left there is no map.
+
 Use **Markers** to show party members, other online players in the area,
 enemies, bosses, NPCs, save points, items, boxes, interactive objects,
 exits and enemy spawners independently. The last layer starts hidden.

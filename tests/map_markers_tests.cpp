@@ -14,7 +14,12 @@
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 using namespace dw4::engine;
@@ -26,43 +31,77 @@ void check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
+// Two players on one screen.
+struct World {
+    Engine engine;
+    ModelCtrlManager* models{};
+    std::array<dw4::PadSample, 4> pads{};
+
+    explicit World(const std::filesystem::path& data) : engine(data) {
+        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_map_markers_test_cards");
+        CardSetting none;
+        none.mode = CardSetting::Mode::none;
+        engine.set_card_setting(0, none);
+        engine.set_card_setting(1, none);
+        engine.cheats().fast_loading = true;
+        auto* sys = engine.get<GameSystem>();
+        sys->direct_start = true;
+        sys->players[0].joined = sys->players[1].joined = true;
+        sys->ninzu = 2;
+        models = engine.get<ModelCtrlManager>();
+        pads[0].connected = pads[1].connected = true;
+    }
+
+    void step(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            engine.step(pads);
+            if (!engine.held()) engine.traverse_scene();
+        }
+    }
+    // The requested stage, until both players stand in it.
+    void arrive() {
+        for (int i = 0; i < 2000; ++i) {
+            step();
+            if (!engine.loading() && engine.stage_active() && models->player(0) && models->player(1)) break;
+        }
+    }
+    // A command as the scripts send it.
+    void send(const char* category, std::optional<std::string_view> name, int index, const char* command, std::vector<std::string> strings = {}) {
+        const Messenger::PortOnly scope(engine.messenger());
+        Packet packet;
+        for (auto& text : strings) packet.strings.emplace_back(std::move(text));
+        engine.messenger().send(engine, category, name, index, command, packet);
+    }
+};
+
 void stages(const std::filesystem::path& data) {
     MapMarkers map;
     std::vector<MapMarker> markers;
     auto count = [&](MapKind kind) {
         return std::count_if(markers.begin(), markers.end(), [=](const auto& m) { return m.kind == kind; });
     };
-    Engine engine(data);
-    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_map_markers_test_cards");
-    CardSetting none;
-    none.mode = CardSetting::Mode::none;
-    engine.set_card_setting(0, none);
-    engine.set_card_setting(1, none);
-    engine.cheats().fast_loading = true;
-    auto* sys = engine.get<GameSystem>();
-    sys->direct_start = true;
-    sys->players[0].joined = sys->players[1].joined = true;
-    sys->ninzu = 2;
-    auto* models = engine.get<ModelCtrlManager>();
-    std::array<dw4::PadSample, 4> pads{};
-    pads[0].connected = pads[1].connected = true;
-    auto step = [&] {
-        engine.step(pads);
-        if (!engine.held()) engine.traverse_scene();
-    };
+    World world(data);
+    auto& engine = world.engine;
+    auto* models = world.models;
+    auto& pads = world.pads;
+    auto step = [&] { world.step(); };
+    bool scene = false; // a scene had the picture after the arrival
     auto enter = [&](const char* stage) {
         engine.request_stage(stage);
-        map.collect(engine, 0, {}, markers);
-        check(markers.empty(), "pending change drops the previous stage");
-        for (int i = 0; i < 2000; ++i) {
+        check(!map.collect(engine, 0, {}, markers) && markers.empty(), "pending change drops the previous stage");
+        world.arrive();
+        scene = false;
+        for (int i = 0; i < 240; ++i) {
             step();
-            if (!engine.loading() && engine.stage_active() && models->player(0) && models->player(1)) break;
+            scene |= map_scene(engine);
         }
-        for (int i = 0; i < 240; ++i) step();
         check(engine.stage_name() == stage, "entered the requested stage");
         const auto before = engine.net_fingerprint();
-        map.collect(engine, 0, {}, markers);
+        const auto place = map.collect(engine, 0, {}, markers);
+        (void)map_scene(engine);
+        (void)boss_bar(engine);
         check(before == engine.net_fingerprint(), "reading the map leaves the simulation unchanged");
+        check(place && place->x == markers.back().x && place->z == markers.back().z, "the map follows the own player");
         check(count(MapKind::Own) == 1 && count(MapKind::Team) == 1 && markers.back().slot == 0, "two local players");
     };
 
@@ -86,13 +125,13 @@ void stages(const std::filesystem::path& data) {
     const auto& actor = models->player(1)->node->matrix;
     check(own.kind == MapKind::Own && own.slot == 1 && own.x == actor(3, 0) && own.z == actor(3, 2) &&
               own.yaw == std::atan2(actor(2, 0), actor(2, 2)), "second player's position and facing");
-    map.collect(engine, -1, remote, markers);
-    check(markers.empty(), "a viewer without a character has no map");
+    check(!map.collect(engine, -1, remote, markers) && markers.empty(), "a viewer without a character has no map");
 
     enter("dng101b1");
     check(count(MapKind::Exit) == 2 && count(MapKind::Box) == 5 && !count(MapKind::Save), "the floor, no stale lobby markers");
     check(count(MapKind::Interactive) == 1, "the map recorder");
     check(!count(MapKind::Item), "no inactive item pool entries");
+    check(!boss_bar(engine), "no boss bar without a boss");
     // Same drop and pickup as pause_loadout_tests.cpp (full).
     {
         const Messenger::PortOnly scope(engine.messenger());
@@ -124,20 +163,122 @@ void stages(const std::filesystem::path& data) {
 
     enter("stagbs06");
     check(count(MapKind::Boss) == 1, "Daemon's final form, no boss markers for its scenery");
+    // The bar comes 430 steps after the start (first.lua), the picture is the
+    // players' again once the entry camera is through.
+    auto bar = boss_bar(engine);
+    for (int i = 0; i < 1500 && (!bar || map_scene(engine)); ++i) {
+        scene |= map_scene(engine);
+        step();
+        bar = boss_bar(engine);
+    }
+    check(scene, "the map leaves the boss' entry scene alone");
+    check(!map_scene(engine) && bar, "the fight shows the boss bar");
+    check(bar->top < 35 && bar->bottom > 35 && bar->left < 91 && bar->right > 549, "the bar at the top of the picture");
+    world.send("MODELCTRL", "i_bosshp06", 0, "SQ_CLOSE");
+    step();
+    check(!boss_bar(engine), "a closed bar no longer moves the map");
+}
+
+// Talks, scenes and a defeat on a dungeon floor, on one screen and online.
+void scenes(const std::filesystem::path& data) {
+    MapMarkers map;
+    std::vector<MapMarker> markers;
+    auto count = [&](MapKind kind) {
+        return std::count_if(markers.begin(), markers.end(), [=](const auto& m) { return m.kind == kind; });
+    };
+    World world(data);
+    auto& engine = world.engine;
+    auto* models = world.models;
+    engine.request_stage("dng101b1");
+    world.arrive();
+    world.step(60);
+    for (int i = 0; i < 1500 && map_scene(engine); ++i) world.step();
+    check(!map_scene(engine), "no scene while the players walk");
+
+    // The map recorder's talk (hit_n_recorderdng.lua) takes both layers out,
+    // Apocalymon's death scene (hit_f_apocaly.lua) WN00 alone, both without
+    // locking the pad.
+    for (const char* layer : {"WN00", "WN01"}) {
+        world.send("LAYERCTL", {}, -1, "SWITCH", {layer, "CLR"});
+        check(map_scene(engine) && engine.pad_input_enabled(), "a talk hides the map without a pad lock");
+        world.send("LAYERCTL", {}, -1, "SWITCH", {layer, "SET"});
+        check(!map_scene(engine), "the map comes back with the HUD");
+    }
+    world.send("CAMERA", {}, -1, "SETDEMOCAMERA", {"entry"});
+    world.step(3);
+    check(map_scene(engine), "a demo camera has the picture");
+    world.send("CAMERA", {}, -1, "SETBOXCAMERA");
+    world.step(3);
+    check(!map_scene(engine), "the players' camera is back");
+
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 0b0011;
+    rules.player_cameras = 0b0011;
+    engine.set_online(rules);
+    world.step(3);
+    const auto own_talk = [&](const char* mode) {
+        const Engine::SceneScope scope(engine, 1);
+        for (const char* layer : {"WN01", "WN00"}) world.send("LAYERCTL", {}, -1, "SWITCH", {layer, mode});
+    };
+    own_talk("CLR");
+    check(!map_scene(engine), "another member's own talk leaves this picture alone");
+    engine.set_view_slot(1);
+    check(map_scene(engine), "the own talk hides the map online");
+    own_talk("SET");
+    check(!map_scene(engine), "the map comes back after the own talk");
+    engine.set_view_slot(0);
+
+    // As in a fight: no HP left, then the death sequence, whose end leaves
+    // the capsule.
+    const auto defeat = [&](int slot) {
+        const std::string name = models->player(slot)->info_name;
+        {
+            const Messenger::PortOnly scope(engine.messenger());
+            Packet hp;
+            hp.ints = {slot, 0, 0, 0};
+            engine.messenger().send(engine, "GAMERAM", std::nullopt, 0, "ADDHP", hp);
+        }
+        world.send("PLAYER", name, slot, "SQ_DEAD");
+        for (int i = 0; i < 900 && models->player(slot); ++i) world.step();
+        check(!models->player(slot), "the defeated player is gone");
+    };
+    const auto follows_partner = [&](const char* message) {
+        const auto place = map.collect(engine, 0, {}, markers);
+        const auto* partner = models->player(1);
+        check(partner && place && place->x == partner->node->matrix(3, 0) && place->z == partner->node->matrix(3, 2) &&
+                  !count(MapKind::Own) && count(MapKind::Team) == 1 && count(MapKind::Item) >= 1,
+              message);
+    };
+    defeat(0);
+    check(engine.picture_slot() == 1 && !map_scene(engine), "the picture is the partner's");
+    follows_partner("online a defeated member's map follows the watched partner and shows the capsule");
+    engine.set_online(OnlineRules{});
+    follows_partner("on one screen the map goes on without player 1");
+    const auto place = map.collect(engine, 1, {}, markers);
+    check(place && markers.back().kind == MapKind::Own && markers.back().slot == 1 && !count(MapKind::Team),
+          "the partner's own map has no marker of the defeated player");
+    defeat(1);
+    check(!map.collect(engine, 0, {}, markers) && markers.empty(), "no map over the game over");
 }
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        Engine empty{dw4::MountedResources{}};
-        std::vector<MapMarker> markers{{MapKind::Own, 1, 2}};
-        MapMarkers{}.collect(empty, 0, {}, markers);
-        check(markers.empty(), "no markers before the first stage");
+        {
+            // (An online engine has to be the only one: gone before scenes().)
+            Engine empty{dw4::MountedResources{}};
+            std::vector<MapMarker> markers{{MapKind::Own, 1, 2}};
+            check(!MapMarkers{}.collect(empty, 0, {}, markers) && markers.empty(), "no markers before the first stage");
+            check(!map_scene(empty) && !boss_bar(empty), "no scene and no boss before the first stage");
+        }
         std::string data = argc > 1 ? argv[1] : "";
         if (data.empty())
             if (const char* path = std::getenv("DW4_TEST_DATA")) data = path;
-        if (!data.empty() && std::filesystem::exists(data)) stages(data);
-        else std::cout << "Map stage tests skipped (no game data: DW4_TEST_DATA)\n";
+        if (!data.empty() && std::filesystem::exists(data)) {
+            stages(data);
+            scenes(data);
+        } else std::cout << "Map stage tests skipped (no game data: DW4_TEST_DATA)\n";
         std::cout << checks << " map marker checks passed\n";
         return 0;
     } catch (const std::exception& error) {

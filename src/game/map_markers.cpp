@@ -66,6 +66,38 @@ std::optional<MapKind> model_kind(const Model& model, std::string_view stage,
 
 } // namespace
 
+bool map_scene(engine::Engine& engine) {
+    // (The camera of the picture: a defeated member's is a partner's.)
+    if (const auto* cameras = engine.get<engine::CameraManager>(); cameras && cameras->demo_picture(engine.picture_slot())) return true;
+    const auto* layers = engine.get<engine::LayerManager>();
+    if (!layers) return false;
+    // Offline and in the instance's scenes the layer switch itself, in an own
+    // talk or window online this member's own filter of the picture.
+    std::vector<const engine::Node*> left_out;
+    engine.picture_hidden_roots(left_out);
+    for (const char* name : {"WN00", "WN01"}) {
+        const auto* group = layers->group(name);
+        if (group && (!layers->shown(name) || std::find(left_out.begin(), left_out.end(), group) != left_out.end())) return true;
+    }
+    return false;
+}
+
+std::optional<HudBox> boss_bar(const engine::Engine& engine) {
+    const auto* models = engine.get<engine::ModelCtrlManager>();
+    if (!models) return {};
+    const auto* actions = engine.get<engine::ActionManager>();
+    for (const auto& model : models->rams()) {
+        // (SQ_CLOSE: the bar goes, whatever is still drawn of its fade.)
+        if (!model->generated || !model->node || !model->info_name.starts_with("i_bosshp") || model->seq_name.starts_with("SQ_CLOSE") ||
+            (actions && !actions->drawn(model->node))) continue;
+        // Its scripts place the middle, X right and Y up from the picture's
+        // centre (V<0,205,0>). The bar with its lines is 460 x 10 there.
+        const float x = 320.0f + model->node->matrix(3, 0), y = 240.0f - model->node->matrix(3, 1);
+        if (finite(x, y)) return HudBox{x - 231.0f, y - 6.0f, x + 231.0f, y + 6.0f};
+    }
+    return {};
+}
+
 // Like the Live Map exporter, recognize both floor triggers and hit scripts
 // that change stage. This identifies the door, not whether a story flag
 // currently lets the player through it. Never run a script to query a door.
@@ -97,15 +129,15 @@ void MapMarkers::read_stage(const engine::Engine& engine) {
     }
 }
 
-void MapMarkers::collect(const engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
-                         std::vector<MapMarker>& out) {
+std::optional<MapPlace> MapMarkers::collect(const engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
+                                            std::vector<MapMarker>& out) {
     out.clear();
     const auto& stage = engine.stage_name();
     if (engine.loading() || !engine.presenting() || !engine.stage_active() || engine.rebooting() || stage.empty() ||
-        is_menu_stage(stage)) return;
+        is_menu_stage(stage)) return {};
     const auto* sys = engine.get<engine::GameSystem>();
     const auto* models = engine.get<engine::ModelCtrlManager>();
-    if (!sys || !models) return;
+    if (!sys || !models) return {};
     const auto player = [&](int slot) -> std::optional<MapMarker> {
         if (slot < 0 || slot >= 4 || !sys->players[std::size_t(slot)].joined) return {};
         const auto* model = models->player(slot);
@@ -115,7 +147,18 @@ void MapMarkers::collect(const engine::Engine& engine, int own_slot, std::span<c
         return marker;
     };
     const auto own = player(own_slot);
-    if (!own) return;
+    auto followed = own;
+    if (!followed) {
+        // Defeated (the capsule is out): online the picture shows the nearest
+        // partner's camera, on one screen the others play on. With nobody
+        // left the stage's game over runs.
+        if (own_slot < 0 || own_slot >= 4) return {};
+        const auto& self = sys->players[std::size_t(own_slot)];
+        if (!self.joined || self.hp > 0) return {};
+        followed = player(engine.picture_slot());
+        for (int slot = 0; slot < 4 && !followed; ++slot) followed = player(slot);
+        if (!followed) return {};
+    }
     const auto* snapshot = engine.stage_snapshot();
     if (stage_ != stage || serial_ != (snapshot ? snapshot->serial : 0)) read_stage(engine);
 
@@ -141,7 +184,8 @@ void MapMarkers::collect(const engine::Engine& engine, int own_slot, std::span<c
     for (int slot = 0; slot < 4; ++slot)
         if (slot != own_slot)
             if (const auto other = player(slot)) out.push_back(*other);
-    out.push_back(*own);
+    if (own) out.push_back(*own);
+    return MapPlace{followed->x, followed->z};
 }
 
 } // namespace dw4::game

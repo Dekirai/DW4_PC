@@ -1,8 +1,10 @@
 #pragma once
 
+#include "map_markers.hpp"
 #include "dw4/engine/collision.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -27,6 +29,9 @@ struct MapView {
 };
 
 // Coordinates in the game's drawable viewport, origin at its upper left.
-MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit);
+// The map stands in the upper right corner, or right below keep_clear where
+// it would cover that part of the HUD.
+MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
+                 const std::optional<HudBox>& keep_clear = {});
 
 } // namespace dw4::game

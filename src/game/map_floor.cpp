@@ -110,12 +110,22 @@ MapFloor build_map_floor(std::span<const engine::CollisionTriangle> triangles, c
     return f;
 }
 
-MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit) {
+MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
+                 const std::optional<HudBox>& keep_clear) {
     const float unit = std::min(width, height);
     const float margin = std::round(unit * 0.022f);
     const float side = std::round(unit * 0.0032f * std::clamp(size, 60, 160));
     const float span = 44000.0f / std::clamp(zoom, 50, 250);
     MapView view{width - margin - side, margin, side, side / span, player_x, player_z};
+    if (keep_clear) {
+        // The HUD stays 4:3 in the middle of a wider viewport.
+        const float pixel = std::min(width / 640.0f, height / 480.0f);
+        const float x = (width - 640.0f * pixel) * 0.5f, y = (height - 480.0f * pixel) * 0.5f;
+        const float bottom = y + keep_clear->bottom * pixel;
+        if (view.left < x + keep_clear->right * pixel && view.left + side > x + keep_clear->left * pixel && view.top < bottom &&
+            view.top + side > y + keep_clear->top * pixel)
+            view.top = std::ceil(bottom + margin);
+    }
     if (fit && floor.extent() > 0) {
         view.x = floor.x + float(floor.width) * 0.5f / floor.density;
         view.z = floor.z + float(floor.height) * 0.5f / floor.density;

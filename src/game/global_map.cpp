@@ -185,19 +185,19 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
     hide();
     if (!options.enabled || viewport.width <= 0 || viewport.height <= 0 || !engine.presenting() || engine.loading()) return;
     // A lift or door can have demo work while the player still controls
-    // their character. Only hide for an actual input or window lock.
-    if (OverheadLabels::window_open(engine)) return;
-    reader_.collect(engine, own_slot, remote, markers_);
-    if (markers_.empty()) return;
+    // their character. Only hide for an actual input or window lock, and
+    // while a talk or a scene has the picture.
+    if (OverheadLabels::window_open(engine) || map_scene(engine)) return;
+    const auto centre = reader_.collect(engine, own_slot, remote, markers_);
+    if (!centre) return;
     upload(engine);
     if (!built_ || !texture_ || floor_.pixels.empty()) return;
-    const auto& own = markers_.back();
     // Viewport is bottom-up in framebuffer pixels. ImGui is top-down in
     // logical points. Use the actual 3D viewport, including letterboxing.
     const auto dpi = ImGui::GetIO().DisplayFramebufferScale;
     if (dpi.x <= 0 || dpi.y <= 0) return;
     auto v = map_view(float(viewport.width) / dpi.x, float(viewport.height) / dpi.y,
-                      own.x, own.z, floor_, options.size, options.zoom, options.fit);
+                      centre->x, centre->z, floor_, options.size, options.zoom, options.fit, boss_bar(engine));
     v.left += float(viewport.x) / dpi.x;
     v.top += float(window_height - viewport.y - viewport.height) / dpi.y;
     if (v.side < 16) return;
