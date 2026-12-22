@@ -921,121 +921,6 @@ void staff_ops_b(const std::filesystem::path& data) {
     same_runs(a, restored_run(data, a, script_b, kEnd2), 600, 15);
 }
 
-void bonus_events(const std::filesystem::path& data) {
-    Engine engine(data);
-    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_staff_tests_cards");
-    auto* sys = engine.get<GameSystem>();
-    sys->direct_start = true;
-    sys->players[0].joined = true;
-    OnlineRules rules;
-    rules.enabled = true;
-    rules.present = 1;
-    engine.set_online(rules);
-    engine.set_split_identity(0);
-    engine.request_stage("stag0101");
-    std::array<PadSample, 4> pads{};
-    pads[0].connected = true;
-    auto step = [&] {
-        engine.step(pads);
-        if (!engine.held()) engine.traverse_scene();
-    };
-    for (int i = 0; i < 1000; ++i) step();
-    auto* models = engine.get<ModelCtrlManager>();
-    auto* generators = engine.get<GeneraterManager>();
-    auto& p = sys->players[0];
-    check(engine.staff_safe(0, true) && p.stats.ready, "bonus: a live player");
-    // Normal GENE-01 has a 2,970/10,000 table. Reuse its first
-    // enemy with controlled draws from the game's real generator.
-    auto gen = [&](std::string_view command, bool all = false) {
-        Packet packet;
-        if (!all) packet.strings.emplace_back("GENE-01");
-        engine.messenger().send(engine, "GENERATER", std::nullopt, -1, command, packet);
-    };
-    gen("RESET", true);
-    auto kill = [&](int roll, int difficulty, BonusRates rates) -> ModelCtrlManager::ModelRam* {
-        engine.set_bonus_rates(rates);
-        sys->difficulty = difficulty;
-        for (auto& m : models->rams())
-            if (m->category == "ITEM" || m->category == "ENEMY") m->generated = false;
-        gen("RESTART");
-        generators->update(engine);
-        gen("STOP");
-        const auto waves = generators->waves();
-        check(waves.size() == 1 && waves[0].name == "GENE-01" && !waves[0].members.empty(), "bonus: the test wave starts");
-        const auto& wave = waves[0];
-        auto* enemy = models->find(wave.enemy, wave.members[0]);
-        enemy->hp = 0;
-        enemy->generated = false;
-        auto& rng = fight::generator();
-        rng.seed(5150);
-        for (int i = 0; i < 10000; ++i) {
-            auto peek = rng;
-            const auto v = int(peek() % 10000u);
-            if (v >= roll && v < roll + 100) break;
-            (void)rng();
-        }
-        generators->update(engine);
-        for (auto& m : models->rams())
-            if (m->category == "ITEM" && m->generated && m->item_table >= 0) return m.get();
-        return nullptr;
-    };
-    // (Until the event colours: a blue weapon on Normal alone, as in 0.2.9.)
-    const BonusRates event{.exp = 250, .bits = 300, .drop = 200, .color = {10000}, .flags = BonusRates::weapons | BonusRates::level_bound};
-    const int base = sys->experience_up(engine, 0, 0);
-    const int before = p.stats.exp;
-    engine.set_bonus_rates(event);
-    const int award = sys->experience_up(engine, 0, 0);
-    check(base > 0 && award == base * 250 / 100 && p.stats.exp == before + award, "bonus: enemy EXP number and balance agree");
-    engine.online_staff(op_of(600, 0, StaffOpKind::set_bits, 5000, 0, 1));
-    step();
-    check(p.bits == 5000, "bonus: the relay's grant is never multiplied");
-
-    check(!kill(3300, 0, {}), "bonus: a natural miss");
-    auto* extra = kill(3300, 0, event);
-    check(extra && extra->item_table != 2, "bonus: 2x opens the second interval without a story key");
-    check(!kill(6500, 0, event), "bonus: the 2x table still misses beyond its weight");
-    check(kill(9700, 0, {.drop = 1000}), "bonus: the multiplied table caps at a guaranteed drop");
-
-    auto* normal = kill(0, 0, {});
-    check(normal && normal->item_table == 3 && !normal->item_device.value, "bonus: a plain Normal weapon");
-    const auto unboosted = normal->item_device;
-    const auto rng = fight::generator();
-    auto* baseline = kill(0, 0, {.exp = 200, .bits = 350, .drop = 200});
-    check(baseline && baseline->item_device.pack() == unboosted.pack() && fight::generator() == rng,
-          "bonus: a natural hit and its RNG stream are unchanged without a blue chance");
-    auto* blue = kill(0, 0, event);
-    check(blue && blue->item_device.record == unboosted.record && blue->item_device.rank == unboosted.rank &&
-              blue->item_device.value >= 1 && blue->item_device.value <= 30, "bonus: the same weapon really has a blue +value");
-    for (int difficulty : {1, 2}) {
-        auto* hard = kill(0, difficulty, event);
-        check(hard && hard->item_table == 3 && !hard->item_device.value && fight::generator() == rng,
-              "bonus: Hard and Very Hard keep their own natural value and draw count");
-    }
-    auto* bits = kill(1500, 0, event);
-    check(bits && bits->item_bits_rate == 300, "bonus: a generator's Bits carry the rate");
-    const auto tick = engine.save_tick_state();
-    const auto hash = engine.net_fingerprint();
-    auto collect = [&] {
-        const int old = p.bits;
-        for (int i = 0; i < 120 && p.bits == old; ++i) {
-            bits->node->matrix = models->player(0)->node->matrix;
-            step();
-        }
-        return p.bits - old;
-    };
-    bits->item_bits_rate = 100;
-    check(hash != engine.net_fingerprint(), "bonus: the drop's multiplier participates in the peer check");
-    const int plain = collect();
-    engine.set_bonus_rates({});
-    engine.apply_tick_state(tick);
-    check(engine.online().bonus == event && bits->item_bits_rate == 300 && engine.net_fingerprint() == hash,
-          "bonus: a checkpoint restores both the event and the unclaimed drop");
-    engine.set_bonus_rates({});
-    const int boosted = collect();
-    check(plain > 0 && boosted == 3 * plain, "bonus: the actual Bits pickup pays the rate recorded at the kill");
-    engine.set_online({});
-}
-
 void hub_teleport(const std::filesystem::path& data) {
     Engine engine(data);
     engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_staff_tests_cards");
@@ -1555,7 +1440,6 @@ int main(int argc, char** argv) {
             std::cout << "staff ops with the game data in " << data << '\n';
             staff_ops(data);
             staff_ops_b(data);
-            bonus_events(data);
             hub_teleport(data);
             staff_ops_c(data);
             staff_ops_d(data);

@@ -156,6 +156,8 @@ struct Scenario {
     std::uint64_t join_at = 0;
     // One more rebuild from the first state at or after this frame (0: none).
     std::uint64_t rebuild_from = 0;
+    // An online event's rates for the whole visit (its finds draw more).
+    BonusRates event{};
     std::array<PadSample, 4> pads(std::uint64_t frame) const {
         auto out = pads_at(frame);
         if (menu_at && frame + 30 >= menu_at && frame <= menu_at + 1000) {
@@ -198,6 +200,7 @@ Engine& start(std::unique_ptr<Engine>& holder, const std::filesystem::path& data
     OnlineRules rules;
     rules.enabled = true;
     rules.present = std::uint8_t((1u << sc.players) - 1u);
+    rules.bonus = sc.event;
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.request_stage(sc.stage);
@@ -714,6 +717,10 @@ int main(int argc, char** argv) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
+                // The same under an online event: its finds draw more and are worth more, the EXP rises faster.
+                set.push_back({.stage = "dng101b1", .species = {"p_agumon", "p_vmon"}, .steps = 4000, .every = 97,
+                               .event = {.exp = 300, .bits = 200, .drop = 1000, .xdata = 250, .color = {4000, 3000, 2000}, .mods = 8000, .mods_min = 2, .party = 50,
+                                         .flags = BonusRates::weapons | BonusRates::armor}});
                 // (The rebuild of 3405: Dorumon's hit script runs 15 steps later, a chunk
                 // Girumon's shares and compiled first, at the join; lane jready's review.)
                 set.push_back({"stag0102", 3, {"p_agumon", "p_dorumon", "p_vmon"}, 4000, 61, 1600, 0, 0, 900, 3400});
