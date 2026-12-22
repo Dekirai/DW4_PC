@@ -197,8 +197,8 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    branch's worktree is followed by `git merge --ff-only <branch>` on `main`
    (never a merge commit, which would be another commit), then the tag on
    that commit, then the push; and its `dist/release/<release>/` is copied
-   to the main worktree's `dist/release/` (a later run finds the previous
-   release there, else it needs `-PreviousManifest`). The push publishes
+   to the main worktree's `dist/release/`, where the next release's run gets
+   its `manifest.json` from (below). The push publishes
    every commit between the last pushed `main` and the release commit, older
    states of files included (`git log -p origin/main..HEAD` shows them): when
    one must not become public, squash the branch before the run, since the
@@ -209,35 +209,34 @@ and `package_windows.ps1` refuses a file that names a profile folder.
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1
 
-   (`sh scripts/release.sh -DryRun` in Git Bash. From 0.2.4 on the run finds
-   the previous release in `dist/release/`: for 0.2.5 the main worktree's
-   `dist/release/0.2.4/` holds the published 0.2.4's `manifest.json`, for
-   0.2.6 its `dist/release/0.2.5/` the published 0.2.5's, for 0.2.7 its
-   `dist/release/0.2.6/` the published 0.2.6's (the server-only 0.2.6.1 has
-   none); a run in
-   a branch's worktree needs a copy of that `manifest.json` in its own
-   `dist/release/<previous release>/` (for 0.2.7 `dist/release/0.2.6/`; the
-   folder is ignored by git) or `-PreviousManifest` naming it, and
-   `-CompareWith` the previous release's zip for the file list's comparison
-   (for 0.2.7 the main worktree's
-   `dist\release\0.2.6\DW4_PC-0.2.6-windows-x64.zip`, read only). A checkout
-   whose `dist/` holds the release's server package `DW4Online-<release>.zip`
-   already is refused by the preflight (for 0.2.5 the main worktree's
-   `DW4Online-0.2.5.zip`, the server-only package that never went out): run
-   in the release branch's worktree.
-   `-PreviousProtocol 50` was for 0.2.3, the first
-   published release by this script: 0.2.1, what players had, has no
-   `manifest.json`. The run takes the newest
-   `manifest.json` there below its own release, and a manifest it finds wins
-   over `-PreviousProtocol`; a release that was never published (the
-   script's `$neverPublished` list: 0.2.2) is skipped there (the preflight's
-   *previous release* line names it), and `-PreviousManifest` may not name
-   one. So the 0.2.2 draft's folder stays where it is, in the main worktree's
-   `dist/release/`: a 0.2.3 run there or in a worktree takes no previous
-   release and protocol 50, `manifest.json`'s `previous_release` stays empty,
-   and the zip is compared with nothing unless `-CompareWith` names one, e.g.
-   the main worktree's `dist\DW4_PC-0.2.1-windows-x64.zip`, read only.) The
-   dry run prints the values and every check and builds
+   (`sh scripts/release.sh -DryRun` in Git Bash.)
+
+   **The previous release.** The run needs the `manifest.json` of the last
+   published release: what it writes for the server depends on whether this
+   server still admits that release's games (*The server values* below), and
+   its zip is what the new file list is compared with. It takes the newest
+   manifest below its own release in the `dist/release/` of the checkout it
+   runs in. A release branch's worktree has none, so name the file there:
+
+       powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousManifest <main worktree>\dist\release\<previous release>\manifest.json
+
+   (or copy it into the worktree's own `dist/release/<previous release>/`,
+   which git ignores, and pass `-CompareWith` the previous zip). The
+   preflight's *previous release* check fails without a manifest, with one of
+   a test run and with one that is older than the last published release.
+   Which release that is, it reads from the notes in `docs/changelog/`: the
+   newest below this one whose second line is neither `SERVER ONLY: ` (such a
+   release has no manifest) nor `NEVER RELEASED: `. A signed draft that never
+   goes out gets that mark and a place in the script's `$neverPublished`
+   list, as 0.2.2 did: its folder may stay in `dist/release/`, it is skipped
+   there and refused as `-PreviousManifest`. Only a `-TestSign` run does
+   without a manifest.
+
+   A checkout whose `dist/` holds the release's server package
+   `DW4Online-<release>.zip` already is refused by the preflight too: run in
+   the release branch's worktree.
+
+   The dry run prints the values and every check and builds
    nothing (it asks for no password and never opens the key). The real run
    asks for the keystore's password at its start, in the preflight (or reads
    it from the environment variable named by `-KeystorePasswordEnv`), and
@@ -256,7 +255,11 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    went from 0.2.1's protocol 50 straight to 52; for 0.2.4 section 9.6, 52 to
    53; for 0.2.5 section 9.7, 53 to 54; for 0.2.6 section 9.13, 54 to 55 with
    the migrations 0015 to 0019 and the right `DROP` once; for 0.2.7 section
-   9.15, no server update, only `Play:CurrentClientVersion`; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
+   9.15, no server update, only `Play:CurrentClientVersion`; for 0.2.8 section
+   9.16, 55 to 56 with the migrations 0020 and 0021; for 0.2.9 section 9.17,
+   56 to 57 with the migrations 0022 to 0025; for 0.2.10 section 9.18, 57 to
+   58 with 57 still admitted; for 0.3.0 section 9.19, 58 to 59 with the
+   migrations from 0026 on; the backup, `Play:MinimumProtocol` / `Play:CurrentProtocol`, the
    client versions, the server release, `/api/v1/status` checked), the server
    values of `manifest.json` into the server's `appsettings.Production.json`.
    Before the clients go out, the release APK runs on a real device (the
@@ -320,51 +323,45 @@ and `package_windows.ps1` refuses a file that names a profile folder.
 | `manifest.json` | Release number, game version, versionCode, both protocols, commit, data_hash, the packages' SHA-256 and sizes, the APK's certificate, SDK levels, permissions, the det results, the update test, the server's values, the tools' versions (format `dw4pc-release/2`) |
 | `SHA256SUMS.txt` | `sha256sum -c` lines for the players' packages, the zip and the APK (until 0.2.3's review also the server zip, which is no asset: the 0.2.2 draft's file has that third line) |
 
-**The server values** (`manifest.json` `server`): `Play:CurrentClientVersion`
-is the game's version (the game's update notice, `lobby.cpp`
-`newer_version`, stays silent while the server's value is empty),
-`Play:CurrentProtocol` and `Play:MinimumProtocol` the online protocol, and
-`Play:MinimumClientVersion` the game's version when the protocol changed
-(older clients cannot play anyway), else the previous release's value
-(`-MinimumClientVersion` overrides it). For 0.2.3 (online protocol 52, LAN
-protocol 45: the START menu's Weapon Slot is the Digi-Lab's loadout, so an
-older build reads the same input differently; `-PreviousProtocol 50`, so the
-protocol counts as changed): `Play:CurrentClientVersion` "0.48.0",
-`Play:MinimumClientVersion` "0.48.0", `Play:CurrentProtocol` 52 and
-`Play:MinimumProtocol` 52; a 0.2.1 client (0.46.0, protocol 50) gets "Update
-required" (server/DW4Online/deploy/DEPLOY.md sections 9.4 and 9.5). (The
-0.2.2 draft's values were 51, 51, 0.47.0 and 0.47.0; never on a server.) For
-0.2.4 (online protocol 53, LAN protocol 45; the previous release 0.2.3 from
-its `manifest.json`, protocol 52, so the protocol counts as changed):
-`Play:CurrentClientVersion` "0.49.0", `Play:MinimumClientVersion` "0.49.0",
-`Play:CurrentProtocol` 53 and `Play:MinimumProtocol` 53; a 0.2.3 client
-(0.48.0, protocol 52) gets "Update required" (DEPLOY.md section 9.6, with the
-way back to 0.2.3's 52, 52, "0.48.0" and "0.48.0"). For 0.2.5 (online protocol
-54, LAN protocol 46; the previous release 0.2.4 from its `manifest.json`,
-protocol 53, so the protocol counts as changed): `Play:CurrentClientVersion`
-"0.50.0", `Play:MinimumClientVersion` "0.50.0", `Play:CurrentProtocol` 54 and
-`Play:MinimumProtocol` 54; a 0.2.4 client (0.49.0, protocol 53) gets "Update
-required" (DEPLOY.md section 9.7, with the way back to 0.2.4's 53, 53,
-"0.49.0" and "0.49.0"). For 0.2.6 (online protocol 55, LAN protocol 47; the
-previous release 0.2.5 from its `manifest.json`, protocol 54, so the protocol
-counts as changed): `Play:CurrentClientVersion` "0.51.0",
-`Play:MinimumClientVersion` "0.51.0", `Play:CurrentProtocol` 55 and
-`Play:MinimumProtocol` 55; a 0.2.5 client (0.50.0, protocol 54) gets "Update
-required" (DEPLOY.md section 9.13, with the way back to 0.2.5's 54, 54,
-"0.50.0" and "0.50.0" and the restore of the backup taken before the update:
-schema 19 cannot be undone). For 0.2.7 (online protocol 55, LAN protocol 47;
-the previous release 0.2.6 from its `manifest.json`, protocol 55, so the
-protocol is unchanged): `Play:CurrentClientVersion` "0.51.1",
-`Play:MinimumClientVersion` "0.51.0" (the previous release's value),
-`Play:CurrentProtocol` 55 and `Play:MinimumProtocol` 55; a 0.2.6 client
-(0.51.0) plays on and shows "A newer version of the game is available. This
-one still works with the server." once `Play:CurrentClientVersion` is
-"0.51.1" (DEPLOY.md section 9.15; the setting alone, no server update).
+**The server values** (`manifest.json` `server`) go into the `Play` block of
+the server's `appsettings.Production.json`. The run makes them from the
+sources and the previous release's manifest:
+
+- `Play:CurrentClientVersion`: the game's version. An older admitted game
+  shows a hint that a newer one exists (`lobby.cpp`, `newer_version`; none
+  while the value is empty).
+- `Play:CurrentProtocol`: the online protocol, `kOnlineProtocol` (the server's
+  `WorldProtocol.Version`).
+- `Play:MinimumProtocol`: the oldest protocol the server still admits,
+  `WorldProtocol.MinimumVersion`. It is the online protocol itself when the
+  simulation changed, and lower when an older game may go on playing (57 for
+  0.2.10). The code never goes below it, whatever the file says.
+- `Play:MinimumClientVersion`: the previous release's value while the server
+  still admits the previous release's protocol, else the game's version
+  (`-MinimumClientVersion` overrides both).
+
+| Release | `CurrentClientVersion` | `MinimumClientVersion` | `CurrentProtocol` | `MinimumProtocol` | Update and way back (DEPLOY.md) |
+| --- | --- | --- | --- | --- | --- |
+| 0.2.3 | "0.48.0" | "0.48.0" | 52 | 52 | 9.4 and 9.5 |
+| 0.2.4 | "0.49.0" | "0.49.0" | 53 | 53 | 9.6 |
+| 0.2.5 | "0.50.0" | "0.50.0" | 54 | 54 | 9.7 |
+| 0.2.6 | "0.51.0" | "0.51.0" | 55 | 55 | 9.13 |
+| 0.2.7 | "0.51.1" | "0.51.0" | 55 | 55 | 9.15 (0.2.6 plays on) |
+| 0.2.8 | "0.52.0" | "0.52.0" | 56 | 56 | 9.16 |
+| 0.2.9 | "0.53.0" | "0.53.0" | 57 | 57 | 9.17 |
+| 0.2.10 | "0.54.0" | "0.53.0" | 58 | 57 | 9.18 (0.2.9 plays on) |
+| 0.3.0 | "0.55.0" | "0.55.0" | 59 | 59 | 9.19 |
+
+A game below either minimum gets "Update required"; one below
+`CurrentClientVersion` alone plays on with the hint. The way back to an older
+server takes that release's four values. The changelog's *Files* list
+(`CHANGELOG_<release>.txt`) says from the same values whether the server and
+the clients go together, the server comes first, or either side may
+(`Get-ServerPackageLine`, `scripts/release_notes.ps1`).
 
 **The protocol change**: the online protocol (`kOnlineProtocol`) is compared
-with the previous release's `manifest.json` (the newest in `dist/release/`
-below this release; `-PreviousManifest FILE`; for the first release by this
-script `-PreviousProtocol N`, without it the protocol counts as changed). The
+with the previous release's `manifest.json` (step 2; a `-TestSign` run
+without one counts the protocol as changed). The
 server package comes with every release: the run calls the server's own
 `deploy/publish.ps1` (its unit tests, then the self-contained publish into
 `dist/`; never uploaded or installed) and copies its zip into the release
@@ -415,7 +412,8 @@ real run):
   with `keytool` (a dry run only looks whether the keystore file is there);
 - the det gates' emulator (the AVD `-Avd`, default `dw4cux33`, or
   `-Emulator`) and `-Device`;
-- the previous release and the server package (above); the output folder must
+- the last published release's `manifest.json` (section 2, step 2) and the
+  server package (above); the output folder must
   not exist (a release is never overwritten);
 - `docs/changelog/<release>.txt` exists and its first line is
   `Changelog (<anything>) - DW4_PC <release>` (the run writes its date there).
@@ -465,8 +463,8 @@ APK, one signer whose certificate is the one in
 `android/release_certificate.txt` and none of the refused ones (EmuSaveSync's,
 the machine's debug key, any `CN=Android Debug`); `aapt2 dump badging`:
 `org.dw4pc.game`, the versionCode and versionName (the game's), minSdk 33,
-targetSdk 35, exactly the permissions `INTERNET` and `VIBRATE`, not
-debuggable, `native-code: 'arm64-v8a'` only; the APK's files:
+targetSdk 35, exactly the permissions `INTERNET`, `REQUEST_INSTALL_PACKAGES`
+and `VIBRATE`, not debuggable, `native-code: 'arm64-v8a'` only; the APK's files:
 `lib/arm64-v8a/libmain.so` and `libSDL3.so` only, assets only
 `lang/<code>/language.ini`, `textures.tsv`, `game.tsv` (the committed fan
 translation's shipped form, `Test-PackagedLanguage`; `lang/de/game.tsv` is
@@ -653,7 +651,8 @@ may name both.
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |
 | `-UpdateTest`, `-UpdateSerial` | The update install test (section 3) |
 | `-TestAbis arm64-v8a,x86_64` | (`-TestSign` only) The APK with x86_64 as well, for the update test on the x86_64 emulator: the AOSP x86_64 image `system-images;android-33;default;x86_64` has no ARM translation (`ro.product.cpu.abilist` is `x86_64`), so it cannot install an arm64-v8a-only APK |
-| `-PreviousManifest`, `-PreviousProtocol`, `-MinimumClientVersion`, `-SkipServer` | The previous release and the server (section 2; 0.2.3: `-PreviousProtocol 50`; 0.2.5: 0.2.4's `manifest.json` in `dist/release/0.2.4/`, 0.2.6: 0.2.5's in `dist/release/0.2.5/`, 0.2.7: 0.2.6's in `dist/release/0.2.6/`, found by the run, or named by `-PreviousManifest`; a release that was never published, 0.2.2, is skipped in `dist/release/` and refused as `-PreviousManifest`) |
+| `-PreviousManifest` | The last published release's `manifest.json` (default: the newest one below this release in the checkout's own `dist/release/`; a release run fails without it, section 2 step 2) |
+| `-MinimumClientVersion`, `-SkipServer` | `Play:MinimumClientVersion` by hand instead of the value of section 2; no server package |
 | `-CompareWith` | A zip or folder whose file list the new zip is compared with (default: the previous release's zip; read only) |
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |
