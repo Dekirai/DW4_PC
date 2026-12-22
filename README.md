@@ -378,10 +378,9 @@ earlier `-Package` put there that the layout no longer has
 offline and over LAN but cannot connect to the online server. Everything else:
 [docs/DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md).
 
-A release (the Windows zip, the server zip and the Android APK from one clean
-commit, with the det gates, the package checks and the signed APK) is
-`powershell -ExecutionPolicy Bypass -File scripts\release.ps1` (`-DryRun`
-first); the procedure and the release key:
+A release (the Windows zip and the Android APK from one clean commit, with the
+det gates, the package checks and the signed APK) is made by
+`scripts\release.ps1`; the commands, the procedure and the release key:
 [RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md).
 
 **Contributing:** read
@@ -390,12 +389,15 @@ first; the project's rules (English everywhere, no game data in Git, no GitHub
 Actions, local validation) are in
 [AGENTS.md](https://github.com/Dekirai/DW4_PC/blob/main/AGENTS.md).
 
+The online server is a separate project that is not public; this repository
+holds everything needed to build the game and play it offline and over LAN.
+
 ## Documentation
 
 | Document | For |
 | --- | --- |
 | [PLAYER_GUIDE.md](docs/PLAYER_GUIDE.md) | Players: settings, controls, controllers, saves, randomizer, achievements, online, mods, texture packs, command line |
-| [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md) | Developers: how the port works, building, tests, test runs, the online server |
+| [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md) | Developers: how the port works, building, tests, test runs, the online client |
 | [ROADMAP.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/ROADMAP.md) | For developers: the acceptance gates and the plan |
 | [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md) | The save files and the GameCube save import in depth |
 | [TEXTURES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/TEXTURES.md) | Textures, graphics options, the texture pack format |
