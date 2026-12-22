@@ -2032,6 +2032,10 @@ public:
         // (8031E4C4) steps the channels, the turn and MUTEKI.
         std::optional<dw4::MotionTimer> keika;
         std::int32_t record = -1;    // GENERATE record number (enemy DATABASE row)
+        // Online: the mark of a monster the staff command /spawn made, or of
+        // a copy such a monster made of itself (online.hpp, kSpawnMarkMax).
+        // Simulation state: it decides what the monster's fall pays.
+        std::uint16_t staff_spawned{};
         std::optional<NodeTimer> attack_delay; // player: the named RAM timer "ATDELAY"
         int combo_phase{};           // player work +128
         bool combo_released{};       // player work +12C

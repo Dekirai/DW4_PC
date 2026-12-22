@@ -268,6 +268,11 @@ if(BUILD_TESTING)
   add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
   target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
   add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
+  # The staff command /spawn (op 18): its monster list against data/online/spawn_monsters.txt and the numbers of the op.
+  add_executable(dw4_online_spawn_tests tests/online_spawn_tests.cpp)
+  target_link_libraries(dw4_online_spawn_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
   # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)

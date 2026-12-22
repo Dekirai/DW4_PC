@@ -78,7 +78,7 @@ StaffDone hub_teleport(Engine& engine, const StaffOp& op) {
 }
 
 const char* result_name(std::uint8_t result) {
-    static const char* names[] = {"?", "applied", "full", "invalid", "expired", "moved", "no_space", "not_alone", "gone"};
+    static const char* names[] = {"?", "applied", "full", "invalid", "expired", "moved", "no_space", "not_alone", "gone", "not_here"};
     return result < std::size(names) ? names[result] : "?";
 }
 

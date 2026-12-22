@@ -663,6 +663,17 @@ public:
     // MDLaddHp and poison (God).
     bool one_hit_for(int slot) const;
     bool god_for(int slot) const;
+    // The staff command /spawn (op 18, online_spawn.cpp), from shared state
+    // only: the same on every engine of a stage group. The monsters this
+    // stage can show, bit i for kSpawnModels[i] (0: none, also in a hub or UI
+    // stage and in the stages /spawn refuses).
+    std::uint32_t spawnable_monsters() const;
+    // The enemy row a spawned one gets here (its strength), -1 for none.
+    int spawn_record(int monster) const;
+    // Whether a boss of the stage stands: no new ones, the spawned ones go.
+    bool spawn_boss_here() const;
+    // The spawned monsters that are generated, their copies included.
+    int spawned_monsters() const;
     // Round I1a (docs/SEAMLESS.md 19.6.5): HOME, before a step (a stamped
     // event, at a membership-safe step): exactly the present slots of `mask`
     // take the home departure, defeated or not: the gate disc's records
@@ -1490,6 +1501,11 @@ private:
     // first step), on every engine alike.
     void staff_alone_rule();
     StaffDone run_staff_op(const StaffOp& op);
+    // /spawn (online_spawn.cpp): op 18's effect, and at the start of every
+    // online step, before the ops, the end of the spawned monsters that must
+    // not stay (a boss stands; too long in the air).
+    StaffDone run_spawn_op(const StaffOp& op);
+    void staff_monster_rule();
     void finish_staff(int slot, const StaffDone& done);
     void drop_staff(int slot);
     void end_exact_teleports(int target);
