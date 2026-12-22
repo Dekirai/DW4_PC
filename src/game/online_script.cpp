@@ -68,6 +68,14 @@ bool defeated(engine::Engine& engine, int slot) {
     return sys && sys->players[std::size_t(slot & 3)].hp <= 0;
 }
 
+// The weapons, Cores and Boards in this member's Device Folder.
+int equipment_held(engine::Engine& engine, int slot) {
+    const auto* sys = engine.get<engine::GameSystem>();
+    if (!sys) return 0;
+    const auto& devices = sys->players[std::size_t(slot & 3)].devices;
+    return int(std::count_if(devices.begin(), devices.end(), [](const engine::ItemDevice& d) { return d.type <= 2; }));
+}
+
 bool playing(engine::Engine& engine, const OnlineScriptFacts& facts) {
     return engine.presenting() && !engine.loading() && (facts.mode == "solo" || facts.mode == "sealed" || facts.mode == "offline");
 }
@@ -105,7 +113,8 @@ bool OnlineScript::known_action(std::string_view name) {
     static constexpr std::string_view names[] = {"campaign", "errand", "idle", "talk",   "gate",   "goto", "route", "follow", "mat",
                                                  "explore",  "fight",  "wander", "die", "hold", "press", "mash", "giveup", "disk", "log",
                                                  "menu",     "browse", "talkto", "shot", "depart", "remove", "report", "chat",
-                                                 "type",     "party",    "setflag",  "goalong", "cancelgo", "closeoffer", "testhook", "goback", "shop"};
+                                                 "type",     "party",    "setflag",  "goalong", "cancelgo", "closeoffer", "testhook", "goback", "shop",
+                                                 "loot"};
     return std::find(std::begin(names), std::end(names), name) != std::end(names);
 }
 
@@ -115,7 +124,7 @@ bool OnlineScript::known_condition(std::string_view key) {
                                                  "asking", "asked",  "partnerdead", "apart", "near", "stagechange", "level",
                                                  "menu",  "menus",   "talking", "scenes", "lost", "enemy", "ghosts",
                                                  "figures", "members", "offers", "notices", "go", "offerstage", "goback", "follow", "waited",
-                                                 "window"};
+                                                 "window", "found", "xdata"};
     if (key.starts_with("onmat:") || key.starts_with("onme:") || key.starts_with("offme:")) return key.find(':') + 1 < key.size();
     if (key.starts_with("flag:")) return key.size() > 5 && key.find_first_not_of("0123456789", 5) == std::string_view::npos;
     if (key.starts_with("roomflag:")) return key.size() > 9 && key.find_first_not_of("0123456789", 9) == std::string_view::npos;
@@ -319,6 +328,11 @@ bool OnlineScript::holds(engine::Engine& engine, const OnlineScriptFacts& facts,
         const auto* sys = engine.get<engine::GameSystem>();
         return playing(engine, facts) && sys && compare(sys->players[std::size_t(facts.own_slot & 3)].stats.level);
     }
+    if (c.key == "found") return playing(engine, facts) && compare(equipment_held(engine, facts.own_slot) - step_equipment_);
+    if (c.key == "xdata") {
+        const auto* sys = engine.get<engine::GameSystem>();
+        return playing(engine, facts) && sys && compare(sys->players[std::size_t(facts.own_slot & 3)].xdata);
+    }
     if (c.key == "prompt") return compare(engine.exit_prompt().active ? 1 : 0);
     if (c.key == "asking") return compare(engine.exit_prompt().active ? engine.exit_prompt().asking : -1);
     if (c.key.rfind("onmat:", 0) == 0) {
@@ -373,9 +387,11 @@ bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManage
         return false;
     }
     // A route over the stage collision (as SEEK mat: in game_main), replanned
-    // when the goal moves, every three seconds or when it is used up.
+    // when the goal moves, every three seconds or when it is used up (no way at
+    // all is not looked for again before that: such a search takes a second).
     if (auto* hitland = engine.get<engine::HitLandManager>();
-        hitland && flat(goal, me) > 20.0f && (flat(goal, route_goal_) > 15.0f || frame - route_frame_ > 180 || route_next_ >= route_.size())) {
+        hitland && flat(goal, me) > 20.0f && (flat(goal, route_goal_) > 15.0f || frame - route_frame_ > 180 ||
+                                       (route_next_ >= route_.size() && !route_.empty()))) {
         const WithoutLimitCircle without_limit(*hitland);
         route_ = find_walk_path(hitland->world(), me, goal, hitland->delivery_flags(player.info_name, player.index));
         route_next_ = 0;
@@ -844,8 +860,32 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         if (centre) walk_to(engine, *me, centre->x, centre->z, 2.0f, frame, out, flat(*centre, position(*me)) < 120.0f);
         return out;
     }
-    if (step.action == "fight" || step.action == "wander") {
-        const bool wander = step.action == "wander";
+    if (step.action == "loot" && control && !nearest_enemy(position(*me).x, position(*me).z, 15.0f)) {
+        // The nearest drop within reach, unless an enemy is close (wander's
+        // part below). A drop's class shows its label to the player within 8
+        // units; A then picks a device up (ModelCtrlManager::pick_item).
+        const engine::ModelCtrlManager::ModelRam* drop = nullptr;
+        float best = 60.0f;
+        std::erase_if(loot_left_, [&](const void* left) {
+            return std::none_of(models->rams().begin(), models->rams().end(), [&](const auto& m) { return m.get() == left && m->generated; });
+        });
+        for (const auto& m : models->rams()) {
+            if (!m->generated || !m->node || m->category != "ITEM" || m->item_table < 0) continue;
+            if (std::find(loot_left_.begin(), loot_left_.end(), m.get()) != loot_left_.end()) continue;
+            if (const float d = flat(position(*m), position(*me)); d < best) best = d, drop = m.get();
+        }
+        if (drop != loot_) loot_ = drop, loot_frame_ = frame;
+        if (drop && frame - loot_frame_ > 600) loot_left_.push_back(drop);
+        else if (drop) {
+            const auto at = position(*drop);
+            if (best > 4.0f) walk_to(engine, *me, at.x, at.z, 3.0f, frame, out);
+            if (best > 20.0f && route_.empty()) loot_left_.push_back(drop); // (behind a wall)
+            if (best < 8.0f && frame % 20 < 3) out.buttons |= dw4::pad_button::a;
+            return out;
+        }
+    }
+    if (step.action == "fight" || step.action == "wander" || step.action == "loot") {
+        const bool wander = step.action != "fight";
         const float cx = arg(0), cz = arg(1), r = arg(2);
         const auto* enemy = nearest_enemy(wander ? position(*me).x : cx, wander ? position(*me).z : cz, wander ? 25.0f : r);
         if (enemy && control) {
@@ -981,6 +1021,11 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             op_sent_ = false;
             flag_set_ = false;
             step_reached_ = false;
+            loot_ = nullptr;
+            loot_left_.clear();
+            // (loot steps in a row count their finds together: one walks from place to place)
+            if (cursor_ == 0 || step.action != "loot" || steps_[cursor_ - 1].action != "loot")
+                step_equipment_ = equipment_held(engine, facts.own_slot);
             step_stage_ = stage;
             failed_ = false;
             route_goal_ = {1e9f, 0, 1e9f};

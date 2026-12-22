@@ -1,6 +1,8 @@
+#include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 
 namespace dw4::engine {
@@ -143,6 +145,54 @@ ItemDevice roll_item_device(int table, int record, int level) {
     return device;
 }
 
+namespace {
+// The +values of device_color's five colours, blue to purple.
+struct ColorBand {
+    int low, high;
+};
+constexpr std::array<ColorBand, 5> kColorBands{{{1, 30}, {31, 100}, {101, 500}, {501, 999}, {1000, 1000}}};
+
+// Bound to the level, an event gives at most what the game's own roll can:
+// one above player 1's level (roll_value). A colour that starts higher is out
+// of reach and gives nothing, never a lower colour instead.
+void raise_value(ItemDevice& device, const ColorBand& band, bool bound, int level) {
+    const int top = bound ? std::min(band.high, level + 1) : band.high;
+    if (top < band.low) return;
+    const int value = band.low + int(fight::random() % std::uint32_t(top - band.low + 1));
+    device.value = std::max(device.value, value);
+}
+
+// The number of Mods by the loot boxes' shares, from the event's minimum up.
+void raise_mods(ItemDevice& device, int least) {
+    const auto& shares = kLootOdds.mods;
+    int all = 0;
+    for (auto mods = std::size_t(least); mods < shares.size(); ++mods) all += shares[mods];
+    int roll = int(fight::random() % std::uint32_t(all));
+    auto mods = std::size_t(least);
+    while (roll >= shares[mods]) roll -= shares[mods++];
+    device.rank = std::max(device.rank, int(mods));
+}
+} // namespace
+
+void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates) {
+    if (!GameSystem::cheat_device_valid(engine, device)) return;
+    const auto* sys = engine.get<GameSystem>();
+    const int level = sys ? std::max(1, sys->players[0].stats.level) : 1;
+    const bool armor = device.type == 1 || device.type == 2; // a Core or a Board
+    if (rates.colors() && ((device.type == 0 && (rates.flags & BonusRates::weapons)) || (armor && (rates.flags & BonusRates::armor)))) {
+        // One draw for all five: a find has one colour, each with its own chance.
+        int roll = int(fight::random() % 10000u);
+        for (std::size_t color = 0; color < kColorBands.size(); ++color) {
+            if (roll < rates.color[color]) {
+                raise_value(device, kColorBands[color], rates.flags & BonusRates::level_bound, level);
+                break;
+            }
+            roll -= rates.color[color];
+        }
+    }
+    if (rates.mods && device.type <= 1 && fight::random() % 10000u < rates.mods) raise_mods(device, rates.mods_min);
+}
+
 // KIND_ITEM (803AB5AC, vtable +A0): the class update the control step
 // 80309168 runs only while the sequence has a CTRL mode and _isOnCtrl is set
 // (0x8030918C; the drop items' SQ_ENT2, SQ_WAIT and SQ_BODING have "isLive",
@@ -202,6 +252,13 @@ void ModelCtrlManager::update_item(Engine& engine, ModelRam& ram) {
         return;
     }
     if (record <= 3) {
+        // The rate of the drop, as with Bits. The picture below is a fixed
+        // one (+5, +20, +100): the host shows the raised amount.
+        if (engine.online().enabled && ram.item_bits_rate != 100) {
+            const int shown = up;
+            up = up * ram.item_bits_rate / 100;
+            if (up != shown) engine.port_event({PortEvent::Kind::xdata_bonus, nearest, up, shown, {}}); // observe-only
+        }
         slot.xdata += up;
     } else if (record <= 25) {
         // Record pairs map to UPCNT slots; the MMP ups land on slot 0 as well.

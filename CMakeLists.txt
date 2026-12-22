@@ -268,6 +268,10 @@ if(BUILD_TESTING)
   add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
   target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
   add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
+  # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
+  add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
+  target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)
+  add_test(NAME online_event COMMAND dw4_online_event_tests "${DW4_TEST_DATA}")
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)

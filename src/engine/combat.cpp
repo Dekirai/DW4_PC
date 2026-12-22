@@ -1095,11 +1095,20 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
         // Rebalancing option: the EXP rate.
         if (engine.cheats().exp_rate != 100) exp = int(std::int64_t(exp) * engine.cheats().exp_rate / 100);
         // Multiply the actual award after the original party split and
-        // equipment bonuses. The killer's number uses the same amount.
-        if (const auto& rules = engine.online(); rules.enabled && rules.bonus.exp != 100)
-            exp = int(std::int64_t(exp) * rules.bonus.exp / 100);
+        // equipment bonuses. The killer's number uses the same amount. The
+        // party's part counts everybody in the stage, as the split above.
+        if (const auto& rules = engine.online(); rules.enabled) {
+            const int rate = std::min(1000, rules.bonus.exp * (100 + rules.bonus.party * (joined - 1)) / 100);
+            if (rate != 100) exp = int(std::int64_t(exp) * rate / 100);
+        }
         if (slot == killer) killer_gain = exp;
         stats.exp += exp;
+        // (DW4_TRACE_EXP: what tools/online_test computes an event's EXP from.)
+        static const bool traced = std::getenv("DW4_TRACE_EXP") != nullptr;
+        if (traced)
+            engine.log("exp slot " + std::to_string(slot) + " killer " + std::to_string(killer) + " base " + std::to_string(enemy_exp) + " up " +
+                       std::to_string(stats.exp_rate) + " party " + std::to_string(joined) + " gain " + std::to_string(exp) + " total " +
+                       std::to_string(stats.exp));
         apply_level_ups(engine, slot);
     }
     return killer_gain;
