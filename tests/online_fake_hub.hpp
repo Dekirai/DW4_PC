@@ -123,7 +123,18 @@ public:
     // (A fork this step, not yet reported, and a GO's departure on its way are
     // not safe, as Engine::membership_safe's pending fork and the departure's
     // fade: the membership events behind a GO wait, 6.5.)
-    bool membership_safe() const override { return !pending_ && prompt_owner_ < 0 && test_busy <= 0 && !split_ && go_at_ == 0; }
+    bool membership_safe() const override {
+        return !pending_ && prompt_owner_ < 0 && test_busy <= 0 && !split_ && go_at_ == 0 && status_depth_ == 0 && !shop_open;
+    }
+    // Protocol 58: the lone member's START window (the original shared one):
+    // with status_pages > 0 a START press opens it that many pages deep, each
+    // B press leaves one; open, it holds the membership steps. shop_open:
+    // another program of the shared window, which menu_yield leaves alone.
+    int status_pages = 0, status_depth_ = 0;
+    std::uint32_t status_previous_ = 0;
+    bool shop_open = false;
+    int status_opens = 0;
+    bool shared_status_open() const override { return status_depth_ > 0; }
     bool joinable(w::NotJoinable& reason) const override {
         if (is_hub_stage(stage_)) {
             reason = w::NotJoinable::hub;
@@ -133,7 +144,7 @@ public:
             reason = w::NotJoinable::loading;
             return false;
         }
-        if (prompt_owner_ >= 0) {
+        if (prompt_owner_ >= 0 || status_depth_ > 0 || shop_open) {
             reason = w::NotJoinable::menu;
             return false;
         }
@@ -243,6 +254,8 @@ public:
             ++serial_;
             frame_ = 0;
             prompt_owner_ = -1;
+            status_depth_ = 0;
+            status_previous_ = 0;
             leaving_ = 0;
             if (barrier_) {
                 // The story first (8.5; round I1a: merged, or replaced at the
@@ -309,6 +322,18 @@ public:
                 state_ = mix(state_, 0x6100 + std::uint64_t(reader));
             }
         }
+        if (status_pages > 0 && std::popcount(unsigned(present_)) == 1) {
+            const std::uint32_t held = masked[std::size_t(std::countr_zero(unsigned(present_)))].buttons;
+            const std::uint32_t pressed = held & ~status_previous_;
+            status_previous_ = held;
+            if (status_depth_ == 0 && (pressed & dw4::pad_button::start)) {
+                status_depth_ = status_pages;
+                ++status_opens;
+                state_ = mix(state_, 0xC000);
+            } else if (status_depth_ > 0 && (pressed & dw4::pad_button::b)) {
+                state_ = mix(state_, 0xC100 + std::uint64_t(--status_depth_));
+            }
+        }
         const int lead = present_ ? std::countr_zero(unsigned(present_)) : 0;
         // (The first ticks of a visit take no exit: a sealed start repeats the
         // barrier tick's pad for its first d ticks, as the transition steps.)
@@ -351,6 +376,8 @@ public:
         barrier_.reset();
         split_.reset();
         prompt_owner_ = -1;
+        status_depth_ = 0;
+        status_previous_ = 0;
         leaving_ = 0;
         take_load_snapshot();
         ++restores;
@@ -756,6 +783,7 @@ public:
     int story_wait = 0;      // the next STORY frames are answered "wait" for every key (a visit too young, 8.7)
     int story_queued = 0;    // the next STORY frames are answered "queued" for every key (earned, merged later; round G-core)
     int stories = 0, story_acks = 0;
+    std::string refuse_hello; // the answer to every HELLO ("ERR ticket\n"; empty: OK)
     // Round I1a: every BARRIER_OK passes shape_ok (a test makes it a world
     // decision: wid, host, arrival, owner, story mode, settings, redirect).
     std::function<void(std::uint32_t member, w::BarrierOk&)> shape_ok;
@@ -925,6 +953,10 @@ public:
                         continue;
                     }
                     const auto hello = w::parse_hello(c->line);
+                    if (hello && !refuse_hello.empty()) {
+                        c->outbound.emplace_back(now + latency, std::vector<std::uint8_t>(refuse_hello.begin(), refuse_hello.end()));
+                        continue;
+                    }
                     const std::string answer = hello ? "OK " + std::to_string(c->member) + " 1000\n" : "ERR protocol\n";
                     c->outbound.emplace_back(now + latency, std::vector<std::uint8_t>(answer.begin(), answer.end()));
                     c->hello = hello.has_value();
@@ -1504,6 +1536,7 @@ public:
                     ok.slot_map[std::size_t(om.old_slot)] = 0;
                     ok.mode = w::Mode::solo;
                     ok.notice = w::Notice::hold_expired;
+                    if (shape_ok) shape_ok(obs, ok);
                     send(obs, w::Type::barrier_ok, w::encode(ok), now);
                     om.inst = own.id;
                     om.slot = 0;

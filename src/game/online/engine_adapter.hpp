@@ -44,6 +44,10 @@ struct EngineHooks {
     std::function<bool()> busy;
 };
 
+// The area (1 to 4) a stage of the fields and dungeons belongs to; 0 for
+// anything else ("Player", "GateOff", the lobby).
+int gate_area(std::string_view stage);
+
 class GameEngineLink final : public EngineLink {
 public:
     GameEngineLink(EngineHooks hooks, RoomSettings settings) : hooks_(std::move(hooks)), settings_(settings) {}
@@ -66,6 +70,7 @@ public:
     std::uint64_t session_context_hash() const override;
     std::uint8_t alive_mask() const override;
     std::uint8_t present_mask() const override;
+    bool shared_status_open() const override;
     std::vector<std::uint8_t> carry(int slot) const override;
     std::optional<SplitInfo> take_split() override;
     std::optional<HeadingInfo> take_heading() override;

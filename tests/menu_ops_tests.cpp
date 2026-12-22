@@ -96,6 +96,7 @@ void ops_match_direct_assignment() {
     same("achievements", [](ops::Target t) { ops::set_achievements(t, false); }, [](Settings& s) { s.achievements = false; });
     same("popups", [](ops::Target t) { ops::set_achievement_popups(t, false); }, [](Settings& s) { s.achievement_popups = false; });
     same("net indicator", [](ops::Target t) { ops::set_net_indicator(t, false); }, [](Settings& s) { s.net_indicator = false; });
+    same("follow popup", [](ops::Target t) { ops::set_follow_popup(t, false); }, [](Settings& s) { s.follow_popup = false; });
     same("chat box", [](ops::Target t) { ops::set_chat_box(t, "whispers"); }, [](Settings& s) { s.chat_box = "whispers"; });
     same("chat box unknown", [](ops::Target t) { ops::set_chat_box(t, "loud"); }, [](Settings& s) { s.chat_box = "on"; });
     same("chat box auto", [](ops::Target t) { ops::set_chat_box(t, "auto"); }, [](Settings& s) { s.chat_box = "auto"; });

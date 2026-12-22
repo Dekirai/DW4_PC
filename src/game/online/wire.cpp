@@ -43,6 +43,7 @@ const char* type_name(Type type) noexcept {
     case Type::report: return "REPORT";
     case Type::party_op: return "PARTY_OP";
     case Type::party_state: return "PARTY_STATE";
+    case Type::follow: return "FOLLOW";
     case Type::plan: return "PLAN";
     case Type::choice: return "CHOICE";
     case Type::options: return "OPTIONS";
@@ -1768,12 +1769,15 @@ StaffDoneMsg decode_staff_done(std::span<const std::uint8_t> b) {
 // Release 0.2.6, the small party (PartyMessages.cs).
 namespace {
 void check_party_op(const PartyOp& m) {
-    if (std::uint8_t(m.op) < std::uint8_t(PartyOpKind::invite) || std::uint8_t(m.op) > std::uint8_t(PartyOpKind::remove))
+    // (8, the reserved gather, is refused like an unknown op.)
+    if (std::uint8_t(m.op) < std::uint8_t(PartyOpKind::invite) || std::uint8_t(m.op) > std::uint8_t(PartyOpKind::follow_moved) ||
+        std::uint8_t(m.op) == 8)
         throw WireError("unknown party op");
     if (m.name.size() > kChatNameChars) throw WireError("party name too long");
-    const bool ok = m.op == PartyOpKind::invite  ? (m.argument != 0) != !m.name.empty()
-                    : m.op == PartyOpKind::leave ? m.argument == 0 && m.name.empty()
-                                                 : m.argument != 0 && m.name.empty();
+    const bool ok = m.op == PartyOpKind::invite        ? (m.argument != 0) != !m.name.empty()
+                    : m.op == PartyOpKind::follow_join ? m.argument == 0 || m.name.empty()
+                    : m.op == PartyOpKind::leave || m.op == PartyOpKind::follow_cancel ? m.argument == 0 && m.name.empty()
+                                                                                       : m.argument != 0 && m.name.empty();
     if (!ok) throw WireError("party op fields");
 }
 void check_party_state(const PartyState& m) {
@@ -1853,6 +1857,39 @@ PartyState decode_party_state(std::span<const std::uint8_t> b) {
     m.invite_seconds = r.u8();
     r.end();
     check_party_state(m);
+    return m;
+}
+
+// Protocol 58, party follow (the server's FollowMessages).
+std::vector<std::uint8_t> encode(const Follow& m) {
+    if (m.name.size() > kChatNameBytes || m.stage.size() > kPartyStageChars) throw WireError("follow text too long");
+    Writer w;
+    w.u8(std::uint8_t(m.op));
+    w.u32(m.id);
+    w.u32(m.member);
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.u8(m.state);
+    w.u8(std::uint8_t(m.reason));
+    w.u16(m.seconds);
+    w.str8(m.name);
+    w.str8(m.stage);
+    return std::move(w.out);
+}
+Follow decode_follow(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    Follow m;
+    m.op = FollowOp(r.u8());
+    m.id = r.u32();
+    m.member = r.u32();
+    m.inst = r.u32();
+    m.visit = r.u32();
+    m.state = r.u8();
+    m.reason = FollowReason(r.u8());
+    m.seconds = r.u16();
+    m.name = r.str8(kChatNameBytes);
+    m.stage = r.str8(kPartyStageChars);
+    r.end();
     return m;
 }
 

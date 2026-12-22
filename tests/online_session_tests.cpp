@@ -729,6 +729,13 @@ void target_moves_on() {
     auto& b = world.add("lee", 2);
     b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
     check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "B waits for A's state");
+    // (The event rates of the BARRIER_OK that ends the join: the relay's own
+    // rates for the fallback's stage group, not those of the failed join.)
+    const dw4::engine::BonusRates rates{200, 150, 100, 25};
+    world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+        if (member == 2) ok.bonus = rates;
+    };
+    const auto rate_calls = b.engine.bonus_calls.size();
     const auto a_tick = a.session->tick();
     a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
         return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
@@ -738,6 +745,8 @@ void target_moves_on() {
     print_log(world.hub);
     check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1, "B alone in slot 0 of its own load");
     check(b.engine.restores >= 1 && b.session->inst() != 0, "restored from the fallback, a registered instance");
+    check(b.engine.bonus_calls.size() == rate_calls + 1 && b.engine.bonus_calls.back().second == rates,
+          "the fallback takes the event rates of its BARRIER_OK");
     world.run(2);
     check(!world.hub.instances[b.session->inst()].snapshot.empty(), "B uploaded the fallback as its instance's snapshot");
     bool notice = false;
@@ -2734,6 +2743,346 @@ void fallback_in_world() {
     }
 }
 
+// Protocol 58, party follow in the client session: the popup's life (when it
+// shows, what answers it, its clock), DEPART, the texts and the Party page's
+// greys. The relay's side is FollowTests.cs.
+void follow_session() {
+    using O = w::FollowOp;
+    using K = w::PartyOpKind;
+    using R = w::FollowReason;
+    using S = w::FollowState;
+    using P = w::PartyRow;
+    constexpr auto kA = dw4::pad_button::a, kB = dw4::pad_button::b, kDown = dw4::pad_button::down, kUp = dw4::pad_button::up;
+    World world;
+    world.hub.party_at_connect = true;
+    auto& b = world.add("lee", 2, [](SessionConfig& c) { c.area_name = [](std::string_view s) { return s == "stag0201" ? "Dry Land" : std::string(s); }; });
+    auto& s = *b.session;
+    std::uint32_t pad = 0; // the same buttons for the popup and the lobby's pad, as in the game
+    b.input = press_in({{"stagis10", 30}}, fake::kExitButton);
+    check(world.run_until(5, [&] { return b.engine.stage() == "stagml11" && s.mode() == Mode::solo && !b.engine.pending_stage(); }), "B in the lobby");
+    const w::PartyState party{77, {{258, "kim", "stag0201", 7, 5, 300, 450, P::leader | P::connected},
+                                   {2, "lee", "stagml11", 0, 3, 100, 120, P::connected | P::you},
+                                   {4, "ann", "stag0101", 9, 8, 90, 90, P::connected}}, 0, 0, "", 0, 0};
+    world.hub.send(2, w::Type::party_state, w::encode(party), world.now);
+    world.run(0.3);
+    b.input = [&](const fake::Client&) { return pad; };
+    const auto run = [&](double seconds) {
+        for (const double end = world.now + seconds; world.now < end;) {
+            s.prompt_input(pad, world.now);
+            world.run(World::kPass);
+        }
+    };
+    const auto tap = [&](std::uint32_t button) {
+        pad = button;
+        run(0.1);
+        pad = 0;
+        run(0.1);
+    };
+    std::uint32_t offer_id = 0;
+    const auto offer = [&] {
+        world.hub.send(2, w::Type::follow, w::encode(w::Follow{O::offer, ++offer_id, 258, 0, 0, 0, R::none, 20, "kim", "stag0201"}), world.now);
+        run(0.1);
+    };
+    const auto follow = [&](const w::Follow& m) {
+        world.hub.send(2, w::Type::follow, w::encode(m), world.now);
+        run(0.1);
+    };
+    const auto last_op = [&] { return world.hub.party_ops.empty() ? w::PartyOp{} : world.hub.party_ops.back().second; };
+    const auto ops = [&] { return world.hub.party_ops.size(); };
+    const std::string stayed = "kim left for Dry Land. Join any time on the Party page or with /follow.";
+
+    // It waits until the player is free: a scene, then a host menu.
+    b.engine.figure_busy = true;
+    offer();
+    run(3);
+    check(!s.follow_prompt() && ops() == 0, "follow: no popup while the player is busy");
+    b.engine.figure_busy = false;
+    s.set_follow_blocked(true);
+    run(1);
+    check(!s.follow_prompt(), "follow: no popup over a menu");
+    s.set_follow_blocked(false);
+    pad = kA; // (held from before it opens)
+    run(0.1);
+    const auto* v = s.follow_prompt();
+    check(v && v->name == "kim" && v->stage == "stag0201" && v->cursor == 0 && v->until > world.now + 19, "follow: the popup with all its seconds");
+    run(1.0);
+    check(s.follow_prompt() && ops() == 0, "follow: a held A does not answer");
+    check(!s.follow_click(true, s.follow_prompt()->shown_at + 0.4), "follow: no click in the first half second");
+    pad = 0;
+    run(0.1);
+    tap(kDown);
+    check(s.follow_prompt()->cursor == 1, "follow: Down moves to Stay");
+    tap(kUp);
+    check(s.follow_prompt()->cursor == 0, "follow: Up moves back");
+    // A menu over it: the clock stands still, the half second starts again.
+    const double left = s.follow_prompt()->until - world.now;
+    s.set_follow_blocked(true);
+    run(5);
+    check(!s.follow_prompt(), "follow: hidden under a menu");
+    s.set_follow_blocked(false);
+    run(0.1);
+    check(s.follow_prompt() && std::abs((s.follow_prompt()->until - world.now) - left) < 0.3, "follow: its clock stood still");
+    // A answers; the lobby never sees the press, until the pad was up once.
+    run(0.7);
+    pad = kA;
+    run(0.05);
+    check(!s.follow_prompt(), "follow: A closes it");
+    run(0.2);
+    check(last_op() == w::PartyOp{K::follow_yes, offer_id, ""} && ops() == 1, "follow: PARTY_OP follow_yes");
+    // The lobby's menu does not take that A (the fake gate's destination list would depart).
+    b.engine.gate_menu = true;
+    run(0.5);
+    check(b.engine.gate_confirms == 0 && b.engine.gate_menu, "follow: the answering A never reaches the lobby");
+    b.engine.gate_menu = false;
+    pad = 0;
+    run(0.2);
+    check(chat_count(s, stayed) == 0, "follow: no chat line after Follow");
+    // B stays, with the line; the time running out too.
+    offer();
+    run(0.8);
+    tap(kB);
+    check(!s.follow_prompt() && last_op() == w::PartyOp{K::follow_no, offer_id, ""} && chat_count(s, stayed) == 1, "follow: B stays");
+    offer();
+    run(20.5);
+    check(!s.follow_prompt() && last_op() == w::PartyOp{K::follow_no, offer_id, ""} && chat_count(s, stayed) == 2, "follow: 20 seconds stay");
+    // The relay closes it: no answer.
+    offer();
+    check(s.follow_prompt() != nullptr, "follow: shown again");
+    const auto before = ops();
+    follow({O::offer_closed, offer_id, 0, 0, 0, 0, R::not_out, 0, "", ""});
+    check(!s.follow_prompt() && ops() == before && chat_count(s, stayed) == 2, "follow: closed by the relay");
+    // Switched off: answered at once, with the line.
+    s.set_follow_popup(false);
+    offer();
+    run(0.2);
+    check(!s.follow_prompt() && last_op() == w::PartyOp{K::follow_no, offer_id, ""} && chat_count(s, stayed) == 3, "follow: the popup switched off");
+    s.set_follow_popup(true);
+    s.take_notices();
+
+    // *Join* on the Party page and its greys.
+    check(s.party_join_grey(258).empty() && s.party_join_grey(99) == "That player is not in your party.", "follow: who can be joined");
+    check(!s.follow_join(2) && s.follow_join(258), "follow: Join kim, never oneself");
+    run(0.2);
+    check(last_op() == w::PartyOp{K::follow_join, 258, ""}, "follow: PARTY_OP follow_join");
+    const auto status = [&](S state) { follow({O::status, 40, 258, 0, 0, std::uint8_t(state), R::none, 90, "kim", "stag0201"}); };
+    const std::pair<S, const char*> lines[] = {{S::waiting, "Following kim. Waiting until the way is free..."},
+                                               {S::boss, "Following kim. Waiting for the end of the boss fight..."},
+                                               {S::menu, "Following kim. Waiting for kim's START menu..."},
+                                               {S::leaving, "On the way to kim..."},
+                                               {S::joining, "On the way to kim..."},
+                                               {S::no_slot, "Following kim. Waiting for a free place..."},
+                                               {S::nobody_alive, "Following kim. Everyone there is defeated..."},
+                                               {S(42), "Following kim. Waiting until the way is free..."}};
+    for (const auto& [state, line] : lines) {
+        status(state);
+        check(s.follow_request() && s.follow_line() == line, std::string("follow: ") + line);
+    }
+    check(s.party_join_grey(4) == "You're already following someone." && s.party_join_grey(258).empty(), "follow: one at a time");
+    offer();
+    check(!s.follow_prompt(), "follow: no popup while a request runs");
+    follow({O::offer_closed, offer_id, 0, 0, 0, 0, R::not_out, 0, "", ""});
+    status(S::leaving);
+    check(!s.follow_cancel(), "follow: no cancel on the way");
+    status(S::waiting);
+    check(s.follow_cancel(), "follow: Cancel");
+    run(0.2);
+    check(last_op() == w::PartyOp{K::follow_cancel, 0, ""}, "follow: PARTY_OP follow_cancel");
+    follow({O::end, 40, 258, 0, 0, 0, R::cancelled, 0, "kim", ""});
+    check(!s.follow_request() && s.follow_line().empty() && s.take_notices().empty(), "follow: cancelled says nothing");
+    check(s.follow_join_leader(), "follow: the leader");
+    run(0.2);
+    check(last_op() == w::PartyOp{K::follow_join, 0, ""}, "follow: PARTY_OP follow_join the leader");
+    // A refusal before a request, and every text.
+    follow({O::end, 0, 258, 0, 0, 0, R::full, 0, "kim", ""});
+    check(has_notice(s.take_notices(), "kim's instance is full.") && chat_count(s, "kim's instance is full.") == 1, "follow: END's toast and line");
+    const std::pair<R, const char*> texts[] = {{R::arrived, ""}, {R::cancelled, ""}, {R::not_in_party, "You're no longer in a party with Kim."},
+        {R::not_out, "Kim is not out in a field or dungeon."}, {R::offline, "Kim is offline."}, {R::full, "Kim's instance is full."},
+        {R::removed, "You were removed from that instance. Try again later."}, {R::not_available, "You can't join Kim right now."},
+        {R::other_data, "Your game data differs from Kim's."}, {R::already_there, "You're already in Kim's instance."},
+        {R::others_with_you, "Others play in your instance. Go back to the lobby first."}, {R::guest_elsewhere, "Leave this instance first."},
+        {R::busy, "You can't travel right now."}, {R::timed_out, "Kim could not take you in time. Try Join again."},
+        {R::too_long, "Kim has been on this floor too long. Join after the next stage change."}, {R::failed, "Joining Kim failed."},
+        {R::moved_on, "Kim moved on. Try Join again."}, {R::yourself, "You can't follow yourself."}, {R(77), "You can't join Kim right now."}};
+    for (const auto& [reason, text] : texts)
+        check(Session::follow_end_text(reason, "Kim", false) == text, "follow: the text of reason " + std::to_string(int(reason)));
+    check(Session::follow_end_text(R::not_in_party, "Kim", true) == "That player is not in your party.", "follow: refused at the start");
+
+    // DEPART: only the running request, in this hub visit, and while the player is free.
+    status(S::waiting);
+    const auto depart = [&](std::uint32_t id, std::uint32_t visit) { follow({O::depart, id, 0, s.inst(), visit, 0, R::none, 0, "", ""}); };
+    const auto moved = [&](std::uint32_t id) { return last_op() == w::PartyOp{K::follow_moved, id, ""} && b.engine.homes == 0; };
+    depart(41, s.visit());
+    run(0.1);
+    check(moved(41), "follow: DEPART for another request: moved");
+    depart(40, s.visit() + 1);
+    run(0.1);
+    check(moved(40), "follow: DEPART for another visit: moved");
+    const auto count = ops();
+    b.engine.figure_busy = true;
+    depart(40, s.visit());
+    run(0.1);
+    check(moved(40) && ops() == count + 1, "follow: DEPART while busy: moved");
+    b.engine.figure_busy = false;
+    status(S::leaving);
+    depart(40, s.visit());
+    check(ops() == count + 1 && b.engine.homes == 1, "follow: DEPART leaves the lobby");
+    check(world.run_until(5, [&] { return world.hub.log_lines.size() && world.hub.log_lines.back().find("dissolve lee") == 0; }),
+          "follow: its barrier names the lobby (the relay answers it with the JOIN)");
+
+    // A new connection starts empty.
+    status(S::waiting);
+    world.hub.drop(2);
+    run(0.5);
+    check(s.follow_line().empty(), "follow: no line while the link is down");
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    run(0.5);
+    check(!s.follow_request() && !s.follow_prompt(), "follow: a new connection starts empty");
+
+    // The server does not take the running game back (a trade on the website meanwhile): out of the world with a text that says what to do.
+    world.hub.drop(2);
+    run(0.5);
+    world.hub.refuse_hello = "ERR ticket\n";
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-3");
+    run(0.5);
+    check(s.closed() && s.close_reason().find("a trade. Press Play again") != std::string::npos, "ERR ticket at a reconnect: load the character again");
+}
+
+// An END on the way: the failed join's own notices stay away until the way
+// home is over (the player read END's text); the next failed join speaks again.
+void follow_end_is_quiet() {
+    for (const bool quiet : {false, true}) {
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "quiet: A in stag0101");
+        world.run(4);
+        world.hub.state_delay = 3.0;
+        auto& b = world.add("lee", 2);
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "quiet: B waits for A's state");
+        b.session->take_notices();
+        const auto send = [&](const w::Follow& m) { world.hub.send(2, w::Type::follow, w::encode(m), world.now); };
+        if (quiet) {
+            send({w::FollowOp::status, 5, 1, 0, 0, std::uint8_t(w::FollowState::joining), w::FollowReason::none, 0, "kim", "stag0101"});
+            send({w::FollowOp::end, 5, 1, 0, 0, 0, w::FollowReason::moved_on, 0, "kim", ""});
+        }
+        world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+            if (member == 2 && ok.decision == w::Decision::new_instance) ok.notice = w::Notice::join_failed;
+        };
+        const auto a_tick = a.session->tick();
+        a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
+            return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
+        };
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::solo && b.engine.restores >= 1; }), "quiet: B falls back");
+        const auto notices = b.session->take_notices();
+        check(has_notice(notices, "on your own") != quiet && has_notice(notices, "kim moved on. Try Join again.") == quiet,
+              quiet ? "quiet: only END's text" : "quiet: an ordinary failed join says it");
+    }
+}
+
+// Protocol 58, the START window makes way (Session::menu_yield): a due JOIN or
+// the relay's KNOCK backs a lone member out of its own window with B presses
+// of its own pad, and START does not open it again meanwhile. Everything goes
+// through the recorded pads: the joiner replays the same window closing.
+void menu_yields() {
+    using O = w::FollowOp;
+    constexpr auto kStart = dw4::pad_button::start, kB = dw4::pad_button::b;
+    // The JOIN decided before anybody knew of the window (no KNOCK): A opens it three pages deep and stays in it.
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        auto& a = world.add("kim", 1);
+        a.engine.status_pages = 3;
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "yield: A in stag0101");
+        world.run(3);
+        const auto open_at = a.session->tick() + 5;
+        a.input = press_in({{"stag0101", open_at}}, kStart);
+        world.run(1);
+        check(a.engine.shared_status_open() && a.engine.status_opens == 1, "yield: A's START window is open");
+        world.run(3);
+        check(a.engine.status_depth_ == 3, "yield: nobody waits, the window stays");
+        auto& b = world.add("lee", 2);
+        b.engine.status_pages = 3;
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed && b.session->present() == 3; }),
+              "yield: B joins although A never touched the window");
+        check(a.engine.status_opens == 1 && !a.engine.shared_status_open() && has_notice(a.session->take_notices(), "A player is joining you."),
+              "yield: the window closed, A is told once");
+        world.run(5);
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 2, "yield: B replayed the same closing (equal fingerprints)");
+    }
+    // The KNOCK, alone in the field.
+    World world;
+    auto& a = world.add("kim", 1);
+    auto& s = *a.session;
+    a.engine.status_pages = 2;
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && s.mode() == Mode::solo; }), "knock: A in stag0101");
+    world.run(3);
+    const auto knock = [&](std::uint32_t inst, std::uint32_t visit) {
+        world.hub.send(1, w::Type::follow, w::encode(w::Follow{O::knock, 0, 258, inst, visit, 1, w::FollowReason::none, 0, "lee", ""}), world.now);
+    };
+    std::uint32_t held = 0;
+    a.input = [&held](const fake::Client&) { return held; };
+    const auto tap = [&](std::uint32_t button) {
+        held = button;
+        world.run(0.1);
+        held = 0;
+        world.run(0.1);
+    };
+    tap(kStart);
+    check(a.engine.status_depth_ == 2, "knock: the window is open");
+    knock(s.inst(), s.visit() + 1);
+    knock(s.inst() + 1, s.visit());
+    world.run(2);
+    check(a.engine.status_depth_ == 2, "knock: a KNOCK for another stage group changes nothing");
+    s.take_notices();
+    knock(s.inst(), s.visit());
+    world.run(1.5);
+    check(!a.engine.shared_status_open() && has_notice(s.take_notices(), "lee is joining you."), "knock: the window closed, with who waits");
+    // Still wanted: START is masked out, everything else goes through.
+    knock(s.inst(), s.visit());
+    world.run(0.1);
+    held = kStart | kB;
+    world.run(3.5);
+    check(a.engine.status_opens == 1, "knock: START opens nothing while somebody waits, nor by the same press afterwards");
+    held = 0;
+    world.run(0.2);
+    tap(kStart);
+    check(a.engine.status_opens == 2 && a.engine.shared_status_open(), "knock: the next press after it opens the window again");
+    // At most 15 s: then the pad is the player's until 5 s without a wish.
+    a.engine.status_depth_ = 1000;
+    for (int i = 0; i < 8; ++i) {
+        knock(s.inst(), s.visit());
+        world.run(2);
+    }
+    const int depth = a.engine.status_depth_;
+    check(depth < 990 && depth > 960, "knock: B every half second (" + std::to_string(1000 - depth) + " pages)");
+    knock(s.inst(), s.visit());
+    world.run(2);
+    check(a.engine.status_depth_ == depth, "knock: after 15 s the player's own pad");
+    world.run(9);
+    knock(s.inst(), s.visit());
+    world.run(1);
+    check(a.engine.status_depth_ < depth, "knock: and again after 5 s without a wish");
+    world.run(4);
+    // Another program of the window (a shop) is not closed.
+    a.engine.status_depth_ = 0;
+    a.engine.shop_open = true;
+    const auto state = a.engine.frame_;
+    s.take_notices();
+    world.run(6);
+    knock(s.inst(), s.visit());
+    held = dw4::pad_button::x;
+    world.run(1);
+    held = 0;
+    check(a.engine.frame_ > state && s.take_notices().empty(), "knock: a shop window keeps the player's pad");
+}
+
 // Round I1a's review: *Leave instance* while the INTENT cannot go is kept and
 // sent once it can: at a barrier (sent in the next stage), and for an engine
 // playing on apart from its instance after a reconnect (the relay files its
@@ -4055,6 +4404,11 @@ int main(int argc, char** argv) {
         party_session();
         std::cout << "world: the GM ops' paths (release 0.2.6, GM4)\n";
         staff_session();
+        std::cout << "a lone START window makes way (protocol 58)\n";
+        menu_yields();
+        std::cout << "party follow (protocol 58)\n";
+        follow_session();
+        follow_end_is_quiet();
         std::cout << "world: the barrier fallback\n";
         fallback_in_world();
         std::cout << "world: a kept leave, the host away, the end\n";

@@ -687,6 +687,70 @@ void dissolve_through_the_link() {
     engine.set_online(OnlineRules{});
 }
 
+// Protocol 58: a guest's return home. The gate stage it brings along stays
+// only when its own story has opened that area: the lobby's return mat would
+// lead there otherwise.
+void return_mat_of_a_guest() {
+    namespace o = dw4::game::online;
+    namespace w = o::wire;
+    check(o::gate_area("stag0202") == 2 && o::gate_area("stag0301") == 3 && o::gate_area("dng401b1") == 4 && o::gate_area("STAG0101") == 1 &&
+              o::gate_area("Player") == 0 && o::gate_area("GateOff") == 0 && o::gate_area("stagML11") == 0 && o::gate_area("stag") == 0 &&
+              o::gate_area("") == 0,
+          "return mat: the areas");
+    struct Case {
+        const char* gate;
+        int phase;    // of the own story
+        bool replace; // the way home from an instance
+        bool kept;
+    };
+    for (const Case& c : {Case{"stag0202", 2, true, false}, Case{"stag0202", 3, true, false}, Case{"stag0202", 4, true, true},
+                          Case{"dng301b1", 4, true, false}, Case{"stag0301", 5, true, true}, Case{"stag0402", 5, true, false},
+                          Case{"stag0402", 6, true, true}, Case{"stag0101", 1, true, true}, Case{"Player", 2, true, true},
+                          Case{"GateOff", 2, true, true}, Case{"stag0202", 2, false, true}}) {
+        const std::string what = std::string("return mat: ") + c.gate + " with phase " + std::to_string(c.phase);
+        Engine engine{dw4::MountedResources{}};
+        auto* sys = engine.get<GameSystem>();
+        sys->players[0] = sample_player("p_agumon", 30);
+        sys->gate_stage_name = "stag0303"; // the host's
+        sys->gate_stage_no = 1;
+        o::EngineHooks hooks;
+        hooks.engine = [&]() -> Engine& { return engine; };
+        o::GameEngineLink link(hooks, {});
+        link.start_online(0, 0b0001);
+        PlayerCarry carry;
+        carry.slot = sample_player("p_dorumon", 7);
+        carry.personal.gate_stage_name = c.gate;
+        carry.personal.gate_stage_no = 2;
+        w::BarrierOk arrive;
+        arrive.decision = w::Decision::new_instance;
+        arrive.slot_map = {0, -1, -1, -1};
+        arrive.co_arrivals.push_back({1, 5, encode_carry(carry)});
+        arrive.mode = w::Mode::sealed;
+        engine.request_stage("stagxx01");
+        link.set_barrier(arrive);
+        std::array<PadSample, 4> pads{};
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        link.set_split_identity(1); // (this machine: the guest in slot 1)
+        RoomStory own;
+        const auto flags = story::phase_flags();
+        own.flags[std::size_t(flags[std::size_t(c.phase - 1)])] = 1;
+        w::BarrierOk home;
+        home.decision = w::Decision::dissolve;
+        home.slot_map = {-1, 0, -1, -1};
+        home.mode = w::Mode::hub;
+        home.story_revision = 3;
+        home.story = story::encode_story(own);
+        home.story_mode = c.replace ? w::StoryMode::replace : w::StoryMode::merge;
+        engine.request_stage("stagml11");
+        link.set_barrier(home);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set() && sys->players[0].digimon == "p_dorumon", what + ": at home");
+        if (c.kept) check(sys->gate_stage_name == std::optional<std::string>(c.gate) && sys->gate_stage_no == 2, what + ": kept");
+        else check(!sys->gate_stage_name && !engine.personal_session(0).gate_stage_name, what + ": forgotten");
+        engine.set_online(OnlineRules{});
+    }
+}
+
 // 8.5 / 8.6: the barrier's room story reaches the engine in the load step,
 // before the membership: the phase rises one-hot, persistent flags, keys and
 // counters come in, temporaries stay, and the values the server dropped while
@@ -3606,6 +3670,71 @@ void solo_status(const std::filesystem::path& data) {
     check(compare(a, joined, sc.name) > 900, "solo: catch-up during pause agrees at every live step");
 }
 
+// Protocol 58 (Session::menu_yield): somebody waits while a lone member
+// stands in its START window. The member's own B, 3 of 30 steps, backs out of
+// it from every page, the JOIN applies then, and an engine that takes the
+// recorded pads follows bit for bit.
+void solo_status_yields(const std::filesystem::path& data) {
+    namespace b = dw4::pad_button;
+    constexpr std::uint64_t opened = 1500, yields = 1790;
+    const std::vector<std::pair<const char*, std::vector<std::uint32_t>>> pages = {
+        {"the first page", {}},
+        {"one page in", {b::a}},
+        {"two pages in", {b::a, b::a}},
+        {"four presses in", {b::a, b::a, b::a, b::a}},
+        {"the second row, two pages in", {b::down, b::a, b::a}},
+        {"the third row, two pages in", {b::down, b::down, b::a, b::a}},
+        {"the fourth row, two pages in", {b::down, b::down, b::down, b::a, b::a}},
+        {"the last row, two pages in", {b::up, b::a, b::a}},
+    };
+    std::uint64_t longest = 0;
+    for (const auto& [name, presses] : pages) {
+        Scenario sc;
+        sc.name = std::string("menu yield from ") + name;
+        sc.stage = "dng101b1";
+        sc.species = {"p_agumon"};
+        sc.steps = 2700;
+        sc.join_at = 1740; // (the joiner restores inside the window, catches up and goes on through the yield)
+        Planned join;
+        join.kind = Planned::join;
+        join.slot = 1;
+        join.earliest = yields;
+        join.carry = carry_of("p_dorumon", 3, "w_common01");
+        sc.plan = {join};
+        bool open = false, at_yield = false;
+        std::uint64_t steps = 0, closed = 0;
+        std::map<std::uint64_t, std::uint32_t> pressed; // the recorded run's own pad, what the others replay
+        sc.shape = [&](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+            pads = {};
+            pads[0].connected = pads[1].connected = true;
+            if (const auto it = pressed.find(frame); it != pressed.end()) {
+                pads[0].buttons = it->second;
+                return;
+            }
+            std::uint32_t buttons = frame == opened ? std::uint32_t(b::start) : 0u;
+            for (std::size_t i = 0; i < presses.size(); ++i)
+                if (frame == opened + 90 + 40 * i) buttons = presses[i];
+            if (frame >= yields && open && steps++ % 30 < 3) buttons = b::b;
+            pads[0].buttons = pressed[frame] = buttons;
+        };
+        sc.observe = [&](Engine& engine, std::uint64_t frame) {
+            const bool now = engine.get<SubWindowManager>()->shared_status_open();
+            if (frame == yields) at_yield = now;
+            if (open && !now && frame > yields && !closed) closed = frame;
+            open = now;
+        };
+        const auto a = run_scenario(data, sc, nullptr);
+        check(at_yield, sc.name + ": the window was open");
+        check(closed && closed - yields < 15 * 60, sc.name + ": B leaves the window within 15 seconds");
+        check(a.applied.size() == 1 && a.applied[0].frame < yields + 15 * 60 && a.final_present == 0b0011, sc.name + ": the JOIN applied");
+        const auto joined = run_joiner(data, sc, a);
+        check(compare(a, joined, sc.name) > 900, sc.name + ": the joiner replays the presses and stays equal");
+        std::cout << "  " << sc.name << ": closed after " << closed - yields << " steps, JOIN after " << a.applied[0].frame - yields << '\n';
+        longest = std::max(longest, closed - yields);
+    }
+    check(longest > 30, "menu yield: some page took more than one press");
+}
+
 // A hit still reaches a member in the START menu. When the capsule comes
 // out its screen follows the survivor, with the dungeon behind the players.
 void defeat_in_status(const std::filesystem::path& data) {
@@ -3667,6 +3796,9 @@ void data_scenarios(const std::filesystem::path& data) {
     } else if (only && std::string_view(only) == "travel") {
         travel_joins(data);
         return;
+    } else if (only && std::string_view(only) == "yield") {
+        solo_status_yields(data);
+        return;
     } else if (only && std::string_view(only) == "defeat") {
         crowned_enemy(data);
         solo_status(data);
@@ -3675,6 +3807,7 @@ void data_scenarios(const std::filesystem::path& data) {
     }
     crowned_enemy(data);
     solo_status(data);
+    solo_status_yields(data);
     defeat_in_status(data);
     home_with_data(data);
     cross_stage_restore(data);
@@ -4247,6 +4380,7 @@ int main(int argc, char** argv) {
         rules_replay_and_split_without_players();
         barrier_without_data();
         dissolve_through_the_link();
+        return_mat_of_a_guest();
         story_at_the_barrier();
         world_paths_without_data();
         title_application_at_every_game_start();

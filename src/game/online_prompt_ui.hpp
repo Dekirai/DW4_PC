@@ -27,4 +27,11 @@ std::string prompt_row_text(const online::wire::OptionRow& row, std::string_view
 // was the keyboard (the key names of 19.5.7 in the hint line).
 void draw_arrival_prompt(const online::PromptView& prompt, bool keyboard);
 
+// Protocol 58: "Follow Kim to Dry Land?" in the middle of the lobby's picture:
+// two buttons for the mouse and the finger (0 none, 1 Follow, 2 Stay
+// pressed), the pad and the keyboard through Session::prompt_input; its 20
+// seconds as a bar. `now`: the session's clock.
+int draw_follow_prompt(const online::Session::FollowPrompt& prompt, bool keyboard, double now);
+std::string follow_prompt_text(const online::Session::FollowPrompt& prompt);
+
 } // namespace dw4::game

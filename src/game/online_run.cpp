@@ -126,6 +126,10 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
         if (const auto* area = find_area(stage)) return std::string(area->place);
         return std::string(stage);
     };
+    config.area_name = [](std::string_view stage) {
+        if (const auto* area = find_area(stage)) return area_display_name(*area);
+        return std::string(stage);
+    };
     // Round I1b's go along (19.30.6): a dungeon or boss stage, a stage with
     // its floor ("Ancient Ruins B2": the dungeon key's suffix, b2 -> B2, f1 ->
     // F1), a dungeon's name ("Ancient Ruins").
@@ -198,6 +202,7 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
     // DW4_ONLINE_TEST_IGNORE_HOME=1 (round I1b's W10c): a removed member's client
     // that never answers its JOIN_REQ home.
     if (const char* ignore = std::getenv("DW4_ONLINE_TEST_IGNORE_HOME"); ignore && std::string(ignore) == "1") config.test_ignore_home = true;
+    if (const char* no_yield = std::getenv("DW4_ONLINE_TEST_NO_YIELD"); no_yield && std::string(no_yield) == "1") config.test_no_yield = true;
     // DW4_ONLINE_TEST_BARRIER_STALL=SECONDS (0.2.1, W4bs): a stall of this client
     // and of the relay's holds at the first held barrier (SessionConfig::
     // test_stall; not round 62's host-loop throttle DW4_ONLINE_TEST_STALL);

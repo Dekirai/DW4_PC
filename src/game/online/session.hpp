@@ -95,6 +95,9 @@ struct SessionConfig {
     // JOIN_REQ kind home goes unanswered, as from a modified client that
     // keeps playing after its removal; the relay then detaches the group.
     bool test_ignore_home = false;
+    // DW4_ONLINE_TEST_NO_YIELD (development builds): menu_yield off, so a lone
+    // host's START window holds a join as long as it is open.
+    bool test_no_yield = false;
     // DW4_ONLINE_TEST_BARRIER_STALL=SECONDS (development builds, 0.2.1's W4bs): at the
     // first barrier the relay holds, the client's pass stalls this long and
     // the relay's holds that came meanwhile are dropped, as from a relay that
@@ -116,6 +119,8 @@ struct SessionConfig {
     // A stage folder as the player reads it ("Dry Land: Mummy Desert"; the
     // game's area table). Unset: the folder.
     std::function<std::string(std::string_view)> stage_name;
+    // A stage as the Party page names it, with its region (area_line; unset: stage_name).
+    std::function<std::string(std::string_view)> area_name;
     // Round I1b's go along (19.30.5-19.30.7): a dungeon or boss stage (the
     // area table's kind; unset: none), a stage with its floor as the go-along
     // texts read it ("Ancient Ruins B2"; unset: stage_name), and a dungeon's
@@ -541,6 +546,52 @@ public:
     // this machine knows (empty: it may go; the relay may still answer "not
     // available" for a block, the preference or another party).
     std::string party_invite_grey(std::uint32_t member, double now) const;
+
+    // ---- Protocol 58: party follow (docs/SEAMLESS.md 6.3; session_follow.cpp).
+    // The relay offers a trip when the party's leader leaves the lobby and
+    // runs the one request of this member; the session shows the popup, sends
+    // the answers and lets its own lobby engine depart when the relay says so.
+    // Every connection starts empty: the relay sends what is open again.
+    struct FollowPrompt {
+        std::uint32_t id = 0;
+        std::string name, stage;
+        int cursor = 0;       // 0 Follow, 1 Stay
+        double shown_at = 0;  // the session clock when it (last) came up
+        double until = 0;     // ... and when it answers itself with Stay
+        double seconds = 20;  // the whole time (the bar)
+        bool released = false; // A and B were both up since the half second passed: presses count
+    };
+    // The popup while it is on screen (nullptr: none). It waits until the
+    // player is free (hub_free) and the host is not blocked (a menu, a text
+    // field); while it cannot show, its clock stands still.
+    const FollowPrompt* follow_prompt() const { return follow_prompt_ ? &*follow_prompt_ : nullptr; }
+    struct FollowRequest {
+        std::uint32_t id = 0, member = 0;
+        std::string name, stage;
+        wire::FollowState state{};
+        int seconds = 0; // left at the last STATUS (0: no limit)
+        bool cancellable() const { return state != wire::FollowState::leaving && state != wire::FollowState::joining; }
+    };
+    const FollowRequest* follow_request() const { return follow_request_ ? &*follow_request_ : nullptr; }
+    // The popup's answer (Follow or Stay); false when none shows or no link.
+    bool follow_answer(bool follow);
+    // The buttons' click: ignored for the popup's first half second.
+    bool follow_click(bool follow, double now);
+    // The Party page's *Join* on a row, /join without a name (the leader), and *Cancel*.
+    bool follow_join(std::uint32_t member);
+    bool follow_join_leader();
+    bool follow_cancel();
+    // The running request's line ("" without one, or while the link is down).
+    std::string follow_line() const;
+    // FOLLOW END's text ("" for arrived and cancelled); `refused`: before a request existed.
+    static std::string follow_end_text(wire::FollowReason reason, const std::string& name, bool refused);
+    // Why *Join* on that row cannot go now, as far as this machine knows (empty: it may).
+    std::string party_join_grey(std::uint32_t member) const;
+    // [online] follow_popup: off, an offer is answered Stay at once, with the chat line.
+    void set_follow_popup(bool on) { follow_popup_ = on; }
+    // The host's menus, text fields, the leave question, the title driver.
+    void set_follow_blocked(bool on) { follow_blocked_ = on; }
+
     // The own settings change (the Game Start's difficulty, Online > Settings).
     void set_own_settings(const wire::Settings& settings) { config_.own_settings = settings; }
     void send_heading(const std::string& stage, int point);
@@ -615,6 +666,22 @@ private:
     // form at a held barrier (19.7.5), the automatic answer of test runs.
     enum class GatePhase : std::uint8_t { idle, waiting, open, release, cancel };
     PadSample gate_filter(const PadSample& local, double now);
+    // Protocol 58 (session_follow.cpp): a lone member's START window (the
+    // original shared one, which pauses the stage) holds every membership
+    // event. While somebody waits for it (the relay's KNOCK, or a due JOIN,
+    // LEAVE or HOME in this session) the own pad backs out of it with B, and
+    // START does not open it again: ordinary presses of the own pad, recorded
+    // like any other, so every engine replays the same.
+    PadSample menu_yield(const PadSample& local, double now);
+    void on_follow(const wire::Follow& m, double now);
+    void tick_follow(double now);
+    void follow_clear();
+    void follow_hide(double now);
+    void follow_input(std::uint32_t buttons, double now);
+    // The own lobby engine may depart or be asked: a hub stage without a UI
+    // stage, membership-safe, alone and alive, its figure free (no scene,
+    // talk, shop or status window).
+    bool hub_free() const;
     std::array<PadSample, 4> step_pads(const PadSample& local, double now);
     void send_plan(double now);
     void withdraw_plan(std::uint16_t plan, const char* why);
@@ -794,6 +861,8 @@ private:
     std::string floor_title(std::string_view stage) const { return config_.floor_name ? config_.floor_name(stage) : stage_title(stage); }
     void fill_step(PromptView& v) const;
     std::string boss_line() const;
+    // Who an observer waits for: the present members' first known name.
+    std::string waited_for() const;
     // Round J (6.13.4-6.13.5).
     void checkpoint_tick(double now);
     void upload_checkpoint();
@@ -887,6 +956,38 @@ private:
     double catch_up_started_ = 0;
     double starved_ = 0, starved_since_ = 0; // catch-up time spent waiting for ticks (not part of the wall-clock rate)
     std::uint32_t gap_traced_ = 0xFFFFFFFFu; // the tick a catch-up waits for, traced once
+
+    // Party follow: the open offer (`left`: its seconds not shown yet), the
+    // popup on screen, the running request.
+    struct FollowOffer {
+        std::uint32_t id = 0, member = 0;
+        std::string name, stage;
+        double seconds = 20, left = 20;
+    };
+    std::optional<FollowOffer> follow_offer_;
+    std::optional<FollowPrompt> follow_prompt_;
+    std::optional<FollowRequest> follow_request_;
+    bool follow_popup_ = true, follow_blocked_ = false;
+    // The popup went: the lobby engine keeps neutral pads until A, B and
+    // START were all up once.
+    bool follow_release_ = false;
+    // A request ended on its way: the failed join's own notices say nothing
+    // new (until the DISSOLVE).
+    bool follow_quiet_ = false;
+
+    // menu_yield: the last KNOCK, whether the last step held a due JOIN / LEAVE
+    // / HOME (event_held_; a JOIN among them: join_held_), since when the own
+    // JOIN waits while observing (-1: not), the running attempt.
+    static constexpr double kKnockAge = 3.0, kYieldLimit = 15.0, kYieldRest = 5.0;
+    std::uint32_t knock_inst_ = 0, knock_visit_ = 0;
+    std::string knock_name_;
+    double knock_at_ = -100;
+    bool event_held_ = false, join_held_ = false;
+    double own_join_held_since_ = -1;
+    double yield_since_ = -1, yield_wanted_at_ = -100;
+    std::uint64_t yield_steps_ = 0;
+    bool yield_told_ = false;
+    bool yield_start_up_ = true; // (START masked until it was up once)
 
     // Reports.
     std::uint8_t state_flags_ = 0xFF;

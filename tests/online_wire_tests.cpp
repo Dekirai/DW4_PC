@@ -364,14 +364,17 @@ void party_messages() {
     check(hex(w::encode(w::PartyOp{K::promote, 5, ""})) == "05" "05000000" "00", "golden PARTY_OP promote");
     check(hex(w::encode(w::PartyOp{K::remove, 5, ""})) == "06" "05000000" "00", "golden PARTY_OP remove");
     check(w::decode_party_op(unhex("01" "00000000" "036b696d")) == w::PartyOp{K::invite, 0, "kim"}, "PARTY_OP decodes");
-    for (const char* bad : {"00" "00000000" "00", "07" "00000000" "00", "08" "01000000" "00", "01" "09000000" "036b696d", "01" "00000000" "00",
+    for (const char* bad : {"00" "00000000" "00", "07" "00000000" "00", "08" "01000000" "00", "08" "00000000" "00",
+                            "0d" "01000000" "00", "07" "07000000" "036b696d", "09" "00000000" "00", "0a" "02010000" "036b696d",
+                            "0b" "01000000" "00", "0b" "00000000" "036b696d", "0c" "00000000" "00", "01" "09000000" "036b696d", "01" "00000000" "00",
                             "04" "01000000" "00", "04" "00000000" "036b696d", "02" "00000000" "00", "05" "05000000" "036b696d",
                             "06" "00000000" "00", "04" "00000000" "00" "00"})
         check(throws([&] { (void)w::decode_party_op(unhex(bad)); }), std::string("PARTY_OP refused: ") + bad);
     check(throws([] { (void)w::decode_party_op(unhex("01" "00000000" "15" + std::string(42, '6'))); }), "PARTY_OP: a name over 20 is refused");
     // The client never writes a form the relay refuses.
     check(throws([] { (void)w::encode(w::PartyOp{K::invite, 9, "kim"}); }) && throws([] { (void)w::encode(w::PartyOp{K::accept, 0, ""}); }) &&
-              throws([] { (void)w::encode(w::PartyOp{K::leave, 1, ""}); }) && throws([] { (void)w::encode(w::PartyOp{K(7), 1, ""}); }),
+              throws([] { (void)w::encode(w::PartyOp{K::leave, 1, ""}); }) && throws([] { (void)w::encode(w::PartyOp{K(8), 1, ""}); }) &&
+              throws([] { (void)w::encode(w::PartyOp{K::follow_yes, 0, ""}); }) && throws([] { (void)w::encode(w::PartyOp{K::follow_join, 9, "kim"}); }),
           "PARTY_OP: refused forms are not written");
     // PARTY_STATE: party, count, rows (member, name, stage, wid, level, hp, hp max, flags), the open invite.
     using R = w::PartyRow;
@@ -394,6 +397,44 @@ void party_messages() {
     check(std::uint8_t(w::Type::party_op) == 0x1D && std::uint8_t(w::Type::party_state) == 0x9A &&
               std::string(w::type_name(w::Type::party_state)) == "PARTY_STATE",
           "PARTY_OP 0x1D, PARTY_STATE 0x9A");
+}
+
+// Protocol 58's party follow: PARTY_OP 7 and 9-12, FOLLOW 0xA0 and
+// BARRIER_WAIT's flag 2. The bytes are the contract with the relay
+// (FollowTests.cs), taken as they are.
+void follow_messages() {
+    using K = w::PartyOpKind;
+    using O = w::FollowOp;
+    check(hex(w::encode(w::PartyOp{K::follow_yes, 7, ""})) == "07" "07000000" "00", "golden PARTY_OP follow_yes");
+    check(hex(w::encode(w::PartyOp{K::follow_no, 7, ""})) == "09" "07000000" "00", "golden PARTY_OP follow_no");
+    check(hex(w::encode(w::PartyOp{K::follow_join, 258, ""})) == "0a" "02010000" "00", "golden PARTY_OP follow_join a member");
+    check(hex(w::encode(w::PartyOp{K::follow_join, 0, "kim"})) == "0a" "00000000" "036b696d", "golden PARTY_OP follow_join a name");
+    check(hex(w::encode(w::PartyOp{K::follow_join, 0, ""})) == "0a" "00000000" "00", "golden PARTY_OP follow_join the leader");
+    check(hex(w::encode(w::PartyOp{K::follow_cancel, 0, ""})) == "0b" "00000000" "00", "golden PARTY_OP follow_cancel");
+    check(hex(w::encode(w::PartyOp{K::follow_moved, 9, ""})) == "0c" "09000000" "00", "golden PARTY_OP follow_moved");
+    for (const auto& op : {w::PartyOp{K::follow_yes, 7, ""}, w::PartyOp{K::follow_join, 258, ""}, w::PartyOp{K::follow_join, 0, "kim"},
+                           w::PartyOp{K::follow_join, 0, ""}, w::PartyOp{K::follow_cancel, 0, ""}, w::PartyOp{K::follow_moved, 9, ""}})
+        check(w::decode_party_op(w::encode(op)) == op, "the follow ops decode");
+    const w::Follow offer{O::offer, 7, 258, 0, 0, 0, w::FollowReason::none, 20, "kim", "stag0201"};
+    const std::string offer_hex = "01" "07000000" "02010000" "00000000" "00000000" "00" "00" "1400" "036b696d" "08" "7374616730323031";
+    check(hex(w::encode(offer)) == offer_hex && w::decode_follow(unhex(offer_hex)) == offer, "golden FOLLOW OFFER");
+    const w::Follow depart{O::depart, 9, 0, 16, 3, 0, w::FollowReason::none, 0, "", ""};
+    const std::string depart_hex = "05" "09000000" "00000000" "10000000" "03000000" "00" "00" "0000" "00" "00";
+    check(hex(w::encode(depart)) == depart_hex && w::decode_follow(unhex(depart_hex)) == depart, "golden FOLLOW DEPART");
+    const w::Follow knock{O::knock, 0, 258, 16, 3, 1, w::FollowReason::none, 0, "kim", ""};
+    const std::string knock_hex = "06" "00000000" "02010000" "10000000" "03000000" "01" "00" "0000" "036b696d" "00";
+    check(hex(w::encode(knock)) == knock_hex && w::decode_follow(unhex(knock_hex)) == knock, "golden FOLLOW KNOCK");
+    // A later relay's op, state and reason decode (the session drops or generalizes them); a cut or long frame does not.
+    const auto later = w::decode_follow(unhex("63" "07000000" "02010000" "00000000" "00000000" "2a" "63" "1400" "036b696d" "00"));
+    check(std::uint8_t(later.op) == 99 && later.state == 42 && std::uint8_t(later.reason) == 99, "an unknown FOLLOW op decodes");
+    check(throws([&] { (void)w::decode_follow(unhex(depart_hex + "00")); }) &&
+              throws([&] { (void)w::decode_follow(unhex(depart_hex.substr(0, depart_hex.size() - 2))); }) &&
+              throws([] { (void)w::decode_follow(unhex("01" "07000000" "02010000" "00000000" "00000000" "00" "00" "1400" "00" "11" +
+                                                       std::string(34, '6'))); }),
+          "FOLLOW: a long, a short frame and a stage over 16 are refused");
+    check(std::uint8_t(w::Type::follow) == 0xA0 && std::string(w::type_name(w::Type::follow)) == "FOLLOW", "FOLLOW 0xA0");
+    const auto wait = w::decode_barrier_wait(w::encode(w::BarrierWait{5, w::WaitReason::not_joinable, 30, {"kim"}, w::BarrierWait::target_menu}));
+    check(wait.flags == 2 && wait.names.size() == 1, "BARRIER_WAIT's flag 2: the target's START menu");
 }
 
 void world_messages() {
@@ -954,6 +995,7 @@ void messages() {
     travel_messages();
     chat_messages();
     party_messages();
+    follow_messages();
     go_messages();
     auto ping = w::decode_ping(w::encode(w::Ping{9, 1000, -2, 3}));
     check(ping.margin_ms == -2 && ping.delay == 3, "PING");
@@ -1023,7 +1065,7 @@ void messages() {
                        "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP",
+                       "STAFF_OP FOLLOW",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).

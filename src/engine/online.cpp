@@ -245,6 +245,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // 0.2.6 GM4b's G4H: an upload names an id the server never sent (DW4_ONLINE_DEV builds only, online_run.cpp: the
         // 422 staff_op_unknown path; what an upload names, the simulation is the same)
         "DW4_ONLINE_TEST_STAFF_UNKNOWN",
+        // 0.2.10's PF6c: a lone member's START window does not make way for a join (DW4_ONLINE_DEV builds only,
+        // online_run.cpp: the own pad stays the player's, recorded as always; the simulation is the same)
+        "DW4_ONLINE_TEST_NO_YIELD",
         // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
         // program; the simulation never sees either)
         "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
@@ -461,6 +464,18 @@ void Engine::online_gate_stage_set() {
         if ((online_.present & bit(s)) && personal_[std::size_t(s)]) {
             personal_[std::size_t(s)]->gate_stage_name = sys->gate_stage_name;
             personal_[std::size_t(s)]->gate_stage_no = sys->gate_stage_no;
+        }
+}
+
+void Engine::online_forget_gate_stage(int slot) {
+    if (auto* sys = get<GameSystem>()) {
+        sys->gate_stage_name.reset();
+        sys->gate_stage_no = 0;
+    }
+    if (slot >= 0 && slot < 4)
+        if (auto& personal = personal_[std::size_t(slot)]) {
+            personal->gate_stage_name.reset();
+            personal->gate_stage_no = 0;
         }
 }
 

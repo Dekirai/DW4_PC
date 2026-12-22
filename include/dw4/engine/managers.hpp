@@ -2242,6 +2242,9 @@ public:
     bool cycle_weapon(Engine& engine, int slot, bool next);
     // The original program alone (it pauses the whole engine).
     bool shared_window_open() const { return main_.running; }
+    // ... and it is the status window (program 0, STATUS): a lone member's
+    // START window, which its own B backs out of (Session::menu_yield).
+    bool shared_status_open() const { return main_.running && main_.program == 0; }
     // Online (docs/SEAMLESS.md 5.3): a member's own status window. It runs
     // in the simulation with that member's pads, pauses nothing (only the
     // member's player stops taking its pad) and several can be open at once.

@@ -898,7 +898,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         return true;
     }
     if (response.status == 409 || (response.status == 404 && revision_ > 0)) {
-        // Saved from another PC (or reset) meanwhile: never overwrite it.
+        // Saved from another PC (or traded with, or reset) meanwhile: never overwrite it.
         blocked_ = true;
         waiting_.reset();
         resend_ = false;
@@ -910,7 +910,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         card_settled_ = true;
         blocked_backup_ = kept;
         trace("conflict " + code + " current " + std::to_string(api::current_revision(response).value_or(-1)) + ": reloading");
-        notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile (or reset). " + kThisMachineTextStart +
+        notice(std::string("Your online character was saved on ") + kOtherMachineText + " meanwhile, traded with or reset. " + kThisMachineTextStart +
                "'s progress was NOT uploaded" +
                (kept ? " (kept in " + kept->generic_string() + ")" : std::string()) +
                "; the card now holds the server's character. Go offline and press Play again to go on with it.");

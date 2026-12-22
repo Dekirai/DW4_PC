@@ -75,7 +75,10 @@
 //   party OP [NAME]     release 0.2.6's small party through the session, once:
 //                       invite NAME (PARTY_OP by name), card NAME (by member id,
 //                       as the player card), accept / decline (the shown invite),
-//                       leave, promote NAME, remove NAME (a row)
+//                       leave, promote NAME, remove NAME (a row); protocol 58:
+//                       follow / stay (the popup's answer, sent once it takes
+//                       one), join [NAME] (the page's Join; without a name the
+//                       leader), cancelfollow
 //   shop PROGRAM        (development builds) the shop window PROGRAM
 //                       (CNOS: the Appraisal Keeper) for this member's
 //                       player, as the shopkeeper's talk opens it, once,
@@ -140,6 +143,8 @@
 //         go=NAME (the own go-along request: none, asked, waiting, boss,
 //         stamped, going)  offerstage=NAME (the newest open offer's stage)
 //         goback=0|1 (a held GO barrier offers B: Back to the lobby)
+//         follow=NAME (protocol 58: none; offer, the popup shows and takes an
+//         answer; the own request: waiting, boss, menu, leaving, joining, full, defeated)
 //         waited>=S (seconds since this step began, the wall clock: also
 //         counts while a barrier is held, where frames do not)
 //
@@ -172,6 +177,7 @@ struct OnlineScriptFacts {
     const engine::RoomStory* room_story = nullptr; // the session's confirmed room story (none yet: nullptr)
     int ghosts = 0;              // ghost figures shown (GhostFigures::shown, presentation)
     int figures = 0;             // of them staying, not fading out (GhostFigures::staying)
+    std::string follow = "none"; // party follow: the popup or the own request (the condition follow=)
     int members = 0;             // the members INSTANCE_INFO lists, oneself included (0 at home; round I1b)
     // Round I1b's go along (the session's view): open offers, notices on
     // screen, the newest open offer (0: none) and its stage, the own request.

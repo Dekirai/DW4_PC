@@ -72,6 +72,10 @@ struct RoomLive {
     // its text ("kim invites you to a party.").
     std::uint32_t party_invite = 0;
     std::string party_invite_text;
+    // Protocol 58: the way to a party member ("Following kim. ..."; "" none),
+    // and whether it can still be cancelled.
+    std::string follow_line;
+    bool follow_cancellable = false;
 };
 
 // CH4 (the chat design 5.3, 5.4): the chat as the pad's and the Thor's
@@ -118,8 +122,16 @@ struct PartyFacts {
         std::string where;               // "Goblin Pass", "Offline", "Loading or in a scene" (+ ", at home")
         int level = 0, hp = 0, hp_max = 0;
         bool leader = false, connected = false, you = false;
+        // Protocol 58: another member out in a field or dungeon: *Join*, why
+        // it is greyed (empty: it may go), or *Cancel* while the own request
+        // for this member runs (its line: `line`).
+        bool out = false, following = false, cancellable = false;
+        std::string join_grey, line;
     };
     std::vector<Row> rows;               // in the order they joined
+    // The follow popup while it shows (0: none), for the lower screen.
+    std::uint32_t follow = 0;
+    std::string follow_text;             // "Follow kim to Dry Land?"
     std::uint32_t invite = 0;            // the open invite to this player (0: none)
     std::string invite_text;             // "kim invites you to a party."
     int invite_seconds = 0;              // its seconds left
@@ -144,6 +156,10 @@ struct PartyAsk {
     std::uint32_t answer_id = 0;         // ... of this invite
     bool leave = false;
     std::uint32_t promote = 0, remove = 0;
+    std::uint32_t join = 0;              // *Join* on this member (the menu closes)
+    bool join_cancel = false;            // *Cancel* of the running request
+    int follow = 0;                      // the lower screen's popup: 1 Follow, 2 Stay ...
+    std::uint32_t follow_id = 0;         // ... of this offer
 };
 
 // The form fields and the selection (kept across frames; the test-run script

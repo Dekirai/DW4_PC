@@ -35,12 +35,14 @@ void parse_steps() {
                                             "hold B+X+START 240 fail stagechange\n"
                                             "errand talk:n_digilfm#1 until flag:409=1 # a model's #N is no comment\n"
                                             "chat /w bob  hi until or fail \n"
-                                            "party invite kim\n");
+                                            "party invite kim\n"
+                                            "idle until follow=offer fail follow=none,frames>=9\n"
+                                            "party cancelfollow\n");
     OnlineScript script;
     std::string error;
     check(script.load(path, error), "the script loads: " + error);
     const auto& steps = script.steps();
-    check(steps.size() == 9, "nine steps (comments and empty lines skipped)");
+    check(steps.size() == 11, "eleven steps (comments and empty lines skipped)");
     check(steps[0].action == "campaign" && steps[0].line == 2, "line numbers count every line");
     check(steps[0].until.size() == 1 && steps[0].until[0].size() == 2, "one group of two conditions");
     check(steps[0].until[0][0].key == "stage" && steps[0].until[0][0].op == "=" && steps[0].until[0][0].text == "stagml11", "stage=NAME");
@@ -62,6 +64,9 @@ void parse_steps() {
     check(steps[7].action == "chat" && steps[7].args.size() == 1 && steps[7].args[0] == "/w bob  hi until or fail" && steps[7].until.empty(),
           "a chat line keeps its text as typed, keywords included");
     check(steps[8].action == "party" && steps[8].args == std::vector<std::string>{"invite", "kim"}, "party OP NAME (release 0.2.6)");
+    check(steps[9].until[0][0].key == "follow" && steps[9].until[0][0].text == "offer" && steps[9].fail.size() == 2 &&
+              steps[10].args == std::vector<std::string>{"cancelfollow"},
+          "follow=NAME and the follow steps (protocol 58)");
 }
 
 void unknown_names() {

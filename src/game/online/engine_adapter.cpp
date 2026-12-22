@@ -42,6 +42,19 @@ void advance_music(engine::Engine& engine, std::uint64_t& samples) {
 }
 } // namespace
 
+int gate_area(std::string_view stage) {
+    // ("stag0202", "dng205b1": the area's digit is the sixth character of the one, the fourth of the other.)
+    const auto digit = [&](std::size_t at) { return stage.size() > at && stage[at] >= '0' && stage[at] <= '9' ? stage[at] - '0' : -1; };
+    const auto starts = [&](std::string_view head) {
+        return stage.size() > head.size() && std::equal(head.begin(), head.end(), stage.begin(), [](char h, char c) {
+                   return h == (c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c);
+               });
+    };
+    if (starts("stag") && digit(4) == 0) return std::max(0, digit(5));
+    if (starts("dng")) return std::max(0, digit(3));
+    return 0;
+}
+
 std::string GameEngineLink::stage() const { return e().stage_name(); }
 
 std::optional<std::string> GameEngineLink::pending_stage() const {
@@ -194,6 +207,11 @@ std::uint8_t GameEngineLink::present_mask() const {
     if (e().online().enabled) return e().online().present;
 #endif
     return std::uint8_t(1u << (own_slot_ & 3));
+}
+
+bool GameEngineLink::shared_status_open() const {
+    const auto* windows = e().get<engine::SubWindowManager>();
+    return windows && windows->shared_status_open();
 }
 
 std::vector<std::uint8_t> GameEngineLink::carry(int slot) const {
@@ -439,6 +457,15 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
         apply_room_modes(host, engine);
         apply_room_cheats(host, engine.cheats());
     }
+    // Protocol 58: a guest that comes home brings its GATESTAGE along (a
+    // personal session value), and the lobby's return mat leads there: into an
+    // area the own story may not have opened. Forgotten then (areas 2 to 4 open
+    // with the phases 4 to 6, as the lobby gate's rows); area 1, "Player" and
+    // "GateOff" stay.
+    if (ok.decision == wire::Decision::dissolve && result.story_mode == engine::StoryMode::replace && result.story)
+        if (const auto gate = engine.personal_session(result.own_slot).gate_stage_name)
+            if (const int area = gate_area(*gate); area >= 2 && engine::story::phase(*result.story) < area + 2)
+                engine.online_forget_gate_stage(result.own_slot);
     engine.set_barrier(result);
     if ((ok.decision == wire::Decision::dissolve || join_redirect) && !ok.redirect_stage.empty())
         engine.redirect_pending_stage(ok.redirect_stage, ok.redirect_point, join_redirect);

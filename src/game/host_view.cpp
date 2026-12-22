@@ -1445,6 +1445,8 @@ void settings_presence_section(HostView& view, const char* discord_status) {
         if (bool on = settings.achievement_popups; ImGui::Checkbox("Unlock notices", &on)) ops::set_achievement_popups(host_ops(view), on);
         if (bool on = settings.net_indicator; ImGui::Checkbox("Network indicator in online sessions", &on)) ops::set_net_indicator(host_ops(view), on);
         ImGui::TextDisabled("Ping and input delay in the lower left corner while you play online (details in F1 > Online).");
+        if (bool on = settings.follow_popup; ImGui::Checkbox("Ask to follow the party leader", &on)) ops::set_follow_popup(host_ops(view), on);
+        ImGui::TextDisabled("A question when your party's leader leaves the lobby. Off: join on the Party page or with /follow.");
         ImGui::PopTextWrapPos();
     }
 }
