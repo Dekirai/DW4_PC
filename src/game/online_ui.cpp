@@ -538,8 +538,7 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
         label_cell("Loading zones");
         ImGui::SetNextItemWidth(-1);
         ImGui::Combo("##rand_zones", &s.rand_zones, kZoneModes, 2);
-        label_cell("");
-        ImGui::Checkbox("Item drops", &s.rand_drops);
+        wrapped_disabled(kLootShuffleNote);
         ImGui::TreePop();
     }
     wrapped_disabled("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty "

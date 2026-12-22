@@ -9,6 +9,11 @@
 
 namespace dw4::game::online {
 
+RoomSettings online_settings(RoomSettings s) {
+    s.rand_drops = false;
+    return s;
+}
+
 std::string settings_json(const RoomSettings& s) {
     std::string out = "{\"difficulty\":" + std::to_string(s.difficulty) + ",\"cameraMode\":" + std::to_string(s.camera_mode) +
                       ",\"lightMode\":" + std::to_string(s.light_mode) + ",\"fastLoading\":" + (s.fast_loading ? "true" : "false");
@@ -101,11 +106,11 @@ void apply_room_modes(const RoomSettings& s, engine::Engine& engine) {
 void apply_room_cheats(const RoomSettings& s, engine::Cheats& cheats) {
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
-    const bool on = s.randomizer();
+    const bool on = online_settings(s).randomizer();
     cheats.rand_seed = on ? s.rand_seed : 0;
     cheats.rand_enemies = std::uint8_t(on ? s.rand_enemies : 0);
     cheats.rand_zones = std::uint8_t(on ? s.rand_zones : 0);
-    cheats.drop_seed = on && s.rand_drops ? s.rand_seed : 0;
+    cheats.drop_seed = 0;
     cheats.fast_loading = s.fast_loading;
 }
 

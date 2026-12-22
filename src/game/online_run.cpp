@@ -32,7 +32,7 @@ OnlineRoom world_from_entry(const online::api::WorldEntry& entry, const std::str
     room.token = token;
     room.ticket = entry.ticket;
     room.relay_port = entry.relay_port ? entry.relay_port : relay_port;
-    room.settings = entry.prefs.settings;
+    room.settings = online::online_settings(entry.prefs.settings);
     room.settings.difficulty = 0; // (the Game Start's dialog chooses it)
     room.box = entry.box;
     room.role = entry.role;

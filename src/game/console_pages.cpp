@@ -1490,7 +1490,7 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
              std::clamp(s.rand_enemies, 0, 2), [&s](int i) { s.rand_enemies = i; });
     b.choice("online.settings.zones", "Loading zones", {online_zone_mode_name(0), online_zone_mode_name(1)}, std::clamp(s.rand_zones, 0, 1),
              [&s](int i) { s.rand_zones = i; });
-    b.toggle("online.settings.drops", "Item drops", s.rand_drops, [&s](bool on) { s.rand_drops = on; });
+    b.info(kLootShuffleNote);
     b.info("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty is your "
            "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing.");
     b.action("online.settings.save", "Save", [&lobby, &s] {

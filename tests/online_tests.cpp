@@ -1062,6 +1062,21 @@ void world_paths_without_data() {
         link.set_barrier(ok);
         check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242 && !engine.cheats().fast_loading,
               "the host's modes and cheats at BARRIER_OK, before the module reload");
+        // The host's own engine runs with its own settings, whatever it chose
+        // for the item drops; the guest's with those of the BARRIER_OK, also
+        // those of a relay that would still pass the choice on.
+        auto chosen = hs;
+        chosen.rand_drops = true;
+        Cheats hosts;
+        o::apply_room_cheats(chosen, hosts);
+        const auto equal = [&](const Cheats& c) {
+            return c.rand_seed == hosts.rand_seed && c.rand_enemies == hosts.rand_enemies && c.rand_zones == hosts.rand_zones &&
+                   c.drop_seed == hosts.drop_seed && c.fast_loading == hosts.fast_loading;
+        };
+        check(hosts.drop_seed == 0 && hosts.rand_seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
+        ok.settings = o::to_wire(chosen);
+        link.set_barrier(ok);
+        check(equal(engine.cheats()), "the same with the choice still in the BARRIER_OK");
         for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
         check(!engine.barrier_set() && engine.flags().at(4) == 1 && engine.flags().at(2) == 0 && engine.flags().at(19) == 1 &&
                   sys->flag_folder.at(2) == 1 && engine.counters().at(7) == 5 && engine.flags().at(24) == 1,

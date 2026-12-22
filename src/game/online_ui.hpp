@@ -26,6 +26,9 @@ struct ImFont;
 
 namespace dw4::game {
 
+// Under the randomizer of the online settings (online::online_settings).
+inline constexpr const char* kLootShuffleNote = "Shuffled loot online comes back with a later update.";
+
 // The running world session as this machine's session sees it (the relay's
 // INSTANCE_INFO and the own stage group), filled by the host every frame.
 struct RoomLive {
@@ -179,7 +182,7 @@ struct OnlineUiState {
     int set_visibility = 0, set_camera = 0, set_light = 1;
     bool set_fast = false;
     int rand_seed = 0, rand_enemies = 0, rand_zones = 0;
-    bool rand_drops = false;
+    bool rand_drops = false; // (kept as the account has it; online_settings leaves it out of every game)
     bool settings_filled = false;
     bool leave_asked = false;            // "Go offline?" on the playing screen
     int leave_prompt_frame = -10;        // the last frame the playing screen showed "Go offline?" (its buttons take the focus when it opens)

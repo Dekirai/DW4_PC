@@ -743,7 +743,7 @@ only outside online sessions; your online character is separate from it.
 
 All of these are in the F1 menu's Cheats tab and off by default. The online
 world has no cheats and no rebalancing; the randomizer of an online instance
-is a setting of its host. A [LAN session](#lan-and-direct-play) plays with the
+is a setting of its host, for now without shuffled item drops. A [LAN session](#lan-and-direct-play) plays with the
 host's cheats, rebalancing and randomizer.
 
 **Cheats** (god mode, infinite MP, one-hit defeats, refills, levels and Bits
@@ -953,7 +953,8 @@ The home screen then has:
   save room writes, at every stage change and when you go offline.
 - **Settings**: the visibility of the instances you start (*Public*,
   *Friends*, *Private*), camera and light mode, fast loading and the
-  randomizer of the instances you host. Your settings count at home and in
+  randomizer of the instances you host (without shuffled item drops: they
+  come back online with a later update). Your settings count at home and in
   every instance you host; as a guest you play with the host's. The difficulty
   is the character's, chosen at the Game Start; online there are no cheats and
   no rebalancing.

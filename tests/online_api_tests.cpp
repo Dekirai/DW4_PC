@@ -83,8 +83,15 @@ void settings() {
     cheats.damage_taken = 50;
     apply_room_cheats(s, cheats);
     check(!cheats.god && !cheats.one_hit && !cheats.infinite_mp && cheats.exp_rate == 100 && cheats.damage_taken == 100, "no cheats online");
-    check(cheats.rand_seed == 4242 && cheats.rand_enemies == 1 && cheats.rand_zones == 2 && cheats.drop_seed == 4242 && cheats.fast_loading,
-          "the room's randomizer and fast loading");
+    check(cheats.rand_seed == 4242 && cheats.rand_enemies == 1 && cheats.rand_zones == 2 && cheats.fast_loading, "the room's randomizer and fast loading");
+    check(cheats.drop_seed == 0, "no shuffled item drops online");
+    check(!online_settings(s).rand_drops && online_settings(s).randomizer(), "the other options stay on");
+    // A seed with nothing but the item drops: the original game.
+    RoomSettings loot = off;
+    loot.rand_drops = true;
+    cheats.drop_seed = 77; // (left over from an offline game)
+    apply_room_cheats(loot, cheats);
+    check(loot.randomizer() && !online_settings(loot).randomizer() && cheats.rand_seed == 0 && cheats.drop_seed == 0, "item drops alone are no randomizer online");
     apply_room_cheats(RoomSettings{}, cheats);
     check(cheats.original(), "default room settings: the original game");
 }
