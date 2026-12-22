@@ -773,8 +773,9 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.item_record = packet.ints[0];
             ram.item_table = packet.ints[1];
             ram.item_label = -1;
+            // (Player 1's level is the one he plays at: the level sync.)
             int level = 1;
-            if (auto* sys = engine.get<GameSystem>()) level = std::max(1, sys->players[0].stats.level);
+            if (auto* sys = engine.get<GameSystem>()) level = std::max(1, sys->players[0].stats.fight_level());
             ram.item_device = roll_item_device(ram.item_table, ram.item_record, level);
         } else if (packet.ints.size() >= 2 && ram.category != "EFFECT" && ram.category != "PBULLET" && ram.category != "EBULLET") {
             // Generator form: I<record>/I<max HP> (802FC9FC). The effect and
@@ -890,6 +891,18 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 std::fill_n(gameram.updata.begin(), 7, 0);
                 std::fill_n(gameram.downdata.begin(), 6, 0);
                 sys->prepare_player(engine, ram.index);
+                // The level sync (online_level.cpp): the stage load, a JOIN, a
+                // co-arrival, standing up after a defeat and the way home all
+                // come through here, so the first picture has the right values.
+                // After the call above: a player a direct start makes has a
+                // level only now, a defeated one is full again and a buff that
+                // just ended has left the maximum before HP and MP are converted.
+                // Offline nothing is wanted: a cap a loaded state holds goes.
+                {
+                    const int index = std::clamp(ram.index, 0, 3);
+                    const auto cap = engine.wanted_level_cap(index);
+                    sys->set_level_cap(engine, index, cap.cap, cap.grade);
+                }
                 const auto& slot = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];
                 const auto& stats = slot.stats;
                 // A defeated player comes back with full HP (DEADRESTART).
@@ -910,7 +923,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                     engine.messenger().send(engine, category, name, ram.index, command, p);
                 };
                 Packet level, hp_percent, hp_value, mp_percent, mp_value;
-                level.ints.push_back(stats.level);
+                level.ints.push_back(stats.fight_level());
                 hp_percent.floats.push_back(float(slot.hp * 100 / std::max(1, slot.max_hp)));
                 hp_value.ints.push_back(slot.hp);
                 mp_percent.floats.push_back(float(slot.mp * 100 / std::max(1, slot.max_mp)));
