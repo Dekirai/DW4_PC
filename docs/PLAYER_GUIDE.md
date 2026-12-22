@@ -673,9 +673,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Use the same release on every machine. Release 0.2.9
-uses LAN version 49 and online protocol 57. Players on 0.2.8 or earlier
-need to update before joining.
+**Playing together.** Use the same release on every machine if you can.
+Releases 0.2.9 and 0.2.10 play together online and on LAN (LAN version 49).
+Players on 0.2.8 or earlier need to update before joining.
 
 ## Saves
 
@@ -1254,8 +1254,9 @@ line; **Tab** switches it (the place, Instance, your last whisper partner).
 
 Other lines that start with `/` are commands for the server: `/help` lists
 them. In a command, **Tab** completes a player's name. `/follow` (or `/join`)
-takes you to your party's leader, `/join name` to that party member (see
-**Follow your party** below).
+takes you to your party's leader, `/join name` to that party member, and
+`/goto name` right to where that member stands (see **Follow your party**
+below).
 
 **Parties.** Up to four players form a party with a leader. Any member can
 invite: `/invite name` in the chat, **Invite to party** on a player's card (A
@@ -1523,9 +1524,10 @@ shown on the server's website with their rarity.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.2.9 uses online protocol 57. Update the server and the game on
-  every machine together. Older releases, including 0.2.8 (protocol 56),
-  get "Update required". The Android version plays online, LAN and the cloud
+- Release 0.2.10 uses online protocol 58 and needs a server of 0.2.10. That
+  server still admits 0.2.9 (protocol 57): you can play together, but
+  following a party member needs 0.2.10. Older releases, including 0.2.8
+  (protocol 56), get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -1547,10 +1549,15 @@ shown on the server's website with their rarity.
 
 ### Known limits
 
-- The instance browser (joining a friend wherever that friend is) and a
-  party's travel together come later; until then friends meet by taking
-  the gate into the area of the friend's instance (the arrival prompt lists
-  it), or by arriving together.
+- The instance browser (joining a friend who is not in your party, wherever
+  that friend is) comes later. Until then form a party and use **Join**, or
+  take the gate into the area of the friend's instance (the arrival prompt
+  lists it).
+- Following a party member waits while that member's floor loads, plays a
+  scene or holds a boss fight, up to two minutes (15 minutes with a boss
+  fight). From a field of your own you can follow only while nobody else
+  plays with you there. A member still on 0.2.9 can be followed but gets no
+  question and has no Join button.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
