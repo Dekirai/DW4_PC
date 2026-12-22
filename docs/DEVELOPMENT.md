@@ -583,7 +583,8 @@ they are in the same stage.
 Test runs: `DW4_LABELS=all` and `DW4_TRACE_LABELS=N` (every N frames the
 labels' head point and its height above the feet, screen position, the feet's
 screen position, the distance and whether the last picture hid the player, for
-the 1280x960 test window or `DW4_WINDOW`, without a window too); `DW4_MSAA=n`
+the 1280x960 test window or `DW4_WINDOW`, without a window too; ` away` and
+` (mark)`: the AFK mark, below); `DW4_MSAA=n`
 gives a test run's hidden window the multisampling of a player's settings
 (screenshots). Which tags show is one rule (`LabelRule`, `label_visible`):
 the mode, the own tag's switch (`[hud] own_label`) and whether the engine's
@@ -594,6 +595,31 @@ which `Settings::parse` carries over. Online the own tag names the account
 (`OverheadLabels::set_own_name`; the slots' members speak for the others only)
 and gives way where tags overlap, so the others' stand where they would without
 it. A name's colour is decided in `label_name_colour` alone.
+
+### AFK mark
+
+After five minutes without any input an animated "zzZ" floats over the
+player's Digimon, on the own screen and on everybody else's (release 0.3.0;
+online only, presentation only). `idle_tracker.hpp` keeps the time, from this
+machine's real devices and not from the sealed pads (typing in the chat is an
+input, being pushed by an enemy is none); its header says what counts: the
+stick's dead zone is `gamepad_input`'s, a mouse has to move 40 window units
+within a second. The loop feeds it every event before the chat box, F1 or a
+binding capture takes it, and what is held once a pass. Who is told, and how:
+[SEAMLESS.md](SEAMLESS.md) 12. Which labels carry the mark is one rule too,
+`mark_shown`.
+
+A development build (`DW4_ONLINE_DEV`) shortens the time with
+`DW4_AFK_SECONDS=N` (0: never away). In a test run what the scripts press or
+push on the own pad counts as the controller; a script's `idle` step is no
+input. The words to wait for in a client's output:
+
+- `online: away (no input for N s)` and `online: back (KIND)`, KIND one of
+  `pad`, `keyboard`, `mouse`, `touch` and `chat`;
+- `DW4_TRACE_LABELS=N`: ` away` after a label's name and relation while its
+  player is away, ` (mark)` at the line's end while the mark shows. A tag that
+  does not show says `(hidden)`, with the mark over it or not (a window open
+  on the player's side: the mark alone).
 
 ### Next LV in the HUD
 

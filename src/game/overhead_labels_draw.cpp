@@ -40,10 +40,24 @@ ImVec4 slot_colour(int slot) {
     }
 }
 
+// The AFK mark (away_letters), `at` its box's bottom centre. A letter's outline
+// fades ahead of it (its square), so the letter does not go out dark.
+void away_mark(ImDrawList* list, ImFont* font, ImVec2 at, float scale, float alpha, double seconds) {
+    for (const auto& letter : away_letters(seconds)) {
+        const float seen = letter.alpha * alpha;
+        if (seen <= 0.01f) continue;
+        const char text[2] = {letter.letter, 0};
+        const float size = letter.size * scale;
+        const ImVec2 extent = font->CalcTextSizeA(size, 1e9f, 0.0f, text);
+        outlined_text(list, font, size, ImVec2(at.x + letter.x * scale - extent.x * 0.5f, at.y + letter.y * scale - extent.y * 0.5f),
+                      colour(0.80f, 0.92f, 1.0f, seen), seen * seen, text);
+    }
+}
+
 } // namespace
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
-                          int players, float scale, bool numbers, ImFont* font, double /*seconds*/) {
+                          int players, float scale, bool numbers, ImFont* font, double seconds) {
     if (!list || rule.mode == LabelMode::off) return;
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;
@@ -68,7 +82,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
-    });
+    }, {kAwayMarkWidth * scale, kAwayMarkHeight * scale});
     // Farthest first, so the nearer tags are drawn over the farther ones.
     std::vector<std::size_t> order(labels.size());
     std::iota(order.begin(), order.end(), std::size_t(0));
@@ -79,10 +93,12 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         const auto& label = labels[i];
         const float alpha = box.alpha;
         const float centre = box.x + box.width * 0.5f;
-        // A tag moved up off its player: a thin line down to the head.
+        // A tag or a mark moved up off its player: a thin line down to the head.
         const float bottom = box.y + box.height;
         if (box.anchor_y - bottom > 4.0f * scale)
             list->AddLine(ImVec2(centre, bottom + 1.0f), ImVec2(box.anchor_x, box.anchor_y), colour(1, 1, 1, 0.45f * alpha), std::max(1.0f, scale));
+        if (box.mark_height > 0.0f) away_mark(list, font, ImVec2(centre, box.y + box.mark_height), scale, alpha, seconds);
+        if (!box.tag) continue;
         const float x = centre - bar_width * 0.5f;
         float y = bottom - hp_height - 1.0f - mp_height;
         const float hp_ratio = label.max_hp > 0 ? float(label.hp) / float(label.max_hp) : 0.0f;
@@ -107,7 +123,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         const auto [name_size, level_size] = texts(label, level);
         const float mark = label.slot >= 0 ? stripe + 3.0f * scale : 0.0f;
         const float total = mark + name_size.x + level_size.x;
-        y = box.y;
+        y = box.y + box.mark_height;
         if (!label.note.empty()) {
             const ImVec2 note = note_size(label);
             outlined_text(list, font, small_size, ImVec2(centre - note.x * 0.5f, y), colour(0.75f, 0.95f, 1.0f, alpha), alpha, label.note.c_str());

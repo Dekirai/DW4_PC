@@ -295,7 +295,9 @@ public:
     // `own_slot`: this machine's GameSystem slot.
     void capture(engine::Engine& engine, int own_slot);
     // The same from labels already made: `local` (this engine's players,
-    // `local_players` of them joined) and the remote players in `stage`.
+    // `local_players` of them joined) and the remote players in `stage`. The
+    // own label's `away` is own_away(), a remote player's its own; one that is
+    // busy has a label only while it is away (mark_only).
     void capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage);
     void reset();
     // A label's occlusion eased towards `hidden` (an eighth of the way per
@@ -357,12 +359,13 @@ private:
 // kAwayPeriod seconds. A letter's centre from the bottom centre of the mark's
 // box (y negative: up), its text size and opacity, in the units of a tag of
 // scale 1 (the name's text is 17). The letters stay inside the box at any
-// time; at least one is readable (alpha 0.5 or more) at any time.
+// time, half their size on every side; at least one is readable (alpha 0.5 or
+// more) at any time, all three for a second of every period.
 struct AwayLetter {
     char letter = 'z';
     float x{}, y{}, size{}, alpha{};
 };
-inline constexpr float kAwayMarkWidth = 40.0f, kAwayMarkHeight = 30.0f;
+inline constexpr float kAwayMarkWidth = 50.0f, kAwayMarkHeight = 36.0f;
 inline constexpr double kAwayPeriod = 3.0;
 std::array<AwayLetter, 3> away_letters(double seconds);
 

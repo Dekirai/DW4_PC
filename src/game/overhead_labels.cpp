@@ -287,10 +287,47 @@ bool label_visible(const LabelRule& rule, bool own, int players) {
     return rule.online || !rule.own || rule.mode == LabelMode::all || players >= 2;
 }
 
+bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players) {
+    if (rule.window || label.mark_only || (label.hp <= 0 && !label.capsule)) return false;
+    return label_visible(rule, label.own, players);
+}
+
+bool mark_shown(const LabelRule& rule, const OverheadLabel& label) {
+    if (!rule.online || rule.mode == LabelMode::off || !label.away || label.capsule || label.hp <= 0) return false;
+    return label.own || !rule.window;
+}
+
+std::array<AwayLetter, 3> away_letters(double seconds) {
+    // Where each letter begins (its centre), and when, as a share of the
+    // period. From 0.41 to 0.75 (a second of the three) all three are
+    // readable; the "Z" stays so until the next first "z" is.
+    struct Path {
+        char letter;
+        float start, x, y, size;
+    };
+    static constexpr Path kPaths[3] = {{'z', 0.0f, -17.0f, -8.0f, 16.0f}, {'z', 0.18f, -4.5f, -13.0f, 20.0f}, {'Z', 0.36f, 10.5f, -18.5f, 25.0f}};
+    // A letter's life, what of it fades in and out (shares of the period), and
+    // how far it drifts to the right and up in it.
+    constexpr float kLife = 0.85f, kFadeIn = 0.1f, kFadeOut = 0.2f, kDrift = 2.0f, kRise = 5.0f;
+    double phase = std::fmod(seconds / kAwayPeriod, 1.0);
+    if (phase < 0.0) phase += 1.0;
+    std::array<AwayLetter, 3> letters;
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        const auto& path = kPaths[i];
+        float age = float(phase) - path.start;
+        if (age < 0.0f) age += 1.0f;
+        const float along = std::min(1.0f, age / kLife);
+        letters[i] = {path.letter, path.x + kDrift * along, path.y - kRise * along, path.size,
+                      std::clamp(std::min(age / kFadeIn, (kLife - age) / kFadeOut), 0.0f, 1.0f)};
+    }
+    return letters;
+}
+
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
     const SlotMember* member = members && slot >= 0 && slot < 4 ? &(*members)[std::size_t(slot)] : nullptr;
     label.name = online_member_name(slot, save_name, members);
     label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
+    label.away = member && member->away;
 }
 
 void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, std::string_view account) {
@@ -433,13 +470,15 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
     previous_ = std::move(current_);
     current_ = std::move(local);
     players_ = local_players;
+    for (auto& label : current_)
+        if (label.own) label.away = own_away_; // (this machine's word, whatever the slots' members say)
     for (const auto& remote : remote_) {
         if (remote.stage.empty() || remote.stage.size() != stage.size() ||
             !std::equal(stage.begin(), stage.end(), remote.stage.begin(),
                         [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }))
             continue;
         ++players_;
-        if (remote.busy) continue; // (a window open: the figure stands there, without its tag)
+        if (remote.busy && !remote.away) continue; // (a window open: the figure stands there, without its tag)
         OverheadLabel label;
         label.key = 0x100 + remote.id;
         label.head = remote_head(remote.position, remote.species);
@@ -451,6 +490,8 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
         label.mp = remote.mp;
         label.max_mp = remote.max_mp;
         label.relation = remote.relation;
+        label.away = remote.away;
+        label.mark_only = remote.busy; // (many leave with the menu open: the mark alone)
         current_.push_back(std::move(label));
     }
 }
@@ -534,26 +575,35 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
 
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
                                              const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
-                                             std::pair<float, float> /*mark*/) {
+                                             std::pair<float, float> mark) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const auto& label = labels[i];
-        if ((label.hp <= 0 && !label.capsule) || !label_visible(rule, label.own, players)) continue;
+        const bool tag = tag_shown(rule, label, players);
+        const bool marked = mark.first > 0.0f && mark.second > 0.0f && mark_shown(rule, label);
+        if (!tag && !marked) continue;
         const auto point = project_label(label.head, view);
         if (!point) continue;
         const float alpha = label_fade(point->distance) * (1.0f - (1.0f - kOccludedAlpha) * std::clamp(label.occlusion, 0.0f, 1.0f));
         if (alpha <= 0.01f) continue;
-        const auto [w, h] = size(label);
+        // The mark on top of the tag, or alone in the tag's place.
+        auto [w, h] = tag ? size(label) : std::pair<float, float>{};
         auto& box = boxes[i];
         box.shown = true;
+        box.tag = tag;
+        if (marked) {
+            box.mark_height = mark.second;
+            w = std::max(w, mark.first);
+            h += mark.second;
+        }
         box.anchor_x = point->x;
         box.anchor_y = point->y;
         box.width = w;
         box.height = h;
         box.x = point->x - w * 0.5f;
-        box.y = point->y - h; // its bottom (the bars) right above the head
+        box.y = point->y - h; // its bottom (the bars, or the mark alone) right above the head
         box.alpha = alpha;
         distance[i] = point->distance;
         order.push_back(i);

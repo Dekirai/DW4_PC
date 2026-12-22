@@ -240,7 +240,7 @@ struct HostView {
     // Which name tags show (settings.ini [hud] overhead_labels, own_label;
     // test runs: DW4_LABELS, all with DW4_TRACE_LABELS, else off; the own one
     // too unless DW4_LABELS=others). `online`: the engine's online rules are
-    // on (LabelRule).
+    // on (LabelRule; its `window` is for whoever draws or traces the labels).
     LabelRule label_rule(bool online) const;
     // Where the HUD's Next LV line shows (settings.ini [hud] next_level,
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
@@ -321,8 +321,8 @@ struct PresentedScene {
     LabelView tag_view;
 };
 // The picture into the window: smooth motion's blend, the 4:3 screen and the
-// widescreen viewport, the scene, the name tags' places and occlusion, a
-// playing film, the kept picture (after a stage change the last picture
+// widescreen viewport, the scene, the name tags' (and AFK marks') places and
+// occlusion, a playing film, the kept picture (after a stage change the last picture
 // stays until the loader draws). `remote` (the story loop online): the ghost
 // figures at the present's own time in a copy of the list and shadow, the
 // remote tags at their presence samples (none offline).
