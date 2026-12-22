@@ -3746,6 +3746,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // same world. Online reopens its screens, just as F1 Online does.
             // DW4_TITLE_ONLINE=1 also shows the row in an offline picture test.
             static const bool title_online_test = options.smoke_frames && std::getenv("DW4_TITLE_ONLINE") != nullptr;
+            // (Looked up again: the pass above may have applied a join's state, which makes the managers anew. The old
+            // pointer crashed a joining game now and then.)
+            title_menu = engine.get<dw4::engine::Title2Manager>();
             engine.title_online_entry = title_entry.enabled(title_menu ? title_menu->state() : -1, lobby && !title_driver.active(),
                                                             online != nullptr, net.active() || net.in_lobby(), title_online_test);
             // Online: a step runs once every player's input for it is here.
