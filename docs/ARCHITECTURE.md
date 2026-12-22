@@ -707,7 +707,8 @@ Fast loading (`Cheats::fast_loading`, the F1 menu's *Loading: Fast*, a PC
 option and not the original timing) is a separate switch around that model:
 `begin_stage_load` latches it for the load and the stage it starts
 (`Engine::fast_loading`), so a change in the menu applies from the next load
-on and a save state's replay sees the value its snapshot holds. With it the
+on and a save state's replay sees the value its snapshot holds. In an online
+world it is always on (`online_cheats`; docs/SEAMLESS.md 19.8.7). With it the
 loader runs every state in the original order, one state per update, but
 `loader_request` hands the file over at once (no `read_entry` on the loader's
 CRI stream, no chunk processing or post-processing fields), the module reload

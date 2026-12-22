@@ -292,8 +292,11 @@ stage change is over in about a third of a second of real time.
 - A change applies from the next stage change on.
 - The option changes the frames a session plays, so save states keep it (a
   state replays with the timing it was made with; afterwards the current
-  choice applies), and online sessions use the host's choice on every machine.
-  *Original* stays frame-identical to the original timing.
+  choice applies). *Original* stays frame-identical to the original timing.
+- **Online** (the server's world) every load is a fast one for everybody:
+  there is nothing to set, and the choice above is for offline play. You can
+  change it while you are online; it is saved and counts when you are back
+  offline. A **LAN** game uses the host's choice on every machine.
 - Memory card access keeps its original speed: it takes well under two
   seconds per save and the save room's messages follow it.
 
@@ -952,12 +955,12 @@ The home screen then has:
   behave as in single player. The character is saved on the server when the
   save room writes, at every stage change and when you go offline.
 - **Settings**: the visibility of the instances you start (*Public*,
-  *Friends*, *Private*), camera and light mode, fast loading and the
-  randomizer of the instances you host (without shuffled item drops: they
-  come back online with a later update). Your settings count at home and in
+  *Friends*, *Private*), camera and light mode and the randomizer
+  of the instances you host (without shuffled item drops: they come back
+  online with a later update). Your settings count at home and in
   every instance you host; as a guest you play with the host's. The difficulty
   is the character's, chosen at the Game Start; online there are no cheats and
-  no rebalancing.
+  no rebalancing, and every stage [loads fast](#fast-loading).
 - **Account** (password, online character reset, log out everywhere) and
   **Log out**, and "Online now: <n> players, <m> instances".
 
