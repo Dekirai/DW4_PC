@@ -1275,6 +1275,10 @@ friends only (an online preference on the website), or has a block with you
 or with a member of your party answers "name is not available."; there is no
 other answer for these cases.
 
+`/goto name` takes you to any member of your party who is in another area,
+like following them, and puts you right where they stand; not when you are
+already in the same area.
+
 The **Party** page (on the PC the Party section of F1 > Online, in
 Android's menu F1 > Online > Party, on the AYN Thor's lower screen the Party
 header at the top of the Chat tab) shows an open invite with Accept and
