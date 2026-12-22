@@ -78,12 +78,11 @@ void refusals() {
         threw = e.section() == "header";
     }
     check(threw, "foreign bytes are refused in the header");
-    // The version: tick layout 3 since online protocol 52 (release 0.2.3: the
-    // models' section without the removed Data Overflow hitbox fields' bytes,
-    // which layout 2 wrote as constants for protocol 51). A header of this
-    // build decodes; one of layout 2 (a protocol 51 peer's checkpoint) is
-    // refused in the header, so it never reaches a section reader.
-    check(tick_state_version() == snapshot_version() * 1000u + 3u, "tick layout 3 (online protocol 52)");
+    // The version: tick layout 4 since online protocol 59 (release 0.3.0: the
+    // level sync's order and the player slots' caps). A header of this build
+    // decodes; one of layout 3 (an older build's checkpoint) is refused in the
+    // header, so it never reaches a section reader.
+    check(tick_state_version() == snapshot_version() * 1000u + 4u, "tick layout 4 (online protocol 59)");
     auto header = [](std::uint32_t version) {
         std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
         const std::uint32_t words[2] = {0x54345744u, version}; // "DW4T", the version (little endian)
@@ -92,7 +91,7 @@ void refusals() {
     };
     const auto mine = decode_tick_header(header(tick_state_version()));
     check(mine.version == tick_state_version() && mine.sections == 0, "a header of this layout decodes");
-    for (const std::uint32_t old : {snapshot_version() * 1000u + 2u, snapshot_version() * 1000u + 4u}) {
+    for (const std::uint32_t old : {snapshot_version() * 1000u + 3u, snapshot_version() * 1000u + 5u}) {
         threw = false;
         try {
             (void)decode_tick_header(header(old));

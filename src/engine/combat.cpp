@@ -741,6 +741,9 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
 }
 } // namespace fight
 
+// (The contract's neutral body: every slot keeps its own values.)
+void GameSystem::set_level_cap(Engine&, int, int, int) {}
+
 void GameSystem::prepare_player(Engine& engine, int slot) {
     if (!players[std::size_t(std::clamp(slot, 0, 3))].stats.ready) create_player(engine, slot);
     else recalc_player(engine, slot);

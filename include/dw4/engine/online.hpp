@@ -236,6 +236,45 @@ struct BonusRates {
     bool operator==(const BonusRates&) const = default;
 };
 
+// The level sync's order for one stage group (protocol 59; 6 bytes on the
+// wire): a guest above the host plays at the host's level. The relay works
+// the numbers out and applies them at the same tick for every peer; the
+// engine never derives them from a player's level. Items count by two numbers
+// so that the choice between them is the relay's alone (it may send
+// grade = cap): `cap` for level, skills, weapon, +N and X-Data boosts,
+// `grade` for the grades of Core, Board and Mods.
+// valid() refuses a second form of the same thing: "none" is GuestLevel{}.
+struct GuestLevel {
+    static constexpr std::uint8_t no_slot = 0xFF;
+    static constexpr std::uint8_t gear_for_all = 1; // flags: the item caps count for every guest, not only for one above the cap
+    static constexpr int max_level = 999;
+
+    std::uint16_t cap = 0;       // 0 none, else 1 to 999
+    std::uint16_t grade = 0;     // 1 to cap; 0 only without a cap
+    std::uint8_t host = no_slot; // the slot that is never lowered; no_slot: the host is not in this stage group
+    std::uint8_t flags = 0;
+
+    constexpr bool none() const { return cap == 0; }
+    constexpr bool valid() const {
+        if (cap == 0) return grade == 0 && host == no_slot && flags == 0;
+        return cap <= max_level && grade >= 1 && grade <= cap && (host <= 3 || host == no_slot) && flags <= gear_for_all;
+    }
+    // The same order with another exempt slot (no_slot: nobody); none stays none.
+    constexpr GuestLevel exempting(std::uint8_t slot) const {
+        GuestLevel out = *this;
+        if (!none()) out.host = slot;
+        return out;
+    }
+    bool operator==(const GuestLevel&) const = default;
+};
+
+// The scale a slot's derived values, HP and MP belong to (GameSystem::Stats::
+// level_cap, grade_cap): what the order asks for one slot. 0, 0: own values.
+struct LevelCap {
+    int cap = 0, grade = 0;
+    bool operator==(const LevelCap&) const = default;
+};
+
 // The switches that turn the online-only behaviour on (7.2). Simulation
 // state: part of the stage snapshot (a joiner restores it) and of the net
 // fingerprint, not of Engine::fingerprint. Defaults are all off. Changed only
@@ -260,6 +299,9 @@ struct OnlineRules {
     // outside the opaque character carry and any persistent character data.
     std::uint8_t equip_any = 0;
     BonusRates bonus;
+    // Protocol 59: the level sync's order (Engine::set_guest_level). An order
+    // can wait: Stats::level_cap says which one a slot plays with.
+    GuestLevel guest_level;
     bool operator==(const OnlineRules&) const = default;
 };
 

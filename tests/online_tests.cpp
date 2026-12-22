@@ -132,7 +132,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 48 && tick_state_version() == 48003, "snapshot version 48, the tick state's with it");
+    check(snapshot_version() == 48 && tick_state_version() == 48004, "snapshot version 48, the tick state's with it");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;

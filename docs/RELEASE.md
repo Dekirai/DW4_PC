@@ -25,7 +25,7 @@ the snapshot format. It was 44 from 0.2.0 through 0.2.5 and 45 from 0.2.6 throug
 snapshot 48.
 The online tick state's version
 is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
-0.2.3), giving 47003 for 0.2.9 and 48003 for 0.3.0.
+0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9 and 48004 for 0.3.0.
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |

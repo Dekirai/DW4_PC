@@ -498,7 +498,8 @@ void world_messages() {
         ok.delay = 3;
         check(hex(w::encode(ok)) == "07000000" "03000000" "04" "08000000" "01000000" "08" "7374616730313031" "02" "01" "ffffffff" "02" "03" "00"
                                     "00000000" "00000000" "00" "00"
-                                    "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00"
+                                    "00000000ff00",
               "golden BARRIER_OK (home world part)");
         ok.wid = 7;
         ok.host = 5;
@@ -511,14 +512,17 @@ void world_messages() {
         ok.story_mode = w::StoryMode::replace;
         ok.redirect_stage = "stagml11";
         ok.redirect_point = 3;
+        ok.guest_level = {33, 30, 0, 1};
         const auto bytes = hex(w::encode(ok));
-        const std::string tail = "07000000" "05000000" "02" "04" "0101000192100000010102" "0807060504030201" "05000000" "01" "01" "08" "737461676d6c3131" "03";
+        const std::string tail = "07000000" "05000000" "02" "04" "0101000192100000010102" "0807060504030201" "05000000" "01" "01" "08" "737461676d6c3131" "03"
+                                 "2100" "1e00" "00" "01";
         check(bytes.size() > tail.size() && bytes.substr(bytes.size() - tail.size()) == tail, "golden BARRIER_OK world part");
         ok.co_arrivals = {{1, 0x01020304u, {}}};
         const auto back = w::decode_barrier_ok(w::encode(ok));
         check(back.wid == 7 && back.host == 5 && back.visibility == w::Visibility::private_ && back.arrival == w::Arrival::guest_new &&
                   back.settings == settings && back.settings_hash == ok.settings_hash && back.owner == 5 && back.story_mode == w::StoryMode::replace &&
-                  back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.co_arrivals == ok.co_arrivals,
+                  back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.guest_level == ok.guest_level &&
+                  back.co_arrivals == ok.co_arrivals,
               "BARRIER_OK world round trip");
         check(hex(w::encode(ok)).find("01" "04030201" "00000000") != std::string::npos, "golden co-arrival row with a u32 member");
         ok.equip_any = 0b1010;
@@ -716,6 +720,52 @@ void go_messages() {
         }
         t.events.front().bonus.drop = 1001;
         check(throws([&] { w::Writer x; w::write_tick(x, t); }), "invalid BONUS rate is never sent");
+    }
+    // Protocol 59, the level sync: LEVEL_CAP (10): cap u16 | grade u16 | exempt slot u8 | flags u8. The relay's
+    // WireGoldenTests "Guest_level" holds the same bytes, case for case.
+    {
+        using dw4::engine::GuestLevel;
+        const auto record = [](const GuestLevel& level) {
+            w::Event e;
+            e.kind = w::EventKind::level_cap;
+            e.guest_level = level;
+            w::TickBody t;
+            t.events = {e};
+            w::Writer tw;
+            w::write_tick(tw, t);
+            w::Reader tr{tw.out};
+            check(w::read_tick(tr) == t, "LEVEL_CAP round trip");
+            return tw.out;
+        };
+        const auto golden = record({33, 30, 0, 1});
+        check(golden.size() == 5 + w::kGuestLevelBytes && hex(golden) == "00010a0600" "2100" "1e00" "00" "01", "golden LEVEL_CAP " + hex(golden));
+        check(hex(record({999, 999, GuestLevel::no_slot, 0})) == "00010a0600" "e703" "e703" "ff" "00", "the highest cap, the host elsewhere");
+        check(hex(record({})) == "00010a0600" "0000" "0000" "ff" "00", "LEVEL_CAP none");
+        const auto refused = [&](std::size_t at, std::initializer_list<std::uint8_t> value) {
+            auto broken = golden;
+            std::copy(value.begin(), value.end(), broken.begin() + std::ptrdiff_t(5 + at));
+            return throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); });
+        };
+        check(!refused(0, {0x21, 0}), "the unchanged bytes read");
+        check(refused(0, {0xe8, 3}) && refused(0, {0x1d, 0}), "a cap above 999 or below its grade is refused");
+        check(refused(2, {0, 0}) && refused(2, {0x22, 0}), "a grade of 0 or above the cap is refused");
+        check(refused(4, {4}) && refused(4, {0xfe}) && !refused(4, {3}) && !refused(4, {0xff}), "the exempt slot is 0 to 3 or 0xFF");
+        check(refused(5, {2}) && refused(5, {0x81}) && !refused(5, {0}), "an unknown flag is refused");
+        // One form of "none": no grade, slot or flag without a cap.
+        check(!refused(0, {0, 0, 0, 0, 0xff, 0}) && refused(0, {0, 0, 1, 0, 0xff, 0}) && refused(0, {0, 0, 0, 0, 0, 0}) &&
+                  refused(0, {0, 0, 0, 0, 0xff, 1}), "none has one form");
+        for (const std::size_t length : {5, 7}) {
+            auto other = golden;
+            other.resize(5 + length);
+            other[3] = std::uint8_t(length);
+            check(throws([&] { w::Reader bad{other}; (void)w::read_tick(bad); }), "LEVEL_CAP of another length is refused");
+        }
+        w::TickBody t;
+        t.events.emplace_back().kind = w::EventKind::level_cap;
+        t.events.front().guest_level = {30, 33, 0, 0};
+        check(throws([&] { w::Writer x; w::write_tick(x, t); }), "an invalid cap is never sent");
+        check(GuestLevel{33, 30, 0, 1}.exempting(2) == GuestLevel{33, 30, 2, 1} && GuestLevel{}.exempting(2) == GuestLevel{},
+              "another exempt slot; none stays none");
     }
     // Release 0.2.6, the GM tools: the STAFF tick event (8): op id u32 | slot u8 | op u8 | a..d i32, 22 bytes.
     {
@@ -981,6 +1031,31 @@ void messages() {
             active.decision = decision;
             check(throws([&] { (void)w::encode(active); }), "no event trailer for replay or dissolution");
         }
+        // The level cap is always there, in front of the rates.
+        check(ok2.guest_level.none(), "no level cap without one");
+        for (auto decision : {w::Decision::new_instance, w::Decision::co_arrive, w::Decision::join, w::Decision::dissolve}) {
+            const bool starts = decision == w::Decision::new_instance || decision == w::Decision::co_arrive;
+            active.decision = decision;
+            active.bonus = {};
+            active.guest_level = {};
+            auto body = w::encode(active);
+            check(hex(body).ends_with("00000000ff00"), "every BARRIER_OK ends its world part with the level cap");
+            auto capped = body;
+            const std::vector<std::uint8_t> cap{0x21, 0, 0x1e, 0, 0, 1};
+            std::copy(cap.begin(), cap.end(), capped.end() - std::ptrdiff_t(cap.size()));
+            active.guest_level = {33, 30, 0, 1};
+            if (!starts) {
+                check(throws([&] { (void)w::encode(active); }), "a JOIN or DISSOLVE with a level cap is never sent");
+                check(throws([&] { (void)w::decode_barrier_ok(capped); }), "a JOIN or DISSOLVE with a level cap is refused");
+                continue;
+            }
+            check(w::encode(active) == capped && w::decode_barrier_ok(capped).guest_level == active.guest_level, "a new visit reads its level cap");
+            active.bonus = kFestival;
+            const auto both = w::decode_barrier_ok(w::encode(active));
+            check(both.guest_level == active.guest_level && both.bonus == kFestival, "a level cap and event rates together");
+            body.pop_back();
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "a BARRIER_OK without the level cap is refused");
+        }
     }
     check(ok2.decision == w::Decision::new_instance && ok2.new_inst == 8 && ok2.stage == "dng101b1" && ok2.slot_map == ok.slot_map &&
               ok2.co_arrivals == ok.co_arrivals && ok2.story == ok.story && ok2.mode == w::Mode::sealed &&
@@ -1148,7 +1223,7 @@ void messages() {
     golden.mode = w::Mode::sealed;
     golden.delay = 3;
     check(hex(w::encode(golden)) == "0700000003000000" "04" "0800000001000000" "087374616730313031" "02" "01" "ffffffff" "02" "03" "00"
-                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00" "00000000ff00",
           "golden BARRIER_OK " + hex(w::encode(golden)));
     w::StateData small;
     small.purpose = w::StatePurpose::co_arrival;

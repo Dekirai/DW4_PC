@@ -1,0 +1,57 @@
+#pragma once
+
+// The level sync's arithmetic (GuestLevel, online.hpp): what a player above
+// the host's level plays with. Pure functions: whole numbers, no random draw,
+// no engine state, nothing written; the same input gives the same output on
+// every machine. GameSystem::recalc_player is the only place that puts the
+// results together; items, skills, boosts and the save stay untouched.
+
+#include "dw4/engine/managers.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <string_view>
+
+namespace dw4::engine {
+
+// Rows of one line in the item tables (a test compares them with the disc).
+inline constexpr int kWeaponLineRows = 25; // weapon: records 0-249; the signature weapons 250-265 belong to the line with their kind of model
+inline constexpr int kCoreFamilyRows = 9;  // armor1
+inline constexpr int kBoardFamilyRows = 3; // armor2
+
+// Two limits of a lowered player (Stats::lowered(); never GuestLevel::
+// gear_for_all alone) that the values do not give: one hit takes at most this
+// share of the full HP of a target of category ENEMY (a crate has 100 HP and
+// must still break from one), and a Power Down lowers an enemy's value by at
+// most this share (80 otherwise).
+inline constexpr int kLoweredHitPercent = 60;
+inline constexpr int kLoweredDownPercent = 40;
+
+// The item as it counts in the fight. Record: the highest grade of its own
+// line, never above its own, that `cap` allows for a weapon (SKILLPOINT
+// against GameSystem::skill_limit(cap)) and `grade` for a Core and a Board
+// (LVPOINT). Value: min(+N, cap + 1). type, rank and flag stay. A record
+// outside the tables' lines (weapon 276, Core 31, Board 44, unknown) and
+// cap 0 give the item unchanged.
+ItemDevice played_weapon(const DatabaseManager& db, const ItemDevice& weapon, int cap);
+ItemDevice played_core(const DatabaseManager& db, const ItemDevice& core, int cap, int grade);
+ItemDevice played_board(const DatabaseManager& db, const ItemDevice& board, int cap, int grade);
+
+// Column `column` of the Mod in row `record` of abChip as it counts: at most
+// that of the best Mod of its kind the shops sell at level `grade`. Grade 0,
+// a row outside the patterns (185, unknown) and a value below that: the
+// table's own.
+int played_chip(const DatabaseManager& db, int record, std::string_view column, int grade);
+
+// HP or MP carried over to another maximum: 0 stays 0, full stays full, else
+// the nearest whole number, at least `least` (HP 1, MP 0) and at most
+// new_max. Nearest has no direction, so going down and up again neither heals
+// nor costs more than half a small HP. In 64 bits (99,999 * 99,999).
+constexpr int rescaled(int value, int old_max, int new_max, int least) {
+    if (value <= 0) return 0;
+    if (value >= old_max) return new_max;
+    const std::int64_t share = (std::int64_t(value) * new_max + old_max / 2) / old_max;
+    return int(std::min<std::int64_t>(new_max, std::max<std::int64_t>(least, share)));
+}
+
+} // namespace dw4::engine

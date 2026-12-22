@@ -42,6 +42,9 @@ void GameSystem::link_common(Engine& engine, int slot) {
     engine.counters() = p.base_counters;
 }
 
+// (The contract's neutral body: the slot as it is.)
+GameSystem::PlayerSlot GameSystem::real_player(int slot) const { return players[std::size_t(std::clamp(slot, 0, 3))]; }
+
 // 80364AEC after GAMERAM CURRENT2BASE: the player's record with its
 // BASE_FLAG, BASE_FLAGFOLDER and BASE_COUNTER (0x80365278 on): player 1's
 // are the common flags, flag folder and counters.

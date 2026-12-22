@@ -1983,6 +1983,8 @@ void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls)
     // simulation (online_staff.cpp).
     staff_alone_rule();
     apply_staff_ops();
+    // The level sync after them: a staff level counts in the same step.
+    apply_level_sync();
     step_impl(effective);
     finish_online_step(effective);
 }

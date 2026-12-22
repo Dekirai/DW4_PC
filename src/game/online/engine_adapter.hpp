@@ -75,6 +75,8 @@ public:
     std::optional<SplitInfo> take_split() override;
     std::optional<HeadingInfo> take_heading() override;
     PresenceFacts presence(int slot) const override;
+    engine::GuestLevel guest_level() const override;
+    LevelFacts level_facts(int slot) const override;
     engine::StoryValues story_values() const override;
     std::optional<engine::DepartureChoice> pending_departure_choice() const override;
 
@@ -97,6 +99,7 @@ public:
     bool go(std::uint8_t mask, const std::string& stage, int point) override;
     void test_hook(int slot, wire::TestHook hook, int argument) override;
     void set_bonus_rates(engine::BonusRates rates) override;
+    void set_guest_level(const engine::GuestLevel& level) override;
     void staff(const wire::Event& event, std::uint32_t late) override;
     std::vector<StaffFinished> take_staff_results() override;
     int staff_hand_back(int slot) override;

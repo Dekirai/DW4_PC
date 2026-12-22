@@ -2503,6 +2503,24 @@ public:
         int weapon_record = -1, weapon_skill_no{};
         std::array<int, 9> skill{1, 1, 1, 1, 1, 1, 1, 1, 1};
         std::string weapon_model;
+        // The level sync (online.hpp, GuestLevel). level_cap and grade_cap are
+        // the state, not the order: the scale the derived values above and the
+        // slot's HP, MP and maxima belong to; 0: own values. Only
+        // set_level_cap writes them. level, exp, next_exp and skill stay the
+        // player's own at every moment.
+        int level_cap{}, grade_cap{};
+        // The maxima without a cap, written by every recalc_player: a save
+        // made while a stage loads finds no table to compute them from.
+        int real_max_hp = 100, real_max_mp = 50;
+        // Above the cap: this player plays lowered. Texts, the limits of a
+        // lowered player and achievements ask this, never level_cap alone
+        // (GuestLevel::gear_for_all sets it for players below it too).
+        bool lowered() const { return level_cap > 0 && level > level_cap; }
+        int fight_level() const { return level_cap > 0 ? std::min(level, level_cap) : level; }
+        int fight_skill(int index) const {
+            const int own = skill[std::size_t(index)];
+            return level_cap > 0 ? std::min(own, skill_limit(level_cap)) : own;
+        }
     };
     struct PlayerSlot {
         bool joined{};
@@ -2557,6 +2575,9 @@ public:
         // Drops DEVICEFOLDER entry index and renumbers the equipment lists.
         void remove_device(int index);
         std::vector<int> wazalist;     // WAZALIST: pcTech rows
+        // The list without a level cap (equal to wazalist then): the technique
+        // events compare this one, so a change of the cap tells none.
+        std::vector<int> real_wazalist;
         std::map<int, std::uint8_t> base_isuse; // BASE_ISUSE: species reached by this player
         // BASE_LEVEL / BASE_EXP / BASE_SKILL / BASE_UPCNT: what each of the 16
         // species keeps (8036DF70 stores the current species, 8036DBA8 loads
@@ -2662,6 +2683,18 @@ public:
     // RECALCPLAYER (8036FDE8): status from level, UPCNT, buffs and equipment,
     // the technique list and the socket weapon.
     void recalc_player(Engine& engine, int slot);
+    // The level sync: the only writer of Stats::level_cap and grade_cap (0, 0:
+    // own values again). Recomputes the slot's values and keeps the share of
+    // HP and MP (level_sync.hpp, rescaled). A player who is not ready or lies
+    // defeated only gets the numbers stored; the GENERATE that follows
+    // computes. Between steps or from GENERATE, at the same tick everywhere.
+    // Every change writes one line (tools/online_test reads it):
+    // "level cap slot=1 33/30 hp=482/548".
+    void set_level_cap(Engine& engine, int slot, int cap, int grade);
+    // The slot in the player's own scale, for everything that leaves the
+    // stage group: the save, the staff's numbers. Without a cap the slot as it
+    // is. Reads no table (Stats::real_max_hp), so it works during a load.
+    PlayerSlot real_player(int slot) const;
     // P2EEXPUP (80373B48): every live player gains the enemy's EXP (the
     // defeating player the full share), levels up past NEXTEXP with full HP/MP.
     // Returns the defeating player's gain.
