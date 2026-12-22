@@ -306,6 +306,22 @@ std::array<float, 3> label_name_colour(const OverheadLabel& label) {
     return {1.0f, 1.0f, 1.0f};
 }
 
+std::array<float, 3> label_slot_colour(int slot) {
+    switch (slot) {
+    case 0: return {1.0f, 0.38f, 0.33f};
+    case 1: return {0.40f, 0.62f, 1.0f};
+    case 2: return {1.0f, 0.86f, 0.30f};
+    case 3: return {0.40f, 0.92f, 0.45f};
+    default: return {1.0f, 1.0f, 1.0f};
+    }
+}
+
+std::array<float, 3> label_hp_colour(float ratio) {
+    if (ratio > 0.5f) return {0.30f, 0.90f, 0.35f};
+    if (ratio > 0.25f) return {0.95f, 0.85f, 0.25f};
+    return {0.95f, 0.30f, 0.25f};
+}
+
 std::string online_member_name(int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
     if (members && slot >= 0 && slot < 4 && !(*members)[std::size_t(slot)].name.empty()) return (*members)[std::size_t(slot)].name;
     return save_name.empty() ? "Player " + std::to_string(slot + 1) : std::string(save_name);

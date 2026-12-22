@@ -868,6 +868,7 @@ overhead_labels=auto   ; auto (only with two or more players), all, off
 own_label=true         ; My own name tag: also over your own Digimon
 label_scale=100        ; percent, 50-200 (the size also follows the window height)
 label_numbers=false    ; HP / MP numbers beside the bars
+team_arrows=true       ; arrows to team mates outside the picture (online)
 ```
 
 They are drawn by the PC over the game picture and change nothing in the
@@ -903,6 +904,17 @@ The lines at the bottom of the screen that name another player of your group
 ("Watching Kim", "Waiting for Kim", "Kim stays here unless asked along",
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
 use the same names. Couch co-op and LAN show the names of the saves.
+
+*Arrows to team mates* (on by default, online only): a member of your group who
+is outside the picture gets a small mark at its edge, an arrow with the name
+and an HP bar. In the lobby these are the party members in the same part of it.
+One who is in the picture but so far away that the name tag has faded gets the
+same mark without an arrow. The mark of a defeated member pulses and leads to
+the capsule. The marks keep clear of the panels, the map, the chat and the
+messages; without enough room only the arrow stays, or nothing. Size and
+numbers follow the name tags' settings, and the marks also work with the name
+tags off. Offline and on LAN there are none: there one camera keeps everybody
+in the picture.
 
 ## Discord Rich Presence
 
@@ -1805,7 +1817,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

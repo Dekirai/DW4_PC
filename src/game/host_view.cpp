@@ -729,8 +729,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     auto& labels = view.labels;
     if (engine.presenting() || !renderer->draw_kept_picture(width, height)) {
         renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
-        // (The arrows to team mates read the same labels, also with the tags off.)
-        const bool tags_on = tag_rule.mode != LabelMode::off, arrows_on = view.arrows_on();
+        // (The arrows to team mates read the same labels, also with the tags
+        // off. None beside the F1 menu while it fills this picture.)
+        const bool tags_on = tag_rule.mode != LabelMode::off, arrows_on = view.arrows_on() && !(view.show_menu && !view.menu_on_screen2);
         if ((tags_on || arrows_on) && !OverheadLabels::hidden(engine)) {
             scene.tags_shown = tags_on;
             scene.arrows_shown = arrows_on;
@@ -926,8 +927,13 @@ static float tag_scale(const HostView& view, const PresentedScene& scene) {
 
 void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
-    draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
-                         view.settings.label_numbers, view.tag_font);
+    const auto draw = [&](const std::vector<OverheadLabel>& tags) {
+        draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
+                             view.settings.label_numbers, view.tag_font);
+    };
+    // (A mark takes over from the name tag of its member.)
+    if (scene.arrows_shown) draw(view.arrows.unmarked(scene.tags));
+    else draw(scene.tags);
 }
 
 HudFrame hud_frame(const PresentedScene& scene) {
@@ -937,7 +943,10 @@ HudFrame hud_frame(const PresentedScene& scene) {
 }
 
 void draw_team_arrows(HostView& view, const PresentedScene& scene, const engine::Engine& engine) {
-    if (!scene.arrows_shown) return;
+    if (!scene.arrows_shown) {
+        view.arrows.reset();
+        return;
+    }
     TeamArrows::Input input;
     input.labels = scene.tags;
     input.view = &scene.tag_view;

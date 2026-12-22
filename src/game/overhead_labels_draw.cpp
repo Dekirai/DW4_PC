@@ -29,18 +29,17 @@ void bar(ImDrawList* list, ImVec2 at, float width, float height, float ratio, Im
     list->AddRect(at, ImVec2(at.x + width, at.y + height), colour(0, 0, 0, 0.9f * alpha), height * 0.4f);
 }
 
-// The HUD rings' colours of the four local players.
-ImVec4 slot_colour(int slot) {
-    switch (slot) {
-    case 0: return ImVec4(1.0f, 0.38f, 0.33f, 1);
-    case 1: return ImVec4(0.40f, 0.62f, 1.0f, 1);
-    case 2: return ImVec4(1.0f, 0.86f, 0.30f, 1);
-    case 3: return ImVec4(0.40f, 0.92f, 0.45f, 1);
-    default: return ImVec4(1, 1, 1, 1);
-    }
-}
+ImU32 colour(std::array<float, 3> c, float a) { return colour(c[0], c[1], c[2], a); }
 
 } // namespace
+
+void draw_label_text(ImDrawList* list, ImFont* font, float size, float x, float y, std::array<float, 3> fill, float alpha, const char* text) {
+    outlined_text(list, font, size, ImVec2(x, y), colour(fill, alpha), alpha, text);
+}
+
+void draw_label_bar(ImDrawList* list, float x, float y, float width, float height, float ratio, std::array<float, 3> fill, float alpha) {
+    bar(list, ImVec2(x, y), width, height, ratio, colour(fill, alpha), alpha);
+}
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
                           int players, float scale, bool numbers, ImFont* font) {
@@ -87,11 +86,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         float y = bottom - hp_height - 1.0f - mp_height;
         const float hp_ratio = label.max_hp > 0 ? float(label.hp) / float(label.max_hp) : 0.0f;
         const float mp_ratio = label.max_mp > 0 ? float(label.mp) / float(label.max_mp) : 0.0f;
-        // HP green, yellow below half, red below a quarter.
-        const ImU32 hp_fill = hp_ratio > 0.5f ? colour(0.30f, 0.90f, 0.35f, alpha)
-                              : hp_ratio > 0.25f ? colour(0.95f, 0.85f, 0.25f, alpha)
-                                                 : colour(0.95f, 0.30f, 0.25f, alpha);
-        bar(list, ImVec2(x, y), bar_width, hp_height, hp_ratio, hp_fill, alpha);
+        bar(list, ImVec2(x, y), bar_width, hp_height, hp_ratio, colour(label_hp_colour(hp_ratio), alpha), alpha);
         bar(list, ImVec2(x, y + hp_height + 1.0f), bar_width, mp_height, mp_ratio, colour(0.30f, 0.55f, 1.0f, alpha), alpha);
         if (numbers) {
             char text[48];
@@ -115,11 +110,9 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         }
         float tx = centre - total * 0.5f;
         if (label.slot >= 0) {
-            ImVec4 c = slot_colour(label.slot);
-            c.w = alpha;
             const float top = y + name_size.y * 0.2f, low = y + name_size.y * 0.85f;
             list->AddRectFilled(ImVec2(tx - 1.0f, top - 1.0f), ImVec2(tx + stripe + 1.0f, low + 1.0f), colour(0, 0, 0, 0.8f * alpha), 1.0f);
-            list->AddRectFilled(ImVec2(tx, top), ImVec2(tx + stripe, low), ImGui::ColorConvertFloat4ToU32(c), 1.0f);
+            list->AddRectFilled(ImVec2(tx, top), ImVec2(tx + stripe, low), colour(label_slot_colour(label.slot), alpha), 1.0f);
             tx += mark;
         }
         const auto [red, green, blue] = label_name_colour(label);

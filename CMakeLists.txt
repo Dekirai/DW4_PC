@@ -259,6 +259,11 @@ if(BUILD_TESTING)
   target_include_directories(dw4_comfort_charge_tests PRIVATE src/game)
   target_link_libraries(dw4_comfort_charge_tests PRIVATE dw4_engine)
   add_test(NAME comfort_charge COMMAND dw4_comfort_charge_tests)
+  add_executable(dw4_comfort_arrows_tests tests/comfort_arrows_tests.cpp src/game/team_arrows.cpp src/game/hud_zones.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_comfort_arrows_tests PRIVATE src/game)
+  target_link_libraries(dw4_comfort_arrows_tests PRIVATE dw4_engine)
+  add_test(NAME comfort_arrows COMMAND dw4_comfort_arrows_tests)
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
   add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)

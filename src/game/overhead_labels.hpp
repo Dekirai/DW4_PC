@@ -239,6 +239,11 @@ void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, 
 // for the own tag and everybody else's: the own one pale yellow, a party
 // member green, a friend blue, staff gold, else white (round I1a, 19.5.2).
 std::array<float, 3> label_name_colour(const OverheadLabel& label);
+// The colour of a player's HUD ring (slot 0..3: red, blue, yellow, green),
+// white for another slot; and an HP bar's by its share: green, yellow at a
+// half, red at a quarter.
+std::array<float, 3> label_slot_colour(int slot);
+std::array<float, 3> label_hp_colour(float ratio);
 
 class OverheadLabels {
 public:
@@ -359,5 +364,9 @@ namespace dw4::game {
 // ImGui's current one).
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
                           int players, float scale, bool numbers, ImFont* font = nullptr);
+// The tags' own pieces, for what is drawn in their manner (the arrows to
+// team mates): text with a dark outline, and a bar.
+void draw_label_text(ImDrawList* list, ImFont* font, float size, float x, float y, std::array<float, 3> fill, float alpha, const char* text);
+void draw_label_bar(ImDrawList* list, float x, float y, float width, float height, float ratio, std::array<float, 3> fill, float alpha);
 
 } // namespace dw4::game

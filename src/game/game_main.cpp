@@ -5452,7 +5452,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // the arrows to team mates clear of every overlay.
                 dw4::game::draw_tags(view, scene);
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open());
-                dw4::game::draw_team_arrows(view, scene, engine);
+                // (Not beside an online question in the middle of the screen.)
+                if (online && (online->session().prompt() || online->session().follow_prompt())) view.arrows.reset();
+                else dw4::game::draw_team_arrows(view, scene, engine);
+                if (trace_labels > 0 && frame % trace_labels == 0) std::printf("[%d] arrows %s\n", frame, view.arrows.trace().c_str());
                 // The second screen's panels (screen2.hpp): this frame's facts
                 // (read from the game after its step, presentation only), and
                 // their overlay window over the game, the PC's form (Android's

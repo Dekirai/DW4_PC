@@ -625,6 +625,13 @@ switch on. ctest `comfort_*` holds the rules.
 - **Charge bar** (`hud_charge_bar.hpp`, `DW4_CHARGE_BAR=1`): the charge of a
   held attack, read after the step from the player model's sequence and wait
   (`SQ_ATCK1`: `Atck02` charging, `Atck03` full) and its action's "WAIT" timer.
+- **Arrows to team mates** (`team_arrows.hpp`, `DW4_TEAM_ARROWS=1`): drawn by
+  the host over the picture from the name tags' own labels (`OverheadLabels`),
+  so they know nobody the tags do not. `edge_marker` finds the place at the
+  picture's edge, `place_marks` keeps every mark clear of the boxes the other
+  overlays report in the frame (`hud_zones.hpp`; a new overlay reports its own
+  box there). A mark takes over from the name tag of its member (`unmarked`).
+  `DW4_TRACE_LABELS=N` prints the marks too.
 
 ### Online chat (PC keys, box, emotes, notice)
 
