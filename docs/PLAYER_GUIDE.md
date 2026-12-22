@@ -1300,10 +1300,11 @@ or a dungeon, you are asked "Follow kim to Dry Land: Mummy Desert?" in your own 
 keeps you where you are. The question waits while you talk, shop or read a
 menu, and answers itself with Stay after 20 seconds. You can come along later
 at any time: **Join** on the Party page (it is there for every member who is
-out in a field or dungeon), or `/follow` and `/join name` in the chat. When
-you can't be taken in at once, for example in a boss fight, a line at the top
-says what you wait for; F1 cancels it. In your own field you are taken there
-only while nobody else plays with you.
+out in a field or dungeon), or `/follow` and `/join name` in the chat.
+`/goto name` does the same and also puts you right where that member stands,
+in the lobby too. When you can't be taken in at once, for example in a boss
+fight, a line at the top says what you wait for; F1 cancels it. In your own
+field you are taken there only while nobody else plays with you.
 
 You can follow into areas your own story has not reached yet, and into an
 instance that is private or for friends. You are a guest there, as in any
