@@ -3903,8 +3903,137 @@ void defeat_in_status(const std::filesystem::path& data) {
     check(compare(a, b, sc.name) == a.fingerprints.size(), "defeat: both views agree at every step");
 }
 
+// The weapon preview's question (SubWindowManager::weapon_row) with two members
+// in START at once, the offline windows are weapon_row_tests.cpp's. Slot 0
+// stands on a weapon of its Device Folder, slot 1 on another line of its own,
+// then in its item menu; slot 0 is defeated with its list open. The recorded
+// run asks 1,000 times after every step, the second engine (slot 1's machine)
+// never.
+// Mistakes these checks catch:
+// - the question goes to the engine's view slot, to slot 0 or to the first
+//   open window: one member reads the other's folder;
+// - a view slot without a window falls through to somebody's own window
+//   (slots 2 and 3: the third player's picture shows a stranger's weapon);
+// - a defeat puts only the top window into state 2: a test on the list alone
+//   leaves the panel over the running game;
+// - an answer that writes: the two engines part, or their tick states do.
+void own_weapon_rows(const std::filesystem::path& data) {
+    using Row = SubWindowManager::WeaponRow;
+    namespace pb = dw4::pad_button;
+    constexpr std::uint64_t open0 = 1500, open1 = 1560, hit_at = 2400, last = 3000;
+    Scenario sc;
+    sc.name = "dng101b1 two members' weapon rows";
+    sc.stage = "dng101b1";
+    sc.players = 2;
+    sc.species = {"p_agumon", "p_dorumon"};
+    sc.steps = last;
+    Planned hit;
+    hit.kind = Planned::kill;
+    hit.slot = 0;
+    hit.earliest = hit_at;
+    sc.plan = {hit};
+    // Behind the three start weapons, other records for each member.
+    static constexpr std::array<std::array<int, 3>, 2> records{{{50, 76, 101}, {3, 120, 151}}};
+    sc.edit = [](Engine& engine, std::uint64_t frame) {
+        if (frame == 0) {
+            auto rules = engine.online(); // (as in defeat_in_status)
+            rules.player_cameras = rules.present;
+            rules.leash_off = true;
+            engine.set_online(rules);
+        }
+        if (frame != 600) return;
+        auto* sys = engine.get<GameSystem>();
+        for (std::size_t s = 0; s < 2; ++s) {
+            auto& devices = sys->players[s].devices;
+            check(devices.size() == 3, "weapon rows: three start weapons");
+            for (const int record : records[s]) devices.push_back(ItemDevice{0, record, false, 0, int(5 + s)});
+        }
+    };
+    // START, Folder, Device Folder; slot 0 down to line 3, slot 1 to line 4,
+    // into its item menu, back, and out.
+    sc.shape = [](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+        static constexpr std::pair<std::uint64_t, std::uint32_t> both[] = {{0, pb::start}, {100, pb::down}, {200, pb::a},   {300, pb::a},
+                                                                            {400, pb::down}, {440, pb::down}, {480, pb::down}};
+        static constexpr std::pair<std::uint64_t, std::uint32_t> one[] = {{520, pb::down}, {620, pb::a},  {760, pb::b},
+                                                                           {900, pb::b},    {960, pb::b},  {1020, pb::b}, {1080, pb::b}};
+        pads = {};
+        pads[0].connected = pads[1].connected = true;
+        const auto press = [&](std::uint64_t open, const auto& steps, PadSample& pad) {
+            for (const auto& [at, button] : steps)
+                if (frame >= open + at && frame < open + at + 3) pad.buttons = button;
+        };
+        press(open0, both, pads[0]);
+        press(open1, both, pads[1]);
+        press(open1, one, pads[1]);
+    };
+    bool defeated = false, showed = false; // (the recorded run's)
+    int looks = 0;
+    std::array<std::map<std::uint64_t, std::uint64_t>, 2> ticks;
+    sc.listen = [&](Engine& engine) {
+        const auto frame = engine.frame();
+        const auto* windows = engine.get<SubWindowManager>();
+        if (engine.view_slot() == 0) {
+            const auto& players = engine.get<GameSystem>()->players;
+            const auto at = [&](int slot) { return "weapon rows: slot " + std::to_string(slot) + " at frame " + std::to_string(frame) + ": "; };
+            std::array<std::optional<Row>, 4> rows;
+            for (int i = 0; i < 1000; ++i) rows[std::size_t(i % 4)] = windows->weapon_row(engine, i % 4);
+            check(!rows[2] && !rows[3], at(2) + "no window, no answer");
+            for (int s = 0; s < 2; ++s) {
+                const auto& row = rows[std::size_t(s)];
+                if (!row) continue;
+                check(engine.own_window_open(s) && row->player == s, at(s) + "the answer is its own window's");
+                check(players[std::size_t(s)].hp > 0, at(s) + "no answer from the step of the defeat on");
+                // Never the other member's weapons, neither the row nor its neighbours.
+                for (const int record : records[std::size_t(1 - s)])
+                    check((!row->weapon || row->weapon->record != record) &&
+                              std::find(row->around.begin(), row->around.end(), record) == row->around.end(),
+                          at(s) + "record " + std::to_string(record) + " is the other member's");
+            }
+            const auto stands = [&](int slot, int line) {
+                const auto& row = rows[std::size_t(slot)];
+                check(row && row->settled && row->place == Row::Place::list && row->weapon, at(slot) + "a weapon of the Device Folder");
+                check(row->weapon->pack() == players[std::size_t(slot)].devices[std::size_t(line)].pack(),
+                      at(slot) + "line " + std::to_string(line) + ", not record " + std::to_string(row->weapon->record));
+                ++looks;
+            };
+            if (frame == open1 + 610) {
+                stands(0, 3);
+                stands(1, 4);
+            }
+            if (frame == open1 + 740) {
+                stands(0, 3);
+                check(rows[1] && !rows[1]->settled && !rows[1]->weapon && rows[1]->place == Row::Place::menu, at(1) + "its item menu, not settled");
+                ++looks;
+            }
+            if (frame == hit_at - 5) {
+                stands(0, 3);
+                stands(1, 4);
+            }
+            // The step of the defeat: slot 0's answer goes, slot 1's stays.
+            if (showed && players[0].hp <= 0) {
+                defeated = true;
+                check(!rows[0], at(0) + "defeated: no answer in the same step");
+                stands(1, 4);
+            }
+            showed = rows[0].has_value();
+        }
+        // The windows are closed again: the whole tick state.
+        if (frame >= last - 100 && frame % 20 == 0 && !windows->window_open() && engine.state_safe())
+            ticks[std::size_t(engine.view_slot() & 1)][frame] = engine.tick_state_hash();
+    };
+    const auto a = run_scenario(data, sc, nullptr, 0);
+    check(looks == 7 && defeated, "weapon rows: every look taken (" + std::to_string(looks) + "), the defeat seen with the list open");
+    check(a.applied.size() == 1 && a.applied[0].frame == hit_at && a.final_stage == sc.stage, "weapon rows: the defeat, the dungeon stays");
+    const auto b = run_scenario(data, sc, &a.applied, 1);
+    check(compare(a, b, sc.name) == a.fingerprints.size(), "weapon rows: 1,000 questions a step change nothing");
+    check(!ticks[0].empty() && ticks[0] == ticks[1], "weapon rows: the same tick states after the windows (" + std::to_string(ticks[0].size()) + ")");
+    std::cout << "  " << sc.name << ": each member its own row, none for the others, none from the defeat on; " << ticks[0].size()
+              << " equal tick states\n";
+}
+
 void data_scenarios(const std::filesystem::path& data) {
-    // Development shortcuts for the travel gate, travel JOINs and defeat in START.
+    // Development shortcuts for the travel gate, travel JOINs, defeat in START
+    // and the weapon rows of two members.
     if (const char* only = std::getenv("DW4_ONLINE_TESTS_ONLY"); only && std::string_view(only) == "cross") {
         cross_stage_restore(data);
         return;
@@ -3919,11 +4048,15 @@ void data_scenarios(const std::filesystem::path& data) {
         solo_status(data);
         defeat_in_status(data);
         return;
+    } else if (only && std::string_view(only) == "rows") {
+        own_weapon_rows(data);
+        return;
     }
     crowned_enemy(data);
     solo_status(data);
     solo_status_yields(data);
     defeat_in_status(data);
+    own_weapon_rows(data);
     home_with_data(data);
     cross_stage_restore(data);
     travel_joins(data);
