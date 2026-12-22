@@ -676,18 +676,54 @@ fingerprint, `tools/menu/comfort.sh BUILD OUTDIR` does the same with the game
 itself in a dungeon and in the lobby's windows and keeps pictures of both, and
 the online scenario CF1 has them on one machine only.
 
-### Weapon preview in the weapon shop (prototype)
+### 3D weapon preview (0.3.1)
 
-`weapon_preview.hpp`: beside the weapon shop's buy list (right of the prices,
-below the button help) a panel with the 3D model of the weapon in the row
-under the cursor, turning, and below it the row's icon and name.
-Presentation only: `present_scene` hands the frame's list to
-`WeaponPreview::add`, which returns a copy with the panel behind the list's
-windows; the simulation is read through `SubWindowManager::shop_row()` (the
-row, its line, whether the lines are filled after a page turn).
-- One switch: `kWeaponPreviewLook` (`alone`, `held`: in the hands of the
-  player's own Digimon, `off`). Test runs: `DW4_WEAPON_PREVIEW=alone|held`,
-  off without it (the reference pictures stay).
+`weapon_preview.hpp`: beside a list with weapons a panel with the 3D model of
+the weapon in the row under the cursor, turning, and its name. Presentation
+only: `present_scene` hands the frame's list to `WeaponPreview::add`, which
+returns a copy with the panel behind the list's windows. There are three parts:
+the engine's question, the setting and the panel. The panel still asks the
+prototype's question, `SubWindowManager::shop_row()`, so it opens in the weapon
+shop only; its change to `weapon_row()` takes `ShopRow`, `shop_row()` and
+`subwnd::sales_row` away, and `WeaponPreviewLook` with `kWeaponPreviewLook`,
+which decides nothing any more.
+
+**The question** (`SubWindowManager::weapon_row(engine, view_slot)`,
+`managers.hpp`): which weapon stands under the cursor of the window this picture
+shows. That is the member's own window if it runs, else the shared one, never
+another member's: those run on every machine. Four answers:
+
+| Answer | Meaning | The panel |
+|---|---|---|
+| none | no list with a weapon is open | closes |
+| not settled | the lines may still show the row before (a page turn, B, the item menu, Break, a sale) | repeats its last picture, never opens |
+| settled, no weapon | a Core, a Board, a chip, a gap, an empty socket, an unidentified weapon | an empty frame |
+| settled, a weapon | a copy of the device, and the weapon records around the row to load ahead | the model and its name |
+
+- "Not settled" names no weapon on purpose: in those steps the cursor's number
+  and the list do not belong together (-1 after B, one past the end after Break
+  on the last row, another device after Give).
+- Every window answers itself (`Window::weapon_row` in `subwnd_windows.hpp`; the
+  default passes its children's answer on, and none once the window closes). A
+  list builds its answer with `make_weapon_row`, the only place that knows the
+  rules; while its lines are old it passes -1 as the line. A new window with
+  weapons overrides `weapon_row`, tests its own `state` there and needs nothing
+  else.
+- It only looks. `Engine::get` gives a non-const pointer even from a const
+  engine, so an answer reads through the const `player_slot` and `find_child`.
+- An unidentified weapon never leaves the engine, not in `around` either: its
+  +N and Mods are real already and the game hides them.
+
+**The setting** (`weapon_preview_look.hpp`): `settings.ini [hud] weapon_preview`,
+`alone` (the weapon by itself, the default), `held` (in the hands of the player's
+own Digimon) or `off`; one choice for the shops and the inventory, F1 > Display
+"Weapon preview" (`menu_choices.hpp`, `ops::set_weapon_preview`; not in the
+comfort table, which holds on / off switches). `HostView::weapon_look()` gives it
+to every picture anew, so a change acts at once. Test runs:
+`DW4_WEAPON_PREVIEW=alone|held|off`, off without it whatever settings.ini says
+(the reference pictures stay).
+
+**The panel**:
 - The window is the title box's mesh of the same picture
   (`polySurfaceShape202`) stretched, the name the glyph quads of the row's
   text line; without them (a mod's windows) there is no panel or no name.

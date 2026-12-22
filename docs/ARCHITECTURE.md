@@ -63,9 +63,14 @@ go the same way, all through one list of inserts (`hud_insert.hpp`,
 (`stat_icons.hpp`) and the arrows to team mates are drawn over the picture
 (`team_arrows.hpp`).
 
-The weapon shop's preview (`weapon_preview.hpp`, a prototype) likewise: its
-panel goes into a copy of the presented list, its weapons are read on a
-worker thread from a copy of the resources and live in its own scene caches.
+The 3D weapon preview (`weapon_preview.hpp`, 0.3.1) likewise: its panel goes
+into a copy of the presented list, its weapons are read on a worker thread
+from a copy of the resources and live in its own scene caches. For it the
+engine answers one const question, `SubWindowManager::weapon_row`: the weapon
+under the cursor of the window this machine shows. The open window answers it
+itself, so the host never learns which one it is, holds no row number and
+never gets an unidentified weapon. Nothing of it enters the tick state, a
+snapshot or the wire; `[hud] weapon_preview` is a local setting only.
 
 The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
