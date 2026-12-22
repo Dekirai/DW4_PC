@@ -43,7 +43,7 @@ ImVec4 slot_colour(int slot) {
 } // namespace
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
-                          int players, float scale, bool numbers, ImFont* font) {
+                          int players, float scale, bool numbers, ImFont* font, LabelStacking* stacking) {
     if (!list || rule.mode == LabelMode::off) return;
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;
@@ -68,7 +68,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
-    });
+    }, stacking);
     // Farthest first, so the nearer tags are drawn over the farther ones.
     std::vector<std::size_t> order(labels.size());
     std::iota(order.begin(), order.end(), std::size_t(0));

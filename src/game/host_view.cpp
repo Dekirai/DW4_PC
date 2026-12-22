@@ -57,7 +57,7 @@ LabelRule HostView::label_rule(bool online) const {
     LabelRule rule = parse_label_rule(settings.overhead_labels, settings.own_label);
     if (test_run) {
         const char* mode = std::getenv("DW4_LABELS");
-        rule = parse_label_rule(mode ? mode : trace_labels ? "all" : "off");
+        if (!mode || std::string_view(mode) != "settings") rule = parse_label_rule(mode ? mode : trace_labels ? "all" : "off");
     }
     rule.online = online;
     return rule;
@@ -893,7 +893,7 @@ void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
     const float size = float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f;
     draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), std::max(size, 0.5f),
-                         view.settings.label_numbers, view.tag_font);
+                         view.settings.label_numbers, view.tag_font, &view.labels.stacking());
 }
 
 void render_ui() {

@@ -239,8 +239,8 @@ struct HostView {
 
     // Which name tags show (settings.ini [hud] overhead_labels, own_label;
     // test runs: DW4_LABELS, all with DW4_TRACE_LABELS, else off; the own one
-    // too unless DW4_LABELS=others). `online`: the engine's online rules are
-    // on (LabelRule).
+    // too unless DW4_LABELS=others; DW4_LABELS=settings: as settings.ini
+    // says). `online`: the engine's online rules are on (LabelRule).
     LabelRule label_rule(bool online) const;
     // Where the HUD's Next LV line shows (settings.ini [hud] next_level,
     // online by default; test runs: DW4_NEXT_LEVEL, else off).

@@ -240,6 +240,14 @@ void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, 
 // member green, a friend blue, staff gold, else white (round I1a, 19.5.2).
 std::array<float, 3> label_name_colour(const OverheadLabel& label);
 
+// What the layout keeps from one picture to the next, so that tags of players
+// who stand about level neither keep changing places nor keep jumping onto
+// each other and off again: a figure at rest sways, and so does its tag.
+struct LabelStacking {
+    std::vector<std::uint64_t> order;                          // the label keys in the order they were placed
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs; // two label keys (the smaller first) that stacked
+};
+
 class OverheadLabels {
 public:
     // A remote player's last presence (seamless co-op): only one in the
@@ -278,6 +286,8 @@ public:
     // label starts as it is).
     static constexpr int kHideAfterFrames = 12;
     float ease_occlusion(std::uint64_t key, bool hidden);
+    // The drawn pictures' stacking (draw_overhead_labels); reset() forgets it.
+    LabelStacking& stacking() { return stacking_; }
     // The labels between the previous and the current capture (alpha 0..1,
     // the renderer's smooth motion blend; a label that jumped far, appeared
     // or vanished is drawn where it is now).
@@ -321,6 +331,7 @@ private:
         int hidden_frames{};  // hidden probes in a row (at most kHideAfterFrames)
     };
     std::vector<Occlusion> occlusion_; // per label key
+    LabelStacking stacking_;
     int players_{};
 };
 
@@ -336,12 +347,16 @@ struct LabelBox {
     float alpha{};
 };
 // `size` gives a label's box size (its bars and texts). Overlapping labels
-// stack: the nearer one keeps its place, the farther one moves up. Online the
-// own tag is the one that gives way whatever the distances say, so the others
-// stand exactly where they would without it (a player beside the own Digimon
-// is now nearer, now farther, and the two tags would keep changing places).
+// stack, the own one like everybody's: the one whose head stands lower on the
+// screen (the camera looks down: as a rule the nearer player's) keeps its
+// place, the other moves up. With `stacking` (read and written) two of them
+// change places only once the upper one's head is the lower by more than
+// kStackHold of a tag's height, and a stacked pair comes apart sideways only
+// once its boxes are that far clear of each other.
+inline constexpr float kStackHold = 0.3f;
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
-                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size);
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
+                                             LabelStacking* stacking = nullptr);
 
 } // namespace dw4::game
 
@@ -356,8 +371,8 @@ namespace dw4::game {
 // up above each other (layout_overhead_labels), an occluded one is faint, a
 // name has label_name_colour's, a local player's carries the colour of its
 // HUD ring (1 red, 2 blue, 3 yellow, 4 green). `font`: the tags' font (null:
-// ImGui's current one).
+// ImGui's current one). `stacking`: OverheadLabels::stacking.
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
-                          int players, float scale, bool numbers, ImFont* font = nullptr);
+                          int players, float scale, bool numbers, ImFont* font = nullptr, LabelStacking* stacking = nullptr);
 
 } // namespace dw4::game
