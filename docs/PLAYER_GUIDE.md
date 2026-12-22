@@ -1200,6 +1200,11 @@ together, including if you were already playing when the event started.
 double. A Bits pickup keeps the rate in effect when it dropped.
 Gifts, shop sales and Discord rewards keep their usual amounts.
 
+An event can also raise the rewards of daily and weekly quests. The rate
+of the moment you reach a goal counts, whenever the reward arrives. The
+quests page of the website shows the raised amounts and their end, and the
+home page names the event that runs or comes next.
+
 The drop multiplier increases the chance that an enemy leaves loot, up to
 100%. It preserves guaranteed drops and does not add extra quest keys.
 The **Normal blue chance** is a separate roll for plain weapons already
