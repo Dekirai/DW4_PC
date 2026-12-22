@@ -95,6 +95,7 @@ void ops_match_direct_assignment() {
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });
     same("next level", [](ops::Target t) { ops::set_next_level(t, NextLevelMode::everywhere); }, [](Settings& s) { s.next_level = "everywhere"; });
+    same("weapon preview", [](ops::Target t) { ops::set_weapon_preview(t, WeaponLook::held); }, [](Settings& s) { s.weapon_preview = "held"; });
     same("achievements", [](ops::Target t) { ops::set_achievements(t, false); }, [](Settings& s) { s.achievements = false; });
     same("popups", [](ops::Target t) { ops::set_achievement_popups(t, false); }, [](Settings& s) { s.achievement_popups = false; });
     same("net indicator", [](ops::Target t) { ops::set_net_indicator(t, false); }, [](Settings& s) { s.net_indicator = false; });
@@ -204,6 +205,10 @@ void tables() {
     check(std::size(menu::kMsaaValues) == std::size(menu::kMsaaNames), "MSAA values and names");
     check(std::size(menu::kNextLevelNames) == 3 && std::string(menu::kNextLevelNames[int(NextLevelMode::everywhere)]) == "Everywhere",
           "Next LV names in the mode's order");
+    check(std::size(menu::kWeaponLookNames) == 3 && std::string(menu::kWeaponLookNames[int(WeaponLook::off)]) == "Off" &&
+              std::string(menu::kWeaponLookNames[int(WeaponLook::alone)]) == "Weapon" &&
+              std::string(menu::kWeaponLookNames[int(WeaponLook::held)]) == "In hand",
+          "the weapon preview's names in the look's order");
     check(std::size(menu::kPromptNames) == std::size(menu::kPromptFamilies) + 1, "prompt names: Automatic and every family");
     check(std::size(menu::kTextureMemoryValues) == std::size(menu::kTextureMemoryNames), "texture memory values and names");
     // Register's e-mail note: only the server's admins see the address (0.2.6
@@ -268,6 +273,45 @@ void next_level_setting() {
           "next_level: where it shows");
 }
 
+// settings.ini [hud] weapon_preview (the 3D weapon preview, one choice for the
+// shops and the inventory): the weapon alone when the key is absent, every
+// value through the op, store and parse again, any case, an unknown word falls
+// back to the default; a test run listens to its variable only.
+void weapon_preview_setting() {
+    const auto read = [](const std::string& value) {
+        return Settings::parse(dw4::IniFile::parse("[hud]\nweapon_preview=" + value + "\n")).weapon_preview;
+    };
+    auto s = Settings::parse(dw4::IniFile::parse(""));
+    check(s.weapon_preview == "alone" && Settings{}.weapon_preview == "alone", "weapon_preview: the weapon alone when absent");
+    check(parse_weapon_look(s.weapon_preview) == WeaponLook::alone, "weapon_preview: the default parses as alone");
+    for (const WeaponLook look : {WeaponLook::off, WeaponLook::held, WeaponLook::alone}) {
+        bool changed = false;
+        Recorder fx;
+        ops::set_weapon_preview({s, changed, fx}, look);
+        check(changed && fx.calls.empty(), "weapon_preview: the op flags the change, no side effect");
+        check(weapon_look_now(s.weapon_preview, false, nullptr) == look, "weapon_preview: the setting decides at once");
+        s.store();
+        const std::string text = s.ini().text();
+        check(text.find(std::string("weapon_preview=") + weapon_look_name(look)) != std::string::npos, "weapon_preview: written by name");
+        const auto again = Settings::parse(dw4::IniFile::parse(text));
+        check(parse_weapon_look(again.weapon_preview) == look && again.weapon_preview == weapon_look_name(look), "weapon_preview: round trip");
+    }
+    check(read("Held") == "held" && read("OFF") == "off" && read("Alone") == "alone", "weapon_preview: any case");
+    check(read("false") == "off" && read("0") == "off" && read("true") == "alone" && read("1") == "alone", "weapon_preview: a switch's words");
+    for (const char* rubbish : {"", "sideways", "hold", "2", "-1", "off, held", "\xc3\xa4\xff"})
+        check(read(rubbish) == "alone", "weapon_preview: rubbish is the default");
+    // A test run: off whatever settings.ini holds, else what its variable
+    // says; a player's own game never listens to the variable.
+    for (const char* setting : {"off", "alone", "held"}) {
+        check(weapon_look_now(setting, true, nullptr) == WeaponLook::off && weapon_look_now(setting, true, "") == WeaponLook::off,
+              "weapon_preview: off in a test run");
+        for (const WeaponLook look : {WeaponLook::off, WeaponLook::alone, WeaponLook::held}) {
+            check(weapon_look_now(setting, true, weapon_look_name(look)) == look, "weapon_preview: a test run's variable");
+            check(weapon_look_now(setting, false, weapon_look_name(look)) == parse_weapon_look(setting), "weapon_preview: a player's setting");
+        }
+    }
+}
+
 void minimap_and_updates() {
     auto s = Settings::parse(dw4::IniFile::parse(""));
     check(s.auto_update && s.minimap.enabled && !s.minimap.fit && !s.minimap.spawners, "old settings default to auto updates and follow");
@@ -324,6 +368,7 @@ int main() {
         ops_match_direct_assignment();
         comfort_switches();
         next_level_setting();
+        weapon_preview_setting();
         own_label_setting();
         minimap_and_updates();
         tables();

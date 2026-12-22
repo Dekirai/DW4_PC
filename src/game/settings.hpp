@@ -195,6 +195,10 @@ struct Settings {
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,
     // online (only while the engine's online rules are on) or everywhere.
     std::string next_level = "online";
+    // The 3D weapon preview in the shops and the inventory (weapon_preview.hpp,
+    // weapon_preview_look.hpp): off, alone (the weapon by itself) or held (in
+    // the hands of the player's own Digimon).
+    std::string weapon_preview = "alone";
     MapOptions minimap;
     // The comfort update's switches ([hud] and [gameplay] keys: the table in
     // comfort_options.hpp), and [gameplay] travel_hint_shown: the short

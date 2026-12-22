@@ -642,6 +642,9 @@ void display_root(Builder& b) {
         r.desc = "The EXP each player still needs, under the level. Online: only while you play online.";
         if (view.next_level.known_missing()) r.locked = menu::kNextLevelLocked;
     }
+    b.choice("display.weapon_preview", menu::kWeaponPreview, {menu::kWeaponLookNames[0], menu::kWeaponLookNames[1], menu::kWeaponLookNames[2]},
+             int(parse_weapon_look(settings.weapon_preview)), [&view](int i) { ops::set_weapon_preview(host_ops(view), WeaponLook(i)); })
+        .desc = menu::kWeaponPreviewNote;
     comfort_rows(b, ComfortPage::screen);
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));

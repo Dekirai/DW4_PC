@@ -1,6 +1,7 @@
 #include "settings.hpp"
 #include "app_paths.hpp"
 #include "next_level_mode.hpp"
+#include "weapon_preview_look.hpp"
 
 #include "dw4/pad.hpp"
 
@@ -398,6 +399,7 @@ Settings Settings::parse(IniFile document) {
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
+    settings.weapon_preview = weapon_look_name(parse_weapon_look(ini.get_or("hud", "weapon_preview", settings.weapon_preview)));
     for (const auto& s : kComfortSwitches) settings.comfort.*s.on = ini.get_bool(s.section, s.key, settings.comfort.*s.on);
     settings.travel_hint_shown = ini.get_bool("gameplay", "travel_hint_shown", settings.travel_hint_shown);
     settings.auto_update = ini.get_bool("updates", "automatic", settings.auto_update);
@@ -554,6 +556,7 @@ void Settings::store() {
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set("hud", "next_level", next_level);
+    ini_.set("hud", "weapon_preview", weapon_preview);
     for (const auto& s : kComfortSwitches) ini_.set_bool(s.section, s.key, comfort.*s.on);
     if (travel_hint_shown) ini_.set_bool("gameplay", "travel_hint_shown", true);
     ini_.set_bool("updates", "automatic", auto_update);

@@ -73,6 +73,8 @@ NextLevelMode HostView::next_level_mode() const {
     return parse_next_level_mode(settings.next_level);
 }
 
+WeaponLook HostView::weapon_look() const { return weapon_look_now(settings.weapon_preview, test_run, std::getenv("DW4_WEAPON_PREVIEW")); }
+
 double HostView::hud_clock(const engine::Engine& engine) const {
     if (test_run) return double(engine.frame()) * engine::kFieldSeconds;
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -734,7 +736,11 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     if (engine.presenting()) {
         const double seconds = (double(engine.frame()) + (smooth_blending ? double(present_alpha) : 0.0)) * engine::kFieldSeconds;
         const float half_width = wide.width > screen.width ? 320.0f * float(wide.width) / float(std::max(screen.width, 1)) : 320.0f;
-        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, weapon_preview_look(view.test_run));
+        // (weapon_preview.hpp still has an enum of its own with the same
+        // values: the check and the cast go with it.)
+        static_assert(int(WeaponPreviewLook::off) == int(WeaponLook::off) && int(WeaponPreviewLook::alone) == int(WeaponLook::alone) &&
+                      int(WeaponPreviewLook::held) == int(WeaponLook::held));
+        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, WeaponPreviewLook(view.weapon_look()));
         for (const void* document : view.weapon_preview.take_released()) renderer->forget_document(document);
     }
     // From the step that took a stage change on, the original presents
@@ -1321,6 +1327,9 @@ void settings_display_section(HostView& view) {
             ImGui::EndDisabled();
             ImGui::TextDisabled("%s", locked ? menu::kNextLevelLocked : "Next LV under each level in the HUD. Online: only while you play online.");
         }
+        if (int look = int(parse_weapon_look(settings.weapon_preview)); ImGui::Combo(menu::kWeaponPreview, &look, menu::kWeaponLookNames, 3))
+            ops::set_weapon_preview(host_ops(view), WeaponLook(look));
+        ImGui::TextDisabled("%s", menu::kWeaponPreviewNote);
         comfort_checkboxes(view, ComfortPage::screen);
         if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
         if (int fps = settings.fps_limit; ImGui::SliderInt("Frame limit", &fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))

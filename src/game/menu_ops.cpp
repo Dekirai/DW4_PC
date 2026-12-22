@@ -104,6 +104,11 @@ void set_next_level(Target t, NextLevelMode mode) {
     t.changed = true;
 }
 
+void set_weapon_preview(Target t, WeaponLook look) {
+    t.settings.weapon_preview = weapon_look_name(look);
+    t.changed = true;
+}
+
 void set_map_option(Target t, bool MapOptions::*field, bool on) {
     t.settings.minimap.*field = on;
     t.changed = true;
