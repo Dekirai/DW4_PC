@@ -7,10 +7,12 @@
 // wait), one that sends a header without its payload, one that stops
 // reading (a stuck write ends, quitting takes the CLOSE frame's moment
 // only). The real client is never used: the pipes have test names.
+// None of it depends on how fast the machine is (kPatience below).
 #include "discord_ipc.hpp"
 #include "discord_presence.hpp"
 #include "presence_data.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <fstream>
 #include <iterator>
@@ -161,6 +163,47 @@ void tables() {
 }
 
 #ifdef _WIN32
+using std::chrono::milliseconds;
+using std::chrono::steady_clock;
+
+// The release run tests at idle priority beside other work, and such a
+// machine may stand still for seconds between any two lines. So no check asks
+// whether something took few milliseconds. What has to come gets kPatience
+// (only a failure waits that long). What must not be waited for is made to
+// last at least kPatience, so that kNoWaitMs, half of it, tells the two apart.
+// A wait that must be kept is measured from a moment before it began.
+constexpr std::chrono::seconds kPatience{60};
+constexpr long long kNoWaitMs = 30000;
+// A retry that never comes within a test: what the status says then stays.
+constexpr std::chrono::minutes kNoRetry{10};
+// A pipe buffer that takes the handshake (49 bytes) but no activity: writing
+// one ends only when the fake reads it.
+constexpr DWORD kSmallBuffer = 64;
+
+// Waits until reached(); false when that did not come within kPatience.
+template <class Condition>
+bool comes(Condition reached) {
+    const auto deadline = steady_clock::now() + kPatience;
+    while (!reached()) {
+        if (steady_clock::now() >= deadline) return reached();
+        std::this_thread::sleep_for(milliseconds(5));
+    }
+    return true;
+}
+
+long long ms_since(steady_clock::time_point t0) {
+    return std::chrono::duration_cast<milliseconds>(steady_clock::now() - t0).count();
+}
+
+// Joins a fake's thread however the test leaves its scope (a failed check
+// must report, not terminate on a joinable thread).
+struct Joined {
+    std::thread& thread;
+    ~Joined() {
+        if (thread.joinable()) thread.join();
+    }
+};
+
 // A fake Discord client: one pipe instance, frames in and out. Every
 // transfer is overlapped and bounded, so a test never hangs on the game.
 class FakeDiscord {
@@ -179,14 +222,15 @@ public:
         }
         if (event_) CloseHandle(event_);
     }
-    // Waits for the game to connect.
-    bool accept(std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
+    // Waits for the game to connect (also true when it came and left before
+    // this looked).
+    bool accept(milliseconds timeout) {
         OVERLAPPED overlapped{};
         overlapped.hEvent = event_;
         ResetEvent(event_);
         if (ConnectNamedPipe(handle_, &overlapped)) return true;
         const DWORD error = GetLastError();
-        if (error == ERROR_PIPE_CONNECTED) return true;
+        if (error == ERROR_PIPE_CONNECTED || error == ERROR_NO_DATA) return true;
         if (error != ERROR_IO_PENDING) return false;
         return finish(overlapped, timeout);
     }
@@ -201,42 +245,58 @@ public:
     // (the game sees a client that does not read); after that what arrived
     // is read and dropped, since a closed end shows only once its data is
     // gone.
-    bool wait_closed(std::chrono::milliseconds timeout, std::chrono::milliseconds quiet = std::chrono::milliseconds(0)) {
-        const auto start = std::chrono::steady_clock::now();
+    bool wait_closed(milliseconds timeout, milliseconds quiet = milliseconds(0)) {
+        const auto start = steady_clock::now();
         const auto deadline = start + timeout;
-        while (std::chrono::steady_clock::now() < deadline) {
+        while (steady_clock::now() < deadline) {
+            const auto look = steady_clock::now();
             DWORD available = 0;
             if (!PeekNamedPipe(handle_, nullptr, 0, nullptr, &available, nullptr)) return true;
-            if (available && std::chrono::steady_clock::now() - start >= quiet) {
+            if (available == 0) {
+                last_open_ = look;
+            } else if (look - start >= quiet) {
                 std::vector<std::uint8_t> sink(available);
-                if (!transfer(false, sink.data(), available, std::chrono::milliseconds(500))) return true;
+                if (!transfer(false, sink.data(), available, kPatience)) return true;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(milliseconds(5));
         }
         return false;
     }
-    // The next frame within `timeout`.
-    std::optional<std::pair<discord::Opcode, std::string>> read(std::chrono::milliseconds timeout) {
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        while (std::chrono::steady_clock::now() < deadline) {
+    // A moment at which wait_closed still found the game's end open (the
+    // last one it knows of; with unread data it cannot tell).
+    steady_clock::time_point last_open() const { return last_open_; }
+    // Waits until something the game wrote, or is stuck writing, lies here
+    // unread.
+    bool arrived() {
+        return comes([&] {
+            DWORD available = 0;
+            return PeekNamedPipe(handle_, nullptr, 0, nullptr, &available, nullptr) && available > 0;
+        });
+    }
+    // The next frame within `timeout`. `after_header` runs between its header
+    // and its payload: with kSmallBuffer the game's write is stuck meanwhile.
+    std::optional<std::pair<discord::Opcode, std::string>> read(milliseconds timeout, const std::function<void()>& after_header = {}) {
+        const auto deadline = steady_clock::now() + timeout;
+        while (steady_clock::now() < deadline) {
             DWORD available = 0;
             if (!PeekNamedPipe(handle_, nullptr, 0, nullptr, &available, nullptr)) return std::nullopt;
             if (available >= 8) {
                 std::uint8_t header[8];
-                if (!transfer(false, header, 8, std::chrono::seconds(2))) return std::nullopt;
+                if (!transfer(false, header, 8, kPatience)) return std::nullopt;
                 const auto decoded = discord::decode_header(header);
                 if (!decoded) return std::nullopt;
+                if (after_header) after_header();
                 std::string payload(decoded->length, '\0');
-                if (decoded->length && !transfer(false, payload.data(), DWORD(payload.size()), std::chrono::seconds(2))) return std::nullopt;
+                if (decoded->length && !transfer(false, payload.data(), DWORD(payload.size()), kPatience)) return std::nullopt;
                 return std::make_pair(decoded->opcode, payload);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::this_thread::sleep_for(milliseconds(5));
         }
         return std::nullopt;
     }
     bool write(discord::Opcode opcode, const std::string& json) { return write_raw(discord::encode_frame(opcode, json)); }
     bool write_raw(const std::vector<std::uint8_t>& bytes) {
-        return transfer(true, const_cast<std::uint8_t*>(bytes.data()), DWORD(bytes.size()), std::chrono::seconds(2));
+        return transfer(true, const_cast<std::uint8_t*>(bytes.data()), DWORD(bytes.size()), kPatience);
     }
 
 private:
@@ -270,30 +330,41 @@ private:
 
     HANDLE handle_ = INVALID_HANDLE_VALUE;
     HANDLE event_ = nullptr;
+    steady_clock::time_point last_open_{};
 };
 
 std::string test_prefix(const char* what) {
     return "dw4test-" + std::to_string(GetCurrentProcessId()) + "-" + what + "-discord-ipc-";
 }
 
+const std::string kReady = "{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"config\":{}},\"evt\":\"READY\",\"nonce\":null}";
+const std::string kClientId = "1560921673354453093";
+
 void fake_client_session() {
     const std::string prefix = test_prefix("ok");
     // The worker tries pipes 0..9: the fake one is number 3.
-    FakeDiscord server(prefix + "3");
+    FakeDiscord server(prefix + "3", kSmallBuffer);
     DiscordPresence::Options options;
     options.pipe_prefix = prefix;
-    options.retry_interval = std::chrono::milliseconds(200);
-    options.send_interval = std::chrono::milliseconds(600);
-    std::atomic<bool> server_ok{false};
+    options.retry_interval = milliseconds(200);
+    options.send_interval = milliseconds(600);
+    options.reply_timeout = options.io_timeout = options.close_timeout = options.shutdown_timeout = kPatience;
+    std::atomic<bool> held{false}, changed{false}, fake_over{false};
     std::string failure;
     std::thread fake([&] {
         try {
-            check(server.accept(), "the game connects");
-            const auto hello = server.read(std::chrono::seconds(5));
+            check(server.accept(kPatience), "the game connects");
+            const auto hello = server.read(kPatience);
             check(hello && hello->first == discord::Opcode::handshake, "HANDSHAKE first");
-            check(hello->second == discord::handshake_json("1560921673354453093"), "v 1 and the application id: " + hello->second);
-            server.write(discord::Opcode::frame, "{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"config\":{}},\"evt\":\"READY\",\"nonce\":null}");
-            const auto first = server.read(std::chrono::seconds(5));
+            check(hello->second == discord::handshake_json(kClientId), "v 1 and the application id: " + hello->second);
+            // The game sends no activity before READY.
+            const auto before_first = steady_clock::now();
+            server.write(discord::Opcode::frame, kReady);
+            // Its first activity is stuck until the test has changed it twice.
+            const auto first = server.read(kPatience, [&] {
+                held = true;
+                comes([&] { return changed.load(); });
+            });
             check(first && first->first == discord::Opcode::frame, "SET_ACTIVITY in a FRAME");
             check(contains(first->second, "\"cmd\":\"SET_ACTIVITY\""), "the command");
             check(contains(first->second, "\"pid\":" + std::to_string(GetCurrentProcessId())), "this process id");
@@ -301,11 +372,10 @@ void fake_client_session() {
             server.write(discord::Opcode::frame, "{\"cmd\":\"SET_ACTIVITY\",\"data\":{},\"evt\":null,\"nonce\":\"1\"}");
             // A ping is answered with a pong carrying the same payload.
             server.write(discord::Opcode::ping, "{\"p\":1}");
-            const auto t0 = std::chrono::steady_clock::now();
             std::optional<std::pair<discord::Opcode, std::string>> second;
             bool pong = false;
             while (!second) {
-                auto frame = server.read(std::chrono::seconds(5));
+                auto frame = server.read(kPatience);
                 check(frame.has_value(), "more frames");
                 if (frame->first == discord::Opcode::pong) {
                     check(frame->second == "{\"p\":1}", "pong payload");
@@ -314,37 +384,43 @@ void fake_client_session() {
                     second = frame;
                 }
             }
-            const auto waited = std::chrono::steady_clock::now() - t0;
+            const auto waited = steady_clock::now() - before_first;
             check(pong, "PING answered");
             check(contains(second->second, "\"details\":\"Agumon Lv 3\""), "only the newest activity is sent: " + second->second);
-            check(waited >= std::chrono::milliseconds(400), "the send interval holds updates back");
-            const auto closing = server.read(std::chrono::seconds(5));
+            check(waited >= options.send_interval, "the send interval holds updates back");
+            const auto closing = server.read(kPatience);
             check(closing && closing->first == discord::Opcode::close, "CLOSE at the end");
-            server_ok = true;
         } catch (const std::exception& error) {
             failure = error.what();
         }
+        fake_over = true;
     });
+    Joined join_fake{fake};
+    bool connected = false;
+    std::uint64_t sent = 0;
+    std::string status;
     {
         DiscordPresence presence(options);
         discord::Activity activity;
         activity.details = "Agumon Lv 1";
         presence.set_activity(activity);
-        presence.configure(true, "1560921673354453093");
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        while (presence.sent_count() < 1 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        check(presence.state() == DiscordPresence::State::connected, "connected: " + presence.status());
-        // Two changes inside the interval: the second wins.
+        presence.configure(true, kClientId);
+        comes([&] { return held || fake_over; });
+        connected = presence.state() == DiscordPresence::State::connected;
+        status = presence.status();
+        // Two changes before the next one can be sent: the second wins.
         activity.details = "Agumon Lv 2";
         presence.set_activity(activity);
         activity.details = "Agumon Lv 3";
         presence.set_activity(activity);
-        while (presence.sent_count() < 2 && std::chrono::steady_clock::now() < deadline + std::chrono::seconds(3))
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        check(presence.sent_count() == 2, "two updates sent");
+        changed = true;
+        comes([&] { return presence.sent_count() >= 2 || fake_over; });
+        sent = presence.sent_count();
     } // destructor: CLOSE
     fake.join();
-    check(server_ok, "fake client: " + failure);
+    check(failure.empty(), "fake client: " + failure);
+    check(connected, "connected: " + status);
+    check(sent == 2, "two updates sent: " + std::to_string(sent));
 }
 
 void refused() {
@@ -352,18 +428,18 @@ void refused() {
     FakeDiscord server(prefix + "0");
     DiscordPresence::Options options;
     options.pipe_prefix = prefix;
-    options.retry_interval = std::chrono::seconds(30);
+    options.retry_interval = kNoRetry;
+    options.reply_timeout = options.io_timeout = options.shutdown_timeout = kPatience;
     std::thread fake([&] {
-        if (!server.accept()) return;
-        if (server.read(std::chrono::seconds(5))) server.write(discord::Opcode::close, "{\"code\":4000,\"message\":\"Invalid Client ID\"}");
-        server.read(std::chrono::seconds(2));
+        if (!server.accept(kPatience)) return;
+        if (server.read(kPatience)) server.write(discord::Opcode::close, "{\"code\":4000,\"message\":\"Invalid Client ID\"}");
+        server.wait_closed(kPatience); // the game reads the reason first
     });
+    Joined join_fake{fake};
     DiscordPresence presence(options);
     presence.configure(true, "123");
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (presence.state() != DiscordPresence::State::rejected && std::chrono::steady_clock::now() < deadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    check(presence.state() == DiscordPresence::State::rejected, "refused: " + presence.status());
+    const bool refusal = comes([&] { return presence.state() == DiscordPresence::State::rejected; });
+    check(refusal, "refused: " + presence.status());
     check(contains(presence.status(), "Invalid Client ID (4000)"), "the reason shows: " + presence.status());
     check(presence.sent_count() == 0, "nothing sent");
     fake.join();
@@ -374,39 +450,18 @@ void no_discord() {
     // destructor returns at once.
     DiscordPresence::Options options;
     options.pipe_prefix = test_prefix("none");
-    const auto t0 = std::chrono::steady_clock::now();
-    {
-        DiscordPresence presence(options);
-        check(presence.state() == DiscordPresence::State::off, "off until configured");
-        presence.configure(true, "1560921673354453093");
-        presence.set_activity(discord::Activity{"In Menus"});
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (presence.state() != DiscordPresence::State::searching && std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        check(presence.state() == DiscordPresence::State::searching, "searching: " + presence.status());
-        presence.configure(false, "1560921673354453093");
-        const auto off_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-        while (presence.state() != DiscordPresence::State::off && std::chrono::steady_clock::now() < off_deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        check(presence.state() == DiscordPresence::State::off, "the setting off: off");
-    }
-    check(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(5), "no waiting without Discord");
-}
-
-using std::chrono::milliseconds;
-using std::chrono::steady_clock;
-
-// Joins a fake's thread however the test leaves its scope (a failed check
-// must report, not terminate on a joinable thread).
-struct Joined {
-    std::thread& thread;
-    ~Joined() {
-        if (thread.joinable()) thread.join();
-    }
-};
-
-long long ms_since(steady_clock::time_point t0) {
-    return std::chrono::duration_cast<milliseconds>(steady_clock::now() - t0).count();
+    options.shutdown_timeout = kPatience;
+    auto presence = std::make_unique<DiscordPresence>(options);
+    check(presence->state() == DiscordPresence::State::off, "off until configured");
+    presence->configure(true, kClientId);
+    presence->set_activity(discord::Activity{"In Menus"});
+    check(comes([&] { return presence->state() == DiscordPresence::State::searching; }), "searching: " + presence->status());
+    presence->configure(false, kClientId);
+    check(comes([&] { return presence->state() == DiscordPresence::State::off; }), "the setting off: off");
+    const auto t0 = steady_clock::now();
+    presence.reset();
+    const long long quit_ms = ms_since(t0);
+    check(quit_ms < kNoWaitMs, "no waiting without Discord: " + std::to_string(quit_ms) + " ms");
 }
 
 // The first 8 bytes of a frame: a header announcing a payload that never
@@ -417,60 +472,109 @@ std::vector<std::uint8_t> header_only_frame(std::uint32_t length) {
     return frame;
 }
 
-const std::string kReady = "{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"config\":{}},\"evt\":\"READY\",\"nonce\":null}";
-
-// A client that takes the connection and never says a word (not even reads
-// the handshake): every attempt ends after reply_timeout, the attempts come
-// later and later (backoff), and quitting while the worker waits for the
-// answer returns at once.
+// A client that takes the connection and never says a word: every attempt
+// ends after reply_timeout, the attempts come later and later (backoff), and
+// quitting while the worker waits for the answer returns at once.
 void silent_discord() {
-    const std::string prefix = test_prefix("silent");
-    FakeDiscord server(prefix + "0");
     DiscordPresence::Options options;
-    options.pipe_prefix = prefix;
     options.retry_interval = milliseconds(200);
     options.max_retry_interval = milliseconds(800);
+    // The waits themselves: they double up to the cap.
+    const long long waits[] = {200, 400, 800, 800, 800};
+    for (int i = 0; i < int(std::size(waits)); ++i) {
+        const long long wait = DiscordPresence::retry_wait(options, i + 1).count();
+        check(wait == waits[i], "the wait after failure " + std::to_string(i + 1) + ": " + std::to_string(wait) + " ms");
+    }
+    const DiscordPresence::Options shipped{};
+    check(DiscordPresence::retry_wait(shipped, 1) == std::chrono::seconds(15) && DiscordPresence::retry_wait(shipped, 4) == std::chrono::seconds(120) &&
+              DiscordPresence::retry_wait(shipped, 1000) == std::chrono::seconds(240),
+          "15 seconds at first, 4 minutes at most");
+    DiscordPresence::Options low_cap;
+    low_cap.max_retry_interval = milliseconds(1);
+    check(DiscordPresence::retry_wait(low_cap, 3) == low_cap.retry_interval, "never shorter than the plain interval");
+
+    // The worker keeps them. A stalled machine makes a wait longer, never
+    // shorter: attempt n + 1 is seen no earlier than the wait after failure n
+    // from a moment at which attempt n was still open.
+    options.pipe_prefix = test_prefix("silent");
     options.reply_timeout = milliseconds(150);
-    options.io_timeout = milliseconds(150);
-    std::vector<steady_clock::time_point> accepted;
-    std::atomic<int> count{0};
-    std::thread fake([&] {
-        while (count < 5) {
-            if (!server.accept(milliseconds(5000))) break;
-            accepted.push_back(steady_clock::now());
-            ++count;
-            server.wait_closed(milliseconds(5000), milliseconds(170)); // past the reply time
-            server.reset();
+    options.io_timeout = options.shutdown_timeout = kPatience;
+    struct Attempt {
+        steady_clock::time_point seen, still_open;
+    };
+    std::vector<Attempt> attempts; // the fake's until it is joined
+    {
+        FakeDiscord server(options.pipe_prefix + "0");
+        std::atomic<int> count{0};
+        std::atomic<bool> over{false};
+        // No attempt began before this moment (taken here for the first one,
+        // later before the pipe is reset: until then nobody can connect).
+        auto listening = steady_clock::now();
+        std::thread fake([&] {
+            const auto deadline = steady_clock::now() + 2 * kPatience;
+            while (!over && steady_clock::now() < deadline) {
+                if (!server.accept(milliseconds(50))) continue;
+                const auto seen = steady_clock::now();
+                if (!server.wait_closed(kPatience)) break;
+                attempts.push_back({seen, std::max(listening, server.last_open())});
+                ++count;
+                listening = steady_clock::now();
+                server.reset();
+            }
+        });
+        Joined join_fake{fake};
+        std::string status;
+        int failures = 0;
+        std::uint64_t reached = 0;
+        bool said = false;
+        {
+            DiscordPresence presence(options);
+            presence.configure(true, kClientId);
+            // (The line may be gone again before this looks: "Looking for the
+            // Discord app" when an attempt found the pipe busy.)
+            comes([&] {
+                status = presence.status();
+                said = said || contains(status, "Discord did not answer; trying again in 1 s");
+                return said && count >= 5;
+            });
+            failures = presence.failures();
+            reached = presence.sent_count() + presence.connections();
         }
+        over = true;
+        fake.join();
+        check(count >= 5, "the worker keeps trying: " + std::to_string(count.load()) + " attempts, " + status);
+        check(said, "the status says so: " + status);
+        check(failures >= 4, "four failed attempts counted: " + std::to_string(failures));
+        check(reached == 0, "never connected");
+    }
+    for (std::size_t n = 1; n < attempts.size(); ++n) {
+        const auto waited = attempts[n].seen - attempts[n - 1].still_open;
+        const auto wait = DiscordPresence::retry_wait(options, int(n));
+        check(waited >= wait, "the wait after failure " + std::to_string(n) + " is kept: " +
+                                  std::to_string(std::chrono::duration_cast<milliseconds>(waited).count()) + " of " + std::to_string(wait.count()) + " ms");
+    }
+
+    // Quitting while the worker waits for the answer (two minutes here).
+    options.pipe_prefix = test_prefix("silentquit");
+    options.reply_timeout = 2 * kPatience;
+    FakeDiscord server(options.pipe_prefix + "0");
+    std::atomic<bool> taken{false};
+    std::thread fake([&] {
+        if (!server.accept(kPatience)) return;
+        taken = true;
+        server.wait_closed(2 * kPatience);
     });
     Joined join_fake{fake};
-    long long quit_ms = 0;
-    {
-        auto presence = std::make_unique<DiscordPresence>(options);
-        presence->configure(true, "1560921673354453093");
-        const auto deadline = steady_clock::now() + std::chrono::seconds(10);
-        while (count < 5 && steady_clock::now() < deadline) std::this_thread::sleep_for(milliseconds(5));
-        check(count == 5, "the worker keeps trying: " + std::to_string(count.load()) + " attempts, " + presence->status());
-        check(presence->failures() >= 4, "four failed attempts counted: " + std::to_string(presence->failures()));
-        check(contains(presence->status(), "Discord did not answer; trying again in"), "the status says so: " + presence->status());
-        check(presence->sent_count() == 0 && presence->connections() == 0, "never connected");
-        // The fifth attempt waits for READY now: quitting does not wait.
-        std::this_thread::sleep_for(milliseconds(50));
-        const auto t0 = steady_clock::now();
-        presence.reset();
-        quit_ms = ms_since(t0);
-    }
+    auto presence = std::make_unique<DiscordPresence>(options);
+    presence->configure(true, kClientId);
+    check(comes([&] { return taken.load(); }), "it connects: " + presence->status());
+    std::this_thread::sleep_for(milliseconds(50)); // past the handshake's write
+    check(presence->failures() == 0 && presence->connections() == 0, "it waits for the answer: " + presence->status());
+    const auto t0 = steady_clock::now();
+    presence.reset();
+    const long long quit_ms = ms_since(t0);
     fake.join();
-    check(quit_ms < 700, "quitting during the handshake wait is quick: " + std::to_string(quit_ms) + " ms");
-    // Attempt n + 1 starts reply_timeout + the backoff after attempt n:
-    // 200, 400, 800, 800 ms of backoff.
-    std::vector<long long> gaps;
-    for (std::size_t i = 1; i < accepted.size(); ++i)
-        gaps.push_back(std::chrono::duration_cast<milliseconds>(accepted[i] - accepted[i - 1]).count());
-    check(gaps.size() == 4, "four gaps");
-    check(gaps[1] >= gaps[0] + 120 && gaps[2] >= gaps[1] + 250, "the wait doubles: " + std::to_string(gaps[0]) + " / " + std::to_string(gaps[1]) +
-                                                              " / " + std::to_string(gaps[2]) + " / " + std::to_string(gaps[3]) + " ms");
-    check(gaps[3] < gaps[2] + 200, "up to the cap: " + std::to_string(gaps[2]) + " / " + std::to_string(gaps[3]) + " ms");
+    check(quit_ms < kNoWaitMs, "quitting does not wait for the answer: " + std::to_string(quit_ms) + " ms");
 }
 
 // A client that answers the handshake with a header and no payload: the
@@ -481,42 +585,35 @@ void header_only_discord() {
     FakeDiscord server(prefix + "0");
     DiscordPresence::Options options;
     options.pipe_prefix = prefix;
-    options.retry_interval = std::chrono::seconds(30);
-    options.reply_timeout = std::chrono::seconds(5);
-    options.io_timeout = milliseconds(300);
+    options.retry_interval = kNoRetry;
+    options.reply_timeout = 2 * kPatience; // longer than comes() waits for the failure
+    options.io_timeout = std::chrono::seconds(1);
+    options.shutdown_timeout = kPatience;
     std::atomic<bool> handshake{false};
     std::thread fake([&] {
-        if (!server.accept(milliseconds(5000))) return;
-        if (server.read(milliseconds(5000))) handshake = true;
+        if (!server.accept(kPatience)) return;
+        if (server.read(kPatience)) handshake = true;
         server.write_raw(header_only_frame(100));
-        server.wait_closed(milliseconds(5000));
+        server.wait_closed(2 * kPatience);
     });
     Joined join_fake{fake};
+    auto presence = std::make_unique<DiscordPresence>(options);
+    presence->configure(true, kClientId);
+    check(comes([&] { return presence->failures() == 1; }), "the half message is a failure, before the reply time is over: " + presence->status());
+    check(contains(presence->status(), "Discord sent half a message; trying again in 600 s"), "the status says so: " + presence->status());
+    check(presence->state() == DiscordPresence::State::searching && presence->connections() == 0, "not connected");
     const auto t0 = steady_clock::now();
-    long long failed_ms = 0, quit_ms = 0;
-    {
-        auto presence = std::make_unique<DiscordPresence>(options);
-        presence->configure(true, "1560921673354453093");
-        const auto deadline = steady_clock::now() + std::chrono::seconds(4);
-        while (presence->failures() == 0 && steady_clock::now() < deadline) std::this_thread::sleep_for(milliseconds(5));
-        failed_ms = ms_since(t0);
-        check(presence->failures() == 1, "the half message is a failure: " + presence->status());
-        check(contains(presence->status(), "Discord sent half a message; trying again in 30 s"), "the status says so: " + presence->status());
-        check(presence->state() == DiscordPresence::State::searching && presence->connections() == 0, "not connected");
-        const auto q0 = steady_clock::now();
-        presence.reset();
-        quit_ms = ms_since(q0);
-    }
+    presence.reset();
+    const long long quit_ms = ms_since(t0);
     fake.join();
     check(handshake, "the handshake arrived");
-    check(failed_ms < 2000, "dropped after the payload timeout, not the reply time: " + std::to_string(failed_ms) + " ms");
-    check(quit_ms < 700, "quitting is quick: " + std::to_string(quit_ms) + " ms");
+    check(quit_ms < kNoWaitMs, "quitting does not wait for the next attempt: " + std::to_string(quit_ms) + " ms");
 }
 
-// A client that answers READY and then stops reading (a one-byte pipe
-// buffer): an activity write that cannot finish ends after io_timeout and
-// the worker reconnects later; quitting while such a write hangs returns
-// after the CLOSE frame's short time.
+// A client that answers READY and then stops reading: an activity write that
+// cannot finish ends after io_timeout and the worker reconnects later;
+// quitting while such a write hangs returns after the CLOSE frame's short
+// time.
 void deaf_discord() {
     const std::string prefix = test_prefix("deaf");
     discord::Activity big;
@@ -526,21 +623,22 @@ void deaf_discord() {
     big.large_text = std::string(120, 't');
     big.small_image = std::string(120, 'i');
     big.small_text = std::string(120, 'x');
-    {
-        FakeDiscord server(prefix + "0", 1);
-        DiscordPresence::Options options;
-        options.pipe_prefix = prefix;
-        options.retry_interval = milliseconds(150);
-        options.io_timeout = milliseconds(300);
-        options.send_interval = milliseconds(20);
-        std::atomic<int> accepted{0};
+    DiscordPresence::Options options;
+    options.pipe_prefix = prefix;
+    options.reply_timeout = options.shutdown_timeout = kPatience;
+    // The stuck write is a failure. First with the next attempt far away, so
+    // that the status stays, then with a short wait: it connects again.
+    for (const bool again : {false, true}) {
+        FakeDiscord server(prefix + (again ? "3" : "0"), kSmallBuffer);
+        options.retry_interval = again ? milliseconds(150) : milliseconds(kNoRetry);
+        options.io_timeout = std::chrono::seconds(1);
+        std::atomic<bool> failed{false}, over{false};
         std::thread fake([&] {
-            for (int round = 0; round < 2; ++round) {
-                if (!server.accept(milliseconds(5000))) return;
-                ++accepted;
-                if (!server.read(milliseconds(5000))) return;
+            for (int round = 0; round < (again ? 2 : 1); ++round) {
+                if (!server.accept(kPatience) || !server.read(kPatience)) return;
                 server.write(discord::Opcode::frame, kReady);
-                server.wait_closed(milliseconds(5000), milliseconds(500)); // past the write timeout
+                // Nothing is read from here on.
+                comes([&] { return round == 0 ? failed.load() : over.load(); });
                 server.reset();
             }
         });
@@ -548,51 +646,49 @@ void deaf_discord() {
         {
             DiscordPresence presence(options);
             presence.set_activity(big);
-            presence.configure(true, "1560921673354453093");
-            const auto deadline = steady_clock::now() + std::chrono::seconds(5);
-            while (presence.failures() == 0 && steady_clock::now() < deadline) std::this_thread::sleep_for(milliseconds(5));
-            check(presence.failures() == 1, "the stuck write is a failure: " + presence.status());
-            check(contains(presence.status(), "Discord stopped reading; trying again in"), "the status says so: " + presence.status());
-            check(presence.connections() == 1, "it had connected");
-            while (accepted < 2 && steady_clock::now() < deadline + std::chrono::seconds(2)) std::this_thread::sleep_for(milliseconds(5));
-            check(accepted == 2, "it connects again after the backoff");
+            presence.configure(true, kClientId);
+            // (Until the fake listens again the pipe is busy: the count stays.)
+            const bool stuck = comes([&] { return presence.failures() == 1; });
+            const auto connections = presence.connections();
+            const std::string status = presence.status();
+            failed = true;
+            check(stuck, "the stuck write is a failure: " + status);
+            check(connections == 1 && presence.sent_count() == 0, "it had connected, nothing was sent");
+            if (again) {
+                const bool back = comes([&] { return presence.connections() >= 2; });
+                over = true;
+                check(back, "it connects again after the backoff: " + presence.status());
+            } else {
+                check(contains(status, "Discord stopped reading; trying again in 600 s"), "the status says so: " + status);
+            }
         }
         fake.join();
     }
-    // Quitting right after READY, while the first activity write hangs.
-    {
-        FakeDiscord server(prefix + "5", 1);
-        DiscordPresence::Options options;
-        options.pipe_prefix = prefix;
-        options.io_timeout = std::chrono::seconds(20);
-        options.close_timeout = milliseconds(250);
-        options.shutdown_timeout = milliseconds(500);
-        std::atomic<bool> ready{false};
-        std::thread fake([&] {
-            if (!server.accept(milliseconds(5000))) return;
-            if (!server.read(milliseconds(5000))) return;
-            server.write(discord::Opcode::frame, kReady);
-            ready = true;
-            server.wait_closed(milliseconds(10000), milliseconds(2000)); // past the CLOSE time
-        });
-        Joined join_fake{fake};
-        long long quit_ms = 0;
-        {
-            auto presence = std::make_unique<DiscordPresence>(options);
-            presence->set_activity(big);
-            presence->configure(true, "1560921673354453093");
-            const auto deadline = steady_clock::now() + std::chrono::seconds(5);
-            while (presence->connections() == 0 && steady_clock::now() < deadline) std::this_thread::sleep_for(milliseconds(5));
-            check(presence->connections() == 1, "connected: " + presence->status());
-            std::this_thread::sleep_for(milliseconds(100)); // the activity write is stuck now (20 s io timeout)
-            check(presence->sent_count() == 0, "the write did not finish");
-            const auto t0 = steady_clock::now();
-            presence.reset();
-            quit_ms = ms_since(t0);
-        }
-        fake.join();
-        check(quit_ms < 900, "quitting with a stuck write takes the CLOSE time only: " + std::to_string(quit_ms) + " ms");
-    }
+    // Quitting right after READY, while the first activity write hangs (two
+    // minutes here).
+    FakeDiscord server(prefix + "5", kSmallBuffer);
+    options.retry_interval = kNoRetry;
+    options.io_timeout = 2 * kPatience;
+    options.close_timeout = milliseconds(250);
+    std::atomic<bool> hangs{false}, over{false};
+    std::thread fake([&] {
+        if (!server.accept(kPatience) || !server.read(kPatience)) return;
+        server.write(discord::Opcode::frame, kReady);
+        hangs = server.arrived();
+        comes([&] { return over.load(); });
+    });
+    Joined join_fake{fake};
+    auto presence = std::make_unique<DiscordPresence>(options);
+    presence->set_activity(big);
+    presence->configure(true, kClientId);
+    check(comes([&] { return hangs.load(); }), "the activity write began: " + presence->status());
+    check(presence->connections() == 1 && presence->sent_count() == 0, "the write did not finish");
+    const auto t0 = steady_clock::now();
+    presence.reset();
+    const long long quit_ms = ms_since(t0);
+    over = true;
+    fake.join();
+    check(quit_ms < kNoWaitMs, "quitting with a stuck write takes the CLOSE time only: " + std::to_string(quit_ms) + " ms");
 }
 #endif
 

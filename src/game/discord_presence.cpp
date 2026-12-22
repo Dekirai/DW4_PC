@@ -308,6 +308,13 @@ std::uint64_t DiscordPresence::connections() const {
     return shared_->connection_count;
 }
 
+milliseconds DiscordPresence::retry_wait(const Options& options, int failures) {
+    const milliseconds cap = std::max(options.max_retry_interval, options.retry_interval);
+    milliseconds wait = options.retry_interval;
+    for (int i = 1; i < failures && wait < cap; ++i) wait *= 2;
+    return std::min(wait, cap);
+}
+
 Io DiscordPresence::Shared::write_frame(discord::Opcode opcode, const std::string& json, milliseconds timeout, bool interruptible) {
     if (!pipe) return Io::failed;
     return pipe->write(discord::encode_frame(opcode, json), timeout, interruptible);
@@ -346,10 +353,7 @@ void DiscordPresence::Shared::disconnect(bool say_close, bool quitting) {
 
 void DiscordPresence::Shared::failed(const std::string& what) {
     ++failure_count;
-    const milliseconds cap = std::max(options.max_retry_interval, options.retry_interval);
-    milliseconds wait = options.retry_interval;
-    for (int i = 1; i < failure_count && wait < cap; ++i) wait *= 2;
-    wait = std::min(wait, cap);
+    const milliseconds wait = retry_wait(options, failure_count);
     next_attempt = Clock::now() + wait;
     status = what + "; trying again in " + seconds_text(wait);
 }
