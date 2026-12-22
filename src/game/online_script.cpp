@@ -1020,7 +1020,9 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             step_reached_ = false;
             loot_ = nullptr;
             loot_left_.clear();
-            step_equipment_ = equipment_held(engine, facts.own_slot);
+            // (loot steps in a row count their finds together: one walks from place to place)
+            if (cursor_ == 0 || step.action != "loot" || steps_[cursor_ - 1].action != "loot")
+                step_equipment_ = equipment_held(engine, facts.own_slot);
             step_stage_ = stage;
             failed_ = false;
             route_goal_ = {1e9f, 0, 1e9f};

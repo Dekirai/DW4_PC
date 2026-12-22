@@ -126,7 +126,7 @@
 //         answers given in this step)  hp<=N (this member's HP)
 //         level>=N (this member's own character's level)
 //         found>=N (weapons, Cores and Boards this member picked up since
-//         the step began)
+//         the step began, or the first of several loot steps in a row)
 //         xdata>=N (this member's X-Data)
 //         ghosts>=N (ghost figures this machine shows: other room members
 //         in this hub stage, docs/SEAMLESS.md 12; a figure fading out
@@ -287,7 +287,7 @@ private:
     const void* loot_{}; // loot: the drop it walks to, since when; the ones it gave up
     int loot_frame_{};
     std::vector<const void*> loot_left_;
-    int step_equipment_{}; // weapons, Cores and Boards held at the step's start (found)
+    int step_equipment_{}; // weapons, Cores and Boards held when the step (or a row of loot steps) began
     std::size_t waypoint_ = 0;  // the route action's next waypoint
     bool departed_ = false;     // the depart action posted its departure
     bool shop_sent_ = false;    // shop: the window was posted (once per step)
