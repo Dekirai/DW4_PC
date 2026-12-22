@@ -765,6 +765,10 @@ private:
     // The toast of an arrival into an instance (19.5.6), once BARRIER_OK and
     // the instance's INSTANCE_INFO are both there.
     void arrival_toast();
+    // The level sync's texts: the sentence of an arrival as a guest, the own
+    // level passes the cap, the own level again.
+    void level_texts();
+    engine::GuestLevel level_alone(const engine::GuestLevel& order, std::uint32_t host) const;
     // The new instance of a BARRIER_OK: ids, slot, members, mode, delay, the
     // snapshot's uploader, the notice.
     void take_decision(const wire::BarrierOk& ok);
@@ -1037,6 +1041,11 @@ private:
     double host_away_until_ = -1;
     std::uint32_t ended_by_ = 0;      // WORLD_NOTICE ended's member: its "left." right after says nothing new
     double join_toast_due_ = -1;      // the JOIN's toast waits for INSTANCE_INFO until then (-1: none)
+    // The level sync's texts (level_texts).
+    std::optional<std::string> level_arrival_; // an arrival as a guest whose text is due: its first sentence ("": a co-arrival, its toast said it)
+    bool level_told_ = false;         // the player was last told that he plays lowered
+    bool level_passed_ = false;       // "You are above <host>'s range now." was said in this instance
+    LevelFacts level_at_barrier_;     // the own slot's at the last barrier (the text of the way home)
     bool test_answer_cut_armed_ = false, test_answer_cut_fired_ = false; // (test_arm_answer_cut, development builds)
     // (SessionConfig::test_stall: 0 none yet, 1 due at the end of this poll, 2 dropping the holds of the next poll, 3 done.)
     int test_stall_phase_ = 0;

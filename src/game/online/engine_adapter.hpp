@@ -153,6 +153,8 @@ public:
     // make_record changes state (store_species) and the live engine must stay
     // as every member has it. None before a game started and for a slot
     // without a character or with a defeated one (its last save stands).
+    // Always the player's own values: a slot the level sync lowers is
+    // converted there, from stored maxima, so also while a stage loads.
     std::optional<std::array<std::uint8_t, 3316>> character_record(int slot) const;
     // The game started (GameSystem::game_started).
     bool game_started() const;

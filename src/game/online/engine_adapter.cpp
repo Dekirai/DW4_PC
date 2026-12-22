@@ -255,6 +255,9 @@ PresenceFacts GameEngineLink::presence(int slot) const {
     f.z = ram->node->matrix(3, 2);
     f.yaw = std::atan2(ram->node->matrix(2, 0), ram->node->matrix(2, 2));
     f.species = player.stats.ready ? player.stats.species : 0;
+    // (The own level, never the lowered one: the relay takes a host's level for
+    // its guests from here, so a host lowered elsewhere must not lower others.
+    // HP and MP as he plays: a tag shows their share.)
     f.level = player.stats.level;
     f.hp = player.hp;
     f.max_hp = player.max_hp;
