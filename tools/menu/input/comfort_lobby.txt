@@ -1,0 +1,35 @@
+# The comfort pictures in the lobby's windows (tools/menu/comfort.sh): --stage stagml13, --loading fast. The same pads play
+# once with the pictures off and once on; the fingerprints must not differ.
+#   the status window: the stats' icons; Equipment > Weapon Slot: the needs beside "Equip. Skill"; the Device Folder
+900 START 3
+1100 A 3
+1200 A 3
+1300 DPAD_DOWN 3
+1400 A 3
+1500 A 3
+1600 DPAD_DOWN 3
+1700 B 3
+1800 B 3
+1900 B 3
+2000 B 3
+2100 B 3
+#   the weapon shop: its list and the preview of the stats
+2300 SEND SUBWND GENERATE WPU/I<0>
+2500 A 3
+2620 A 3
+2740 DPAD_DOWN 3
+2860 DPAD_DOWN 3
+2980 B 3
+3080 B 3
+3180 B 3
+3280 B 3
+3380 B 3
+#   the armour shop: a Core's or Board's needs (the level)
+3600 SEND SUBWND GENERATE APU/I<0>
+3800 A 3
+3920 A 3
+4040 DPAD_DOWN 3
+4160 B 3
+4260 B 3
+4360 B 3
+4460 B 3

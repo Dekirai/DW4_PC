@@ -56,7 +56,12 @@ in the same way: `present_scene` builds it after the step from
 `GameSystem::players` and inserts it into a copy of the presented list
 (`PictureState::hud_items`), right after each panel's level digits. The
 engine's list, TEXTCTL, NUMBERCTRL RAM, the tick state, snapshots and the
-wire never see it; `[hud] next_level` is a local setting only.
+wire never see it; `[hud] next_level` is a local setting only. The comfort
+update's pictures (0.3.1: the charge bar, the weapon window, an item's needs)
+go the same way, all through one list of inserts (`hud_insert.hpp`,
+`PictureState::hud_items`); the icons in text lines are made in the renderer
+(`stat_icons.hpp`) and the arrows to team mates are drawn over the picture
+(`team_arrows.hpp`).
 
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on

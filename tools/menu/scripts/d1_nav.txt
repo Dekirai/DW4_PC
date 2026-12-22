@@ -90,6 +90,12 @@ expect setting hud.label_numbers true
 pad left
 expect setting hud.label_numbers false
 pad down
+expect focus general.team_arrows
+pad a
+expect setting hud.team_arrows false
+pad a
+expect setting hud.team_arrows true
+pad down
 expect focus general.pause
 pad a
 expect setting menu.pause false
@@ -121,6 +127,24 @@ pad a
 expect setting window.widescreen true
 pad a
 expect setting window.widescreen false
+pad down
+expect focus display.next_level
+pad down
+expect focus display.charge_bar
+pad a
+expect setting hud.charge_bar false
+pad a
+expect setting hud.charge_bar true
+pad down
+expect focus display.weapon_window
+pad down
+expect focus display.stat_icons
+pad down
+expect focus display.item_needs
+pad a
+expect setting hud.item_needs false
+pad a
+expect setting hud.item_needs true
 pad down
 expect focus display.frame_limit
 pad right

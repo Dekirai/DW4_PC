@@ -1,0 +1,58 @@
+#!/bin/bash
+# The comfort update's pictures in the game (docs/DEVELOPMENT.md, "The comfort update"), hidden and silent:
+#   comfort.sh BUILD OUTDIR [field|lobby]
+# BUILD: a build folder with dw4_game; DW4_DATA (required): the game data. field and lobby play their pads twice, the
+# comfort switches off and on, and compare the fingerprint lines of every 10th step: they must be the same (the pictures
+# only look). The story stands in its phase 4 (flag 4; 501 and 502: the lobby's first scenes
+# are over). Every run has its own fresh card folder, low priority and no error boxes.
+# OUTDIR gets the logs and pictures (game pictures: keep them out of git): NAME_off and NAME_on side by side; the frames
+# are in SHOTS below. DW4_COMFORT_ENV="NAME=VALUE ..." goes to every run (DW4_WINDOW=1920x1080 DW4_WIDESCREEN=1,
+# DW4_LANGUAGE=de, DW4_PLAYERS=4). Exit 0 when every check passed, else 3.
+here=$(cd "$(dirname "$0")" && pwd)
+[ -n "$DW4_DATA" ] || { echo "comfort.sh: set DW4_DATA to the game data" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: comfort.sh BUILD OUTDIR [field|lobby]" >&2; exit 2; }
+win() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
+build=$(cd "$1" && pwd) out=$(mkdir -p "$2" && cd "$2" && pwd) only=$3
+exe=$build/dw4_game; [ -x "$exe.exe" ] && exe=$exe.exe
+hud="DW4_CHARGE_BAR=1 DW4_WEAPON_WINDOW=1 DW4_STAT_ICONS=1 DW4_ITEM_NEEDS=1 DW4_TEAM_ARROWS=1"
+failed=0
+bad() { echo "  $1"; failed=1; }
+
+# play NAME PADS STAGE FRAMES SHOTS [VARIABLES...]
+play() {
+  local name=$1 pads=$2 stage=$3 frames=$4 shots=$5; shift 5
+  local card=$out/cards_$name
+  rm -rf "$card" "$out/$name"; mkdir -p "$card/Card A" "$card/Card B" "$out/$name"
+  ( cd "$out" && env DW4_NO_ERROR_BOX=1 DW4_TRACE_FINGERPRINT=10 DW4_TRACE_EVENTS=1 DW4_TRACE_TEXT=1 "$@" $DW4_COMFORT_ENV nice -n 19 "$exe" \
+    --data "$DW4_DATA" --stage "$stage" --flag 4=1 --flag 501=1 --flag 502=1 --loading fast --smoke-test "$frames" --mute --card-dir "$(win "$card")" \
+    --input "$(win "$here/input/$pads.txt")" --screenshot "$(win "$out/$name/shot.bmp")" --screenshot-frames "$shots" \
+    > "$out/$name.log" 2>&1 )
+  local code=$?
+  rm -rf "$card"
+  grep -a "\] fingerprint " "$out/$name.log" | tr -d '\r' > "$out/$name.prints"
+  echo "$name: game exit $code, $(wc -l < "$out/$name.prints") fingerprints, $(ls "$out/$name" | wc -l) pictures"
+  [ $code -eq 0 ] || bad "$name: the game ended with $code"
+  [ -s "$out/$name.prints" ] || bad "$name: no fingerprint lines"
+}
+same() {
+  if cmp -s "$out/$1.prints" "$out/$2.prints"; then echo "  $1 and $2: every fingerprint the same"
+  else bad "$1 and $2 differ, first at: $(diff "$out/$1.prints" "$out/$2.prints" | sed -n 2p)"; fi
+}
+
+if [ -z "$only" ] || [ "$only" = field ]; then
+  shots=980,1060,1225,1300,1375,1470,1700,1880,1930,2200,2330,2900
+  play field_off comfort_field dng101b1 3200 $shots DW4_PLAYERS=2
+  play field_on comfort_field dng101b1 3200 $shots DW4_PLAYERS=2 $hud
+  same field_off field_on
+  told=$(grep -a -c "event weapon_switched slot=0" "$out/field_on.log")
+  [ "$told" -eq 6 ] || bad "field_on: $told switches of player 1 instead of 6"
+  grep -a -q "event weapon_switched slot=1 value=-1" "$out/field_on.log" || bad "field_on: no switch of player 2"
+fi
+if [ -z "$only" ] || [ "$only" = lobby ]; then
+  shots=1060,1260,1360,1560,1660,2460,2700,2800,2920,3880,4000,4120
+  play lobby_off comfort_lobby stagml13 4700 $shots
+  play lobby_on comfort_lobby stagml13 4700 $shots $hud
+  same lobby_off lobby_on
+fi
+[ $failed -eq 0 ] && { echo "comfort: passed"; exit 0; }
+echo "comfort: FAILED"; exit 3

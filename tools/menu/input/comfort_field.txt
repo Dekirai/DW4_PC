@@ -1,0 +1,25 @@
+# The comfort pictures in a field (tools/menu/comfort.sh): --stage dng101b1, two players, --loading fast. The same pads
+# play once with the pictures off and once on; the fingerprints must not differ.
+#   player 1 holds A: the charge bar fills and is full
+900 A 170
+#   the weapon: three times next, twice back (the window stays one row), then nothing until it is gone
+1200 DPAD_RIGHT 3
+1240 DPAD_RIGHT 3
+1280 DPAD_RIGHT 3
+1320 DPAD_LEFT 3
+1360 DPAD_LEFT 3
+#   both players at once: two bars, then two windows
+1560 A 170 1
+1560 A 170 2
+1860 DPAD_RIGHT 3 1
+1860 DPAD_LEFT 3 2
+#   a quick panel closes the window
+1900 L 3
+1960 L 3
+#   player 2 walks out of the picture and back
+2040 STICK:127,0 300 2
+2400 STICK:-127,0 300 2
+#   the status window over it all
+2800 START 3
+3000 B 3
+3080 B 3

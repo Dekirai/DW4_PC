@@ -646,6 +646,12 @@ switch on. ctest `comfort_*` holds the rules.
   press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
+That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
+plays once with all of them and once without and compares every step's
+fingerprint, `tools/menu/comfort.sh BUILD OUTDIR` does the same with the game
+itself in a dungeon and in the lobby's windows and keeps pictures of both, and
+the online scenario CF1 has them on one machine only.
+
 ### Online chat (PC keys, box, emotes, notice)
 
 `chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no
