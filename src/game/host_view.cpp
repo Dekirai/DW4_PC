@@ -729,6 +729,14 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     }
     scene.screen = screen;
     scene.wide = wide;
+    // The weapon shop's preview (weapon_preview.hpp): its panel into a copy
+    // of the list this picture presents, at the picture's own game time.
+    if (engine.presenting()) {
+        const double seconds = (double(engine.frame()) + (smooth_blending ? double(present_alpha) : 0.0)) * engine::kFieldSeconds;
+        const float half_width = wide.width > screen.width ? 320.0f * float(wide.width) / float(std::max(screen.width, 1)) : 320.0f;
+        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, weapon_preview_look(view.test_run));
+        for (const void* document : view.weapon_preview.take_released()) renderer->forget_document(document);
+    }
     // From the step that took a stage change on, the original presents
     // nothing new: the last picture stays until the loader draws.
     // Overhead name tags: where they stand on this picture and whether it

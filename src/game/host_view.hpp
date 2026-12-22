@@ -15,6 +15,7 @@
 #include "hud_next_level.hpp"
 #include "hud_weapon_window.hpp"
 #include "hud_zones.hpp"
+#include "weapon_preview.hpp"
 #include "game_updates.hpp"
 #include "global_map.hpp"
 #include "interpolation.hpp"
@@ -271,6 +272,7 @@ struct HostView {
     StatIcons stat_icons;
     TeamArrows arrows;
     HudZones zones; // what the overlays take of the screen in this picture
+    WeaponPreview weapon_preview; // the weapon shop's panel with the 3D model
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.

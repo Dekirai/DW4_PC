@@ -63,6 +63,10 @@ go the same way, all through one list of inserts (`hud_insert.hpp`,
 (`stat_icons.hpp`) and the arrows to team mates are drawn over the picture
 (`team_arrows.hpp`).
 
+The weapon shop's preview (`weapon_preview.hpp`, a prototype) likewise: its
+panel goes into a copy of the presented list, its weapons are read on a
+worker thread from a copy of the resources and live in its own scene caches.
+
 The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
 (`Engine::step`'s `travel`, given by the host and kept in the step log, so save

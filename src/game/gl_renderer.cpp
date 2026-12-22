@@ -1151,6 +1151,18 @@ void GlRenderer::clear_cache() {
     title_variants_.clear();
 }
 
+void GlRenderer::forget_document(const void* document) {
+    for (auto it = textures_.begin(); it != textures_.end();) {
+        if (it->first.first != document) {
+            ++it;
+            continue;
+        }
+        owned_bytes_ -= std::min(owned_bytes_, it->second.owned.bytes);
+        delete_texture(it->second.owned);
+        it = textures_.erase(it);
+    }
+}
+
 // ------------------------------------------------------------ texture packs
 
 bool GlRenderer::streaming() const {
