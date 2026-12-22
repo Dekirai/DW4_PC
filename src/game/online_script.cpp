@@ -387,9 +387,11 @@ bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManage
         return false;
     }
     // A route over the stage collision (as SEEK mat: in game_main), replanned
-    // when the goal moves, every three seconds or when it is used up.
+    // when the goal moves, every three seconds or when it is used up (no way at
+    // all is not looked for again before that: such a search takes a second).
     if (auto* hitland = engine.get<engine::HitLandManager>();
-        hitland && flat(goal, me) > 20.0f && (flat(goal, route_goal_) > 15.0f || frame - route_frame_ > 180 || route_next_ >= route_.size())) {
+        hitland && flat(goal, me) > 20.0f && (flat(goal, route_goal_) > 15.0f || frame - route_frame_ > 180 ||
+                                       (route_next_ >= route_.size() && !route_.empty()))) {
         const WithoutLimitCircle without_limit(*hitland);
         route_ = find_walk_path(hitland->world(), me, goal, hitland->delivery_flags(player.info_name, player.index));
         route_next_ = 0;
@@ -877,6 +879,7 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         else if (drop) {
             const auto at = position(*drop);
             if (best > 4.0f) walk_to(engine, *me, at.x, at.z, 3.0f, frame, out);
+            if (best > 20.0f && route_.empty()) loot_left_.push_back(drop); // (behind a wall)
             if (best < 8.0f && frame % 20 < 3) out.buttons |= dw4::pad_button::a;
             return out;
         }
