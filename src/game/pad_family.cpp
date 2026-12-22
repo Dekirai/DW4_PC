@@ -88,7 +88,8 @@ bool host_key(SDL_Scancode code) {
 }
 
 constexpr std::array<const char*, kPromptControlCount> kTokens{
-    "A", "B", "X", "Y", "START", "L", "R", "Z", "STICK", "CSTICK", "DPAD", "MENU", "OK", "BACK", "DEL", "OPT"};
+    "A", "B", "X", "Y", "START", "L", "R", "Z", "STICK", "CSTICK", "DPAD", "MENU", "OK", "BACK", "DEL", "OPT",
+    "DDOWN"};
 
 } // namespace
 
@@ -434,6 +435,7 @@ PromptFace prompt_face(PadFamily family, const Settings& settings, PromptControl
     case PromptControl::stick: key = PadKey::stick_up; break;
     case PromptControl::c_stick: key = PadKey::cstick_up; break;
     case PromptControl::dpad: key = PadKey::dpad_up; break;
+    case PromptControl::dpad_down: key = PadKey::dpad_down; break;
     case PromptControl::menu: break;
     case PromptControl::count: break;
     }
@@ -474,6 +476,7 @@ PromptFace prompt_face(PadFamily family, const Settings& settings, PromptControl
         case PromptControl::stick: result.face = Face::left_stick; break;
         case PromptControl::c_stick: result.face = Face::c_stick; break;
         case PromptControl::dpad: result.face = Face::dpad; break;
+        case PromptControl::dpad_down: result.face = Face::dpad_down; break;
         case PromptControl::menu: result.key = "F1"; break; // (no View button: the keyboard's F1)
         case PromptControl::count: break;
         }

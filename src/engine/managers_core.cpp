@@ -3,6 +3,7 @@
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/animation_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
+#include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/save_menu.hpp"
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/igb_document.hpp"
@@ -3267,6 +3268,7 @@ void TextureCtrlManager::update(Engine& engine) {
 // ---------------------------------------------------------------------------
 void PlayerPointManager::add_info(Engine& engine, const ObjectView& info) {
     infos_.push_back(info);
+    stage_ = engine.stage_name();
     make_rams(engine, this, info, rams_, "PLAYERPOINT");
 }
 
@@ -3276,6 +3278,10 @@ void PlayerPointManager::clear_stage(Engine&) {
 }
 
 std::optional<Mat4> PlayerPointManager::point_matrix(int group, int player) const {
+    // A place of the lobby fast travel (0.3.1); its numbers are far above
+    // every list of the disc, which would answer with its first group.
+    if (travel::is_point(group))
+        if (auto m = travel::point_matrix(stage_, group, player)) return m;
     for (const auto& info : infos_) {
         const auto groups = info.list(8);
         if (groups.empty()) continue;
@@ -3296,7 +3302,7 @@ bool PlayerPointManager::command(Engine&, Ram&, std::string_view command, Packet
         return true;
     }
     if (command == "GETGENERATEPOS") {
-        packet.ints.push_back(point_no_);
+        packet.ints.push_back(travel::script_point(stage_, point_no_));
         return true;
     }
     if (command == "GETMATRIX") {

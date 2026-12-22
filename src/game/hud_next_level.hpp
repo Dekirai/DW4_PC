@@ -20,6 +20,7 @@
 // quick panel (L / R / Z) opens above the level row and never reaches it.
 
 #include "game_font.hpp"
+#include "hud_insert.hpp"
 #include "next_level_mode.hpp"
 
 #include "dw4/engine/managers.hpp"
@@ -63,18 +64,6 @@ struct NextLevelLook {
     float scale() const;
 };
 
-// One line to insert right after the draw item of `anchor`.
-struct HudInsert {
-    const engine::Node* anchor{};
-    engine::DrawItem item;
-};
-
-// `in` with each insert placed directly after the first item drawn from its
-// anchor node, in the inserts' order; an insert whose anchor is not in `in`
-// is left out. `out` is replaced. Returns the number placed.
-std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,
-                                 std::vector<engine::DrawItem>& out);
-
 // The line's draw item for one panel: the anchor's (the level digits') state,
 // node, layer, order and placement, the font's texture, the gradient
 // colours, the anchor's fade carried by the modulation.
@@ -84,9 +73,12 @@ engine::DrawItem next_level_item(const engine::DrawItem& anchor, const engine::G
 class NextLevelHud {
 public:
     // The lines of the joined, ready players whose level digits are in `in`,
-    // inserted into `out` (a copy of `in`). False when no line is drawn (no
-    // font, a missing glyph, no anchor): `out` is then left as it was and the
-    // caller presents `in` unchanged.
+    // appended to `inserts` (present_scene's one list, hud_insert.hpp).
+    // Returns the number of lines (none: no font, a missing glyph, no anchor).
+    std::size_t collect(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<HudInsert>& inserts);
+    // The same alone, inserted into `out` (a copy of `in`). False when no
+    // line is drawn: `out` is then left as it was and the caller presents
+    // `in` unchanged.
     bool add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out);
     // The font's first missing character of the line's set (the F1 row's
     // lock, one log line), checked whenever the font changes.

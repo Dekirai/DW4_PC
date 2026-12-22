@@ -72,6 +72,10 @@ struct PortEvent {
         // OnlineRules::bonus): value the amount it got, extra the amount the
         // item's picture shows. The host's notice (src/game/event_notice.hpp).
         xdata_bonus,
+        // slot pressed the D-pad for another weapon outside a panel: value 1
+        // the next, -1 the previous; extra: 1 changed, 0 refused (no other
+        // usable weapon). The host's weapon window (src/game/hud_weapon_window.hpp).
+        weapon_switched,
     };
     Kind kind{};
     std::int32_t slot = -1;

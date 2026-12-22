@@ -109,6 +109,11 @@ void set_map_option(Target t, bool MapOptions::*field, bool on) {
     t.changed = true;
 }
 
+void set_comfort(Target t, bool ComfortOptions::*field, bool on) {
+    t.settings.comfort.*field = on;
+    t.changed = true;
+}
+
 void set_map_scale(Target t, MapScale scale, int value) {
     t.settings.minimap.*scale.value = std::clamp(value, scale.low, scale.high);
     t.changed = true;

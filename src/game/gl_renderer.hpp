@@ -28,6 +28,7 @@ namespace dw4::game {
 
 class TextureStreamer;
 struct TexturePayload;
+class StatIconSource;
 
 struct Viewport {
     int x{}, y{}, width{}, height{};
@@ -137,6 +138,10 @@ public:
     }
     // The controller prompts (null: the game's own pictures everywhere).
     void set_prompts(PromptSource* source) { prompts_ = source; }
+    // The pictures before the stat names and in front of a weapon's name
+    // (stat_icons.hpp; null: every line as it is). A HUD item with
+    // state.texture == &stat_art_binding() (stat_art.hpp) needs no source.
+    void set_stat_icons(StatIconSource* source) { stat_icons_ = source; }
     // The game font's glyph cells (once the engine loaded its font).
     void set_prompt_glyphs(const PromptGlyphs& glyphs);
     bool has_prompt_glyphs() const { return glyphs_.valid; }
@@ -337,6 +342,8 @@ private:
         bool none{}; // no prompt quads: drawn as it is
     };
     const PromptSplit* prompt_split(const engine::GeometryData* geometry);
+    // Our own pictures' atlas (stat_art.hpp), uploaded when the first item needs it.
+    unsigned stat_art_texture();
     void release(PromptSplit& split);
     unsigned title_texture(const Texture& texture, const GpuTexture* replacement);
     const Mesh* mesh(const engine::GeometryData* geometry);
@@ -382,6 +389,8 @@ private:
     bool shadow_ready_{};
     TexturePack* pack_{};
     PromptSource* prompts_{};
+    StatIconSource* stat_icons_{};
+    unsigned stat_art_texture_{};
     PromptGlyphs glyphs_;
     // Translations: the font atlas's image (document, reference), its
     // hashes (any texture of these pixels, and the pack's replacement, get

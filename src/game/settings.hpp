@@ -3,6 +3,7 @@
 // PC settings of the runtime (settings.ini): window and presentation, audio
 // level, keyboard bindings and the extracted game data folder. The F1 menu
 // edits them while playing and writes them back.
+#include "comfort_options.hpp"
 #include "graphics_options.hpp"
 #include "map_options.hpp"
 
@@ -195,6 +196,11 @@ struct Settings {
     // online (only while the engine's online rules are on) or everywhere.
     std::string next_level = "online";
     MapOptions minimap;
+    // The comfort update's switches ([hud] and [gameplay] keys: the table in
+    // comfort_options.hpp), and [gameplay] travel_hint_shown: the short
+    // notice about fast travel came once and never again.
+    ComfortOptions comfort;
+    bool travel_hint_shown = false;
     bool auto_update = true;
     // [chat] (release 0.2.6, the chat design 5.6; online only, chat_overlay.hpp):
     // the box on / whispers (whispers, party, notices) / off, the seconds a

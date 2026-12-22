@@ -291,9 +291,38 @@ void minimap_and_updates() {
     check(invalid.minimap.size == 160 && invalid.minimap.zoom == 50 && invalid.minimap.opacity == 25, "map file bounds");
 }
 
+// The comfort update's six switches (0.3.1, comfort_options.hpp): on by
+// default (also for an old settings.ini), one op, one key each, off in a test
+// run unless its variable says otherwise.
+void comfort_switches() {
+    const auto old = Settings::parse(dw4::IniFile::parse(""));
+    check(std::size(kComfortSwitches) == sizeof(ComfortOptions) / sizeof(bool), "every comfort switch has its row");
+    for (const auto& s : kComfortSwitches) {
+        check(old.comfort.*s.on, std::string(s.key) + ": on by default");
+        check(&comfort_switch(s.on) == &s, std::string(s.key) + ": found by its member, once");
+        same(s.key, [&](ops::Target t) { ops::set_comfort(t, s.on, false); }, [&](Settings& by_hand) { by_hand.comfort.*s.on = false; });
+        Settings off;
+        off.comfort.*s.on = false;
+        auto again = Settings::parse(dw4::IniFile::parse(stored(off)));
+        for (const auto& other : kComfortSwitches)
+            check(again.comfort.*other.on == (other.on != s.on), std::string(s.key) + ": round trip, no other switch moves");
+        const auto written = Settings::parse(dw4::IniFile::parse("[" + std::string(s.section) + "]\n" + s.key + "=off\n"));
+        check(!(written.comfort.*s.on), std::string(s.key) + ": read from its section");
+        check(comfort_on(old.comfort, s.on, false) && !comfort_on(off.comfort, s.on, false), std::string(s.key) + ": the setting decides");
+        check(!comfort_on(old.comfort, s.on, true), std::string(s.key) + ": off in a test run");
+    }
+    check(comfort_env("1") && comfort_env("on") && !comfort_env("0") && !comfort_env("off") && !comfort_env("") && !comfort_env(nullptr),
+          "a test run's variable");
+    check(!old.travel_hint_shown && stored(Settings{}).find("travel_hint_shown") == std::string::npos, "the travel hint: not shown yet, no key");
+    Settings shown;
+    shown.travel_hint_shown = true;
+    check(Settings::parse(dw4::IniFile::parse(stored(shown))).travel_hint_shown, "the travel hint: once");
+}
+
 int main() {
     try {
         ops_match_direct_assignment();
+        comfort_switches();
         next_level_setting();
         own_label_setting();
         minimap_and_updates();

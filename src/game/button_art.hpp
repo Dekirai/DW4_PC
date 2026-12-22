@@ -9,6 +9,7 @@
 //
 // Plain CPU code without SDL devices, OpenGL or ImGui (testable): the
 // host's button_prompts makes textures of what this draws.
+#include "art_image.hpp"
 #include "pad_family.hpp"
 
 #include <array>
@@ -17,14 +18,6 @@
 #include <vector>
 
 namespace dw4::game {
-
-// An RGBA8 picture, rows top first, straight alpha.
-struct ArtImage {
-    int width = 0, height = 0;
-    std::vector<std::uint8_t> rgba;
-    ArtImage() = default;
-    ArtImage(int w, int h) : width(w), height(h), rgba(std::size_t(w) * std::size_t(h) * 4, 0) {}
-};
 
 // One family's prompt pictures: a cell per PromptControl in the shape of
 // the game font's glyph cells (20 x 27 texels; the button sits in rows

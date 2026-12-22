@@ -72,6 +72,11 @@ struct F1Actions {
     std::function<void(bool fast)> set_loading;                   // [gameplay] loading, from the next stage change
     std::function<bool()> net_active;                             // a direct session runs
     std::function<bool()> online_room;                            // a world (room) session runs
+    // Lobby fast travel's second way in (dw4/engine/lobby_travel.hpp): the
+    // menu closes and player 1's recorded pad gets one press of its button,
+    // so a save state replays it like any other press.
+    std::function<std::string()> travel_refusal;                  // empty: the window can open now, else why not
+    std::function<void()> open_travel;
     // ---- Save states
     std::function<std::string()> can_save;                        // empty: a state can be saved now, else why not
     std::function<std::string(std::size_t slot)> can_load;       // empty: the slot can be loaded now (also on the title), else why not

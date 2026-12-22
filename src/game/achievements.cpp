@@ -595,6 +595,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the full-folder notice, folder_notice.hpp)
         case Kind::xdata_bonus:
             break; // (the event's notice, event_notice.hpp)
+        case Kind::weapon_switched:
+            break; // (the weapon window, hud_weapon_window.hpp)
         case Kind::card_written:
             break; // (the online character's upload, online_run; no achievement counts card writes)
         }

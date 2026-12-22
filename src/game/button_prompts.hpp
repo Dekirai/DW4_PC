@@ -85,8 +85,8 @@ private:
 
 // ---- ImGui: texts with prompt pictures
 // "{A} Select   {B} Back": the tokens are pad_family.hpp's prompt control
-// tokens (A B X Y START L R Z STICK CSTICK DPAD MENU OK BACK DEL) in braces;
-// each is drawn as player 1's family's picture of that control, a little
+// tokens (A B X Y START L R Z STICK CSTICK DPAD MENU OK BACK DEL DDOWN) in
+// braces; each is drawn as player 1's family's picture of that control, a little
 // taller than the text. Without prompts (no window) the token's name shows.
 // `wrap`: at the window's content width. `color`: 0 for the text colour.
 void prompt_text(std::string_view text, bool wrap = false, std::uint32_t color = 0);

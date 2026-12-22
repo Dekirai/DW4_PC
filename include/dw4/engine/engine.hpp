@@ -42,6 +42,9 @@ class Manager;
 struct PlayerCarry;
 struct BarrierResult;
 struct RoomStory;
+namespace travel {
+struct PlayersLink; // lobby_travel.hpp
+}
 
 // The messenger's delay unit: one nominal frame is 16,666,666 ns (802ECA74 /
 // 803061BC). Delays and frame counts in the data use this constant.
@@ -974,8 +977,17 @@ public:
 
     // One fixed 60 Hz simulation step.
     // Pre-0.2.8 offline save states recorded the D-pad before weapon cycling.
-    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false);
+    // `travel` (0.3.1): the lobby fast travel's window may open in this step
+    // (lobby_travel.hpp). Like legacy_controls a property of the step, kept in
+    // the save state's pad log; a caller that names none leaves it closed.
+    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false);
     bool legacy_controls() const { return legacy_controls_; }
+    bool travel_allowed() const { return travel_allowed_; }
+    // The travel window's page "Players": the host's own list (online, in the
+    // private lobby only), null for no such page. The host keeps it alive
+    // while it is set. Never in a snapshot, a tick state or a fingerprint.
+    void set_travel_players(travel::PlayersLink* link) { travel_players_ = link; }
+    travel::PlayersLink* travel_players() const { return travel_players_; }
     // Collect the draw list for the current state.
     // `shadow` (optional) receives the projected-shadow light and casters.
     void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow = nullptr);
@@ -1462,6 +1474,8 @@ private:
     std::optional<SplitResult> split_;
     bool replay_{};
     bool legacy_controls_{}; // an input property of this step only
+    bool travel_allowed_{};  // the same
+    travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;
     bool counted_online_{};

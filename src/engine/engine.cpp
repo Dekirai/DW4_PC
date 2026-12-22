@@ -1963,9 +1963,10 @@ const std::map<std::uint64_t, std::int64_t>& clock_file() {
 }
 } // namespace
 
-void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls) {
+void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls, bool travel) {
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
+    travel_allowed_ = travel;
     if (!online_.enabled) {
         step_impl(samples);
         return;

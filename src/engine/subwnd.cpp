@@ -1,3 +1,4 @@
+#include "subwnd_travel.hpp"
 #include "subwnd_windows.hpp"
 
 #include "dw4/engine/weapon_fusion.hpp"
@@ -1219,10 +1220,12 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
     // Online: the member whose own window or scene sends this (SEAMLESS.md 5.3).
     const int scope = engine.scene_scope();
     if (command == "GENERATE") {
-        static const char* programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD"};
+        // (The last one is the port's: lobby_travel.hpp.)
+        static const char* const programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD", travel::kProgramName};
+        static_assert(std::size(programs) == std::size_t(travel::kProgram) + 1);
         int program = 0;
         const auto name = packet.string(0);
-        for (int i = 0; i < 11; ++i)
+        for (int i = 0; i < int(std::size(programs)); ++i)
             if (name == programs[i]) program = i;
         const int player = packet.integer(0, 0);
         // A solo instance uses the original pause below. Its shared window
@@ -1417,6 +1420,11 @@ void SubWindowManager::update(Engine& engine) {
             window->manager = this;
             window->player = main_.player;
             main_.window = std::move(window);
+        } else if (main_.program == travel::kProgram) {
+            // (No shop: the lobby's own music stays.)
+            main_.window = subwnd::make_travel_window();
+            main_.window->manager = this;
+            main_.window->player = main_.player;
         } else {
             // The lobby programs play the shop music (RM_NSHOP).
             main_.window = subwnd::make_shop_program(main_.program);
@@ -1442,6 +1450,7 @@ void SubWindowManager::update(Engine& engine) {
     }
     if (main_.window) main_.window->run(engine);
     if (main_.window && main_.window->running) return;
+    const int travel_choice = main_.program == travel::kProgram && main_.window ? main_.window->selection : -1;
     main_.window.reset();
     for (const char* category : {"SOUND", "GENERATER", "MODELCTRL"}) {
         Packet p;
@@ -1474,6 +1483,13 @@ void SubWindowManager::update(Engine& engine) {
         Packet p;
         p.strings = {layer, "DISPON"};
         messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
+    }
+    if (main_.program == travel::kProgram) {
+        // (The number stays in a tick state, though nothing reads it there:
+        // never one an earlier program does not know.)
+        main_.program = 0;
+        travel::leave(engine, main_.player, travel_choice);
+        return;
     }
     if (main_.program != 0) engine.run_script("shopexit.lua");
 }

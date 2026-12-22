@@ -252,6 +252,7 @@ void ChatOverlay::scroll_by(long rows) {
 
 void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
                        double now) {
+    box_ = {};
     if (&log != log_ || log.last_seq() < last_seq_) {
         log_ = &log;
         unread_ = {};
@@ -297,6 +298,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const float top = foot - input_height - float(view.rows.size() + (scroll_ ? 1 : 0)) * row - 2 * pad;
+    if (view.visible || typing) box_ = {left, view.visible ? top : foot - input_height - pad, left + width, foot};
     if (view.visible) {
         float strongest = 0;
         for (const auto& r : view.rows) strongest = std::max(strongest, r.alpha);
@@ -368,6 +370,8 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
             const float w = ink.width(text) + 2 * pad;
             const float y = view.visible ? foot + pad * 0.5f : foot - row - pad;
             draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.75f), row * 0.3f);
+            box_ = view.visible ? HudBox{box_.left, box_.top, std::max(box_.right, left + w), y + row + pad * 0.5f}
+                                : HudBox{left, y, left + w, y + row + pad * 0.5f};
             ink.row(draw, text, {left + pad, y + row * 0.1f + pad * 0.25f}, im_colour(0xFFA0D2FFu, 1.0f), true);
         }
     }

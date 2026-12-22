@@ -1,5 +1,7 @@
 #include "gl_renderer.hpp"
 #include "button_art.hpp"
+#include "stat_art.hpp"
+#include "stat_icons.hpp"
 #include "texture_pack.hpp"
 #include "texture_stream.hpp"
 
@@ -731,6 +733,7 @@ void GlRenderer::reset_context() {
     owned_bytes_ = 0;
     title_variants_.clear();
     program_ = white_texture_ = 0;
+    stat_art_texture_ = 0;
     sharpen_program_ = sharpen_texture_ = 0;
     sharpen_width_ = sharpen_height_ = 0;
     movie_program_ = movie_vao_ = 0;
@@ -858,6 +861,7 @@ GlRenderer::~GlRenderer() {
     if (shadow_fbo_) gl_->DeleteFramebuffers(1, &shadow_fbo_);
     if (shadow_texture_) glDeleteTextures(1, &shadow_texture_);
     if (white_texture_) glDeleteTextures(1, &white_texture_);
+    if (stat_art_texture_) glDeleteTextures(1, &stat_art_texture_);
     for (auto& texture : movie_textures_)
         if (texture) glDeleteTextures(1, &texture);
     if (kept_texture_) glDeleteTextures(1, &kept_texture_);
@@ -2070,6 +2074,25 @@ const GlRenderer::PromptSplit* GlRenderer::prompt_split(const engine::GeometryDa
     return &stored;
 }
 
+// (As the controller pictures' atlas, ButtonPrompts::set_families: linear,
+// with the mip levels its gutter allows.)
+unsigned GlRenderer::stat_art_texture() {
+    if (stat_art_texture_) return stat_art_texture_;
+    const ArtImage& image = stat_atlas().image;
+    glGenTextures(1, &stat_art_texture_);
+    glBindTexture(GL_TEXTURE_2D, stat_art_texture_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+    gl_->GenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    return stat_art_texture_;
+}
+
 // The title's PRESS START with player 1's START picture, made from the
 // pixels drawn (the pack's replacement when it carries them, else the
 // game's own); 0 when there is none (the texture is drawn as it is).
@@ -2529,7 +2552,9 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         const auto mod = engine::gx_round(s.modulate.value_or(engine::Vec4f{1, 1, 1, 1}));
         gl.Uniform4f(gl.u_modulate, mod.x, mod.y, mod.z, mod.w);
         gl.Uniform1i(gl.u_use_vcol, m->has_colors ? 1 : 0);
-        Texture* tex = (s.texture_enabled && (m->has_uvs || texgen)) ? texture(s.texture) : nullptr;
+        // (One of our own pictures, stat_art.hpp: no texture of the game's.)
+        const bool own_art = s.texture_enabled && m->has_uvs && s.texture == &stat_art_binding();
+        Texture* tex = (!own_art && s.texture_enabled && (m->has_uvs || texgen)) ? texture(s.texture) : nullptr;
         // The pack's replacement once it is on the GPU, else the game's own.
         bool replaced = false;
         const GpuTexture* gpu = tex ? resolve(*tex, replaced) : nullptr;
@@ -2537,7 +2562,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         // The controller prompts: the font's button glyphs in each line's
         // player's pictures, the title's PRESS START in player 1's
         // (presentation only).
-        unsigned bound = gpu ? gpu->id : white_texture_;
+        unsigned bound = own_art ? stat_art_texture() : gpu ? gpu->id : white_texture_;
         unsigned bound_sampler = gpu ? sampler(*tex, *gpu) : 0;
         const PromptSplit* split = nullptr;
         unsigned prompt_atlas = 0;
@@ -2557,7 +2582,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         gl.BindSampler(0, bound_sampler);
         glBindTexture(GL_TEXTURE_2D, bound);
         set_bias(gpu && bound_sampler && gpu->levels > 1 ? graphics_.lod_bias : 0.0f);
-        gl.Uniform1i(gl.u_use_tex, tex ? 1 : 0);
+        gl.Uniform1i(gl.u_use_tex, tex || own_art ? 1 : 0);
         gl.Uniform1i(gl.u_alpha_func, s.alpha_test ? s.alpha_func : 7);
         gl.Uniform1f(gl.u_alpha_ref, s.alpha_ref);
         const bool lighting = s.lighting && m->has_normals && !s.lights.empty();

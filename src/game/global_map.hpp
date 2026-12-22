@@ -2,6 +2,7 @@
 
 #include "map_floor.hpp"
 #include "map_markers.hpp"
+#include "hud_zones.hpp"
 #include "map_options.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
@@ -17,7 +18,12 @@ public:
     void reset_context() { texture_ = 0; }
     void new_stage();
     float below() const { return below_; }
-    void hide() { below_ = 0; }
+    void hide() {
+        below_ = 0;
+        box_ = {};
+    }
+    // Where it stands in this picture, ImGui units (empty: not drawn).
+    const HudBox& box() const { return box_; }
     static void legend(const MapLayer& layer);
     // Filter the recorder's floor and cursors only in the presented copy.
     // The originals keep following their players while this map is on.
@@ -37,6 +43,7 @@ private:
     bool built_ = false;
     unsigned texture_ = 0;
     float below_ = 0;
+    HudBox box_;
 };
 
 } // namespace dw4::game

@@ -26,6 +26,7 @@ const char* plain_name(PromptControl control) {
     case PromptControl::stick: return "Stick";
     case PromptControl::c_stick: return "C-stick";
     case PromptControl::dpad: return "D-pad";
+    case PromptControl::dpad_down: return "D-pad down";
     default: return prompt_control_token(control);
     }
 }

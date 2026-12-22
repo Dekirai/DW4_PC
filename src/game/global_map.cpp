@@ -205,6 +205,7 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
     const float s = std::clamp(std::min(v.side / 200.f, float(viewport.height) / (720.f * dpi.y)), 0.65f, 3.0f);
     const ImVec2 tl{v.left, v.top}, br{v.left + v.side, v.top + v.side};
     below_ = br.y / ImGui::GetIO().DisplaySize.y;
+    box_ = {tl.x - 2, tl.y - 2, br.x + 2, br.y + 2};
     const int alpha = 255 * options.opacity / 100;
     draw.AddRectFilled({tl.x - 2, tl.y - 2}, {br.x + 2, br.y + 2}, IM_COL32(1, 8, 19, alpha / 2), 3 * s);
     draw.AddRectFilledMultiColor(tl, br, IM_COL32(10, 23, 44, alpha), IM_COL32(16, 31, 57, alpha),

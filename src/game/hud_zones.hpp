@@ -1,0 +1,87 @@
+#pragma once
+
+// The boxes the overlays take on the game screen in this picture. Each
+// overlay reports its own box; whoever looks for free room (the arrows to
+// team mates) reads the list. No overlay has to know another, and a later
+// one only adds a line here.
+//
+// Every box is in ImGui units (origin top left). The overlays are drawn in
+// an order of their own, so a reader may come before a reporter: boxes()
+// takes what was reported in this picture, and for a zone nobody reported
+// yet the last picture's box. A box that went away therefore stays one
+// picture longer, which nobody sees.
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace dw4::engine {
+class Engine;
+}
+
+namespace dw4::game {
+
+struct HudBox {
+    float left{}, top{}, right{}, bottom{};
+    float width() const { return right - left; }
+    float height() const { return bottom - top; }
+    bool empty() const { return !(right > left && bottom > top); }
+    bool overlaps(const HudBox& o) const { return left < o.right && o.left < right && top < o.bottom && o.top < bottom; }
+};
+
+enum class HudZone : std::uint8_t {
+    status,       // the players' panels, higher while a quick panel or the weapon window is open
+    quest,        // the quest stages' timer and name, upper left of the 4:3 picture
+    boss,         // a boss's HP bar, top centre
+    minimap,      // upper right
+    messages,     // notices with a frame (achievements, items, events), upper right
+    touch_menu,   // the menu button for touch, under the minimap
+    connection,   // the ping box
+    state,        // the state notice, upper left
+    group,        // go along, party invite and follow lines, top centre
+    online_lines, // the online notices, bottom centre
+    chat,         // the chat box, left
+    count
+};
+
+class HudZones {
+public:
+    // A new picture (once per ImGui frame, before anything is drawn into it).
+    void begin();
+    // A box of this picture (a zone may have several); an empty one is none.
+    void report(HudZone zone, const HudBox& box);
+    // Every box in use (see above).
+    std::vector<HudBox> boxes() const;
+    // A zone's boxes joined, nullopt while it takes no room.
+    std::optional<HudBox> box(HudZone zone) const;
+
+private:
+    struct Zone {
+        bool reported = false;
+        std::vector<HudBox> now, last;
+    };
+    std::array<Zone, std::size_t(HudZone::count)> zones_{};
+};
+
+// The game picture on the window, in ImGui units: `wide` the whole 3D
+// picture, `screen` the 4:3 part its 2D layers stand on.
+struct HudFrame {
+    HudBox wide, screen;
+    // A box of the 2D layers' own units (x -320..320, y -240..240, y up).
+    HudBox layer_box(float x0, float y0, float x1, float y1) const;
+    // Pixels of the original 640 x 480 picture to ImGui units.
+    float unit() const { return screen.height() / 480.0f; }
+};
+// A GL viewport (pixels, origin bottom left) as a box in ImGui units.
+HudBox viewport_box(int x, int y, int width, int height, int window_height, float dpi_x, float dpi_y);
+
+// How much of the picture's height the players' panels take from below, and
+// with a quick panel or the weapon window open (both reach panel y +98).
+inline constexpr float kPanelZone = 0.28f, kOpenPanelZone = 0.38f;
+
+// The game's own HUD: the panels, the quest plates and a boss's HP bar,
+// read from the engine after its step. `weapon_window`: the port's weapon
+// window is open at one of this machine's panels.
+void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window);
+
+} // namespace dw4::game

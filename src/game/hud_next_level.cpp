@@ -15,25 +15,6 @@ std::string next_level_amount(const engine::GameSystem::Stats& stats) {
 
 std::string next_level_text(const engine::GameSystem::Stats& stats) { return "Next LV: " + next_level_amount(stats); }
 
-std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,
-                                 std::vector<engine::DrawItem>& out) {
-    out.clear();
-    out.reserve(in.size() + inserts.size());
-    std::vector<bool> placed(inserts.size(), false);
-    std::size_t count = 0;
-    for (const auto& item : in) {
-        out.push_back(item);
-        if (!item.node) continue;
-        for (std::size_t i = 0; i < inserts.size(); ++i) {
-            if (placed[i] || inserts[i].anchor != item.node) continue;
-            out.push_back(inserts[i].item);
-            placed[i] = true;
-            ++count;
-        }
-    }
-    return count;
-}
-
 float NextLevelLook::scale() const {
     const float height = font_cap_top - font_cap_bottom;
     return height > 0 ? cap_height / height : 0.0f;
@@ -93,13 +74,13 @@ std::optional<char16_t> NextLevelHud::missing(const engine::Engine& engine) {
     return missing_;
 }
 
-bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out) {
+std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<HudInsert>& inserts) {
     const auto* font = game_font(engine);
-    if (!font || !prepare(*font)) return false;
+    if (!font || !prepare(*font)) return 0;
     const auto* sys = engine.get<engine::GameSystem>();
     const auto* numbers = engine.get<engine::NumberCtrlManager>();
-    if (!sys || !numbers) return false;
-    inserts_.clear();
+    if (!sys || !numbers) return 0;
+    const std::size_t before = inserts.size();
     const float k = look_.scale();
     for (int slot = 0; slot < 4; ++slot) {
         const auto& player = sys->players[std::size_t(slot)];
@@ -117,10 +98,14 @@ bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::D
             x_scale = width > look_.max_width ? look_.max_width / width : 1.0f;
         }
         const auto& line = lines_[std::size_t(slot)].get(*font, wide, x_scale, look_.top, look_.bottom);
-        inserts_.push_back({node, next_level_item(*anchor, line, *font, look_)});
+        inserts.push_back({node, next_level_item(*anchor, line, *font, look_)});
     }
-    if (inserts_.empty()) return false;
-    return insert_after_anchors(in, inserts_, out) > 0;
+    return inserts.size() - before;
+}
+
+bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out) {
+    inserts_.clear();
+    return collect(engine, in, inserts_) > 0 && insert_after_anchors(in, inserts_, out) > 0;
 }
 
 } // namespace dw4::game

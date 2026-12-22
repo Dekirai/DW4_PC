@@ -22,6 +22,7 @@
 #include "screen2.hpp"
 #include "texture_pack.hpp"
 
+#include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/save_import.hpp"
@@ -406,6 +407,15 @@ void saves_cloud(Builder& b, bool revisions_page) {
     if (!remembers) b.page.rows.pop_back(); // (nothing remembered: Log out is all)
 }
 
+// The comfort update's switches of one page (the table in comfort_options.hpp).
+void comfort_rows(Builder& b, ComfortPage page) {
+    HostView& view = b.view;
+    for (const auto& s : kComfortSwitches) {
+        if (s.page != page) continue;
+        b.toggle(s.row, s.label, view.settings.comfort.*s.on, [&view, on = s.on](bool value) { ops::set_comfort(host_ops(view), on, value); }).desc = s.note;
+    }
+}
+
 // ---------------------------------------------------------------- General
 
 void general_root(Builder& b) {
@@ -512,6 +522,17 @@ void general_root(Builder& b) {
     b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
              [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });
     b.toggle("general.label_numbers", "HP / MP numbers", settings.label_numbers, [&view](bool on) { ops::set_label_numbers(host_ops(view), on); });
+    comfort_rows(b, ComfortPage::name_tags);
+    if (engine::travel::offered()) {
+        b.section("Lobby");
+        comfort_rows(b, ComfortPage::general);
+        if (a.open_travel) {
+            // (The way in without D-pad keys and by touch: F1Actions.)
+            b.page.live = true; // (grey outside the lobby: it follows the game while the page is open)
+            Row& r = b.action("general.open_travel", kOpenTravel, [&a] { a.open_travel(); });
+            if (const std::string why = a.travel_refusal ? a.travel_refusal() : std::string(); !why.empty()) r.locked = why;
+        }
+    }
     b.section("Pause");
     b.toggle("general.pause", "Pause while the menu is open", settings.pause_in_menu, [&view](bool on) { ops::set_pause_in_menu(host_ops(view), on); });
     {
@@ -620,6 +641,7 @@ void display_root(Builder& b) {
         r.desc = "The EXP each player still needs, under the level. Online: only while you play online.";
         if (view.next_level.known_missing()) r.locked = menu::kNextLevelLocked;
     }
+    comfort_rows(b, ComfortPage::screen);
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
         b.values(RowKind::choice, "display.frame_limit", "Frame limit", list, settings.fps_limit,

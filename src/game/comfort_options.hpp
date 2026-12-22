@@ -1,0 +1,83 @@
+#pragma once
+
+// The switches of the comfort update (0.3.1): one table for settings.ini,
+// both F1 menus (the classic one and the console menu, which is also the
+// Thor's lower screen), the test runs' variables and the tests.
+//
+// Each is a choice of this device only: it never enters a character, a save
+// state, a replay or a network frame, and two players of one group may
+// differ. The picture's switches change nothing but the picture; Lobby fast
+// travel decides whether the host lets the engine open the window in a step
+// (Engine::step's `travel`, which the step log keeps).
+#include <cstdlib>
+#include <iterator>
+#include <string_view>
+
+namespace dw4::game {
+
+// THE default of all six switches, offline and online alike.
+inline constexpr bool kComfortDefault = true;
+
+struct ComfortOptions {
+    bool charge_bar = kComfortDefault;    // hud_charge_bar.hpp
+    bool weapon_window = kComfortDefault; // hud_weapon_window.hpp
+    bool stat_icons = kComfortDefault;    // stat_icons.hpp
+    bool item_needs = kComfortDefault;    // item_needs.hpp
+    bool team_arrows = kComfortDefault;   // team_arrows.hpp
+    bool lobby_travel = kComfortDefault;  // dw4/engine/lobby_travel.hpp
+};
+
+// Where a switch stands in the menus.
+enum class ComfortPage {
+    screen,    // Display > Game screen
+    name_tags, // General > Name tags
+    general,   // General
+};
+
+struct ComfortSwitch {
+    bool ComfortOptions::*on;
+    const char* section; // settings.ini
+    const char* key;
+    const char* env;   // a test run turns it on with this variable (any value but 0 and off)
+    const char* row;   // the console menu's row
+    const char* label;
+    const char* note;  // the row's description, "" for none
+    ComfortPage page;
+};
+
+inline constexpr ComfortSwitch kComfortSwitches[] = {
+    {&ComfortOptions::charge_bar, "hud", "charge_bar", "DW4_CHARGE_BAR", "display.charge_bar", "Charge bar in the HUD",
+     "Shows how far a held attack is charged.", ComfortPage::screen},
+    {&ComfortOptions::weapon_window, "hud", "weapon_window", "DW4_WEAPON_WINDOW", "display.weapon_window", "Weapon window when switching", "",
+     ComfortPage::screen},
+    {&ComfortOptions::stat_icons, "hud", "stat_icons", "DW4_STAT_ICONS", "display.stat_icons", "Icons in status and shops", "",
+     ComfortPage::screen},
+    {&ComfortOptions::item_needs, "hud", "item_needs", "DW4_ITEM_NEEDS", "display.item_needs", "Show my value next to an item's needs", "",
+     ComfortPage::screen},
+    {&ComfortOptions::team_arrows, "hud", "team_arrows", "DW4_TEAM_ARROWS", "general.team_arrows", "Arrows to team mates",
+     "Online: a party member outside the picture.", ComfortPage::name_tags},
+    {&ComfortOptions::lobby_travel, "gameplay", "lobby_travel", "DW4_LOBBY_TRAVEL", "general.lobby_travel", "Lobby fast travel",
+     "D-pad Down in the lobby. Not in LAN games.", ComfortPage::general},
+};
+
+constexpr const ComfortSwitch& comfort_switch(bool ComfortOptions::*on) {
+    for (const auto& s : kComfortSwitches)
+        if (s.on == on) return s;
+    return kComfortSwitches[0]; // (every member has its row: menu_ops_tests)
+}
+
+// A test run's variable: set and neither "0" nor "off".
+inline bool comfort_env(const char* text) { return text && *text && std::string_view(text) != "0" && std::string_view(text) != "off"; }
+
+// Whether a switch is on now. Test runs leave all of them off unless its
+// variable says otherwise, so existing picture and Dolphin comparisons and
+// recorded runs stay valid whatever settings.ini holds.
+inline bool comfort_on(const ComfortOptions& options, bool ComfortOptions::*on, bool test_run) {
+    return test_run ? comfort_env(std::getenv(comfort_switch(on).env)) : options.*on;
+}
+
+// The button beside the switch (F1 > General): a keyboard without D-pad keys
+// and a finger on the lower screen reach the window with it.
+inline constexpr const char* kOpenTravel = "Open fast travel";
+
+} // namespace dw4::game

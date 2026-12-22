@@ -10,10 +10,16 @@
 
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
+#include "hud_charge_bar.hpp"
+#include "hud_insert.hpp"
 #include "hud_next_level.hpp"
+#include "hud_weapon_window.hpp"
+#include "hud_zones.hpp"
 #include "game_updates.hpp"
 #include "global_map.hpp"
 #include "interpolation.hpp"
+#include "item_needs.hpp"
+#include "local_slots.hpp"
 #include "menu_ops.hpp"
 #include "movie_decoder.hpp"
 #include "overhead_labels.hpp"
@@ -21,6 +27,8 @@
 #include "pad_host.hpp"
 #include "pad_usb.hpp"
 #include "settings.hpp"
+#include "stat_icons.hpp"
+#include "team_arrows.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -91,9 +99,11 @@ struct PictureState {
     // address).
     std::vector<engine::DrawItem> ghost_items;
     engine::ShadowFrame ghost_shadow;
-    // A picture's list with the HUD's Next LV lines in (present_scene's copy
-    // of the list it presents, hud_next_level.hpp; empty while none shows).
+    // A picture's list with the port's HUD parts in (present_scene's copy of
+    // the list it presents, hud_insert.hpp; empty while none shows), and the
+    // parts' one list of inserts.
     std::vector<engine::DrawItem> hud_items;
+    std::vector<HudInsert> hud_inserts;
     // The engine's documents as last handed to the renderer for texture
     // streaming (a digest of their addresses; note_stage).
     std::uint64_t documents_digest{};
@@ -246,6 +256,21 @@ struct HostView {
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
     NextLevelMode next_level_mode() const;
     NextLevelHud next_level; // the lines' font check and laid-out glyphs
+    // One of the comfort parts (comfort_options.hpp; test runs: off unless
+    // its DW4_... variable turns it on).
+    bool comfort(bool ComfortOptions::*which) const { return comfort_on(settings.comfort, which, test_run); }
+    // The arrows to team mates: online only.
+    bool arrows_on() const { return slots.online() && comfort(&ComfortOptions::team_arrows); }
+    // The clock of the port's HUD parts, seconds: a steady clock, in test
+    // runs the engine's frames (the same pictures every run).
+    double hud_clock(const engine::Engine& engine) const;
+    LocalSlots slots; // which slots play on this machine (the story loop, every pass)
+    ChargeBarHud charge_bar;
+    WeaponWindowHud weapon_window;
+    ItemNeedsHud item_needs;
+    StatIcons stat_icons;
+    TeamArrows arrows;
+    HudZones zones; // what the overlays take of the screen in this picture
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.
@@ -316,7 +341,8 @@ struct PresentedScene {
     float present_alpha = 0;
     BlendReport blend_report;
     LabelRule tag_rule{LabelMode::off};
-    bool tags_shown = false;
+    bool tags_shown = false;   // the name tags
+    bool arrows_shown = false; // the arrows to team mates; both read `tags` and `tag_view`
     std::vector<OverheadLabel> tags;
     LabelView tag_view;
 };
@@ -363,6 +389,11 @@ bool menu_pad_held(HostView& view);
 HostPadInput pad_input(const HostView& view, SDL_Gamepad* pad);
 // Overhead name tags over the picture, under the menus.
 void draw_tags(HostView& view, const PresentedScene& scene);
+// The picture's place on the window in ImGui units.
+HudFrame hud_frame(const PresentedScene& scene);
+// The arrows to team mates (team_arrows.hpp), after the tags: they keep
+// clear of every box in view.zones.
+void draw_team_arrows(HostView& view, const PresentedScene& scene, const engine::Engine& engine);
 // ImGui's draw data over the picture.
 void render_ui();
 // The window's pixels as a BMP file.
@@ -414,6 +445,9 @@ int f1_tree_flags(int flags = 0);
 void settings_map_section(HostView& view);
 void settings_updates_section(HostView& view);
 void settings_display_section(HostView& view);
+// General > Lobby fast travel: the switch and its button (`refusal`: why the
+// window cannot open now, empty when it can; f1_actions.hpp).
+void settings_travel_section(HostView& view, const std::function<std::string()>& refusal, const std::function<void()>& open);
 // Graphics: texture quality, filtering, LOD bias, sharpening, shadow
 // quality, texture memory and the texture pack (`pack`: its folder, null
 // without a renderer; `reload` reads the folder again).

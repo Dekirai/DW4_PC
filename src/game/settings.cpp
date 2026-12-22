@@ -398,6 +398,8 @@ Settings Settings::parse(IniFile document) {
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
+    for (const auto& s : kComfortSwitches) settings.comfort.*s.on = ini.get_bool(s.section, s.key, settings.comfort.*s.on);
+    settings.travel_hint_shown = ini.get_bool("gameplay", "travel_hint_shown", settings.travel_hint_shown);
     settings.auto_update = ini.get_bool("updates", "automatic", settings.auto_update);
     auto& map = settings.minimap;
     map.enabled = ini.get_bool("minimap", "enabled", map.enabled);
@@ -552,6 +554,8 @@ void Settings::store() {
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set("hud", "next_level", next_level);
+    for (const auto& s : kComfortSwitches) ini_.set_bool(s.section, s.key, comfort.*s.on);
+    if (travel_hint_shown) ini_.set_bool("gameplay", "travel_hint_shown", true);
     ini_.set_bool("updates", "automatic", auto_update);
     ini_.set_bool("minimap", "enabled", minimap.enabled);
     ini_.set_bool("minimap", "fit", minimap.fit);

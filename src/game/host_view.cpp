@@ -12,6 +12,8 @@
 #include "switch2_pro.hpp"
 #include "texture_pack.hpp"
 
+#include "dw4/engine/lobby_travel.hpp"
+
 #include <SDL3/SDL_hidapi.h>
 #include <SDL3/SDL_opengl.h>
 #include <imgui.h>
@@ -69,6 +71,11 @@ NextLevelMode HostView::next_level_mode() const {
         return mode ? parse_next_level_mode(mode) : NextLevelMode::off;
     }
     return parse_next_level_mode(settings.next_level);
+}
+
+double HostView::hud_clock(const engine::Engine& engine) const {
+    if (test_run) return double(engine.frame()) * engine::kFieldSeconds;
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 bool HostView::smooth_blending() const {
@@ -536,6 +543,11 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
         view.interpolator.reset();
         view.labels.reset();
         view.minimap.new_stage();
+        view.charge_bar.reset();
+        view.weapon_window.reset();
+        view.item_needs.reset();
+        view.stat_icons.reset();
+        view.arrows.reset();
         ghosts.clear(); // (a new stage: no figure fades across the load)
         changed = true;
     }
@@ -660,18 +672,33 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             *remote.cost_max =
                 std::max(*remote.cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
     }
-    // The HUD's Next LV line (hud_next_level.hpp): into a copy of the list
-    // this picture presents, right after each panel's level digits; never the
-    // simulation's list. Off (or nothing to add): the list as it is.
-    // (The font check runs every picture, also with the line off: the F1
-    // row's lock; it costs nothing while the font stays.)
+    // What the port adds to the HUD (hud_insert.hpp): the Next LV line, the
+    // charge bar, the weapon window and an item's needs go into one copy of
+    // the list this picture presents, each right after the item of the
+    // game's own it belongs to; never the simulation's list. All off (or
+    // nothing to add): the list as it is.
+    // (The Next LV line's font check runs every picture, also with the line
+    // off: the F1 row's lock; it costs nothing while the font stays.)
     if (view.settings.minimap.enabled && engine.presenting())
         frame_items = &view.minimap.replace_floor(engine, *frame_items);
     auto& hud_items = picture.hud_items;
+    auto& inserts = picture.hud_inserts;
     hud_items.clear();
+    inserts.clear();
     (void)view.next_level.missing(engine);
-    if (next_level_shown(view.next_level_mode(), engine.online().enabled) && view.next_level.add(engine, *frame_items, hud_items))
-        frame_items = &hud_items;
+    if (next_level_shown(view.next_level_mode(), engine.online().enabled)) view.next_level.collect(engine, *frame_items, inserts);
+    const HudContext hud{engine, *frame_items, view.slots, view.hud_clock(engine),
+                         smooth_blending ? (1.0 - double(present_alpha)) * engine::kFieldSeconds : 0.0};
+    if (view.comfort(&ComfortOptions::charge_bar)) view.charge_bar.collect(hud, inserts);
+    if (view.comfort(&ComfortOptions::weapon_window)) {
+        view.weapon_window.update(engine, view.slots, hud.now);
+        view.weapon_window.collect(hud, inserts);
+    } else if (view.weapon_window.open()) view.weapon_window.reset();
+    if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
+    if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) frame_items = &hud_items;
+    // (The pictures in the game's own lines: at the renderer's split of a line.)
+    view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));
+    renderer->set_stat_icons(&view.stat_icons);
     renderer->set_shadow(frame_shadow);
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(view.window, &width, &height);
@@ -702,8 +729,11 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     auto& labels = view.labels;
     if (engine.presenting() || !renderer->draw_kept_picture(width, height)) {
         renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
-        if (tag_rule.mode != LabelMode::off && !OverheadLabels::hidden(engine)) {
-            scene.tags_shown = true;
+        // (The arrows to team mates read the same labels, also with the tags off.)
+        const bool tags_on = tag_rule.mode != LabelMode::off, arrows_on = view.arrows_on();
+        if ((tags_on || arrows_on) && !OverheadLabels::hidden(engine)) {
+            scene.tags_shown = tags_on;
+            scene.arrows_shown = arrows_on;
             tag_view.camera = camera;
             tag_view.widen = wide.width > screen.width && wide.height > 0 && screen.height > 0
                                  ? (float(screen.width) / float(screen.height)) / (float(wide.width) / float(wide.height))
@@ -738,7 +768,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             };
             std::vector<Probed> probed;
             std::vector<std::array<int, 2>> pixels;
-            for (std::size_t i = 0; i < tags.size(); ++i) {
+            for (std::size_t i = 0; tags_on && i < tags.size(); ++i) {
                 const auto& tag = tags[i];
                 if ((tag.hp <= 0 && !tag.capsule) || !label_visible(tag_rule, tag.own, labels.players())) continue;
                 auto probes = occlusion_probes(tag.head, tag_view);
@@ -746,7 +776,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                 for (const auto& probe : probes) pixels.push_back({int(probe.x), height - 1 - int(probe.y)});
                 probed.push_back({i, first, std::move(probes)});
             }
-            const auto depths = renderer->read_depths(pixels, width, height);
+            const auto depths = tags_on ? renderer->read_depths(pixels, width, height) : std::vector<std::optional<float>>{};
             for (const auto& entry : probed) {
                 auto& tag = tags[entry.tag];
                 const bool hidden_now = occluded_in_picture(
@@ -889,11 +919,38 @@ void new_ui_frame(bool test_gamepad) {
     ImGui::NewFrame();
 }
 
+// The tags' size on this window.
+static float tag_scale(const HostView& view, const PresentedScene& scene) {
+    return std::max(float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f, 0.5f);
+}
+
 void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
-    const float size = float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f;
-    draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), std::max(size, 0.5f),
+    draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
                          view.settings.label_numbers, view.tag_font);
+}
+
+HudFrame hud_frame(const PresentedScene& scene) {
+    const ImVec2 dpi = ImGui::GetIO().DisplayFramebufferScale;
+    const auto box = [&](const Viewport& v) { return viewport_box(v.x, v.y, v.width, v.height, scene.height, dpi.x, dpi.y); };
+    return {box(scene.wide), box(scene.screen)};
+}
+
+void draw_team_arrows(HostView& view, const PresentedScene& scene, const engine::Engine& engine) {
+    if (!scene.arrows_shown) return;
+    TeamArrows::Input input;
+    input.labels = scene.tags;
+    input.view = &scene.tag_view;
+    input.picture = hud_frame(scene).wide;
+    input.taken = view.zones.boxes();
+    input.own_slot = view.slots.own;
+    input.picture_slot = engine.picture_slot();
+    input.lobby = engine.main_lobby();
+    input.scale = tag_scale(view, scene);
+    input.numbers = view.settings.label_numbers;
+    input.now = view.hud_clock(engine);
+    input.font = view.tag_font;
+    view.arrows.draw(ImGui::GetBackgroundDrawList(), input);
 }
 
 void render_ui() {
@@ -1168,6 +1225,30 @@ void settings_updates_section(HostView& view) {
     if (!view.test_run) ImGui::TextWrapped("%s", view.updates.status().c_str());
 }
 
+// The comfort update's switches of one section (the table in comfort_options.hpp).
+static void comfort_checkboxes(HostView& view, ComfortPage page) {
+    for (const auto& s : kComfortSwitches) {
+        if (s.page != page) continue;
+        if (bool on = view.settings.comfort.*s.on; ImGui::Checkbox(s.label, &on)) ops::set_comfort(host_ops(view), s.on, on);
+        if (*s.note) ImGui::TextDisabled("%s", s.note);
+    }
+}
+
+void settings_travel_section(HostView& view, const std::function<std::string()>& refusal, const std::function<void()>& open) {
+    if (!engine::travel::offered()) return;
+    ImGui::PushTextWrapPos(0.0f);
+    comfort_checkboxes(view, ComfortPage::general);
+    const std::string why = refusal ? refusal() : std::string("Not now.");
+    ImGui::BeginDisabled(!open || !why.empty());
+    if (ImGui::Button(kOpenTravel) && open) open();
+    ImGui::EndDisabled();
+    if (!why.empty()) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", why.c_str());
+    }
+    ImGui::PopTextWrapPos();
+}
+
 void settings_display_section(HostView& view) {
     auto& settings = view.settings;
     if (ImGui::CollapsingHeader("Display", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -1211,6 +1292,7 @@ void settings_display_section(HostView& view) {
             ImGui::EndDisabled();
             ImGui::TextDisabled("%s", locked ? menu::kNextLevelLocked : "Next LV under each level in the HUD. Online: only while you play online.");
         }
+        comfort_checkboxes(view, ComfortPage::screen);
         if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
         if (int fps = settings.fps_limit; ImGui::SliderInt("Frame limit", &fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))
             ops::set_frame_limit(host_ops(view), fps);
@@ -1439,6 +1521,7 @@ void settings_presence_section(HostView& view, const char* discord_status) {
         if (int size = settings.label_scale; ImGui::SliderInt("Name tag size", &size, 50, 200, "%d%%")) ops::set_label_scale(host_ops(view), size);
         if (bool on = settings.label_numbers; ImGui::Checkbox("HP / MP numbers on name tags", &on)) ops::set_label_numbers(host_ops(view), on);
         ImGui::TextDisabled("Name, level, HP and MP over the players' Digimon (not in cutscenes, menus and loads).");
+        comfort_checkboxes(view, ComfortPage::name_tags);
 #ifndef SDL_PLATFORM_ANDROID
         if (bool on = settings.discord; ImGui::Checkbox("Discord Rich Presence", &on)) ops::set_discord(host_ops(view), on);
         ImGui::SameLine();
@@ -1801,6 +1884,7 @@ void draw_touch_menu_button(HostView& view) {
     }
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const TouchRect r = touch_menu_rect(size.x, size.y, view.show_menu ? 0.f : view.minimap.below());
+    view.zones.report(HudZone::touch_menu, {r.x0, r.y0, r.x1, r.y1});
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const auto a = [&](float value) { return int(std::lround(std::clamp(value * alpha, 0.0f, 1.0f) * 255.0f)); };
     const float side = r.x1 - r.x0;

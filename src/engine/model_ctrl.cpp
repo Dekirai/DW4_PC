@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/lobby_travel.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
@@ -1440,12 +1441,21 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
         if ((trigger == dw4::pad_button::left || trigger == dw4::pad_button::right) && pad.buttons.held == trigger &&
             (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && !engine.legacy_controls()) {
             if (auto* windows = engine.get<SubWindowManager>()) {
-                const bool changed = windows->cycle_weapon(engine, ram.index, trigger == dw4::pad_button::right);
+                const bool next = trigger == dw4::pad_button::right;
+                const bool changed = windows->cycle_weapon(engine, ram.index, next);
+                engine.port_event({PortEvent::Kind::weapon_switched, ram.index, next ? 1 : -1, changed ? 1 : 0, {}});
                 Packet sound;
                 sound.strings.emplace_back(changed ? "CURSOR_MOVE" : "CURSOR_NG");
                 const Engine::OriginScope own(engine, Engine::own_window_origin(ram.index));
                 messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
             }
+        }
+        // Lobby fast travel (0.3.1), only in a step the host allowed it for:
+        // every other step, and so every field and LAN step, stays as it was.
+        if (engine.travel_allowed() && trigger == travel::kButton && pad.buttons.held == trigger &&
+            (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && engine.main_lobby() && travel::press(engine, ram.index)) {
+            finish();
+            return;
         }
         if (has_panel && (trigger & dw4::pad_button::y)) {
             if (!panel("GENEEMGHEAL").bools.empty()) ram.panel_open = true;

@@ -58,6 +58,10 @@ target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
 # The import of the official PAL PlayStation 2 text from the player's own
 # disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
+# The comfort update (0.3.1): the lobby fast travel with its window, and what
+# an item asks of a player (read only, for the picture).
+target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
+  src/engine/equipment_needs.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -241,6 +245,11 @@ if(BUILD_TESTING)
   target_include_directories(dw4_hud_next_level_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_next_level_tests PRIVATE dw4_engine)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
+  # The lobby fast travel (0.3.1): its numbers; with DW4_TEST_DATA every
+  # place in every story state.
+  add_executable(dw4_lobby_travel_tests tests/lobby_travel_tests.cpp)
+  target_link_libraries(dw4_lobby_travel_tests PRIVATE dw4_engine)
+  add_test(NAME lobby_travel COMMAND dw4_lobby_travel_tests "${DW4_TEST_DATA}")
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
   add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
@@ -491,6 +500,11 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/console_nav.cpp src/game/console_menu.cpp src/game/console_pages.cpp src/game/console_glyphs.cpp)
   # The menu script and its virtual pad (test runs: PC, emulator, AYN Thor).
   target_sources(dw4_game PRIVATE src/game/menu_script.cpp src/game/menu_script_parse.cpp)
+  # The comfort update (0.3.1): the HUD's own parts, the pictures in the
+  # game's lines, the arrows to team mates, the travel window's players.
+  target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
+    src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
+    src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;
@@ -540,6 +554,13 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
     target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
     add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
+    # The comfort update's shared pieces (0.3.1): the overlays' boxes, our own
+    # pictures, the HUD's one insert list, the travel's host rules.
+    add_executable(dw4_comfort_shared_tests tests/comfort_shared_tests.cpp src/game/hud_zones.cpp src/game/stat_art.cpp
+      src/game/hud_panel_items.cpp)
+    target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
+    target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
+    add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
     # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,
     # the locks, the question before a running game ends, the requests, each
     # phase's lines and the trace lines test runs wait for.

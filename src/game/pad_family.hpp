@@ -182,10 +182,11 @@ enum class PromptControl : std::uint8_t {
     back,
     erase,
     option, // the menus' top face button (Y / Triangle: the on-screen keyboard's capitals; Shift on the keyboard)
+    dpad_down, // the D-pad's lower arm alone (Lobby fast travel); last, so every earlier picture keeps its cell
     count
 };
 inline constexpr std::size_t kPromptControlCount = std::size_t(PromptControl::count);
-const char* prompt_control_token(PromptControl control); // "A", "B", ..., "START", "MENU", "OK", "BACK", "DEL", "OPT"
+const char* prompt_control_token(PromptControl control); // "A", "B", ..., "START", "MENU", "OK", "BACK", "DEL", "OPT", "DDOWN"
 std::optional<PromptControl> prompt_control_from_token(std::string_view token);
 
 // What a prompt for `control` draws for a pad family: the face of the first

@@ -1101,6 +1101,7 @@ private:
     std::vector<std::unique_ptr<Ram>> rams_;
     std::vector<ObjectView> infos_;
     std::int32_t point_no_{}; // manager-wide _pointNo, survives stage loads
+    std::string stage_;       // the stage of infos_ (the lobby fast travel's points, 0.3.1); follows from the load
 };
 
 // beHitLandModel / beHitLandDeliv: the collision geometry with its original
@@ -1292,9 +1293,14 @@ public:
     // name and alignment, 0 left, 1 right, 2 center), nullopt for none: the
     // host's controller prompts pick a player's pictures by it and keep the
     // line's alignment when a word becomes a picture (presentation only).
+    // `text`: what the line was set with, the disc's English source before a
+    // translation (null: never set); max_width: its field, 0 for none. The
+    // pictures before the stat names read both (src/game/stat_icons.hpp).
     struct LineView {
         std::string_view layer, name;
         int align = 0;
+        const std::u16string* text = nullptr;
+        float max_width = 0;
     };
     std::optional<LineView> line_of(const GeometryData* geometry) const;
     // Round J: a journal entry's line copies made again (Engine::rerun).

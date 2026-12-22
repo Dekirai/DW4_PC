@@ -206,7 +206,7 @@ std::optional<TextCtlManager::LineView> TextCtlManager::line_of(const GeometryDa
     if (!geometry) return std::nullopt;
     for (const auto& line : lines_)
         if (const Node* node = find_geometry(line.node); node && node->runtime_geometry.get() == geometry)
-            return LineView{line.layer, line.name, line.align};
+            return LineView{line.layer, line.name, line.align, line.text ? &*line.text : nullptr, line.max_width};
     return std::nullopt;
 }
 

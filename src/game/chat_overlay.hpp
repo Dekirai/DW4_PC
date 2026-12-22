@@ -14,6 +14,7 @@
 // so the Enter that sent a line never presses A. Offline, local co-op and LAN
 // have no chat: the key does nothing there.
 
+#include "hud_zones.hpp"
 #include "online/chat_ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -49,6 +50,9 @@ public:
     // windows; `hide`: a movie or a story scene (with [chat] hide_in_scenes).
     void draw(const online::chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
               double now);
+    // Where the box (or its marker of missed lines) stood in the last draw,
+    // ImGui units (empty: nothing shown).
+    const HudBox& box() const { return box_; }
     // The /notice, centred over everything (also the F1 menu).
     void draw_notice(const online::chat::Log& log, ImFont* font, double now);
     const online::chat::InputLine& line() const { return line_; }
@@ -78,6 +82,7 @@ private:
     bool swallow_ = false; // the opening key's own text (same pass)
     double full_until_ = 0; // a shortcut could not fit the complete code
     bool lower_chat_ = false;
+    HudBox box_;
 };
 
 } // namespace dw4::game

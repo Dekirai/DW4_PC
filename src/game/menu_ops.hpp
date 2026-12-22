@@ -65,6 +65,7 @@ void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);
 void set_next_level(Target t, NextLevelMode mode); // [hud] next_level
 void set_map_option(Target t, bool MapOptions::*field, bool on);
+void set_comfort(Target t, bool ComfortOptions::*field, bool on); // the comfort update's switches (comfort_options.hpp)
 void set_map_scale(Target t, MapScale scale, int value);
 void set_auto_update(Target t, bool on);
 void set_achievements(Target t, bool on);
