@@ -317,9 +317,10 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   `content://` URI: I2 (`tools/menu/scripts/i2_import_picker.txt`) on the
   Android emulator, whose driver picks the file in the documents UI while the
   script waits (docs/ANDROID.md "The comfort round").
-- The Online page against the loopback test server (`tools/online_test/run.py
-  ui console_screens console_card console_goalong`, DW4_MENU_STYLE=console
-  with Android's rules): the screens by the console's keys (log in, home,
+- The Online page against a loopback test server (the UI scripts
+  `console_screens`, `console_card` and `console_goalong` of the server's
+  project, DW4_MENU_STYLE=console with Android's rules): the screens by the
+  console's keys (log in, home,
   Settings and Account and back, Play, the playing screen, Go offline and
   its question), the player card (Report and a reason, Remove and its
   question), Go along by View and by the menu with one A.
@@ -331,7 +332,7 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   fingerprint. `l3_lan_running.txt` (a game runs in stag0101: *Host* asks,
   Enter keeps *Cancel*, then Left and *Host*) and `l4_lan_leave.txt` (joins,
   600 steps, *Leave the LAN game*: Enter keeps *Stay*, then Left and *Leave*:
-  the title) as a second pair. The PC's F1 Online tab: `run.py ui lan` drives
+  the title) as a second pair. The PC's F1 Online tab: a UI script drives
   the page through ImGui with the controller's keys (the UI script's
   `lan-form`, `lan-address` and `lan-focus` fill the form and put the focus,
   `key pad-a` presses): a plays in stag0101 and hosts for three players (the

@@ -6,7 +6,7 @@ approach and its milestones; links to removed documents are plain text.
 
 ## Next acceptance gate
 
-The [porting strategy](../PORTING_STRATEGY.md#ordered-continuation-plan) turns this
+The [porting strategy](../PORTING_STRATEGY.md) turned this
 gate into ordered native implementation checkpoints. Resume the existing
 collision and player-frame integration. Do not return to recompilation
 optimization or packaging as a substitute for recovering original source.

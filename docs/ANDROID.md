@@ -67,7 +67,7 @@ F's release pipeline `feat-android-f`; docs/ROUND_INT_022_NOTES.md) was signed
 as the first release with the Android APK: `DW4_PC-0.2.2-android-arm64.apk` (the
 game 0.47.0, versionCode 470000, arm64-v8a, signed with the project's
 release key, whose certificate `android/release_certificate.txt` names)
-next to the Windows zip and the server zip, all three from one commit by
+next to the Windows zip, both from one commit by
 `scripts/release.ps1` ([RELEASE.md](RELEASE.md), "Phase F" below). Online
 play (protocol 51), LAN play and the cloud backup work on Android as on the
 PC; a 0.2.1 client gets "Update required" from the 0.2.2 server. A device
@@ -92,7 +92,7 @@ owner's Thor, which has debug test builds, changes to it once with a backup
 and an uninstall (RELEASE.md section 4, README's *Android* section: "Once, if
 you had a test build"); every later release installs over it as an update.
 
-**Release 0.2.4** (round int-024, docs/ROUND_INT_024_NOTES.md: the own
+**Release 0.2.4** (round int-024: the own
 windows' sounds online, docs/ROUND_FIX_OWS_NOTES.md) is the first update of
 the published APK: `DW4_PC-0.2.4-android-arm64.apk`, the game 0.49.0,
 versionCode 490000, arm64-v8a, online protocol 53 and LAN protocol 45 (as
@@ -100,15 +100,15 @@ versionCode 490000, arm64-v8a, online protocol 53 and LAN protocol 45 (as
 so it installs over 0.2.3 with `adb install -r` (or opened on the device) and
 keeps the app's folder; never an uninstall.
 
-**Release 0.2.5** (round int-025, docs/ROUND_INT_025_NOTES.md: the dungeon
+**Release 0.2.5** (round int-025: the dungeon
 floor map, the start weapons, the comfort round below, the server's restart
 warning) is `DW4_PC-0.2.5-android-arm64.apk`, the game 0.50.0, versionCode
 500000, arm64-v8a, online protocol 54 and LAN protocol 46 (the simulation
 changed, so it meets no 0.2.4 game, online or on LAN), signed with the same
 release key: it installs over 0.2.4 or 0.2.3 as an update.
 
-**Release 0.2.6** (round int-026, docs/ROUND_026_INT_NOTES.md: the chat, the
-party, the GM tools, weapon fusion and the loot boxes, Next LV in the HUD,
+**Release 0.2.6** (round int-026: the chat, the
+party, the staff tools, weapon fusion and the loot boxes, Next LV in the HUD,
 the join teleport, the name tags with account names) is
 `DW4_PC-0.2.6-android-arm64.apk`, the game 0.51.0, versionCode 510000,
 arm64-v8a, online protocol 55 and LAN protocol 47 (the simulation changed, so
@@ -124,7 +124,7 @@ presentation changed, so it plays with 0.2.6 games online and on LAN), signed
 with the same release key: it installs over 0.2.6 as an update.
 
 **Release 0.2.8** uses game 0.52.0, versionCode 520000, arm64-v8a, online
-protocol 56 and LAN protocol 48. Update all clients and the server together.
+protocol 56 and LAN protocol 48: every player updates.
 
 ## Decisions this port follows
 
@@ -222,7 +222,7 @@ N`) for a rebuild of the same version. 0.51.1 is 510100 (0.51.0, release
 0.2.6's, was 510000; 0.50.0, 0.2.5's, 500000; 0.49.0, 0.2.4's, 490000; 0.48.0,
 0.2.3's, 480000; 0.47.0, the unpublished 0.2.2 draft's, 470000). Any
 change of the version happens in `CMakeLists.txt` only. The release number of
-the packages follows the server (`server/DW4Online/Directory.Build.props`,
+the packages stands there too (`DW4_PC_RELEASE`,
 0.2.7: the APK is `DW4_PC-0.2.7-android-arm64.apk`), the game shows its own
 version (0.51.1: the versionName, the start-up line, the online client's
 version).
@@ -323,8 +323,9 @@ update is an update (`adb install -r`, or the APK opened on the device),
 which keeps the app's data.
 
 A player APK is built with `-Pdw4.requirePins=true`: the
-build stops without the server's pins (`local/online_pins.txt`, DEPLOY.md
-6.1; `DW4_ONLINE_REQUIRE_PINS` in CMake), and the build log
+build stops without the server's pins (`local/online_pins.txt`, DEVELOPMENT.md
+"Release builds and the server pins"; `DW4_ONLINE_REQUIRE_PINS` in CMake), and
+the build log
 ("DW4Online server pins: N") and the game's start-up line ("online: N server
 pin(s) in this build") name the count either way: an APK without pins plays
 offline and over LAN but refuses every server.
@@ -387,18 +388,14 @@ understands SDK XML versions up to 3 but an SDK XML file of version 4 was
 encountered" comes from the newer SDK packages next to AGP 8.7.3 and does not
 matter.
 
-**Another project's cache (EmuSaveSync):** before DW4_PC had its own home,
-phase A's first Gradle 8.9 run (creating the wrapper, 13.11.2026 06:05) ran in
-the shared `%USERPROFILE%\.gradle`. Its cleanup deleted the AGP and AndroidX
-jars from September 2026 that EmuSaveSync's Android build had left there
-(older than 30 days; any other Gradle run would have done the same). Only
-their metadata remained (`caches/modules-2` 2.5 MB); the `gradle-8.9-bin`
-distribution in `wrapper/dists` and `caches/build-cache-1` stayed.
-EmuSaveSync's next Android build therefore needs network once. DW4_PC never
-runs Gradle in the shared home again, so it cannot happen through DW4_PC a
-second time; whether the shared home gets a retention script of its own is
-EmuSaveSync's owner's choice (the same `cache-retention.init.gradle` in
-`%USERPROFILE%\.gradle\init.d` would do it).
+**Another project's cache:** before DW4_PC had its own home, phase A's first
+Gradle 8.9 run (creating the wrapper, 13.11.2026) ran in the shared
+`%USERPROFILE%\.gradle`. Its cleanup deleted jars older than 30 days that
+another project's build had left there (any other Gradle run would have done the
+same); that project's next build had to download them again. DW4_PC never runs
+Gradle in the shared home any more. A retention script in
+`%USERPROFILE%\.gradle\init.d` (the same `cache-retention.init.gradle`) keeps
+such a shared home from being cleaned.
 
 ### NDK compile check
 
@@ -2758,8 +2755,7 @@ afterwards; `--mute` in every such run).
   the language catalog, as game text?
 - **The release** (RELEASE.md): which documents players get (none now:
   README, LICENSE, notices, licenses, lang), the exe's name (`DW4_PC.exe` or
-  `dw4_game.exe`), the version players see (DW4_PC 0.46.0 or DW4Online
-  0.1.x), the two TEST server zips in the `android-f` worktree's `dist/`.
+  `dw4_game.exe`), the version players see.
 - **The engine fix 778eb680** is main's bug too (every stage change; a
   picture traversal in the held fields read freed memory, and the seamless
   copies' clean-up right after the reset could write into a freed layer
@@ -2791,8 +2787,8 @@ and merged into feat-android; the lower screen's lane needed none.
 `ef-i1b` worktree: both cherry-picked onto int-i1b 0ef550e9 without a
 conflict and with identical patches (`git patch-id`); ctest 78 of 78, det.sh
 twice 4004f056 / 396cb219 (four runs), the save state suite 17 of 17, the
-scenarios W1, W4c, W7 and W8 with real hidden clients (mysqld 3720, ports
-60000-60199, loopback): 4 of 4 passed, no fingerprint differed (W8 is
+scenarios W1, W4c, W7 and W8 with real hidden clients on
+loopback: 4 of 4 passed, no fingerprint differed (W8 is
 the seamless stage change into dng101b1 with a stage group's join; the
 worktree's `build/efi/round3.log`, `scen_3.log`). The other two commits are the
 player's side (the step clock exists on `feat-android-cux` only; the movie
@@ -2992,8 +2988,8 @@ Logs in the worktree's `build/sync020` (not committed).
 - **The console menu's scripts** (`tools/menu/run.sh d`, the PC with
   Android's rules): d1 to d8 without a failed expect.
 - **Online scenarios** with the merged development client
-  (`tools/online_test/run.py`, real hidden clients, a private MariaDB, the
-  server of this tree): W1, W4, W4i and W7 passed.
+  (real hidden clients against a private server on the same PC): W1, W4, W4i
+  and W7 passed.
 - **APKs** (offline, idle priority, `-Pdw4.nativeJobs=6`): the debug APK
   with both ABIs and the profile APK for arm64-v8a (`assembleProfile
   -Pdw4.abis=arm64-v8a`), versionName 0.46.0.
@@ -3098,10 +3094,8 @@ Branch `det51-gate` (from `feat-android-det51` 8dde6cb3; docs/ROUND_DET51_NOTES.
 "Stage 2"). The determinism line's math reaches players with its own
 protocol bump, after the 0.2.0 release as the owner decided:
 
-- **Online protocol 51** (`kOnlineProtocol`, `online_run.hpp`; the server's
-  `WorldProtocol.Version`, which is the relay's `Wire.WorldProtocol`; the
-  production example's `Play:MinimumProtocol` / `CurrentProtocol`;
-  server/DW4Online/deploy/DEPLOY.md 9.4). The wire is round I1b's, but a
+- **Online protocol 51** (`kOnlineProtocol`, `online_run.hpp`; the server
+  and its relay moved with it). The wire is round I1b's, but a
   client of 50 (0.2.1 and earlier: the host libm) and one of 51 part within
   a session, so they never meet: a 50 client reads `minimumProtocol` 51 at
   `/api/v1/status` and stops with "Update required: the server needs a newer
@@ -3176,7 +3170,7 @@ platform's own APIs and no library of its own.
 | Not pinned (the domain phase, `DW4_ONLINE_USE_DOMAIN`) | the chain and the name checked normally | the system's trust store and host name check |
 | The pins | a build step: `-DDW4_ONLINE_PINS="<in use>,<spare>"` or `local/online_pins.txt` (gitignored) into `dw4_online` only (`server_pins.hpp`); none: every request fails closed | the same CMake step (the APK's native build is the root `CMakeLists.txt`, so `local/online_pins.txt` of the checkout that builds the APK counts the same way); the same fail-closed rule, checked before Java is called (`HttpWorker::perform`) |
 | The development override (`DW4_ONLINE_DEV` builds only) | `DW4_ONLINE_SERVER=127.0.0.1:<port>` (loopback only) and `DW4_ONLINE_PIN` | the same, through a test run's `--env` in `dw4args`; the APK is a development build only with `-Pdw4.onlineDev=true` (default off); the device reaches the PC's loopback test server through `adb reverse` |
-| The relay (the DW4R2 session) | TCP to the API's host on the port `GET /status` announces, a one-time HMAC ticket from the REST side, non-blocking, `TCP_NODELAY` (`online/transport.cpp`) | the same code: POSIX sockets were already there (the manifest has `INTERNET`); nothing new |
+| The relay (the DW4R2 session) | TCP to the API's host on the port `GET /status` announces, a one-time ticket from the REST side, non-blocking, `TCP_NODELAY` (`online/transport.cpp`) | the same code: POSIX sockets were already there (the manifest has `INTERNET`); nothing new |
 | The remembered login (`online/token_store.hpp`) | DPAPI in user scope, the server and the account as DPAPI's entropy; `saves/online/<account>.token`, format 1 | AES-256-GCM with a key of the Android Keystore that never leaves it and only this app can use (`OnlineTokens.java`), the server and the account as the GCM's associated data; the same file, format 2 (a file of the other platform's format is not read) |
 | The app's lifecycle | (none) | the activity's `onStop` (SDL pauses the game there) cancels the running requests (their connections closed) and refuses new ones until `onStart`; the callers take it as a network error |
 
@@ -3237,10 +3231,9 @@ Logs in the worktree's `build/t51/logs` (not committed).
   the determinism line's 2, the new `online_transport` with 41 checks;
   `online_cpu_gate` 40 checks, `online_api` 90 with the DPAPI token file).
 - **The emulator** (`dw4cux33`, headless, `-read-only`, SwiftShader; the
-  x86_64 debug APK built with `-Pdw4.onlineDev=true`; the loopback stack of
-  `build/t51/t51_server.py`: this worktree's DW4Online server with run.py's
-  throw-away certificate and its own mysqld, HTTPS and relay reached through
-  `adb reverse`; the UI scripts of `tools/online_test/ui` in `dw4args` with
+  x86_64 debug APK built with `-Pdw4.onlineDev=true`; a loopback test server
+  with a throw-away certificate, its HTTPS and relay reached through
+  `adb reverse`; UI scripts (`--online-ui`) in `dw4args` with
   `--env DW4_RENDER=1`, the screens are drawn only in a run that draws):
   1. The account forms over the title: the gate *open* over the pinned
      HTTPS; *Register* with *Remember me* (the recovery code screen; logcat
@@ -3248,8 +3241,7 @@ Logs in the worktree's `build/t51/logs` (not committed).
      token file `DW4TOKEN`, format 2, 75 bytes of blob); *Log out*; a wrong
      password answered by the server ("User name or password is wrong.");
      *Log in* with *Remember me*; *Play*: the relay's WELCOME (member 1), the
-     world's home instance (`wait-instance home`; the server: "Relay: account
-     2 entered the world as member 1"); *Leave*: "You went offline.".
+     world's home instance (`wait-instance home`); *Leave*: "You went offline.".
   2. A new start of the app with the same login folder: the remembered login
      (the Keystore's token) logs in by itself, *Play* reaches the world again
      (WELCOME, member 2).
@@ -3263,8 +3255,8 @@ Logs in the worktree's `build/t51/logs` (not committed).
      (SHA-256 f6a4b6e9...).
   5. A wrong `DW4_ONLINE_PIN`: the handshake is refused, logcat "the
      server's certificate key A4YV... is not pinned: the request was not
-     sent" (the key the TrustManager computed is the pin run.py computed with
-     openssl from the same certificate), the gate *unreachable*.
+     sent" (the key the TrustManager computed is the pin openssl gives
+     for the same certificate), the gate *unreachable*.
   6. A loopback server that accepts and never answers: the status request
      ends after the read timeout (*checking* to *unreachable* in 14.9 s).
   7. HOME while that request hangs: "the app went to the background: HTTPS
@@ -3406,8 +3398,8 @@ The integration of both lanes on `feat-android-det51` (docs/ROUND_DET51_NOTES.md
 Thor and a PC in one session, over `adb reverse` / `adb forward` tunnels to the PC's loopback (the test server, the
 other machine's LAN port), never another host.
 
-- **The harness's Android client** (`tools/online_test/run.py --android-client b --adb ADB --adb-serial SERIAL`,
-  `adb_client.py`): client `b` of a game scenario plays on the device, a debuggable `DW4_ONLINE_DEV` APK's test run
+- **The test harness's Android client** (the harness of the online scenarios, which lies with the server's project):
+  client `b` of a game scenario plays on the device, a debuggable `DW4_ONLINE_DEV` APK's test run
   through the `dw4args` extra (`files/dw4args.allow`; `--mute`; every test switch as `--env`), its script, campaign
   card and card folder in `files/dw4test/<run>` of the app's internal storage (`run-as`), the scenario's server
   through `adb reverse`, the app's logcat lines as the client's log; its online log, card and online folders and
@@ -3434,11 +3426,11 @@ other machine's LAN port), never another host.
   the server and the relay run at idle priority beside the owner's programs, `DW4_TEST_IDLE=1`) were left standing.
   The logcat route was ruled out: a whole W1 run writes about 38 KB through it (A51L's 11 minutes about 130 KB),
   far below a pipe's 64 KB at any moment, and liblog drops rather than blocks when logd is busy. W1 passed again on
-  the Thor, and run.py now notes every client that stood still for 2 s or longer ("a stood still: ...").
-- **The app's lifecycle in a session** (scenario `A51b`, an emulator as `b`: `"android_lifecycle"` steps, run by
-  `adb_client.py` at lines of the client's log, on an emulator serial only): HOME, the screen off and on, the app
+  the Thor, and the harness now notes every client that stood still for 2 s or longer ("a stood still: ...").
+- **The app's lifecycle in a session** (scenario `A51b`, an emulator as `b`: `"android_lifecycle"` steps at lines of the
+  client's log, on an emulator only): HOME, the screen off and on, the app
   switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
-  `Relay:LagLeaveSeconds`; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.
+  the relay waits for a member that stopped answering; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.
 
 ## Phase F: the release pipeline (14.11.2026) and release 0.2.2
 
@@ -3456,8 +3448,8 @@ key: [RELEASE.md](RELEASE.md). What it adds to the Android side:
 - Signing outside Gradle (apksigner; APK Signature Scheme v3 only: since
   int-022 the run turns apksigner's v1 and v2 signatures off, which it wrote
   before as well although Android 13 checks v3 only), the certificate compared with
-  `android/release_certificate.txt`; the SDK's debug key and EmuSaveSync's
-  key are refused.
+  `android/release_certificate.txt`; the SDK's debug key and another
+  project's key are refused.
 - The det gate on Android uses `dw4_det` of the same commit (the release
   APK is not debuggable, so it takes no `dw4args`): RelWithDebInfo as the
   APK's native code, the same flags, pins and commit; the start-up line
@@ -3476,8 +3468,7 @@ Checked (14.11.2026, RELEASE.md section 6): three test runs with the debug key;
 both packages from one commit with the same version, commit, protocol and
 data_hash (1c693d45198dd6c1); det 4004f056 / 396cb219 on the PC (four runs) and
 the x86_64 emulator (two runs) each time; ctest 80 of 80, the Python tests, the
-save state suite 17 of 17; the server package when the protocol counted as
-changed (477 unit tests); the update install on the emulator 460000 -> 460001
+save state suite 17 of 17; the update install on the emulator 460000 -> 460001
 -> 460002 without a changed file of the app (the disc copy included). The Thor
 was not touched (its gate is `-Device`, on the owner's word). Left: the
 release key (the owner's), `docs/changelog/<version>.txt` and
@@ -3491,19 +3482,17 @@ of `android/release_certificate.txt`), protocol 51 replaced
 `kSimMathAwaitsProtocolBump` (round det51: the math self-test is the only
 gate), and int-022 fitted the pipeline to the release:
 
-- The release number follows the server (`Directory.Build.props`, 0.2.2:
+- The release number (0.2.2; it followed the server's up to 0.2.10) names
   the folder `dist/release/0.2.2`, `DW4_PC-0.2.2-windows-x64.zip`,
-  `DW4_PC-0.2.2-android-arm64.apk`, `CHANGELOG_0.2.2.txt`); the game keeps
-  its own version (0.47.0, versionCode 470000), which the APK's versionName,
-  the start-up line and the server's `Play:*ClientVersion` values use.
+  `DW4_PC-0.2.2-android-arm64.apk`, `CHANGELOG_0.2.2.txt`; the game keeps
+  its own version (0.47.0, versionCode 470000), which the APK's versionName
+  and the start-up line use.
 - The Windows zip is `scripts/package_windows.ps1`'s (the 0.2.1 layout and
   its content rules, docs/DEVELOPMENT.md "Release packages"); ctest and the
   Python tests run in a test build of the same commit next to it; the PC's
   det gate runs on the packaged `DW4_PC.exe`.
-- The server zip (`deploy/publish.ps1`) comes with every release (its
-  version is the release number); the protocol change (50 -> 51:
-  `-PreviousProtocol 50`, since 0.2.1 has no manifest of this script) makes
-  `Play:MinimumClientVersion` the new game version.
+- The protocol change is 50 -> 51 (`-PreviousProtocol 50`, since 0.2.1 has no
+  manifest of this script).
 - The emulator gate starts the AVD `dw4cux33` by default.
 
 The real run (with the key's password) is the owner's; int-022 ran the dry
