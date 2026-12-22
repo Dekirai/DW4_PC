@@ -12,7 +12,7 @@ friends who have not updated yet; following a party member needs 0.2.10. LAN gam
 * /goto name takes you to a party member in another area and puts you right where they stand, also in the lobby.
 * A player alone in the START menu no longer keeps others from joining: the menu closes when somebody arrives.
   If a join cannot finish, you play on by yourself or return to the lobby instead of waiting without end.
-* Fixed a rare crash while joining another player.
+* Fixed a crash that could happen when you joined another player or returned from a failed join.
 * You can turn the question off: Ask to follow the party leader, in F1 > Settings or Online in the controller menu.
 * Less input delay online on connections whose latency jumps for short moments.
 * Player trade, Open my profile and Leaderboards open the public website instead of an address your browser
