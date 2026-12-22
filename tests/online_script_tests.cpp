@@ -87,6 +87,8 @@ void unknown_names() {
     check(OnlineScript::known_condition("members"), "the members condition (round I1b: INSTANCE_INFO's members)");
     check(OnlineScript::known_condition("window") && OnlineScript::known_condition("menu"),
           "the shared window's condition beside the own window's (a hub stage's START opens the shared one)");
+    check(OnlineScript::known_action("loot") && OnlineScript::known_condition("found") && OnlineScript::known_condition("xdata"),
+          "0.3.0: picking up drops, the conditions for finds and X-Data");
     // Round 60: "shot NAME" (a file name of A-Z a-z 0-9 _) and the ghosts condition.
     OnlineScript d, e, f;
     error.clear();

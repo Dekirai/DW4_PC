@@ -1103,6 +1103,12 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
         }
         if (slot == killer) killer_gain = exp;
         stats.exp += exp;
+        // (DW4_TRACE_EXP: what tools/online_test computes an event's EXP from.)
+        static const bool traced = std::getenv("DW4_TRACE_EXP") != nullptr;
+        if (traced)
+            engine.log("exp slot " + std::to_string(slot) + " killer " + std::to_string(killer) + " base " + std::to_string(enemy_exp) + " up " +
+                       std::to_string(stats.exp_rate) + " party " + std::to_string(joined) + " gain " + std::to_string(exp) + " total " +
+                       std::to_string(stats.exp));
         apply_level_ups(engine, slot);
     }
     return killer_gain;
