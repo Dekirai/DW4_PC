@@ -857,7 +857,8 @@ Name, level and HP / MP bars float over the players' Digimon (Settings tab,
 
 ```ini
 [hud]
-overhead_labels=auto   ; auto (only with two or more players), all, others (not over your own), off
+overhead_labels=auto   ; auto (only with two or more players), all, off
+own_label=true         ; My own name tag: also over your own Digimon
 label_scale=100        ; percent, 50-200 (the size also follows the window height)
 label_numbers=false    ; HP / MP numbers beside the bars
 ```
@@ -872,9 +873,18 @@ up with a thin line down to its player. A local player's name starts with the
 colour of its HUD ring (red, blue, yellow, green). When the picture hides a
 player (a wall or a pillar between it and the camera) its tag turns faint, so
 it still shows where the player is. The text uses Windows' Segoe UI Bold
-(else Arial Bold, else the menu's font). Online, other players in your stage
-show their tags too, but never your own Digimon (auto and all act as others
-there). Online every other player's tag shows the account name, as chat, the
+(else Arial Bold, else the menu's font).
+
+*My own name tag* (on by default) is the switch for the tag over your own
+Digimon. Online it shows also while you are alone, with the name of your
+account, as the others see it, in pale yellow; where tags would overlap yours
+moves out of the way of the others'. Offline and on LAN *Auto* shows tags,
+yours too, once two or more play. Turned off, you never see your own tag; the
+other players' tags stay as they are. (*Other players*, a choice of *Name
+tags* until 0.2.10, is now *Auto* with *My own name tag* off; the game carries
+your setting over.)
+
+Online every other player's tag shows the account name, as chat, the
 Party page and the player card do (the name of the save only until the
 account name has come in), coloured by how you know the player: party members
 green, friends blue, staff gold, everyone else white. This holds for the
@@ -885,8 +895,7 @@ name of its save, white, until the server has confirmed who stands where.
 The lines at the bottom of the screen that name another player of your group
 ("Watching Kim", "Waiting for Kim", "Kim stays here unless asked along",
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
-use the same names. Couch co-op and LAN keep the setting as it is and show
-the names of the saves.
+use the same names. Couch co-op and LAN show the names of the saves.
 
 ## Discord Rich Presence
 
@@ -1769,7 +1778,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels`, `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`; see [Display and graphics](#display-and-graphics)) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`; see [Display and graphics](#display-and-graphics)) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |
