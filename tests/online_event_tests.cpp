@@ -346,9 +346,9 @@ void mods(Rig& rig) {
 // ---------------------------------------------------------------------------
 // Drops of the enemy generator
 // ---------------------------------------------------------------------------
-// What stag0101's lists hold at a list roll: a weapon, a Core, a Board, Bits
-// and more on every difficulty, and Very Hard boxes with the three rows
-// without an item. A box is a generator's enemy too.
+// What stag0101's lists hold at a list roll: a weapon, a Core and a Board on
+// every difficulty, the rows without an item (Very Hard boxes; a box is a
+// generator's enemy too), Bits, X-Data and disks.
 struct Source {
     const char* generator;
     int difficulty, roll, table, record = -1;
