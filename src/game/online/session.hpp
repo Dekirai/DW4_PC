@@ -359,7 +359,8 @@ public:
     bool away() const { return away_; }
     // Whether another member of the own instance is away, as the newest
     // INSTANCE_INFO says (for the members in this engine's slots, whose
-    // PRESENCE never comes; the others' is RemoteSample::away).
+    // PRESENCE never comes; the others' is RemoteSample::away). Never the own
+    // member: that is away(), which the relay's answer would trail.
     bool member_away(std::uint32_t member) const { return away_members_.contains(member); }
     // Round I1a: the own instance as the relay last described it
     // (INSTANCE_INFO; wid 0 = home), and the instance this engine is in

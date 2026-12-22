@@ -611,7 +611,8 @@ void Session::send_presence(double now) {
 #endif
     p.version = w::kPresenceVersion;
     p.clip = wire_name(facts.clip, w::kMaxClip);
-    p.flags = std::uint8_t((facts.clip_loops ? w::Presence::loop : 0) | (facts.busy ? w::Presence::busy : 0));
+    p.flags = std::uint8_t((facts.clip_loops ? w::Presence::loop : 0) | (facts.busy ? w::Presence::busy : 0) |
+                           (away_ ? w::Presence::away : 0));
     p.warp = warp_;
     p.weapon = wire_name(facts.weapon, w::kMaxWeapon);
     // (The clock is compared below without it.)
@@ -857,6 +858,16 @@ void Session::handle(const w::Frame& frame, double now) {
         lagging_members_.clear();
         for (const auto& x : m.members)
             if (x.flags & w::InstanceMember::lagging) lagging_members_.insert(x.member);
+        // (Release 0.3.0, the AFK mark: the others' away flags. The own row is
+        // left out: this machine knows it first, away().)
+        std::set<std::uint32_t> away;
+        for (const auto& x : m.members) {
+            if (x.member == member_id_) continue;
+            const bool now_away = (x.flags & w::InstanceMember::away) != 0;
+            if (now_away) away.insert(x.member);
+            if (now_away != away_members_.contains(x.member)) trace("member %s member=%u", now_away ? "away" : "back", unsigned(x.member));
+        }
+        away_members_ = std::move(away);
         if (m.wid != 0 && m.host) host_ = m.host;
         // (A new instance: an earlier one's end says nothing about its members.)
         if (!instance_ || instance_->wid != m.wid) ended_by_ = 0;
@@ -1284,6 +1295,7 @@ void Session::on_world_notice_toasts(const w::WorldNotice& m) {
         remote_.erase(m.member);
         tracks_.forget(m.member);
         lagging_members_.erase(m.member);
+        away_members_.erase(m.member);
         break;
     case w::NoticeKind::went_to:
         // (With the floor, as the go-along texts: "Kim went to Sand Labyrinth

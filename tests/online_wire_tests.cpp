@@ -544,6 +544,14 @@ void world_messages() {
               "golden INSTANCE_INFO");
         const auto back = w::decode_instance_info(w::encode(info));
         check(back.members == info.members && back.area == "dry_land" && back.role == w::Role::guest && back.taken == 2, "INSTANCE_INFO round trip");
+        // (Release 0.3.0, protocol 59, the AFK mark: row flag 32 away; the layout stays. The same bytes are in WireGoldenTests.cs.)
+        auto away = info;
+        away.members[1].flags |= w::InstanceMember::away;
+        check(hex(w::encode(away)) == "07000000" "05000000" "01" "0101000192100000010102" "08" "6472795f6c616e64" "00" "02" "05000000" "08"
+                                      "7374616730323031" "1700" "09" "ff" "09000000" "08" "646e673230346231" "0c00" "31" "02" "02" "00" "00"
+                                      "0000" "01",
+              "golden INSTANCE_INFO away");
+        check(w::decode_instance_info(w::encode(away)).members == away.members, "INSTANCE_INFO away round trip");
         auto bad = info;
         bad.members[1].slot = 4;
         bool refused = false;
@@ -883,6 +891,15 @@ void messages() {
     check(ghost_bytes.front() == 1 && w::decode_presence2(ghost_bytes, false) == ghost, "PRESENCE2 (client)");
     ghost.member = 9;
     check(w::decode_presence2(w::encode_presence2(ghost, true), true) == ghost, "PRESENCE2 (server)");
+    {
+        // Release 0.3.0 (protocol 59), the AFK mark: flag 4, beside busy and alone.
+        auto away = ghost;
+        for (const std::uint8_t flags : {std::uint8_t(ghost.flags | w::Presence::away), w::Presence::away}) {
+            away.flags = flags;
+            check(w::decode_presence2(w::encode_presence2(away, true), true) == away, "PRESENCE2 away");
+        }
+        check(w::Presence::away == 4 && w::Presence::known_flags == 7, "PRESENCE2's flags: 1 loop, 2 busy, 4 away");
+    }
     check(w::encode(ghost, false).size() + 1 + 1 + 4 + 1 + 1 + 4 + 1 + 11 == ghost_bytes.size(), "PRESENCE2 is PRESENCE plus the figure's fields");
     check(w::decode_presence(w::encode(ghost, false), false).version == 0, "PRESENCE carries no version");
     ghost.clip.clear();
@@ -1134,6 +1151,11 @@ void messages() {
         check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
                                                     "f401" "5802" "4600" "5000" "0472756e44" "03" "07" "04030201" "04775f6131",
               "golden PRESENCE2 " + hex(w::encode_presence2(g, false)));
+        // (Release 0.3.0, protocol 59: flag 4 away; the layout stays.)
+        g.flags = w::Presence::away;
+        check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
+                                                    "f401" "5802" "4600" "5000" "0472756e44" "04" "07" "04030201" "04775f6131",
+              "golden PRESENCE2 away " + hex(w::encode_presence2(g, false)));
     }
     w::BarrierOk golden;
     golden.inst = 7;
