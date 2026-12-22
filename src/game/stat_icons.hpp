@@ -18,7 +18,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -26,6 +28,8 @@ namespace dw4::game {
 
 // A cell's advance in font units (measured: 0.145).
 inline constexpr float kStatIconAdvance = 0.145f;
+// The glyph the disc puts before every weapon's name: a sword (U+2208).
+inline constexpr char16_t kWeaponGlyph = 0x2208;
 
 // The picture of a label by the text the line was set with: the disc's
 // English source, so every language and imported catalogue works without an
@@ -48,13 +52,36 @@ struct StatIconLayout {
 // type of the weapon a list row names, none for no weapon.
 StatIconLayout layout_stat_icons(const engine::GeometryData& geometry, const engine::TextCtlManager::LineView& line, std::optional<StatIcon> weapon);
 
+// Where the weapon glyph stands in a text: 0, 1 behind an equip marker, none
+// for every other text.
+std::optional<std::size_t> weapon_glyph_at(std::u16string_view text);
+
+// The weapons' pictures by name ("<sword>Slash Sword"), from the weapon table.
+class WeaponNames {
+public:
+    // Reads the table; false while it holds no weapon.
+    bool read(const engine::DatabaseManager& db);
+    void add(std::u16string name, StatIcon icon);
+    void clear() { icons_.clear(); }
+    bool empty() const { return icons_.empty(); }
+    // The type of the weapon a line's text names: its text from the weapon
+    // glyph on is a weapon's name, alone or with more behind a space (a
+    // count, the Mods). None for every other text, an unidentified weapon
+    // and a name two types share.
+    std::optional<StatIcon> find(std::u16string_view text) const;
+
+private:
+    std::map<std::u16string, std::optional<StatIcon>, std::less<>> icons_;
+};
+
 // What the renderer asks (GlRenderer::set_stat_icons). A line with a
 // controller picture in it is never asked for: it keeps that one.
 class StatIconSource {
 public:
     virtual ~StatIconSource() = default;
     virtual bool active() const = 0;
-    // Changes whenever an earlier answer no longer holds (the switch, the language).
+    // Changes whenever an earlier answer no longer holds (the switch, the
+    // language); never 0.
     virtual std::uint64_t generation() const = 0;
     virtual StatIconLayout layout(const engine::GeometryData& geometry) const = 0;
 };
@@ -71,8 +98,10 @@ public:
 
 private:
     const engine::Engine* engine_ = nullptr;
+    const void* catalog_ = nullptr; // the display language's
     bool on_ = false;
     std::uint64_t generation_ = 1;
+    mutable WeaponNames weapons_; // read when the first weapon is drawn
 };
 
 } // namespace dw4::game

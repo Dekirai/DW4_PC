@@ -64,7 +64,9 @@ Shape shape_of(StatIcon icon) {
     case StatIcon::max_mp: // a drop
         return {{disc(48, 62, 31), area({{48, 2}, {76, 48}, {20, 48}})}, kLilac};
     case StatIcon::axe:
-        return {{stroke({34, 8}, {34, 90}, 6), area({{38, 14}, {68, 4}, {90, 34}, {68, 64}, {38, 52}})}, kWhite};
+        return {{stroke({26, 7}, {26, 90}, 6),
+                 area({{26, 20}, {52, 20}, {70, 3}, {84, 14}, {91, 28}, {92, 42}, {87, 58}, {76, 72}, {54, 48}, {26, 46}})},
+                kWhite};
     case StatIcon::hammer:
         return {{stroke({48, 40}, {48, 90}, 7), slab(48, 24, 42, 19, 5)}, kWhite};
     case StatIcon::blade:
@@ -72,8 +74,9 @@ Shape shape_of(StatIcon icon) {
     case StatIcon::katana: // a thin curved blade, a round guard
         return {{stroke({30, 66}, {56, 44}, 5), stroke({56, 44}, {76, 22}, 5), stroke({76, 22}, {88, 5}, 4), disc(28, 68, 12), stroke({22, 74}, {8, 88}, 6)},
                 kWhite};
-    case StatIcon::pole: // a long shaft with a leaf blade
-        return {{stroke({6, 90}, {62, 34}, 5), area({{92, 4}, {86, 38}, {66, 50}, {46, 30}, {58, 10}})}, kWhite};
+    case StatIcon::pole: // a long shaft with a curved one-edged blade
+        return {{stroke({6, 90}, {54, 42}, 5), stroke({38, 38}, {58, 58}, 5), area({{46, 40}, {62, 18}, {66, 2}, {82, 8}, {90, 22}, {86, 38}, {74, 48}, {56, 50}})},
+                kWhite};
     case StatIcon::dagger:
         return {{area({{48, 2}, {63, 20}, {60, 54}, {36, 54}, {33, 20}}), slab(48, 60, 27, 6, 3), slab(48, 78, 8, 15, 4)}, kWhite};
     case StatIcon::gun:
@@ -157,7 +160,9 @@ StatIcon weapon_type_icon(std::string_view model, int skill) {
     };
     for (const auto& [family, icon] : kFamilies)
         if (model.starts_with(family)) return icon;
-    static constexpr StatIcon kBySkill[] = {StatIcon::hammer, StatIcon::blade, StatIcon::pole, StatIcon::claw, StatIcon::gun, StatIcon::axe};
+    // (The start weapons: Blunt Axe, Slash Sword, Stab Dagger, Bash Katana,
+    // Shot Pistol, Crush Arm; the "Edge" of each skill shares one model.)
+    static constexpr StatIcon kBySkill[] = {StatIcon::axe, StatIcon::blade, StatIcon::dagger, StatIcon::katana, StatIcon::gun, StatIcon::claw};
     return skill >= 0 && skill < int(std::size(kBySkill)) ? kBySkill[std::size_t(skill)] : StatIcon::blade;
 }
 

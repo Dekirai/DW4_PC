@@ -2009,27 +2009,41 @@ void upload(Gl& gl, const QuadBuffer& quads, unsigned& vao, unsigned& vbo, unsig
 // layout_text (ui.cpp) makes four vertices and six indices per glyph, in
 // text order; prompt_layout.hpp decides which become pictures and where the
 // rest goes. Kept per geometry; laid out again when its player's START
-// picture has another width (another family).
+// picture has another width (another family). A line without a controller
+// picture may get one of the stats' or weapon types' (stat_icons.hpp), kept
+// until the source says that its answers changed.
 const GlRenderer::PromptSplit* GlRenderer::prompt_split(const engine::GeometryData* g) {
-    if (!g || !prompts_) return nullptr;
+    const bool prompts = prompts_ && glyphs_.valid && prompts_->active();
+    const std::uint64_t stat_icons = stat_icons_ && stat_icons_->active() ? stat_icons_->generation() : 0;
+    if (!g || (!prompts && !stat_icons)) return nullptr;
     PromptSource::Line line;
     bool line_known = false;
     if (auto found = splits_.find(g); found != splits_.end()) {
         auto& split = found->second;
         if (split.serial == g->serial.value) {
-            if (split.none) return nullptr;
-            if (!split.words || prompts_->atlas_word(split.player).aspect == split.word_aspect) return &split;
+            const bool same_prompts = split.prompts == prompts;
+            if (same_prompts && (split.none || split.own_art)) {
+                if (split.icons == stat_icons) return split.none ? nullptr : &split;
+            } else if (same_prompts && (!split.words || prompts_->atlas_word(split.player).aspect == split.word_aspect)) {
+                return &split;
+            }
             line = {split.player, split.align};
-            line_known = true;
+            line_known = split.prompts;
         }
         release(split);
         splits_.erase(found);
     }
-    if (!line_known) line = prompts_->line_info(g);
-    const float aspect = prompts_->atlas_word(line.player).aspect;
-    const PromptLayout layout = layout_prompts(*g, glyphs_, aspect, line.align);
+    float aspect = 0;
+    PromptLayout layout;
+    if (prompts) {
+        if (!line_known) line = prompts_->line_info(g);
+        aspect = prompts_->atlas_word(line.player).aspect;
+        layout = layout_prompts(*g, glyphs_, aspect, line.align);
+    }
     PromptSplit split;
     split.serial = g->serial.value;
+    split.prompts = prompts;
+    split.icons = stat_icons;
     split.player = line.player;
     split.align = line.align;
     split.word_aspect = aspect;
@@ -2042,25 +2056,42 @@ const GlRenderer::PromptSplit* GlRenderer::prompt_split(const engine::GeometryDa
         for (const auto& p : layout.pictures) std::printf("  picture %d x %.3f..%.3f y %.3f..%.3f\n", p.control, p.x0, p.x1, p.y0, p.y1);
         std::fflush(stdout);
     }
+    StatIconLayout stats;
+    if (layout.pictures.empty() && stat_icons) stats = stat_icons_->layout(*g);
+    split.own_art = !stats.pictures.empty();
+    if (trace && split.own_art) {
+        std::printf("stat icons: geometry %llu, %zu quads, shift %.3f, dropped %d\n", (unsigned long long)g->serial.value, g->positions.size() / 4,
+                    stats.shift, stats.dropped ? int(*stats.dropped) : -1);
+        for (const auto& p : stats.pictures)
+            std::printf("  icon %d x %.3f..%.3f y %.3f..%.3f\n", int(p.icon), p.x0, p.x1, p.y0, p.y1);
+        std::fflush(stdout);
+    }
     auto& stored = splits_[g];
-    if (layout.pictures.empty()) {
+    if (layout.pictures.empty() && !split.own_art) {
         split.none = true;
         stored = split;
         return nullptr;
     }
     QuadBuffer text, icons;
-    for (const auto& t : layout.text) {
+    const auto keep = [&](std::size_t quad, float shift) {
         std::array<std::array<float, 5>, 4> corners{};
         for (std::size_t k = 0; k < 4; ++k) {
-            const auto& p = g->positions[t.quad * 4 + k];
-            corners[k] = {p.x + t.shift, p.y, p.z, g->texcoords[(t.quad * 4 + k) * 2], g->texcoords[(t.quad * 4 + k) * 2 + 1]};
+            const auto& p = g->positions[quad * 4 + k];
+            corners[k] = {p.x + shift, p.y, p.z, g->texcoords[(quad * 4 + k) * 2], g->texcoords[(quad * 4 + k) * 2 + 1]};
         }
         text.add(corners);
-    }
-    for (const auto& p : layout.pictures) {
-        // uv: u0, v top, u1, v bottom; y points up in the text's space.
-        const auto uv = p.control >= 0 ? prompts_->atlas_cell(p.control) : prompts_->atlas_word(line.player).uv;
+    };
+    // uv: u0, v top, u1, v bottom; y points up in the text's space.
+    const auto show = [&](const auto& p, const std::array<float, 4>& uv) {
         icons.add({{{p.x0, p.y1, p.z, uv[0], uv[1]}, {p.x1, p.y1, p.z, uv[2], uv[1]}, {p.x1, p.y0, p.z, uv[2], uv[3]}, {p.x0, p.y0, p.z, uv[0], uv[3]}}});
+    };
+    if (split.own_art) {
+        for (std::size_t quad = 0; quad < g->positions.size() / 4; ++quad)
+            if (stats.dropped != quad) keep(quad, stats.shift);
+        for (const auto& p : stats.pictures) show(p, stat_cell_uv(p.icon));
+    } else {
+        for (const auto& t : layout.text) keep(t.quad, t.shift);
+        for (const auto& p : layout.pictures) show(p, p.control >= 0 ? prompts_->atlas_cell(p.control) : prompts_->atlas_word(line.player).uv);
     }
     auto& gl = *gl_;
     if (!text.indices.empty()) {
@@ -2560,18 +2591,19 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         const GpuTexture* gpu = tex ? resolve(*tex, replaced) : nullptr;
         if (!gpu) tex = nullptr;
         // The controller prompts: the font's button glyphs in each line's
-        // player's pictures, the title's PRESS START in player 1's
-        // (presentation only).
+        // player's pictures, the title's PRESS START in player 1's; and the
+        // pictures of the stats and weapon types (presentation only).
         unsigned bound = own_art ? stat_art_texture() : gpu ? gpu->id : white_texture_;
         unsigned bound_sampler = gpu ? sampler(*tex, *gpu) : 0;
         const PromptSplit* split = nullptr;
-        unsigned prompt_atlas = 0;
-        if (tex && prompts_ && !id_pass_ && prompts_->active()) {
-            if (glyphs_.valid && s.texture->image.document() == glyphs_.document && s.texture->image.reference() == glyphs_.reference) {
+        unsigned split_atlas = 0;
+        const bool prompts_active = prompts_ && prompts_->active();
+        if (tex && !id_pass_ && (prompts_active || (stat_icons_ && stat_icons_->active()))) {
+            if (glyphs_.document && s.texture->image.document() == glyphs_.document && s.texture->image.reference() == glyphs_.reference) {
                 split = prompt_split(item.geometry);
                 // (A player on the game's own pictures: the line as it is.)
-                if (split && (prompt_atlas = prompts_->atlas_texture(split->player)) == 0) split = nullptr;
-            } else if (tex->title_press && prompts_->atlas_texture(0) != 0) {
+                if (split && (split_atlas = split->own_art ? stat_art_texture() : prompts_->atlas_texture(split->player)) == 0) split = nullptr;
+            } else if (prompts_active && tex->title_press && prompts_->atlas_texture(0) != 0) {
                 // (The variant samples with its own parameters.)
                 if (const unsigned variant = title_texture(*tex, replaced ? gpu : nullptr)) {
                     bound = variant;
@@ -2669,7 +2701,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
                 glDrawElements(GL_TRIANGLES, split->text_count, GL_UNSIGNED_INT, nullptr);
             }
             gl.BindSampler(0, 0);
-            glBindTexture(GL_TEXTURE_2D, prompt_atlas);
+            glBindTexture(GL_TEXTURE_2D, split_atlas);
             set_bias(0.0f);
             gl.BindVertexArray(split->icon_vao);
             glDrawElements(GL_TRIANGLES, split->icon_count, GL_UNSIGNED_INT, nullptr);

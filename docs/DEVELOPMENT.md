@@ -632,6 +632,15 @@ switch on. ctest `comfort_*` holds the rules.
   overlays report in the frame (`hud_zones.hpp`; a new overlay reports its own
   box there). A mark takes over from the name tag of its member (`unmarked`).
   `DW4_TRACE_LABELS=N` prints the marks too.
+- **Icons and needs** (`stat_icons.hpp`, `item_needs.hpp`, our pictures in
+  `stat_art.hpp`; `DW4_STAT_ICONS=1`, `DW4_ITEM_NEEDS=1`): the icons are made at
+  draw time in the renderer's split of a laid-out text line, as the controller
+  pictures are, so the engine's text, the disc's strings and the translations
+  stay as they are. The needs line is an insert behind the description it
+  belongs to. `equipment_needs.hpp` reads the tables of
+  `meets_equipment_requirements` (`subwnd.cpp`), which alone decides; with
+  `DW4_TEST_DATA` ctest `comfort_icons` holds the two together for every row and
+  form at three levels. `DW4_TRACE_PROMPTS=1` prints the lines that got icons.
 
 ### Online chat (PC keys, box, emotes, notice)
 

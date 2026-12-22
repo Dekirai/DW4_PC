@@ -222,6 +222,19 @@ settings.ini):
   it, and a normal attack shows none. Offline every player on this PC has one;
   online and on LAN you see only your own. It is only this PC's picture
   (`[hud] charge_bar`, on by default).
+- *Icons in status and shops*: Strength, Defense, Wisdom, Spirit, Speed, BITS,
+  Next Level and the HP and MP maximum have a small picture before their name,
+  and the sword before a weapon's name becomes a picture of its type: axe,
+  hammer, blade, katana, pole weapon, dagger, gun or claw. An unidentified
+  weapon keeps the sword. A name that would not fit beside its picture stays as
+  it is (`[hud] stat_icons`, on by default).
+- *Show my value next to an item's needs*: behind "Equip. Skill Blunt Skill
+  1200" stand a small person and your own value. Grey: it is enough. Orange: it
+  is not yet. Where the game's text names the wrong skill (the mauls say Bash,
+  the game checks Blunt), the right one stands before the number. "not for
+  Agumon" in orange: your present form can never use this weapon. In a shop the
+  value is that of the player who opened it. Nothing about the items or their
+  rules changes (`[hud] item_needs`, on by default).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off; the game
   always updates 60 times a second).
 - *Smooth motion*: above about 75 presents per second the picture blends
@@ -1817,7 +1830,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

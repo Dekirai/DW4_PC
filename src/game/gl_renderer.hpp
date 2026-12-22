@@ -329,7 +329,9 @@ private:
     // text without the button glyphs and words (moved where a word picture
     // closed its row up), and the pictures' quads in the atlas; its line's
     // player and alignment, and the START picture's width it was laid out
-    // for (another family's: laid out again).
+    // for (another family's: laid out again). A line without prompts is
+    // split the same way for the pictures of the stats and weapon types
+    // (stat_icons.hpp): own_art, its pictures in stat_art_texture().
     struct PromptSplit {
         std::uint64_t serial{};
         unsigned text_vao{}, text_vbo{}, text_ibo{};
@@ -339,7 +341,10 @@ private:
         int player = 0, align = 0;
         float word_aspect = 0;
         bool words = false;
-        bool none{}; // no prompt quads: drawn as it is
+        bool none{};           // no picture: drawn as it is
+        bool own_art{};        // the stat atlas's pictures, not a controller's
+        bool prompts{};        // asked with the controller prompts on
+        std::uint64_t icons{}; // StatIconSource::generation it was asked with, 0: off
     };
     const PromptSplit* prompt_split(const engine::GeometryData* geometry);
     // Our own pictures' atlas (stat_art.hpp), uploaded when the first item needs it.
