@@ -1200,7 +1200,7 @@ topic. "Normal rates apply here now." means that the usual rates are back.
 Your group switches together, including if you were already playing when the
 event started.
 100% is the usual amount. At 200%, enemy EXP and the value of dropped Bits
-double. A Bits pickup keeps the rate in effect when it dropped.
+double. A Bits or X-Data pickup keeps the rate in effect when it dropped.
 Gifts, shop sales and Discord rewards keep their usual amounts.
 
 An event can also raise the rewards of daily and weekly quests. The rate
@@ -1210,10 +1210,30 @@ home page names the event that runs or comes next.
 
 The drop multiplier increases the chance that an enemy leaves loot, up to
 100%. It preserves guaranteed drops and does not add extra quest keys.
-The **Normal blue chance** is a separate roll for plain weapons already
-in that area's Normal loot table. A success grants a blue +value from +1
-to +30. Better weapons retain their values. Hard and Very Hard retain
-their usual weapon quality.
+
+**Colours.** An event can give found weapons, found armour (Cores and
+Boards) or both a colour more often. The notice names the chance of each
+colour for the difficulty you play; it counts for each find, not for each
+enemy. A colour is a range of +values: blue +1 to +30, green to +100, yellow
+to +500, orange to +999, purple +1000. A find only gets better: a higher
++value of its own stays. Colours are usually bound to player 1's level: green
+needs level 30, yellow 100, orange 500 and purple 999, and an event gives at
+most +(level + 1). Below the level of a colour its chance gives nothing.
+A notice without the line about the level means that every colour can drop
+at any level.
+
+**Mods.** An event can add a chance of Mods to each weapon and Core found, for
+example "20% chance of 2 or more Mods". Boards never have Mods, and a find
+with more Mods of its own keeps them.
+
+**X-Data and party EXP.** At 200% an X-Data pickup is worth twice as much. The
+picture on the ground still shows the usual amount, and a notice names what you
+got. The wallet holds 9,999. Party EXP adds EXP for each further player in the
+same stage: at +50% two players get one and a half times their usual share each.
+
+Finds are what enemies, chests, crates and barrels leave. An event can be
+limited to some of the four areas. "Normal rates apply here now." then also
+appears when your group leaves them. Quest rewards count everywhere.
 
 ### Chat
 
