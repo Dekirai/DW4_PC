@@ -76,11 +76,12 @@ public:
     int restores = 0, replayed = 0;
     std::uint64_t audio_steps = 0;
 
-    // The visit's rules from the relay (engine::OnlineRules::equip_any and
-    // bonus): part of the load snapshot and, unless neutral, of the net
-    // fingerprint, as in the engine; an absent slot has no equip_any bit.
+    // The visit's rules from the relay (engine::OnlineRules::equip_any, bonus
+    // and guest_level): part of the load snapshot and, unless neutral, of the
+    // net fingerprint, as in the engine; an absent slot has no equip_any bit.
     std::uint8_t equip_any_ = 0;
     dw4::engine::BonusRates bonus_;
+    dw4::engine::GuestLevel guest_level_;
     std::uint8_t equip_any() const { return std::uint8_t(equip_any_ & present_); }
 
     std::vector<std::uint8_t> serialize() const {
@@ -92,6 +93,10 @@ public:
         wr.u8(present_);
         wr.u8(equip_any());
         write_rates(wr);
+        wr.u16(guest_level_.cap);
+        wr.u16(guest_level_.grade);
+        wr.u8(guest_level_.host);
+        wr.u8(guest_level_.flags);
         return wr.out;
     }
     void deserialize(std::span<const std::uint8_t> bytes) {
@@ -105,6 +110,8 @@ public:
         for (auto* rate : {&bonus_.exp, &bonus_.bits, &bonus_.drop, &bonus_.xdata, &bonus_.mods}) *rate = r.u16();
         for (auto& chance : bonus_.color) chance = r.u16();
         for (auto* value : {&bonus_.mods_min, &bonus_.party, &bonus_.boss, &bonus_.flags}) *value = r.u8();
+        for (auto* value : {&guest_level_.cap, &guest_level_.grade}) *value = r.u16();
+        for (auto* value : {&guest_level_.host, &guest_level_.flags}) *value = r.u8();
     }
     void write_rates(w::Writer& wr) const {
         for (const auto rate : {bonus_.exp, bonus_.bits, bonus_.drop, bonus_.xdata, bonus_.mods}) wr.u16(rate);
@@ -153,6 +160,8 @@ public:
             write_rates(wr);
             h = mix(h, w::fnv1a64(wr.out));
         }
+        if (const auto& level = guest_level_; !level.none())
+            h = mix(h, 0xD000 + (std::uint64_t(level.cap) << 32 | std::uint64_t(level.grade) << 16 | std::uint64_t(level.host) << 8 | level.flags));
         return h;
     }
     // (A fork this step, not yet reported, and a GO's departure on its way are
@@ -207,7 +216,7 @@ public:
         f.in_stage = !pending_;
         f.x = figure_x ? *figure_x : figure_walk ? float(frame_) * *figure_walk : float(state_ & 0xFF);
         f.z = float(slot);
-        f.level = 3;
+        f.level = own_level;
         f.max_hp = 50;
         f.hp = figure_hp.value_or(f.max_hp);
         f.clip = figure_clip;
@@ -215,6 +224,16 @@ public:
         f.busy = figure_busy;
         f.figure_hidden = figure_hidden;
         return f;
+    }
+    // The level sync: the level this engine's player has (every slot's here;
+    // the session reads only its own), lowered at once by the order's rule
+    // (Engine::wanted_level_cap); the real engine waits for a safe step.
+    int own_level = 3;
+    dw4::engine::GuestLevel guest_level() const override { return guest_level_; }
+    LevelFacts level_facts(int slot) const override {
+        const auto& order = guest_level_;
+        const bool capped = !order.none() && slot != order.host && (own_level > order.cap || (order.flags & dw4::engine::GuestLevel::gear_for_all));
+        return {own_level, capped ? order.cap : 0};
     }
     // PRESENCE2's figure facts (round 60); figure_x holds the figure still,
     // figure_walk moves it this far every step (else it follows the state, a
@@ -304,6 +323,7 @@ public:
                 const auto rules = VisitRules::of(*barrier_);
                 equip_any_ = rules.equip_any;
                 bonus_ = rules.bonus;
+                guest_level_ = rules.guest_level;
                 for (const auto& c : barrier_->co_arrivals) state_ = mix(state_, 0x5000 + c.slot + c.carry.size());
                 barrier_.reset();
             }
@@ -403,6 +423,7 @@ public:
         if (rules) {
             equip_any_ = rules->equip_any;
             bonus_ = rules->bonus;
+            guest_level_ = rules->guest_level;
         }
         pending_.reset();
         barrier_.reset();
@@ -521,6 +542,11 @@ public:
     void set_bonus_rates(dw4::engine::BonusRates rates) override {
         bonus_ = rates;
         bonus_calls.emplace_back(frame_, rates);
+    }
+    std::vector<std::pair<std::uint64_t, dw4::engine::GuestLevel>> level_calls;
+    void set_guest_level(const dw4::engine::GuestLevel& level) override {
+        guest_level_ = level;
+        level_calls.emplace_back(frame_, level);
     }
     void set_equip_any(int slot, bool enabled) override {
         const auto bit = std::uint8_t(1u << slot);
@@ -1302,6 +1328,24 @@ public:
         w::Event event{w::EventKind::bonus};
         event.bonus = rates;
         inst.events[inst.next_seal + 8].push_back(event);
+    }
+    // The level sync (LEVEL_CAP): the member's whole stage group, as BONUS.
+    void stamp_level(std::uint32_t member, dw4::engine::GuestLevel level) {
+        auto& inst = instances[members[member].inst];
+        w::Event event{w::EventKind::level_cap};
+        event.guest_level = level;
+        inst.events[inst.next_seal + 8].push_back(event);
+    }
+    // (And to a member who leads alone, on the way of the GM ops: JOIN_REQ kind staff.)
+    void ask_level(std::uint32_t member, dw4::engine::GuestLevel level, double now) {
+        auto& m = members[member];
+        auto& inst = instances[m.inst];
+        w::Event event{w::EventKind::level_cap};
+        event.guest_level = level;
+        inst.pending_staff.push_back(event);
+        w::JoinReq req{inst.id, inst.visit, std::uint8_t(1u << m.slot), std::uint8_t(suggested_delay)};
+        req.kind = w::JoinKind::staff;
+        send(member, w::Type::join_req, w::encode(req), now);
     }
     // Release 0.2.6, the GM tools (GM2 stamps it like HOME, beyond every
     // member's horizon): a STAFF event for `member`'s slot.

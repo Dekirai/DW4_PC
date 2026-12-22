@@ -1050,6 +1050,8 @@ void messages() {
                 continue;
             }
             check(w::encode(active) == capped && w::decode_barrier_ok(capped).guest_level == active.guest_level, "a new visit reads its level cap");
+            capped[capped.size() - 2] = 4; // (the exempt slot)
+            check(throws([&] { (void)w::decode_barrier_ok(capped); }), "an invalid level cap is refused here too");
             active.bonus = kFestival;
             const auto both = w::decode_barrier_ok(w::encode(active));
             check(both.guest_level == active.guest_level && both.bonus == kFestival, "a level cap and event rates together");
