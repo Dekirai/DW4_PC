@@ -2250,6 +2250,9 @@ public:
     // window it is. Not settled: the lines still show the page before a turn.
     // None while the list is not there or closes. (One shop is open at a
     // time: its program pauses the stage.)
+    // (On its way out: the host's preview still asks it. weapon_row() below
+    // takes its place; ShopRow, shop_row() and subwnd::sales_row go with the
+    // preview's change to it.)
     struct ShopRow {
         int program{}, player{};
         const Stock* stock{};
@@ -2257,6 +2260,27 @@ public:
         bool settled{};
     };
     std::optional<ShopRow> shop_row() const;
+    // The weapon in the row under the cursor of an open window that shows
+    // weapons (START, the shops, the bank, the Appraiser). Read only,
+    // presentation: the host's 3D preview asks it anew for every picture, on
+    // the engine's thread, and keeps no pointer from it. Four answers:
+    // - none: no list with a weapon is open; the panel closes;
+    // - not settled: the lines may still show the row before, so no weapon is
+    //   named; the panel repeats its last picture and never opens for it;
+    // - settled without a weapon: the panel's frame stands empty;
+    // - settled with a weapon: the model and its name.
+    struct WeaponRow {
+        // Where the panel stands: beside a shop's prices, beside a device
+        // list, below that list's item menu, beside the sockets.
+        enum class Place : std::uint8_t { prices, list, menu, sockets } place{};
+        int player{};                     // Window::player, whose window it is; never view_slot()
+        bool settled{};                   // false: the lines may still show the row before; `weapon` is empty
+        std::optional<ItemDevice> weapon; // none: another kind, a gap, an empty socket, unidentified
+        std::vector<int> around;          // settled only: the other weapon records near the row, nearest first, each once, at most 36
+    };
+    // The window this picture shows: the member's own one if it runs, else
+    // the shared one; never another member's (they run on every machine).
+    std::optional<WeaponRow> weapon_row(const Engine& engine, int view_slot) const;
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
     // A status / shop window program is open (SUBWND START until its end):

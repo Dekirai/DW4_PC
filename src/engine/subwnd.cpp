@@ -125,6 +125,11 @@ struct Select00 : Select {
     }
 };
 
+// STUB: DeviceList's answer (the Device Folder, the bank, the Appraiser: place
+// list; the equip list, whose `kinds` is exactly {0}: place sockets) is not
+// written yet. Until then no list shows a weapon.
+std::optional<WeaponRow> DeviceList::weapon_row(const Engine&) const { return std::nullopt; }
+
 // ---------------------------------------------------------------------------
 // beNDMWStatusCtrlBaseEquip (update 8037FF8C) and its PowerSocket / MainSlot /
 // SubSlot windows (vtables 804EBE7C / 804EBDA8 / 804EBCD4): pick a slot, then
@@ -1125,6 +1130,12 @@ void SubWindowManager::clear_stage(Engine&) {
 std::optional<SubWindowManager::ShopRow> SubWindowManager::shop_row() const {
     if (!main_.running || !main_.window) return std::nullopt;
     return subwnd::sales_row(*main_.window);
+}
+
+std::optional<SubWindowManager::WeaponRow> SubWindowManager::weapon_row(const Engine& engine, int view_slot) const {
+    const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;
+    if (!program.running || !program.window) return std::nullopt;
+    return program.window->weapon_row(engine);
 }
 
 bool SubWindowManager::window_open() const {

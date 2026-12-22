@@ -41,6 +41,19 @@ struct SubWindowManager::Window {
 
     virtual ~Window() = default;
     virtual void update(Engine& engine) = 0;
+    // What the window answers to SubWindowManager::weapon_row: here its
+    // children's answer, the last one opened first. None once it closes: a
+    // REMOVE or a defeat puts only the top window into state 2 and the
+    // children follow later, so the test stands on the way down. A window
+    // that shows weapons itself overrides it (make_weapon_row) and tests its
+    // own state there; it reads through the const player_slot and find_child
+    // and changes nothing.
+    virtual std::optional<WeaponRow> weapon_row(const Engine& engine) const {
+        if (state >= 2) return std::nullopt;
+        for (auto child = children.rbegin(); child != children.rend(); ++child)
+            if (auto row = (*child)->weapon_row(engine)) return row;
+        return std::nullopt;
+    }
 
     void next_state(int value) {
         state = value;
@@ -75,8 +88,19 @@ struct SubWindowManager::Window {
             if (auto* found = dynamic_cast<T*>(child.get())) return found;
         return nullptr;
     }
+    template <class T> const T* find_child() const {
+        for (const auto& child : children)
+            if (const auto* found = dynamic_cast<const T*>(child.get())) return found;
+        return nullptr;
+    }
     GameSystem::PlayerSlot* player_slot(Engine& engine) const {
         auto* sys = engine.get<GameSystem>();
+        return sys ? &sys->players[std::size_t(std::clamp(player, 0, 3))] : nullptr;
+    }
+    // (Engine::get gives a non-const pointer even from a const engine: code that
+    // only looks takes this one.)
+    const GameSystem::PlayerSlot* player_slot(const Engine& engine) const {
+        const auto* sys = engine.get<GameSystem>();
         return sys ? &sys->players[std::size_t(std::clamp(player, 0, 3))] : nullptr;
     }
     // GAMERAM RECALCPLAYER / SUBWND UPDATE, ONPREVIEW, OFPREVIEW for the player.
@@ -283,6 +307,7 @@ struct SubWindowManager::Window {
 
 namespace subwnd {
 using Window = SubWindowManager::Window;
+using WeaponRow = SubWindowManager::WeaponRow;
 
 // beNDMWStatusTitle (8039108C): open once, then idle until closed.
 struct Title : Window {
@@ -465,8 +490,8 @@ struct DeviceList : Window {
 
     static constexpr const char* lines[12] = {"font000", "font001", "font002", "font003", "font004", "font005",
                                                "font006", "font007", "font008", "font009", "font010", "font011"};
-    const std::vector<ItemDevice>* folder(Engine& engine) const {
-        auto* p = player_slot(engine);
+    const std::vector<ItemDevice>* folder(const Engine& engine) const {
+        const auto* p = player_slot(engine);
         return p ? (bank ? &p->bank_devices : &p->devices) : nullptr;
     }
     static bool unknown(const ItemDevice& d) {
@@ -694,7 +719,49 @@ struct DeviceList : Window {
             next_state(1);
         }
     }
+    // The weapon under the cursor (subwnd.cpp).
+    std::optional<WeaponRow> weapon_row(const Engine& engine) const override;
 };
+
+// The answer of a window with a list to weapon_row, the one place that knows
+// its rules. `count` entries in the whole list; `page` (12 lines each) and
+// `line` on it, never a finished index: the cursor's -1 would give the page
+// before. A window whose lines still show the row before passes -1 as `line`.
+// `device_at(i)`, i from 0 to count - 1: `const ItemDevice*`, null for a gap.
+// 1. no weapon in the whole list (an unidentified one counts): no answer;
+// 2. no such line, or no such entry: not settled;
+// 3. a gap, another kind or an unidentified weapon: settled without a weapon;
+// 4. else the weapon; with 3 and 4 the records around it, the row's own and
+//    the unidentified one's never among them.
+template <class DeviceAt>
+std::optional<WeaponRow> make_weapon_row(WeaponRow::Place place, int player, int count, int page, int line, DeviceAt&& device_at) {
+    const auto type_0 = [&](int i) -> const ItemDevice* {
+        const ItemDevice* d = i >= 0 && i < count ? device_at(i) : nullptr;
+        return d && d->type == 0 ? d : nullptr;
+    };
+    const auto weapon = [&](int i) -> const ItemDevice* {
+        const ItemDevice* d = type_0(i);
+        return d && !DeviceList::unknown(*d) ? d : nullptr;
+    };
+    bool any = false;
+    for (int i = 0; i < count && !any; ++i) any = type_0(i) != nullptr;
+    if (!any) return std::nullopt;
+    WeaponRow row;
+    row.place = place;
+    row.player = player;
+    const int at = 12 * page + line;
+    if (page < 0 || line < 0 || line >= 12 || at >= count) return row;
+    row.settled = true;
+    if (const auto* d = weapon(at)) row.weapon = *d;
+    constexpr std::size_t most = 36; // (the preview keeps 40 packages: these, the row's own and a form)
+    for (int away = 1; away < count; ++away)
+        for (const int i : {at + away, at - away}) {
+            const auto* d = weapon(i);
+            if (!d || row.around.size() >= most || (row.weapon && row.weapon->record == d->record)) continue;
+            if (std::find(row.around.begin(), row.around.end(), d->record) == row.around.end()) row.around.push_back(d->record);
+        }
+    return row;
+}
 
 // Title00 (80391154): the dimmed background.
 struct Title00 : Title {
@@ -788,7 +855,8 @@ Window& add_quick_equip(Window& parent, Engine& engine, int device);
 
 // The shop programs 1 and 3..10 (subwnd_shop.cpp).
 std::unique_ptr<Window> make_shop_program(int program);
-// The buy list below `window`, if one is open (SubWindowManager::shop_row).
+// The buy list below `window`, if one is open (SubWindowManager::shop_row;
+// goes with it, ShopSales::weapon_row takes its place).
 std::optional<SubWindowManager::ShopRow> sales_row(const Window& window);
 
 // The folder page (beNDMWStatusCtrlFolder, subwnd_folder.cpp) and the skill
