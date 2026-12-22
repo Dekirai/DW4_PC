@@ -156,7 +156,7 @@ struct Scenario {
     std::uint64_t join_at = 0;
     // One more rebuild from the first state at or after this frame (0: none).
     std::uint64_t rebuild_from = 0;
-    // An online event's rates for the whole visit (its finds draw more).
+    // An online event's rates for the whole visit (event_play).
     BonusRates event{};
     std::array<PadSample, 4> pads(std::uint64_t frame) const {
         auto out = pads_at(frame);
@@ -175,7 +175,45 @@ struct Scenario {
     }
 };
 
+// Under an event the pads above are not enough (they defeat nobody): every 30
+// frames a wave of stag0101 (its Very Hard list has everything) comes again
+// and falls, with its EXP, and the Bits and X-Data on the ground come to
+// player 1. A function of the engine's state alone, so every run of the same
+// frame does the same.
+void event_play(Engine& engine) {
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* player = models ? models->player(0) : nullptr;
+    if (engine.online().bonus == BonusRates{} || !engine.load_end_frame() || !player || !player->node) return;
+    const auto generator = [&](std::string_view command) {
+        Packet packet;
+        packet.strings.emplace_back("GENE-14");
+        engine.messenger().send(engine, "GENERATER", std::nullopt, -1, command, packet);
+    };
+    switch (engine.frame() % 30) {
+    case 0:
+        for (auto& ram : models->rams())
+            if (ram->category == "ITEM") ram->generated = false;
+        generator("RESTART");
+        break;
+    case 10:
+        generator("STOP");
+        for (const auto& wave : engine.get<GeneraterManager>()->waves())
+            if (wave.name == "GENE-14")
+                for (const int member : wave.members)
+                    if (auto* enemy = models->find(wave.enemy, member); enemy && enemy->generated) {
+                        engine.get<GameSystem>()->experience_up(engine, 0, enemy->record);
+                        enemy->hp = 0;
+                        enemy->generated = false;
+                    }
+        break;
+    default:
+        for (auto& ram : models->rams())
+            if (ram->category == "ITEM" && ram->generated && ram->item_table == 1 && ram->node) ram->node->matrix = player->node->matrix;
+    }
+}
+
 void host_step(Engine& engine, const std::array<PadSample, 4>& pads) {
+    event_play(engine);
     engine.step(pads);
     if (!engine.held()) engine.traverse_scene();
 }
@@ -200,7 +238,7 @@ Engine& start(std::unique_ptr<Engine>& holder, const std::filesystem::path& data
     OnlineRules rules;
     rules.enabled = true;
     rules.present = std::uint8_t((1u << sc.players) - 1u);
-    rules.bonus = sc.event;
+    if (rules.bonus = sc.event; sc.event != BonusRates{}) sys->difficulty = 2;
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.request_stage(sc.stage);
@@ -284,6 +322,8 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
                       << xxh64(out.states[engine.frame()]) << std::dec << std::endl;
         }
     }
+    if (const auto& p = engine.get<GameSystem>()->players[0]; sc.event != BonusRates{})
+        soft(p.bits > 0 && p.xdata > 0 && p.stats.level > 1, sc.stage + ": the event's Bits, X-Data and EXP were paid");
     engine.set_online(OnlineRules{});
     return out;
 }
@@ -679,7 +719,7 @@ void run(const std::filesystem::path& data, Scenario sc) {
     run_trials(data, sc, straight, t, kept);
     for (const auto& [at, bytes] : kept) run_rebuild(data, sc, straight, at, bytes, t);
     run_classic(data, sc, straight);
-    std::cout << sc.stage << " x" << sc.players << ": load end " << straight.load_end << ", " << t.saved << " states (" << t.idempotent
+    std::cout << sc.stage << " x" << sc.players << (sc.event != BonusRates{} ? ", an event" : "") << ": load end " << straight.load_end << ", " << t.saved << " states (" << t.idempotent
               << " idempotent), " << t.trials << " trials (" << t.passed << " equal, " << t.skipped << " with a node made), " << t.rebuilds
               << " rebuilds; max " << t.bytes / 1024 << " KB, save " << (t.saved ? t.save_ms / t.saved : 0) << " ms, hash "
               << (t.saved ? t.hash_ms / t.saved : 0) << " ms, apply " << (t.saved ? t.apply_ms / t.saved : 0) << " ms; "
@@ -717,8 +757,8 @@ int main(int argc, char** argv) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
-                // The same under an online event: its finds draw more and are worth more, the EXP rises faster.
-                set.push_back({.stage = "dng101b1", .species = {"p_agumon", "p_vmon"}, .steps = 4000, .every = 97,
+                // Under an online event: finds that draw more, Bits and X-Data at a rate, more EXP.
+                set.push_back({.stage = "stag0101", .species = {"p_agumon", "p_vmon"}, .steps = 3000, .every = 61,
                                .event = {.exp = 300, .bits = 200, .drop = 1000, .xdata = 250, .color = {4000, 3000, 2000}, .mods = 8000, .mods_min = 2, .party = 50,
                                          .flags = BonusRates::weapons | BonusRates::armor}});
                 // (The rebuild of 3405: Dorumon's hit script runs 15 steps later, a chunk

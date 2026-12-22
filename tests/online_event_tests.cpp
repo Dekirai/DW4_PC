@@ -614,6 +614,19 @@ void checkpoint(Rig& rig) {
     engine.set_bonus_rates({.exp = 1000, .color = {0, 0, 0, 0, 10000}, .flags = kWeapons});
     engine.apply_tick_state(state);
     check(engine.online().bonus == event && run() == first, "a rolled back event run repeats itself, find for find");
+    // The last check of the rig: a refused state leaves the engine half applied.
+    auto* item = rig.kill(kFirst, 1500, 0, event);
+    check(item && item->item_bits_rate == 150, "Bits lie there");
+    for (const int rate : {99, 1001}) {
+        item->item_bits_rate = std::uint16_t(rate);
+        bool refused = false;
+        try {
+            engine.apply_tick_state(engine.save_tick_state());
+        } catch (const TickStateError&) {
+            refused = true;
+        }
+        check(refused, "a drop's rate out of range is refused in a state");
+    }
 }
 } // namespace
 
