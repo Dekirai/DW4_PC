@@ -2,7 +2,7 @@
 
 Everything developer-facing about DW4_PC: what the port is technically, the
 repository layout, building and testing on Windows, the validation rules, the
-test-run switches and the online server. Players find their guide in
+test-run switches and the online client. Players find their guide in
 [PLAYER_GUIDE.md](PLAYER_GUIDE.md); the landing page is the
 [README](../README.md).
 
@@ -141,12 +141,11 @@ quicksand and slippery floors; many smaller managers are still missing. See
 | `include/dw4`, `src` | `dw4_core`: IGB documents, packages and resources, textures, meshes, skinning, Enbaya animation, Lua 4 bytecode, pads and motion primitives |
 | `include/dw4/engine`, `src/engine` | `dw4_engine`: frame step, messenger and demo manager, Lua host, scene graph, and the reconstructed managers (stage loader, scene/layer/camera, model control, actions, text, menus, title, character select, floor mats, collision) |
 | `src/game` | `dw4_game`: SDL3 window, OpenGL renderer, input mapping, settings and the F1 menu, the save store and GC save import, online sessions, Discord Rich Presence, name tags, achievements |
-| `server/DW4Online` | The online backend (ASP.NET Core + MariaDB: accounts, online character, cloud save, achievements, the online world, relay, website), its tests and deployment kit; built with `dotnet`, separate from the CMake build |
-| `tools` | `dw4_inspect` (IGB inspection), `dw4_catalog` (logical resource catalog), `dw4_texpack` (texture export for pack authors), `remaster/` (4x upscaling pipeline for texture packs), `verify_game.py` (read-only game identification), `flicker.py` and `blend_report.py` (presentation dumps), `online_test/` (the local online stack) |
-| `tests` | Asset-free tests for the core formats and tools |
+| `tools` | `dw4_inspect` (IGB inspection), `dw4_catalog` (logical resource catalog), `dw4_texpack` (texture export for pack authors), `remaster/` (4x upscaling pipeline for texture packs), `verify_game.py` (read-only game identification), `flicker.py` and `blend_report.py` (presentation dumps), `online/` (the generators and checks of the data shared with the online server) |
+| `tests` | Asset-free tests for the core formats, the engine, the online client and the tools |
 | `cmake` | CMake includes of the root CMakeLists.txt: `third_party.cmake` (the pinned FetchContent sources, one list for the PC and the Android build), `copy_lang.cmake` (the language packs next to the PC program), `trim_build_paths.cmake` (no build-machine path in the binaries) and `android.cmake` (its Android path) |
 | `android`, `src/android`, `tools/android` | The Android port in progress (AYN Thor): the Gradle wrapper around the root CMakeLists.txt, which builds the game itself as `libmain.so` into the APK, phase A's device probe (`src/android`) and the programs and scripts for `adb shell` runs on a device (`tools/android`, e.g. gles_check); see [ANDROID.md](ANDROID.md) |
-| `data` | Committed data that is not game data (language pack manifests and picture hashes, online definitions) |
+| `data` | Committed data that is not game data (language pack manifests and picture hashes; `data/online`: the online definitions and golden vectors that the client and the server share) |
 | `docs` | Format and module notes; `docs/research` keeps the reverse-engineering notes (DOL addresses, recovered behavior) |
 
 The engine design is described in [ARCHITECTURE.md](ARCHITECTURE.md), the
@@ -201,6 +200,7 @@ CMake options:
 | `DW4_BUILD_APP` | Build the game runtime (SDL3 / OpenGL / ImGui); default ON on Windows |
 | `DW4_STATIC_RUNTIME` | Link the C++ runtime statically (default ON): a clean Windows needs no Visual C++ redistributable |
 | `DW4_ONLINE_DEV` | Online client development build (the loopback test server allowed, see [Online development](#online-development)) |
+| `DW4_ONLINE_SCENARIOS` | A folder of online test scripts that the ctest `online_script` loads, too (default: none) |
 | `DW4_GAME_CONSOLE` | `dw4_game` as a console program (default at a build folder's first configure: ON with `DW4_ONLINE_DEV`, else OFF: a Windows program without a console window) |
 | `DW4_ONLINE_PINS`, `DW4_ONLINE_PINS_FILE`, `DW4_ONLINE_REQUIRE_PINS` | The server's certificate pins (see [Release builds](#release-builds-and-the-server-pins)) |
 | `DW4_TEST_DATA` | Game data for the tests that need it (skipped without) |
@@ -252,7 +252,8 @@ The native source port is the active local validation scope:
   byte for byte, docs/L10N_PS2.md 8; `scripts/release.ps1` sets it).
 - **Game checks:** hidden `--smoke-test` runs with screenshots, the automated
   story runs and the determinism references below.
-- **Server:** `dotnet test` (see [Online server](#online-server-dw4online)).
+- **Online:** the client's tests need no server (see
+  [Online development](#online-development)).
 
 ## Test runs
 
@@ -761,10 +762,8 @@ yours to choose.
 
 ### The website's game data (`--export-web`)
 
-`dw4_game.exe --data <game data> --export-web <folder>` (or
-`scripts\export_web.ps1 -Out <folder>`, which runs it, checks the manifest, opens the preview and zips the
-folder) writes what the DW4Online website's profile shows, from your own copy of the game, for your own
-server (server `deploy/DEPLOY.md` 9.8); it never goes into the repository or a release:
+`dw4_game.exe --data <game data> --export-web <folder>` writes the pictures and tables that a profile on the
+project's website shows, from your own copy of the game; they never go into the repository or a release:
 
 - `art/forms/<model>.png`: the 16 faces, 64x64, cut from the 4x4 grid of `charaicon.png` (stagis10's
   `usa_pack.igb`, else stagis12's) in the order agumon, vmon, girumon, dorumon, angelr, alpha, beelzeb,
@@ -782,7 +781,7 @@ server (server `deploy/DEPLOY.md` 9.8); it never goes into the repository or a r
   table of stagis11's `aus_pack.igb`, each beDataBase group as it is (`char`, `short`, `int`, `float`, `bool`
   as the raw byte, `string`); a 7-bit ASCII cell byte for byte, any other through the game's text decoding
   (device names keep their leading icon glyph);
-- `data/stat_check.bin` and `data/stat_check.json`: the status values' reference (WEB_PROFILE 4.1): 1,024
+- `data/stat_check.bin` and `data/stat_check.json`: the status values' reference: 1,024
   records made by a fixed-seed generator (every form as current, the level bands' edges, boosts 0 / typical /
   huge / negative, every device record of the four tables in each role (W1, Board, Core, a power pocket, a
   main pocket: the first pass of each role keeps every record in place; the generator reads the roles back
@@ -792,9 +791,9 @@ server (server `deploy/DEPLOY.md` 9.8); it never goes into the repository or a r
   thresholds), encoded with `save::encode`, and what the game's own `GameSystem::apply_record` /
   `recalc_player` computed for each on a headless `Engine` with the tables of dng101b1's `usa_pack.igb`: HP, MP,
   the maxima, the stats, the resistances, NEXTEXP, WAZALIST, and for every reached form `form_stats` and the
-  WAZALIST it has at its own level without equipment (`src/game/web_stat_check.cpp`, about 1 s). The server
-  replays its port over them at start and shows the values only on a complete match;
-- `preview.html`, a local contact sheet (not for the server), and last `manifest.json` (format 1, the
+  WAZALIST it has at its own level without equipment (`src/game/web_stat_check.cpp`, about 1 s). Another
+  implementation of these formulas can be checked against them;
+- `preview.html`, a local contact sheet, and last `manifest.json` (format 1, the
   exporter, `exportedAt`, the `dataHash` clients send, the tables, every file's key, size, SHA-256 and
   picture size).
 
@@ -1038,69 +1037,60 @@ icon under two masks. Change the script, never the generated files.
 
 ## Online development
 
-```bat
-powershell -ExecutionPolicy Bypass -File scripts\online-dev.ps1
-```
+A development client is a build with `-DDW4_ONLINE_DEV=ON` in a build folder of
+its own (for example `build\OnlineDev`). Only such a build takes a server from
+the environment: `DW4_ONLINE_SERVER=127.0.0.1:<port>`, a loopback address and
+nothing else, and `DW4_ONLINE_PIN=<pin>`, the base64 SHA-256 of the public key
+in that server's certificate. A release build ignores both and knows the
+project's server only. The test server such a client plays against, and the
+scenarios with several real clients, lie with the server's project.
 
-starts a private database and the DW4Online server on 127.0.0.1 (nothing
-leaves the PC), builds a development client (`build\OnlineDev`, needs
-`DW4_ONLINE_DEV`) the first time, and opens two game windows that both press
-Play; closing both windows stops the server. `-Data` names the game data
-(default: the `[data]` path of `build\Game\settings.ini`), `-Card` a card
-folder whose saves both start with; `-Hidden` / `-Frames` run both clients
-without windows, `-GameExe` / `-NoBuild` use an existing client. It needs
-Python 3, the .NET SDK and MariaDB binaries (XAMPP's); the full stack is
-`tools/online_test/run.py` (`--android-client b --adb ADB --adb-serial SERIAL` plays a game scenario's client `b`
-on an Android device through `adb`: a debuggable `DW4_ONLINE_DEV` APK, the test server through `adb reverse`;
-on an emulator a client's `"android_lifecycle"` steps send the app to the background mid-run, scenario `A51b`;
-docs/ANDROID.md "Mixed PC / Android sessions"). The seamless online co-op's design is
-[SEAMLESS.md](SEAMLESS.md) (section 19 for the world without rooms). Where
-an arrival lands is 19.7: the arrival prompt and who arrives with whom
-(decision 43), and the visibility rules the relay applies on every path
-(decisions 48 and 49: a *New instance* chosen *Private*, or a remembered
-*Private* default without an answer, is never another player's co-arrival,
-never joins a starting instance and never takes the automatic join without
-a prompt, `RoomHub.ChoiceAdmits` / `AdmittedStarting` / `AdmittedAutoJoin`;
-*Friends* only a friend host's; one stage group passing one barrier and
-travel inside an instance stay together whatever the visibility). The
-host's grace and the absence debt that bounds a host whose link keeps
-dropping (`Relay:LagLeaveSeconds` + `World:HostGraceSeconds`) are 19.6.7;
-the scenarios of `run.py` are listed in 19.24.
+This repository tests the client without a server:
 
-The Android app reaches the same loopback stack from the emulator (or a
-device) through `adb reverse` of the stack's HTTPS and relay ports: an APK
-built with `-Pdw4.onlineDev=true` (a `DW4_ONLINE_DEV` build) takes
+- the online tests of CTest (`tests/online_*.cpp`, `tests/chat_tests.cpp` and
+  others). `tests/online_fake_hub.hpp` stands in for the relay, and the golden
+  vectors in the tests and in `data/online` hold the bytes both sides must agree
+  on;
+- the ctest `online_script` checks the language of the scripted online runs
+  (`src/game/online_script.hpp`), which drive real clients in a test run;
+- a LAN session needs no server and runs the same lockstep: two copies on one
+  PC, `--host --players 2` and `--join 127.0.0.1`
+  ([PLAYER_GUIDE.md](PLAYER_GUIDE.md#lan-and-direct-play)).
+
+The design of the seamless online co-op is [SEAMLESS.md](SEAMLESS.md) (section
+19 for the world without rooms): 19.7 the arrival prompt and who arrives with
+whom, 19.6.7 what the others see when a host's connection drops.
+
+The Android app reaches a loopback server of the PC from the emulator (or a
+device) through `adb reverse` of its HTTPS and relay ports: an APK built with
+`-Pdw4.onlineDev=true` (a `DW4_ONLINE_DEV` build) takes
 `--env DW4_ONLINE_SERVER=127.0.0.1:<port>` and `--env DW4_ONLINE_PIN=<pin>`
-in a test run's `dw4args`; its HTTPS goes through the platform's
+in a test run's `dw4args`. Its HTTPS goes through the platform's
 `javax.net.ssl` with the same pinning rules, its relay link is the same TCP
 code ([ANDROID.md](ANDROID.md), "The online transport").
 
 ## Online server (DW4Online)
 
-`server/DW4Online` is the backend: one ASP.NET Core (.NET 10) service with
-MariaDB that holds the accounts (open registration with rate limits, optional
-e-mail, one-time recovery codes, admin resets), the online character and its
-story, one private cloud backup of the local save per account (the latest and
-five earlier revisions), the online achievements (only online play counts;
-cheats, rebalancing and loaded save states never, randomizer runs as their own
-category, speedrun times in in-game time without loading), friends and
-blocks, the world (the instances, their history and the staff's moderation),
-the TCP relay with one-time HMAC tickets (its port is set in
-`appsettings.json`) and the website
-(accounts, friends, profiles, achievements with their rarity, the instances,
-admin, privacy page). Its tests run on loopback.
+DW4Online, the project's server (accounts, the online character, the relay,
+the website), is developed as a separate project that is not public. This
+repository builds, tests and releases the game without it, and it owns what
+both sides must agree on:
 
-```bat
-cd server\DW4Online
-dotnet build DW4Online.slnx
-dotnet test tests\DW4Online.Tests
-```
+- the online protocol: `kOnlineProtocol` in `src/game/online_run.hpp`
+  and [SEAMLESS.md](SEAMLESS.md) 6 with its appendices;
+- the shared data in `data/online`. A file there is changed here first, with its
+  generator in `tools/online` where it has one, and the server takes the new
+  file over ([The contract with the server](#the-contract-with-the-server));
+- the golden vectors in `tests/` and `data/online`: a change of the bytes shows
+  as a failed test.
 
-The integration tests need a private MariaDB (`scripts\local-db.ps1`), the
-end-to-end tests `scripts\e2e.ps1`. Building, configuration, the deployment
-kit for a Windows server (Windows service, TLS, backups, updates) and the API
-are described in [server/DW4Online/README.md](../server/DW4Online/README.md)
-and [server/DW4Online/deploy/DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md).
+A change of the messages, or of what a tick of a shared session computes, raises
+the online protocol. A game whose protocol the server does not admit says
+"Update required", so such a change is released only together with a server that
+knows it ([RELEASE.md](RELEASE.md)).
+
+Comments and older notes also name design notes that are not in `docs/`: they
+lie with the server's project.
 
 ## The contract with the server
 
@@ -1144,11 +1134,13 @@ the manifest take either side and write both anew.
 ## Release builds and the server pins
 
 Player builds connect only to the project's server and take its certificate
-pins from the build (`local/online_pins.txt` or `-DDW4_ONLINE_PINS`,
-[DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md) 6.4); a build without them
-refuses the server ("Online play is not available in this build yet"). The
-Android app's native build is the same root `CMakeLists.txt`, so an APK takes
-the pins the same way from the checkout that builds it. Release
+pins from the build: `local/online_pins.txt` (not in Git; one base64 SHA-256 of
+the server's public key per line, the key in use first, then the spare, `#`
+starts a comment) or `-DDW4_ONLINE_PINS="<in use>,<spare>"`. The pins come from
+whoever runs the server. A build without them refuses the server ("Online play
+is not available in this build yet"). The Android app's native build is the
+same root `CMakeLists.txt`, so an APK takes the pins the same way from the
+checkout that builds it. Release
 packages are meant to be configured with `-DDW4_ONLINE_REQUIRE_PINS=ON`, which
 makes missing pins a configure error (`build.ps1` has no switch for it; pass it
 to CMake). A build from the public source therefore plays offline and over LAN
@@ -1170,11 +1162,10 @@ make no PDB; a build with one (RelWithDebInfo) names the PDB's absolute path.
 
 ## Release packages
 
-The game's release zip is `DW4_PC-<version>-windows-x64.zip`; the release
-number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
-the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7, 0.2.8, 0.2.9, 0.2.10, 0.3.0), the game's own version
-stays the CMake project version (0.46.0, 0.47.0, 0.48.0, 0.49.0, 0.50.0, 0.51.0,
-0.51.1, 0.52.0, 0.53.0, 0.54.0, 0.55.0).
+The game's release zip is `DW4_PC-<release>-windows-x64.zip`. The release
+number is `DW4_PC_RELEASE` in `CMakeLists.txt`, the game's own version the CMake
+project version beside it; the table in [RELEASE.md](RELEASE.md) lists both for
+every release.
 `cmake --install` produces exactly its layout:
 
 | Path | From |
@@ -1221,7 +1212,7 @@ exactly the pins of their source. Only then it
 writes `-OutputDirectory` (default `dist`)`\DW4_PC-<version>-windows-x64.zip`
 (the files at its root, `/` separators) and `<zip>.sha256` (`sha256sum -c`
 reads it) and lists the zip's content and the pins with their source (public
-values: compare them with `deploy/print-pins.ps1`). It refuses a checkout with changes to
+values: compare them with the ones the server's operator gave you). It refuses a checkout with changes to
 tracked files (`-AllowDirty`) and an existing zip (`-Force`); `-CMakeArgs`
 passes more configure options (for example `FETCHCONTENT_SOURCE_DIR_*` to
 build without downloads), `-Jobs N` the build's parallel jobs.
@@ -1230,7 +1221,7 @@ Since 0.2.2 (its signed draft; 0.2.3 is the first published release made this
 way) a release is made by `scripts\release.ps1`
 ([RELEASE.md](RELEASE.md)): it calls `package_windows.ps1` for this zip (the
 same layout and content rules, with the release's commit compiled in) and
-builds the Android APK and the server zip from the same commit.
+builds the Android APK from the same commit.
 
 ## Further documentation
 
@@ -1243,6 +1234,6 @@ builds the Android APK and the server zip from the same commit.
 | [SAVES.md](SAVES.md) | Save files, card states, GC save import, the character record |
 | [TEXTURES.md](TEXTURES.md) | Texture decoding, graphics options, texture pack format 2, `dw4_texpack` |
 | [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
-| [SEAMLESS.md](SEAMLESS.md) | The online co-op design |
+| [SEAMLESS.md](SEAMLESS.md) | The online co-op design: the client and the protocol |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |
 | [research/](research/) | Reverse-engineering notes (DOL addresses, recovered behavior) |
