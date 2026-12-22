@@ -64,6 +64,14 @@ ItemDevice roll_item_device(int table, int record, int level);
 // the placeholder records stay as rolled. One draw where a colour is on offer,
 // one more for the value of a hit; one for the Mods, one more for their number.
 void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
+// The same for the extra weapon of a boss (BonusRates::boss, boss_reward.hpp),
+// right after its own roll. Its colour is certain: the highest one in reach
+// that is not above rates.boss. Here a colour out of reach does step down, and
+// blue is always in reach. Then the Mods, as above; the colours' chances
+// (BonusRates::color) and their flags do not count. The better value and the
+// higher number of Mods stay. One draw for the value, one for a chance of Mods,
+// one more for their number. Does nothing with rates.boss 0.
+void add_boss_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
 // 803B07E0: the name color of a device by its value (grey for chips and the
 // placeholder records).
 Vec3f device_color(const ItemDevice& device);
@@ -1718,6 +1726,23 @@ private:
     int spawn(Engine& engine, GeneRam& ram, int count);
     void refresh(Engine& engine, GeneRam& ram, bool last_pass = false);
     void drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
+    // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online
+    // only): called by refresh() right after every drop() with the same
+    // arguments, before the fallen member is forgotten. Pays when
+    // find_boss_reward has a row for the stage, ram.enemy_name and the
+    // difficulty, its trigger is met (`last`; for a first chest ram.enemies
+    // still holds the whole wave) and the visit has not paid yet: no
+    // generator of this family in the stage has cleared a wave (GeneRam::clears,
+    // part of the tick state; no new state).
+    //
+    // One weapon for each joined player, in slot order, tied to nobody. For
+    // each: FIND_SPACE "g_000weapon" (none free: one log line "boss weapon:
+    // no free item", stop, no draw), one draw % kWeaponLines for the line,
+    // GENERATE {boss_weapon_record(line, grade), 3} (its own three draws),
+    // add_boss_bonus, the log line "boss weapon #<record> +<value> Mods
+    // <rank> (<family>)". The record is never swapped by the randomizer.
+    // Without a payment nothing is drawn.
+    void boss_reward(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
     void forget(GeneRam& ram, std::size_t member);
     void start_work(Engine& engine, GeneRam& ram, int live_players);
     void sweep(Engine& engine);
