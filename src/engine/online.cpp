@@ -163,6 +163,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_TEXTURE_PACK", "DW4_WIDESCREEN", "DW4_WINDOW",
         // the comfort update's pictures in a test run (comfort_options.hpp's table: this machine's HUD and text lines only)
         "DW4_CHARGE_BAR", "DW4_WEAPON_WINDOW", "DW4_STAT_ICONS", "DW4_ITEM_NEEDS", "DW4_TEAM_ARROWS",
+        // the lobby fast travel in a test run (lobby_travel.hpp: a window in the member's own private lobby, never in a
+        // step others compute)
+        "DW4_LOBBY_TRAVEL",
         // --export-web's source probe (web_export.cpp; a tool mode that writes files and ends before a game starts)
         "DW4_WEB_EXPORT_PROBE",
         // a test run's Graphics options and texture streaming switches (graphics_options.hpp, gl_renderer.cpp:

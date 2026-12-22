@@ -199,6 +199,16 @@ void pictures_follow_bindings() {
     check(prompt_face(PadFamily::gamecube, s, PromptControl::menu).key == "F1", "GC pad: F1 opens the menu");
     check(face(PadFamily::xbox_one, PromptControl::stick, s) == Face::left_stick, "stick");
     check(face(PadFamily::gamecube, PromptControl::c_stick, s) == Face::c_stick, "GC C-stick");
+    // The lobby's fast travel (0.3.1): the D-pad's lower arm on every pad, the bound key on the keyboard.
+    for (const auto family : {PadFamily::xbox_one, PadFamily::xbox360, PadFamily::ps5, PadFamily::ps4, PadFamily::switch_pro, PadFamily::switch2_pro, PadFamily::wiiu_pro, PadFamily::gamecube})
+        check(face(family, PromptControl::dpad_down, s) == Face::dpad_down, "D-pad down");
+    check(std::string_view(prompt_control_token(PromptControl::dpad_down)) == "DDOWN", "its token in texts");
+    check(prompt_face(PadFamily::keyboard, s, PromptControl::dpad_down).key == "Down", "keyboard D-pad down: the arrow key");
+    Settings elsewhere;
+    elsewhere.pad[std::size_t(PadKey::dpad_down)] = {{{PadInput::Kind::button, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}}};
+    elsewhere.keys[std::size_t(PadKey::dpad_down)] = {SDL_SCANCODE_J};
+    check(face(PadFamily::xbox_one, PromptControl::dpad_down, elsewhere) == Face::rb && prompt_face(PadFamily::keyboard, elsewhere, PromptControl::dpad_down).key == "J",
+          "D-pad down bound to something else: its picture");
     // A rebinding changes the picture: A on EAST (the user's own a=b).
     Settings rebound;
     rebound.pad[std::size_t(PadKey::a)] = {{{PadInput::Kind::button, SDL_GAMEPAD_BUTTON_EAST}}};

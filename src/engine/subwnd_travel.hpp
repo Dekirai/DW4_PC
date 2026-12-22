@@ -42,5 +42,9 @@ struct TravelPick {
 TravelPick travel_players_pick(Engine& engine, int line);
 // The message window's text on that page, empty for none.
 std::string travel_players_message(const Engine& engine);
+// After a pick that said `wait`: the server took the request. The window
+// closes then, with nothing chosen (the server moves the player, and only
+// out of a free lobby).
+bool travel_players_accepted(const Engine& engine);
 
 } // namespace dw4::engine::subwnd

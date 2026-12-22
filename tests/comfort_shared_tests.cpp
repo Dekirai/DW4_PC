@@ -172,9 +172,10 @@ void travel_rules() {
               !travel_refusal(true, false, true, false).empty() && !travel_refusal(false, false, true, true).empty(),
           "grey on LAN, outside the lobby, in the Commander Room, switched off");
     PromptFace face;
-    check(travel_hint(face).find("F1") != std::string::npos, "no key for the button: the menu's row");
+    check(travel_hint(face, true).find("F1 > General") != std::string::npos && travel_hint(face, false).find("F1 > Settings") != std::string::npos,
+          "no key for the button: the menu's row, by the menu's own page name");
     face.key = "Down";
-    check(travel_hint(face).find("{DDOWN}") == 0, "a key: the button");
+    check(travel_hint(face, false).find("{DDOWN}") == 0, "a key: the button");
 }
 
 } // namespace

@@ -245,11 +245,6 @@ if(BUILD_TESTING)
   target_include_directories(dw4_hud_next_level_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_next_level_tests PRIVATE dw4_engine)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
-  # The lobby fast travel (0.3.1): its numbers; with DW4_TEST_DATA every
-  # place in every story state.
-  add_executable(dw4_lobby_travel_tests tests/lobby_travel_tests.cpp)
-  target_link_libraries(dw4_lobby_travel_tests PRIVATE dw4_engine)
-  add_test(NAME lobby_travel COMMAND dw4_lobby_travel_tests "${DW4_TEST_DATA}")
   # The comfort update (0.3.1), one program per part, each without a window.
   # With DW4_TEST_DATA the icons' needs are held against the simulation's own
   # rule, and "observe" plays with and without all of the parts (the same
@@ -280,6 +275,10 @@ if(BUILD_TESTING)
   target_include_directories(dw4_comfort_observe_tests PRIVATE src/game)
   target_link_libraries(dw4_comfort_observe_tests PRIVATE dw4_engine)
   add_test(NAME comfort_observe COMMAND dw4_comfort_observe_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_comfort_players_tests tests/comfort_players_tests.cpp src/game/travel_players.cpp)
+  target_include_directories(dw4_comfort_players_tests PRIVATE src/game src/engine)
+  target_link_libraries(dw4_comfort_players_tests PRIVATE dw4_engine dw4_online)
+  add_test(NAME comfort_players COMMAND dw4_comfort_players_tests)
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
   add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
@@ -591,6 +590,17 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
+    # The lobby fast travel (0.3.1): its numbers; with DW4_TEST_DATA every
+    # place in every story state, the arrivals, the button and the window by
+    # pad, save states and couch co-op (one test per section: "places" and
+    # "arrive" load many stages).
+    add_executable(dw4_lobby_travel_tests tests/lobby_travel_tests.cpp src/game/test_path.cpp src/game/overhead_labels.cpp
+      src/game/presence_data.cpp)
+    target_include_directories(dw4_lobby_travel_tests PRIVATE src/game)
+    target_link_libraries(dw4_lobby_travel_tests PRIVATE dw4_engine SDL3::SDL3)
+    foreach(section rules places arrive buttons window states couch)
+      add_test(NAME lobby_travel_${section} COMMAND dw4_lobby_travel_tests "${DW4_TEST_DATA}" ${section})
+    endforeach()
     # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,
     # the locks, the question before a running game ends, the requests, each
     # phase's lines and the trace lines test runs wait for.

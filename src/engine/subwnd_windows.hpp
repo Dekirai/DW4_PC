@@ -240,6 +240,29 @@ struct SubWindowManager::Window {
             engine.messenger().send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
         }
     }
+    // 8037E7A8 / 8037E8C8: a list's page turns with left / right, not while
+    // the stick holds up or down.
+    bool turn_list_page(Engine& engine, int& page, int pages, bool right) const {
+        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))]; // (the window owner, or the leader for a leaving one: 6.5)
+        const std::uint32_t stick = pad.left_directions.trigger | pad.left_directions.repeat;
+        const std::uint32_t buttons = pad.buttons.trigger | pad.buttons.repeat;
+        const bool pressed = right ? (stick & pad_direction::positive_x) || (buttons & pad_button::right)
+                                   : (stick & pad_direction::negative_x) || (buttons & pad_button::left);
+        const bool vertical = (pad.left_directions.held & (pad_direction::positive_y | pad_direction::negative_y)) != 0;
+        if (!pressed || vertical) return false;
+        if (right) {
+            if (page >= pages - 1) return false;
+            ++page;
+            model(engine, "i_stcursorright", 0, page == pages - 1 ? "SQ_MOVEEND" : "SQ_MOVENEXT");
+            model(engine, "i_stcursorleft", 0, "SQ_SELECT");
+        } else {
+            if (page <= 0) return false;
+            --page;
+            model(engine, "i_stcursorleft", 0, page ? "SQ_MOVENEXT" : "SQ_MOVEEND");
+            model(engine, "i_stcursorright", 0, "SQ_SELECT");
+        }
+        return true;
+    }
     // The common close states 2 / 3 (8039108C).
     bool close_states(Engine& engine) {
         if (state == 2) {
@@ -534,29 +557,7 @@ struct DeviceList : Window {
             switch_line(engine, "STWINFONT29", "font000", shown);
         }
     }
-    // 8037E7A8 / 8037E8C8: the page turns with left / right, not while the
-    // stick holds up or down.
-    bool turn(Engine& engine, bool right) {
-        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))]; // (the window owner, or the leader for a leaving one: 6.5)
-        const std::uint32_t stick = pad.left_directions.trigger | pad.left_directions.repeat;
-        const std::uint32_t buttons = pad.buttons.trigger | pad.buttons.repeat;
-        const bool pressed = right ? (stick & pad_direction::positive_x) || (buttons & pad_button::right)
-                                   : (stick & pad_direction::negative_x) || (buttons & pad_button::left);
-        const bool vertical = (pad.left_directions.held & (pad_direction::positive_y | pad_direction::negative_y)) != 0;
-        if (!pressed || vertical) return false;
-        if (right) {
-            if (page >= pages - 1) return false;
-            ++page;
-            model(engine, "i_stcursorright", 0, page == pages - 1 ? "SQ_MOVEEND" : "SQ_MOVENEXT");
-            model(engine, "i_stcursorleft", 0, "SQ_SELECT");
-        } else {
-            if (page <= 0) return false;
-            --page;
-            model(engine, "i_stcursorleft", 0, page ? "SQ_MOVENEXT" : "SQ_MOVEEND");
-            model(engine, "i_stcursorright", 0, "SQ_SELECT");
-        }
-        return true;
-    }
+    bool turn(Engine& engine, bool right) { return turn_list_page(engine, page, pages, right); }
     // START > Folder only. Read the owner's ordinary pad so LAN, online
     // and replay all mark the same copy, including after a page turn.
     bool take_favorite(Engine& engine) {

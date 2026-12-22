@@ -171,10 +171,19 @@ save stays the original GCI bytes):
 | --- | --- |
 | `randomizer.ini`, `randomizer_<UNIQUE>_spoiler.txt` | the randomizer's bond per character ("Randomizer bond" below), beside the save |
 | `saves/profile.dat` (next to the program) | the local achievements and their counters (text, written through `.tmp` with a `.bak`); offline unlocks stay on this PC |
-| `saves/states/state<N>.dw4state` | save states (snapshot at the stage load plus the input since) |
+| `saves/states/state<N>.dw4state` | save states (snapshot at the stage load plus the input since; its version below) |
 | `saves/backups/` (beside the save) | the copy taken before a GC save import, and before a cloud backup download replaces the save |
 | `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |
 | `saves/online/<account>.token` | a remembered online login (DPAPI, this Windows user only) |
+
+A save state file is version 2, as in 0.3.0. 0.3.1 writes version 3 only for
+what 0.3.0 could not replay: its log holds a step with the lobby fast travel's
+permission (step flag bit 4: the switch on, a lobby stage, not LAN, D-pad Down
+held by anyone, also as the cursor of a window), or its snapshot's arrival
+point is 100 or more (the stage was entered by a travel into another area).
+0.3.0 refuses version 3, 0.3.1 reads both, and after the next ordinary stage
+change the files are version 2 again. The arrival point is 100 + the place's id
+(`lobby_travel.cpp`): the ids are part of the format and never used twice.
 
 ### Online character and cloud backup (server)
 

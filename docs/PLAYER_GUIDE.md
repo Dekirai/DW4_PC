@@ -122,7 +122,7 @@ online session).
 
 | Tab | What is in it |
 | --- | --- |
-| **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, sound (master volume, music, effects and voices, movies), name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
+| **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), lobby fast travel, display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, sound (master volume, music, effects and voices, movies), name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
@@ -368,6 +368,29 @@ the moment. If no other weapon is ready, the window says so. The game does not
 wait for the window. In couch co-op every player has a window of their own;
 online and on LAN you see only yours. *Weapon window when switching* (F1 >
 Settings, on Android F1 > Display; `[hud] weapon_window`) turns it off.
+
+**Fast travel in the lobby.** In the Terminal Area, the Central Area and the
+Shop Area, tap **D-pad Down** (default keyboard **Down Arrow**) while standing
+or walking, with no other button held. A window lists the places of the lobby,
+one page per area: Up and Down choose, Left and Right change the area, A goes
+there, B closes. Places the story has not opened yet are not listed. A place in
+another area loads that area first. In couch co-op any player can open the
+window and everybody travels along; it is refused while someone is in a quick
+panel or a scene. Fast travel is not available in the Commander Room, in the
+corridor of the emergency consoles, in dungeons or in a LAN game. *Lobby fast
+travel* (F1 > Settings, on Android F1 > General; `[gameplay] lobby_travel`)
+turns it off, and *Open fast travel* beside it opens the window without the
+button.
+
+Online the window has one more page, **Players**: your party and the friends who
+are in the same area of the lobby as you, up to twelve names. Press A on someone
+in your own area and you stand beside them. On a party member in another area
+the game asks the server and takes you there, as `/goto name` does, with the
+same rules: early in the story you can't always go straight to another area, and
+there are a few seconds between two tries. If the server says no, the window
+shows why and stays open. A grey name can't be reached now, for example because
+that player is out in a field or has a window open. Friends outside your party
+are listed only in your own area.
 
 **Bindings.** F1 > Controls edits the keyboard and controller bindings, up to
 three inputs per control. In settings.ini, `[keyboard]` holds up to three key
@@ -760,7 +783,10 @@ are off in online sessions. A state saved with another version of the game
 may replay differently in this one (0.2.3 changed how the game computes its
 math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
-state plays on from where the replay ended.
+state plays on from where the replay ended. A state made in a part of the lobby
+where you pressed D-pad Down (also in a window), or into which you came by
+[fast travel](#controls), needs 0.3.1 or later. Every other state of 0.3.1 also
+loads in 0.3.0.
 
 **Cloud backup.** F1 > Saves > *Cloud backup (online account)* keeps your
 local save (slot A) on your online account: log in (or use a remembered
@@ -1358,7 +1384,9 @@ other answer for these cases.
 
 `/goto name` takes you to any member of your party who is in another area,
 like following them, and puts you right where they stand; not when you are
-already in the same area.
+already in the same area. In the lobby the page *Players* of the
+[fast travel](#controls) window does it without typing, and it also brings you
+to someone in the same area.
 
 The **Party** page (on the PC the Party section of F1 > Online, in
 Android's menu F1 > Online > Party, on the AYN Thor's lower screen the Party
@@ -1838,7 +1866,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[menu]` | `pause` (pause while the menu is open), `pause_unfocused` (pause while another window is in front; default `false`) |
 | `[screen2]` | `overlay` (the second screen's panels over the game), `tab` (`status`, `online`); see [Display and graphics](#display-and-graphics) |
 | `[preferences]` | `skip_intro` (boot straight to the title), `language` (`en` or a language pack's code) |
-| `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
+| `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
 | `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |

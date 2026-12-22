@@ -646,6 +646,17 @@ switch on. ctest `comfort_*` holds the rules.
   press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
+**Lobby fast travel** (`dw4/engine/lobby_travel.hpp`, the window
+`subwnd_travel.cpp`, the page *Players* `subwnd_travel_players.cpp` with
+`travel_players.hpp`; `DW4_LOBBY_TRAVEL=1`): the places, their story rules and
+four spots each stand in one table in `lobby_travel.cpp`. With an empty table
+`travel::offered()` is false: the button does nothing, and the menus and the
+hint leave it out. ctest `lobby_travel_*` needs `DW4_TEST_DATA`: it holds the
+story rules against the disc scripts' conditions, stands on every spot in every
+story state, arrives at every place, and checks the button, the window, save
+states and couch co-op. `tools/menu/comfort.sh BUILD OUTDIR travel` plays it in
+the game; the online scenario CF2 travels by places and by players.
+
 That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
 plays once with all of them and once without and compares every step's
 fingerprint, `tools/menu/comfort.sh BUILD OUTDIR` does the same with the game

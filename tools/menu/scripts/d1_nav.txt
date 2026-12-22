@@ -96,6 +96,15 @@ expect setting hud.team_arrows false
 pad a
 expect setting hud.team_arrows true
 pad down
+expect focus general.lobby_travel
+pad a
+expect setting gameplay.lobby_travel false
+pad a
+expect setting gameplay.lobby_travel true
+# (On the title: "Only in the lobby.")
+pad down
+expect focus general.open_travel
+pad down
 expect focus general.pause
 pad a
 expect setting menu.pause false

@@ -173,4 +173,31 @@ std::optional<Mat4> Engine::place_next_to(int slot, int anchor, bool front_first
     return out;
 }
 
+std::optional<float> Engine::standing_floor(int slot, const Vec3f& at, float step, bool travel) const {
+    const detail::MxcsrGuard mxcsr;
+    const auto* models = get<ModelCtrlManager>();
+    const auto* ram = models ? models->player(slot) : nullptr;
+    auto* hitland = get<HitLandManager>();
+    const auto shape = ram && hitland ? hitland->delivery_shape(ram->info_name, slot) : std::nullopt;
+    if (!shape) return std::nullopt;
+    const auto& world = hitland->world();
+    const auto floor = world.check_land(at, shape->width, shape->up, shape->down);
+    if (!floor.found || !floor.in_range || std::abs(floor.position.y - at.y) > step) return std::nullopt;
+    Vec3f stand = at;
+    if (travel) stand.y = floor.position.y;
+    constexpr std::uint32_t kRing = 4; // limit_Circle's kind
+    const std::uint32_t walls = travel ? shape->flags & ~kRing : shape->flags;
+    if (world.check_wall(stand, {1, 0, 0}, shape->width, shape->down, walls, false).hit ||
+        world.check_wall(stand, {0, 0, 1}, shape->width, shape->down, walls, false).hit)
+        return std::nullopt;
+    if (const auto* mats = get<MatCtrlManager>())
+        for (const auto& box : mats->mat_boxes()) {
+            if (travel && box.name.starts_with("matf")) continue;
+            if (stand.x >= box.min.x - shape->width && stand.x <= box.max.x + shape->width && stand.z >= box.min.z - shape->width &&
+                stand.z <= box.max.z + shape->width && stand.y >= box.min.y - shape->width && stand.y <= box.max.y + shape->width)
+                return std::nullopt;
+        }
+    return floor.position.y;
+}
+
 } // namespace dw4::engine

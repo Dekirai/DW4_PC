@@ -64,7 +64,7 @@ struct Place {
     int id{};                  // 0..99, never reused (it stands in state files)
     Part part{};
     const char* name{};        // the words of the game's own signs, English (the window translates them like the disc's texts)
-    std::array<Spot, 4> spots; // 10 in front of the keeper facing him, then beside and behind (couch co-op); all four proven by test T1
+    std::array<Spot, 4> spots; // 10 from the keeper and facing him (or facing the gate), then behind and beside (couch co-op); all four proven by ctest lobby_travel_places
     // Whether the story has opened it; another part's place is decided by
     // flags alone, one of the stage in play also by its living model.
     bool (*open)(const Engine& engine){};

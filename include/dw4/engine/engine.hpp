@@ -620,6 +620,17 @@ public:
     // `front_first` (a staff drop, slot -1): in front of the anchor first,
     // then its -X side, its +X side, behind it.
     std::optional<Mat4> place_next_to(int slot, int anchor, bool front_first = false) const;
+    // The floor `slot`'s player gets at `at`, none where it cannot stand: no
+    // floor within `step` of that height, a wall at its cylinder, or a mat
+    // (MATCTRL box, grown by its half-width). What the GM's /tp in a hub
+    // stage asks. `travel`, the lobby fast travel (0.3.1): the walls are
+    // asked at the floor found, the signs of the places (matf*) are allowed
+    // and the players' ring (limit_Circle) is left out, which stands round
+    // the old spot and follows the players. Offline too; reads only.
+    std::optional<float> standing_floor(int slot, const Vec3f& at, float step, bool travel = false) const;
+    // The lobby fast travel's way to another part (lobby_travel.cpp): every
+    // player here leaves as through an exit, NEXTSTAGE as named.
+    void lobby_depart(const std::string& stage, int point);
     // Before a step (LEAVE, when membership_safe()): the slot's player, HUD
     // panels, quick panel, item label, capsule and weapon go; joined off.
     void online_remove_player(int slot);
@@ -1219,6 +1230,11 @@ public:
 
     // Global game state used by the script bindings.
     std::map<std::int32_t, std::uint8_t>& flags() { return flags_; }
+    // FLGisOn without making the entry.
+    bool flag_on(std::int32_t flag) const {
+        const auto found = flags_.find(flag);
+        return found != flags_.end() && found->second != 0;
+    }
     std::map<std::int32_t, std::int32_t>& counters() { return counters_; }
     bool pad_input_enabled() const { return pad_input_enabled_; }
     void set_pad_input_enabled(bool value) { pad_input_enabled_ = value; }

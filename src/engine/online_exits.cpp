@@ -3,7 +3,8 @@
 // give up, the side rule for defeated members, and the fork primitive the
 // exits use. All of it acts only while Engine::online_shared() (online with
 // two or more present members); a solo instance and every offline game run
-// the original scripts unchanged.
+// the original scripts unchanged. (lobby_depart, the lobby fast travel's
+// port, runs in those only.)
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/sim_math.hpp"
@@ -117,7 +118,8 @@ static void prompt_records(DemoWork& work, int slot, const std::optional<std::st
 // NEXTSTAGE. `as_named` (round I1b's GO, 19.30.7): the NEXTSTAGE carries
 // I<1> after the stage, which makes STAGECTL take the stage as named (the
 // zone shuffle's remap skipped: the GO's target is a stage group's barrier
-// target, remapped already). No script sends NEXTSTAGE with an int.
+// target, remapped already). No script sends NEXTSTAGE with an int. The
+// lobby fast travel goes the same way, offline too.
 static std::unique_ptr<DemoWork> departure_work(Engine& engine, const std::string& stage, int point, const std::string& kind,
                                                 bool as_named = false) {
     auto work = std::make_unique<DemoWork>();
@@ -229,6 +231,12 @@ bool Engine::online_go(std::uint8_t mask, const std::string& stage, int point) {
     // The exit motion and the fade, as through an exit (19.30.6).
     demo_.start(departure_work(*this, stage, point, "trans", true));
     return true;
+}
+
+void Engine::lobby_depart(const std::string& stage, int point) {
+    // (Online too: a lobby is one member's own, note_departure tells the
+    // relay of the NEXTSTAGE as for the original exits.)
+    demo_.start(departure_work(*this, stage, point, "trans", true));
 }
 
 void Engine::online_test_hook(int slot, int hook, int argument) {

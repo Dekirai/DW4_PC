@@ -53,21 +53,8 @@ StaffDone hub_teleport(Engine& engine, const StaffOp& op) {
         if (!std::isfinite(v) || std::abs(v) > 100000.0f) return done_of(op, StaffResult::invalid);
     if (!engine.staff_safe(op.slot, true) || !engine.join_spawn_ready(op.slot) || !engine.online().staff.pending.empty())
         return done_of(op, StaffResult::moved);
+    if (!engine.standing_floor(op.slot, at, 0.5f)) return done_of(op, StaffResult::no_space);
     const auto* actor = engine.get<ModelCtrlManager>()->player(op.slot);
-    auto* land = engine.get<HitLandManager>();
-    if (!land) return done_of(op, StaffResult::no_space);
-    const auto shape = land->delivery_shape(actor->info_name, op.slot);
-    if (!shape) return done_of(op, StaffResult::no_space);
-    const auto& world = land->world();
-    const auto floor = world.check_land(at, shape->width, shape->up, shape->down);
-    if (!floor.found || !floor.in_range || std::abs(floor.position.y - at.y) > 0.5f ||
-        world.check_wall(at, {1, 0, 0}, shape->width, shape->down, shape->flags, false).hit ||
-        world.check_wall(at, {0, 0, 1}, shape->width, shape->down, shape->flags, false).hit) return done_of(op, StaffResult::no_space);
-    if (const auto* mats = engine.get<MatCtrlManager>())
-        for (const auto& box : mats->mat_boxes())
-            if (at.x >= box.min.x - shape->width && at.x <= box.max.x + shape->width && at.z >= box.min.z - shape->width &&
-                at.z <= box.max.z + shape->width && at.y >= box.min.y - shape->width && at.y <= box.max.y + shape->width)
-                return done_of(op, StaffResult::no_space);
     Packet packet;
     auto& m = packet.matrices.emplace_back(actor->node->matrix);
     m(3, 0) = at.x;

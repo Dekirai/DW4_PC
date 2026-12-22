@@ -47,9 +47,11 @@ inline std::string travel_refusal(bool on, bool lan, bool lobby, bool part) {
 }
 
 // The one hint after the update: the button player 1's device has for it, or
-// the menu's row where the D-pad has no key.
-inline std::string travel_hint(const PromptFace& button) {
-    return button.face != Face::none || !button.key.empty() ? "{DDOWN} Fast travel" : "Fast travel: F1 > General > Open fast travel";
+// the menu's button where the D-pad has no key (`console_menu`: F1 opens the
+// console menu, whose pages have other names).
+inline std::string travel_hint(const PromptFace& button, bool console_menu) {
+    if (button.face != Face::none || !button.key.empty()) return "{DDOWN} Fast travel";
+    return std::string("Fast travel: F1 > ") + (console_menu ? "General" : "Settings") + " > Open fast travel";
 }
 
 } // namespace dw4::game

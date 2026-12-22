@@ -3053,6 +3053,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.open_travel = [&] {
             if (view.show_menu) dw4::game::toggle_menu(view);
+            view.pad_latch = true; // (the A or Enter of the row is still held: neither beside the button nor in the game)
             ui_pad = dw4::engine::travel::kButton;
             ui_pad_until = engine.frame() + 3;
         };
@@ -5108,7 +5109,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     settings.travel_hint_shown = true;
                     settings_changed = true;
                     toasts.push_back({"Lobby",
-                                      dw4::game::travel_hint(dw4::game::prompt_face(view.prompt_family(), settings, dw4::game::PromptControl::dpad_down)),
+                                      dw4::game::travel_hint(dw4::game::prompt_face(view.prompt_family(), settings, dw4::game::PromptControl::dpad_down),
+                                                             view.console_menu),
                                       std::chrono::steady_clock::now() + std::chrono::seconds(10)});
                 }
                 // Display only the rates the simulation actually adopted. The

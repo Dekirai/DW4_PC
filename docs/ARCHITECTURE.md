@@ -63,6 +63,16 @@ go the same way, all through one list of inserts (`hud_insert.hpp`,
 (`stat_icons.hpp`) and the arrows to team mates are drawn over the picture
 (`team_arrows.hpp`).
 
+The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
+window of the engine, driven by the pad and one permission per step
+(`Engine::step`'s `travel`, given by the host and kept in the step log, so save
+states replay it). It runs only where nobody else computes the step: never on
+LAN, never outside the lobby, whose three parts every online member simulates
+alone. A place in the same part is a move of the players, one in another part an
+ordinary stage change with an arrival point from 100 on. Such a number must
+never reach another program: 0.3.0 has no place for it. No protocol, snapshot or
+tick state changed.
+
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on
 (`Cheats::rand_seed` with `rand_enemies` / `rand_zones`, or `drop_seed` for
