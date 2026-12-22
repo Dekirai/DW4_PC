@@ -754,6 +754,38 @@ void target_moves_on() {
     check(notice, "B is told why");
 }
 
+// Release 0.2.10: the relay gives a join up (none of its pads came yet) while
+// the joiner's engine has just applied the JOIN: no tick of the visit comes any
+// more, so the member takes the fallback too instead of waiting for good.
+void join_given_up_as_member() {
+    World world;
+    world.hub.co_arrival_hold = 0.5;
+    world.hub.suggested_delay = 4;
+    auto& a = world.add("kim", 1);
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "given up: A in stag0101");
+    world.run(4);
+    auto& b = world.add("lee", 2);
+    b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed; }), "given up: B is a member");
+    const auto inst = b.session->inst();
+    const int restores = b.engine.restores;
+    world.hub.give_up_join(2, b.session->visit() + 1, world.now);
+    world.run(1);
+    check(b.session->mode() == Mode::sealed && b.session->inst() == inst && b.engine.restores == restores, "given up: a NEW of another visit changes nothing");
+    world.hub.give_up_join(2, b.session->visit(), world.now);
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }), "given up: B takes the fallback");
+    check(b.engine.restores == restores + 1 && b.session->inst() != inst && b.session->own_slot() == 0 && b.session->present() == 1 &&
+              b.engine.stage() == "stag0101",
+          "given up: alone in slot 0 of its own load");
+    const auto tick = b.session->tick();
+    world.run(3);
+    check(b.session->tick() > tick + 100 && !world.hub.instances[b.session->inst()].snapshot.empty(), "given up: B plays on in its own stage group");
+    bool told = false;
+    for (const auto& n : b.session->take_notices()) told |= n.find("failed; you play this stage on your own.") != std::string::npos;
+    check(told, "given up: B is told");
+}
+
 // The relay sends a joiner the target's state and LIVE ticks at once, while
 // the joiner still runs its own transition steps (a real stage load: about
 // 750 steps, 12 s): the LIVE ticks belong to the new visit and must be kept
@@ -4354,6 +4386,7 @@ int main(int argc, char** argv) {
         long_cut_resume_pads();
         std::cout << "target moves on\n";
         target_moves_on();
+        join_given_up_as_member();
         std::cout << "live during transition\n";
         live_during_transition();
         std::cout << "barrier timeout\n";

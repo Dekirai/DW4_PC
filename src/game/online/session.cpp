@@ -2249,7 +2249,16 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         }
         return;
     }
-    if (mode_ == Mode::waiting_state || mode_ == Mode::catching_up || mode_ == Mode::observing) {
+    // Release 0.2.10: the join's fallback also reaches a member whose engine
+    // applied the JOIN just before: the server gave the join up when no pad of
+    // it had come yet and sends this visit no tick any more.
+    const bool given_up = mode_ == Mode::sealed && ok.decision == w::Decision::new_instance && joined_tick_ && !fallback_.empty() &&
+                          (ok.inst == inst_ || (previous_inst_ && ok.inst == *previous_inst_)) && ok.visit == visit_;
+    if (given_up) {
+        trace("join given up inst=%u visit=%u tick=%u joined=%u", inst_, visit_, tick_, *joined_tick_);
+        join_toast_due_ = -1;
+    }
+    if (mode_ == Mode::waiting_state || mode_ == Mode::catching_up || mode_ == Mode::observing || given_up) {
         // The target moved on during the catch-up (6.6): a barrier into the
         // same stage makes this a co-arrival of the new visit (its state
         // follows); anything else: back to the own fallback, as NEW.

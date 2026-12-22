@@ -1400,6 +1400,36 @@ public:
     }
     std::uint32_t resync_ready = 0;
 
+    // Release 0.2.10: the relay gives a decided join up (RoomHub's join_never_applied): the fallback, as NEW.
+    void give_up_join(std::uint32_t member, std::uint32_t visit, double now) {
+        auto& m = members[member];
+        w::BarrierOk ok;
+        ok.inst = m.inst;
+        ok.visit = visit;
+        ok.decision = w::Decision::new_instance;
+        ok.stage = instances[m.inst].stage;
+        ok.own_slot = 0;
+        ok.slot_map[std::size_t(m.old_slot)] = 0;
+        ok.mode = w::Mode::solo;
+        ok.notice = w::Notice::join_failed;
+        if (visit == instances[m.inst].visit) {
+            auto& from = instances[m.inst];
+            from.slots.erase(m.slot);
+            from.observers.erase(member);
+            auto& own = new_instance(from.stage, 1);
+            own.slots[0] = member;
+            ok.new_inst = own.id;
+            ok.new_visit = 1;
+            m.inst = own.id;
+            m.slot = 0;
+            m.observing = 0;
+        } else {
+            ok.new_inst = 9999;
+            ok.new_visit = 1;
+        }
+        send(member, w::Type::barrier_ok, w::encode(ok), now);
+    }
+
     void leave_instance_if_empty(Instance* inst) {
         if (!inst) return;
         for (auto it = inst->slots.begin(); it != inst->slots.end();) {
