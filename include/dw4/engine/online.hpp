@@ -83,8 +83,10 @@ class Engine;
 //                    folder / bank); only equipped ones, or a folder weapon
 //                    device_may_leave keeps: invalid; none: gone
 //   16 HP / MP       a HP (-1 unchanged; 1 to the maximum), b MP (-1
-//                    unchanged; 0 to the maximum); both -1: invalid; value:
-//                    the HP; waits while the player is not ready or at 0 HP
+//                    unchanged; 0 to the maximum), of the player's own
+//                    maxima also while the level sync lowers him; both -1:
+//                    invalid; value: the HP on that scale; waits while the
+//                    player is not ready or at 0 HP
 //   17 disk set      a record (conItem 0-11), b count 0-9 (absolute)
 //   18 spawn         (release 0.3.0, /spawn) c what (StaffSpawnMode), d 0;
 //                    spawn_op_valid has the allowed numbers.

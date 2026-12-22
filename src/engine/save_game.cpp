@@ -1,5 +1,6 @@
 // A character on the memory card (docs/SAVES.md): GameSystem players to and
 // from the NDMWSaveData records of dw4::save.
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/save_data.hpp"
 
@@ -42,15 +43,35 @@ void GameSystem::link_common(Engine& engine, int slot) {
     engine.counters() = p.base_counters;
 }
 
-// (The contract's neutral body: the slot as it is.)
-GameSystem::PlayerSlot GameSystem::real_player(int slot) const { return players[std::size_t(std::clamp(slot, 0, 3))]; }
+// The level sync lowers only the derived values, HP, MP and the technique
+// ranks; level, EXP, skills, boosts and items in the slot are the player's own
+// at every moment. So the way back is the share of HP and MP on the stored
+// maxima. No table is read: a save can be made while a stage loads, when the
+// tables are gone. Strength and the other fight values stay those of the last
+// recalc_player; no save and no staff number holds them.
+GameSystem::PlayerSlot GameSystem::real_player(int slot) const {
+    auto own = players[std::size_t(std::clamp(slot, 0, 3))];
+    auto& stats = own.stats;
+    if (stats.level_cap == 0) return own;
+    own.hp = rescaled(own.hp, own.max_hp, stats.real_max_hp, 1);
+    own.mp = rescaled(own.mp, own.max_mp, stats.real_max_mp, 0);
+    own.max_hp = stats.real_max_hp;
+    own.max_mp = stats.real_max_mp;
+    own.wazalist = own.real_wazalist;
+    stats.level_cap = stats.grade_cap = 0;
+    return own;
+}
 
 // 80364AEC after GAMERAM CURRENT2BASE: the player's record with its
 // BASE_FLAG, BASE_FLAGFOLDER and BASE_COUNTER (0x80365278 on): player 1's
 // are the common flags, flag folder and counters.
+// Every save goes through here (the card, the online upload), so this is the
+// one place that keeps the level sync out of it: HP, MP and their maxima in
+// the player's own scale.
 save::Record GameSystem::make_record(Engine& engine, int slot) {
     store_species(slot);
     const auto& p = players[std::size_t(std::clamp(slot, 0, 3))];
+    const auto own = real_player(slot);
     save::Record r;
     r.blank = false;
     r.used = true;
@@ -58,11 +79,11 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
     r.boxes_opened = p.boxes_opened;
     r.digimon = p.digimon;
     r.name = p.name.substr(0, 8);
-    r.level = p.stats.level;
-    r.hp = p.hp;
-    r.max_hp = p.max_hp;
-    r.mp = p.mp;
-    r.max_mp = p.max_mp;
+    r.level = own.stats.level;
+    r.hp = own.hp;
+    r.max_hp = own.max_hp;
+    r.mp = own.mp;
+    r.max_mp = own.max_mp;
     r.xdata = p.xdata;
     r.bits = p.bits;
     r.devices.fill(-1);
@@ -147,6 +168,10 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     p.max_hp = r.max_hp;
     p.mp = r.mp;
     p.max_mp = r.max_mp;
+    // (The record is in the player's own scale: without the tables the
+    // recalc_player below leaves these to a later call.)
+    p.stats.real_max_hp = r.max_hp;
+    p.stats.real_max_mp = r.max_mp;
     p.stats.ready = true;
     // 803657D8: the record's BASE_FLAG, BASE_FLAGFOLDER and BASE_COUNTER
     // replace the new player data's (BASE_FLAG[960] included).
