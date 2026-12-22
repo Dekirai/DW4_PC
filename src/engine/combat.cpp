@@ -1,3 +1,4 @@
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -103,11 +104,13 @@ const char* bullet_name(int kind) {
 // P2EISHITCHECK (80372A44): magic (kind group 4) always hits; otherwise
 // MEICHURITSU * (skill*20 + 6000 + SUBAYASA*30) / (enemy SUBAYASA * (100 - its
 // KAIHIRITSU down) / 100) is compared with a random value below 10000.
+// (The fight reads the skill a slot plays with, Stats::fight_skill: the
+// player's own without a level cap.)
 bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record, int kind, int evade_down) {
     if (kind / 10000 == 4) return true;
     auto* db = engine.get<DatabaseManager>();
     const int enemy_speed = db ? db->number("enemy", enemy_record, "SUBAYASA").value_or(1) : 1;
-    const int skill = stats.skill[std::size_t(std::clamp(stats.weapon_skill_no, 0, 8))];
+    const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
     const int divisor = enemy_speed * (100 - evade_down) / 100;
     const std::uint32_t roll = random() % 10000u;
     if (divisor == 0) return true;
@@ -171,7 +174,7 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
         // element resistance in thousandths, the skill critical bonus.
         const int row = technique_row(player, kind);
         const int power = -db->number("pcTech", row, "HP").value_or(0);
-        const int skill = stats.skill[std::size_t(std::clamp(db->number("pcTech", row, "SKILL").value_or(0), 0, 8))];
+        const int skill = stats.fight_skill(std::clamp(db->number("pcTech", row, "SKILL").value_or(0), 0, 8));
         int damage = 0;
         if (power != 0) {
             const int spirit = db->number("enemy", enemy_record, "SEISHIN").value_or(1);
@@ -195,7 +198,7 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
         result.damage = variance(damage, result.flag);
         return result;
     }
-    const int skill = stats.skill[std::size_t(std::clamp(stats.weapon_skill_no, 0, 8))];
+    const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
     const int defense = db->number("enemy", enemy_record, "MAMORI").value_or(1) - defense_down;
     int damage = defense != 0 ? (stats.tsuyosa * 6 + skill * 4) / defense : 0;
     damage = std::clamp(damage, 0, 99999);
@@ -359,7 +362,7 @@ TechniqueUse technique_use(Engine& engine, const GameSystem::PlayerSlot& player,
     TechniqueUse use;
     use.row = technique_row(player, kind);
     const int skill_type = std::clamp(database(engine, "pcTech", use.row, "SKILL"), 0, 8);
-    use.skill = player.stats.skill[std::size_t(skill_type)];
+    use.skill = player.stats.fight_skill(skill_type);
     return use;
 }
 
@@ -373,10 +376,13 @@ int technique_status_time(Engine& engine, const GameSystem::PlayerSlot& player, 
 }
 
 // P2E down value: the technique's (negative) value less skill / 20, at most
-// 80 percent of the enemy's value, answered as a positive amount.
+// 80 percent of the enemy's value, answered as a positive amount. A lowered
+// player (the level sync) takes at most 40: his Power Down must not let the
+// whole group defeat everything with one blow.
 int technique_down(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind, const char* column) {
     const auto use = technique_use(engine, player, kind);
-    const int floor = -database(engine, "enemy", enemy_record, column) * 80 / 100;
+    const int percent = player.stats.lowered() ? kLoweredDownPercent : 80;
+    const int floor = -database(engine, "enemy", enemy_record, column) * percent / 100;
     const int value = std::max(database(engine, "pcTech", use.row, column) - use.skill / 20, floor);
     return -value;
 }
@@ -741,8 +747,43 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
 }
 } // namespace fight
 
-// (The contract's neutral body: every slot keeps its own values.)
-void GameSystem::set_level_cap(Engine&, int, int, int) {}
+// The level sync: the slot plays with the values of level `cap` and the item
+// grades of level `grade`, with its own ones for 0, and keeps its share of HP
+// and MP. level_cap says which scale HP, MP and their maxima are in, so it is
+// never stored for a living player without converting them.
+void GameSystem::set_level_cap(Engine& engine, int slot, int cap, int grade) {
+    slot = std::clamp(slot, 0, 3);
+    auto& player = players[std::size_t(slot)];
+    auto& stats = player.stats;
+    if (cap <= 0) cap = grade = 0;
+    if (stats.level_cap == cap && stats.grade_cap == grade) return;
+    const auto* db = engine.get<DatabaseManager>();
+    const bool tables = db && db->rows("shinka") != 0;
+    const int hp = player.hp, max_hp = player.max_hp, mp = player.mp, max_mp = player.max_mp;
+    // Not ready (no character yet) or defeated: a cap is stored alone, and the
+    // GENERATE that follows computes and fills HP and MP. recalc_player would
+    // raise the defeated player here.
+    const bool lives = stats.ready && hp != 0;
+    // The tables are gone while a stage loads. A cap needs them, so it waits:
+    // the caller asks again.
+    if (lives && cap != 0 && !tables) return;
+    stats.level_cap = cap;
+    stats.grade_cap = grade;
+    if (lives && tables) {
+        recalc_player(engine, slot);
+    } else if (stats.ready && cap == 0) {
+        // The way back works without them, and for a defeated player: the own
+        // maxima are stored. Strength and the rest follow with the next
+        // recalc_player, at the latest at GENERATE.
+        player.max_hp = stats.real_max_hp;
+        player.max_mp = stats.real_max_mp;
+        player.wazalist = player.real_wazalist;
+    }
+    player.hp = rescaled(hp, max_hp, player.max_hp, 1);
+    player.mp = rescaled(mp, max_mp, player.max_mp, 0);
+    engine.log("level cap slot=" + std::to_string(slot) + " " + std::to_string(cap) + "/" + std::to_string(grade) +
+               " hp=" + std::to_string(player.hp) + "/" + std::to_string(player.max_hp));
+}
 
 void GameSystem::prepare_player(Engine& engine, int slot) {
     if (!players[std::size_t(std::clamp(slot, 0, 3))].stats.ready) create_player(engine, slot);
@@ -832,32 +873,47 @@ void GameSystem::create_player(Engine& engine, int slot) {
     stats.ready = true;
 }
 
-void GameSystem::recalc_player(Engine& engine, int slot) {
-    auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
-    auto& stats = player.stats;
-    auto* db = engine.get<DatabaseManager>();
-    if (!db) return;
-    // A card record's form is still open (apply_record): BASE2CURRENT of the
-    // "shinka" row of its model name (803657D8), the record's level kept.
-    // Without the table yet (a direct stage start before usa_pack.igb) the
-    // record's HP, MP and level stay untouched until a later call.
-    if (stats.species < 0) {
-        if (db->rows("shinka") == 0) return;
-        const int record_level = stats.level;
-        load_species(engine, slot, std::max(0, db->find_row("shinka", "MODEL_NAME", player.digimon)));
-        stats.species = std::max(stats.species, 0); // a row past the 16 BASE_* forms: form 0
-        stats.level = record_level;
-    }
+namespace {
+// What RECALCPLAYER computes; the slot itself is not touched.
+struct Derived {
+    int max_hp{}, max_mp{};
+    GameSystem::Stats stats; // the slot's, with new derived values
+    std::vector<int> wazalist;
+    std::array<std::string, 3> weapons{};
+};
+
+// The status from level, UPCNT, buffs and equipment, the technique list and
+// the socket weapon. The level sync asks a second time, for the values at
+// level `cap` with the item grades of level `grade`: 0, 0 is the original.
+// What makes a fighter strong is lowered then: base values, skills (technique
+// ranks), weapon, Core, Board, +N, Mods and boosts. The player's own stay the
+// items as they look, the element, the weapon's rank with its active Mods, its
+// speed and accuracy, the Board's EXP, BIT and LUCK bonus, which techniques he
+// has, NEXTEXP and the buffs on him.
+Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, int cap, int grade) {
+    Derived out;
+    out.stats = player.stats;
+    auto& stats = out.stats;
+    stats.level_cap = cap;
+    stats.grade_cap = grade;
     const int row = stats.species;
-    const int level = stats.level;
-    auto cell = [&](std::string_view table, int r, std::string_view column) { return db->number(table, r, column).value_or(0); };
+    const int level = stats.fight_level();
+    auto cell = [&](std::string_view table, int r, std::string_view column) { return db.number(table, r, column).value_or(0); };
     static const char* device_tables[4] = {"weapon", "armor1", "armor2", "abChip"};
     auto column = [&](const ItemDevice& d, std::string_view c) { return cell(device_tables[std::clamp(d.type, 0, 3)], d.record, c); };
     // 8036F484 socket weapon (+ value), 8036F534 weapon chips, 8036F5DC armor1
     // (+ value), 8036F68C armor chips, 8036F734 armor2 (+ value on its main stat).
-    const ItemDevice* weapon = player.device(player.power_socket[0]);
+    const ItemDevice* const own_weapon = player.device(player.power_socket[0]);
+    const ItemDevice* const own_armor2 = player.device(player.sub_slot[0]);
+    const ItemDevice* weapon = own_weapon;
     const ItemDevice* armor1 = player.device(player.main_slot[0]);
-    const ItemDevice* armor2 = player.device(player.sub_slot[0]);
+    const ItemDevice* armor2 = own_armor2;
+    ItemDevice played[3];
+    if (cap > 0) {
+        if (weapon) weapon = &(played[0] = played_weapon(db, *weapon, cap));
+        if (armor1) armor1 = &(played[1] = played_core(db, *armor1, cap, grade));
+        if (armor2) armor2 = &(played[2] = played_board(db, *armor2, cap, grade));
+    }
     auto socket = [&](int& v, const char* c, bool value) {
         if (!weapon) return;
         v += column(*weapon, c);
@@ -865,7 +921,7 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     };
     auto chips = [&](int& v, const char* c, std::span<const int> list) {
         for (const int index : list)
-            if (const auto* d = player.device(index)) v += column(*d, c);
+            if (const auto* d = player.device(index)) v += cap > 0 && d->type >= 3 ? played_chip(db, d->record, c, grade) : column(*d, c);
     };
     // A lower-rank hand leaves the excess mods installed but inactive.
     // Include them again as soon as the corresponding pockets reopen.
@@ -882,9 +938,13 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     auto sub_slot = [&](int& v, const char* c, bool value) {
         if (!armor2) return;
         v += column(*armor2, c);
-        if (value && db->text("armor2", armor2->record, "SHUSEINOURYOKU") == c) v += armor2->value;
+        if (value && db.text("armor2", armor2->record, "SHUSEINOURYOKU") == c) v += armor2->value;
     };
-    const auto& up = player.upcnt;
+    // (What the player's own item gives, whatever grade it counts as.)
+    auto own = [&](const ItemDevice* d, const char* c) { return d ? column(*d, c) : 0; };
+    auto up = player.upcnt;
+    if (cap > 0)
+        for (int& boost : up) boost = std::min(boost, cap);
     const auto& buff = player.updata;
     const auto& down = player.downdata;
     auto grown = [&](const char* ini, const char* grow, int upcnt) {
@@ -895,14 +955,11 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     int mhp = grown_value(level, true, cell("shinka", row, "MHP_GROW"), cell("shinka", row, "MHP_INI"), up[0], 99999) + buff[6];
     main_slot(mhp, "MAXHP", false);
     sub_slot(mhp, "MAXHP", false);
-    player.max_hp = std::min(mhp, 99999);
-    const bool refill = player.hp == 0;
-    if (refill || player.hp > player.max_hp) player.hp = player.max_hp;
+    out.max_hp = std::min(mhp, 99999);
     int mmp = grown_value(level, true, cell("shinka", row, "MMP_GROW"), cell("shinka", row, "MMP_INI"), up[1], 99999);
     main_slot(mmp, "MAXMP", false);
     sub_slot(mmp, "MAXMP", false);
-    player.max_mp = std::min(mmp, 99999);
-    if (refill || player.mp > player.max_mp) player.mp = player.max_mp;
+    out.max_mp = std::min(mmp, 99999);
 
     int tsuyosa = grown("STR_INI", "STR_GROW", up[2]) + buff[4] - down[4];
     socket(tsuyosa, "TSUYOSA", true);
@@ -935,46 +992,29 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     }
 
     // WAZALIST: each TECHn reached by LEVEL, at the highest rank whose
-    // TECHn_SKILLk the technique's skill points meet.
-    std::vector<int> learned_before; // (observe-only, port_events.hpp)
-    if (engine.port_events_enabled()) learned_before = player.wazalist;
-    player.wazalist.clear();
+    // TECHn_SKILLk the technique's skill points meet. The own level and skill
+    // say which ones, in the same order for every cap; the rank is the one of
+    // the skill the slot plays with, the first at least.
     for (int n = 1; n <= 6; ++n) {
         const std::string tech = "TECH" + std::to_string(n);
         const int base = cell("shinka", row, tech);
         const int skill_type = std::clamp(cell("pcTech", base, "SKILL"), 0, 8);
-        const int points = stats.skill[std::size_t(skill_type)];
         const int lock = cell("shinka", row, tech + "_LEVEL");
-        if (lock > level) continue;
-        for (int rank = 4; rank >= 0; --rank)
-            if (cell("shinka", row, tech + "_SKILL" + std::to_string(rank + 1)) <= points) {
-                player.wazalist.push_back(base + rank);
-                break;
-            }
-    }
-    if (engine.port_events_enabled() && !learned_before.empty()) {
-        // A technique the form had not (or a higher rank of one), when the
-        // list before was this form's too (not a load or a form change).
-        std::array<int, 6> bases{};
-        for (int n = 1; n <= 6; ++n) bases[std::size_t(n - 1)] = cell("shinka", row, "TECH" + std::to_string(n));
-        auto base_of = [&](int tech) {
-            for (const int base : bases)
-                if (tech >= base && tech <= base + 4) return base;
-            return -1;
+        if (lock > stats.level) continue;
+        auto rank_at = [&](int points) {
+            int found = 4;
+            while (found >= 0 && cell("shinka", row, tech + "_SKILL" + std::to_string(found + 1)) > points) --found;
+            return found;
         };
-        if (std::all_of(learned_before.begin(), learned_before.end(), [&](int tech) { return base_of(tech) >= 0; }))
-            for (const int tech : player.wazalist)
-                if (std::find(learned_before.begin(), learned_before.end(), tech) == learned_before.end())
-                    engine.port_event({PortEvent::Kind::technique, slot, tech, tech - base_of(tech), {}});
+        const int learned = rank_at(stats.skill[std::size_t(skill_type)]);
+        if (learned < 0) continue;
+        out.wazalist.push_back(base + (cap > 0 ? std::clamp(rank_at(stats.fight_skill(skill_type)), 0, learned) : learned));
     }
     // NEXTEXP (80370DBC): (level + 140) * level^2 + level * 200; none at 999.
-    stats.next_exp = level >= 999 ? 0 : (level + 140) * level * level + level * 200;
+    stats.next_exp = stats.level >= 999 ? 0 : (stats.level + 140) * stats.level * stats.level + stats.level * 200;
 
-    int delay = down[6];
-    socket(delay, "DELAY", false);
-    stats.attack_delay = std::min(delay, 70);
-    stats.meichuritsu = 0;
-    socket(stats.meichuritsu, "MEICHURITSU", false);
+    stats.attack_delay = std::min(down[6] + own(own_weapon, "DELAY"), 70);
+    stats.meichuritsu = own(own_weapon, "MEICHURITSU");
     int chimei = buff[1] - down[1];
     socket(chimei, "CHIMEIRITSU", false);
     power_pocket(chimei, "CHIMEIRITSU");
@@ -991,16 +1031,15 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     stats.mahiteikou = std::max(mahiteikou, 1);
     stats.dokuteikou = 0;
     main_slot(stats.dokuteikou, "DOKUTEIKOU", false);
-    stats.bit_rate = stats.exp_rate = stats.luck_rate = 0;
-    sub_slot(stats.bit_rate, "BITRITSU", false);
-    sub_slot(stats.exp_rate, "EXPRITSU", false);
-    sub_slot(stats.luck_rate, "LUCKRITSU", false);
+    stats.bit_rate = own(own_armor2, "BITRITSU");
+    stats.exp_rate = own(own_armor2, "EXPRITSU");
+    stats.luck_rate = own(own_armor2, "LUCKRITSU");
     stats.attack_zokusei = -1;
     static const char* elements[] = {"fire", "ice", "thunder", "dark"};
     for (const int index : active_mods) {
         const auto* chip = player.device(index);
         if (!chip) continue;
-        const auto element = db->text("abChip", chip->record, "ZOKUSEI");
+        const auto element = db.text("abChip", chip->record, "ZOKUSEI");
         for (int e = 0; e < 4 && stats.attack_zokusei < 0; ++e)
             if (element == elements[e]) stats.attack_zokusei = e;
         if (stats.attack_zokusei >= 0) break;
@@ -1009,23 +1048,91 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     power_pocket(stats.hp_drain, "HPDRAIN");
     power_pocket(stats.mp_drain, "MPDRAIN");
     // WEAPONRECNO / WEAPONSKILLNO and POWERSOCKETNAME (the models boot.lua loads).
-    stats.weapon_record = weapon ? weapon->record : 0;
-    stats.weapon_skill_no = weapon ? cell("weapon", stats.weapon_record, "SKILL") : 0;
-    player.weapons = {};
+    stats.weapon_record = own_weapon ? own_weapon->record : 0;
+    stats.weapon_skill_no = own_weapon ? cell("weapon", stats.weapon_record, "SKILL") : 0;
     for (std::size_t i = 0; i < player.power_socket.size() && i < 3; ++i)
-        if (const auto* d = player.device(player.power_socket[i])) player.weapons[i] = db->text("weapon", d->record, "MODEL");
-    stats.weapon_model = player.weapons[0];
+        if (const auto* d = player.device(player.power_socket[i])) out.weapons[i] = db.text("weapon", d->record, "MODEL");
+    stats.weapon_model = out.weapons[0];
+    return out;
+}
+} // namespace
+
+void GameSystem::recalc_player(Engine& engine, int slot) {
+    auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    auto& stats = player.stats;
+    auto* db = engine.get<DatabaseManager>();
+    if (!db) return;
+    // A card record's form is still open (apply_record): BASE2CURRENT of the
+    // "shinka" row of its model name (803657D8), the record's level kept.
+    // Without the table yet (a direct stage start before usa_pack.igb) the
+    // record's HP, MP and level stay untouched until a later call.
+    if (stats.species < 0) {
+        if (db->rows("shinka") == 0) return;
+        const int record_level = stats.level;
+        load_species(engine, slot, std::max(0, db->find_row("shinka", "MODEL_NAME", player.digimon)));
+        stats.species = std::max(stats.species, 0); // a row past the 16 BASE_* forms: form 0
+        stats.level = record_level;
+    }
+    // The player's own values always: their maxima go into a save, their
+    // technique list decides what is learned. The level sync puts the values
+    // of the cap in their place, but none that helps the player: the smaller
+    // penalties of a lower Board would. Defence and spirit are left out, or a
+    // fighter whose own Board takes all his spirit falls to a single spell.
+    auto values = derive(*db, player, 0, 0);
+    const int real_max_hp = values.max_hp, real_max_mp = values.max_mp;
+    auto real_wazalist = values.wazalist;
+    if (stats.level_cap > 0) {
+        auto played = derive(*db, player, stats.level_cap, stats.grade_cap);
+        const auto& real = values.stats;
+        played.max_hp = std::min(played.max_hp, values.max_hp);
+        played.max_mp = std::min(played.max_mp, values.max_mp);
+        played.stats.tsuyosa = std::min(played.stats.tsuyosa, real.tsuyosa);
+        played.stats.kashikosa = std::min(played.stats.kashikosa, real.kashikosa);
+        played.stats.subayasa = std::min(played.stats.subayasa, real.subayasa);
+        for (std::size_t i = 0; i < 4; ++i) played.stats.resist[i] = std::min(played.stats.resist[i], real.resist[i]);
+        values = std::move(played);
+    }
+    player.max_hp = values.max_hp;
+    const bool refill = player.hp == 0;
+    if (refill || player.hp > player.max_hp) player.hp = player.max_hp;
+    player.max_mp = values.max_mp;
+    if (refill || player.mp > player.max_mp) player.mp = player.max_mp;
+    stats = std::move(values.stats);
+    stats.real_max_hp = real_max_hp;
+    stats.real_max_mp = real_max_mp;
+    player.wazalist = std::move(values.wazalist);
+    player.weapons = std::move(values.weapons);
+    std::vector<int> learned_before; // (observe-only, port_events.hpp)
+    if (engine.port_events_enabled()) learned_before = player.real_wazalist;
+    player.real_wazalist = std::move(real_wazalist);
+    if (engine.port_events_enabled() && !learned_before.empty()) {
+        // A technique the form had not (or a higher rank of one), when the
+        // list before was this form's too (not a load or a form change). The
+        // player's own lists: a level cap that comes or goes teaches nothing.
+        std::array<int, 6> bases{};
+        for (int n = 1; n <= 6; ++n) bases[std::size_t(n - 1)] = db->number("shinka", stats.species, "TECH" + std::to_string(n)).value_or(0);
+        auto base_of = [&](int tech) {
+            for (const int base : bases)
+                if (tech >= base && tech <= base + 4) return base;
+            return -1;
+        };
+        if (std::all_of(learned_before.begin(), learned_before.end(), [&](int tech) { return base_of(tech) >= 0; }))
+            for (const int tech : player.real_wazalist)
+                if (std::find(learned_before.begin(), learned_before.end(), tech) == learned_before.end())
+                    engine.port_event({PortEvent::Kind::technique, slot, tech, tech - base_of(tech), {}});
+    }
     // DW4_TRACE_STATS: every status calculation (compare a direct start with
-    // a character select load).
+    // a character select load; "cap" only where the level sync sets one).
     if (static const bool trace = std::getenv("DW4_TRACE_STATS") != nullptr; trace) {
-        std::string line = "player " + std::to_string(slot) + " stats " + player.digimon + " form " + std::to_string(row) + " level " +
-                           std::to_string(level) + " hp " + std::to_string(player.hp) + "/" + std::to_string(player.max_hp) + " mp " +
+        std::string line = "player " + std::to_string(slot) + " stats " + player.digimon + " form " + std::to_string(stats.species) + " level " +
+                           std::to_string(stats.level) + " hp " + std::to_string(player.hp) + "/" + std::to_string(player.max_hp) + " mp " +
                            std::to_string(player.mp) + "/" + std::to_string(player.max_mp);
         for (const int v : {stats.tsuyosa, stats.mamori, stats.kashikosa, stats.seishin, stats.subayasa, stats.resist[0], stats.resist[1],
                             stats.resist[2], stats.resist[3], stats.exp, stats.next_exp, stats.attack_delay, stats.chimeiritsu,
                             stats.kaihiritsu})
             line += " " + std::to_string(v);
         for (const auto& weapon : player.weapons) line += " " + (weapon.empty() ? std::string("-") : weapon);
+        if (stats.level_cap > 0) line += " cap " + std::to_string(stats.level_cap) + "/" + std::to_string(stats.grade_cap);
         engine.log(line);
     }
 }
@@ -1034,16 +1141,22 @@ void GameSystem::store_bit_chip(int slot) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto& chip = bit_chips[std::size_t(std::clamp(slot, 0, 3))];
     chip.digimon = player.digimon;
-    chip.bits = player.bits;
-    player.bits = 0;
-    const int level = player.stats.level;
+    // (The level sync: a lowered player risks what one of the level he plays
+    // at does, not a high level's EXP step nor his whole wallet: the share of
+    // the Bits that this level has of his own. Otherwise the two are equal
+    // and everything goes, as in the original.)
+    const int level = player.stats.level, fights_at = player.stats.fight_level();
+    chip.bits = fights_at < level ? int(std::int64_t(player.bits) * fights_at / level) : player.bits;
+    player.bits -= chip.bits;
     if (level == 999 || level == 1) return;
     // The EXP that reaches this level and the one before (NEXTEXP of the
     // levels below): a fifth of the step is lost, never below this level.
-    const int reach = (level - 1) * 200 + (level + 139) * (level - 1) * (level - 1);
-    const int before = (level - 2) * 200 + (level + 138) * (level - 2) * (level - 2);
+    // (Level 1 has no step.)
+    auto reaches = [](int l) { return (l - 1) * 200 + (l + 139) * (l - 1) * (l - 1); };
+    const int reach = reaches(level);
+    const int step = fights_at > 1 ? reaches(fights_at) - reaches(fights_at - 1) : 0;
     const int exp = player.stats.exp;
-    const int kept = std::max(exp - 2 * (reach - before) / 10, reach);
+    const int kept = std::max(exp - 2 * step / 10, reach);
     chip.exp = exp - kept;
     player.stats.exp = kept;
 }
@@ -1146,7 +1259,7 @@ bool GameSystem::apply_level_ups(Engine& engine, int slot) {
         engine.messenger().post(engine.time() + kFrameNs, category, std::string(target), slot, command, std::move(p));
     };
     Packet level, full, hp, mp;
-    level.ints.push_back(stats.level);
+    level.ints.push_back(stats.fight_level()); // (what the HUD shows: the level sync)
     full.floats.push_back(100.0f);
     hp.ints.push_back(player.hp);
     mp.ints.push_back(player.mp);
