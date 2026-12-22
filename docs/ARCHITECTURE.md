@@ -58,6 +58,10 @@ in the same way: `present_scene` builds it after the step from
 engine's list, TEXTCTL, NUMBERCTRL RAM, the tick state, snapshots and the
 wire never see it; `[hud] next_level` is a local setting only.
 
+The weapon shop's preview (`weapon_preview.hpp`, a prototype) likewise: its
+panel goes into a copy of the presented list, its weapons are read on a
+worker thread from a copy of the resources and live in its own scene caches.
+
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on
 (`Cheats::rand_seed` with `rand_enemies` / `rand_zones`, or `drop_seed` for

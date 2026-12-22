@@ -604,6 +604,31 @@ picture). Test runs: `DW4_NEXT_LEVEL=off|online|everywhere` (default off, so
 the reference pictures stay); `DW4_DRAW_DUMP` lists the engine's list,
 without the lines.
 
+### Weapon preview in the weapon shop (prototype)
+
+`weapon_preview.hpp`: beside the weapon shop's buy list (right of the prices,
+below the button help) a panel with the 3D model of the weapon in the row
+under the cursor, turning, and below it the row's icon and name.
+Presentation only: `present_scene` hands the frame's list to
+`WeaponPreview::add`, which returns a copy with the panel behind the list's
+windows; the simulation is read through `SubWindowManager::shop_row()` (the
+row, its line, whether the lines are filled after a page turn).
+- One switch: `kWeaponPreviewLook` (`alone`, `held`: in the hands of the
+  player's own Digimon, `off`). Test runs: `DW4_WEAPON_PREVIEW=alone|held`,
+  off without it (the reference pictures stay).
+- The window is the title box's mesh of the same picture
+  (`polySurfaceShape202`) stretched, the name the glyph quads of the row's
+  text line; without them (a mod's windows) there is no panel or no name.
+- The packages load on a worker thread, the cursor's first, then its
+  neighbours'; a weapon that is not there yet leaves the panel empty, never
+  another one in it. The cache goes when the shop closes;
+  `GlRenderer::forget_document` drops the textures.
+- `DW4_TRACE_WEAPON_PREVIEW=1`: load times, the row and its weapon at every
+  change, the cost per picture when the shop closes.
+- Couch co-op: the shop is one program that pauses the stage, so there is
+  one buy list at a time; `held` shows the Digimon of the player who opened
+  it.
+
 ### Online chat (PC keys, box, emotes, notice)
 
 `chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no

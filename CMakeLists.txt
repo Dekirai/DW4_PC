@@ -255,6 +255,11 @@ if(BUILD_TESTING)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
   add_test(NAME ghosts COMMAND dw4_ghosts_tests "${DW4_TEST_DATA}")
+  # The weapon shop's preview: its layout, and with the game data every weapon.
+  add_executable(dw4_weapon_preview_tests tests/weapon_preview_tests.cpp src/game/weapon_preview.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_weapon_preview_tests PRIVATE src/game)
+  target_link_libraries(dw4_weapon_preview_tests PRIVATE dw4_engine)
+  add_test(NAME weapon_preview COMMAND dw4_weapon_preview_tests "${DW4_TEST_DATA}")
   # Seamless online co-op, the engine side. With the game data (a disc image
   # or an extracted folder, never in the repository) it also plays membership
   # scenarios in real stages; without, those are skipped.
@@ -409,7 +414,7 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
   # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)

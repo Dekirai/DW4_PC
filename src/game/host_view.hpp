@@ -11,6 +11,7 @@
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
 #include "hud_next_level.hpp"
+#include "weapon_preview.hpp"
 #include "game_updates.hpp"
 #include "global_map.hpp"
 #include "interpolation.hpp"
@@ -245,6 +246,7 @@ struct HostView {
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
     NextLevelMode next_level_mode() const;
     NextLevelHud next_level; // the lines' font check and laid-out glyphs
+    WeaponPreview weapon_preview; // the weapon shop's panel with the 3D model
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.

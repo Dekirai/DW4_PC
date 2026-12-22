@@ -1121,6 +1121,11 @@ void SubWindowManager::clear_stage(Engine&) {
     for (auto& own : own_) own = Program{};
 }
 
+std::optional<SubWindowManager::ShopRow> SubWindowManager::shop_row() const {
+    if (!main_.running || !main_.window) return std::nullopt;
+    return subwnd::sales_row(*main_.window);
+}
+
 bool SubWindowManager::window_open() const {
     if (main_.running) return true;
     for (const auto& own : own_)

@@ -2232,6 +2232,19 @@ public:
     // (9) shops; an empty entry is a gap, abChip 185 a sold-out line.
     using Stock = std::vector<std::optional<ItemDevice>>;
     Stock* shop_stock(int program);
+    // The buy list of the open weapon, armor, chip or junk shop as it stands
+    // (read only, presentation: the host's weapon preview): the row under the
+    // cursor in the whole stock and its line on the page, the player whose
+    // window it is. Not settled: the lines still show the page before a turn.
+    // None while the list is not there or closes. (One shop is open at a
+    // time: its program pauses the stage.)
+    struct ShopRow {
+        int program{}, player{};
+        const Stock* stock{};
+        int row{}, line{};
+        bool settled{};
+    };
+    std::optional<ShopRow> shop_row() const;
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
     // A status / shop window program is open (SUBWND START until its end):
