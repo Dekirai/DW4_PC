@@ -3900,6 +3900,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                               : false;
                         std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
                         std::fflush(stdout);
+                    } else if (out.op.rfind("f1 ", 0) == 0) {
+                        // f1 ROW CHOICE (FA2): F1's Loading row or preset, as a player's click, and what it did to the running engine.
+                        const auto rules = [&] {
+                            const auto& c = engine.cheats();
+                            char text[160];
+                            std::snprintf(text, sizeof text, "fast %d, randomizer %u/%d/%d/%u, rates %d/%d/%d", c.fast_loading ? 1 : 0, c.rand_seed,
+                                          int(c.rand_enemies), int(c.rand_zones), c.drop_seed, c.exp_rate, c.damage_dealt, c.damage_taken);
+                            return std::string(text);
+                        };
+                        const auto before = rules();
+                        if (out.op.rfind("f1 loading ", 0) == 0) f1.set_loading(out.op == "f1 loading fast");
+                        else f1.apply_preset(out.op == "f1 preset modernized");
+                        const auto after = rules();
+                        std::printf("online-script: %s: the running engine %s (%s%s%s) (frame %d)\n", out.op.c_str(),
+                                    before == after ? "keeps its rules" : "CHANGED", before.c_str(), before == after ? "" : " -> ",
+                                    before == after ? "" : after.c_str(), frame);
+                        std::fflush(stdout);
                     } else if (!out.op.empty() && online) {
                         // remove NAME / report NAME REASON (round I1b): the player card's buttons through the session.
                         std::istringstream words(out.op);

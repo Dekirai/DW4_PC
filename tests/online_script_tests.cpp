@@ -104,6 +104,16 @@ void unknown_names() {
                  error) &&
               g.steps().size() == 4 && g.steps()[2].args == std::vector<std::string>{"mat", "matz02"},
           "waited and testhook mat load: " + error);
+    // f1 ROW CHOICE (FA2): the menu's two rows with their choices, nothing else.
+    OnlineScript h, i, j;
+    error.clear();
+    check(h.load(write_script("f1", "f1 loading original\nf1 loading fast\nf1 preset original\nf1 preset modernized\n"), error) &&
+              h.steps().size() == 4 && h.steps()[3].args == std::vector<std::string>{"preset", "modernized"},
+          "the F1 steps load: " + error);
+    error.clear();
+    check(!i.load(write_script("f1_row", "f1 volume 5\n"), error) && error.find("f1 takes") != std::string::npos, "an unknown F1 row fails");
+    error.clear();
+    check(!j.load(write_script("f1_choice", "f1 loading modernized\n"), error), "a row takes its own choices only");
 }
 
 // type LINE (CH4): the text as typed, and its keys: the chat key at the
