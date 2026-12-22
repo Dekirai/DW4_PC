@@ -9,13 +9,14 @@ the server's release kit: `server/DW4Online/deploy/DEPLOY.md`.
 
 **The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept since): the
 release number follows the server
-(`server/DW4Online/Directory.Build.props`, currently 0.2.9). It names the folder
+(`server/DW4Online/Directory.Build.props`, currently 0.2.10). It names the folder
 `dist/release/<release>/`, the Windows zip, the APK, the server zip and the
 changelog. The game keeps its own version (CMake's `project(DW4_PC VERSION
-...)`, 0.53.0). It sets the APK's versionName and versionCode (530000), the start-up
+...)`, 0.54.0). It sets the APK's versionName and versionCode (540000), the start-up
 line of every program of the release and the version the online client sends,
 so the server's `Play:CurrentClientVersion` and `Play:MinimumClientVersion` are
-game versions (both 0.53.0 for 0.2.9). The game's minor version moves
+game versions (0.54.0 and 0.53.0 for 0.2.10, whose server still admits 0.2.9's
+clients: `WorldProtocol.MinimumVersion`). The game's minor version moves
 with every online protocol change. A client release that keeps both protocols
 raises its patch version, as 0.2.7 did with game 0.51.1.
 The snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`) follows
@@ -37,6 +38,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.2.7 | 0.51.1 | 55 | 47 | Windows zip, Android APK, server zip: `scripts/release.ps1` (the server's code is 0.2.6.1's; an optional update that plays with 0.2.6) |
 | 0.2.8 | 0.52.0 | 56 | 48 | Windows zip, Android APK and server zip via `scripts/release.ps1`. Update clients and server together. |
 | 0.2.9 | 0.53.0 | 57 | 49 | Favorites, weapon mods, admin teleport and scheduled bonuses. Update all clients and the server together. |
+| 0.2.10 | 0.54.0 | 58 (57 admitted) | 49 | Party follow, `/goto`, the lone START menu makes way. Update the server first; 0.2.9 clients keep playing. |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the

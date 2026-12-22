@@ -97,7 +97,7 @@ param(
     # The previous release's online protocol when there is no previous manifest (the first published release by this
     # script, 0.2.3: 50 for 0.2.1).
     [int]$PreviousProtocol = 0,
-    # Play:MinimumClientVersion for the server (default: the game's version when the protocol changed, else the
+    # Play:MinimumClientVersion for the server (default: the game's version when the server no longer admits the previous release's protocol, else the
     # previous release's value).
     [string]$MinimumClientVersion = '',
     # No server package (its DW4Online-<release>.zip exists already, e.g. for a -Build rebuild of the client).
@@ -385,6 +385,9 @@ $serverVersion = ([xml](Get-Content -Raw -LiteralPath (Join-Path $serverRoot 'Di
 $worldProtocolText = Get-Content -Raw -LiteralPath (Join-Path $serverRoot 'src\DW4Online.Domain\World\WorldProtocol.cs')
 if ($worldProtocolText -notmatch 'public const int Version = (\d+);') { Stop-Release 'WorldProtocol.Version not found in the server' }
 $serverProtocol = [int]$Matches[1]
+# (The oldest protocol this server still admits: Play:MinimumProtocol.)
+if ($worldProtocolText -notmatch 'public const int MinimumVersion = (\d+);') { Stop-Release 'WorldProtocol.MinimumVersion not found in the server' }
+$minimumProtocol = [int]$Matches[1]
 Add-Check 'protocols' ($serverProtocol -eq $protocol) "online $protocol (kOnlineProtocol), LAN $lanProtocol; the server's world relay speaks $serverProtocol (DW4Online $serverVersion)$(if ($serverProtocol -ne $protocol) { ': the release''s client and server must speak the same protocol' })"
 # The release number follows the server (docs/RELEASE.md): DW4Online's version names the release and its packages.
 $release = [string]$serverVersion
@@ -605,7 +608,8 @@ if ($PreviousManifest) {
 $previousProtocolValue = if ($previous) { [int]$previous.protocol.online } elseif ($PreviousProtocol -gt 0) { $PreviousProtocol } else { 0 }
 $protocolChanged = ($previousProtocolValue -ne $protocol)
 if (-not $MinimumClientVersion) {
-    if ($protocolChanged -or -not $previous) { $MinimumClientVersion = $version }
+    # (The previous release's clients stay admitted while the server still admits their protocol.)
+    if (-not $previous -or $previousProtocolValue -lt $minimumProtocol) { $MinimumClientVersion = $version }
     else { $MinimumClientVersion = [string]$previous.server.'Play:MinimumClientVersion' }
 }
 # The server package comes with every release (the release number is the server's version). A -TestSign run
@@ -653,7 +657,7 @@ $play = [ordered]@{
     'Play:CurrentClientVersion' = $version
     'Play:MinimumClientVersion' = $MinimumClientVersion
     'Play:CurrentProtocol' = $protocol
-    'Play:MinimumProtocol' = $protocol
+    'Play:MinimumProtocol' = $minimumProtocol
 }
 
 Write-Host ''

@@ -1,0 +1,21 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.2.10
+
+The game's own version is 0.54.0 (online protocol 58). The server still admits 0.2.9, so you can play with
+friends who have not updated yet; following a party member needs 0.2.10. LAN games work with 0.2.9 (LAN version 49).
+
+* Follow your party: when the leader leaves the lobby for a field or dungeon, the game asks whether you want to
+  come along, even to places your own story has not opened yet. Choose Follow or Stay with the controller, the
+  keyboard, the mouse or by touch. Without an answer you stay after 20 seconds.
+* Join later: every party member who is out has a Join button on the Party page (PC, controller menu and the
+  Thor's lower screen). In the chat, /follow brings you to the leader and /follow name to any party member.
+  You are a guest there: your level, items and Bits stay yours, and your own story stays as it is.
+* /goto name takes you to a party member in another area and puts you right where they stand, also in the lobby.
+* A player alone in the START menu no longer keeps others from joining: the menu closes when somebody arrives.
+  If a join cannot finish, the arriving player is brought back instead of waiting without end.
+* You can turn the question off: Ask to follow the party leader, in F1 > Settings or Online in the controller menu.
+* Less input delay online on connections whose latency jumps for short moments.
+* Player trade, Open my profile and Leaderboards open the public website instead of an address your browser
+  warns about.
+* After a trade on the website, a game that was still running loads your character again when you press Play.
+* The Discord bot's level messages name the Digimon.
+* Administrators can save new server events again on the website.
