@@ -237,10 +237,11 @@ struct HostView {
     // pass's own work up to the swap and the swap's wait.
     std::chrono::steady_clock::time_point pass_started;
 
-    // The name tags' mode (settings.ini [hud]; test runs: DW4_LABELS, all
-    // with DW4_TRACE_LABELS, else off), online never over the own player
-    // (`online`: the engine's online rules are on, effective_label_mode).
-    LabelMode label_mode(bool online) const;
+    // Which name tags show (settings.ini [hud] overhead_labels, own_label;
+    // test runs: DW4_LABELS, all with DW4_TRACE_LABELS, else off; the own one
+    // too unless DW4_LABELS=others). `online`: the engine's online rules are
+    // on (LabelRule).
+    LabelRule label_rule(bool online) const;
     // Where the HUD's Next LV line shows (settings.ini [hud] next_level,
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
     NextLevelMode next_level_mode() const;
@@ -314,7 +315,7 @@ struct PresentedScene {
     Viewport screen, wide;
     float present_alpha = 0;
     BlendReport blend_report;
-    LabelMode tag_mode = LabelMode::off;
+    LabelRule tag_rule{LabelMode::off};
     bool tags_shown = false;
     std::vector<OverheadLabel> tags;
     LabelView tag_view;

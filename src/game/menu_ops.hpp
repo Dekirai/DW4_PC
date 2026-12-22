@@ -60,6 +60,7 @@ void set_music_volume(Target t, int percent);   // [audio] music
 void set_effects_volume(Target t, int percent); // [audio] effects
 void set_movie_volume(Target t, int percent);   // [audio] movies
 void set_label_mode(Target t, LabelMode mode);
+void set_own_label(Target t, bool on); // [hud] own_label
 void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);
 void set_next_level(Target t, NextLevelMode mode); // [hud] next_level

@@ -502,10 +502,12 @@ void general_root(Builder& b) {
              [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
     b.section("Name tags");
     {
-        Row& r = b.choice("general.label_mode", "Name tags",
-                          {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2], menu::kLabelModeNames[3]},
-                          int(parse_label_mode(settings.overhead_labels)), [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
-        r.desc = "Online: never over your own Digimon.";
+        const LabelMode mode = parse_label_mode(settings.overhead_labels);
+        b.choice("general.label_mode", "Name tags", {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2]}, int(mode),
+                 [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
+        Row& own = b.toggle("general.own_label", menu::kOwnLabel, settings.own_label, [&view](bool on) { ops::set_own_label(host_ops(view), on); });
+        own.desc = menu::kOwnLabelNote;
+        if (mode == LabelMode::off) own.locked = menu::kOwnLabelLocked;
     }
     b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
              [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });

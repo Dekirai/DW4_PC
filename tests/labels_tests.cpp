@@ -83,30 +83,46 @@ void projection() {
 void fade_and_modes() {
     check(label_fade(100) == 1.0f && label_fade(350) == 1.0f && label_fade(700) == 0.0f && near(label_fade(525), 0.5f), "fade");
     check(parse_label_mode("auto") == LabelMode::automatic && parse_label_mode("ALL") == LabelMode::all &&
-              parse_label_mode("others") == LabelMode::others && parse_label_mode("off") == LabelMode::off &&
-              parse_label_mode("bogus") == LabelMode::automatic,
+              parse_label_mode("off") == LabelMode::off && parse_label_mode("bogus") == LabelMode::automatic,
           "modes");
-    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::others, LabelMode::off})
+    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::off})
         check(parse_label_mode(label_mode_name(mode)) == mode, "mode names round trip");
-    check(!label_visible(LabelMode::automatic, true, 1) && !label_visible(LabelMode::automatic, false, 1), "auto: alone, none");
-    check(label_visible(LabelMode::automatic, true, 2) && label_visible(LabelMode::automatic, false, 4), "auto: everyone with two or more");
-    check(label_visible(LabelMode::all, true, 1), "all: also alone");
-    check(!label_visible(LabelMode::others, true, 3) && label_visible(LabelMode::others, false, 3), "others: not this machine's player");
-    check(!label_visible(LabelMode::off, false, 4), "off");
-    // Online never over the own player (0.2.6 N1): Auto and All act as Others,
-    // Others and Off stay; offline (couch co-op, LAN) keeps every mode.
-    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::others, LabelMode::off}) {
-        check(effective_label_mode(mode, false) == mode, "offline: the setting as it is");
-        const auto online = effective_label_mode(mode, true);
-        for (int players = 1; players <= 4; ++players)
-            check(!label_visible(online, true, players), "online: never the own tag");
-    }
-    check(effective_label_mode(LabelMode::off, true) == LabelMode::off, "online: off stays off");
-    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::others})
-        check(label_visible(effective_label_mode(mode, true), false, 2), "online: the other members' tags show");
-    check(label_visible(effective_label_mode(LabelMode::automatic, false), true, 2) &&
-              label_visible(effective_label_mode(LabelMode::all, false), true, 1),
-          "offline: the own tag as before");
+    // settings.ini's text and the own tag's switch; "others" (DW4_LABELS, a
+    // file of 0.2.10 or earlier) is auto without the own tag.
+    const auto same = [](const LabelRule& a, const LabelRule& b) { return a.mode == b.mode && a.own == b.own && a.online == b.online; };
+    check(same(parse_label_rule("auto"), {LabelMode::automatic, true, false}) && same(parse_label_rule("All", false), {LabelMode::all, false, false}) &&
+              same(parse_label_rule("off"), {LabelMode::off, true, false}),
+          "rules");
+    for (const char* others : {"others", "Others"})
+        for (const bool own : {true, false})
+            check(same(parse_label_rule(others, own), {LabelMode::automatic, false, false}), "others: auto without the own tag, whatever the switch says");
+}
+
+// Every mode, the own tag's switch, online or not, 1 to 4 players: whether
+// the own tag and another player's show.
+void who_shows() {
+    for (int players = 1; players <= 4; ++players)
+        for (const bool online : {false, true})
+            for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::off})
+                for (const bool own : {true, false}) {
+                    const LabelRule rule{mode, own, online};
+                    const std::string at = std::string(label_mode_name(mode)) + (own ? ", own on" : ", own off") + (online ? ", online, " : ", offline, ") +
+                                           std::to_string(players) + " players";
+                    const bool own_shows = label_visible(rule, true, players), other_shows = label_visible(rule, false, players);
+                    if (mode == LabelMode::off) check(!own_shows && !other_shows, at + ": none");
+                    else if (!own) check(!own_shows && other_shows, at + ": every tag but the own one");
+                    else if (online) check(own_shows && other_shows, at + ": everyone, the own one also while alone");
+                    else if (mode == LabelMode::all) check(own_shows && other_shows, at + ": everyone");
+                    else check(own_shows == (players >= 2) && other_shows == (players >= 2), at + ": everyone with two or more");
+                }
+    // The former mode "others" showed every tag but the own one, for any
+    // number of players, online and offline; its successor shows the same.
+    for (int players = 0; players <= 8; ++players)
+        for (const bool online : {false, true}) {
+            auto rule = parse_label_rule("others");
+            rule.online = online;
+            check(!label_visible(rule, true, players) && label_visible(rule, false, players), "others keeps what it showed");
+        }
 }
 
 // Round 54's measurement of the 16 forms (world units above the model's
@@ -444,10 +460,12 @@ void slot_names() {
     check(tags[1].name == "Robin" && (tags[1].relation & 2), "online: a party member's tag names the account, green");
     check(tags[2].name == "GM_Sora" && (tags[2].relation & 4) && !(tags[2].relation & 3), "online: staff by its account name, gold");
     check(tags[3].name == "aaaaaaaa" && tags[3].relation == 0, "an account name not known yet: the save's name, white");
-    // The own tag never shows online (Auto and All act as Others there).
-    const auto mode = effective_label_mode(LabelMode::automatic, true);
-    const auto boxes = layout_overhead_labels(tags, view_4x3(), mode, 4, [](const OverheadLabel&) { return std::make_pair(80.0f, 30.0f); });
-    check(!boxes[0].shown && boxes[1].shown && boxes[2].shown && boxes[3].shown, "online: the others' tags show, the own one never");
+    // Online the own tag shows with the others', or never with its switch off.
+    for (const bool own : {true, false}) {
+        const auto boxes = layout_overhead_labels(tags, view_4x3(), {LabelMode::automatic, own, true}, 4,
+                                                  [](const OverheadLabel&) { return std::make_pair(80.0f, 30.0f); });
+        check(boxes[0].shown == own && boxes[1].shown && boxes[2].shown && boxes[3].shown, "online: the others' tags, the own one by its switch");
+    }
     // Offline couch co-op and LAN hand in no members: the saves' names.
     for (int slot = 0; slot < 4; ++slot) {
         auto tag = label(std::uint64_t(slot), {});
@@ -455,7 +473,21 @@ void slot_names() {
         name_slot_label(tag, slot, slot == 2 ? "" : "Taiki", nullptr);
         check(tag.name == (slot == 2 ? "Player 3" : "Taiki") && tag.relation == 0, "offline and LAN: the save's name, no relation");
     }
-    check(effective_label_mode(LabelMode::automatic, false) == LabelMode::automatic, "offline: the own tag as the setting says");
+    // The own tag's name: online the own account's, never the save's nor what
+    // a slot's member says; offline couch co-op and LAN the save's.
+    for (int slot = 0; slot < 4; ++slot) {
+        auto tag = label(std::uint64_t(slot), {});
+        tag.own = true;
+        tag.relation = 2;
+        name_own_label(tag, slot, "aaaaaaaa", "Taiki_01");
+        check(tag.name == "Taiki_01" && tag.relation == 0, "online: the own tag names the own account");
+        name_own_label(tag, slot, "", "Taiki_01");
+        check(tag.name == "Taiki_01", "online: also with a save without a name");
+        name_own_label(tag, slot, "Taiki", "");
+        check(tag.name == "Taiki", "offline and LAN: the own tag names the save's player");
+        name_own_label(tag, slot, "", "");
+        check(tag.name == "Player " + std::to_string(slot + 1), "a save without a name: the player's number");
+    }
     // The online notices ("Watching Robin", "Waiting for Robin", "Robin stays here unless asked along", "Robin is leaving
     // this area - come along?") and the second screen's party panel name a member as its tag does (online_member_name):
     // online the account name once heard, else the save's name; offline couch co-op and LAN the save's.
@@ -474,6 +506,28 @@ void slot_names() {
     check(labels.slot_members() && (*labels.slot_members())[1].name == "Robin", "a stage load keeps them");
     labels.set_slot_members(std::nullopt);
     check(!labels.slot_members(), "gone with the session");
+    check(labels.own_name().empty(), "no own account name by default (offline)");
+    labels.set_own_name("Taiki_01");
+    labels.reset();
+    check(labels.own_name() == "Taiki_01", "a stage load keeps the own account name");
+    labels.set_own_name({});
+    check(labels.own_name().empty(), "gone with the session");
+}
+
+// The one place a name's colour comes from.
+void name_colours() {
+    const auto colour_of = [](bool own, int relation) {
+        OverheadLabel tag;
+        tag.own = own;
+        tag.relation = std::uint8_t(relation);
+        return label_name_colour(tag);
+    };
+    const std::array<float, 3> own{1.0f, 0.92f, 0.55f}, party{0.45f, 0.95f, 0.45f}, friends{0.55f, 0.78f, 1.0f}, staff{1.0f, 0.80f, 0.20f},
+        white{1.0f, 1.0f, 1.0f};
+    check(colour_of(true, 0) == own && colour_of(true, 7) == own, "the own name: pale yellow");
+    check(colour_of(false, 2) == party && colour_of(false, 7 | 8) == party, "a party member's: green first");
+    check(colour_of(false, 1) == friends && colour_of(false, 5) == friends, "a friend's: blue");
+    check(colour_of(false, 4) == staff && colour_of(false, 0) == white && colour_of(false, 8) == white, "staff's: gold; else white");
 }
 
 } // namespace
@@ -553,27 +607,60 @@ void layout() {
     tags[0].slot = 0;
     tags[1].slot = 1;
     tags[2].slot = 2;
-    auto boxes = layout_overhead_labels(tags, view, LabelMode::all, 3, size);
+    const LabelRule all{LabelMode::all};
+    auto boxes = layout_overhead_labels(tags, view, all, 3, size);
     check(boxes[0].shown && near(boxes[0].x, 640 - 40) && near(boxes[0].y, 360 - 30), "the nearest tag right above its head point");
     check(boxes[1].shown && boxes[1].y + boxes[1].height + 2.0f <= boxes[0].y + 0.01f, "the one behind it moves up above it");
     check(near(boxes[1].anchor_x, 640) && boxes[1].anchor_y > boxes[1].y + boxes[1].height, "and keeps its head point (the line down)");
     check(boxes[2].shown && near(boxes[2].y, boxes[0].y, 0.5f), "a tag beside them stays where it is");
     tags[0].occlusion = 1.0f;
     tags[2].occlusion = 0.5f;
-    boxes = layout_overhead_labels(tags, view, LabelMode::all, 3, size);
+    boxes = layout_overhead_labels(tags, view, all, 3, size);
     check(near(boxes[0].alpha, 0.35f, 0.001f) && near(boxes[2].alpha, 1.0f - 0.65f * 0.5f, 0.001f) && near(boxes[1].alpha, 1.0f),
           "a hidden player's tag is faint, eased in between");
     tags[1].hp = 0;
     tags[2].own = true;
-    boxes = layout_overhead_labels(tags, view, LabelMode::others, 3, size);
-    check(boxes[0].shown && !boxes[1].shown && !boxes[2].shown, "no HP and the own tag in 'others' do not show");
-    check(!layout_overhead_labels(tags, view, LabelMode::off, 3, size)[0].shown, "off shows none");
+    boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, false}, 3, size);
+    check(boxes[0].shown && !boxes[1].shown && !boxes[2].shown, "no HP and the own tag with its switch off do not show");
+    check(layout_overhead_labels(tags, view, all, 3, size)[2].shown, "the own tag with its switch on does");
+    check(!layout_overhead_labels(tags, view, {LabelMode::off}, 3, size)[0].shown, "off shows none");
+    tags[2].hp = 0;
+    check(!layout_overhead_labels(tags, view, {LabelMode::all, true, true}, 3, size)[2].shown, "the defeated own player shows none");
+}
+
+// Online a player who stands at the own Digimon is now a little nearer to the
+// camera, now a little farther: the own tag gives way both times, so no tag
+// changes places, and the others' stand where they would without it.
+void own_tag_gives_way() {
+    const auto view = view_4x3();
+    auto size = [](const OverheadLabel&) { return std::make_pair(80.0f, 30.0f); };
+    std::vector<OverheadLabel> tags = {label(0, {0, 0, 0}), label(1, {0, 0, 0}), label(2, {0, 0, -20})};
+    tags[0].own = true;
+    std::vector<float> first;
+    for (const float z : {-1.0f, 1.0f, -0.2f, 0.2f}) {
+        tags[1].head.z = z;
+        const auto boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, true, true}, 3, size);
+        const auto without = layout_overhead_labels(tags, view, {LabelMode::automatic, false, true}, 3, size);
+        check(boxes[0].shown && !without[0].shown, "the own tag shows by its switch");
+        for (const std::size_t i : {std::size_t(1), std::size_t(2)})
+            check(boxes[i].x == without[i].x && boxes[i].y == without[i].y, "the others' tags stand where they would without the own one");
+        check(boxes[1].y > boxes[2].y && boxes[2].y > boxes[0].y, "the nearer player's lowest, the farther one's above it, the own one on top");
+        check(boxes[0].y + boxes[0].height <= boxes[2].y, "the own tag covers none");
+        if (first.empty()) first = {boxes[0].y, boxes[1].y};
+        check(near(boxes[0].y, first[0], 1.0f) && near(boxes[1].y, first[1], 1.0f), "neither jumps while the distance order changes");
+    }
+    // Offline couch co-op and LAN keep the plain order: the nearer tag keeps
+    // its place, the own one too.
+    tags[1].head.z = -1.0f;
+    const auto boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, true, false}, 3, size);
+    check(boxes[0].y > boxes[1].y && boxes[1].y > boxes[2].y, "offline: nearest first");
 }
 
 int main() {
     try {
         projection();
         fade_and_modes();
+        who_shows();
         heads();
         measured_forms();
         rising_heads();
@@ -581,8 +668,10 @@ int main() {
         blending();
         engine_capture();
         slot_names();
+        name_colours();
         occlusion();
         layout();
+        own_tag_gives_way();
         std::cout << checks << " name tag checks passed\n";
         return 0;
     } catch (const std::exception& error) {

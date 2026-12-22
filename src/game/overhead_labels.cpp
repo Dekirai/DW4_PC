@@ -12,6 +12,12 @@
 namespace dw4::game {
 namespace {
 
+std::string lower_case(std::string_view text) {
+    std::string out(text);
+    for (auto& c : out) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
 // A label that moved further than this between two steps jumped (a warp, a
 // stage entry): it is not blended.
 constexpr float kJumpDistance = 40.0f;
@@ -258,10 +264,8 @@ std::optional<engine::Vec3f> OverheadLabels::follow_head(std::uint64_t key, cons
 }
 
 LabelMode parse_label_mode(std::string_view text) {
-    std::string mode(text);
-    for (auto& c : mode) c = char(std::tolower(static_cast<unsigned char>(c)));
+    const std::string mode = lower_case(text);
     if (mode == "all" || mode == "on" || mode == "true" || mode == "1") return LabelMode::all;
-    if (mode == "others") return LabelMode::others;
     if (mode == "off" || mode == "false" || mode == "0" || mode == "none") return LabelMode::off;
     return LabelMode::automatic;
 }
@@ -269,29 +273,37 @@ LabelMode parse_label_mode(std::string_view text) {
 const char* label_mode_name(LabelMode mode) {
     switch (mode) {
     case LabelMode::all: return "all";
-    case LabelMode::others: return "others";
     case LabelMode::off: return "off";
     default: return "auto";
     }
 }
 
-bool label_visible(LabelMode mode, bool own, int players) {
-    switch (mode) {
-    case LabelMode::all: return true;
-    case LabelMode::others: return !own;
-    case LabelMode::off: return false;
-    default: return players >= 2;
-    }
+LabelRule parse_label_rule(std::string_view mode, bool own) {
+    return {parse_label_mode(mode), own && lower_case(mode) != "others", false};
 }
 
-LabelMode effective_label_mode(LabelMode mode, bool online) {
-    return online && (mode == LabelMode::automatic || mode == LabelMode::all) ? LabelMode::others : mode;
+bool label_visible(const LabelRule& rule, bool own, int players) {
+    if (rule.mode == LabelMode::off || (own && !rule.own)) return false;
+    return rule.online || !rule.own || rule.mode == LabelMode::all || players >= 2;
 }
 
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
     const SlotMember* member = members && slot >= 0 && slot < 4 ? &(*members)[std::size_t(slot)] : nullptr;
     label.name = online_member_name(slot, save_name, members);
     label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
+}
+
+void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, std::string_view account) {
+    name_slot_label(label, slot, save_name, nullptr);
+    if (!account.empty()) label.name = account;
+}
+
+std::array<float, 3> label_name_colour(const OverheadLabel& label) {
+    if (label.own) return {1.0f, 0.92f, 0.55f};
+    if (label.relation & 2) return {0.45f, 0.95f, 0.45f};
+    if (label.relation & 1) return {0.55f, 0.78f, 1.0f};
+    if (label.relation & 4) return {1.0f, 0.80f, 0.20f};
+    return {1.0f, 1.0f, 1.0f};
 }
 
 std::string online_member_name(int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
@@ -398,9 +410,10 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         label.head = head_point(*ram->node, species, player_pose_top(engine, ram->info_name, slot, *ram->node),
                                 follow_head(label.key, *ram->node, species, player_head_joint(engine, ram->info_name, slot, *ram->node), steps));
         label.feet = {ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)};
-        // Online the account name and relation colour (the own tag never
-        // shows there), else the save's name.
-        name_slot_label(label, slot, ascii_player_name(player.name), members);
+        // Online the account name (another member's with its relation
+        // colour), else the save's name.
+        if (label.own) name_own_label(label, slot, ascii_player_name(player.name), own_name_);
+        else name_slot_label(label, slot, ascii_player_name(player.name), members);
         label.level = player.stats.level;
         label.hp = player.hp;
         label.max_hp = player.max_hp;
@@ -519,14 +532,14 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
     return true;
 }
 
-std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, LabelMode mode, int players,
+std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
                                              const std::function<std::pair<float, float>(const OverheadLabel&)>& size) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const auto& label = labels[i];
-        if (mode == LabelMode::off || (label.hp <= 0 && !label.capsule) || !label_visible(mode, label.own, players)) continue;
+        if ((label.hp <= 0 && !label.capsule) || !label_visible(rule, label.own, players)) continue;
         const auto point = project_label(label.head, view);
         if (!point) continue;
         const float alpha = label_fade(point->distance) * (1.0f - (1.0f - kOccludedAlpha) * std::clamp(label.occlusion, 0.0f, 1.0f));
@@ -546,8 +559,12 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
     }
     // Nearest first: a label that would overlap one already placed moves up
     // above it (again until it is clear), so tags of players standing
-    // behind each other stack instead of covering each other.
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return distance[a] < distance[b]; });
+    // behind each other stack instead of covering each other. Online the own
+    // tag comes last and moves out of the others' way.
+    const auto gives_way = [&](std::size_t i) { return rule.online && labels[i].own; };
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        return gives_way(a) != gives_way(b) ? gives_way(b) : distance[a] < distance[b];
+    });
     std::vector<std::size_t> placed;
     for (const std::size_t i : order) {
         auto& box = boxes[i];
