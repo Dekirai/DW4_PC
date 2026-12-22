@@ -494,7 +494,10 @@ struct Intent {        // inst | visit | u8 kind | i32 argument (kind 3 leave: s
 // str clip | u8 flags | u8 warp | u32 sent ms | str weapon. `clip` is the
 // motion the member's figure plays ("runD", "waitS"; 0-16 of A-Z a-z 0-9 _,
 // empty: unknown); flags 1: the clip loops, 2: busy (a status or shop
-// window is open: the figure stands where it is, the tag hides); `warp`
+// window is open: the figure stands where it is, the tag hides), 4 (release
+// 0.3.0, protocol 59): away (no input for five minutes on the member's own
+// machine, game/idle_tracker.hpp: the "zzZ" over its tag, also while it is
+// busy); any other flag is refused by the relay; `warp`
 // counts the member's jumps (stage loads, warps: never glided across);
 // `sent ms` is the sender's clock in milliseconds (wrapping: the time of the
 // step whose place it carries), the receivers' interpolation clock; `weapon`
@@ -524,7 +527,8 @@ struct Presence {
     std::uint8_t relation{}; // (server -> client, protocol 49: the relation flags)
     static constexpr std::uint8_t loop = 1;
     static constexpr std::uint8_t busy = 2;
-    static constexpr std::uint8_t known_flags = loop | busy;
+    static constexpr std::uint8_t away = 4;
+    static constexpr std::uint8_t known_flags = loop | busy | away;
     bool operator==(const Presence&) const = default;
 };
 inline constexpr std::uint8_t kPresenceVersion = 1;
@@ -708,9 +712,13 @@ struct StateData {
 // INSTANCE_INFO: u32 wid (0: the member is home; the rest empty) | u32 host |
 // u8 visibility | settings | str area | str story label | u8 n + n x (u32
 // member | str stage | u16 level | u8 flags: 1 connected, 2 lagging, 4 staff,
-// 8 host, 16 in the receiver's stage group | u8 slot) | u8 seats taken | u8
-// held | u8 reserved | u16 grace seconds left | u8 own role (0 host, 1 guest,
-// 2 staff playing, 3 spectator).
+// 8 host, 16 in the receiver's stage group, 32 away | u8 slot) | u8 seats
+// taken | u8 held | u8 reserved | u16 grace seconds left | u8 own role (0
+// host, 1 guest, 2 staff playing, 3 spectator).
+// Release 0.3.0 (protocol 59), flag 32: the member is connected and its last
+// PRESENCE2 said away. This is how the members of its own stage group hear
+// it: the relay sends them no PRESENCE of each other (their engines hold the
+// figure), and a change marks INSTANCE_INFO due like the lagging flag's.
 // Release 0.2.6 (protocol 55, owner decision 19.12): a row's slot is the
 // member's slot in the receiver's own stage group, 0xFF (no_slot) when it is
 // in another one or the relay has not sent the receiver every JOIN, LEAVE,
@@ -721,7 +729,7 @@ struct InstanceMember {
     std::uint16_t level{};
     std::uint8_t flags{};
     std::uint8_t slot = 0xFF;
-    static constexpr std::uint8_t connected = 1, lagging = 2, staff = 4, host = 8, same_group = 16;
+    static constexpr std::uint8_t connected = 1, lagging = 2, staff = 4, host = 8, same_group = 16, away = 32;
     static constexpr std::uint8_t no_slot = 0xFF;
     bool operator==(const InstanceMember&) const = default;
 };

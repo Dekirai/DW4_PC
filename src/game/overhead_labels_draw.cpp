@@ -43,7 +43,7 @@ ImVec4 slot_colour(int slot) {
 } // namespace
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
-                          int players, float scale, bool numbers, ImFont* font) {
+                          int players, float scale, bool numbers, ImFont* font, double /*seconds*/) {
     if (!list || rule.mode == LabelMode::off) return;
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;

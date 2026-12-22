@@ -533,7 +533,8 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
 }
 
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
-                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size) {
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
+                                             std::pair<float, float> /*mark*/) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
