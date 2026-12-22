@@ -297,13 +297,20 @@ void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
     advance_music(engine, replay_samples_);
 }
 
-bool GameEngineLink::restore(std::span<const std::uint8_t> bytes) {
+// The engine masks and checks them itself (set_online, apply_barrier).
+static void put_rules(engine::OnlineRules& to, const VisitRules& rules) {
+    to.equip_any = rules.equip_any;
+    to.bonus = rules.bonus;
+}
+
+bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules) {
     engine::StageSnapshot snapshot;
     try {
         snapshot = engine::decode_snapshot(bytes);
     } catch (const std::exception&) {
         return false;
     }
+    if (rules) put_rules(snapshot.online, *rules);
     hooks_.fresh_engine();
     auto& engine = e();
     engine.restore(snapshot);
@@ -441,8 +448,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     result.rules = e().online();
     result.rules.enabled = true;
     result.rules.present = ok.present();
-    result.rules.equip_any = ok.equip_any;
-    result.rules.bonus = ok.bonus;
+    put_rules(result.rules, VisitRules::of(ok));
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
     // sets the own back (the load then reads the files and latches the fast
     // loading of a Game Start with them); an arrival from home into an

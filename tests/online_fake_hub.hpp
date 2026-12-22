@@ -301,8 +301,9 @@ public:
                     ++story_merges;
                 }
                 present_ = barrier_->present();
-                equip_any_ = barrier_->equip_any;
-                bonus_ = barrier_->bonus;
+                const auto rules = VisitRules::of(*barrier_);
+                equip_any_ = rules.equip_any;
+                bonus_ = rules.bonus;
                 for (const auto& c : barrier_->co_arrivals) state_ = mix(state_, 0x5000 + c.slot + c.carry.size());
                 barrier_.reset();
             }
@@ -393,11 +394,15 @@ public:
         ++audio_steps; // the music position
         step(pads);
     }
-    bool restore(std::span<const std::uint8_t> bytes) override {
+    bool restore(std::span<const std::uint8_t> bytes, const VisitRules* rules = nullptr) override {
         try {
             deserialize(bytes);
         } catch (const w::WireError&) {
             return false;
+        }
+        if (rules) {
+            equip_any_ = rules->equip_any;
+            bonus_ = rules->bonus;
         }
         pending_.reset();
         barrier_.reset();

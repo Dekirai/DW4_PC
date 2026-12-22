@@ -2276,7 +2276,13 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             return;
         }
         staff_results(true); // (before the engine is replaced: a fresh one has none)
-        if (!engine_.restore(fallback_)) {
+        // (The fallback loaded with the rules of the answer that began the
+        // join, and a JOIN names no event rates. Those of the own stage group
+        // come with this BARRIER_OK and go into the snapshot itself:
+        // begin_visit uploads it, and the relay takes the rates as known to
+        // every engine that starts from it.)
+        const VisitRules rules = VisitRules::of(ok);
+        if (!engine_.restore(fallback_, &rules)) {
             mode_ = Mode::closed;
             close_reason_ = "The stage could not be restored.";
             return;
@@ -2288,8 +2294,6 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         mode_of_instance_ = w::Mode::solo;
         engine_replaced_ = true;
         engine_.start_online(slot_, present_);
-        engine_.set_equip_any(slot_, (ok.equip_any & 1) != 0);
-        engine_.set_bonus_rates(ok.bonus); // (the snapshot holds the failed join's rates)
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
         notice(ok.decision == w::Decision::new_instance && !follow_quiet_ ? "The group moved on; you play this stage on your own." : "");
@@ -2522,7 +2526,8 @@ void Session::on_state(w::StateData state, double now) {
     ready_sent_ = false;
     staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot)) {
-        // Damaged state: back to the own stage.
+        // Damaged state: back to the own stage, with the rules it loaded with
+        // (unregistered: no upload, nobody replays it).
         notice("The group's state could not be loaded; you play this stage on your own.");
         if (!fallback_.empty() && engine_.restore(fallback_)) {
             engine_replaced_ = true;
