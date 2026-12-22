@@ -633,9 +633,9 @@ struct CoArrival {     // u8 slot | u32 member | blob carry
 // owner box (the story owner of the visit that starts) | u8 story mode (0
 // merge, 1 replace) | str redirect stage (empty: none; DISSOLVE or a
 // protocol 57 staff JOIN's fallback from HOME) | u8
-// redirect point. As of protocol 57, NEW and CO_ARRIVE can append the
-// eight BONUS bytes (u16 EXP, Bits and drop percentages, u16 blue basis
-// points). Omission restores normal rates. JOIN replays the target state.
+// redirect point. NEW and CO_ARRIVE can append the 24 BONUS bytes
+// (engine::BonusRates in the order of its fields, since protocol 59).
+// Omission restores normal rates. JOIN replays the target state.
 struct BarrierOk {
     std::uint32_t inst{}, visit{};
     Decision decision{};
