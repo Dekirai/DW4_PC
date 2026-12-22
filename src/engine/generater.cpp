@@ -414,17 +414,13 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         engine.log("drop " + table + " #" + std::to_string(record) + " (" + model + ")");
         // Only the enemy generator grants these bonuses. Shops, staff
         // commands and other scripted GENERATEs use the same device roll.
-        if (bonus.bits == 100 && !bonus.color[0]) return;
+        if (bonus.bits == 100 && bonus.xdata == 100 && !bonus.colors() && !bonus.mods) return;
         auto* controller = engine.get<ModelCtrlManager>();
         auto* item = controller ? controller->find(model, find.ints[0]) : nullptr;
         if (!item || !item->generated || item->item_table != table_id || item->item_record != record) return;
-        if (table_id == 1 && record == 0) item->item_bits_rate = bonus.bits;
-        // device_color: blue is +1..30. Keep the original rank (sockets)
-        // and any natural +value, including the higher colours.
-        auto& device = item->item_device;
-        if (bonus.color[0] && sys && difficulty == 0 && table_id == 3 && device.value == 0 &&
-            GameSystem::cheat_device_valid(engine, device) && fight::random() % 10000u < bonus.color[0])
-            device.value = 1 + int(fight::random() % std::uint32_t(std::clamp(sys->players[0].stats.level, 1, 30)));
+        // insItem 0 is Bits, 1..3 X-Data, the rest status ups (no rate).
+        if (table_id == 1 && record <= 3) item->item_bits_rate = record == 0 ? bonus.bits : bonus.xdata;
+        if (table_id >= 3) add_event_bonus(engine, item->item_device, bonus);
     }
 }
 

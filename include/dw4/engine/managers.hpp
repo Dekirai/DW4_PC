@@ -58,6 +58,12 @@ struct ItemDevice {
 };
 // Drop table id (GameSystem::item_tables order) + record -> rolled equipment.
 ItemDevice roll_item_device(int table, int record, int level);
+// What an online event adds to a found weapon, Core or Board (the colours and
+// the Mods of OnlineRules::bonus), right after its own roll. The better value
+// and the higher number of Mods stay: an event never lowers a find. Chips and
+// the placeholder records stay as rolled. One draw where a colour is on offer,
+// one more for the value of a hit; one for the Mods, one more for their number.
+void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
 // 803B07E0: the name color of a device by its value (grey for chips and the
 // placeholder records).
 Vec3f device_color(const ItemDevice& device);
@@ -1965,7 +1971,7 @@ public:
         // RAM timer "COLOR".
         int item_table = -1, item_record{};
         ItemDevice item_device;
-        std::uint16_t item_bits_rate = 100; // rolled by the enemy generator, kept until pickup
+        std::uint16_t item_bits_rate = 100; // Bits or X-Data: the event's rate at the kill, kept until pickup
         int item_label = -1;
         bool item_lit{};
         std::optional<NodeTimer> item_color_timer;
