@@ -1213,14 +1213,14 @@ The drop multiplier increases the chance that an enemy leaves loot, up to
 
 **Colours.** An event can give found weapons, found armour (Cores and
 Boards) or both a colour more often. The notice names the chance of each
-colour for the difficulty you play; it counts for each find, not for each
-enemy. A colour is a range of +values: blue +1 to +30, green to +100, yellow
-to +500, orange to +999, purple +1000. A find only gets better: a higher
-+value of its own stays. Colours are usually bound to player 1's level: green
-needs level 30, yellow 100, orange 500 and purple 999, and an event gives at
-most +(level + 1). Below the level of a colour its chance gives nothing.
-A notice without the line about the level means that every colour can drop
-at any level.
+colour for the difficulty of your group, which is its host's; it counts for
+each find, not for each enemy. A colour is a range of +values: blue +1 to
++30, green to +100, yellow to +500, orange to +999, purple +1000. A find only
+gets better: a higher +value of its own stays. Colours are usually bound to
+player 1's level: green needs level 30, yellow 100, orange 500 and purple 999,
+and an event gives at most +(level + 1). Below the level of a colour its
+chance gives nothing. A notice without the line about the level means that
+every colour can drop at any level.
 
 **Mods.** An event can add a chance of Mods to each weapon and Core found, for
 example "20% chance of 2 or more Mods". Boards never have Mods, and a find
