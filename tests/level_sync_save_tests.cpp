@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -89,6 +90,15 @@ void with_a_cap() {
         check(r.base_level[0] == 300 && r.base_exp[0] == p.stats.exp && r.base_skill[0] == p.stats.skill && r.base_upcnt[0] == p.upcnt,
               "the form's rows are the own ones");
         check(p.hp == s.hp && p.max_hp == 482 && p.mp == s.mp && p.max_mp == 100 && p.stats.level_cap == 33, "the slot plays on as it was");
+    }
+    // A Power Up of 146 HP: a save meanwhile holds the HP he has without it.
+    p.updata[6] = 146;
+    p.max_hp += 146;
+    p.stats.real_max_hp += 146;
+    for (const auto& [hp, real_hp] : {std::pair{482, 54071}, std::pair{241, 27036}, std::pair{600, 54189}, std::pair{628, 54217}, std::pair{0, 0}}) {
+        p.hp = hp;
+        const auto r = sys.make_record(engine, 1);
+        check(r.hp == real_hp && r.max_hp == 54217, "with a Power Up HP " + str(hp) + " of 628 are " + str(r.hp) + " of " + str(r.max_hp));
     }
 }
 
@@ -308,17 +318,37 @@ void loads(World& w) {
         }
     }
     // A wounded guest: the load does to the record what it does without a cap.
-    std::array<std::string, 2> wrong;
+    std::array<std::string, 2> wrong, rest;
+    std::array<double, 2> hp_change{}, mp_change{};
+    int small_hp = 1, small_mp = 1;
+    auto unhurt = [](Record r) {
+        r.hp = r.mp = 0;
+        return anywhere(r);
+    };
     for (const bool capped : {false, true}) {
         const auto level = capped ? kOrder : none;
         w.order({});
         grow_up(w.engine, w.guest, {200, 500});
         w.order(level);
         w.set_share(37);
+        const auto before = w.record();
         wrong[capped] = w.travel("stag0101", next_instance(level), 1);
+        const auto after = w.record();
+        rest[capped] = difference(unhurt(after), unhurt(before));
+        hp_change[capped] = double(after.hp) / after.max_hp - double(before.hp) / before.max_hp;
+        mp_change[capped] = double(after.mp) / after.max_mp - double(before.mp) / before.max_mp;
+        if (capped) {
+            small_hp = std::max(1, w.p().max_hp);
+            small_mp = std::max(1, w.p().max_mp);
+        }
         w.until("in the stage", [&] { return w.quiet(); });
     }
     check(wrong[1].empty() || !wrong[0].empty(), "a load with 37 percent HP: " + wrong[1]);
+    // (Should the load change it without a cap too: the same with one, HP and
+    // MP by the same share.)
+    check(rest[1] == rest[0], "a load with 37 percent HP, all but HP and MP: " + rest[1] + "; without a cap " + rest[0]);
+    check(std::abs(hp_change[1] - hp_change[0]) * small_hp <= 1.5 && std::abs(mp_change[1] - mp_change[0]) * small_mp <= 1.5,
+          "a load with 37 percent HP: the same change of HP and MP as without a cap");
     std::cout << "  " << count + 2 << " loads" << (wrong[0].empty() ? "" : "; without a cap a wounded guest's record changes too: " + wrong[0])
               << '\n';
 }
@@ -556,6 +586,50 @@ void byte_for_byte(Engine& engine) {
                     sys.set_level_cap(engine, kSlot, 0, 0);
                     p.hp = p.max_hp;
                     p.mp = p.max_mp;
+                }
+                // A Power Up while he is lowered, full and wounded, and its end:
+                // the record has the HP he had without it, within one HP of
+                // the small bar. (At the limit of 99,999 the maximum does not
+                // take all of the buff: that many may be missing meanwhile.)
+                for (const int percent : {100, 40}) {
+                    constexpr int kBuff = 146;
+                    p.hp = p.max_hp;
+                    sys.set_level_cap(engine, kSlot, cap, grade);
+                    const int small_hp = p.max_hp;
+                    p.hp = std::max(1, small_hp * percent / 100);
+                    const int hp = p.hp;
+                    const auto before = sys.make_record(engine, kSlot);
+                    p.updata[6] = kBuff;
+                    sys.recalc_player(engine, kSlot);
+                    const auto during = sys.make_record(engine, kSlot);
+                    const auto raised = at + ", " + str(percent) + " percent and a Power Up";
+                    const int limit = during.max_hp == 99999 ? kBuff : 0;
+                    check(p.hp == hp && during.max_hp == std::min(before.max_hp + kBuff, 99999), raised + ": the maximum alone rises");
+                    check(during.hp <= before.hp && during.hp >= before.hp - limit,
+                          raised + ": HP " + str(before.hp) + " to " + str(during.hp) + " of " + str(during.max_hp));
+                    auto rest = during;
+                    rest.hp = before.hp;
+                    rest.max_hp = before.max_hp;
+                    same(dw4::save::encode(rest), dw4::save::encode(before), raised + ", all but the HP");
+                    p.updata[6] = 0;
+                    sys.recalc_player(engine, kSlot);
+                    same(bytes(), dw4::save::encode(before), raised + ", after its end");
+                    sys.set_level_cap(engine, kSlot, 0, 0);
+                    p.hp = p.max_hp;
+                }
+                // A Core taken off and put on again: neither heals him nor costs HP.
+                {
+                    p.hp = std::max(1, p.max_hp / 4);
+                    sys.set_level_cap(engine, kSlot, cap, grade);
+                    const auto before = bytes();
+                    const int core = p.main_slot[0];
+                    p.main_slot[0] = -1;
+                    sys.recalc_player(engine, kSlot);
+                    p.main_slot[0] = core;
+                    sys.recalc_player(engine, kSlot);
+                    same(bytes(), before, at + ", the Core off and on again");
+                    sys.set_level_cap(engine, kSlot, 0, 0);
+                    p.hp = p.max_hp;
                 }
                 // Defeated: nothing is converted.
                 p.hp = 0;

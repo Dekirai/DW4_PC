@@ -2462,6 +2462,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
                     seen.form_levels = player.base_level;
                     seen.techniques = int(player.wazalist.size());
+                    seen.level_cap = player.stats.level_cap;
+                    seen.grade_cap = player.stats.grade_cap;
                 }
                 for (const auto& [card, owned] : sys->players[std::size_t(room_slot)].cards) step.cards += owned == 1 ? 1 : 0;
             }

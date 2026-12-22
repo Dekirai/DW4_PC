@@ -2944,9 +2944,16 @@ void level_cap_event() {
 void level_cap_alone() {
     using dw4::engine::GuestLevel;
     constexpr auto none = GuestLevel::no_slot;
-    // The host is the first (slot 0) or the co-arrival (slot 1).
-    for (const std::uint32_t host : {1u, 2u}) {
-        const std::string name = "level cap, the host is member " + std::to_string(host) + ": ";
+    // The host is the first (slot 0) or the co-arrival (slot 1). `moved`: the
+    // order names another slot before member 2 is taken out.
+    struct Course {
+        std::uint32_t host;
+        bool moved;
+    };
+    for (const Course course : {Course{1, false}, Course{1, true}, Course{2, true}}) {
+        const std::uint32_t host = course.host;
+        const bool moved = course.moved;
+        const std::string name = "level cap, the host is member " + std::to_string(host) + (moved ? ", another order" : "") + ": ";
         World world;
         world.hub.co_arrival_hold = 3.0;
         world.hub.suggested_delay = 6;
@@ -2973,15 +2980,16 @@ void level_cap_alone() {
         check(a.engine.guest_level_ == order && b.engine.guest_level_ == order, name + "the group plays with the group's order");
         world.run(3);
         check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 1, name + "equal net fingerprints");
-        // Member 2 is taken out; the host after an order that has him elsewhere already.
-        const auto last = host == 2 ? order.exempting(none) : order;
-        if (host == 2) world.hub.stamp_level(1, last);
+        // Member 2 is taken out: the host after an order that has him elsewhere
+        // already, the guest also after one with the host in the guest's slot.
+        const auto last = !moved ? order : order.exempting(host == 2 ? none : std::uint8_t(1));
+        if (moved) world.hub.stamp_level(1, last);
         world.hub.stamp_leave(2);
         check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }), name + "member 2 plays on alone");
         world.run(0.5);
         check(a.engine.guest_level_ == last, name + "the group has the relay's last order");
-        check(b.engine.guest_level_ == order && b.engine.level_calls.size() == (host == 2 ? 2u : 0u),
-              name + "alone a guest keeps the order, the host exempts his own slot");
+        check(b.engine.guest_level_ == (moved && host == 1 ? order.exempting(none) : order) && b.engine.level_calls.size() == (moved ? 2u : 0u),
+              name + "alone a guest keeps the order and is never the exempt one, the host exempts his own slot");
     }
     // No answer at a barrier: into a field with the present order, home without
     // one. (The order comes from a group in which the host had slot 0.)

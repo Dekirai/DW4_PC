@@ -779,7 +779,7 @@ void GameSystem::set_level_cap(Engine& engine, int slot, int cap, int grade) {
         player.max_mp = stats.real_max_mp;
         player.wazalist = player.real_wazalist;
     }
-    player.hp = rescaled(hp, max_hp, player.max_hp, 1);
+    player.hp = rescaled_hp(hp, max_hp, player.max_hp, player.updata[6]);
     player.mp = rescaled(mp, max_mp, player.max_mp, 0);
     engine.log("level cap slot=" + std::to_string(slot) + " " + std::to_string(cap) + "/" + std::to_string(grade) +
                " hp=" + std::to_string(player.hp) + "/" + std::to_string(player.max_hp));

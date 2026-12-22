@@ -54,4 +54,20 @@ constexpr int rescaled(int value, int old_max, int new_max, int least) {
     return int(std::min<std::int64_t>(new_max, std::max<std::int64_t>(least, share)));
 }
 
+// HP while a Power Up runs. Both maxima hold its `buff` HP (PlayerSlot::
+// updata[6]), the same number for the small bar and for the own one, and the HP
+// did not rise with it. So the share is that of the bar without it, and what is
+// above that bar goes over one to one. With the share of the whole maximum a
+// guest with 487 of 487 HP had 487 of 633 after the Power Up, and a save held
+// 77 percent of his own 54,000 HP. (An own maximum at the limit of 99,999 may
+// hold less of the buff: then up to that many HP are missing while it runs.)
+// Without a buff rescaled(..., 1).
+constexpr int rescaled_hp(int hp, int old_max, int new_max, int buff) {
+    if (hp <= 0) return 0;
+    if (hp >= old_max) return new_max;
+    buff = std::max(0, std::min(buff, std::min(old_max, new_max) - 1));
+    const int old_bar = old_max - buff, new_bar = new_max - buff;
+    return hp < old_bar ? rescaled(hp, old_bar, new_bar, 1) : new_bar + (hp - old_bar);
+}
+
 } // namespace dw4::engine

@@ -2811,13 +2811,17 @@ void Session::go_alone() {
     alone_pending_ = others;
     present_ = std::uint8_t(1u << slot_);
     info_stale_ = 0xF;
-    // The level sync's order stays; no event changes it here any more. The
-    // host's own slot is the exempt one, whatever the last order says (a JOIN
-    // into his slot can bring "the host is not here" ahead of his LEAVE): else
-    // he would play capped at his own old level.
-    if (is_host())
-        if (const auto order = engine_.guest_level(); order != order.exempting(std::uint8_t(slot_)))
-            engine_.set_guest_level(order.exempting(std::uint8_t(slot_)));
+    // The level sync's order stays; no event changes it here any more, and it
+    // can name the exempt slot of the time after this member (a JOIN into his
+    // slot is sealed ahead of his LEAVE). The host's own slot is the exempt one
+    // whatever it says, else he would play capped at his own old level; a
+    // guest's never, else he would play at full strength where the host's JOIN
+    // took his slot.
+    const auto order = engine_.guest_level();
+    const auto alone = is_host()             ? order.exempting(std::uint8_t(slot_))
+                       : order.host == slot_ ? order.exempting(engine::GuestLevel::no_slot)
+                                             : order;
+    if (alone != order) engine_.set_guest_level(alone);
     ticks_.clear();
     events_.clear();
     lead_from_.reset();

@@ -77,6 +77,29 @@ void share() {
     }
 }
 
+// A Power Up adds the same number to both maxima and no HP.
+void share_with_power_up() {
+    check(rescaled_hp(482, 482 + 146, 54071 + 146, 146) == 54071, "full before the Power Up: his own bar without it");
+    check(rescaled_hp(54071, 54071 + 146, 482 + 146, 146) == 482, "and the way down");
+    check(rescaled_hp(241, 482 + 146, 54071 + 146, 146) == 27036, "the share of the bar without it");
+    check(rescaled_hp(500, 482 + 146, 54071 + 146, 146) == 54071 + 18, "above that bar one to one");
+    check(rescaled_hp(628, 628, 54217, 146) == 54217 && rescaled_hp(0, 628, 54217, 146) == 0 && rescaled_hp(1, 54217, 628, 146) == 1,
+          "full stays full, defeated stays defeated, at least 1 HP");
+    std::mt19937 rng(21);
+    for (int i = 0; i < 10000; ++i) {
+        const int large = 2 + int(rng() % 90000), small = 1 + int(rng() % unsigned(large)), buff = int(rng() % 2500);
+        const int hp = int(rng() % unsigned(small + 1));
+        const auto at = str(hp) + " of " + str(small) + " in " + str(large) + ", Power Up " + str(buff);
+        check(rescaled_hp(hp, small, large, 0) == rescaled(hp, small, large, 1), "without one the plain share: " + at);
+        const int with = rescaled_hp(hp, small + buff, large + buff, buff);
+        check(with == (buff == 0 || hp < small ? rescaled(hp, small, large, 1) : large), "the same HP as without it: " + at);
+        const int raised = 1 + int(rng() % unsigned(small + buff)), up = rescaled_hp(raised, small + buff, large + buff, buff);
+        check(up >= std::min(raised, large) && up <= large + buff && rescaled_hp(up, large + buff, small + buff, buff) == raised, "up and down again: " + at);
+    }
+    // A bar the Power Up alone is as large as (a damaged number): nothing below 1.
+    check(rescaled_hp(5, 10, 99999, 4000) >= 1 && rescaled_hp(5, 99999, 10, 4000) >= 1, "within the bar");
+}
+
 void slot_facts() {
     GameSystem::Stats stats;
     stats.level = 300;
@@ -1170,6 +1193,20 @@ void share_in_the_slot(Rig& rig) {
     p.mp = 0;
     rig.cap(11, 10);
     check(p.hp == 1 && p.mp == 0, "1 HP stays 1, 0 MP stays 0");
+    // The host's level changes while a Power Up runs: the bar without it counts.
+    rig.cap(0, 0);
+    p.hp = p.max_hp;
+    p.updata[6] = 146;
+    sys.recalc_player(*rig.engine, 0);
+    check(p.max_hp == full_hp + 146 && p.hp == full_hp, "a Power Up raises the maximum alone");
+    rig.cap(33, 30);
+    const int raised = p.max_hp;
+    check(p.hp == raised - 146 && sys.real_player(0).hp == full_hp, "the full bar without it, also in the own scale");
+    rig.cap(0, 0);
+    check(p.hp == full_hp && p.max_hp == full_hp + 146, "and back again");
+    p.updata[6] = 0;
+    sys.recalc_player(*rig.engine, 0);
+    check(p.hp == full_hp && p.max_hp == full_hp, "full after its end");
     // Defeated or not ready: only the numbers.
     for (const bool ready : {true, false}) {
         rig.play(b);
@@ -1522,6 +1559,7 @@ void everyone(Rig& rig) {
 int main(int argc, char** argv) {
     try {
         share();
+        share_with_power_up();
         slot_facts();
         who();
         without_tables();

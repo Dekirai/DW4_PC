@@ -46,14 +46,15 @@ void GameSystem::link_common(Engine& engine, int slot) {
 // The level sync lowers only the derived values, HP, MP and the technique
 // ranks; level, EXP, skills, boosts and items in the slot are the player's own
 // at every moment. So the way back is the share of HP and MP on the stored
-// maxima. No table is read: a save can be made while a stage loads, when the
-// tables are gone. Strength and the other fight values stay those of the last
-// recalc_player; no save and no staff number holds them.
+// maxima, HP without what a running Power Up adds to both. No table is read: a
+// save can be made while a stage loads, when the tables are gone. Strength and
+// the other fight values stay those of the last recalc_player; no save and no
+// staff number holds them.
 GameSystem::PlayerSlot GameSystem::real_player(int slot) const {
     auto own = players[std::size_t(std::clamp(slot, 0, 3))];
     auto& stats = own.stats;
     if (stats.level_cap == 0) return own;
-    own.hp = rescaled(own.hp, own.max_hp, stats.real_max_hp, 1);
+    own.hp = rescaled_hp(own.hp, own.max_hp, stats.real_max_hp, own.updata[6]);
     own.mp = rescaled(own.mp, own.max_mp, stats.real_max_mp, 0);
     own.max_hp = stats.real_max_hp;
     own.max_mp = stats.real_max_mp;

@@ -597,7 +597,7 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         if (op.a < -1 || op.b < -1 || (op.a < 0 && op.b < 0)) return done_of(op, StaffResult::invalid);
         const auto own = sys->real_player(op.slot);
         const int own_hp = std::max(own.max_hp, 1), own_mp = std::max(own.max_mp, 0);
-        if (op.a >= 0) player.hp = rescaled(std::clamp(op.a, 1, own_hp), own_hp, std::max(player.max_hp, 1), 1);
+        if (op.a >= 0) player.hp = rescaled_hp(std::clamp(op.a, 1, own_hp), own_hp, std::max(player.max_hp, 1), player.updata[6]);
         if (op.b >= 0) player.mp = rescaled(std::clamp(op.b, 0, own_mp), own_mp, std::max(player.max_mp, 0), 0);
         status_hud(*this, *sys, op.slot);
         return done_of(op, StaffResult::applied, StaffWhere::none, sys->real_player(op.slot).hp);

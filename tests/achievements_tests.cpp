@@ -168,6 +168,45 @@ void damage_and_stages() {
     check(has(unlocks, "mp_couch") && !has(unlocks, "mp_fullhouse"), "two players");
 }
 
+// The level sync puts a guest's HP into another bar and lets him fall with the
+// host's strength: neither is damage in the stage nor a fall of his own story.
+void level_sync() {
+    const PortEvent blossomon[] = {boss("blosso")};
+    auto guest_step = [](int hp, int max_hp, int cap, int grade) {
+        auto step = live_step(1);
+        auto& p = step.players[0];
+        p.level = 300;
+        p.hp = hp;
+        p.max_hp = max_hp;
+        p.level_cap = cap;
+        p.grade_cap = grade;
+        return step;
+    };
+    // From home into the stage with his own HP, lowered at his entry, and the
+    // host's level goes down and up in the fight.
+    for (const bool hit : {false, true}) {
+        AchievementTracker tracker;
+        std::int64_t now = 1;
+        for (const auto& step : {guest_step(54071, 54071, 0, 0), guest_step(482, 482, 11, 10), guest_step(400, 400, 10, 10), guest_step(400, 400, 10, 9),
+                                 guest_step(482, 482, 11, 10)})
+            tracker.observe(step, {}, AchievementGate::open, false, now++);
+        if (hit) tracker.observe(guest_step(481, 482, 11, 10), {}, AchievementGate::open, false, now++);
+        const auto unlocks = tracker.observe(guest_step(482, 482, 11, 10), blossomon, AchievementGate::open, false, now);
+        check(has(unlocks, "boss_blossomon") && has(unlocks, "nodmg_boss") == !hit,
+              hit ? "one HP of the small bar is damage" : "another cap is no damage");
+    }
+    AchievementTracker tracker;
+    tracker.observe(live_step(1), {}, AchievementGate::open, false, 1); // (a new character)
+    const PortEvent down[] = {{Kind::player_defeated, 0, 0, 0, {}}};
+    auto step = guest_step(0, 482, 11, 10);
+    const auto unlocks = tracker.observe(step, down, AchievementGate::open, false, 2);
+    check(has(unlocks, "first_defeat") && tracker.profile().stat("defeats") == 1 && tracker.profile().characters.at(0x1234).defeats == 0,
+          "a fall while lowered counts as a defeat, not against Never Fallen");
+    step.players[0].level = 11; // (the item caps for every guest: a cap, but not lowered)
+    tracker.observe(step, down, AchievementGate::open, false, 3);
+    check(tracker.profile().stat("defeats") == 2 && tracker.profile().characters.at(0x1234).defeats == 1, "at the cap a fall is his own");
+}
+
 void story_runs() {
     // A new character (level 1, no EXP) through a clean run.
     {
@@ -453,6 +492,7 @@ int main(int argc, char** argv) {
         profile_file();
         bosses_and_gates();
         damage_and_stages();
+        level_sync();
         story_runs();
         counters_and_state();
         online_catalogue(argc >= 2 ? argv[1] : "");

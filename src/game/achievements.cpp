@@ -420,10 +420,14 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     }
     // The story character: player 1 offline, this machine's player online.
     const auto& p1 = step.players[std::size_t(std::clamp(step.own_slot, 0, 3))];
+    // (Two HP of the same scale: the level sync puts a guest's HP into the
+    // small bar, which is no damage.)
     bool local_alive_hp_loss = false;
     for (int slot = 0; slot < 4; ++slot) {
         const auto& p = step.players[std::size_t(slot)];
-        if (have_last_ && p.joined && p.local && p.hp < last_hp_[std::size_t(slot)]) local_alive_hp_loss = true;
+        const std::array<int, 2> scale{p.level_cap, p.grade_cap};
+        if (have_last_ && p.joined && p.local && scale == last_scale_[std::size_t(slot)] && p.hp < last_hp_[std::size_t(slot)]) local_alive_hp_loss = true;
+        last_scale_[std::size_t(slot)] = scale;
     }
     if (local_alive_hp_loss) stage_damage_ = true;
     // A partner defeated in this stage got back up.
@@ -553,7 +557,9 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             if (!local_slot(e.slot)) break;
             give("first_defeat");
             add_stat("defeats", 1);
-            ++profile_.characters[step.players[std::size_t(e.slot)].unique].defeats;
+            // (A guest the level sync lowers falls with the host's strength:
+            // that ends no "Never Fallen" of his own story.)
+            if (const auto& fallen = step.players[std::size_t(e.slot)]; !fallen.lowered()) ++profile_.characters[fallen.unique].defeats;
             break;
         case Kind::digivolution:
         case Kind::form_reached:
