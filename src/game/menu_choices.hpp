@@ -33,8 +33,11 @@ inline constexpr int kTextureMemoryValues[] = {512, 1024, 2048, 4096};
 inline constexpr const char* kTextureMemoryNames[] = {"512 MiB", "1 GiB", "2 GiB", "4 GiB"};
 inline constexpr float kLodBiasStep = 0.25f;
 
-// ---- Name tags (LabelMode order: automatic, all, others, off)
-inline constexpr const char* kLabelModeNames[] = {"Auto (two or more players)", "All players", "Other players", "Off"};
+// ---- Name tags (LabelMode order: automatic, all, off), and the own one's switch under them
+inline constexpr const char* kLabelModeNames[] = {"Auto (two or more players)", "All players", "Off"};
+inline constexpr const char* kOwnLabel = "My own name tag";
+inline constexpr const char* kOwnLabelNote = "Also over your own Digimon; online even while you are alone.";
+inline constexpr const char* kOwnLabelLocked = "Name tags are off.";
 // ---- The HUD's Next LV line (NextLevelMode order: off, online, everywhere)
 inline constexpr const char* kNextLevelNames[] = {"Off", "Online", "Everywhere"};
 inline constexpr const char* kNextLevelLocked = "The game font lacks a letter of this line.";

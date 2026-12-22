@@ -348,6 +348,10 @@ public:
     // not yet, unlike member_name's "Player N").
     std::optional<std::uint32_t> slot_member(int slot) const;
     std::string heard_name(std::uint32_t member) const;
+    // This member's own account name, for its own name tag (the others hear
+    // it as this member's MEMBER_INFO). It needs no slot: slot_member speaks
+    // for the other slots, which name_slots checks.
+    const std::string& own_name() const { return config_.own_name; }
     // Round I1a: the own instance as the relay last described it
     // (INSTANCE_INFO; wid 0 = home), and the instance this engine is in
     // (BARRIER_OK's wid; 0 = home).

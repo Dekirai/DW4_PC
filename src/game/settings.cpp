@@ -382,6 +382,19 @@ Settings Settings::parse(IniFile document) {
         }
     }
     settings.overhead_labels = ini.get_or("hud", "overhead_labels", settings.overhead_labels);
+    settings.own_label = ini.get_bool("hud", "own_label", settings.own_label);
+    {
+        // "others" (every tag but the own one) was a mode of its own until
+        // 0.2.10: whoever chose it keeps what it showed, as auto without the
+        // own tag (overhead_labels.hpp). The next store writes it that way;
+        // an earlier version reads that as its own auto.
+        std::string mode = settings.overhead_labels;
+        for (auto& c : mode) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (mode == "others") {
+            settings.overhead_labels = "auto";
+            settings.own_label = false;
+        }
+    }
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
@@ -535,6 +548,7 @@ void Settings::store() {
         ini_.set("mods", "disabled", list);
     }
     ini_.set("hud", "overhead_labels", overhead_labels);
+    ini_.set_bool("hud", "own_label", own_label);
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set("hud", "next_level", next_level);

@@ -84,6 +84,11 @@ void set_label_mode(Target t, LabelMode mode) {
     t.changed = true;
 }
 
+void set_own_label(Target t, bool on) {
+    t.settings.own_label = on;
+    t.changed = true;
+}
+
 void set_label_scale(Target t, int percent) {
     t.settings.label_scale = percent;
     t.changed = true;
