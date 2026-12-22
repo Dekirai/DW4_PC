@@ -59,6 +59,17 @@ struct PresenceFacts {
     std::string weapon;
 };
 
+// What a BARRIER_OK decides for the engines of the visit it starts: the relay's
+// part of engine::OnlineRules, which the load snapshot holds and from which
+// every later joiner replays. The one list of these rules: set_barrier puts
+// them into a load, restore into a snapshot (put_rules in engine_adapter.cpp).
+// A new one is a field here and a line in of() and in put_rules.
+struct VisitRules {
+    std::uint8_t equip_any{};   // a bit per slot of the new visit
+    engine::BonusRates bonus{}; // the event's rates
+    static VisitRules of(const wire::BarrierOk& ok) { return {ok.equip_any, ok.bonus}; }
+};
+
 class EngineLink {
 public:
     virtual ~EngineLink() = default;
@@ -109,8 +120,13 @@ public:
     // position (the sound rendered and dropped); no port events.
     virtual void replay_step(const std::array<PadSample, 4>& pads) = 0;
     // A fresh engine from snapshot bytes (the running one is dropped first;
-    // never two engines at once). False on damaged bytes.
-    virtual bool restore(std::span<const std::uint8_t> snapshot) = 0;
+    // never two engines at once). False on damaged bytes. `rules`: the visit
+    // that starts with this load has these instead of the snapshot's own (a
+    // failed join's fallback, whose BARRIER_OK names them). They go into the
+    // snapshot before the engine takes it, so the load, the running engine and
+    // snapshot_bytes, the upload, agree; set on the engine after the restore
+    // they would be missing in the upload.
+    virtual bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) = 0;
     virtual void set_replay(bool on) = 0;
     // The online rules for a member in `slot` (session start, after every
     // restore): rules on, console reset off, cheats from the room.

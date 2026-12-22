@@ -735,7 +735,6 @@ void target_moves_on() {
     world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
         if (member == 2) ok.bonus = rates;
     };
-    const auto rate_calls = b.engine.bonus_calls.size();
     const auto a_tick = a.session->tick();
     a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
         return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
@@ -745,13 +744,88 @@ void target_moves_on() {
     print_log(world.hub);
     check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1, "B alone in slot 0 of its own load");
     check(b.engine.restores >= 1 && b.session->inst() != 0, "restored from the fallback, a registered instance");
-    check(b.engine.bonus_calls.size() == rate_calls + 1 && b.engine.bonus_calls.back().second == rates,
-          "the fallback takes the event rates of its BARRIER_OK");
+    check(b.engine.bonus_ == rates, "the fallback takes the event rates of its BARRIER_OK");
     world.run(2);
     check(!world.hub.instances[b.session->inst()].snapshot.empty(), "B uploaded the fallback as its instance's snapshot");
     bool notice = false;
     for (const auto& n : b.session->take_notices()) notice |= n.find("on your own") != std::string::npos;
     check(notice, "B is told why");
+}
+
+// The BARRIER_OK that ends a failed join brings the rules of the joiner's own
+// stage group: the event rates, which a JOIN never names, and its equipment
+// grant, which may have changed meanwhile. They belong to the group's load
+// snapshot, not only to the running engine: the joiner uploads that snapshot,
+// and a third member who joins it by snapshot and log (checkpoints off, whose
+// tick state would hide a difference) has nothing else to take them from.
+void failed_join_rules() {
+    struct Case {
+        const char* name;
+        dw4::engine::BonusRates rates;
+        bool equip_before, equip_after; // the joiner's grant in the JOIN and in the BARRIER_OK that ends it
+        bool as_member;                 // given up after its engine applied the JOIN
+    };
+    const dw4::engine::BonusRates event{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
+    std::string failed; // (every case runs: the rates and the grant are two rules)
+    for (const auto& c : {Case{"event rates", event, false, false, false}, Case{"equip_any granted", {}, false, true, false},
+                          Case{"equip_any taken back", {}, true, false, false}, Case{"both, given up as a member", event, false, true, true}}) {
+        const std::string name = std::string("failed join, ") + c.name + ": ";
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+            if (member != 2) return;
+            if (ok.decision == w::Decision::join) ok.equip_any = std::uint8_t(c.equip_before ? 1u << ok.own_slot : 0u);
+            if (ok.decision != w::Decision::new_instance) return;
+            ok.equip_any = c.equip_after ? 1 : 0;
+            ok.bonus = c.rates;
+        };
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A in stag0101");
+        world.run(4);
+        if (!c.as_member) world.hub.state_delay = 3.0;
+        auto& b = world.add("lee", 2);
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        if (c.as_member) {
+            check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed; }), name + "B is a member");
+            world.hub.give_up_join(2, b.session->visit(), world.now);
+        } else {
+            check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), name + "B waits for A's state");
+            const auto a_tick = a.session->tick();
+            a.input = [a_tick](const fake::Client& k) -> std::uint32_t {
+                return k.engine.stage() == "stag0101" && k.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
+            };
+        }
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::solo && b.session->inst() != a.session->inst(); }),
+              name + "B plays its own load of stag0101");
+        world.hub.state_delay = 0;
+        world.run(4);
+        const auto inst = b.session->inst();
+        check(b.engine.stage() == "stag0101" && b.engine.bonus_ == c.rates && b.engine.equip_any() == (c.equip_after ? 1 : 0),
+              name + "B's engine runs with the rules of the BARRIER_OK");
+        const auto compared = world.hub.netfp_compared, mismatches = world.hub.netfp_mismatches;
+        auto& d = world.add("max", 3);
+        d.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return d.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }) &&
+                  d.session->inst() == inst && b.session->inst() == inst,
+              name + "C joins B's stage group");
+        world.run(3);
+        check(d.engine.tick_state_applies == 0 && d.engine.replayed > 200, name + "C came by snapshot and log");
+        check(world.hub.netfp_compared >= compared + 2, name + "B's and C's fingerprints were compared");
+        // The uploaded bytes themselves: the relay hands them to every later joiner.
+        fake::Engine load;
+        check(load.restore(world.hub.instances[inst].snapshot), name + "the uploaded snapshot restores");
+        const auto differ = world.hub.netfp_mismatches - mismatches;
+        if (differ || d.engine.bonus_ != c.rates || d.engine.equip_any() != b.engine.equip_any() || load.bonus_ != c.rates ||
+            load.equip_any() != (c.equip_after ? 1 : 0))
+            failed += "\n  " + name + std::to_string(differ) + " of " + std::to_string(world.hub.netfp_compared - compared) +
+                      " fingerprints of B and C differ; EXP rate " + std::to_string(b.engine.bonus_.exp) + " in B's engine, " +
+                      std::to_string(load.bonus_.exp) + " in its uploaded snapshot, " + std::to_string(d.engine.bonus_.exp) +
+                      " in C's engine; equip_any " + std::to_string(b.engine.equip_any()) + ", " + std::to_string(load.equip_any()) + ", " +
+                      std::to_string(d.engine.equip_any());
+    }
+    check(failed.empty(), "a joiner of a failed join's stage group runs with other rules than its first member:" + failed);
 }
 
 // Release 0.2.10: the relay gives a join up (none of its pads came yet) while
@@ -4387,6 +4461,8 @@ int main(int argc, char** argv) {
         std::cout << "target moves on\n";
         target_moves_on();
         join_given_up_as_member();
+        std::cout << "a failed join's stage group takes a joiner\n";
+        failed_join_rules();
         std::cout << "live during transition\n";
         live_during_transition();
         std::cout << "barrier timeout\n";
