@@ -295,6 +295,10 @@ if(BUILD_TESTING)
   add_executable(dw4_loot_box_tests tests/loot_box_tests.cpp)
   target_link_libraries(dw4_loot_box_tests PRIVATE dw4_engine)
   add_test(NAME loot_box COMMAND dw4_loot_box_tests "${DW4_TEST_DATA}")
+  # The X-Data shop's prices (0.3.0): the numbers alone, a header without an engine.
+  add_executable(dw4_boost_price_tests tests/boost_price_tests.cpp)
+  target_include_directories(dw4_boost_price_tests PRIVATE include)
+  add_test(NAME boost_price COMMAND dw4_boost_price_tests)
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
