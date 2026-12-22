@@ -76,6 +76,13 @@ public:
     int restores = 0, replayed = 0;
     std::uint64_t audio_steps = 0;
 
+    // The visit's rules from the relay (engine::OnlineRules::equip_any and
+    // bonus): part of the load snapshot and, unless neutral, of the net
+    // fingerprint, as in the engine; an absent slot has no equip_any bit.
+    std::uint8_t equip_any_ = 0;
+    dw4::engine::BonusRates bonus_;
+    std::uint8_t equip_any() const { return std::uint8_t(equip_any_ & present_); }
+
     std::vector<std::uint8_t> serialize() const {
         w::Writer wr;
         wr.str8(stage_);
@@ -83,7 +90,26 @@ public:
         wr.u64(state_);
         wr.u64(frame_);
         wr.u8(present_);
+        wr.u8(equip_any());
+        write_rates(wr);
         return wr.out;
+    }
+    void deserialize(std::span<const std::uint8_t> bytes) {
+        w::Reader r{bytes};
+        stage_ = r.str8();
+        serial_ = r.u64();
+        state_ = r.u64();
+        frame_ = r.u64();
+        present_ = r.u8();
+        equip_any_ = r.u8();
+        for (auto* rate : {&bonus_.exp, &bonus_.bits, &bonus_.drop, &bonus_.xdata, &bonus_.mods}) *rate = r.u16();
+        for (auto& chance : bonus_.color) chance = r.u16();
+        for (auto* value : {&bonus_.mods_min, &bonus_.party, &bonus_.boss, &bonus_.flags}) *value = r.u8();
+    }
+    void write_rates(w::Writer& wr) const {
+        for (const auto rate : {bonus_.exp, bonus_.bits, bonus_.drop, bonus_.xdata, bonus_.mods}) wr.u16(rate);
+        for (const auto chance : bonus_.color) wr.u16(chance);
+        for (const auto value : {bonus_.mods_min, bonus_.party, bonus_.boss, bonus_.flags}) wr.u8(value);
     }
     void take_load_snapshot() { load_snapshot_ = serialize(); }
 
@@ -119,7 +145,16 @@ public:
         if (!canonical) bytes.push_back(0xAA); // a presentation-only byte that differs between machines
         return bytes;
     }
-    std::uint64_t net_fingerprint() override { return mix(mix(mix(state_, frame_), present_), std::hash<std::string>{}(stage_)); }
+    std::uint64_t net_fingerprint() override {
+        std::uint64_t h = mix(mix(mix(state_, frame_), present_), std::hash<std::string>{}(stage_));
+        if (equip_any()) h = mix(h, equip_any());
+        if (bonus_ != dw4::engine::BonusRates{}) {
+            w::Writer wr;
+            write_rates(wr);
+            h = mix(h, w::fnv1a64(wr.out));
+        }
+        return h;
+    }
     // (A fork this step, not yet reported, and a GO's departure on its way are
     // not safe, as Engine::membership_safe's pending fork and the departure's
     // fade: the membership events behind a GO wait, 6.5.)
@@ -216,12 +251,7 @@ public:
     std::string apply_tick_state(std::span<const std::uint8_t> bytes) override {
         if (!tick_states) return "unsupported";
         try {
-            w::Reader r{bytes};
-            stage_ = r.str8();
-            serial_ = r.u64();
-            state_ = r.u64();
-            frame_ = r.u64();
-            present_ = r.u8();
+            deserialize(bytes);
         } catch (const w::WireError&) {
             return "header";
         }
@@ -271,6 +301,8 @@ public:
                     ++story_merges;
                 }
                 present_ = barrier_->present();
+                equip_any_ = barrier_->equip_any;
+                bonus_ = barrier_->bonus;
                 for (const auto& c : barrier_->co_arrivals) state_ = mix(state_, 0x5000 + c.slot + c.carry.size());
                 barrier_.reset();
             }
@@ -363,12 +395,7 @@ public:
     }
     bool restore(std::span<const std::uint8_t> bytes) override {
         try {
-            w::Reader r{bytes};
-            stage_ = r.str8();
-            serial_ = r.u64();
-            state_ = r.u64();
-            frame_ = r.u64();
-            present_ = r.u8();
+            deserialize(bytes);
         } catch (const w::WireError&) {
             return false;
         }
@@ -487,7 +514,12 @@ public:
     };
     std::vector<std::pair<std::uint64_t, dw4::engine::BonusRates>> bonus_calls;
     void set_bonus_rates(dw4::engine::BonusRates rates) override {
+        bonus_ = rates;
         bonus_calls.emplace_back(frame_, rates);
+    }
+    void set_equip_any(int slot, bool enabled) override {
+        const auto bit = std::uint8_t(1u << slot);
+        equip_any_ = std::uint8_t(enabled ? equip_any_ | bit : equip_any_ & ~bit);
     }
     std::vector<StaffCall> staff_calls;
     void staff(const w::Event& event, std::uint32_t late) override {
@@ -559,6 +591,7 @@ public:
     bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) override {
         if (carry.empty()) return false; // (a carry the engine cannot read)
         present_ |= std::uint8_t(1u << slot);
+        equip_any_ &= std::uint8_t(~(1u << slot)); // (the JOIN names the joiner's own)
         state_ = mix(mix(state_, 0x1000 + std::uint64_t(slot) + std::uint64_t(point)), carry.size());
         if (spawn != w::kSpawnEntrance) state_ = mix(state_, 0x5000 + std::uint64_t(spawn)); // (the spot next to the member)
         joined.push_back({slot, spawn, frame_});
@@ -1427,6 +1460,7 @@ public:
             ok.new_inst = 9999;
             ok.new_visit = 1;
         }
+        if (shape_ok) shape_ok(member, ok);
         send(member, w::Type::barrier_ok, w::encode(ok), now);
     }
 
