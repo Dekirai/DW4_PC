@@ -153,13 +153,35 @@ struct StaffState {
     bool operator==(const StaffState&) const = default;
 };
 
-// Protocol 57. Applied by the relay at the same tick for every peer. The
-// first three rates are percentages, the last is a chance in basis points
-// for a plain weapon dropped on Normal to acquire a blue +value.
+// The event rates of one stage group (protocol 59; 24 bytes on the wire).
+// The relay applies them at the same tick for every peer and has already
+// picked the row of the instance's difficulty and area: the engine tests
+// neither. Equal rates mean equal behaviour, so valid() also refuses a second
+// form of the same thing (a flag or a minimum without its chance).
 struct BonusRates {
-    std::uint16_t exp = 100, bits = 100, drop = 100, blue = 0;
+    std::uint16_t exp = 100, bits = 100, drop = 100, xdata = 100; // percent, 100 to 1000
+    std::array<std::uint16_t, 5> color{}; // blue, green, yellow, orange, purple per found item: basis points, 10000 in all
+    std::uint16_t mods = 0;               // the chance of at least mods_min Mods per found weapon or Core, basis points
+    std::uint8_t mods_min = 0;            // 1 to 5, 0 without a chance
+    std::uint8_t party = 0;               // more EXP for each further player in the stage, percent, up to 100
+    std::uint8_t boss = 0;                // the highest colour of a boss's extra weapon: 0 none, 1 blue to 5 purple
+    std::uint8_t flags = 0;
+    // The colours count for weapons, for armour (Cores and Boards); they
+    // follow the level of player 1, as the game's own.
+    static constexpr std::uint8_t weapons = 1, armor = 2, level_bound = 4;
+
+    constexpr int colors() const {
+        int sum = 0;
+        for (const int chance : color) sum += chance;
+        return sum;
+    }
     constexpr bool valid() const {
-        return exp >= 100 && exp <= 1000 && bits >= 100 && bits <= 1000 && drop >= 100 && drop <= 1000 && blue <= 10000;
+        for (const int rate : {exp, bits, drop, xdata})
+            if (rate < 100 || rate > 1000) return false;
+        const int sum = colors();
+        return sum <= 10000 && (flags & (weapons | armor) ? sum > 0 : sum == 0) && flags <= (weapons | armor | level_bound) &&
+               (!(flags & level_bound) || sum || boss) && (mods ? mods <= 10000 && mods_min >= 1 && mods_min <= 5 : mods_min == 0) &&
+               party <= 100 && boss <= 5;
     }
     bool operator==(const BonusRates&) const = default;
 };

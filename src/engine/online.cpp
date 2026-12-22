@@ -945,7 +945,7 @@ std::uint64_t Engine::net_fingerprint() {
     if (const auto* models = get<ModelCtrlManager>())
         for (const auto& ram : models->rams()) {
             if (!ram->generated || !ram->node) continue;
-            if (ram->item_table == 1 && ram->item_record == 0 && ram->item_bits_rate != 100) h.value(ram->item_bits_rate);
+            if (ram->item_table == 1 && ram->item_record <= 3 && ram->item_bits_rate != 100) h.value(ram->item_bits_rate);
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) h.value(ram->node->matrix(r, c));
         }
@@ -963,7 +963,13 @@ std::uint64_t Engine::net_fingerprint() {
         h.value(rates.exp);
         h.value(rates.bits);
         h.value(rates.drop);
-        h.value(rates.blue);
+        h.value(rates.xdata);
+        for (const auto chance : rates.color) h.value(chance);
+        h.value(rates.mods);
+        h.value(rates.mods_min);
+        h.value(rates.party);
+        h.value(rates.boss);
+        h.value(rates.flags);
     }
     // (0.2.6, the GM tools: the staff state, only once there is one, so a
     // session without staff ops hashes as before.)

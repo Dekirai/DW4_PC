@@ -324,11 +324,27 @@ static void write_bonus(Writer& w, const engine::BonusRates& b) {
     w.u16(b.exp);
     w.u16(b.bits);
     w.u16(b.drop);
-    w.u16(b.blue);
+    w.u16(b.xdata);
+    for (const auto chance : b.color) w.u16(chance);
+    w.u16(b.mods);
+    w.u8(b.mods_min);
+    w.u8(b.party);
+    w.u8(b.boss);
+    w.u8(b.flags);
 }
 
 static engine::BonusRates read_bonus(Reader& r) {
-    const engine::BonusRates b{r.u16(), r.u16(), r.u16(), r.u16()};
+    engine::BonusRates b;
+    b.exp = r.u16();
+    b.bits = r.u16();
+    b.drop = r.u16();
+    b.xdata = r.u16();
+    for (auto& chance : b.color) chance = r.u16();
+    b.mods = r.u16();
+    b.mods_min = r.u8();
+    b.party = r.u8();
+    b.boss = r.u8();
+    b.flags = r.u8();
     if (!b.valid()) throw WireError("invalid event rates");
     return b;
 }

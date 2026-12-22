@@ -26,6 +26,7 @@
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
 #include "ghost_figures.hpp"
+#include "event_notice.hpp"
 #include "folder_notice.hpp"
 #include "presence_art.hpp"
 #include "web_export.hpp"
@@ -2502,6 +2503,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             std::printf("[%d] toast %s: %s\n", frame, notice->title.c_str(), dw4::game::prompt_plain(notice->text).c_str());
                         toasts.push_back({notice->title, notice->text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
                     }
+                }
+            // X-Data under an event's rate (event_notice.hpp): the own
+            // pickup's real amount, one notice at a time.
+            if (online && !engine.replay())
+                for (const auto& e : events) {
+                    if (e.kind != dw4::engine::PortEvent::Kind::xdata_bonus || e.slot != std::clamp(own_slot(), 0, 3)) continue;
+                    if (options.smoke_frames) std::printf("[%d] event notice: %s\n", frame, dw4::game::xdata_notice(e.value).c_str());
+                    std::erase_if(toasts, [](const Toast& toast) { return toast.title == "Item picked up"; });
+                    toasts.push_back({"Item picked up", dw4::game::xdata_notice(e.value), std::chrono::steady_clock::now() + std::chrono::seconds(3)});
                 }
             // The online account's achievements count whatever the local
             // setting says (a player who turned the local ones off got no
@@ -5050,13 +5060,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                          !dw4::game::is_menu_stage(engine.stage_name()) && !dw4::game::online::is_hub_stage(engine.stage_name()) &&
                          last_bonus != engine.online().bonus) {
                     last_bonus = engine.online().bonus;
-                    std::ostringstream line;
-                    if (last_bonus == dw4::engine::BonusRates{}) line << "Event ended. Normal rates restored.";
-                    else {
-                        line << "EXP " << last_bonus.exp << "%   Bits " << last_bonus.bits << "%   Drops " << last_bonus.drop << "%";
-                        if (last_bonus.blue) line << "   Normal blue chance " << (last_bonus.blue / 100.0) << "%";
-                    }
-                    toasts.push_back({"Online event", line.str(), std::chrono::steady_clock::now() + std::chrono::seconds(8)});
+                    const auto text = dw4::game::event_notice(last_bonus);
+                    if (options.smoke_frames) std::printf("[%d] event notice: %s\n", frame, text.c_str());
+                    // (Never two of them: the older one no longer holds.)
+                    std::erase_if(toasts, [](const Toast& toast) { return toast.title == "Online event"; });
+                    toasts.push_back({"Online event", text, std::chrono::steady_clock::now() + std::chrono::seconds(12)});
                 }
                 if (!view.test_run) {
                     view.updates.enable(settings.auto_update);

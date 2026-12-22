@@ -1626,9 +1626,11 @@ bool Session::apply_events(bool replaying) {
         }
         case w::EventKind::go: gos.push_back(e); break;
         case w::EventKind::bonus:
-            trace("bonus inst=%u visit=%u tick=%u exp=%u bits=%u drop=%u blue=%u%s", inst_, visit_, tick_,
-                  unsigned(e.bonus.exp), unsigned(e.bonus.bits), unsigned(e.bonus.drop), unsigned(e.bonus.blue),
-                  replaying ? " (replay)" : "");
+            trace("bonus inst=%u visit=%u tick=%u exp=%u bits=%u drop=%u xdata=%u colors=%u/%u/%u/%u/%u mods=%u/%u party=%u boss=%u flags=%u%s",
+                  inst_, visit_, tick_, unsigned(e.bonus.exp), unsigned(e.bonus.bits), unsigned(e.bonus.drop), unsigned(e.bonus.xdata),
+                  unsigned(e.bonus.color[0]), unsigned(e.bonus.color[1]), unsigned(e.bonus.color[2]), unsigned(e.bonus.color[3]),
+                  unsigned(e.bonus.color[4]), unsigned(e.bonus.mods), unsigned(e.bonus.mods_min), unsigned(e.bonus.party),
+                  unsigned(e.bonus.boss), unsigned(e.bonus.flags), replaying ? " (replay)" : "");
             engine_.set_bonus_rates(e.bonus);
             break;
         case w::EventKind::staff:

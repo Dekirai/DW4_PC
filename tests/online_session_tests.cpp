@@ -141,7 +141,7 @@ void solo_join_fork() {
     // The joiner's first pads come late by design (the server fills them).
     world.run(1);
     const auto late_after_join = world.hub.late_pads;
-    const dw4::engine::BonusRates rates{200, 150, 100, 25};
+    const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
     world.hub.stamp_bonus(1, rates);
     world.run(1);
     check(a.engine.bonus_calls.size() == 1 && a.engine.bonus_calls == b.engine.bonus_calls &&
@@ -731,7 +731,7 @@ void target_moves_on() {
     check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "B waits for A's state");
     // (The event rates of the BARRIER_OK that ends the join: the relay's own
     // rates for the fallback's stage group, not those of the failed join.)
-    const dw4::engine::BonusRates rates{200, 150, 100, 25};
+    const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
     world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
         if (member == 2) ok.bonus = rates;
     };

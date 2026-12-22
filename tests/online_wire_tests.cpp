@@ -103,6 +103,11 @@ std::string hex(const std::vector<std::uint8_t>& bytes) {
     return out;
 }
 
+// An event that uses every field of the rates, and its 24 bytes.
+constexpr dw4::engine::BonusRates kFestival{.exp = 200, .bits = 150, .drop = 300, .xdata = 200, .color = {2000, 600, 100, 10}, .mods = 2000,
+                                            .mods_min = 2, .party = 50, .boss = 3, .flags = 7};
+constexpr std::string_view kFestivalBytes = "c80096002c01c800d007580264000a000000d00702320307";
+
 // Round I1a (protocol 49, docs/SEAMLESS.md 19.18; the layouts and golden
 // bytes of DW4_PC-wt/i1a-contract.md, held by the relay's
 // WireGoldenTests.World_messages_equal_the_clients too).
@@ -675,22 +680,40 @@ void go_messages() {
         w::TickBody t;
         w::Event e;
         e.kind = w::EventKind::bonus;
-        e.bonus = {200, 300, 150, 125};
-        t.events.push_back(e);
-        w::Writer tw;
-        w::write_tick(tw, t);
-        check(hex(tw.out) == "0001090800c8002c0196007d00", "BONUS tick matches the relay");
-        w::Reader tr{tw.out};
-        check(w::read_tick(tr) == t, "BONUS round trip");
-        for (auto index : {3, 5, 12}) {
-            auto broken = tw.out;
-            broken[index] = index == 12 ? 255 : 0;
-            check(throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); }), "invalid BONUS event rejected");
+        // The relay's BonusRelayTests hold the same bytes, case for case.
+        const auto bytes = [&](const dw4::engine::BonusRates& rates) {
+            e.bonus = rates;
+            t.events = {e};
+            w::Writer tw;
+            w::write_tick(tw, t);
+            w::Reader tr{tw.out};
+            check(w::read_tick(tr) == t, "BONUS round trip");
+            return tw.out;
+        };
+        const auto golden = bytes(kFestival);
+        check(hex(golden) == "0001091800" + std::string(kFestivalBytes), "BONUS tick matches the relay " + hex(golden));
+        check(hex(bytes({.color = {1250}, .flags = 5})) == "0001091800" "6400640064006400e2040000000000000000000000000005", "a blue chance as in protocol 58");
+        check(hex(bytes({})) == "0001091800" "6400640064006400" "00000000000000000000000000000000", "BONUS reset");
+        // Each field in turn out of its range, or without what belongs to it.
+        const auto refused = [&](std::size_t at, std::initializer_list<std::uint8_t> value) {
+            auto broken = golden;
+            std::copy(value.begin(), value.end(), broken.begin() + std::ptrdiff_t(5 + at));
+            return throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); });
+        };
+        check(!refused(0, {200, 0}), "the unchanged bytes read");
+        for (const std::size_t rate : {0, 2, 4, 6}) check(refused(rate, {99, 0}) && refused(rate, {0xe9, 3}), "a rate outside 100 to 1000 is refused");
+        for (const std::size_t color : {8, 10, 12, 14, 16}) check(refused(color, {0x10, 0x27}), "colours above 100 % in all are refused");
+        check(refused(8, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}), "a flag for weapons without a colour is refused");
+        check(refused(18, {0x11, 0x27}) && refused(18, {0, 0}) && refused(20, {0}) && refused(20, {6}), "Mods and their minimum belong together");
+        check(refused(21, {101}) && refused(22, {6}), "party and boss above their limits are refused");
+        check(refused(23, {8}) && refused(23, {4}) && refused(23, {0}), "a colour needs weapons or armour, and no unknown flag");
+        // 57 and 58 had 8 bytes; one byte less or more is another version too.
+        for (const std::size_t length : {8, 23, 25}) {
+            auto other = golden;
+            other.resize(5 + length);
+            other[3] = std::uint8_t(length);
+            check(throws([&] { w::Reader bad{other}; (void)w::read_tick(bad); }), "BONUS of another length is refused");
         }
-        t.events.front().bonus = {};
-        w::Writer reset;
-        w::write_tick(reset, t);
-        check(hex(reset.out) == "00010908006400640064000000", "BONUS reset");
         t.events.front().bonus.drop = 1001;
         check(throws([&] { w::Writer x; w::write_tick(x, t); }), "invalid BONUS rate is never sent");
     }
@@ -943,12 +966,16 @@ void messages() {
             active.decision = decision;
             active.bonus = {};
             const auto neutral_size = w::encode(active).size();
-            active.bonus = {200, 300, 150, 125};
+            active.bonus = kFestival;
             auto body = w::encode(active);
-            check(body.size() == neutral_size + 8 && hex(body).ends_with("c8002c0196007d00") &&
+            check(body.size() == neutral_size + 24 && hex(body).ends_with(kFestivalBytes) &&
                       w::decode_barrier_ok(body).bonus == active.bonus, "fresh instance reads active event");
-            body.pop_back();
-            check(throws([&] { (void)w::decode_barrier_ok(body); }), "truncated event trailer rejected");
+            body.push_back(0);
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "an event trailer of 25 bytes is refused");
+            body.resize(body.size() - 2);
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "an event trailer of 23 bytes is refused");
+            body.resize(neutral_size + 8);
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "the trailer of protocol 58 is refused");
         }
         for (auto decision : {w::Decision::join, w::Decision::dissolve}) {
             active.decision = decision;

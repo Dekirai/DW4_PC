@@ -57,6 +57,62 @@ void check(bool condition, const std::string& message) {
 const std::filesystem::path kSource = DW4_SOURCE_DIR;
 
 // ---------------------------------------------------------------------------
+// Event rates (BonusRates)
+// ---------------------------------------------------------------------------
+constexpr std::uint8_t kWeapons = BonusRates::weapons, kArmor = BonusRates::armor, kBound = BonusRates::level_bound;
+constexpr std::uint8_t kEveryFlag = kWeapons | kArmor | kBound;
+constexpr BonusRates kFestival{.exp = 200, .bits = 150, .drop = 300, .xdata = 200, .color = {2000, 600, 100, 10}, .mods = 2000,
+                               .mods_min = 2, .party = 50, .boss = 3, .flags = kEveryFlag};
+
+// kFestival with one field changed, for each field of the message.
+std::vector<std::pair<const char*, BonusRates>> each_field_changed() {
+    std::vector<std::pair<const char*, BonusRates>> out;
+    const auto with = [&](const char* name, auto change) {
+        auto rates = kFestival;
+        change(rates);
+        check(rates.valid() && rates != kFestival, std::string("a valid change: ") + name);
+        out.emplace_back(name, rates);
+    };
+    with("exp", [](auto& r) { r.exp = 201; });
+    with("bits", [](auto& r) { r.bits = 151; });
+    with("drop", [](auto& r) { r.drop = 301; });
+    with("xdata", [](auto& r) { r.xdata = 201; });
+    with("blue", [](auto& r) { r.color[0]++; });
+    with("green", [](auto& r) { r.color[1]++; });
+    with("yellow", [](auto& r) { r.color[2]++; });
+    with("orange", [](auto& r) { r.color[3]++; });
+    with("purple", [](auto& r) { r.color[4]++; });
+    with("mods", [](auto& r) { r.mods++; });
+    with("mods_min", [](auto& r) { r.mods_min++; });
+    with("party", [](auto& r) { r.party++; });
+    with("boss", [](auto& r) { r.boss++; });
+    with("weapons", [](auto& r) { r.flags = kArmor | kBound; });
+    with("armor", [](auto& r) { r.flags = kWeapons | kBound; });
+    with("level_bound", [](auto& r) { r.flags = kWeapons | kArmor; });
+    return out;
+}
+
+// Out of range, or a second form of rates that already have one.
+const std::vector<BonusRates> kInvalidRates{
+    {.exp = 99}, {.exp = 1001}, {.bits = 99}, {.bits = 1001}, {.drop = 0}, {.drop = 1001}, {.xdata = 99}, {.xdata = 1001},
+    {.color = {10001}, .flags = kWeapons}, {.color = {2000, 2000, 2000, 2000, 2001}, .flags = kEveryFlag},
+    {.color = {65535, 65535, 65535, 65535, 65535}, .flags = kWeapons},
+    {.color = {1}}, {.color = {1}, .flags = kBound}, {.flags = kWeapons}, {.flags = kArmor}, {.flags = kBound}, {.boss = 1, .flags = kWeapons},
+    {.color = {1}, .flags = 9}, {.color = {1}, .flags = 255},
+    {.mods = 1}, {.mods = 1, .mods_min = 6}, {.mods = 10001, .mods_min = 1}, {.mods_min = 1}, {.party = 101}, {.boss = 6},
+};
+
+void bonus_rates() {
+    static_assert(BonusRates{}.valid() && kFestival.valid() && kFestival.colors() == 2710);
+    for (const auto& rates : kInvalidRates) check(!rates.valid(), "rates that no relay may send");
+    for (const auto& rates : {BonusRates{.exp = 1000, .bits = 1000, .drop = 1000, .xdata = 1000, .color = {2000, 2000, 2000, 2000, 2000},
+                                         .mods = 10000, .mods_min = 5, .party = 100, .boss = 5, .flags = kEveryFlag},
+                              BonusRates{.color = {0, 0, 0, 0, 10000}, .flags = kArmor}, BonusRates{.boss = 1, .flags = kBound}, BonusRates{.boss = 1},
+                              BonusRates{.mods = 1, .mods_min = 1}, BonusRates{.party = 1}})
+        check(rates.valid(), "rates at their limits");
+}
+
+// ---------------------------------------------------------------------------
 // Bytes
 // ---------------------------------------------------------------------------
 GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
@@ -76,7 +132,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 47, "snapshot version 47");
+    check(snapshot_version() == 48 && tick_state_version() == 48003, "snapshot version 48, the tick state's with it");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -138,19 +194,56 @@ void snapshot_bytes() {
     }
     {
         auto boosted = s;
-        boosted.online.bonus = {200, 125, 350, 2345};
-        check(decode_snapshot(encode_snapshot(boosted)).online == boosted.online, "the current event survives a stage snapshot");
-        check(v46.size() + 8 == bytes.size() && encode_snapshot_as(boosted, 46) == v46 && decode_snapshot(v46).online.bonus == BonusRates{},
-              "snapshot 46 lacks the event and keeps the original rates");
-        auto bad = bytes;
-        bad.back() = 0xff;
-        bool refused = false;
-        try {
-            (void)decode_snapshot(bad);
-        } catch (const std::exception&) {
-            refused = true;
+        boosted.online.bonus = kFestival;
+        const auto now = encode_snapshot(boosted);
+        check(now.size() == bytes.size() && decode_snapshot(now).online == boosted.online, "the current event survives a stage snapshot");
+        for (const auto& [name, rates] : each_field_changed()) {
+            boosted.online.bonus = rates;
+            const auto other = encode_snapshot(boosted);
+            check(other != now && decode_snapshot(other).online.bonus == rates, std::string("a snapshot keeps the event's ") + name);
         }
-        check(refused, "out-of-range bonus in a snapshot is refused");
+        check(encode_snapshot_as(boosted, 46) == v46 && decode_snapshot(v46).online.bonus == BonusRates{},
+              "snapshot 46 lacks the event and keeps the original rates");
+        // A 47 state had three rates and the blue chance: 16 bytes less. Its
+        // blue is today's for weapons, bound to the level.
+        const auto v47 = encode_snapshot_as(s, 47);
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 == bytes.size() && decode_snapshot(v47).online.bonus == BonusRates{},
+              "a 47 state without an event");
+        const auto rates47 = [&](std::initializer_list<std::uint8_t> tail) {
+            auto old = v47;
+            std::copy(tail.begin(), tail.end(), old.end() - 8);
+            return old;
+        };
+        const BonusRates blue{.exp = 200, .bits = 125, .drop = 350, .color = {2345}, .flags = kWeapons | kBound};
+        const auto old = rates47({200, 0, 125, 0, 0x5e, 1, 0x29, 9});
+        check(decode_snapshot(old).online.bonus == blue, "a 47 state's blue chance: weapons, bound to the level");
+        boosted.online.bonus = blue;
+        check(encode_snapshot_as(boosted, 47) == old, "and back into a 47 state");
+        check(decode_snapshot(rates47({200, 0, 125, 0, 0x5e, 1, 0, 0})).online.bonus == BonusRates{.exp = 200, .bits = 125, .drop = 350},
+              "a 47 event without blue has no flag");
+        const auto refused = [](const std::vector<std::uint8_t>& state) {
+            try {
+                (void)decode_snapshot(state);
+            } catch (const std::exception&) {
+                return true;
+            }
+            return false;
+        };
+        check(refused(rates47({99, 0, 100, 0, 100, 0, 0, 0})) && refused(rates47({100, 0, 100, 0, 100, 0, 0x11, 0x27})),
+              "out-of-range rates in a 47 state are refused");
+        for (const auto& rates : kInvalidRates) {
+            auto bad = bytes;
+            auto at = bad.end() - 24;
+            const auto u16 = [&](int v) {
+                *at++ = std::uint8_t(v);
+                *at++ = std::uint8_t(v >> 8);
+            };
+            for (const int v : {rates.exp, rates.bits, rates.drop, rates.xdata}) u16(v);
+            for (const int v : rates.color) u16(v);
+            u16(rates.mods);
+            for (const auto v : {rates.mods_min, rates.party, rates.boss, rates.flags}) *at++ = v;
+            check(refused(bad), "out-of-range rates in a snapshot are refused");
+        }
     }
     const auto v45 = encode_snapshot_as(s, 45);
     {
@@ -279,7 +372,7 @@ void carries_and_barriers() {
     barrier.rules.enabled = true;
     barrier.rules.scoped_scenes = true;
     barrier.rules.equip_any = 0b0100;
-    barrier.rules.bonus = {130, 145, 275, 300};
+    barrier.rules.bonus = kFestival;
     const auto b = encode_barrier(barrier);
     const auto bb = decode_barrier(b);
     check(bb.decision == Decision::new_instance && bb.slot_map == barrier.slot_map && bb.own_slot == 1, "the barrier's decision and slots");
@@ -367,7 +460,7 @@ void rules_offline_defaults() {
     Engine engine{dw4::MountedResources{}};
     check(!engine.online().enabled && engine.online() == OnlineRules{}, "online is off by default");
     const auto hash = engine.net_fingerprint();
-    engine.set_bonus_rates({200, 200, 200, 10000});
+    engine.set_bonus_rates(kFestival);
     check(engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash, "no event in an offline engine");
     check(engine.pad_reader_slot(0, 2) == 0 && engine.pad_reader_slot(3, -1) == 3, "offline the pad reader is the index");
     check(engine.leader() == 0, "offline the leader is slot 0");
@@ -389,10 +482,17 @@ void rules_cheats_and_resets() {
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
     const auto hash = engine.net_fingerprint();
-    engine.set_bonus_rates({200, 250, 300, 1500});
-    check(engine.net_fingerprint() != hash, "a live event participates in the peer check");
-    for (auto rates : {BonusRates{99, 100, 100, 0}, BonusRates{100, 1001, 100, 0},
-                       BonusRates{100, 100, 0, 0}, BonusRates{100, 100, 100, 10001}}) {
+    engine.set_bonus_rates(BonusRates{});
+    check(engine.net_fingerprint() == hash, "neutral rates leave the peer check as it was");
+    engine.set_bonus_rates(kFestival);
+    std::set<std::uint64_t> hashes{hash, engine.net_fingerprint()};
+    check(hashes.size() == 2, "a live event participates in the peer check");
+    // Nothing else shows a difference in time: an own hash for every field.
+    for (const auto& [name, rates] : each_field_changed()) {
+        engine.set_bonus_rates(rates);
+        check(engine.online().bonus == rates && hashes.insert(engine.net_fingerprint()).second, std::string("the peer check sees the event's ") + name);
+    }
+    for (const auto& rates : kInvalidRates) {
         engine.set_bonus_rates(rates);
         check(!rates.valid() && engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash,
               "invalid event rates restore the original peer state");
@@ -4367,6 +4467,7 @@ void title_application_at_every_game_start() {
 
 int main(int argc, char** argv) {
     try {
+        bonus_rates();
         snapshot_bytes();
         carries_and_barriers();
         session_tables();

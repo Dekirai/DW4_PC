@@ -117,7 +117,11 @@ namespace dw4::game {
 // 58 (0.2.10): party follow (PARTY_OP 7 and 9-12, FOLLOW 0xA0) and
 // BARRIER_WAIT's flag 2. Nothing in the ticks changed: a 57 client still plays
 // with a 58 one, and the relay admits both.
-inline constexpr std::uint32_t kOnlineProtocol = 58;
+// 59 (0.3.0): the event rates of BARRIER_OK and the tick event BONUS have 24
+// bytes (engine::BonusRates) and belong to the difficulty and the area of the
+// stage group; the simulation follows them (snapshot 48). Item drops are never
+// shuffled online (room_settings.hpp). A 58 client gets "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 59;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

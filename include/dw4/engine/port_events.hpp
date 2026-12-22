@@ -68,6 +68,10 @@ struct PortEvent {
         // online character (docs/SEAMLESS.md 9) decides at the Game Start
         // whether the game is a new character (new_character) or a called one.
         character_called,
+        // slot picked up X-Data that an event's rate raised (online only,
+        // OnlineRules::bonus): value the amount it got, extra the amount the
+        // item's picture shows. The host's notice (src/game/event_notice.hpp).
+        xdata_bonus,
     };
     Kind kind{};
     std::int32_t slot = -1;

@@ -90,17 +90,17 @@ void settings() {
 }
 
 void api_calls() {
-    const auto login = api::login_request("kim", "p\"w", "0.53.0", 58);
+    const auto login = api::login_request("kim", "p\"w", "0.53.0", 59);
     check(login.method == "POST" && login.path == "/auth/login" && !login.authorized, "login request");
     const auto body = json::parse(login.body);
-    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 58, "login body");
+    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 59, "login body");
     // Round I1a (19.19 and the round's contract): Play, the reconnect's ticket, leave, the counts, the prefs.
-    const auto enter = api::world_enter_request(1, 58, 18446744073709551615ull, "0.53.0");
+    const auto enter = api::world_enter_request(1, 59, 18446744073709551615ull, "0.53.0");
     const auto ebody = json::parse(enter.body);
     check(enter.method == "POST" && enter.path == "/world/enter" && enter.authorized && ebody && (*ebody)["box"].i64() == 1 &&
-              (*ebody)["protocol"].i64() == 58 && (*ebody)["dataHash"].u64() == 18446744073709551615ull && (*ebody)["clientVersion"].str() == "0.53.0",
+              (*ebody)["protocol"].i64() == 59 && (*ebody)["dataHash"].u64() == 18446744073709551615ull && (*ebody)["clientVersion"].str() == "0.53.0",
           "world enter request");
-    const auto ticket = api::world_ticket_request(58, 7, "0.53.0");
+    const auto ticket = api::world_ticket_request(59, 7, "0.53.0");
     check(ticket.path == "/world/ticket" && json::parse(ticket.body).value()["box"].is_null(), "world ticket request");
     check(api::world_leave_request().path == "/world/leave" && api::world_counts_request().path == "/world" && !api::world_counts_request().authorized,
           "world paths");

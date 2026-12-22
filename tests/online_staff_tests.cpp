@@ -153,8 +153,8 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 8,
-          "staff state and keeper in 45, equipment mask in 46, bonus rates in 47");
+    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24,
+          "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48");
     // Its 44 form reads empty, the rest the same.
     auto old = bytes;
     old.resize(v44.size());
@@ -979,7 +979,8 @@ void bonus_events(const std::filesystem::path& data) {
             if (m->category == "ITEM" && m->generated && m->item_table >= 0) return m.get();
         return nullptr;
     };
-    const BonusRates event{250, 300, 200, 10000};
+    // (Until the event colours: a blue weapon on Normal alone, as in 0.2.9.)
+    const BonusRates event{.exp = 250, .bits = 300, .drop = 200, .color = {10000}, .flags = BonusRates::weapons | BonusRates::level_bound};
     const int base = sys->experience_up(engine, 0, 0);
     const int before = p.stats.exp;
     engine.set_bonus_rates(event);
@@ -993,13 +994,13 @@ void bonus_events(const std::filesystem::path& data) {
     auto* extra = kill(3300, 0, event);
     check(extra && extra->item_table != 2, "bonus: 2x opens the second interval without a story key");
     check(!kill(6500, 0, event), "bonus: the 2x table still misses beyond its weight");
-    check(kill(9700, 0, {100, 100, 1000, 0}), "bonus: the multiplied table caps at a guaranteed drop");
+    check(kill(9700, 0, {.drop = 1000}), "bonus: the multiplied table caps at a guaranteed drop");
 
     auto* normal = kill(0, 0, {});
     check(normal && normal->item_table == 3 && !normal->item_device.value, "bonus: a plain Normal weapon");
     const auto unboosted = normal->item_device;
     const auto rng = fight::generator();
-    auto* baseline = kill(0, 0, {200, 350, 200, 0});
+    auto* baseline = kill(0, 0, {.exp = 200, .bits = 350, .drop = 200});
     check(baseline && baseline->item_device.pack() == unboosted.pack() && fight::generator() == rng,
           "bonus: a natural hit and its RNG stream are unchanged without a blue chance");
     auto* blue = kill(0, 0, event);

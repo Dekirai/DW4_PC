@@ -6,6 +6,7 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/lua4.hpp"
+#include "event_notice.hpp"
 #include "folder_notice.hpp"
 
 #include <iostream>
@@ -267,6 +268,42 @@ void folder_notices() {
           "no slot: none");
 }
 
+// The words of an online event (event_notice.hpp): one line per topic, only
+// what is not normal, no line above the toast's length.
+void event_notices() {
+    using dw4::engine::BonusRates;
+    using dw4::game::event_notice;
+    constexpr std::uint8_t both = BonusRates::weapons | BonusRates::armor, bound = BonusRates::level_bound;
+    const auto is = [](const BonusRates& rates, std::string_view text) {
+        check(rates.valid(), "rates a relay can send");
+        if (event_notice(rates) != text) throw std::runtime_error("event notice: " + event_notice(rates));
+        ++checks;
+    };
+    is({}, "Normal rates apply here now.");
+    is({.exp = 200}, "EXP 200%");
+    is({.bits = 150, .xdata = 250}, "Bits 150%   X-Data 250%");
+    is({.exp = 200, .bits = 150, .drop = 300, .xdata = 200, .color = {2000, 600, 100}, .mods = 2000, .mods_min = 2, .party = 50, .boss = 3,
+        .flags = std::uint8_t(both | bound)},
+       "EXP 200%   Bits 150%   Drops 300%   X-Data 200%\n"
+       "Weapons and armour found: Blue 20%  Green 6%  Yellow 1%\n"
+       "Colours are bound to player 1's level\n"
+       "20% chance of 2 or more Mods   Bosses drop a coloured weapon\n"
+       "Party EXP +50% for each further player");
+    is({.color = {1250}, .flags = BonusRates::weapons}, "Weapons found: Blue 12.5%");
+    is({.color = {0, 0, 0, 0, 10000}, .flags = BonusRates::armor}, "Armour found: Purple 100%");
+    is({.mods = 1, .mods_min = 5}, "0.01% chance of 5 Mods");
+    is({.boss = 5}, "Bosses drop a coloured weapon");
+    is({.party = 100}, "Party EXP +100% for each further player");
+    const BonusRates longest{.exp = 1000, .bits = 1000, .drop = 1000, .xdata = 1000, .color = {1111, 1111, 1111, 1111, 1111}, .mods = 1111,
+                             .mods_min = 2, .party = 100, .boss = 5, .flags = std::uint8_t(both | bound)};
+    const auto text = event_notice(longest);
+    check(longest.valid() && text.find("Purple 11.11%") != std::string::npos && text.find("Mods\nBosses") != std::string::npos, "every part has its place");
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) check(!line.empty() && line.size() <= dw4::game::kEventLineChars, "no line runs over");
+    check(dw4::game::xdata_notice(40) == "X-Data +40", "a pickup under an X-Data rate");
+    check(std::string_view(port_event_name(PortEvent::Kind::xdata_bonus)) == "xdata_bonus", "the pickup's event has a name");
+}
+
 } // namespace
 
 int main() {
@@ -278,6 +315,7 @@ int main() {
         pickups();
         pickups_observe_only();
         folder_notices();
+        event_notices();
         std::cout << checks << " port event checks passed\n";
         return 0;
     } catch (const std::exception& error) {

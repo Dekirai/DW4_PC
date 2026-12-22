@@ -1194,8 +1194,10 @@ it goes offline, and **Play** loads the new one.
 
 ### Online events
 
-A notice in the field shows the current event rates. Your group switches
-together, including if you were already playing when the event started.
+A notice in the field shows what the event changes, one line for each
+topic. "Normal rates apply here now." means that the usual rates are back.
+Your group switches together, including if you were already playing when the
+event started.
 100% is the usual amount. At 200%, enemy EXP and the value of dropped Bits
 double. A Bits pickup keeps the rate in effect when it dropped.
 Gifts, shop sales and Discord rewards keep their usual amounts.
@@ -1529,10 +1531,8 @@ shown on the server's website with their rarity.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.2.10 uses online protocol 58 and needs a server of 0.2.10. That
-  server still admits 0.2.9 (protocol 57): you can play together, but
-  following a party member needs 0.2.10. Older releases, including 0.2.8
-  (protocol 56), get "Update required". The Android version plays online, LAN and the cloud
+- Release 0.3.0 uses online protocol 59 and needs a server of 0.3.0. All
+  older releases, including 0.2.10 (protocol 58), get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
