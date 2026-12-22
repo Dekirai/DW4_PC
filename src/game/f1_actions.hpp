@@ -68,8 +68,8 @@ struct F1Actions {
     std::function<int()> preset_index;                            // 0 Original, 1 Modernized, 2 Custom
     std::function<void(bool modern)> apply_preset;                // the classic menu's preset block
     std::function<std::vector<InfoLine>()> preset_notes;          // the randomizer's coloured lines under the preset
-    std::function<bool()> loading_fast;                           // as shown (online: the host's)
-    std::function<void(bool fast)> set_loading;                   // [gameplay] loading, from the next stage change
+    std::function<bool()> loading_fast;                           // as shown (LAN: the host's; an online world: the offline choice)
+    std::function<void(bool fast)> set_loading;                   // [gameplay] loading, from the next stage change (a session keeps its own)
     std::function<bool()> net_active;                             // a direct session runs
     std::function<bool()> online_room;                            // a world (room) session runs
     // ---- Save states

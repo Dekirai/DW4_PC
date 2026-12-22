@@ -1514,6 +1514,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine starts again at the title in online mode with the room's
     // settings and an empty online card (round S1 keeps nothing online).
     std::unique_ptr<dw4::game::OnlineRun> online;
+    // The player's own choices (settings.ini, the F1 menu, --loading, a
+    // save's randomizer bond) into the running engine: offline only. In an
+    // online world and in a LAN session the engine keeps the session's rules
+    // (engine::online_cheats, the host's settings); a choice made meanwhile
+    // is saved and applies at the offline title. Everything that changes a
+    // running engine's gameplay settings goes through here.
+    auto apply_own_gameplay = [&] {
+        if (net.active() || online) return;
+        apply_gameplay(engine.cheats());
+    };
     // The online account's achievements in the room (online_achievements.hpp).
     std::unique_ptr<dw4::game::OnlineAchievements> online_achievements;
     const auto steady_seconds = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
@@ -2608,7 +2618,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 break;
             }
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             if (randomizer_bound->active())
                 std::cout << "randomizer: save " << dw4::game::randomizer_unique_key(player.unique) << " plays seed " << randomizer_bound->seed
                           << " (enemies " << randomizer_bound->enemies << ", zones " << randomizer_bound->zones << ", drops "
@@ -2767,7 +2777,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             net.close();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
         };
         // The console reboots (Engine::reboot_due, the reset button): a new
         // engine boots from the disc as at power-on, with the license screen,
@@ -2823,7 +2833,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             fresh_engine();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             engine.request_stage("stagis10");
             restart_presentation();
         };
@@ -3003,8 +3013,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 settings.exp_rate = settings.damage_dealt = settings.damage_taken = 100;
                 settings.rand_seed = 0;
             }
-            // (Online the host's gameplay settings stay.)
-            if (!net.active()) apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; a session's rules stay)
             settings_changed = true;
         };
         f1.preset_notes = [&] {
@@ -3025,7 +3034,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.set_loading = [&](bool fast) {
             settings.fast_loading = fast;
             loading_override.reset();
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; an online world always loads fast)
             settings_changed = true;
         };
         f1.net_active = [&] { return net.active(); };
@@ -3051,7 +3060,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.cheats_online = [&] { return net.active() || online != nullptr; };
         f1.gameplay_changed = [&] {
             if (net.active() || online) return;
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             settings_changed = true;
         };
         f1.randomizer_status = [&] {
@@ -5552,7 +5561,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             }
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none
-                            // of it (shown as it applies: online the host's choice).
+                            // of it (shown as it applies: on the LAN the host's choice; in an
+                            // online world, which always loads fast, the offline choice).
                             const bool fast = f1.loading_fast();
                             int loading = fast ? 1 : 0;
                             ImGui::BeginDisabled(net.active());
@@ -5561,6 +5571,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::PushTextWrapPos(0.0f);
                             if (net.active())
                                 ImGui::TextDisabled("Online, the host's loading choice applies to everyone.");
+                            else if (online)
+                                ImGui::TextDisabled("Online always loads fast; this choice is for offline play.");
                             else if (fast)
                                 ImGui::TextDisabled("Fast: a stage change skips the GameCube's disc reads and loading waits and takes "
                                                     "well under a second. Applies from the next stage change.");

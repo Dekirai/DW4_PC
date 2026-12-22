@@ -486,8 +486,12 @@ void general_root(Builder& b) {
         const bool fast = a.loading_fast ? a.loading_fast() : settings.fast_loading;
         Row& r = b.choice("general.loading", "Loading", {menu::kLoadingNames[0], menu::kLoadingNames[1]}, fast ? 1 : 0,
                           [&a](int i) { a.set_loading(i == 1); });
-        r.badge = "Next stage";
-        r.desc = fast ? "A stage change skips the GameCube's disc reads and loading waits." : "A stage change takes as long as on the GameCube.";
+        // (An online world always loads fast, engine::online_cheats: the choice is saved for offline play, as a preset's.)
+        const bool world = a.online_room && a.online_room();
+        if (!world) r.badge = "Next stage";
+        r.desc = world  ? "Online always loads fast; this choice is for offline play."
+                 : fast ? "A stage change skips the GameCube's disc reads and loading waits."
+                        : "A stage change takes as long as on the GameCube.";
         if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
     }
     b.section("Sound");
