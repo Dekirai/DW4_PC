@@ -1103,8 +1103,8 @@ opens a player card: **Report** with a reason (griefing, cheating, name,
 other; "Report sent. Thank you.", a daily limit per player) for everyone, and
 for the host (and a moderator playing) **Remove** ("Remove Kim from your
 instance? They can't rejoin it for a while."): the removed player goes home on
-their own story and the instance is hidden from them for a while. Moderators work
-off the reports on the server's website (*Admin > Reports*).
+their own story and the instance is hidden from them for a while. Moderators
+read the reports.
 
 **The instance's story is its host's.** A guest plays the host's story (its
 chapter, quests and opened ways) with their own level, items, Bits and Digimon,
@@ -1425,69 +1425,8 @@ of your online card and the server's character loads; the game tells you.
 "A moderator ended this instance." means staff closed the instance you were
 in; you go home.
 
-**For moderators and admins.** `/help` in the chat lists the commands your
-role may use; an unknown command and one your role may not use answer the
-same "Unknown command. Type /help.". Every staff command is written to the
-server's audit log.
-
-| Command | Role | What it does |
-| --- | --- | --- |
-| `/who name`, `/players`, `/info` | moderator | where a player is, who is online, the server's version and load |
-| `/remove name (reason)` | moderator | takes a player out of their instance to the lobby (removing the host ends the instance) |
-| `/kick name (minutes) (reason)` | moderator | closes a player's world connection and bars re-entry for a while |
-| `/ban name hours\|perm reason` | moderator | bans an account |
-| `/mute`, `/unmute`, `/warn` | moderator | the chat rules (a moderator's mute lasts at most 7 days by default, never for ever) |
-| `/gmlog (n)` | moderator | your last commands and what became of them |
-| `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
-| `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
-| `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
-
-`/tp name` follows the player into their instance, including private groups
-and boss fights. The four-player limit still applies. Travel can wait up to
-two minutes for a load or a safe moment to join. In the field the final step
-uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves.
-
-The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
-without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
-its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
-and hyphens do not count).
-
-**Ranks** (from release 0.2.6). An admin acts on every account. A moderator
-acts on player accounts only: other moderators and admins only an admin can
-remove, kick, ban, lock, mute or take off the leaderboards ("Only admins can
-act on staff accounts."). What an admin set (a lock, a ban, a chat mute, a
-leaderboard exclusion, a flagged unlock) only an admin lifts or changes ("An
-admin set this, so only an admin can change it."); a moderator lifts what a
-moderator set and the server's own automatic mutes and flags. This stays so
-when the admin's account later loses the admin role. A moderator ends an
-instance, or removes its host, only while no other staff member plays in it
-("Staff play in this instance, so only an admin can end it."); the
-moderator's own seat does not count. A moderator changes no visibility of an
-instance another staff member hosts. A kick or ban of a player who hosts an
-instance ends that instance, as the host's own leaving does.
-
-In the arrival prompt staff see every instance with its visibility (Public,
-Friends, Private) and can choose it. On the server's website (*Admin*) staff
-find the accounts, the reports, the instances (end one, remove a member) and,
-for admins, the GM page (the same commands as forms) and the character editor
-(moderators may look at it, only admins change values; its *Check* shows what
-reaches the running game at once and what waits for the next *Play*). E-mail
-addresses are shown to admins only: a moderator finds an account by its user
-name or its account id, and an account page shows a moderator the instances of
-player accounts and of the moderator's own account only. Scripts that use the
-website's admin API sign in on the website: the game's login is not accepted
-there.
-
-**Admin equipment (online only).** On the website, open *Admin > Dashboard >
-My online equipment*. Check *Ignore level and skill requirements for my
-equipment* and choose *Save equipment setting*. The next time you enter an
-area or start playing, your own characters can equip weapons regardless of
-form and skill, and boards and accessories regardless of level. Other players
-keep their usual requirements. Items must be identified and fit the slot.
-Clear the checkbox and save to restore the usual checks on the next entry.
-This setting leaves gear you already wear in place.
+Moderators and admins get their guide from the server's team; `/help` in the
+chat lists the commands your role may use.
 
 ### Connection, logs and achievements
 
