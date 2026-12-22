@@ -502,6 +502,7 @@ void OverheadLabels::reset() {
     occlusion_.clear();
     head_follows_.clear();
     follow_frame_.reset();
+    stacking_ = {};
     players_ = 0;
 }
 
@@ -573,9 +574,33 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
     return true;
 }
 
+namespace {
+
+// The placing order of the last picture, kept for two tags next to each other
+// in `order` (lowest first) unless the one is now lower by more than
+// kStackHold (every swap undoes one difference to the last order, so it ends).
+void keep_order(std::vector<std::size_t>& order, const std::vector<OverheadLabel>& labels, const std::vector<LabelBox>& boxes,
+                const std::vector<std::uint64_t>& last) {
+    std::vector<std::ptrdiff_t> rank(labels.size(), -1); // in the last order; -1: not in it
+    for (const std::size_t i : order)
+        if (const auto at = std::find(last.begin(), last.end(), labels[i].key); at != last.end()) rank[i] = at - last.begin();
+    for (bool swapped = true; swapped;) {
+        swapped = false;
+        for (std::size_t n = 1; n < order.size(); ++n) {
+            const std::size_t a = order[n - 1], b = order[n];
+            const float hold = kStackHold * std::min(boxes[a].height, boxes[b].height);
+            if (rank[a] < 0 || rank[b] < 0 || rank[a] < rank[b] || boxes[a].anchor_y - boxes[b].anchor_y > hold) continue;
+            std::swap(order[n - 1], order[n]);
+            swapped = true;
+        }
+    }
+}
+
+} // namespace
+
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
                                              const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
-                                             std::pair<float, float> mark) {
+                                             std::pair<float, float> mark, LabelStacking* stacking) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
@@ -608,14 +633,17 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
         distance[i] = point->distance;
         order.push_back(i);
     }
-    // Nearest first: a label that would overlap one already placed moves up
-    // above it (again until it is clear), so tags of players standing
-    // behind each other stack instead of covering each other. Online the own
-    // tag comes last and moves out of the others' way.
-    const auto gives_way = [&](std::size_t i) { return rule.online && labels[i].own; };
+    // Lowest head first (of two level ones the nearer): a label that would
+    // overlap one already placed moves up above it (again until it is clear),
+    // so tags of players standing behind each other stack instead of covering
+    // each other. (Nearest first would lift a tag over one whose head stands
+    // higher, by up to two tag heights at once: a tall form's, a leaping one's.)
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        return gives_way(a) != gives_way(b) ? gives_way(b) : distance[a] < distance[b];
+        return boxes[a].anchor_y != boxes[b].anchor_y ? boxes[a].anchor_y > boxes[b].anchor_y : distance[a] < distance[b];
     });
+    if (stacking) keep_order(order, labels, boxes, stacking->order);
+    const auto pair_of = [&](std::size_t a, std::size_t b) { return std::minmax({labels[a].key, labels[b].key}); };
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs;
     std::vector<std::size_t> placed;
     for (const std::size_t i : order) {
         auto& box = boxes[i];
@@ -624,16 +652,25 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
             for (const std::size_t j : placed) {
                 const auto& other = boxes[j];
                 const float gap = 2.0f;
-                const bool overlap = box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height + gap &&
-                                     other.y < box.y + box.height + gap;
+                // (Two that stacked in the last picture stay so until they stand clear sideways.)
+                const bool stacked = stacking && std::ranges::find(stacking->pairs, pair_of(i, j)) != stacking->pairs.end();
+                const float side = stacked ? kStackHold * std::min(box.height, other.height) : 0.0f;
+                const bool overlap = box.x < other.x + other.width + side && other.x < box.x + box.width + side &&
+                                     box.y < other.y + other.height + gap && other.y < box.y + box.height + gap;
                 if (overlap) {
                     box.y = other.y - box.height - gap;
                     moved = true;
+                    if (const auto pair = pair_of(i, j); std::ranges::find(pairs, pair) == pairs.end()) pairs.push_back(pair);
                 }
             }
             if (!moved) break;
         }
         placed.push_back(i);
+    }
+    if (stacking) {
+        stacking->order.clear();
+        for (const std::size_t i : order) stacking->order.push_back(labels[i].key);
+        stacking->pairs = std::move(pairs);
     }
     return boxes;
 }

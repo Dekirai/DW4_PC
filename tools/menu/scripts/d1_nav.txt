@@ -122,6 +122,8 @@ expect setting window.widescreen true
 pad a
 expect setting window.widescreen false
 pad down
+expect focus display.next_level
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30

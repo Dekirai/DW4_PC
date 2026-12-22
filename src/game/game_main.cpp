@@ -2170,9 +2170,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return std::nullopt;
         };
         // Overhead name tags (settings.ini [hud]; test runs: DW4_LABELS=
-        // auto|all|others|off, others: auto without the own tag;
-        // DW4_TRACE_LABELS=N prints their screen positions and the AFK marks
-        // every N frames, without a window too).
+        // auto|all|others|off, others: auto without the own tag; settings: as
+        // settings.ini says; DW4_TRACE_LABELS=N prints their screen positions
+        // and the AFK marks every N frames, without a window too).
         auto& labels = view.labels;
         // Ghost figures (ghost_figures.hpp, SEAMLESS.md 12): the other room
         // members in this hub stage as their Digimon, from their presence;

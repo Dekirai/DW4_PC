@@ -858,7 +858,7 @@ Name, level and HP / MP bars float over the players' Digimon (Settings tab,
 ```ini
 [hud]
 overhead_labels=auto   ; auto (only with two or more players), all, off
-own_label=true         ; My own name tag: also over your own Digimon
+own_label=true         ; My own name tag: also over your own Digimon, online also while alone
 label_scale=100        ; percent, 50-200 (the size also follows the window height)
 label_numbers=false    ; HP / MP numbers beside the bars
 ```
@@ -868,21 +868,21 @@ game. The tag sits just above the head and follows it when the head rises (a
 jump, the leap of a charged attack), fades with the distance from the camera
 and is hidden during stage loads, demos and cutscenes, status and shop
 windows, the title and menu screens, and for a defeated player. Tags that
-would overlap stack: the nearer player's keeps its place, the one behind moves
-up with a thin line down to its player. A local player's name starts with the
-colour of its HUD ring (red, blue, yellow, green). When the picture hides a
-player (a wall or a pillar between it and the camera) its tag turns faint, so
-it still shows where the player is. The text uses Windows' Segoe UI Bold
-(else Arial Bold, else the menu's font).
+would overlap stack: the lower one, as a rule the nearer player's, keeps its
+place, the other moves up with a thin line down to its player. A local
+player's name starts with the colour of its HUD ring (red, blue, yellow,
+green). When the picture hides a player (a wall or a pillar between it and the
+camera) its tag turns faint, so it still shows where the player is. The text
+uses Windows' Segoe UI Bold (else Arial Bold, else the menu's font).
 
 *My own name tag* (on by default) is the switch for the tag over your own
 Digimon. Online it shows also while you are alone, with the name of your
-account, as the others see it, in pale yellow; where tags would overlap yours
-moves out of the way of the others'. Offline and on LAN *Auto* shows tags,
-yours too, once two or more play. Turned off, you never see your own tag; the
-other players' tags stay as they are. (*Other players*, a choice of *Name
-tags* until 0.2.10, is now *Auto* with *My own name tag* off; the game carries
-your setting over.)
+account, as the others see it, in pale yellow. Offline and on LAN *Auto* shows
+tags, yours too, once two or more play. Turned off, you never see your own
+tag; the other players' tags stay as they are. In couch co-op the own tag is
+player 1's: the switch leaves the tags of players 2 to 4 alone. (*Other
+players*, a choice of *Name tags* until 0.2.10, is now *Auto* with *My own
+name tag* off; the game carries your setting over.)
 
 Online every other player's tag shows the account name, as chat, the
 Party page and the player card do (the name of the save only until the

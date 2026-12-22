@@ -599,7 +599,7 @@ void occlusion() {
     check(labels.ease_occlusion(2, false) == 0.0f, "reset forgets the eased values");
 }
 
-// The layout: the nearer tag keeps its place, one behind it stacks above,
+// The layout: of two level heads' tags the nearer keeps its place, the other stacks above,
 // a hidden player's tag is faint, no HP or the mode hides it.
 void layout() {
     const auto view = view_4x3();
@@ -629,32 +629,84 @@ void layout() {
     check(!layout_overhead_labels(tags, view, {LabelMode::all, true, true}, 3, size)[2].shown, "the defeated own player shows none");
 }
 
-// Online a player who stands at the own Digimon is now a little nearer to the
-// camera, now a little farther: the own tag gives way both times, so no tag
-// changes places, and the others' stand where they would without it.
-void own_tag_gives_way() {
-    const auto view = view_4x3();
-    auto size = [](const OverheadLabel&) { return std::make_pair(80.0f, 30.0f); };
-    std::vector<OverheadLabel> tags = {label(0, {0, 0, 0}), label(1, {0, 0, 0}), label(2, {0, 0, -20})};
+// Another player at the own Digimon, seen by a camera that looks down as the
+// game's does: the lower head's tag keeps its place, the other's moves up, no
+// further than it must, and two that stand about level do not keep changing
+// places (LabelStacking) while the figures sway.
+void stacking() {
+    auto view = view_4x3();
+    view.camera.view = dw4::engine::look_at({0, 120, 160}, {0, 0, 0}, {0, 1, 0});
+    constexpr float kWidth = 80.0f, kHeight = 33.0f, kGap = 2.0f, kHold = kStackHold * kHeight;
+    auto size = [=](const OverheadLabel&) { return std::make_pair(kWidth, kHeight); };
+    const LabelRule online{LabelMode::automatic, true, true};
+    std::vector<OverheadLabel> tags = {label(0, {0, 0, 0}), label(1, {0, 0, -20})};
     tags[0].own = true;
-    std::vector<float> first;
-    for (const float z : {-1.0f, 1.0f, -0.2f, 0.2f}) {
+    // How far the overlap pass moved a tag up.
+    const auto lift = [](const LabelBox& box) { return box.anchor_y - (box.y + box.height); };
+    const auto pixels = [&](const Vec3f& a, const Vec3f& b) { return std::abs(project_label(a, view)->y - project_label(b, view)->y); };
+    check(pixels({0, 0, -20}, {}) > kHeight + kGap && pixels({0, 0, 20}, {}) > kHeight + kGap, "the walk starts and ends clear of the own tag");
+
+    // Walking past from behind and back: one change of places each way, by a
+    // tag's height and the hold at most, and no other jump.
+    LabelStacking memory;
+    std::optional<std::array<float, 2>> last;
+    int changes = 0;
+    const auto step = [&](float z) {
         tags[1].head.z = z;
-        const auto boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, true, true}, 3, size);
-        const auto without = layout_overhead_labels(tags, view, {LabelMode::automatic, false, true}, 3, size);
-        check(boxes[0].shown && !without[0].shown, "the own tag shows by its switch");
-        for (const std::size_t i : {std::size_t(1), std::size_t(2)})
-            check(boxes[i].x == without[i].x && boxes[i].y == without[i].y, "the others' tags stand where they would without the own one");
-        check(boxes[1].y > boxes[2].y && boxes[2].y > boxes[0].y, "the nearer player's lowest, the farther one's above it, the own one on top");
-        check(boxes[0].y + boxes[0].height <= boxes[2].y, "the own tag covers none");
-        if (first.empty()) first = {boxes[0].y, boxes[1].y};
-        check(near(boxes[0].y, first[0], 1.0f) && near(boxes[1].y, first[1], 1.0f), "neither jumps while the distance order changes");
+        const auto boxes = layout_overhead_labels(tags, view, online, 2, size, {}, &memory);
+        check(boxes[0].shown && boxes[1].shown && std::abs(boxes[0].y - boxes[1].y) >= kHeight + kGap - 0.01f, "neither tag covers the other");
+        const std::array<float, 2> now{lift(boxes[0]), lift(boxes[1])};
+        const float most = kHeight + kGap + kHold + 1.0f;
+        check(now[0] > -0.01f && now[1] > -0.01f && now[0] < most && now[1] < most, "no tag moves up further than it must");
+        if (last && (std::abs(now[0] - (*last)[0]) > 1.0f || std::abs(now[1] - (*last)[1]) > 1.0f)) ++changes;
+        last = now;
+    };
+    for (int i = -200; i <= 200; ++i) step(float(i) * 0.1f);
+    check(changes == 1, "walking past: the tags change places once");
+    for (int i = 200; i >= -200; --i) step(float(i) * 0.1f);
+    check(changes == 2, "and once on the way back");
+
+    // Wherever they stand, a sway of less than the hold moves the tags no
+    // further than the heads: across the screen's height and sideways.
+    const auto settled = [&](const Vec3f& at, const Vec3f& sway, float moved, const std::string& what) {
+        LabelStacking kept;
+        std::optional<std::array<float, 2>> before;
+        for (int i = 0; i < 48; ++i) {
+            tags[1].head = at + sway * std::sin(float(i) * 3.14159265f / 8.0f);
+            const auto boxes = layout_overhead_labels(tags, view, online, 2, size, {}, &kept);
+            const std::array<float, 2> now{lift(boxes[0]), lift(boxes[1])};
+            if (i >= 16 && before) // (the first sway may settle the order)
+                check(std::abs(now[0] - (*before)[0]) <= moved && std::abs(now[1] - (*before)[1]) <= moved, what);
+            before = now;
+        }
+    };
+    check(pixels({0, 0, 1.5f}, {0, 0, -1.5f}) < kHold, "(the sway is less than the hold)");
+    for (float z = -20.0f; z <= 20.0f; z += 0.25f) settled({0, 0, z}, {0, 0, 1.5f}, 4.0f, "a sway to and fro: no tag jumps");
+    for (float x = -25.0f; x <= 25.0f; x += 0.25f)
+        for (const float z : {-3.0f, 0.0f, 3.0f}) settled({x, 0, z}, {1.0f, 0, 0}, 0.5f, "a sway sideways: no tag jumps");
+
+    // A taller form a little nearer: its head stands higher, so its tag moves.
+    tags[1].head = {0, 8, 4};
+    auto boxes = layout_overhead_labels(tags, view, online, 2, size);
+    check(near(lift(boxes[0]), 0) && lift(boxes[1]) > 1.0f, "a taller neighbour's tag stacks on the own one");
+
+    // A crowd behind the own Digimon stacks on its tag, which stays at its head.
+    for (int i = 1; i < 8; ++i) {
+        if (i > 1) tags.push_back(label(std::uint64_t(0x100 + i), {}));
+        tags[std::size_t(i)].head = {float(i % 3) - 1.0f, 0, -float(i)};
     }
-    // Offline couch co-op and LAN keep the plain order: the nearer tag keeps
-    // its place, the own one too.
-    tags[1].head.z = -1.0f;
-    const auto boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, true, false}, 3, size);
-    check(boxes[0].y > boxes[1].y && boxes[1].y > boxes[2].y, "offline: nearest first");
+    boxes = layout_overhead_labels(tags, view, online, 8, size);
+    check(near(lift(boxes[0]), 0), "a crowd behind: the own tag stays at the own head");
+    for (std::size_t a = 0; a < boxes.size(); ++a)
+        for (std::size_t b = a + 1; b < boxes.size(); ++b)
+            check(std::abs(boxes[a].y - boxes[b].y) >= kHeight + kGap - 0.01f, "and no two tags cover each other");
+
+    // The pictures' memory: the keys as placed, forgotten with the stage.
+    OverheadLabels labels;
+    layout_overhead_labels(tags, view, online, 8, size, {}, &labels.stacking());
+    check(labels.stacking().order.size() == 8 && labels.stacking().order.front() == 0 && !labels.stacking().pairs.empty(), "what was placed is kept");
+    labels.reset();
+    check(labels.stacking().order.empty() && labels.stacking().pairs.empty(), "a stage load forgets it");
 }
 
 // The AFK mark's rule against the tag's, for every mode, own tag switch, this
@@ -750,7 +802,7 @@ void away_players() {
 }
 
 // The mark's place: on top of the tag, which stays where it was; alone in the
-// tag's place; the other tags move up over it; its letters inside the box.
+// tag's place; the other tags move up over it.
 void away_layout() {
     const auto view = view_4x3();
     auto size = [](const OverheadLabel& l) {
@@ -804,17 +856,34 @@ void away_layout() {
     tags[0].away = tags[0].mark_only = true;
     tags[0].occlusion = 1.0f;
     check(near(layout_overhead_labels(tags, view, online, 1, size, mark)[0].alpha, 0.35f, 0.001f), "behind a wall the mark is faint too");
-    // Stacked: the tag of a player behind moves over the nearer one's mark.
-    // The own tag and mark give way to all, which stand as they would without.
+    // Stacked: a tag or mark moves up over the mark of the player in front, the
+    // own one like everybody's, and back down when that player's mark goes.
     tags = {label(0, {0, 0, 0}), label(0x101, {0, 0, 1}), label(0x102, {0, 0, -20})};
     tags[0].own = tags[0].away = tags[1].away = true;
     boxes = layout_overhead_labels(tags, view, online, 3, size, mark);
-    check(boxes[2].y + boxes[2].height + 2.0f <= boxes[1].y + 0.01f, "a tag stands above the mark of the player in front");
-    check(boxes[0].y + boxes[0].height + 2.0f <= boxes[2].y + 0.01f, "the own one above both");
-    for (const bool own_away : {true, false}) {
-        tags[0].away = own_away;
-        const auto others = layout_overhead_labels(tags, view, online, 3, size, mark);
-        check(others[1].y == boxes[1].y && others[2].y == boxes[2].y, "the others stand as before whether the own player is away or not");
+    check(near(boxes[1].y + boxes[1].height, boxes[1].anchor_y), "the player in front keeps its place");
+    check(boxes[0].y + boxes[0].height + 2.0f <= boxes[1].y + 0.01f, "the own tag stands above the mark of the player in front");
+    check(boxes[2].y + boxes[2].height + 2.0f <= boxes[0].y + 0.01f, "and the tag of a player behind above the own mark");
+    tags[0].away = false;
+    const auto back = layout_overhead_labels(tags, view, online, 3, size, mark);
+    check(back[1].y == boxes[1].y && near(back[0].y, boxes[0].y + kAwayMarkHeight) && near(back[2].y, boxes[2].y + kAwayMarkHeight),
+          "no room kept for a mark that is gone");
+    // Two that stand about level while one or both are away: a sway changes
+    // neither their places nor their pair (LabelStacking).
+    for (const bool both : {false, true}) {
+        tags = {label(0, {0, 0, 0}), label(0x101, {0, 0, 0})};
+        tags[0].own = tags[0].away = true;
+        tags[1].away = tags[1].mark_only = both;
+        LabelStacking kept;
+        std::optional<bool> own_lower;
+        for (int i = 0; i < 48; ++i) {
+            tags[1].head.y = 0.5f * std::sin(float(i) * 3.14159265f / 8.0f);
+            boxes = layout_overhead_labels(tags, view, online, 2, size, mark, &kept);
+            check(boxes[0].y + boxes[0].height <= boxes[1].y || boxes[1].y + boxes[1].height <= boxes[0].y, "neither covers the other");
+            const bool lower = boxes[0].y > boxes[1].y;
+            check(!own_lower || *own_lower == lower, "swaying beside a player that is away: no tag changes places");
+            own_lower = lower;
+        }
     }
 }
 
@@ -876,7 +945,7 @@ int main() {
         name_colours();
         occlusion();
         layout();
-        own_tag_gives_way();
+        stacking();
         away_rule();
         away_players();
         away_layout();
