@@ -680,9 +680,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Use the same release on every machine if you can.
-Releases 0.2.9 and 0.2.10 play together online and on LAN (LAN version 49).
-Players on 0.2.8 or earlier need to update before joining.
+**Playing together.** Online, everybody needs release 0.3.0. For a LAN game
+use the same release on every machine if you can: machines whose LAN versions
+differ cannot play together, and the game says which one has to update.
 
 ## Saves
 
@@ -1589,8 +1589,7 @@ shown on the server's website with their rarity.
 - Following a party member waits while that member's floor loads, plays a
   scene or holds a boss fight, up to two minutes (15 minutes with a boss
   fight). From a field of your own you can follow only while nobody else
-  plays with you there. A member still on 0.2.9 can be followed but gets no
-  question and has no Join button.
+  plays with you there.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
@@ -1681,9 +1680,8 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does. This release plays LAN version
-  46 (the dungeon map and the start weapons changed): it plays LAN games only
-  with the same release. A game of LAN version 45 (0.2.3 and 0.2.4) or older
-  is answered with the update text above.
+  49, as every release since 0.2.9 (favorites and weapon mods). A game of
+  another LAN version is answered with the update text above.
 
 ## Content mods
 
