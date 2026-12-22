@@ -180,9 +180,9 @@ save stays the original GCI bytes):
 
 The online play ([DEVELOPMENT.md](DEVELOPMENT.md#online-server-dw4online)) keeps its save on the server
 and apart from the local one: an account's **online character** is one
-3316-byte character record (the layout below), stored with a revision and
-decoded by the server's own port of the record codec (`server/DW4Online`,
-golden vectors from `src/save_data.cpp`); it starts from zero and is never
+3316-byte character record (the layout below) with a revision. The server
+reads the same bytes as the game (golden vectors from `src/save_data.cpp`);
+the character starts from zero and is never
 read from or written to `savedata.dat`. The **cloud backup** is a private
 copy of the local save, uploaded and downloaded by the player at any time:
 the GCI bytes of `savedata.dat` (90176 bytes, or the bare 90112-byte file),
@@ -201,10 +201,9 @@ overwritten (the game says so and loads the server's character). F1 > Saves >
 Cloud backup uploads and downloads the local save outside rooms (a download
 copies the current save to `backups/` first).
 
-Round 64's design (docs/SEAMLESS.md 9.1) gives an online account the four
-boxes of a card and keeps each online character in readable tables on the
-server: the record below is composed from them when a room is entered and
-decoded into them at every accepted upload, byte for byte.
+An online account has the four boxes of a card (docs/SEAMLESS.md 9.1). A
+record always travels whole, in the layout below, on entering a room as in
+every upload.
 
 ## Importing GC saves
 
