@@ -215,6 +215,13 @@ settings.ini):
   `off`, `online`, `everywhere`). It is only this PC's picture: members with
   different choices play together as usual. The row is greyed if the game
   font lacks a letter of the line (a damaged disc extract or a font mod).
+- *Charge bar in the HUD*: while you hold A for a charged attack, a small bar
+  beside your portrait shows how far it is charged. It is full after one
+  second: the bar turns nearly white, its frame flashes once, and it stays
+  until you let go. It goes at once when you release the charge or a hit ends
+  it, and a normal attack shows none. Offline every player on this PC has one;
+  online and on LAN you see only your own. It is only this PC's picture
+  (`[hud] charge_bar`, on by default).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off; the game
   always updates 60 times a second).
 - *Smooth motion*: above about 75 presents per second the picture blends
@@ -1798,7 +1805,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`; see [Display and graphics](#display-and-graphics)) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`; see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

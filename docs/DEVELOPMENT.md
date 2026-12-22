@@ -610,6 +610,22 @@ picture). Test runs: `DW4_NEXT_LEVEL=off|online|everywhere` (default off, so
 the reference pictures stay); `DW4_DRAW_DUMP` lists the engine's list,
 without the lines.
 
+### The comfort update (0.3.1)
+
+Everything the port adds to the HUD, the Next LV line too, goes through one
+list (`hud_insert.hpp`): draw items right after an anchor in a copy of the
+presented list, never in the engine's. The pieces beside a panel stand in its
+own space (`hud_panel_items.hpp`), after its HP digits
+(`NumberCtrlManager::geometry_node("hpnm", slot)`). The switches stand in one
+table (`comfort_options.hpp`: settings.ini, both F1 menus, the variables of test
+runs). Test runs leave all of them off whatever settings.ini says, so the
+reference pictures stay; a variable set to anything but `0` and `off` turns its
+switch on. ctest `comfort_*` holds the rules.
+
+- **Charge bar** (`hud_charge_bar.hpp`, `DW4_CHARGE_BAR=1`): the charge of a
+  held attack, read after the step from the player model's sequence and wait
+  (`SQ_ATCK1`: `Atck02` charging, `Atck03` full) and its action's "WAIT" timer.
+
 ### Online chat (PC keys, box, emotes, notice)
 
 `chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no
