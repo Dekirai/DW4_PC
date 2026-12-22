@@ -1569,7 +1569,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     auto open_room = [&](dw4::game::OnlineRoom room, std::unique_ptr<dw4::game::online::HttpWorker> http, bool created,
                          std::string& error) -> bool {
         std::cout << "online: the world as " << room.account << " (box " << room.box << ", camera " << room.settings.camera_mode << ", light "
-                  << room.settings.light_mode << ", fast loading " << (room.settings.fast_loading ? 1 : 0) << ")\n";
+                  << room.settings.light_mode << ")\n";
         room.endpoint = http->endpoint();
         const auto rate = calibrate(100000, 0.5);
         auto online_card = std::make_shared<dw4::save::CardStore>();
@@ -6983,8 +6983,8 @@ void print_help() {
                  "Online test runs:\n"
                  "  --online-login NAME --online-play [BOX]\n"
                  "                               log in as NAME (remembered, or DW4_ONLINE_PASSWORD) and play box BOX (1-4)\n"
-                 "  --online-camera 0|1, --online-light 0|1, --online-fast\n"
-                 "                               the camera mode, light mode and fast loading the session uses\n"
+                 "  --online-camera 0|1, --online-light 0|1\n"
+                 "                               the camera mode and light mode the session uses\n"
                  "  --online-difficulty 0|1|2    the Game Start's difficulty (development builds; others ignore it)\n"
                  "  --online-calibrate STEPS [--online-calibrate-stage NAME]\n"
                  "                               print this PC's replay rate (default stage stag0102) and exit\n"
@@ -7137,7 +7137,6 @@ int main(int argc, char** argv) {
             }
             else if (arg == "--online-camera") options.online.camera = std::clamp(std::stoi(next()), 0, 1);
             else if (arg == "--online-light") options.online.light = std::clamp(std::stoi(next()), 0, 1);
-            else if (arg == "--online-fast") options.online.fast = true;
             else if (arg == "--online-difficulty") {
                 // (Development builds only, W12's test runs: it answers the
                 // Game Start's difficulty dialog. A release build ignores it.)

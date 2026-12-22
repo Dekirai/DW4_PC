@@ -128,7 +128,6 @@ std::string clears_text(int clears) {
 std::string settings_line(const online::RoomSettings& s) {
     std::string text = std::string(kDifficulties[std::clamp(s.difficulty, 0, 2)]) + ", camera " + camera_mode_name(s.camera_mode) + ", light " +
                        light_mode_name(s.light_mode);
-    if (s.fast_loading) text += ", fast loading";
     if (s.randomizer()) text += ", randomizer (seed " + std::to_string(s.rand_seed) + ")";
     return text;
 }
@@ -498,7 +497,6 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
             s.set_visibility = online::api::visibility_index(prefs->default_visibility);
             s.set_camera = prefs->settings.camera_mode;
             s.set_light = prefs->settings.light_mode;
-            s.set_fast = prefs->settings.fast_loading;
             s.rand_seed = int(prefs->settings.rand_seed);
             s.rand_enemies = prefs->settings.rand_enemies;
             s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
@@ -525,8 +523,6 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
             if (ImGui::Selectable(light_mode_name(m), s.set_light == m)) s.set_light = m;
         ImGui::EndCombo();
     }
-    label_cell("");
-    ImGui::Checkbox("Fast loading", &s.set_fast);
     if (ImGui::TreeNode("Randomizer (in the instances you host)")) {
         label_cell("Seed (0: off)");
         ImGui::SetNextItemWidth(-1);
@@ -542,14 +538,14 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
         ImGui::TreePop();
     }
     wrapped_disabled("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty "
-                     "is your character's: you choose it at the Game Start. Online there are no cheats and no rebalancing.");
+                     "is your character's: you choose it at the Game Start. Online there are no cheats and no rebalancing, "
+                     "and every stage loads fast.");
     ImGui::Spacing();
     if (button("Save", !lobby.busy() && s.settings_filled, true)) {
         online::api::OnlinePrefs prefs;
         prefs.default_visibility = online::api::visibility_key(s.set_visibility);
         prefs.settings.camera_mode = s.set_camera;
         prefs.settings.light_mode = s.set_light;
-        prefs.settings.fast_loading = s.set_fast;
         prefs.settings.rand_seed = std::uint32_t(s.rand_seed);
         prefs.settings.rand_enemies = s.rand_enemies;
         prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;
@@ -1552,7 +1548,6 @@ bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& val
     else if (f == "settings.visibility") return number(s.set_visibility, 0, 2) && (s.settings_filled = true);
     else if (f == "settings.camera") return number(s.set_camera, 0, 1) && (s.settings_filled = true);
     else if (f == "settings.light") return number(s.set_light, 0, 1) && (s.settings_filled = true);
-    else if (f == "settings.fast") return flag(s.set_fast) && (s.settings_filled = true);
     else if (f == "settings.seed") return number(s.rand_seed, 0, 2147483647) && (s.settings_filled = true);
     else if (f == "leave.asked") return flag(s.leave_asked);
     else if (f == "leave_instance.asked") return flag(s.leave_instance_asked);

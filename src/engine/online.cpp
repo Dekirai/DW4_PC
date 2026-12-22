@@ -274,6 +274,7 @@ Cheats online_cheats(const Cheats& room) {
     Cheats cheats = room;
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
+    cheats.fast_loading = true;
     return cheats;
 }
 

@@ -444,8 +444,8 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     result.rules.equip_any = ok.equip_any;
     result.rules.bonus = ok.bonus;
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
-    // sets the own back (the load then reads the files and latches the fast
-    // loading of a Game Start with them); an arrival from home into an
+    // sets the own back (the load then reads the files of a Game Start with
+    // them); an arrival from home into an
     // instance takes the host's with the replace (a guest's NEW, and the own
     // load a join keeps as its fallback).
     auto& engine = e();

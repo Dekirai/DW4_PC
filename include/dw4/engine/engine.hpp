@@ -539,7 +539,8 @@ public:
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
     // Only between steps, at a tick every member applies. Turning online on
-    // fixes the cheats to the room's (online_cheats), switches the console
+    // fixes the cheats to the room's (online_cheats: fast loading always on),
+    // switches the console
     // reset off and records the present slots' personal session values.
     void set_online(const OnlineRules& rules);
     // The slots with their own box camera (OnlineRules::player_cameras); 0:

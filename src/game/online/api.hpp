@@ -14,7 +14,8 @@
 //   POST /world/leave                  -> 204
 //   GET  /world                        -> players (playersOnline), instances, areas
 //   GET  /me/online-prefs              -> defaultVisibility, invites, whereabouts, friendToasts, cameraMode, lightMode,
-//                                         fastLoading, randomizer {enabled, seed, drops, enemies, zones}, lastBox
+//                                         fastLoading (always true), randomizer {enabled, seed, drops, enemies, zones},
+//                                         lastBox
 //   PUT  /me/online-prefs              any subset of the same -> the stored object
 #include "http.hpp"
 #include "room_settings.hpp"
@@ -55,7 +56,7 @@ struct Login {
 };
 // The online preferences (19.17.1's online_prefs): the default visibility of
 // a new instance (Q9: the last choice) and the host settings of 19.8.7
-// (camera, light, fast loading, randomizer; the difficulty is the box's,
+// (camera, light, randomizer; the difficulty is the box's,
 // chosen at the Game Start).
 struct OnlinePrefs {
     std::string default_visibility = "public"; // public | friends | private
