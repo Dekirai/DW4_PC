@@ -20,7 +20,9 @@
 //  - a touch or a pen on the game's window or on the second screen;
 //  - a chat line sent, whatever sent it.
 // Focus, window and device events (a controller plugged in, its battery) are
-// none, and neither is coming back to the app.
+// none, and neither is coming back to the app (nor the jump the mouse pointer
+// makes then). Without the focus nothing counts as held: a key or a button
+// let go in another window may never be reported here.
 //
 // Online only: the loop feeds it while a world session runs and calls start()
 // every pass without one. Presentation only: nothing of it reaches the
@@ -57,7 +59,8 @@ public:
     // here.
     void event(const SDL_Event& event, double now);
     // Every pass, what is held down: SDL_GetKeyboardState's keys (null: none)
-    // and SDL_GetMouseState's buttons. (SDL lets both go with the focus.)
+    // and SDL_GetMouseState's buttons (a finger's too: SDL makes one of it).
+    // Not while another window has the focus (event() hears of it).
     void held(const bool* keys, int key_count, SDL_MouseButtonFlags buttons, double now);
     // Every pass, each controller as read_pad gives it, whoever has the input
     // (the game, the F1 menu, the chat).
@@ -83,6 +86,9 @@ private:
     // when it began.
     float moved_x_ = 0, moved_y_ = 0;
     std::optional<double> moving_since_;
+    bool unfocused_ = false;     // another window has the focus: nothing is held
+    bool focus_came_ = false;    // the focus came back: the pointer's next move is a jump
+    bool touch_buttons_ = false; // the mouse button held is a finger's or a pen's
     std::optional<std::uint32_t> chat_lines_;
 };
 
