@@ -335,6 +335,15 @@ struct DeviceSell : Window {
         if (state == 1) set_sub(4);
         if (parent) list_marker(engine, *parent, -1);
     }
+    // The folder device under the cursor (the host's weapon preview). Not
+    // settled while a page turns, through the question and in the picture
+    // after a sale: the lines still show the device before.
+    std::optional<WeaponRow> weapon_row(const Engine& engine) const override {
+        const auto* p = player_slot(engine);
+        if (state != 1 || !p) return std::nullopt;
+        return make_weapon_row(WeaponRow::Place::prices, player, int(p->devices.size()), page, sub == 4 && step == 2 ? selection : -1,
+                               [&](int i) { return &p->devices[std::size_t(i)]; });
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1032,14 @@ struct ShopSales : Window {
             if (child_done()) set_sub(0);
             return;
         }
+    }
+    // The stock line under the cursor, in the weapon and the junk shop (the
+    // host's weapon preview). A sold-out line and a gap are lines without a
+    // weapon; not settled as in DeviceSell.
+    std::optional<WeaponRow> weapon_row(const Engine&) const override {
+        if (state != 1 || !stock || (mode != 6 && mode != 9)) return std::nullopt;
+        return make_weapon_row(WeaponRow::Place::prices, player, int(stock->size()), page, sub == 0 && step == 2 ? selection : -1,
+                               [&](int i) -> const ItemDevice* { return *entry(i) ? &**entry(i) : nullptr; });
     }
 };
 
@@ -2295,6 +2312,19 @@ struct FusionWindow : Window {
             return;
         }
     }
+    // The host's weapon preview: the record under the cursor as a plain
+    // weapon; from the picture that shows the five on (show_five), the
+    // result. Not settled through a note (a refusal keeps the record's
+    // weapon, "is yours" the result) and until the list is written again.
+    std::optional<WeaponRow> weapon_row(const Engine&) const override {
+        if (state != 1 || sub == 9) return std::nullopt;
+        if (sub == 1) return make_weapon_row(WeaponRow::Place::prices, player, 1, 0, 0, [&](int) { return &plan.result; });
+        ItemDevice plain;
+        return make_weapon_row(WeaponRow::Place::prices, player, int(groups.size()), page, sub == 0 && step == 2 ? selection : -1, [&](int i) {
+            plain = ItemDevice{0, groups[std::size_t(i)].record};
+            return &plain;
+        });
+    }
 };
 
 // 12,345 (the port's own texts).
@@ -2631,6 +2661,12 @@ struct BoxWindow : Window {
             set_sub(selection == 0 ? 2 : 0);
             return;
         }
+    }
+    // The host's weapon preview: the weapon that came out, as long as the
+    // result stands in the list frame (result() has run from step 1 on).
+    std::optional<WeaponRow> weapon_row(const Engine&) const override {
+        if (state != 1 || sub != 4 || step < 1 || !opened || !opened->device) return std::nullopt;
+        return make_weapon_row(WeaponRow::Place::prices, player, 1, 0, 0, [&](int) { return &opened->item; });
     }
 };
 
