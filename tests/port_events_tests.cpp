@@ -138,6 +138,23 @@ void observe_only() {
     check(std::string(port_event_name(PortEvent::Kind::quest_done)) == "quest_done", "event names");
 }
 
+// The weapon window's trigger (0.3.1): a press told with its direction and
+// whether the hand changed, and like every event nothing the simulation sees.
+void weapon_switches() {
+    check(std::string_view(port_event_name(PortEvent::Kind::weapon_switched)) == "weapon_switched", "the weapon switch has a name");
+    Engine quiet{dw4::MountedResources{}};
+    Engine collecting{dw4::MountedResources{}};
+    collecting.set_port_events(true);
+    for (Engine* engine : {&quiet, &collecting}) {
+        engine->port_event({PortEvent::Kind::weapon_switched, 2, 1, 1, {}});
+        engine->port_event({PortEvent::Kind::weapon_switched, 0, -1, 0, {}});
+    }
+    const auto events = collecting.take_port_events();
+    check(events.size() == 2 && events[0].slot == 2 && events[0].value == 1 && events[0].extra == 1 && events[1].slot == 0 && events[1].value == -1 && events[1].extra == 0,
+          "slot, direction, changed or refused");
+    check(quiet.take_port_events().empty() && quiet.fingerprint() == collecting.fingerprint(), "not collected, not in the fingerprint");
+}
+
 // One drop on the ground (an ITEM model RAM answering DROPITEM, as the item
 // class registers, model_ctrl.cpp) and the A press of a player near it
 // (DROPITEM ACTION1 <player>, pick_item). The row goes with the drop.
@@ -312,6 +329,7 @@ int main() {
         flags_and_scripts();
         cards_and_cap();
         observe_only();
+        weapon_switches();
         pickups();
         pickups_observe_only();
         folder_notices();

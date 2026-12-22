@@ -358,6 +358,17 @@ your weapon mods in the shared pockets. If a lower-rank weapon has fewer
 open pockets, the other mods stay installed and take effect again when
 you switch back.
 
+After a switch a small window over your panel shows your three Power Socket
+weapons for a moment, with the one in your hand framed. The name is that of the
+weapon in hand, and the five squares beside it show how many Mod pockets it
+opens. A flame, crystal, bolt or dark ball in a cell is the element your
+attacks get with that weapon: it comes from your weapon mods, and a weapon with
+fewer pockets can lose it. Darkened weapons cannot be used by your Digimon at
+the moment. If no other weapon is ready, the window says so. The game does not
+wait for the window. In couch co-op every player has a window of their own;
+online and on LAN you see only yours. *Weapon window when switching* (F1 >
+Settings, on Android F1 > Display; `[hud] weapon_window`) turns it off.
+
 **Bindings.** F1 > Controls edits the keyboard and controller bindings, up to
 three inputs per control. In settings.ini, `[keyboard]` holds up to three key
 names per control (`a=Return, Space, K`) and `[gamepad]` up to three SDL
@@ -1830,7 +1841,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

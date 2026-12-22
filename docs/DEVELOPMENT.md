@@ -641,6 +641,10 @@ switch on. ctest `comfort_*` holds the rules.
   `meets_equipment_requirements` (`subwnd.cpp`), which alone decides; with
   `DW4_TEST_DATA` ctest `comfort_icons` holds the two together for every row and
   form at three levels. `DW4_TRACE_PROMPTS=1` prints the lines that got icons.
+- **Weapon window** (`hud_weapon_window.hpp`, `DW4_WEAPON_WINDOW=1`): opened by
+  the observe-only port event `weapon_switched`. The cells are read once per
+  press. `weapon_element` repeats the element rule of `recalc_player`
+  (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
 ### Online chat (PC keys, box, emotes, notice)
 
