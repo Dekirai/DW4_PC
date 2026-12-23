@@ -177,15 +177,18 @@ void snapshot_bytes() {
         keeper.classic_keeper = true;
         check(decode_snapshot(encode_snapshot(keeper)).classic_keeper, "classic_keeper survives the bytes");
     }
-    // The X-Data shop's old prices (classic_xdata): the last byte of 48.
-    auto old_prices = bytes;
-    old_prices.back() = 1;
+    // The X-Data shop's old prices (classic_xdata): one byte of 48, looked up
+    // here, so fields that 48 still gets behind it do not matter.
+    auto old_shop = s;
+    old_shop.classic_xdata = true;
+    const auto old_prices = encode_snapshot(old_shop);
     {
-        check(!back.classic_xdata && bytes.back() == 0, "a 48 state of a live load: the X-Data shop's new prices");
-        auto shop = s;
-        shop.classic_xdata = true;
-        check(encode_snapshot(shop) == old_prices && encode_snapshot(shop, SnapshotForm::canonical) == old_prices,
-              "classic_xdata is the last byte of a 48 state, in the canonical form too");
+        check(!back.classic_xdata, "a 48 state of a live load: the X-Data shop's new prices");
+        check(old_prices.size() == bytes.size(), "classic_xdata does not change a 48 state's size");
+        const auto [now, then] = std::mismatch(bytes.begin(), bytes.end(), old_prices.begin(), old_prices.end());
+        check(now != bytes.end() && *now == 0 && *then == 1 && std::equal(now + 1, bytes.end(), then + 1, old_prices.end()),
+              "classic_xdata is one byte of a 48 state, 0 or 1");
+        check(encode_snapshot(old_shop, SnapshotForm::canonical) == old_prices, "classic_xdata is in the canonical form too");
         const auto kept = decode_snapshot(old_prices);
         check(kept.classic_xdata && !kept.classic_keeper, "classic_xdata survives the bytes, apart from the keeper's list");
     }
@@ -255,7 +258,7 @@ void snapshot_bytes() {
               "out-of-range rates in a 47 state are refused");
         for (const auto& rates : kInvalidRates) {
             auto bad = bytes;
-            auto at = bad.end() - 25; // (the 24 bytes of the rates before classic_xdata)
+            auto at = bad.end() - 24;
             const auto u16 = [&](int v) {
                 *at++ = std::uint8_t(v);
                 *at++ = std::uint8_t(v >> 8);

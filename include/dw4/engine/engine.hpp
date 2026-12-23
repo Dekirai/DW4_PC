@@ -494,7 +494,7 @@ struct StageSnapshot {
     // The X-Data shop (0.3.0, dw4/engine/boost_price.hpp): it asks the prices
     // of 0.2.10 and before, in their windows, until the next stage load. Set
     // only by a restored state of version 47 or older, whose recorded presses
-    // bought there; a stage load clears it. Snapshot 48, at the end.
+    // bought there; a stage load clears it. Snapshot 48, behind classic_keeper.
     bool classic_xdata{};
 };
 
