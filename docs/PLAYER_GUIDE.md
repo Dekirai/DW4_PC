@@ -1491,8 +1491,9 @@ hit as hard as the stage's own.
   has its own kinds. Bosses and crowned enemies are never among them.
 - `/spawn goburimon 3` brings three. Without a number it is one, five are the
   most. Each is as strong as the strongest ordinary one of its kind in the
-  stage on the current difficulty. Where there is little room in front of you,
-  fewer come.
+  stage on the current difficulty. Fewer come where there is little room in
+  front of you, when that makes ten alive, or when the stage has no more
+  models of that kind. The answer then says how many came.
 - `/spawn clear` takes away every spawned monster of the stage, whichever
   admin called it.
 - Case, spaces and hyphens do not count in a name, and its beginning is enough
