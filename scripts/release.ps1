@@ -815,7 +815,8 @@ try {
         ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')) + ' || exit /b 1'),
         ((& $pyLine @('tests\cli_tests.py', (Join-Path $testDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
         ((& $pyLine @('tests\catalog_cli_tests.py', (Join-Path $testDir 'dw4_catalog.exe'))) + ' || exit /b 1'),
-        ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'))
+        ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'),
+        ((& $pyLine @('tools\online_test\test_level_sync.py')) + ' || exit /b 1'))
 
     # The release zip: scripts\package_windows.ps1 (the 0.2.1 layout, its content rules: exactly the install rules'
     # files, a game.tsv only as the committed fan translation's shipped form, no PDB, no profile path, a Windows program

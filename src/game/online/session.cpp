@@ -2,6 +2,7 @@
 
 #include "dw4/engine/online.hpp"
 
+#include "level_sync_text.hpp"
 #include "pad_wire.hpp"
 #include "machine_words.hpp"
 
@@ -1172,7 +1173,12 @@ void Session::take_decision(const w::BarrierOk& ok) {
     // Round I1a: the instance this visit belongs to (0: home) and how this
     // member came into it (the toast waits for its INSTANCE_INFO).
     const bool was_in = wid_ != 0;
-    if (ok.wid != wid_) host_away_until_ = -1;
+    if (ok.wid != wid_) {
+        host_away_until_ = -1;
+        // (The level sync's texts start over: another host, or home.)
+        level_arrival_.reset();
+        level_told_ = level_passed_ = false;
+    }
     wid_ = ok.wid;
     host_ = ok.wid ? ok.host : 0;
     if (ok.decision == w::Decision::dissolve || ok.wid == 0) {
@@ -1183,7 +1189,9 @@ void Session::take_decision(const w::BarrierOk& ok) {
         instance_gone_ = false;
         leave_wanted_ = false;
         arrival_pending_.reset();
-        if (was_in && ok.decision == w::Decision::dissolve) notice("Back on your own story.");
+        if (was_in && ok.decision == w::Decision::dissolve)
+            notice(level_at_barrier_.lowered() ? "Back on your own story, at your own level " + std::to_string(level_at_barrier_.own) + "."
+                                               : std::string("Back on your own story."));
         if (ok.decision == w::Decision::dissolve) follow_quiet_ = false;
     } else if (ok.arrival != w::Arrival::none) {
         arrival_pending_ = ok.arrival;
@@ -1280,10 +1288,57 @@ void Session::arrival_toast() {
         break;
     default: return;
     }
+    // The guest's sentence also says at which level he plays, which the engine
+    // knows once his player stands in the stage: level_texts shows it then.
     // (The co-arrival's toast names the guest's story already.)
-    if (arrival != w::Arrival::new_instance && arrival != w::Arrival::co_arrival)
-        notice("You're a guest in " + host + "'s story" + (instance_->story_label.empty() ? std::string() : " (" + instance_->story_label + ")") +
-               ". Your level, items and Digimon stay yours.");
+    if (arrival == w::Arrival::co_arrival) level_arrival_.emplace();
+    else if (arrival != w::Arrival::new_instance)
+        level_arrival_ = "You're a guest in " + host + "'s story" +
+                         (instance_->story_label.empty() ? std::string() : " (" + instance_->story_label + ")") + ". ";
+}
+
+// The level sync's texts (protocol 59), after a live step. They follow how the
+// own slot plays in the own engine: lowered is a level above the cap, never the
+// cap alone (with the item caps for every guest a weaker one has it too). A
+// text waits until the player is in control: no load, scene or window.
+void Session::level_texts() {
+    if (wid_ == 0 || is_host() || arrival_pending_) return; // (arrival_pending_: "You joined ..." comes first)
+    const auto level = engine_.level_facts(slot_);
+    if (level.own == 0) return;
+    // (Two friends of about the same level may cross the cap with every
+    // level-up: going above it is told once per instance, the own level again
+    // only to a player who was told that he is lowered.)
+    const bool above = level.lowered() && !level_told_ && !level_passed_;
+    const bool released = !level.lowered() && level_told_;
+    if (!level_arrival_ && !above && !released) return;
+    const auto facts = engine_.presence(slot_);
+    if (!facts.in_stage || facts.defeated || facts.hidden || facts.figure_hidden) return; // (defeated: also before the player's entry)
+    const std::string plays = plays_at_text(level.played()) + ".";
+    // (Into the chat log too, as WORLD_NOTICE's toasts.)
+    const auto tell = [&](const std::string& text) {
+        notice(text);
+        chat_system(text, now_, true);
+    };
+    if (level_arrival_) {
+        if (level.lowered()) tell(*level_arrival_ + plays + " Your own level " + std::to_string(level.own) + " and your items stay yours.");
+        else if (const int items = engine_.items_capped_at(slot_); items > 0)
+            tell(*level_arrival_ + "Your level and items stay yours, but " + items_cap_text(items, false));
+        else if (!level_arrival_->empty()) notice(*level_arrival_ + "Your level, items and Digimon stay yours.");
+        level_arrival_.reset();
+    } else if (above) {
+        tell("You are above " + host_name() + "'s range now. " + plays);
+        level_passed_ = true;
+    } else {
+        tell("You play at your own level again.");
+    }
+    level_told_ = level.lowered();
+}
+
+// The level sync's order for an engine this member plays alone in slot 0. The
+// exempt slot of a stage group's order is the group's own numbering, and the
+// host often has slot 0 there: alone it is slot 0 only for the host himself.
+engine::GuestLevel Session::level_alone(const engine::GuestLevel& order, std::uint32_t host) const {
+    return order.exempting(host != 0 && host == member_id_ ? std::uint8_t(0) : engine::GuestLevel::no_slot);
 }
 
 void Session::on_world_notice(const w::WorldNotice& m) {
@@ -1658,6 +1713,14 @@ bool Session::apply_events(bool replaying) {
                   unsigned(e.bonus.boss), unsigned(e.bonus.flags), replaying ? " (replay)" : "");
             engine_.set_bonus_rates(e.bonus);
             break;
+        case w::EventKind::level_cap:
+            // The level sync's order, at its tick (it never waits behind a held
+            // membership event). The engine moves each slot to it in the first
+            // step that allows it, the same on every member.
+            trace("level_cap inst=%u visit=%u tick=%u cap=%u grade=%u host=%u flags=%u%s", inst_, visit_, tick_, unsigned(e.guest_level.cap),
+                  unsigned(e.guest_level.grade), unsigned(e.guest_level.host), unsigned(e.guest_level.flags), replaying ? " (replay)" : "");
+            engine_.set_guest_level(e.guest_level);
+            break;
         case w::EventKind::staff:
             // A relay can seal the final TP while the corresponding JOIN
             // still waits for a safe frame. Both the actor and destination
@@ -1868,9 +1931,12 @@ void Session::after_step(double now) {
         return;
     }
     if (mode_ != Mode::solo && mode_ != Mode::sealed && mode_ != Mode::observing) return;
-    if (mode_ != Mode::observing) track_figure(now);
     const std::uint32_t executed = tick_;
     const bool member = mode_ != Mode::observing;
+    if (member) {
+        track_figure(now);
+        level_texts();
+    }
     // A fork in this step: from here the two sides' engines differ (each has
     // despawned the other side), so the fork tick's net fingerprint is not
     // the instance's (a fork on a multiple of 60 made the relay resync the
@@ -2084,6 +2150,7 @@ void Session::park(double now) {
     serial_at_barrier_ = engine_.load_serial();
     group_at_barrier_ = present_;
     own_carry_ = engine_.carry(slot_);
+    level_at_barrier_ = engine_.level_facts(slot_);
     // The pending set goes first (the server merges it before it decides, so
     // BARRIER_OK brings it back in the room story); then everything refused
     // may be tried again.
@@ -2151,6 +2218,8 @@ void Session::barrier_fallback(double now) {
     //    on another's story, the own confirmed story in place of the engine's.
     //    Without an own confirmed story yet it keeps waiting: the lobby never
     //    loads on another's story.
+    //  - The level sync's order stays in both kinds of field (a guest does not
+    //    get his own level back in the host's story); the way home has none.
     const bool to_hub = is_hub_stage(barrier_stage_);
     const bool foreign = !holds_own_story();
     if (to_hub && foreign && !own_confirmed_) return;
@@ -2178,6 +2247,7 @@ void Session::barrier_fallback(double now) {
     } else if (foreign || wid_ != 0) {
         ok.owner = visit_owner_.first;
         ok.box = visit_owner_.second;
+        ok.guest_level = level_alone(engine_.guest_level(), host_);
         if (wid_ != 0) {
             ok.wid = wid_;
             ok.host = host_;
@@ -2225,6 +2295,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             solo.slot_map[std::size_t(slot_)] = 0;
             solo.co_arrivals.clear();
             solo.equip_any = std::uint8_t((ok.equip_any >> ok.own_slot) & 1);
+            solo.guest_level = level_alone(ok.guest_level, ok.host); // (a JOIN has none: the target's state and log bring it)
             solo.own_slot = 0;
             solo.mode = w::Mode::solo;
             // A staff transfer first left via HOME. The fallback snapshot
@@ -2264,6 +2335,28 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         go_back_asked_ = false;
         return;
     }
+    if (mode_ == Mode::transition && decision_ && (decision_->decision == w::Decision::join || decision_->decision == w::Decision::co_arrive)) {
+        // The target moved on while the own engine still loads its stage: the
+        // relay answers at once, no matter how far this load is, and never
+        // again (dropped here, the member waited in "Joining..." for good). A
+        // target that went on in the same stage group has its next visit's
+        // number in this answer already.
+        if ((ok.inst != inst_ && !(previous_inst_ && ok.inst == *previous_inst_)) || ok.visit < visit_) return;
+        trace("target moved on during the load inst=%u visit=%u decision=%u", inst_, visit_, unsigned(ok.decision));
+        // (What came for the join so far is the old visit's.)
+        stashed_state_.reset();
+        assembler_.reset();
+        ticks_.clear();
+        events_.clear();
+        if (ok.decision == w::Decision::co_arrive || ok.decision == w::Decision::join) {
+            // Taken now: the new visit's state may come before the load ends.
+            decision_ = ok;
+            take_decision(ok);
+        } else {
+            stashed_ok_ = ok; // begin_visit takes it, once the fallback exists
+        }
+        return;
+    }
     if (!engine_.supports_barriers() && mode_ == Mode::solo && ok.inst == inst_ && ok.visit + 1 == visit_) {
         // The answer to a stage load reported afterwards (an engine without
         // the membership API): the visit goes on under the server's id.
@@ -2301,7 +2394,13 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             return;
         }
         staff_results(true); // (before the engine is replaced: a fresh one has none)
-        if (!engine_.restore(fallback_)) {
+        // (The fallback loaded with the rules of the answer that began the
+        // join, and a JOIN names no event rates and no level cap. Those of the
+        // own stage group come with this BARRIER_OK and go into the snapshot
+        // itself: begin_visit uploads it, and the relay takes them as known to
+        // every engine that starts from it.)
+        const VisitRules rules = VisitRules::of(ok);
+        if (!engine_.restore(fallback_, &rules)) {
             mode_ = Mode::closed;
             close_reason_ = "The stage could not be restored.";
             return;
@@ -2313,8 +2412,6 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         mode_of_instance_ = w::Mode::solo;
         engine_replaced_ = true;
         engine_.start_online(slot_, present_);
-        engine_.set_equip_any(slot_, (ok.equip_any & 1) != 0);
-        engine_.set_bonus_rates(ok.bonus); // (the snapshot holds the failed join's rates)
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
         notice(ok.decision == w::Decision::new_instance && !follow_quiet_ ? "The group moved on; you play this stage on your own." : "");
@@ -2360,6 +2457,7 @@ void Session::begin_visit(double now) {
     switch (decision) {
     case w::Decision::new_instance:
     case w::Decision::dissolve:
+        loading_.clear(); // (a failed join's "Joining..." stayed on the screen until the next barrier)
         if (!hub_ && inst_ != 0) {
             // The leader uploads the load snapshot, every member sends the
             // canonical hash (6.8).
@@ -2388,8 +2486,12 @@ void Session::begin_visit(double now) {
         ready_sent_ = false;
         mode_ = Mode::waiting_state;
         loading_ = "Joining...";
-        // The state may have come during the transition steps.
-        if (stashed_state_) {
+        // The join's end or its state may have come during the transition steps.
+        if (stashed_ok_) {
+            const w::BarrierOk ok = std::move(*stashed_ok_);
+            stashed_ok_.reset();
+            on_barrier_ok(ok, now);
+        } else if (stashed_state_) {
             auto state = std::move(*stashed_state_);
             stashed_state_.reset();
             on_state(std::move(state), now);
@@ -2547,7 +2649,20 @@ void Session::on_state(w::StateData state, double now) {
     ready_sent_ = false;
     staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot)) {
-        // Damaged state: back to the own stage.
+        if (resyncing_) {
+            // A damaged resync: this member's own engine still runs (restore
+            // drops it only for bytes it can read), so it plays on alone from
+            // there in its own slot. fallback_ is no way back: since RESYNC it
+            // is the shared visit's load, where slot 0 is another member's.
+            log("the state of the resync could not be loaded");
+            engine_.set_replay(false); // (a rebuild from a checkpoint that failed before)
+            engine_.set_split_identity(slot_);
+            loading_.clear();
+            go_alone();
+            return;
+        }
+        // Damaged state of a join or a co-arrival: back to the own stage, with
+        // the rules it loaded with (unregistered: no upload, nobody replays it).
         notice("The group's state could not be loaded; you play this stage on your own.");
         if (!fallback_.empty() && engine_.restore(fallback_)) {
             engine_replaced_ = true;
@@ -2763,6 +2878,17 @@ void Session::go_alone() {
     alone_pending_ = others;
     present_ = std::uint8_t(1u << slot_);
     info_stale_ = 0xF;
+    // The level sync's order stays; no event changes it here any more, and it
+    // can name the exempt slot of the time after this member (a JOIN into his
+    // slot is sealed ahead of his LEAVE). The host's own slot is the exempt one
+    // whatever it says, else he would play capped at his own old level; a
+    // guest's never, else he would play at full strength where the host's JOIN
+    // took his slot.
+    const auto order = engine_.guest_level();
+    const auto alone = is_host()             ? order.exempting(std::uint8_t(slot_))
+                       : order.host == slot_ ? order.exempting(engine::GuestLevel::no_slot)
+                                             : order;
+    if (alone != order) engine_.set_guest_level(alone);
     ticks_.clear();
     events_.clear();
     lead_from_.reset();

@@ -1,5 +1,6 @@
 #include "engine_adapter.hpp"
 
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 
 #if __has_include("dw4/engine/online.hpp")
@@ -255,6 +256,9 @@ PresenceFacts GameEngineLink::presence(int slot) const {
     f.z = ram->node->matrix(3, 2);
     f.yaw = std::atan2(ram->node->matrix(2, 0), ram->node->matrix(2, 2));
     f.species = player.stats.ready ? player.stats.species : 0;
+    // (The own level, never the lowered one: the relay takes a host's level for
+    // its guests from here, so a host lowered elsewhere must not lower others.
+    // HP and MP as he plays: a tag shows their share.)
     f.level = player.stats.level;
     f.hp = player.hp;
     f.max_hp = player.max_hp;
@@ -279,6 +283,24 @@ PresenceFacts GameEngineLink::presence(int slot) const {
     return f;
 }
 
+engine::GuestLevel GameEngineLink::guest_level() const { return e().online().guest_level; }
+
+LevelFacts GameEngineLink::level_facts(int slot) const {
+    const auto* sys = e().get<engine::GameSystem>();
+    if (!sys || slot < 0 || slot > 3) return {};
+    const auto& player = sys->players[std::size_t(slot)];
+    if (!player.joined || !player.stats.ready) return {};
+    return {player.stats.level, player.stats.level_cap};
+}
+
+int GameEngineLink::items_capped_at(int slot) const {
+    const auto* sys = e().get<engine::GameSystem>();
+    const auto* db = e().get<engine::DatabaseManager>();
+    if (!sys || !db || slot < 0 || slot > 3) return 0;
+    const auto& player = sys->players[std::size_t(slot)];
+    return player.joined && player.stats.ready && engine::items_count_less(*db, player) ? player.stats.grade_cap : 0;
+}
+
 engine::StoryValues GameEngineLink::story_values() const {
     auto& engine = e();
     engine::StoryValues v;
@@ -297,13 +319,21 @@ void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
     advance_music(engine, replay_samples_);
 }
 
-bool GameEngineLink::restore(std::span<const std::uint8_t> bytes) {
+// The engine masks and checks them itself (set_online, apply_barrier).
+static void put_rules(engine::OnlineRules& to, const VisitRules& rules) {
+    to.equip_any = rules.equip_any;
+    to.bonus = rules.bonus;
+    to.guest_level = rules.guest_level;
+}
+
+bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules) {
     engine::StageSnapshot snapshot;
     try {
         snapshot = engine::decode_snapshot(bytes);
     } catch (const std::exception&) {
         return false;
     }
+    if (rules) put_rules(snapshot.online, *rules);
     hooks_.fresh_engine();
     auto& engine = e();
     engine.restore(snapshot);
@@ -441,8 +471,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     result.rules = e().online();
     result.rules.enabled = true;
     result.rules.present = ok.present();
-    result.rules.equip_any = ok.equip_any;
-    result.rules.bonus = ok.bonus;
+    put_rules(result.rules, VisitRules::of(ok));
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
     // sets the own back (the load then reads the files of a Game Start with
     // them); an arrival from home into an
@@ -552,6 +581,8 @@ void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
 }
 
 void GameEngineLink::set_bonus_rates(engine::BonusRates rates) { e().set_bonus_rates(rates); }
+
+void GameEngineLink::set_guest_level(const engine::GuestLevel& level) { e().set_guest_level(level); }
 
 void GameEngineLink::staff(const wire::Event& event, std::uint32_t late) {
     engine::StaffOp op;

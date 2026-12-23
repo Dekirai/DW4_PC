@@ -62,7 +62,7 @@ inline std::string event_notice(const engine::BonusRates& rates) {
                 gap = "  ";
             }
     }
-    if (rates.flags & engine::BonusRates::level_bound) out.line("Colours are bound to player 1's level");
+    if (rates.flags & engine::BonusRates::level_bound) out.line("Colours are bound to the level player 1 plays at");
     if (rates.mods || rates.boss) {
         out.line("");
         if (rates.mods)

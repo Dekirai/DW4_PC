@@ -188,11 +188,16 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_MENU_EXPAND", "DW4_MENU_STILL", "DW4_MENU_SCROLL", "DW4_MENU_STYLE", "DW4_MENU_PLATFORM", "DW4_MENU_PAGE",
         "DW4_MENU_DIALOG", "DW4_MENU_INPUT", "DW4_MENU_PAD", "DW4_MENU_LOWER", "DW4_MENU_DEVELOPER", "DW4_MENU_TRACE",
         "DW4_MENU_LAYOUT_LOG", "DW4_MENU_SCRIPT",
+        // a test run's window taken for minimized in a range of pictures (host_view.cpp: nothing is drawn then)
+        "DW4_TEST_MINIMIZED",
         // the second screen's panels in a test run (screen2.hpp: the overlay window, its tab, the F1 menu there;
         // presentation only) and a provoked loss of the OpenGL context (game_main.cpp, context_loss_test: at given
         // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
         // only)
         "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
+        // a made-up reset of the graphics driver at given frames of a test run, and a context that does not tell
+        // about resets (gl_reset.hpp, game_main.cpp: the OpenGL context and its objects, presentation only)
+        "DW4_TEST_GL_RESET", "DW4_NO_RESET_NOTIFICATION",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
         // controllers, and a look at Windows' device list; a test run's pads are its script's)
         "DW4_CONTROLLER_LOG", "DW4_TEST_SWITCH2",
@@ -356,6 +361,7 @@ void Engine::set_online(const OnlineRules& rules) {
     online_ = rules;
     online_.equip_any &= online_.enabled ? online_.present : std::uint8_t(0);
     set_bonus_rates(rules.bonus);
+    set_guest_level(rules.guest_level);
     // (Round J's review: the Lua collector counts strings per content online
     // only; offline it stays as before, the rule "offline bit-identical".)
     if (lua_) lua_->set_strings_by_content(online_.enabled);
@@ -367,6 +373,9 @@ void Engine::set_online(const OnlineRules& rules) {
         barrier_pads_.reset();
         barrier_.reset();
         pending_fork_.reset();
+        // (No step does it offline: the players get their own values back here,
+        // or at their next GENERATE.)
+        apply_level_sync();
         online_rules_changed(before);
         return;
     }
@@ -903,6 +912,7 @@ void Engine::apply_barrier() {
     rules.staff = barrier_staff(origin, rules.present, b.story_mode == StoryMode::replace);
     online_ = rules;
     set_bonus_rates(rules.bonus);
+    set_guest_level(rules.guest_level); // (the slots follow at the stage's GENERATE)
     end_exact_teleports(-1); // the old visit's target slots are no longer valid
     online_.equip_any &= online_.present;
     // (The stage's boxes were cleared with the module reset: every member's
@@ -980,6 +990,23 @@ std::uint64_t Engine::net_fingerprint() {
         h.value(rates.party);
         h.value(rates.boss);
         h.value(rates.flags);
+    }
+    // (The level sync, only once there is an order or a capped slot, so a
+    // session without one hashes as before. fingerprint() has HP, MP and the
+    // own level alone: another scale would show only at the next hit.)
+    if (const auto* sys = get<GameSystem>();
+        !online_.guest_level.none() ||
+        (sys && std::any_of(sys->players.begin(), sys->players.end(), [](const auto& p) { return p.stats.level_cap != 0; }))) {
+        const auto& order = online_.guest_level;
+        h.value(order.cap);
+        h.value(order.grade);
+        h.value(order.host);
+        h.value(order.flags);
+        if (sys)
+            for (const auto& p : sys->players)
+                for (const int v : {p.stats.level_cap, p.stats.grade_cap, p.max_hp, p.max_mp, p.stats.real_max_hp, p.stats.real_max_mp,
+                                    p.stats.tsuyosa, p.stats.mamori})
+                    h.value(v);
     }
     // (0.2.6, the GM tools: the staff state, only once there is one, so a
     // session without staff ops hashes as before.)

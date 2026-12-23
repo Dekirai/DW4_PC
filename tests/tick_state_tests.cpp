@@ -83,9 +83,9 @@ void refusals() {
     check(threw, "foreign bytes are refused in the header");
     // The version: tick layout 4 since online protocol 59 (release 0.3.0: the
     // models' section with the mark of a monster /spawn made, two bytes per
-    // model). A header of this build decodes; one of layout 3 (an older
-    // build's checkpoint) is refused in the header, so it never reaches a
-    // section reader.
+    // model; the level sync's order and the player slots' caps). A header of
+    // this build decodes; one of layout 3 (an older build's checkpoint) is
+    // refused in the header, so it never reaches a section reader.
     check(tick_state_version() == snapshot_version() * 1000u + 4u, "tick layout 4 (online protocol 59)");
     auto header = [](std::uint32_t version) {
         std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
@@ -177,6 +177,8 @@ struct Scenario {
     std::uint64_t rebuild_from = 0;
     // An online event's rates for the whole visit (event_play).
     BonusRates event{};
+    // The level sync's order for the whole visit (the event's EXP takes slot 1 over its cap).
+    GuestLevel order{};
     // The program's frame at an engine's frame (`stage` in lower case, as the engine's stage names).
     std::uint64_t program(std::uint64_t frame) const { return frame + program_lead(stage); }
     std::array<PadSample, 4> pads(std::uint64_t engine_frame) const {
@@ -261,6 +263,7 @@ Engine& start(std::unique_ptr<Engine>& holder, const std::filesystem::path& data
     rules.enabled = true;
     rules.present = std::uint8_t((1u << sc.players) - 1u);
     if (rules.bonus = sc.event; sc.event != BonusRates{}) sys->difficulty = 2;
+    rules.guest_level = sc.order;
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.request_stage(sc.stage);
@@ -346,6 +349,9 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
     }
     if (const auto& p = engine.get<GameSystem>()->players[0]; sc.event != BonusRates{})
         soft(p.bits > 0 && p.xdata > 0 && p.stats.level > 1, sc.stage + ": the event's Bits, X-Data and EXP were paid");
+    if (const auto& p = engine.get<GameSystem>()->players[1]; !sc.order.none())
+        soft(p.stats.lowered() && p.stats.level_cap == sc.order.cap && p.stats.grade_cap == sc.order.grade,
+             sc.stage + ": slot 1 passed the level sync's cap");
     engine.set_online(OnlineRules{});
     return out;
 }
@@ -806,10 +812,12 @@ int main(int argc, char** argv) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
-                // Under an online event: finds that draw more, Bits and X-Data at a rate, more EXP.
+                // Under an online event: finds that draw more, Bits and X-Data at a rate, more EXP; the guest
+                // plays lowered (the level sync) once that EXP takes him over the host's level.
                 set.push_back({.stage = "stag0101", .species = {"p_agumon", "p_vmon"}, .steps = 3000, .every = 61,
                                .event = {.exp = 300, .bits = 200, .drop = 1000, .xdata = 250, .color = {4000, 3000, 2000}, .mods = 8000, .mods_min = 2, .party = 50,
-                                         .flags = BonusRates::weapons | BonusRates::armor}});
+                                         .flags = BonusRates::weapons | BonusRates::armor},
+                               .order = {2, 2, 0, GuestLevel::gear_for_all}});
                 // (The rebuild of 3405, 3033 of the engine: Dorumon's hit script runs 15 steps later, a chunk
                 // Girumon's shares and compiled first, at the join; lane jready's review.)
                 set.push_back({"stag0102", 3, {"p_agumon", "p_dorumon", "p_vmon"}, 4000, 61, 1600, 0, 0, 900, 3400});

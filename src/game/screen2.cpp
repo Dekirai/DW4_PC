@@ -43,7 +43,8 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
         const FormInfo* form = player.stats.ready ? form_by_species(player.stats.species) : nullptr;
         if (!form) form = form_by_model(player.digimon);
         if (form) p.form = form->name;
-        p.level = player.stats.level;
+        p.level = player.stats.fight_level();
+        p.own_level = player.stats.lowered() ? player.stats.level : 0;
         p.hp = player.hp;
         p.max_hp = player.max_hp;
         p.mp = player.mp;
@@ -108,7 +109,7 @@ void status_panel(const Screen2Status& status) {
         if (p.own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", p.name.c_str());
         else ImGui::TextUnformatted(p.name.c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("%s%sLv %d", p.form.c_str(), p.form.empty() ? "" : "  ", p.level);
+        ImGui::TextDisabled("%s%s%s", p.form.c_str(), p.form.empty() ? "" : "  ", level_label(p.level, p.own_level).c_str());
         if (!p.where.empty()) {
             ImGui::SameLine();
             ImGui::TextDisabled("(%s)", p.where.c_str());

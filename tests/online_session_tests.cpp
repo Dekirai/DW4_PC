@@ -929,6 +929,8 @@ void long_cut_resume_pads() {
     check(b.session->mode() == Mode::sealed && world.hub.netfp_mismatches == 0, "B plays on sealed with identical fingerprints");
 }
 
+bool has_notice(std::vector<std::string> notices, const std::string& part);
+
 // The target leaves the stage while the joiner still waits for its state:
 // the joiner restores its own load snapshot and plays the stage as NEW.
 void target_moves_on() {
@@ -943,13 +945,17 @@ void target_moves_on() {
     auto& b = world.add("lee", 2);
     b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
     check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "B waits for A's state");
-    // (The event rates of the BARRIER_OK that ends the join: the relay's own
-    // rates for the fallback's stage group, not those of the failed join.)
+    // (The event rates and the level cap of the BARRIER_OK that ends the join:
+    // the relay's own for the fallback's stage group, not those of the failed
+    // join.)
     const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
+    const dw4::engine::GuestLevel level{33, 30, dw4::engine::GuestLevel::no_slot, 1};
+    check(b.engine.guest_level_.none(), "a JOIN names no level cap: B's own load has none");
     world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
-        if (member == 2) ok.bonus = rates;
+        if (member != 2) return;
+        ok.bonus = rates;
+        ok.guest_level = level;
     };
-    const auto rate_calls = b.engine.bonus_calls.size();
     const auto a_tick = a.session->tick();
     a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
         return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
@@ -959,13 +965,178 @@ void target_moves_on() {
     print_log(world.hub);
     check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1, "B alone in slot 0 of its own load");
     check(b.engine.restores >= 1 && b.session->inst() != 0, "restored from the fallback, a registered instance");
-    check(b.engine.bonus_calls.size() == rate_calls + 1 && b.engine.bonus_calls.back().second == rates,
-          "the fallback takes the event rates of its BARRIER_OK");
+    check(b.engine.bonus_ == rates, "the fallback takes the event rates of its BARRIER_OK");
+    check(b.engine.guest_level_ == level, "and its level cap");
     world.run(2);
-    check(!world.hub.instances[b.session->inst()].snapshot.empty(), "B uploaded the fallback as its instance's snapshot");
+    fake::Engine uploaded;
+    check(uploaded.restore(world.hub.instances[b.session->inst()].snapshot), "B uploaded the fallback as its instance's snapshot");
+    check(uploaded.bonus_ == rates && uploaded.guest_level_ == level, "with the rates and the level cap in it");
     bool notice = false;
     for (const auto& n : b.session->take_notices()) notice |= n.find("on your own") != std::string::npos;
     check(notice, "B is told why");
+    check(b.session->overlay(world.now).loading.empty(), "\"Joining...\" goes with the join");
+}
+
+// The BARRIER_OK that ends a failed join brings the rules of the joiner's own
+// stage group: the event rates and the level cap, which a JOIN never names, and
+// its equipment grant, which may have changed meanwhile. They belong to the group's load
+// snapshot, not only to the running engine: the joiner uploads that snapshot,
+// and a third member who joins it by snapshot and log (checkpoints off, whose
+// tick state would hide a difference) has nothing else to take them from.
+void failed_join_rules() {
+    struct Case {
+        const char* name;
+        dw4::engine::BonusRates rates;
+        dw4::engine::GuestLevel level;
+        bool equip_before, equip_after; // the joiner's grant in the JOIN and in the BARRIER_OK that ends it
+        bool as_member;                 // given up after its engine applied the JOIN
+    };
+    const dw4::engine::BonusRates event{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
+    const dw4::engine::GuestLevel level{33, 30, dw4::engine::GuestLevel::no_slot, 1};
+    std::string failed; // (every case runs: each rule is its own)
+    for (const auto& c : {Case{"event rates", event, {}, false, false, false}, Case{"level cap", {}, level, false, false, false},
+                          Case{"equip_any granted", {}, {}, false, true, false}, Case{"equip_any taken back", {}, {}, true, false, false},
+                          Case{"all, given up as a member", event, level, false, true, true}}) {
+        const std::string name = std::string("failed join, ") + c.name + ": ";
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+            if (member != 2) return;
+            if (ok.decision == w::Decision::join) ok.equip_any = std::uint8_t(c.equip_before ? 1u << ok.own_slot : 0u);
+            if (ok.decision != w::Decision::new_instance) return;
+            ok.equip_any = c.equip_after ? 1 : 0;
+            ok.bonus = c.rates;
+            ok.guest_level = c.level;
+        };
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A in stag0101");
+        world.run(4);
+        if (!c.as_member) world.hub.state_delay = 3.0;
+        auto& b = world.add("lee", 2);
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        if (c.as_member) {
+            check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed; }), name + "B is a member");
+            world.hub.give_up_join(2, b.session->visit(), world.now);
+        } else {
+            check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), name + "B waits for A's state");
+            const auto a_tick = a.session->tick();
+            a.input = [a_tick](const fake::Client& k) -> std::uint32_t {
+                return k.engine.stage() == "stag0101" && k.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
+            };
+        }
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::solo && b.session->inst() != a.session->inst(); }),
+              name + "B plays its own load of stag0101");
+        world.hub.state_delay = 0;
+        world.run(4);
+        const auto inst = b.session->inst();
+        check(b.engine.stage() == "stag0101" && b.engine.bonus_ == c.rates && b.engine.guest_level_ == c.level &&
+                  b.engine.equip_any() == (c.equip_after ? 1 : 0),
+              name + "B's engine runs with the rules of the BARRIER_OK");
+        const auto compared = world.hub.netfp_compared, mismatches = world.hub.netfp_mismatches;
+        auto& d = world.add("max", 3);
+        d.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return d.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }) &&
+                  d.session->inst() == inst && b.session->inst() == inst,
+              name + "C joins B's stage group");
+        world.run(3);
+        check(d.engine.tick_state_applies == 0 && d.engine.replayed > 200, name + "C came by snapshot and log");
+        check(world.hub.netfp_compared >= compared + 2, name + "B's and C's fingerprints were compared");
+        // The uploaded bytes themselves: the relay hands them to every later joiner.
+        fake::Engine load;
+        check(load.restore(world.hub.instances[inst].snapshot), name + "the uploaded snapshot restores");
+        const auto differ = world.hub.netfp_mismatches - mismatches;
+        if (differ || d.engine.bonus_ != c.rates || d.engine.equip_any() != b.engine.equip_any() || load.bonus_ != c.rates ||
+            d.engine.guest_level_ != c.level || load.guest_level_ != c.level || load.equip_any() != (c.equip_after ? 1 : 0))
+            failed += "\n  " + name + std::to_string(differ) + " of " + std::to_string(world.hub.netfp_compared - compared) +
+                      " fingerprints of B and C differ; EXP rate " + std::to_string(b.engine.bonus_.exp) + " in B's engine, " +
+                      std::to_string(load.bonus_.exp) + " in its uploaded snapshot, " + std::to_string(d.engine.bonus_.exp) +
+                      " in C's engine; level cap " + std::to_string(b.engine.guest_level_.cap) + ", " + std::to_string(load.guest_level_.cap) + ", " +
+                      std::to_string(d.engine.guest_level_.cap) + "; equip_any " + std::to_string(b.engine.equip_any()) + ", " +
+                      std::to_string(load.equip_any()) + ", " + std::to_string(d.engine.equip_any());
+    }
+    check(failed.empty(), "a joiner of a failed join's stage group runs with other rules than its first member:" + failed);
+}
+
+// The target moves on while the joiner's engine still loads its own stage (a
+// short window in the game, 0.2-0.3 s; long here): the relay's answer comes in
+// Mode::transition and never again. Dropped there, the joiner waited in
+// "Joining..." for good. The old visit's state came before it, during the load
+// too, and counts no more.
+void target_moves_on_during_load() {
+    // The target leaves for another stage. The answer names the visit the join
+    // was for, or the next one (the target's stage group went on under its id).
+    for (const std::uint32_t ahead : {0u, 1u}) {
+        const std::string name = "target left during the load (visit + " + std::to_string(ahead) + "): ";
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A in stag0101");
+        world.run(4);
+        const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
+        bool answered_in_load = false;
+        auto& b = world.add("lee", 2);
+        world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+            if (member != 2 || ok.notice != w::Notice::hold_expired) return;
+            answered_in_load = b.session->mode() == Mode::transition;
+            ok.visit += ahead;
+            ok.bonus = rates;
+        };
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        // (Not from the start: B's first loads are quick.)
+        check(world.run_until(10, [&] { return b.engine.stage() == "stagml11"; }), name + "B in the lobby");
+        b.engine.transition_steps = 300;
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::transition; }), name + "B loads after the JOIN");
+        const auto a_tick = a.session->tick();
+        a.input = [a_tick](const fake::Client& c) -> std::uint32_t {
+            return c.engine.stage() == "stag0101" && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
+        };
+        check(world.run_until(4, [&] { return a.session->mode() == Mode::solo && a.engine.stage() == "stag0102"; }), name + "A went on to stag0102");
+        check(answered_in_load && b.session->mode() == Mode::transition && b.engine.stage() == "stagml11", name + "the answer came during B's load");
+        check(world.run_until(10, [&] { return b.session->mode() == Mode::solo; }), name + "B plays on its own after the load");
+        check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1 && b.session->inst() != a.session->inst(),
+              name + "alone in slot 0 of its own load");
+        check(b.engine.restores == 1 && b.engine.replayed == 0, name + "the old visit's state was not used");
+        check(b.engine.bonus_ == rates, name + "with the event rates of its BARRIER_OK");
+        const auto tick = b.session->tick();
+        world.run(2);
+        check(b.session->tick() > tick + 60 && !world.hub.instances[b.session->inst()].snapshot.empty(), name + "B plays and uploaded its load");
+        check(b.session->overlay(world.now).loading.empty(), name + "no loading line stays");
+        check(has_notice(b.session->take_notices(), "on your own"), name + "B is told why");
+    }
+    // The target enters the same stage again: the joiner is a co-arrival of
+    // the new visit, whose state comes before the joiner's load ends.
+    World world;
+    world.hub.co_arrival_hold = 0.5;
+    world.hub.suggested_delay = 4;
+    auto& a = world.add("kim", 1);
+    a.engine.route = {"stagis10", "stagml11", "stag0101", "stag0101"};
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "same stage again: A in stag0101");
+    world.run(4);
+    auto& b = world.add("lee", 2);
+    b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return b.engine.stage() == "stagml11"; }), "same stage again: B in the lobby");
+    b.engine.transition_steps = 300;
+    check(world.run_until(10, [&] { return b.session->mode() == Mode::transition; }), "same stage again: B loads after the JOIN");
+    const auto a_inst = a.session->inst();
+    const auto a_tick = a.session->tick();
+    a.input = [a_tick, a_inst](const fake::Client& c) -> std::uint32_t {
+        return c.session->inst() == a_inst && c.session->tick() == a_tick + 30 ? fake::kExitButton : 0u;
+    };
+    check(world.run_until(4, [&] { return a.session->inst() != a_inst && !world.hub.instances[a.session->inst()].snapshot.empty(); }),
+          "same stage again: A's new visit");
+    world.run(0.5);
+    check(b.session->mode() == Mode::transition && b.session->inst() == a.session->inst(), "same stage again: B took the answer and its state during its load");
+    check(world.run_until(10, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "same stage again: both sealed");
+    world.run(5);
+    check(b.session->inst() == a.session->inst() && b.session->own_slot() == 1 && b.session->present() == 0b11 && b.engine.stage() == "stag0101",
+          "same stage again: B in slot 1 of A's new visit");
+    check(b.engine.restores == 1 && world.hub.snaphash_mismatches == 0 && world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 2,
+          "same stage again: one state, equal fingerprints");
 }
 
 // Release 0.2.10: the relay gives a join up (none of its pads came yet) while
@@ -1065,7 +1236,6 @@ void barrier_hold() {
 // decision. Counted in full (barrier_pass_limit 1000, as before 0.2.1) the
 // client goes on alone: the counter-proof. A relay that does not answer at all
 // still gets the fallback, after five seconds of listening.
-bool has_notice(std::vector<std::string> notices, const std::string& part);
 void barrier_stall() {
     // The machine stalls: neither the hub nor the clients run in between.
     const auto stall = [](World& world, double seconds) {
@@ -1334,6 +1504,52 @@ void resync_then_alone() {
     world.run(2);
     check(b.session->mode() == Mode::solo && b.session->tick() > tick + 60, "B plays on");
     check(world.hub.resync_ready == 1, "B ended its resync (READY)");
+}
+
+// The state of a RESYNC does not decode: the member plays on alone from its own
+// engine, in its own slot. (Before, it restored the shared visit's load as slot
+// 0 alone, another member's player, and stayed marked as resyncing: its next
+// join ended as a resync does, without its JOIN.)
+void resync_with_a_damaged_state() {
+    World world;
+    world.hub.co_arrival_hold = 0.5;
+    world.hub.suggested_delay = 6;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 210}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "damaged resync: both sealed");
+    world.run(3);
+    const auto restores = b.engine.restores;
+    const auto state = b.engine.state_;
+    const auto tick = b.session->tick();
+    check(b.session->own_slot() == 1, "damaged resync: B in slot 1");
+    world.hub.instances[b.session->inst()].snapshot = {1, 2, 3};
+    world.hub.resync(2, world.now);
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::solo && b.engine.present_ == 0b10; }), "damaged resync: B plays on with its own player only");
+    check(b.engine.restores == restores && b.session->own_slot() == 1 && b.session->present() == 0b10 && b.session->inst() == 0,
+          "damaged resync: its own engine, in slot 1, unregistered");
+    check(b.session->tick() >= tick && b.engine.state_ != state && b.session->overlay(world.now).loading.empty(), "damaged resync: from where it stood");
+    check(has_notice(b.session->take_notices(), "on your own"), "damaged resync: B is told");
+    // The next join is a join: A goes on, B follows and becomes a member by its JOIN.
+    world.hub.stamp_leave(2);
+    check(world.run_until(5, [&] { return a.session->mode() == Mode::solo; }), "damaged resync: A leads alone");
+    const auto exit_at = [](std::uint32_t at) {
+        return [at](const fake::Client& c) -> std::uint32_t { return c.engine.stage() == "stag0101" && c.session->tick() == at ? fake::kExitButton : 0u; };
+    };
+    a.input = exit_at(a.session->tick() + 30);
+    check(world.run_until(5, [&] { return a.session->mode() == Mode::solo && a.engine.stage() == "stag0102"; }), "damaged resync: A in stag0102");
+    world.run(3);
+    const auto readies = world.hub.resync_ready;
+    const auto compared = world.hub.netfp_compared, mismatches = world.hub.netfp_mismatches;
+    b.input = exit_at(b.session->tick() + 30);
+    check(world.run_until(15, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed && b.session->inst() == a.session->inst(); }),
+          "damaged resync: B joins A in stag0102");
+    world.run(4);
+    check(a.engine.present_ == 0b11 && b.engine.present_ == 0b11 && !b.engine.joined.empty() && b.engine.joined.back().slot == b.session->own_slot(),
+          "damaged resync: by its JOIN");
+    check(world.hub.resync_ready == readies && world.hub.netfp_mismatches == mismatches && world.hub.netfp_compared >= compared + 2,
+          "damaged resync: equal fingerprints after it");
 }
 
 // The server took a member out while it plays (its own LEAVE comes as a
@@ -2268,7 +2484,9 @@ int value(const std::map<std::int32_t, std::uint8_t>& values, std::int32_t key) 
 // automatic join into host 9's instance 7 as a guest (the replace brings the
 // host's story: flag 19, key 4); every barrier into a hub stage is a DISSOLVE
 // with B's own story (the hub's room story: flag 20, key 1) by the replace.
-fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::function<void(SessionConfig&)>& tweak = {}) {
+// `level`: the level cap of its BARRIER_OKs, for a player of `own_level`.
+fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::function<void(SessionConfig&)>& tweak = {},
+                            const dw4::engine::GuestLevel& level = {}, int own_level = 3) {
     dw4::engine::RoomStory host;
     host.flags[19] = 1;
     host.folder[4] = 1;
@@ -2277,12 +2495,13 @@ fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::funct
     world.hub.room_story.flags[20] = 1;
     world.hub.room_story.folder[1] = 1;
     world.hub.room_story.revision = 3;
-    world.hub.shape_ok = [host](std::uint32_t member, w::BarrierOk& ok) {
+    world.hub.shape_ok = [host, level](std::uint32_t member, w::BarrierOk& ok) {
         if (ok.decision == w::Decision::dissolve) {
             ok.owner = member;
             ok.story_mode = w::StoryMode::replace;
             return;
         }
+        ok.guest_level = level;
         ok.wid = 7;
         ok.host = 9;
         ok.owner = 9;
@@ -2293,6 +2512,7 @@ fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::funct
         ok.story_revision = host.revision;
     };
     auto& b = world.add("lee", id, tweak);
+    b.engine.own_level = own_level;
     b.input = press_in({{"stagis10", 20}, {"stagml11", 100}}, fake::kExitButton);
     check(world.run_until(20, [&] { return b.engine.stage() == "stag0101" && b.session->mode() == Mode::solo; }), "B in the field");
     check(b.session->wid() == 7 && b.session->host() == 9 && !b.session->is_host() && !b.session->holds_own_story() &&
@@ -2986,6 +3206,351 @@ void fallback_in_world() {
         const auto notices = b.session->take_notices();
         check(has_notice(notices, "The server did not answer; you continue on your own.") && has_notice(notices, "Back on your own story."),
               "B is told");
+    }
+}
+
+// Protocol 59, the level sync: the relay's order (LEVEL_CAP) reaches every
+// engine of the stage group before the same step, a late joiner by the log or
+// the checkpoint, and it does not wait behind a held membership event; a member
+// who leads alone gets it by a sealed step.
+void level_cap_event() {
+    using dw4::engine::GuestLevel;
+    const GuestLevel order{33, 30, 0, 1};
+    for (const bool checkpoints : {false, true}) {
+        const std::string name = std::string("level cap, joiner by ") + (checkpoints ? "checkpoint: " : "log: ");
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.checkpoints = world.hub.checkpoint_joins = checkpoints;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        for (auto* c : {&a, &b}) c->engine.tick_states = checkpoints;
+        co_arrive(world, a, b);
+        world.run(3);
+        const auto compared = world.hub.netfp_compared;
+        world.hub.stamp_level(1, order);
+        world.run(1);
+        check(a.engine.level_calls.size() == 1 && a.engine.level_calls == b.engine.level_calls && a.engine.level_calls.front().second == order,
+              name + "both engines take the order before the same step");
+        auto& d = world.add("max", 3);
+        d.engine.tick_states = checkpoints;
+        d.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return d.session->mode() == Mode::sealed; }), name + "C joins");
+        check(d.engine.guest_level_ == order && (d.engine.tick_state_applies > 0) == checkpoints, name + "C has the order");
+        if (!checkpoints) check(d.engine.level_calls == a.engine.level_calls, name + "C replayed it before the same step");
+        world.hub.stamp_level(1, {});
+        world.run(3);
+        check(a.engine.guest_level_.none() && b.engine.guest_level_.none() && d.engine.guest_level_.none(), name + "the order ends for all");
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= compared + 4, name + "equal net fingerprints");
+    }
+    {
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        co_arrive(world, a, b);
+        world.run(3);
+        a.input = [at = a.session->tick() + 20](const fake::Client& c) -> std::uint32_t {
+            return c.session->tick() == at ? fake::kPromptButton : c.session->tick() == at + 150 ? fake::kAnswerButton : 0u;
+        };
+        check(world.run_until(2, [&] { return a.engine.prompt_owner_ == 0 && b.engine.prompt_owner_ == 0; }), "level cap: A's prompt is open");
+        auto& inst = world.hub.instances[a.session->inst()];
+        w::Event intent{w::EventKind::intent};
+        intent.intent_kind = std::uint8_t(w::IntentKind::go_without);
+        inst.events[inst.next_seal + 8].push_back(intent);
+        world.hub.stamp_level(1, order);
+        world.run(1);
+        check(a.engine.intents == 0 && b.engine.intents == 0, "level cap: a membership event waits for a safe step");
+        check(a.engine.guest_level_ == order && b.engine.guest_level_ == order, "level cap: the order behind it does not");
+        world.run(2);
+        check(a.engine.intents == 1 && a.engine.level_calls.size() == 1 && a.engine.level_calls == b.engine.level_calls &&
+                  world.hub.netfp_mismatches == 0,
+              "level cap: once, on both engines alike");
+    }
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world);
+        world.hub.ask_level(2, {40, 37, GuestLevel::no_slot, 1}, world.now);
+        world.run(2);
+        check(b.session->mode() == Mode::solo && b.engine.level_calls.size() == 1 && b.engine.guest_level_.cap == 40,
+              "level cap: a guest alone on a floor gets the host's new level and leads on alone");
+    }
+}
+
+// The way of the order through a load the member plays alone in slot 0
+// (level_alone): the exempt slot of the group's order is another slot there. A
+// co-arrival's own load, a barrier without an answer, and a member taken out.
+void level_cap_alone() {
+    using dw4::engine::GuestLevel;
+    constexpr auto none = GuestLevel::no_slot;
+    // The host is the first (slot 0) or the co-arrival (slot 1). `moved`: the
+    // order names another slot before member 2 is taken out.
+    struct Course {
+        std::uint32_t host;
+        bool moved;
+    };
+    for (const Course course : {Course{1, false}, Course{1, true}, Course{2, true}}) {
+        const std::uint32_t host = course.host;
+        const bool moved = course.moved;
+        const std::string name = "level cap, the host is member " + std::to_string(host) + (moved ? ", another order" : "") + ": ";
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        const GuestLevel order{33, 30, std::uint8_t(host - 1), 1};
+        world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+            if (ok.decision == w::Decision::dissolve) return;
+            ok.wid = 7;
+            ok.host = host;
+            ok.owner = host;
+            ok.arrival = member == host ? w::Arrival::new_instance : w::Arrival::co_arrival;
+            ok.guest_level = order;
+        };
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        std::optional<GuestLevel> own_load;
+        a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
+        b.input = press_in({{"stagis10", 20}, {"stagml11", 230}}, fake::kExitButton);
+        for (const double end = world.now + 20; world.now < end && b.session->mode() != Mode::sealed;) {
+            world.run(World::kPass);
+            if (!own_load && b.engine.stage() == "stag0101" && b.engine.restores == 0) own_load = b.engine.guest_level_;
+        }
+        check(b.session->mode() == Mode::sealed && b.session->own_slot() == 1, name + "the co-arrival plays in slot 1");
+        check(own_load == order.exempting(host == 2 ? std::uint8_t(0) : none), name + "its own load exempts only the host himself");
+        check(a.engine.guest_level_ == order && b.engine.guest_level_ == order, name + "the group plays with the group's order");
+        world.run(3);
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 1, name + "equal net fingerprints");
+        // Member 2 is taken out: the host after an order that has him elsewhere
+        // already, the guest also after one with the host in the guest's slot.
+        const auto last = !moved ? order : order.exempting(host == 2 ? none : std::uint8_t(1));
+        if (moved) world.hub.stamp_level(1, last);
+        world.hub.stamp_leave(2);
+        check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }), name + "member 2 plays on alone");
+        world.run(0.5);
+        check(a.engine.guest_level_ == last, name + "the group has the relay's last order");
+        check(b.engine.guest_level_ == (moved && host == 1 ? order.exempting(none) : order) && b.engine.level_calls.size() == (moved ? 2u : 0u),
+              name + "alone a guest keeps the order and is never the exempt one, the host exempts his own slot");
+    }
+    // No answer at a barrier: into a field with the present order, home without
+    // one. (The order comes from a group in which the host had slot 0.)
+    for (const bool to_hub : {false, true}) {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world, 2, {}, {33, 30, none, 1}, 300);
+        world.hub.ask_level(2, {40, 37, 0, 1}, world.now);
+        world.run(1);
+        world.hub.answer_barriers = false;
+        if (to_hub) b.engine.home(b.session->present());
+        else b.input = press_in({{"stag0101", b.session->tick() + 30}}, fake::kExitButton);
+        const std::string stage = to_hub ? "stagml11" : "stag0102";
+        check(world.run_until(15, [&] { return b.engine.stage() == stage && b.session->mode() == Mode::solo; }), "level cap, no answer: into " + stage);
+        check(b.engine.guest_level_ == (to_hub ? GuestLevel{} : GuestLevel{40, 37, none, 1}),
+              to_hub ? "level cap, no answer: home without one" : "level cap, no answer: the present order, and nobody is exempt");
+    }
+    {
+        // The host himself, who had slot 1 of the group he comes from.
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = [](std::uint32_t, w::BarrierOk& ok) {
+            if (ok.decision == w::Decision::dissolve) return;
+            ok.wid = 7;
+            ok.host = ok.owner = 1;
+            ok.arrival = w::Arrival::new_instance;
+        };
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 20}, {"stagml11", 100}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "level cap: the host in the field");
+        world.run(0.5);
+        world.hub.ask_level(1, {33, 30, 1, 1}, world.now);
+        world.run(1);
+        world.hub.answer_barriers = false;
+        a.input = press_in({{"stag0101", a.session->tick() + 30}}, fake::kExitButton);
+        check(world.run_until(15, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == Mode::solo; }), "level cap, no answer: the host goes on");
+        check(a.engine.guest_level_ == GuestLevel{33, 30, 0, 1}, "level cap, no answer: the host stays exempt in his slot 0");
+    }
+}
+
+// The level sync's texts (level_texts): by the level the player plays at, once
+// each, when he is in control, the new ones in the chat log too.
+void level_cap_texts() {
+    using dw4::engine::GuestLevel;
+    constexpr auto none = GuestLevel::no_slot;
+    const auto count = [](const std::vector<std::string>& notices, const std::string& part) {
+        return std::count_if(notices.begin(), notices.end(), [&](const std::string& n) { return n.find(part) != std::string::npos; });
+    };
+    const auto logged = [](const fake::Client& c, const std::string& text) {
+        const auto& lines = c.session->chat_log().lines();
+        return std::count_if(lines.begin(), lines.end(), [&](const chat::Line& l) { return l.toast && l.text.find(text) != std::string::npos; });
+    };
+    const auto all = [](const std::vector<std::string>& notices) {
+        std::string out;
+        for (const auto& n : notices) out += " [" + n + "]";
+        return out;
+    };
+    // Kim's instance as the relay describes it to a guest.
+    const auto info = [](World& world, std::uint32_t host) {
+        w::InstanceInfo i;
+        i.wid = 7;
+        i.host = host;
+        i.members = {{host, "stag0101", 5, 1 | 8 | 16}, {2, "stag0101", 3, 1 | 16}};
+        i.taken = 2;
+        i.role = w::Role::guest;
+        world.hub.send(2, w::Type::member_info, w::encode(w::MemberInfo{host, "kim", 30, w::MemberInfo::own_instance}), world.now);
+        world.hub.send(2, w::Type::instance_info, w::encode(i), world.now);
+    };
+    // (guest_of_nine names an arrival at every barrier; the relay only at the first.)
+    const auto arrived = [](World& world) {
+        world.hub.shape_ok = [shape = world.hub.shape_ok](std::uint32_t member, w::BarrierOk& ok) {
+            shape(member, ok);
+            ok.arrival = w::Arrival::none;
+        };
+    };
+    const std::string guest = "You're a guest in kim's story. ", usual = "Your level, items and Digimon stay yours.",
+                      lowered = "You play at level 33 here. Your own level 300 and your items stay yours.",
+                      items = "Your level and items stay yours, but strong items and X-Data boosts count only up to about level 30 here.",
+                      released = "You play at your own level again.";
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world, 2, {}, {33, 30, none, 1}, 300);
+        b.engine.figure_hidden = true; // (the entry scene)
+        info(world, 9);
+        world.run(1);
+        auto told = b.session->take_notices();
+        check(count(told, "You joined kim's instance.") == 1 && count(told, "guest in") == 0 && count(told, "You play at") == 0,
+              "level texts: the level waits until the player is in control:" + all(told));
+        b.engine.figure_hidden = false;
+        world.run(1);
+        told = b.session->take_notices();
+        check(told == std::vector<std::string>{guest + lowered} && logged(b, lowered) == 1, "level texts: the lowered arrival, in the chat log too:" + all(told));
+        check(notice_seconds(guest + lowered) == 10 && notice_seconds(lowered) == 9 && notice_seconds("lee joined.") == 5,
+              "level texts: a long sentence stays longer");
+        // The next stage of the same instance says nothing new; the way home names the own level.
+        arrived(world);
+        b.input = press_in({{"stag0101", b.session->tick() + 30}}, fake::kExitButton);
+        check(world.run_until(15, [&] { return b.engine.stage() == "stag0102" && b.session->mode() == Mode::solo; }), "level texts: the next stage");
+        world.run(2);
+        told = b.session->take_notices();
+        check(count(told, "level") == 0, "level texts: nothing new in the next stage:" + all(told));
+        b.engine.home(b.session->present());
+        check(world.run_until(15, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo; }), "level texts: home");
+        world.run(1);
+        told = b.session->take_notices();
+        check(count(told, "Back on your own story, at your own level 300.") == 1 && count(told, released) == 0, "level texts: at home:" + all(told));
+    }
+    {
+        // Above the host, not above the cap: the usual text, also with the item caps for everybody.
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world, 2, {}, {330, 300, none, 1}, 310);
+        info(world, 9);
+        world.run(1);
+        auto told = b.session->take_notices();
+        check(count(told, guest + usual) == 1 && count(told, "You play at") == 0 && logged(b, "You play at") == 0,
+              "level texts: 310 beside a host of 300 is not lowered:" + all(told));
+        world.hub.ask_level(2, {331, 301, none, 1}, world.now); // (the host's level-up)
+        world.run(1);
+        told = b.session->take_notices();
+        check(told.empty(), "level texts: none for the host's level-up:" + all(told));
+        b.engine.own_level = 332;
+        b.engine.figure_hidden = true;
+        world.run(1);
+        check(b.session->take_notices().empty(), "level texts: not in a scene");
+        b.engine.figure_hidden = false;
+        world.run(1);
+        told = b.session->take_notices();
+        check(told == std::vector<std::string>{"You are above kim's range now. You play at level 331 here."} && logged(b, "above kim's range") == 1,
+              "level texts: passing the cap by a level-up:" + all(told));
+        world.hub.ask_level(2, {333, 303, none, 1}, world.now);
+        world.run(1);
+        told = b.session->take_notices();
+        check(told == std::vector<std::string>{released} && logged(b, released) == 1, "level texts: the own level again:" + all(told));
+        b.engine.own_level = 334;
+        world.run(1);
+        world.hub.ask_level(2, {334, 304, none, 1}, world.now);
+        world.run(1);
+        told = b.session->take_notices();
+        check(told.empty(), "level texts: crossing it again and again is told once per instance:" + all(told));
+        b.engine.home(b.session->present());
+        check(world.run_until(15, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo; }), "level texts: home, not lowered");
+        told = b.session->take_notices();
+        check(std::count(told.begin(), told.end(), std::string("Back on your own story.")) == 1, "level texts: the usual text at home:" + all(told));
+    }
+    // Not lowered, but something he wears counts less: said once, in the chat log too.
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world, 2, {}, {33, 30, none, 1}, 20);
+        b.engine.strong_items = true;
+        info(world, 9);
+        world.run(1);
+        auto told = b.session->take_notices();
+        check(count(told, guest + items) == 1 && count(told, usual) == 0 && count(told, "You play at") == 0 && logged(b, items) == 1,
+              "level texts: strong items of a guest below the host:" + all(told));
+        check(notice_seconds(guest + items) == 10, "level texts: this one stays 10 seconds too");
+        world.hub.ask_level(2, {34, 31, none, 1}, world.now); // (the host's level-up)
+        world.run(1);
+        told = b.session->take_notices();
+        check(told.empty(), "level texts: the items' limit is told on arrival only:" + all(told));
+    }
+    // A co-arrival: its own sentence, then only what is new; the host is told nothing.
+    for (const bool strong : {false, true}) {
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+            if (ok.decision == w::Decision::dissolve) return;
+            ok.wid = 7;
+            ok.host = ok.owner = 1;
+            ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::co_arrival;
+            ok.guest_level = {33, 30, 0, 1};
+        };
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        a.engine.own_level = 30;
+        b.engine.own_level = 20;
+        a.engine.strong_items = b.engine.strong_items = strong;
+        co_arrive(world, a, b);
+        info(world, 1);
+        world.run(1);
+        const auto told = b.session->take_notices();
+        check(count(told, "You arrived together with kim: you're a guest in kim's story.") == 1 &&
+                  std::count(told.begin(), told.end(), items) == (strong ? 1 : 0) && count(told, "level") == (strong ? 1 : 0) &&
+                  logged(b, items) == (strong ? 1 : 0),
+              std::string("level texts: a co-arrival below the host, ") + (strong ? "strong items:" : "ordinary items:") + all(told));
+        check(count(a.session->take_notices(), "level") == 0, "level texts: the host's items count in full");
+    }
+    for (const int own : {300, 3}) {
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+            if (ok.decision == w::Decision::dissolve) return;
+            ok.wid = 7;
+            ok.host = ok.owner = 1;
+            ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::co_arrival;
+            ok.guest_level = {33, 30, 0, 1};
+        };
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        a.engine.own_level = 300; // (never lowered in his own instance)
+        b.engine.own_level = own;
+        co_arrive(world, a, b);
+        info(world, 1);
+        world.run(1);
+        const auto told = b.session->take_notices();
+        check(count(told, "You arrived together with kim: you're a guest in kim's story.") == 1 && count(told, "level") == (own > 33 ? 1 : 0) &&
+                  std::count(told.begin(), told.end(), lowered) == (own > 33 ? 1 : 0),
+              "level texts: a co-arrival of level " + std::to_string(own) + ":" + all(told));
+        const auto host_told = a.session->take_notices();
+        check(count(host_told, "level") == 0, "level texts: the host is told nothing:" + all(host_told));
     }
 }
 
@@ -4604,6 +5169,10 @@ int main(int argc, char** argv) {
         std::cout << "target moves on\n";
         target_moves_on();
         join_given_up_as_member();
+        std::cout << "target moves on during the joiner's load\n";
+        target_moves_on_during_load();
+        std::cout << "a failed join's stage group takes a joiner\n";
+        failed_join_rules();
         std::cout << "live during transition\n";
         live_during_transition();
         std::cout << "barrier timeout\n";
@@ -4620,6 +5189,8 @@ int main(int argc, char** argv) {
         resync_while_parked();
         std::cout << "resync, then alone\n";
         resync_then_alone();
+        std::cout << "resync with a damaged state\n";
+        resync_with_a_damaged_state();
         std::cout << "taken out, continues alone\n";
         taken_out_continues_alone();
         std::cout << "room story\n";
@@ -4661,6 +5232,10 @@ int main(int argc, char** argv) {
         follow_end_is_quiet();
         std::cout << "world: the barrier fallback\n";
         fallback_in_world();
+        std::cout << "level sync: the order's tick, its way through own loads, the texts\n";
+        level_cap_event();
+        level_cap_alone();
+        level_cap_texts();
         std::cout << "world: a kept leave, the host away, the end\n";
         leave_and_end_in_world();
         std::cout << "world: go along\n";

@@ -473,6 +473,18 @@ void colors(Rig& rig) {
         check(got.value >= std::max(1, natural.value) && got.rank >= natural.rank && GameSystem::cheat_device_valid(rig.engine, got),
               "always a colour, never lower than the roll, never beyond what the game holds");
     }
+    // The level sync: a lowered player 1 gets the colours of the level he plays at, not of his own.
+    level = 999;
+    rig.sys->players[0].stats.level_cap = 33;
+    int low = 9999, high = 0;
+    for (int i = 0; i < 2000; ++i) {
+        ItemDevice device{0, 12};
+        add_boss_bonus(rig.engine, device, {.boss = 5, .flags = kBound});
+        low = std::min(low, device.value);
+        high = std::max(high, device.value);
+    }
+    rig.sys->players[0].stats.level_cap = 0;
+    check(low == 31 && high == 34, "level 999 playing at 33: +" + std::to_string(low) + " to +" + std::to_string(high) + " instead of +31 to +34");
 }
 
 // ---------------------------------------------------------------------------

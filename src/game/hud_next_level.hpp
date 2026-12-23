@@ -38,8 +38,47 @@ namespace dw4::game {
 std::string next_level_amount(const engine::GameSystem::Stats& stats);
 // "Next LV: " and the amount.
 std::string next_level_text(const engine::GameSystem::Stats& stats);
-// Every character a line can hold ("Next LV: ", the digits, "-").
-inline constexpr std::u16string_view kNextLevelGlyphs = u"Next LV: 0123456789-";
+// The line of one player: "Own LV: 300" while the level sync lowers them (the
+// digits above it show the level they play at), whatever the option says; else
+// the Next LV line, empty without `next_lines` (the option's answer,
+// next_level_shown).
+std::string hud_level_line(const engine::GameSystem::Stats& stats, bool next_lines);
+// Whether the level sync lowers a player of this engine: their Own LV line
+// shows also where the option hides the Next LV lines.
+bool any_player_lowered(const engine::Engine& engine);
+// The line under the own status window (the window has no room for it, but its
+// level, values and technique names are those of the level played at): "You play
+// at level 33 here (own level 300)"; "Strong items and X-Data boosts count only
+// up to about level 30 here." for a guest who is not lowered while something
+// they wear or bought counts less; else empty. The arrival text has the same
+// words (level_sync_text.hpp).
+std::string level_sync_line(const engine::DatabaseManager* db, const engine::GameSystem::PlayerSlot& player);
+
+// Where that line and the instance's stand: the free band between the START
+// menu's help strip (the button hints of a page; its lower edge is 453 of 480
+// down the 4:3 picture) and the window's lower edge. Window units (ImGui's),
+// the picture as net_indicator_top_y has it.
+inline constexpr float kHelpStripEnd = 453.0f / 480.0f;
+struct MenuFoot {
+    float top{}, height{};
+    float width{}; // the 4:3 picture's, centred
+};
+MenuFoot menu_foot(float window_w, float window_h);
+struct TextSize {
+    float w{}, h{};
+};
+// Whether the two lines (`two`; width 0: there is only one) fit into the band
+// one above the other, else both stand in one line (`one`), with the font made
+// smaller where even that is too wide or too high. `pad`: the box's border,
+// above and below the text down to a quarter of it.
+struct MenuFootFit {
+    bool two_lines{};
+    float font = 1.0f; // of the menus' size
+    float top{}, pad_y{};
+};
+MenuFootFit fit_menu_foot(const MenuFoot& foot, float pad, TextSize two, TextSize one);
+// Every character a line can hold ("Next LV: ", "Own LV: ", the digits, "-").
+inline constexpr std::u16string_view kNextLevelGlyphs = u"Next LV: 0123456789-Own";
 
 // The capitals' box in a glyph cell of font00 (NL1, the dumped atlas: every
 // cell is 27 texels high; the ink of 'L' and 'N' covers texel rows 1..21 from
@@ -83,11 +122,11 @@ engine::DrawItem next_level_item(const engine::DrawItem& anchor, const engine::G
 
 class NextLevelHud {
 public:
-    // The lines of the joined, ready players whose level digits are in `in`,
-    // inserted into `out` (a copy of `in`). False when no line is drawn (no
-    // font, a missing glyph, no anchor): `out` is then left as it was and the
-    // caller presents `in` unchanged.
-    bool add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out);
+    // The lines (hud_level_line) of the joined, ready players whose level
+    // digits are in `in`, inserted into `out` (a copy of `in`). False when no
+    // line is drawn (no font, a missing glyph, no anchor): `out` is then left
+    // as it was and the caller presents `in` unchanged.
+    bool add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out, bool next_lines = true);
     // The font's first missing character of the line's set (the F1 row's
     // lock, one log line), checked whenever the font changes.
     std::optional<char16_t> missing(const engine::Engine& engine);

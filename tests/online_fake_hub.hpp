@@ -76,6 +76,14 @@ public:
     int restores = 0, replayed = 0;
     std::uint64_t audio_steps = 0;
 
+    // The visit's rules from the relay (engine::OnlineRules::equip_any, bonus
+    // and guest_level): part of the load snapshot and, unless neutral, of the
+    // net fingerprint, as in the engine; an absent slot has no equip_any bit.
+    std::uint8_t equip_any_ = 0;
+    dw4::engine::BonusRates bonus_;
+    dw4::engine::GuestLevel guest_level_;
+    std::uint8_t equip_any() const { return std::uint8_t(equip_any_ & present_); }
+
     std::vector<std::uint8_t> serialize() const {
         w::Writer wr;
         wr.str8(stage_);
@@ -83,7 +91,32 @@ public:
         wr.u64(state_);
         wr.u64(frame_);
         wr.u8(present_);
+        wr.u8(equip_any());
+        write_rates(wr);
+        wr.u16(guest_level_.cap);
+        wr.u16(guest_level_.grade);
+        wr.u8(guest_level_.host);
+        wr.u8(guest_level_.flags);
         return wr.out;
+    }
+    void deserialize(std::span<const std::uint8_t> bytes) {
+        w::Reader r{bytes};
+        stage_ = r.str8();
+        serial_ = r.u64();
+        state_ = r.u64();
+        frame_ = r.u64();
+        present_ = r.u8();
+        equip_any_ = r.u8();
+        for (auto* rate : {&bonus_.exp, &bonus_.bits, &bonus_.drop, &bonus_.xdata, &bonus_.mods}) *rate = r.u16();
+        for (auto& chance : bonus_.color) chance = r.u16();
+        for (auto* value : {&bonus_.mods_min, &bonus_.party, &bonus_.boss, &bonus_.flags}) *value = r.u8();
+        for (auto* value : {&guest_level_.cap, &guest_level_.grade}) *value = r.u16();
+        for (auto* value : {&guest_level_.host, &guest_level_.flags}) *value = r.u8();
+    }
+    void write_rates(w::Writer& wr) const {
+        for (const auto rate : {bonus_.exp, bonus_.bits, bonus_.drop, bonus_.xdata, bonus_.mods}) wr.u16(rate);
+        for (const auto chance : bonus_.color) wr.u16(chance);
+        for (const auto value : {bonus_.mods_min, bonus_.party, bonus_.boss, bonus_.flags}) wr.u8(value);
     }
     void take_load_snapshot() { load_snapshot_ = serialize(); }
 
@@ -119,7 +152,18 @@ public:
         if (!canonical) bytes.push_back(0xAA); // a presentation-only byte that differs between machines
         return bytes;
     }
-    std::uint64_t net_fingerprint() override { return mix(mix(mix(state_, frame_), present_), std::hash<std::string>{}(stage_)); }
+    std::uint64_t net_fingerprint() override {
+        std::uint64_t h = mix(mix(mix(state_, frame_), present_), std::hash<std::string>{}(stage_));
+        if (equip_any()) h = mix(h, equip_any());
+        if (bonus_ != dw4::engine::BonusRates{}) {
+            w::Writer wr;
+            write_rates(wr);
+            h = mix(h, w::fnv1a64(wr.out));
+        }
+        if (const auto& level = guest_level_; !level.none())
+            h = mix(h, 0xD000 + (std::uint64_t(level.cap) << 32 | std::uint64_t(level.grade) << 16 | std::uint64_t(level.host) << 8 | level.flags));
+        return h;
+    }
     // (A fork this step, not yet reported, and a GO's departure on its way are
     // not safe, as Engine::membership_safe's pending fork and the departure's
     // fade: the membership events behind a GO wait, 6.5.)
@@ -172,7 +216,7 @@ public:
         f.in_stage = !pending_ && !figure_gone;
         f.x = figure_x ? *figure_x : figure_walk ? float(frame_) * *figure_walk : float(state_ & 0xFF);
         f.z = float(slot);
-        f.level = 3;
+        f.level = own_level;
         f.max_hp = 50;
         f.hp = figure_hp.value_or(f.max_hp);
         f.clip = figure_clip;
@@ -181,6 +225,19 @@ public:
         f.figure_hidden = figure_hidden;
         return f;
     }
+    // The level sync: the level this engine's player has (every slot's here;
+    // the session reads only its own), lowered at once by the order's rule
+    // (Engine::wanted_level_cap); the real engine waits for a safe step.
+    int own_level = 3;
+    dw4::engine::GuestLevel guest_level() const override { return guest_level_; }
+    LevelFacts level_facts(int slot) const override {
+        const auto& order = guest_level_;
+        const bool capped = !order.none() && slot != order.host && (own_level > order.cap || (order.flags & dw4::engine::GuestLevel::gear_for_all));
+        return {own_level, capped ? order.cap : 0};
+    }
+    // Something it wears is too strong for the order's grade (any cap counts here).
+    bool strong_items = false;
+    int items_capped_at(int slot) const override { return strong_items && level_facts(slot).cap > 0 ? guest_level_.grade : 0; }
     // PRESENCE2's figure facts (round 60); figure_x holds the figure still,
     // figure_walk moves it this far every step (else it follows the state, a
     // new place every step); figure_hidden: the model is not shown (a
@@ -217,12 +274,7 @@ public:
     std::string apply_tick_state(std::span<const std::uint8_t> bytes) override {
         if (!tick_states) return "unsupported";
         try {
-            w::Reader r{bytes};
-            stage_ = r.str8();
-            serial_ = r.u64();
-            state_ = r.u64();
-            frame_ = r.u64();
-            present_ = r.u8();
+            deserialize(bytes);
         } catch (const w::WireError&) {
             return "header";
         }
@@ -272,6 +324,10 @@ public:
                     ++story_merges;
                 }
                 present_ = barrier_->present();
+                const auto rules = VisitRules::of(*barrier_);
+                equip_any_ = rules.equip_any;
+                bonus_ = rules.bonus;
+                guest_level_ = rules.guest_level;
                 for (const auto& c : barrier_->co_arrivals) state_ = mix(state_, 0x5000 + c.slot + c.carry.size());
                 barrier_.reset();
             }
@@ -362,16 +418,16 @@ public:
         ++audio_steps; // the music position
         step(pads);
     }
-    bool restore(std::span<const std::uint8_t> bytes) override {
+    bool restore(std::span<const std::uint8_t> bytes, const VisitRules* rules = nullptr) override {
         try {
-            w::Reader r{bytes};
-            stage_ = r.str8();
-            serial_ = r.u64();
-            state_ = r.u64();
-            frame_ = r.u64();
-            present_ = r.u8();
+            deserialize(bytes);
         } catch (const w::WireError&) {
             return false;
+        }
+        if (rules) {
+            equip_any_ = rules->equip_any;
+            bonus_ = rules->bonus;
+            guest_level_ = rules->guest_level;
         }
         pending_.reset();
         barrier_.reset();
@@ -488,7 +544,17 @@ public:
     };
     std::vector<std::pair<std::uint64_t, dw4::engine::BonusRates>> bonus_calls;
     void set_bonus_rates(dw4::engine::BonusRates rates) override {
+        bonus_ = rates;
         bonus_calls.emplace_back(frame_, rates);
+    }
+    std::vector<std::pair<std::uint64_t, dw4::engine::GuestLevel>> level_calls;
+    void set_guest_level(const dw4::engine::GuestLevel& level) override {
+        guest_level_ = level;
+        level_calls.emplace_back(frame_, level);
+    }
+    void set_equip_any(int slot, bool enabled) override {
+        const auto bit = std::uint8_t(1u << slot);
+        equip_any_ = std::uint8_t(enabled ? equip_any_ | bit : equip_any_ & ~bit);
     }
     std::vector<StaffCall> staff_calls;
     void staff(const w::Event& event, std::uint32_t late) override {
@@ -560,6 +626,7 @@ public:
     bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) override {
         if (carry.empty()) return false; // (a carry the engine cannot read)
         present_ |= std::uint8_t(1u << slot);
+        equip_any_ &= std::uint8_t(~(1u << slot)); // (the JOIN names the joiner's own)
         state_ = mix(mix(state_, 0x1000 + std::uint64_t(slot) + std::uint64_t(point)), carry.size());
         if (spawn != w::kSpawnEntrance) state_ = mix(state_, 0x5000 + std::uint64_t(spawn)); // (the spot next to the member)
         joined.push_back({slot, spawn, frame_});
@@ -1158,6 +1225,7 @@ public:
             m.inst = target->id;
             m.slot = slot;
             m.observing = target->id;
+            m.resyncing = false; // (a new place ends a resync, as at the relay)
             m.observe_slot = slot;
             m.carry = b.carry;
             m.parked.reset();
@@ -1265,6 +1333,24 @@ public:
         w::Event event{w::EventKind::bonus};
         event.bonus = rates;
         inst.events[inst.next_seal + 8].push_back(event);
+    }
+    // The level sync (LEVEL_CAP): the member's whole stage group, as BONUS.
+    void stamp_level(std::uint32_t member, dw4::engine::GuestLevel level) {
+        auto& inst = instances[members[member].inst];
+        w::Event event{w::EventKind::level_cap};
+        event.guest_level = level;
+        inst.events[inst.next_seal + 8].push_back(event);
+    }
+    // (And to a member who leads alone, on the way of the GM ops: JOIN_REQ kind staff.)
+    void ask_level(std::uint32_t member, dw4::engine::GuestLevel level, double now) {
+        auto& m = members[member];
+        auto& inst = instances[m.inst];
+        w::Event event{w::EventKind::level_cap};
+        event.guest_level = level;
+        inst.pending_staff.push_back(event);
+        w::JoinReq req{inst.id, inst.visit, std::uint8_t(1u << m.slot), std::uint8_t(suggested_delay)};
+        req.kind = w::JoinKind::staff;
+        send(member, w::Type::join_req, w::encode(req), now);
     }
     // Release 0.2.6, the GM tools (GM2 stamps it like HOME, beyond every
     // member's horizon): a STAFF event for `member`'s slot.
@@ -1428,6 +1514,7 @@ public:
             ok.new_inst = 9999;
             ok.new_visit = 1;
         }
+        if (shape_ok) shape_ok(member, ok);
         send(member, w::Type::barrier_ok, w::encode(ok), now);
     }
 
@@ -1554,6 +1641,20 @@ public:
                 for (const auto obs : observers) {
                     auto& om = members[obs];
                     if (it->second.slots.contains(om.observe_slot) && it->second.slots.at(om.observe_slot) == obs) continue; // a member already
+                    if (b.stage == it->second.stage) {
+                        // Into the same stage again: a co-arrival of the new visit (decide, below, with the base).
+                        // (The relay's answer names the reused stage group, whose visit counts on already.)
+                        w::Barrier follow;
+                        follow.inst = b.inst;
+                        follow.visit = b.visit + 1;
+                        follow.stage = b.stage;
+                        follow.carry = om.carry;
+                        om.parked = follow;
+                        om.parked_at = now + kFieldSeconds; // (the base parked first)
+                        om.observing = 0;
+                        it->second.observers.erase(obs);
+                        continue;
+                    }
                     auto& own = new_instance(it->second.stage, 1);
                     own.slots[0] = obs;
                     w::BarrierOk ok;

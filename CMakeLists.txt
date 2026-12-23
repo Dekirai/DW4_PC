@@ -62,6 +62,9 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
 # "Determinism across platforms"): its own line, so branches that add engine
 # sources above do not meet it.
 target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
+# The level sync (dw4/engine/level_sync.hpp): a guest above the host's level
+# plays at the host's level.
+target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_level.cpp)
 # The import of the official PAL PlayStation 2 text from the player's own
 # disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
@@ -291,6 +294,12 @@ if(BUILD_TESTING)
   add_executable(dw4_online_boss_tests tests/online_boss_tests.cpp)
   target_link_libraries(dw4_online_boss_tests PRIVATE dw4_engine)
   add_test(NAME online_boss COMMAND dw4_online_boss_tests "${DW4_TEST_DATA}")
+  # The level sync (docs/SEAMLESS.md 6.3 "Round 030"): its values, the save, several engines in lockstep (game data).
+  foreach(suite level_sync level_sync_save online_level)
+    add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
+    target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
+    add_test(NAME ${suite} COMMAND dw4_${suite}_tests "${DW4_TEST_DATA}")
+  endforeach()
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
@@ -448,7 +457,7 @@ if(DW4_BUILD_APP)
     ${imgui_src_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
   target_include_directories(imgui PUBLIC ${imgui_src_SOURCE_DIR} ${imgui_src_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
-  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
+  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/gl_reset.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/stream_geometry.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
@@ -653,15 +662,20 @@ if(DW4_BUILD_APP)
     # decoder against DirectXTex's decode of every mode and partition, BC1 /
     # BC3, mip chains, the file choice per quality, the loader, the
     # streaming thread (scan, read-ahead, requests, reconfiguration), the
-    # memory budget's evictions and the options' settings.ini round trip.
+    # memory budget's evictions, the options' settings.ini round trip and the
+    # log's graphics line.
     add_executable(dw4_graphics_tests tests/graphics_tests.cpp src/game/texture_stream.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp
-      src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
+      src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/stream_geometry.cpp src/game/controls.cpp)
     target_include_directories(dw4_graphics_tests PRIVATE ${stb_src_SOURCE_DIR})
     target_link_libraries(dw4_graphics_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
-    foreach(part manifest dds codec mips choice loader budget options)
+    foreach(part manifest dds codec mips choice loader budget options facts pack)
       add_test(NAME graphics_${part} COMMAND dw4_graphics_tests ${part})
     endforeach()
     add_test(NAME graphics_stream COMMAND dw4_graphics_tests stream "${DW4_TEST_DATA}")
+    # The guard of a graphics driver's reset (src/game/gl_reset.hpp) with a
+    # made-up driver and clock.
+    add_executable(dw4_gl_reset_tests tests/gl_reset_tests.cpp src/game/gl_reset.cpp)
+    add_test(NAME gl_reset COMMAND dw4_gl_reset_tests)
     # The run's save store: store choice, migration, imports, online session card.
     add_executable(dw4_save_store_tests tests/save_store_tests.cpp src/game/save_store.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
     target_link_libraries(dw4_save_store_tests PRIVATE dw4_core SDL3::SDL3)

@@ -425,7 +425,8 @@ real run):
 `DW4_GHOST_PROBE=OFF`; the cache is read back), the configure must report two
 pins; `ctest`; the Python tests (`tests/test_*.py`, `tests/cli_tests.py` with
 `dw4_inspect.exe`, `tests/catalog_cli_tests.py` with `dw4_catalog.exe`,
-`tools/online_test/test_run_verdicts.py`). Then the zip:
+`tools/online_test/test_run_verdicts.py`,
+`tools/online_test/test_level_sync.py`). Then the zip:
 `scripts/package_windows.ps1 -Version <release>` with the same pins file,
 commit and third-party sources (`-BuildDirectory
 build/Release-<release>/win-package`, `-OutputDirectory` the run's staging

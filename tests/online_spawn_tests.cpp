@@ -530,6 +530,24 @@ void falls(Rig& rig) {
           "a spawned one of the same row pays the same EXP, three times it in the event: " + std::to_string(spawned.exp) + " and " + std::to_string(own.exp));
     check(!spawned.defeats && !spawned.criticals && !spawned.items, "and nothing else: no defeat, no critical hit, no item");
     check(!engine.spawned_monsters(), "nothing of it is left");
+    // Beside a guest the level sync lowers (he leads the stage alone here, so the order exempts nobody).
+    auto& stats = rig.sys->players[0].stats;
+    const int level = stats.level, exp_before = stats.exp;
+    stats.level = 300;
+    stats.exp = 39400000;
+    engine.set_guest_level({33, 30, GuestLevel::no_slot, GuestLevel::gear_for_all});
+    for (int i = 0; i < 600 && !stats.lowered(); ++i) rig.step();
+    check(stats.lowered() && stats.fight_level() == 33, "the player is lowered");
+    check(rig.place(kGoburi, 1) == 1, "a spawned one for a lowered player");
+    const auto lowered = rig.fell(*rig.spawned().at(0));
+    check(lowered.over && lowered.exp == own.exp, "a lowered player's EXP is the usual one: " + std::to_string(lowered.exp) + " and " + std::to_string(own.exp));
+    check(!lowered.defeats && !lowered.criticals && !lowered.items, "and again no defeat, no critical hit, no item");
+    engine.set_guest_level({});
+    for (int i = 0; i < 600 && stats.level_cap; ++i) rig.step();
+    check(stats.level_cap == 0, "the own values are back");
+    stats.level = level;
+    stats.exp = exp_before;
+    rig.sys->recalc_player(engine, 0);
 
     // The model's next life is the stage's own.
     int last = 0;

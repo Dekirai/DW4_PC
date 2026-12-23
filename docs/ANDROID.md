@@ -749,7 +749,8 @@ core) and one code path, with these differences on a GLES context
   the texture uploads (which clear the error flags to tell a refused
   upload) are logged (`renderer: GL error 0x... <where> (frame N)`, the
   first 20) and counted (`renderer: GL error check: N errors in M checks`
-  when the renderer ends).
+  when the renderer ends). Without the switch the flag is read once per
+  second, and the errors found then are logged the same way.
 - `reset_context()` (a lost context) also forgets the samplers, the game's
   and the pack's textures, refused uploads, the upload in progress and the
   sharpening objects, and starts the loading thread again with the same

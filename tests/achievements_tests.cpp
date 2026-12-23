@@ -203,6 +203,51 @@ void damage_and_stages() {
     check(has(unlocks, "mp_couch") && !has(unlocks, "mp_fullhouse"), "two players");
 }
 
+// The level sync puts a guest's HP into another bar and lets him fall with the
+// host's strength: neither is damage in the stage nor a fall of his own story.
+void level_sync() {
+    const PortEvent blossomon[] = {boss("blosso")};
+    auto guest_step = [](int hp, int max_hp, int cap, int grade) {
+        auto step = live_step(1);
+        auto& p = step.players[0];
+        p.level = 300;
+        p.hp = hp;
+        p.max_hp = max_hp;
+        p.level_cap = cap;
+        p.grade_cap = grade;
+        return step;
+    };
+    // From home into the stage with his own HP, lowered at his entry, and the
+    // host's level goes down and up in the fight.
+    for (const bool hit : {false, true}) {
+        AchievementTracker tracker;
+        std::int64_t now = 1;
+        for (const auto& step : {guest_step(54071, 54071, 0, 0), guest_step(482, 482, 11, 10), guest_step(400, 400, 10, 10), guest_step(400, 400, 10, 9),
+                                 guest_step(482, 482, 11, 10)})
+            tracker.observe(step, {}, AchievementGate::open, false, now++);
+        if (hit) tracker.observe(guest_step(481, 482, 11, 10), {}, AchievementGate::open, false, now++);
+        const auto unlocks = tracker.observe(guest_step(482, 482, 11, 10), blossomon, AchievementGate::open, false, now);
+        check(has(unlocks, "boss_blossomon") && has(unlocks, "nodmg_boss") == !hit,
+              hit ? "one HP of the small bar is damage" : "another cap is no damage");
+    }
+    AchievementTracker tracker;
+    tracker.observe(live_step(1), {}, AchievementGate::open, false, 1); // (a new character)
+    const PortEvent down[] = {{Kind::player_defeated, 0, 0, 0, {}}};
+    auto step = guest_step(0, 482, 11, 10);
+    const auto unlocks = tracker.observe(step, down, AchievementGate::open, false, 2);
+    check(has(unlocks, "first_defeat") && tracker.profile().stat("defeats") == 1 && tracker.profile().characters.at(0x1234).defeats == 0,
+          "a fall while lowered counts as a defeat, not against Never Fallen");
+    step.players[0].level = 11; // (the item caps for every guest: a cap, but not lowered)
+    tracker.observe(step, down, AchievementGate::open, false, 3);
+    check(tracker.profile().stat("defeats") == 2 && tracker.profile().characters.at(0x1234).defeats == 1, "at the cap a fall is his own");
+    // Underdog and the best level go by the own level, not by the cap.
+    const PortEvent apocalymon[] = {boss("apocaly")};
+    AchievementTracker strong;
+    check(!has(strong.observe(guest_step(482, 482, 11, 10), apocalymon, AchievementGate::open, false, 1), "lowlevel_apocalymon") &&
+              strong.profile().stat("best_level") == 300,
+          "level 300 lowered to 11 is no underdog");
+}
+
 void story_runs() {
     // A new character (level 1, no EXP) through a clean run.
     {
@@ -602,6 +647,13 @@ void engine_player() {
               seen.max_hp == 90 && seen.bits == 11 && seen.bank_bits == 22 && seen.xdata == 33 && seen.boxes == 44 && seen.techniques == 3,
           "the plain values");
     check(seen.forms[0] && !seen.forms[1] && seen.forms[4] && seen.form_levels[0] == 99 && seen.form_levels[4] == 120, "the forms, the current one's own level");
+    check(!seen.lowered() && seen.level_cap == 0 && seen.grade_cap == 0, "the own scale");
+    // The level sync: the scale comes along, the level stays the own one.
+    p.stats.level_cap = 33;
+    p.stats.grade_cap = 30;
+    seen = achievement_player(sys, 1);
+    check(seen.lowered() && seen.level_cap == 33 && seen.grade_cap == 30 && seen.level == 120 && seen.form_levels[4] == 120, "the level sync's scale");
+    p.stats.level_cap = p.stats.grade_cap = 0;
     p.stats.level = 90;
     check(achievement_player(sys, 1).form_levels[4] == 100, "the higher of both levels");
     // Skills: each in its best reached form, the current form's own values too.
@@ -893,6 +945,7 @@ int main(int argc, char** argv) {
         damage_and_stages();
         repeated_bosses();
         full_circle();
+        level_sync();
         story_runs();
         engine_player();
         state_goals();

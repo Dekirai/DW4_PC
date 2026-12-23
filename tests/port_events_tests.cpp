@@ -385,14 +385,14 @@ void event_notices() {
         .flags = std::uint8_t(both | bound)},
        "EXP 200%   Bits 150%   Drops 300%   X-Data 200%\n"
        "Weapons and armour found: Blue 20%  Green 6%  Yellow 1%\n"
-       "Colours are bound to player 1's level\n"
+       "Colours are bound to the level player 1 plays at\n"
        "20% chance of 2 or more Mods   Bosses drop a coloured weapon\n"
        "Party EXP +50% for each further player");
     is({.color = {1250}, .flags = BonusRates::weapons}, "Weapons found: Blue 12.5%");
     is({.color = {0, 0, 0, 0, 10000}, .flags = BonusRates::armor}, "Armour found: Purple 100%");
     is({.mods = 1, .mods_min = 5}, "0.01% chance of 5 Mods");
     is({.boss = 5}, "Bosses drop a coloured weapon");
-    is({.boss = 3, .flags = bound}, "Colours are bound to player 1's level\nBosses drop a coloured weapon");
+    is({.boss = 3, .flags = bound}, "Colours are bound to the level player 1 plays at\nBosses drop a coloured weapon");
     is({.party = 100}, "Party EXP +100% for each further player");
     // The engine's limit for both EXP rates together, only where a party of four passes it.
     is({.exp = 400, .party = 50}, "EXP 400%\nParty EXP +50% for each further player");

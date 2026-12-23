@@ -1,5 +1,8 @@
 #include "hud_next_level.hpp"
 
+#include "online/level_sync_text.hpp"
+
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/math.hpp"
 
 #include <algorithm>
@@ -14,6 +17,46 @@ std::string next_level_amount(const engine::GameSystem::Stats& stats) {
 }
 
 std::string next_level_text(const engine::GameSystem::Stats& stats) { return "Next LV: " + next_level_amount(stats); }
+
+std::string hud_level_line(const engine::GameSystem::Stats& stats, bool next_lines) {
+    if (stats.lowered()) return "Own LV: " + std::to_string(stats.level);
+    return next_lines ? next_level_text(stats) : std::string();
+}
+
+bool any_player_lowered(const engine::Engine& engine) {
+    const auto* sys = engine.get<engine::GameSystem>();
+    return sys && std::any_of(sys->players.begin(), sys->players.end(),
+                              [](const auto& player) { return player.joined && player.stats.ready && player.stats.lowered(); });
+}
+
+std::string level_sync_line(const engine::DatabaseManager* db, const engine::GameSystem::PlayerSlot& player) {
+    const auto& stats = player.stats;
+    if (stats.lowered()) return plays_at_text(stats.level_cap) + " (own level " + std::to_string(stats.level) + ")";
+    if (db && engine::items_count_less(*db, player)) return items_cap_text(stats.grade_cap, true);
+    return {};
+}
+
+MenuFoot menu_foot(float window_w, float window_h) {
+    const float picture_w = std::min(window_w, window_h * 4.0f / 3.0f), picture_h = picture_w * 3.0f / 4.0f;
+    MenuFoot foot;
+    foot.top = (window_h - picture_h) * 0.5f + picture_h * kHelpStripEnd;
+    foot.height = window_h - foot.top;
+    foot.width = picture_w;
+    return foot;
+}
+
+MenuFootFit fit_menu_foot(const MenuFoot& foot, float pad, TextSize two, TextSize one) {
+    const float least = pad * 0.25f;
+    MenuFootFit fit;
+    fit.two_lines = two.w > 0 && two.h + 2 * least <= foot.height && two.w + 2 * pad <= foot.width;
+    TextSize text = fit.two_lines ? two : one;
+    if (!fit.two_lines && one.w > 0 && one.h > 0)
+        fit.font = std::clamp(std::min((foot.width - 2 * pad) / one.w, (foot.height - 2 * least) / one.h), 0.1f, 1.0f);
+    text.h *= fit.font;
+    fit.pad_y = std::clamp((foot.height - text.h) * 0.5f, least, pad);
+    fit.top = foot.top + std::clamp((foot.height - text.h) * 0.5f - fit.pad_y, 0.0f, pad);
+    return fit;
+}
 
 std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,
                                  std::vector<engine::DrawItem>& out) {
@@ -93,7 +136,7 @@ std::optional<char16_t> NextLevelHud::missing(const engine::Engine& engine) {
     return missing_;
 }
 
-bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out) {
+bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out, bool next_lines) {
     const auto* font = game_font(engine);
     if (!font || !prepare(*font)) return false;
     const auto* sys = engine.get<engine::GameSystem>();
@@ -104,11 +147,12 @@ bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::D
     for (int slot = 0; slot < 4; ++slot) {
         const auto& player = sys->players[std::size_t(slot)];
         if (!player.joined || !player.stats.ready) continue;
+        const std::string text = hud_level_line(player.stats, next_lines);
+        if (text.empty()) continue;
         const engine::Node* node = numbers->geometry_node("lvnm", slot);
         if (!node) continue;
         const auto anchor = std::find_if(in.begin(), in.end(), [&](const engine::DrawItem& item) { return item.node == node; });
         if (anchor == in.end()) continue; // the level is not drawn: no line either
-        const std::string text = next_level_text(player.stats);
         auto& [wide, x_scale] = squeeze_[std::size_t(slot)];
         if (wide.size() != text.size() || !std::equal(text.begin(), text.end(), wide.begin())) {
             wide.assign(text.begin(), text.end());

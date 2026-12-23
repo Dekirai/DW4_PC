@@ -122,8 +122,9 @@ namespace dw4::game {
 // stage group; the simulation follows them (snapshot 48). Item drops are never
 // shuffled online (room_settings.hpp). Also the staff op 18 spawn (/spawn) with
 // its result 9 not_here: an engine without it answers invalid and spawns
-// nothing, so a group must never mix the two. A 58 client gets "Update
-// required".
+// nothing, so a group must never mix the two. And the level sync: the tick
+// event LEVEL_CAP 10 and six bytes at the end of BARRIER_OK's world part
+// (engine::GuestLevel). A 58 client gets "Update required".
 inline constexpr std::uint32_t kOnlineProtocol = 59;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):

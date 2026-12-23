@@ -204,6 +204,10 @@ LabelRule parse_label_rule(std::string_view mode, bool own = true);
 // player's.
 bool label_visible(const LabelRule& rule, bool own, int players);
 
+// "Lv 33"; "Lv 33 (300)" for a player the level sync lowers: the level they
+// play at and their own (`own_level`; 0: `level` is their own).
+std::string level_label(int level, int own_level);
+
 struct OverheadLabel {
     std::uint64_t key{};  // local slot 0..3, remote players 0x100 + their id, capsules 0x80 + slot
     int slot = -1;        // GameSystem slot (-1 remote)
@@ -220,6 +224,7 @@ struct OverheadLabel {
     engine::Vec3f feet{}; // the model's position
     std::string name;     // ASCII
     int level{}, hp{}, max_hp{}, mp{}, max_mp{};
+    int own_level{};      // lowered by the level sync: the own level behind `level` (0: not lowered)
     // Seamless co-op: a line above the tag for the other members while this
     // member is in its own window or scene ("Kim is in the menu",
     // docs/SEAMLESS.md 5.3); empty otherwise.
