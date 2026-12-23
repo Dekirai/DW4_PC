@@ -1233,9 +1233,10 @@ chest your group opens. Lucemon leaves no chests on Very Hard, so there they
 lie beside a player. They belong to nobody in particular: anyone can pick them
 up, so agree on who takes which, and keep a place free in your Device Folder.
 
-If colours are bound to the level, each weapon gets the best colour player 1's
-level allows, up to the event's colour for the difficulty of your group. Blue
-needs no level, so there is always a colour. The website names the event's
+Each weapon gets the event's colour for the difficulty of your group. If
+colours are bound to the level, it gets the best one up to there that player
+1's level allows. Blue needs no level, so there is always a colour. A better
++value of its own stays, as with every find. The website names the event's
 colours. A stage pays once for each visit, for the first of its bosses that
 falls. If the event starts after that, come back for a new visit. In Zone X
 only the last fight counts.
