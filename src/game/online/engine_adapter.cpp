@@ -255,6 +255,9 @@ PresenceFacts GameEngineLink::presence(int slot) const {
     f.z = ram->node->matrix(3, 2);
     f.yaw = std::atan2(ram->node->matrix(2, 0), ram->node->matrix(2, 2));
     f.species = player.stats.ready ? player.stats.species : 0;
+    // (The own level, never the lowered one: the relay takes a host's level for
+    // its guests from here, so a host lowered elsewhere must not lower others.
+    // HP and MP as he plays: a tag shows their share.)
     f.level = player.stats.level;
     f.hp = player.hp;
     f.max_hp = player.max_hp;
@@ -279,6 +282,16 @@ PresenceFacts GameEngineLink::presence(int slot) const {
     return f;
 }
 
+engine::GuestLevel GameEngineLink::guest_level() const { return e().online().guest_level; }
+
+LevelFacts GameEngineLink::level_facts(int slot) const {
+    const auto* sys = e().get<engine::GameSystem>();
+    if (!sys || slot < 0 || slot > 3) return {};
+    const auto& player = sys->players[std::size_t(slot)];
+    if (!player.joined || !player.stats.ready) return {};
+    return {player.stats.level, player.stats.level_cap};
+}
+
 engine::StoryValues GameEngineLink::story_values() const {
     auto& engine = e();
     engine::StoryValues v;
@@ -301,6 +314,7 @@ void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
 static void put_rules(engine::OnlineRules& to, const VisitRules& rules) {
     to.equip_any = rules.equip_any;
     to.bonus = rules.bonus;
+    to.guest_level = rules.guest_level;
 }
 
 bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules) {
@@ -558,6 +572,8 @@ void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
 }
 
 void GameEngineLink::set_bonus_rates(engine::BonusRates rates) { e().set_bonus_rates(rates); }
+
+void GameEngineLink::set_guest_level(const engine::GuestLevel& level) { e().set_guest_level(level); }
 
 void GameEngineLink::staff(const wire::Event& event, std::uint32_t late) {
     engine::StaffOp op;

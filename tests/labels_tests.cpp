@@ -426,6 +426,7 @@ void blending() {
     const auto& now = labels.current();
     check(now.size() == 2 && labels.players() == 2, "one remote player in this stage");
     check(now[1].key == 0x100 + 7 && now[1].slot == -1 && now[1].name == "Taiki" && now[1].level == 12, "the remote label");
+    check(level_label(12, 0) == "Lv 12" && level_label(33, 300) == "Lv 33 (300)", "a tag's level, a lowered player's own behind it (the level sync)");
     check(near(now[1].head.y, form_label_height(0) + 1), "a remote head from the form table");
     labels.reset();
     check(labels.current().empty() && labels.players() == 0, "reset");

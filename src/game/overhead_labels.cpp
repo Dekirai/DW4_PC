@@ -323,6 +323,12 @@ std::array<AwayLetter, 3> away_letters(double seconds) {
     return letters;
 }
 
+std::string level_label(int level, int own_level) {
+    std::string text = "Lv " + std::to_string(level);
+    if (own_level > 0) text += " (" + std::to_string(own_level) + ")";
+    return text;
+}
+
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
     const SlotMember* member = members && slot >= 0 && slot < 4 ? &(*members)[std::size_t(slot)] : nullptr;
     label.name = online_member_name(slot, save_name, members);
@@ -433,7 +439,8 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
             label.feet = {m(3, 0), m(3, 1), m(3, 2)};
             label.head = {m(3, 0), m(3, 1) + 18.0f, m(3, 2)};
             name_slot_label(label, slot, ascii_player_name(player.name), members);
-            label.level = player.stats.level;
+            label.level = player.stats.fight_level();
+            label.own_level = player.stats.lowered() ? player.stats.level : 0;
             label.max_hp = player.max_hp;
             label.max_mp = player.max_mp;
             local.push_back(std::move(label));
@@ -451,7 +458,9 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         // colour), else the save's name.
         if (label.own) name_own_label(label, slot, ascii_player_name(player.name), own_name_);
         else name_slot_label(label, slot, ascii_player_name(player.name), members);
-        label.level = player.stats.level;
+        // (The level the HUD shows; a lowered player's own behind it, the level sync.)
+        label.level = player.stats.fight_level();
+        label.own_level = player.stats.lowered() ? player.stats.level : 0;
         label.hp = player.hp;
         label.max_hp = player.max_hp;
         label.mp = player.mp;

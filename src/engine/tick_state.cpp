@@ -25,6 +25,7 @@ namespace dw4::engine {
 void serialize(StateArchive& a, Cheats& v);           // save_state.cpp
 void serialize(StateArchive& a, OnlineRules& v);      // save_state.cpp
 void serialize(StateArchive& a, BonusRates& v);       // save_state.cpp
+void serialize(StateArchive& a, GuestLevel& v);       // save_state.cpp
 void serialize(StateArchive& a, StaffState& v);       // save_state.cpp (0.2.6)
 void serialize(StateArchive& a, PersonalSession& v);  // save_state.cpp
 void serialize_system(StateArchive& a, GameSystem& v); // save_state.cpp
@@ -39,7 +40,9 @@ namespace {
 // constant bytes per MODELCTRL hitbox and an empty second box list per model
 // RAM for protocol 51; docs/ROUND_REMOVE_DO_NOTES.md 3).
 // 4 (online protocol 59, release 0.3.0): the mark of a monster /spawn made
-// (ModelRam::staff_spawned), two bytes per model RAM.
+// (ModelRam::staff_spawned), two bytes per model RAM; and the level sync: the
+// order in the online rules, and per player slot its cap, its own maxima and
+// its own technique list.
 constexpr std::uint32_t kTickLayout = 4;
 constexpr std::uint32_t kMagic = 0x54345744; // "DW4T"
 
@@ -488,6 +491,7 @@ void Engine::tick_engine(TickArchive& a) {
     a.io(online_.staff); // (0.2.6: the GM tools' staff state)
     a.io(online_.equip_any); // protocol 56, snapshot 46
     a.io(online_.bonus); // protocol 59, snapshot 48
+    a.io(online_.guest_level); // the same; the slots' caps are in the system section
     a.io(personal_);
     a.io(scoped_pads_off_);
     a.io(own_window_hold_);

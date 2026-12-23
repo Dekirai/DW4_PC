@@ -540,6 +540,15 @@ public:
     const OnlineRules& online() const { return online_; }
     void set_equip_any(int slot, bool enabled);
     void set_bonus_rates(BonusRates rates);
+    // The level sync (online_level.cpp). The relay's order for this stage
+    // group; none offline or for an invalid one. It only sets the order: the
+    // slots follow at GENERATE (GameSystem::set_level_cap) or in
+    // apply_level_sync, at a step where nothing holds them back.
+    void set_guest_level(const GuestLevel& level);
+    // What the order asks for `slot` now: 0, 0 for the exempt slot, a slot
+    // that is not present and, without GuestLevel::gear_for_all, a player
+    // whose own level is not above the cap.
+    LevelCap wanted_level_cap(int slot) const;
     // Round G-core: the call shop's run under the online rules (SYSgetPlayerNinzu
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
@@ -1526,6 +1535,11 @@ private:
     // not stay (a boss stands; too long in the air).
     StaffDone run_spawn_op(const StaffOp& op);
     void staff_monster_rule();
+    // The level sync (online_level.cpp): in every online step after the staff
+    // ops, before the simulation: a slot whose cap is not the wanted one and
+    // that nothing holds back (staff_safe with presence: no shared scene, no
+    // own window, its player there and alive) gets it.
+    void apply_level_sync();
     void finish_staff(int slot, const StaffDone& done);
     void drop_staff(int slot);
     void end_exact_teleports(int target);

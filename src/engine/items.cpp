@@ -152,13 +152,15 @@ struct ColorBand {
 };
 constexpr std::array<ColorBand, 5> kColorBands{{{1, 30}, {31, 100}, {101, 500}, {501, 999}, {1000, 1000}}};
 
+// The level player 1 plays at (the level sync), not his own.
 int event_level(const Engine& engine) {
     const auto* sys = engine.get<GameSystem>();
-    return sys ? std::max(1, sys->players[0].stats.level) : 1;
+    return sys ? std::max(1, sys->players[0].stats.fight_level()) : 1;
 }
 
 // The highest value an event gives in a colour. Bound to the level that is at
-// most what the game's own roll can: one above player 1's level (roll_value).
+// most what the game's own roll can: one above the level player 1 plays at
+// (roll_value).
 // 0: the colour starts higher and is out of reach (blue never is).
 int band_top(const ColorBand& band, bool bound, int level) {
     const int top = bound ? std::min(band.high, level + 1) : band.high;
@@ -260,13 +262,14 @@ void ModelCtrlManager::update_item(Engine& engine, ModelRam& ram) {
     ram.item_table = -1;
     select_sequence(engine, ram, "SQ_DDMG");
     if (record == 0) {
-        // Bits by player 1's level band, scaled by player 1's BITRITSU.
+        // Bits by player 1's level band (the level he plays at: the level
+        // sync), scaled by player 1's BITRITSU.
         static const int bands[][3] = {{18, 10, 55}, {38, 55, 100}, {59, 87, 195}, {93, 162, 350},
                                        {107, 232, 520}, {143, 340, 700}, {202, 446, 860}, {9999, 566, 1160}};
         const auto& first = sys->players[0].stats;
         int lo = 566, hi = 1160;
         for (const auto& band : bands)
-            if (first.level <= band[0]) { lo = band[1]; hi = band[2]; break; }
+            if (first.fight_level() <= band[0]) { lo = band[1]; hi = band[2]; break; }
         int amount = (lo + int(fight::random() % std::uint32_t(hi - lo))) * (first.bit_rate + 100) / 100;
         // Only a generator's Bits drop carries a multiplier. A staff drop
         // uses the same model but always starts with the original rate.

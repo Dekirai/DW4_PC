@@ -220,7 +220,9 @@ settings.ini):
   "LV". *Online* (the default) shows it only while you play online, on every
   panel of your instance with that player's own values; *Everywhere* shows it
   offline, in couch co-op and on LAN too; *Off* never (`[hud] next_level`:
-  `off`, `online`, `everywhere`). It is only this PC's picture: members with
+  `off`, `online`, `everywhere`). A guest who plays at a lower level than their
+  own ([Playing with a stronger friend](#the-world)) has "Own LV: 300" there
+  with every choice. It is only this PC's picture: members with
   different choices play together as usual. The row is greyed if the game
   font lacks a letter of the line (a damaged disc extract or a font mod).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off, which still
@@ -1008,7 +1010,9 @@ name of its save, white, until the server has confirmed who stands where.
 The lines at the bottom of the screen that name another player of your group
 ("Watching Kim", "Waiting for Kim", "Kim stays here unless asked along",
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
-use the same names. Couch co-op and LAN show the names of the saves.
+use the same names. A guest who plays at a lower level than their own has both
+in the tag, the own one in brackets: "Lv 33 (300)" ([Playing with a stronger
+friend](#the-world)). Couch co-op and LAN show the names of the saves.
 
 Online an animated *zzZ* floats over the tag of a player who has given no input
 for five minutes, on the own screen and on everybody else's, until the first
@@ -1236,11 +1240,42 @@ their own story and the instance is hidden from them for a while. Moderators wor
 off the reports on the server's website (*Admin > Reports*).
 
 **The instance's story is its host's.** A guest plays the host's story (its
-chapter, quests and opened ways) with their own level, items, Bits and Digimon,
-and everybody's field progress counts for the host's story. Going home (the
+chapter, quests and opened ways) with their own Digimon, items and Bits,
+and everybody's field progress counts for the host's story. A guest above the
+host's level fights at about the host's level (the next section). Going home (the
 gate disc, an exit into the lobby, the game over, *Leave instance*) gives you
 your own story back ("Back on your own story."); the EXP, items and Bits you
 earned stay yours.
+
+**Playing with a stronger friend.** A guest above the host's level plus 10%
+plays at that level until they go home or the host catches up. With a host of
+level 30 that is level 33. On Hard the count starts at level 26 at least, on
+Very Hard at level 55, so a low host's guests do not fall to every blow there.
+Nobody is raised by it, and the host always plays with full strength. LAN and
+local co-op have no such rule.
+
+- **Only your strength in the fight changes.** Your own level, EXP, skills,
+  techniques, items and X-Data boosts are not touched and are what is saved.
+  EXP, skill gains, Bits, items, quests and achievements count for your own
+  level as always. HP and MP keep their share: 60% stays 60%.
+- **Where you see it.** The arrival text names the level you play at ("You play
+  at level 33 here. Your own level 300 and your items stay yours."). The HUD
+  shows that level and "Own LV: 300" under it, name tags show "Lv 33 (300)", and
+  a line under the START menu says it again. The menu's values and technique
+  names are the lowered ones: a technique can have the name of a lower rank.
+- **Items count up to the host's level for every guest,** also for one who is
+  not above it: the +value of weapon, Core and Board, Mods, X-Data boosts and
+  the grades of Core and Board. The START menu says so when one of yours counts
+  less. The colours of the equipment preview are right for the fight here; at
+  home another weapon can be the stronger one.
+- **The level of the Digimon form that is played counts,** for you and for the
+  host. With a strong host on a fresh level 1 form the guests play at level 1.
+- **One hit of a lowered guest takes at most 60% of an enemy's full HP,** and
+  their Power Down lowers an enemy's value by at most 40%.
+- **A fall costs what it costs at the level you play at:** a fifth of that
+  level's EXP step, and of your Bits only that level's share goes into the
+  capsule (level 33 of 300: 11%). The rest stays in your wallet. It does not
+  end "Never Fallen" either.
 
 **The Online menu** is the F1 menu's *Online* tab (View/Back on the pad, F1 on
 the keyboard; online it pauses nothing): the instance's host, its visibility
@@ -1347,9 +1382,9 @@ colour for the difficulty of your group, which is its host's; it counts for
 each find, not for each enemy. A colour is a range of +values: blue +1 to
 +30, green to +100, yellow to +500, orange to +999, purple +1000. A find only
 gets better: a higher +value of its own stays. Colours are usually bound to
-player 1's level: green needs level 30, yellow 100, orange 500 and purple 999,
-and an event gives at most +(level + 1). Below the level of a colour its
-chance gives nothing. A notice without the line about the level means that
+the level player 1 plays at: green needs level 30, yellow 100, orange 500 and
+purple 999, and an event gives at most +(level + 1). Below the level of a colour
+its chance gives nothing. A notice without the line about the level means that
 every colour can drop at any level.
 
 **Mods.** An event can add a chance of Mods to each weapon and Core found, for
@@ -1364,8 +1399,8 @@ lie beside a player. They belong to nobody in particular: anyone can pick them
 up, so agree on who takes which, and keep a place free in your Device Folder.
 
 Each weapon gets the event's colour for the difficulty of your group. If
-colours are bound to the level, it gets the best one up to there that player
-1's level allows. Blue needs no level, so there is always a colour. A better
+colours are bound to the level, it gets the best one up to there that the level
+player 1 plays at allows. Blue needs no level, so there is always a colour. A better
 +value of its own stays, as with every find. The website names the event's
 colours. A stage pays once for each visit, for the first of its bosses that
 falls. If the event starts after that, come back for a new visit. In Zone X
@@ -1709,8 +1744,8 @@ This setting leaves gear you already wear in place.
 ### Connection, logs and achievements
 
 While you play online, a small box in the lower left corner (in the upper
-left corner while the HUD shows the Next LV lines, below a quest's timer and
-name where the window has no room beside the picture) shows the ping
+left corner while the HUD shows the Next LV or Own LV lines, below a quest's
+timer and name where the window has no room beside the picture) shows the ping
 (the network's round trip to the server) and, while others share your stage,
 the input delay: every member's input waits this many 60 Hz ticks so that all
 machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at

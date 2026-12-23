@@ -67,6 +67,33 @@ void amounts() {
     check(largest == 3264519, "the largest step is level 998's");
 }
 
+// The level sync: a lowered player's line names the own level, in every mode;
+// the sentence under the status window.
+void lowered() {
+    auto guest = stats_at(300, int(nextexp(299)));
+    check(hud_level_line(guest, true) == "Next LV: 353161" && hud_level_line(guest, false).empty(),
+          "no cap: the Next LV line, only where it is on (" + hud_level_line(guest, true) + ")");
+    guest.level_cap = 300; // (the item caps for every guest: a cap, but not lowered)
+    guest.grade_cap = 273;
+    check(hud_level_line(guest, true).starts_with("Next LV: ") && hud_level_line(guest, false).empty(), "at the cap: as without one");
+    guest.level_cap = 33;
+    guest.grade_cap = 30;
+    check(hud_level_line(guest, true) == "Own LV: 300" && hud_level_line(guest, false) == "Own LV: 300", "lowered: the own level in every mode");
+    for (const char16_t c : std::u16string(u"Own LV: 0123456789"))
+        check(kNextLevelGlyphs.find(c) != std::u16string_view::npos, "the line's characters are in the checked set");
+    engine::GameSystem::PlayerSlot player;
+    player.stats = guest;
+    check(level_sync_line(nullptr, player) == "You play at level 33 here: values and technique ranks are lowered. Your own level: 300.",
+          "the sentence of a lowered guest");
+    const engine::DatabaseManager tables;
+    player.stats.level = 33;
+    check(level_sync_line(&tables, player).empty() && level_sync_line(nullptr, player).empty(), "at the cap and nothing above it: none");
+    player.upcnt[2] = 34;
+    check(level_sync_line(&tables, player) == "Your items count up to level 33 here.", "at the cap with a boost above it");
+    player.stats.level_cap = player.stats.grade_cap = 0;
+    check(level_sync_line(&tables, player).empty(), "no cap: none");
+}
+
 void modes() {
     check(parse_next_level_mode("off") == NextLevelMode::off && parse_next_level_mode("Everywhere") == NextLevelMode::everywhere &&
               parse_next_level_mode("online") == NextLevelMode::online && parse_next_level_mode("bogus") == NextLevelMode::online,
@@ -82,6 +109,8 @@ void modes() {
             check(net_indicator_on_top(mode, online) == next_level_shown(mode, online), "the ping box goes up exactly while the lines show");
     check(!net_indicator_on_top(NextLevelMode::off, true) && net_indicator_on_top(NextLevelMode::online, true),
           "online: off keeps the lower left, the default moves it");
+    check(net_indicator_on_top(NextLevelMode::off, true, true) && !net_indicator_on_top(NextLevelMode::off, false, true),
+          "a lowered player's Own LV line moves it with the option off too");
     // On top, the box keeps out of the quest timer's and name's column (the
     // 4:3 picture's upper left: from 30 of 640 on, down to 96 of 480).
     check(net_indicator_top_y(1280, 960, 16, 300, 16) == 192.0f, "4:3 window: the box goes below the column (96 / 480 of 960)");
@@ -262,6 +291,7 @@ void real_font(const std::filesystem::path& data, const char* charset) {
 int main(int argc, char** argv) {
     try {
         amounts();
+        lowered();
         modes();
         insertion();
         item_look();

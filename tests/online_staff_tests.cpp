@@ -26,13 +26,18 @@
 // back (T3) and applies once there when the relay stamps it again, a second
 // member of that group equal; a forged carry is dropped by two engines
 // alike (T1) and a JOIN purges what a host planted for its slot (T2).
+// Release 0.3.0, the level sync: a lowered guest's record and carry, and in a
+// fourth run the numbers of level, skill, heal and HP / MP, are in the
+// player's own scale.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/random.hpp"
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/engine/tick_state.hpp"
+#include "dw4/save_data.hpp"
 
 #include <algorithm>
 #include <array>
@@ -154,8 +159,8 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24 + 1,
-          "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48, the X-Data shop's prices in 48");
+    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24 + 1 + 6,
+          "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48, the X-Data shop's prices and the level sync's order in 48");
     // Its 44 form reads empty, the rest the same.
     auto old = bytes;
     old.resize(v44.size());
@@ -455,6 +460,71 @@ void flags_without_data() {
     engine.online_remove_player(0);
     check(engine.online().staff.one_hit == 0, "a LEAVE ends the slot's flags");
     engine.set_online(OnlineRules{});
+}
+
+// The bytes an upload of `slot` holds now (GameEngineLink::character_record):
+// made on a copy, the engine stays as every member has it.
+using RecordBytes = std::array<std::uint8_t, dw4::save::kRecordSize>;
+RecordBytes record_bytes(Engine& engine, int slot) {
+    GameSystem copy = *engine.get<GameSystem>();
+    return dw4::save::encode(copy.make_record(engine, slot));
+}
+dw4::save::Record record_of(Engine& engine, int slot) { return dw4::save::decode(record_bytes(engine, slot)); }
+
+// The level sync: the save and the carry of a slot that plays with a cap. No
+// tables here, as while a stage loads: the stored own maxima must do.
+void own_scale_without_data() {
+    Engine engine{dw4::MountedResources{}};
+    auto* sys = engine.get<GameSystem>();
+    auto& p = sys->players[1];
+    p = joined_player("p_agumon");
+    p.stats.ready = true;
+    p.stats.level = 300;
+    p.stats.exp = GameSystem::level_start_exp(300);
+    p.stats.skill.fill(2000);
+    p.upcnt[0] = 100;
+    p.hp = p.max_hp = p.stats.real_max_hp = 54071;
+    p.mp = p.max_mp = p.stats.real_max_mp = 900;
+    p.wazalist = p.real_wazalist = {14, 23};
+    const auto own = record_bytes(engine, 1);
+    // The slot as set_level_cap leaves it at 33 / 30 (only that function writes a cap in the game).
+    p.stats.level_cap = 33;
+    p.stats.grade_cap = 30;
+    p.hp = p.max_hp = 2713;
+    p.mp = p.max_mp = 120;
+    p.wazalist = {11, 20};
+    check(p.stats.lowered() && record_bytes(engine, 1) == own, "full HP and MP: a lowered player's record is the own one, byte for byte");
+    const auto real = sys->real_player(1);
+    check(real.stats.level_cap == 0 && real.stats.grade_cap == 0 && !real.stats.lowered() && real.wazalist == p.real_wazalist &&
+              real.hp == 54071 && real.max_hp == 54071 && real.mp == 900 && real.max_mp == 900,
+          "real_player: the slot in the own scale");
+    check(p.stats.level_cap == 33 && p.hp == 2713 && p.max_hp == 2713, "the live slot keeps its cap");
+    // The carry takes the slot with its scale along: the next engine can save and convert it.
+    const auto carry = decode_carry(encode_carry(engine.carry_player(1)));
+    check(carry.slot.stats.level_cap == 33 && carry.slot.stats.grade_cap == 30 && carry.slot.stats.real_max_hp == 54071 &&
+              carry.slot.stats.real_max_mp == 900 && carry.slot.max_hp == 2713 && carry.slot.real_wazalist == p.real_wazalist,
+          "the carry's bytes hold the cap and the own maxima");
+    sys->players[2] = carry.slot;
+    check(record_bytes(engine, 2) == own, "the record from the carried slot: the same bytes");
+    // A share of HP and MP; the maxima, the level and the skills never move.
+    p.hp = 1004;
+    p.mp = 44;
+    auto record = record_of(engine, 1);
+    check(record.hp == 20010 && record.max_hp == 54071 && record.mp == 330 && record.max_mp == 900 && record.level == 300,
+          "37 percent: the same share of the own maxima");
+    p.hp = 1;
+    p.mp = 0;
+    record = record_of(engine, 1);
+    check(record.hp == 20 && record.mp == 0, "1 HP: above 0; no MP stays none");
+    p.hp = 0;
+    record = record_of(engine, 1);
+    check(record.hp == 0 && record.max_hp == 54071, "0 HP stays 0, the own maximum with it");
+    // A loaded record is in the own scale, also before the tables are there.
+    sys->apply_record(engine, 3, dw4::save::decode(own), false);
+    const auto& loaded = sys->players[3];
+    check(loaded.stats.level_cap == 0 && loaded.stats.real_max_hp == loaded.max_hp && loaded.stats.real_max_mp == loaded.max_mp &&
+              loaded.max_hp == 54071,
+          "a loaded record: no cap, its maxima are the own ones");
 }
 
 // ---------------------------------------------------------------------------
@@ -1191,6 +1261,158 @@ void staff_ops_c(const std::filesystem::path& data) {
     check(cs("fork_present") == 0b0010 && cs("fork_one_hit") == 0b0010 && cs("fork_disk4") == 7, "and their effects there");
 }
 // ---------------------------------------------------------------------------
+// The level sync (release 0.3.0): the staff's numbers of a lowered guest
+// ---------------------------------------------------------------------------
+// Slot 1 becomes level 300 with a boost of 500 max HP, then the relay's order
+// of a level 30 host with margin 10 comes (cap 33, grade 30, slot 0 exempt,
+// the item caps for every guest). What staff sets and reads, and what an
+// upload holds, stays in the player's own scale.
+constexpr std::uint64_t kRaiseL = 1000, kOrderL = 1010, kSetL = 1020, kHealL = 1030, kLevelL = 1040, kFreeL = 1050, kEndL = 1300;
+RecordBytes g_own_record{};
+
+void script_l(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, Run& r, bool host) {
+    auto* sys = engine.get<GameSystem>();
+    auto& p0 = sys->players[0];
+    auto& p1 = sys->players[1];
+    for (int s = 0; s < 2; ++s) pads[std::size_t(s)].connected = (engine.online().present & (1u << s)) != 0;
+    if (frame == kRaiseL) {
+        engine.online_staff(op_of(601, 1, StaffOpKind::boost, -1, 0, 500));
+        engine.online_staff(op_of(602, 1, StaffOpKind::set_level, 300, -1, 1));
+    }
+    if (frame == kOrderL - 1) engine.online_staff(op_of(603, 1, StaffOpKind::heal)); // (should an enemy have hit him)
+    if (frame == kOrderL) {
+        if (host) {
+            r.seen["own_level"] = p1.stats.level;
+            r.seen["own_max_hp"] = p1.max_hp;
+            r.seen["own_max_mp"] = p1.max_mp;
+            r.seen["own_full"] = p1.hp == p1.max_hp && p1.mp == p1.max_mp;
+            g_own_record = record_bytes(engine, 1);
+        }
+        engine.set_guest_level(GuestLevel{33, 30, 0, GuestLevel::gear_for_all});
+    }
+    if (host && frame == kOrderL + 1) {
+        r.seen["cap0"] = p0.stats.level_cap;
+        r.seen["cap1"] = p1.stats.level_cap;
+        r.seen["lowered1"] = p1.stats.lowered();
+        r.seen["small_max_hp"] = p1.max_hp;
+        r.seen["small_max_mp"] = p1.max_mp;
+        r.seen["real_max_hp"] = p1.stats.real_max_hp;
+        r.seen["same_record"] = record_bytes(engine, 1) == g_own_record;
+    }
+    if (frame == kSetL) {
+        // (The same numbers on every engine: the stored own maxima are state.)
+        const int hp = int(std::int64_t(p1.stats.real_max_hp) * 37 / 100), mp = int(std::int64_t(p1.stats.real_max_mp) * 37 / 100);
+        if (host) {
+            r.seen["asked_hp"] = hp;
+            r.seen["asked_mp"] = mp;
+        }
+        engine.online_staff(op_of(610, 1, StaffOpKind::hp_mp, hp, mp));
+        engine.online_staff(op_of(611, 1, StaffOpKind::skill, -1, 2, 2000));
+        engine.online_staff(op_of(612, 1, StaffOpKind::skill, -1, 3, 100000)); // down to the own level's limit
+        engine.online_staff(op_of(613, 0, StaffOpKind::hp_mp, 5, -1));         // the exempt host
+    }
+    if (host && frame == kSetL + 1) {
+        r.seen["set_hp"] = p1.hp;
+        r.seen["set_mp"] = p1.mp;
+        r.seen["set_skill2"] = p1.stats.skill[2];
+        r.seen["set_hp0"] = p0.hp;
+        const auto record = record_of(engine, 1);
+        r.seen["saved_hp"] = record.hp;
+        r.seen["saved_max_hp"] = record.max_hp;
+        r.seen["saved_mp"] = record.mp;
+        r.seen["saved_max_mp"] = record.max_mp;
+        r.seen["saved_level"] = record.level;
+        const auto carry = decode_carry(encode_carry(engine.carry_player(1)));
+        r.seen["carry_cap"] = carry.slot.stats.level_cap;
+        r.seen["carry_max_hp"] = carry.slot.stats.real_max_hp;
+    }
+    if (frame == kHealL) {
+        engine.online_staff(op_of(620, 1, StaffOpKind::heal));
+        engine.online_staff(op_of(621, 1, StaffOpKind::hp_mp, 1, -1));
+        engine.online_staff(op_of(622, 1, StaffOpKind::hp_mp, 99999999, 99999999)); // at most the own maxima
+    }
+    if (host && frame == kHealL + 1) {
+        r.seen["full_hp"] = p1.hp == p1.max_hp;
+        r.seen["full_mp"] = p1.mp == p1.max_mp;
+        r.seen["full_cap"] = p1.stats.level_cap;
+    }
+    // Down to 20: not above the cap any more, the item caps stay.
+    if (frame == kLevelL) engine.online_staff(op_of(630, 1, StaffOpKind::set_level, 20, -1, 0));
+    if (host && frame == kLevelL + 1) {
+        const auto record = record_of(engine, 1);
+        r.seen["low_level"] = p1.stats.level;
+        r.seen["low_cap"] = p1.stats.level_cap;
+        r.seen["low_lowered"] = p1.stats.lowered();
+        r.seen["low_max_hp"] = p1.max_hp;
+        r.seen["low_real_max_hp"] = p1.stats.real_max_hp;
+        r.seen["low_saved_level"] = record.level;
+        r.seen["low_saved_max_hp"] = record.max_hp;
+        r.seen["low_saved_full"] = record.hp == record.max_hp;
+    }
+    if (frame == kFreeL) engine.set_guest_level(GuestLevel{});
+    if (host && frame == kFreeL + 1) {
+        r.seen["free_cap"] = p1.stats.level_cap;
+        r.seen["free_max_hp"] = p1.max_hp;
+        r.seen["free_real_max_hp"] = p1.stats.real_max_hp;
+    }
+}
+
+void staff_ops_l(const std::filesystem::path& data) {
+    const Run a = host_run(data, script_l, kEndL);
+    std::cout << "  level sync: " << a.results.size() << " results\n";
+    for (const auto& x : a.results)
+        std::cout << "    op " << x.done.id << " slot " << x.slot << " frame " << x.frame << " result " << int(x.done.result) << " value "
+                  << x.done.value << '\n';
+    std::cout << "   ";
+    for (const auto& [name, value] : a.seen) std::cout << ' ' << name << '=' << value;
+    std::cout << '\n';
+    auto seen = [&](const char* name) {
+        const auto it = a.seen.find(name);
+        return it == a.seen.end() ? std::int64_t(-999) : it->second;
+    };
+    auto value = [&](std::uint32_t id) {
+        const auto* x = result_of(a, id);
+        return x ? x->done.value : -999;
+    };
+    const int own_hp = int(seen("own_max_hp")), own_mp = int(seen("own_max_mp"));
+    check(is(a, 601, StaffResult::applied, kRaiseL + 1) && is(a, 602, StaffResult::applied, kRaiseL + 1) && seen("own_level") == 300 &&
+              seen("own_full") == 1 && value(603) == own_hp,
+          "slot 1 is level 300 with full HP and MP");
+    // The order: the guest is lowered, its upload does not change.
+    const int small_hp = int(seen("small_max_hp")), small_mp = int(seen("small_max_mp"));
+    check(seen("cap0") == 0 && seen("cap1") == 33 && seen("lowered1") == 1, "the order lowers slot 1, never the exempt host");
+    check(small_hp > 0 && small_hp < own_hp && small_mp < own_mp && seen("real_max_hp") == own_hp, "a small bar, the own maximum stored");
+    check(seen("same_record") == 1, "the record of the lowered guest: the same bytes as before the order");
+    // HP / MP: asked and answered in the own scale, the share on the small bar.
+    const int asked = int(seen("asked_hp"));
+    check(is(a, 610, StaffResult::applied, kSetL + 1) && seen("set_hp") == rescaled(asked, own_hp, small_hp, 1) &&
+              seen("set_mp") == rescaled(int(seen("asked_mp")), own_mp, small_mp, 0),
+          "HP / MP set: the same share of the small bar");
+    check(std::abs(value(610) - asked) <= own_hp / (2 * small_hp) + 1, "its answer is the asked HP, within half a small HP");
+    check(seen("saved_hp") == value(610) && seen("saved_max_hp") == own_hp && seen("saved_max_mp") == own_mp && seen("saved_level") == 300 &&
+              std::abs(seen("saved_mp") - seen("asked_mp")) <= own_mp / (2 * small_mp) + 1,
+          "and what the upload holds");
+    check(seen("carry_cap") == 33 && seen("carry_max_hp") == own_hp, "the carry knows its scale");
+    check(is(a, 613, StaffResult::applied, kSetL + 1) && value(613) == 5 && seen("set_hp0") == 5, "the exempt host's HP: as asked");
+    // Skills by the own level.
+    check(is(a, 611, StaffResult::applied, kSetL + 1) && value(611) == 2000 && seen("set_skill2") == 2000 && value(612) == GameSystem::skill_limit(300),
+          "skills: the own values, the own level's limit");
+    // Heal and the maximum.
+    check(is(a, 620, StaffResult::applied, kHealL + 1) && value(620) == own_hp, "heal answers the own maximum");
+    check(is(a, 621, StaffResult::applied, kHealL + 1) && value(621) >= 1 && value(621) <= own_hp / small_hp + 1, "1 HP: never a defeat");
+    check(is(a, 622, StaffResult::applied, kHealL + 1) && value(622) == own_hp && seen("full_hp") == 1 && seen("full_mp") == 1 && seen("full_cap") == 33,
+          "more than the maximum: the own maximum, a full small bar");
+    // A lower own level.
+    check(is(a, 630, StaffResult::applied, kLevelL + 1) && value(630) == 20 && seen("low_level") == 20 && seen("low_saved_level") == 20,
+          "level 20 at once, in the upload too");
+    check(seen("low_cap") == 33 && seen("low_lowered") == 0 && seen("low_max_hp") < seen("low_real_max_hp") &&
+              seen("low_saved_max_hp") == seen("low_real_max_hp") && seen("low_saved_full") == 1,
+          "below the cap: not lowered, the boost counts up to 33, the upload holds all of it");
+    check(seen("free_cap") == 0 && seen("free_max_hp") == seen("low_real_max_hp") && seen("free_real_max_hp") == seen("free_max_hp"),
+          "without the order: the stored maximum was the right one");
+    same_runs(a, restored_run(data, a, script_l, kEndL), 600, 15);
+}
+// ---------------------------------------------------------------------------
 // GM3d with the 0.2.6 security round (relay-1): a JOIN replaces the member's
 // engine; the carry holds no staff part, the waiting op is handed back
 // ---------------------------------------------------------------------------
@@ -1434,6 +1656,7 @@ int main(int argc, char** argv) {
         hand_back_without_data();
         teleport_scope_without_data();
         flags_without_data();
+        own_scale_without_data();
         std::string data = argc > 1 ? argv[1] : "";
         if (data.empty())
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
@@ -1443,6 +1666,7 @@ int main(int argc, char** argv) {
             staff_ops_b(data);
             hub_teleport(data);
             staff_ops_c(data);
+            staff_ops_l(data);
             staff_ops_d(data);
             security_carry(data);
         } else {

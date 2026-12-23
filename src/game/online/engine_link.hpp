@@ -59,6 +59,16 @@ struct PresenceFacts {
     std::string weapon;
 };
 
+// The level sync as one slot plays it now (GameSystem::Stats): the session's
+// texts. The own level is the player's real one; the cap follows the order
+// (EngineLink::guest_level) only at a safe step.
+struct LevelFacts {
+    int own{}; // 0: no player ready there
+    int cap{}; // 0: own values
+    bool lowered() const { return cap > 0 && own > cap; } // as Stats::lowered
+    int played() const { return lowered() ? cap : own; }
+};
+
 // What a BARRIER_OK decides for the engines of the visit it starts: the relay's
 // part of engine::OnlineRules, which the load snapshot holds and from which
 // every later joiner replays. The one list of these rules: set_barrier puts
@@ -67,7 +77,8 @@ struct PresenceFacts {
 struct VisitRules {
     std::uint8_t equip_any{};   // a bit per slot of the new visit
     engine::BonusRates bonus{}; // the event's rates
-    static VisitRules of(const wire::BarrierOk& ok) { return {ok.equip_any, ok.bonus}; }
+    engine::GuestLevel guest_level{}; // the level sync's order
+    static VisitRules of(const wire::BarrierOk& ok) { return {ok.equip_any, ok.bonus, ok.guest_level}; }
 };
 
 class EngineLink {
@@ -106,6 +117,14 @@ public:
     virtual std::optional<SplitInfo> take_split() = 0;
     virtual std::optional<HeadingInfo> take_heading() { return std::nullopt; }
     virtual PresenceFacts presence(int slot) const = 0;
+    // The level sync: the stage group's order as the engine has it (a barrier
+    // without an answer and a member who goes on alone keep it), and how a
+    // slot plays now. The defaults: an engine without it (test fakes).
+    virtual engine::GuestLevel guest_level() const { return {}; }
+    virtual LevelFacts level_facts(int slot) const {
+        (void)slot;
+        return {};
+    }
     // The engine's story values (FLAG, FLAGFOLDER, COUNTER; SEAMLESS.md 8.3):
     // the pending set against the confirmed room story comes from them.
     virtual engine::StoryValues story_values() const { return {}; }
@@ -185,6 +204,11 @@ public:
     // engine queues it until its slot is staff-safe (Engine::online_staff).
     // The default: an engine without it (test fakes) does nothing.
     virtual void set_bonus_rates(engine::BonusRates) {}
+    // A LEVEL_CAP event, before a step at its tick on every member
+    // (Engine::set_guest_level). The session's trace line:
+    // "level_cap inst=I visit=V tick=T cap=33 grade=30 host=0 flags=1", with
+    // " (replay)" as BONUS. The default: an engine without it.
+    virtual void set_guest_level(const engine::GuestLevel& level) { (void)level; }
     virtual void staff(const wire::Event& event, std::uint32_t late) { (void)event, (void)late; }
     // Release 0.2.6 (GM4): the staff ops the engine finished since the last
     // call, in order (Engine::take_staff_results: the slot, STAFF_DONE's

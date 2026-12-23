@@ -361,6 +361,7 @@ void Engine::set_online(const OnlineRules& rules) {
     online_ = rules;
     online_.equip_any &= online_.enabled ? online_.present : std::uint8_t(0);
     set_bonus_rates(rules.bonus);
+    set_guest_level(rules.guest_level);
     // (Round J's review: the Lua collector counts strings per content online
     // only; offline it stays as before, the rule "offline bit-identical".)
     if (lua_) lua_->set_strings_by_content(online_.enabled);
@@ -372,6 +373,9 @@ void Engine::set_online(const OnlineRules& rules) {
         barrier_pads_.reset();
         barrier_.reset();
         pending_fork_.reset();
+        // (No step does it offline: the players get their own values back here,
+        // or at their next GENERATE.)
+        apply_level_sync();
         online_rules_changed(before);
         return;
     }
@@ -908,6 +912,7 @@ void Engine::apply_barrier() {
     rules.staff = barrier_staff(origin, rules.present, b.story_mode == StoryMode::replace);
     online_ = rules;
     set_bonus_rates(rules.bonus);
+    set_guest_level(rules.guest_level); // (the slots follow at the stage's GENERATE)
     end_exact_teleports(-1); // the old visit's target slots are no longer valid
     online_.equip_any &= online_.present;
     // (The stage's boxes were cleared with the module reset: every member's
@@ -985,6 +990,23 @@ std::uint64_t Engine::net_fingerprint() {
         h.value(rates.party);
         h.value(rates.boss);
         h.value(rates.flags);
+    }
+    // (The level sync, only once there is an order or a capped slot, so a
+    // session without one hashes as before. fingerprint() has HP, MP and the
+    // own level alone: another scale would show only at the next hit.)
+    if (const auto* sys = get<GameSystem>();
+        !online_.guest_level.none() ||
+        (sys && std::any_of(sys->players.begin(), sys->players.end(), [](const auto& p) { return p.stats.level_cap != 0; }))) {
+        const auto& order = online_.guest_level;
+        h.value(order.cap);
+        h.value(order.grade);
+        h.value(order.host);
+        h.value(order.flags);
+        if (sys)
+            for (const auto& p : sys->players)
+                for (const int v : {p.stats.level_cap, p.stats.grade_cap, p.max_hp, p.max_mp, p.stats.real_max_hp, p.stats.real_max_mp,
+                                    p.stats.tsuyosa, p.stats.mamori})
+                    h.value(v);
     }
     // (0.2.6, the GM tools: the staff state, only once there is one, so a
     // session without staff ops hashes as before.)

@@ -117,6 +117,10 @@ struct AchievementPlayer {
     int skills_1000{};          // how many of the nine skills reach 1,000 in their best form
     int boxes{};                // loot boxes this character opened
     int xdata{};
+    // The level sync (GameSystem::Stats): the scale hp and max_hp are in, 0
+    // the own one. level is the real level, techniques the real list's length.
+    int level_cap{}, grade_cap{};
+    bool lowered() const { return level_cap > 0 && level > level_cap; } // as Stats::lowered
 };
 // The engine's player in `slot` as the tracker reads it (`local` is the
 // caller's to set). The current form's level and skills live in its stats
@@ -218,6 +222,7 @@ private:
     // kLoopBosses[n]), for "Full Circle"; never saved.
     std::uint32_t boss_loop_{};
     std::array<int, 4> last_hp_{};
+    std::array<std::array<int, 2>, 4> last_scale_{}; // level_cap, grade_cap with them
     bool have_last_{};
 };
 

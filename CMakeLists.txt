@@ -55,6 +55,9 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
 # "Determinism across platforms"): its own line, so branches that add engine
 # sources above do not meet it.
 target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
+# The level sync (dw4/engine/level_sync.hpp): a guest above the host's level
+# plays at the host's level.
+target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_level.cpp)
 # The import of the official PAL PlayStation 2 text from the player's own
 # disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
@@ -284,6 +287,12 @@ if(BUILD_TESTING)
   add_executable(dw4_online_boss_tests tests/online_boss_tests.cpp)
   target_link_libraries(dw4_online_boss_tests PRIVATE dw4_engine)
   add_test(NAME online_boss COMMAND dw4_online_boss_tests "${DW4_TEST_DATA}")
+  # The level sync (docs/SEAMLESS.md 6.3 "Round 030"): its values, the save, several engines in lockstep (game data).
+  foreach(suite level_sync level_sync_save online_level)
+    add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
+    target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
+    add_test(NAME ${suite} COMMAND dw4_${suite}_tests "${DW4_TEST_DATA}")
+  endforeach()
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)

@@ -19,7 +19,15 @@
 // clears whatever staff state its slot still has (staff_join_purge). GM4's review: an id that waits or ran
 // already is dropped (online_staff); a data op waits in a UI stage
 // (staff_op_waits).
+//
+// The level sync (release 0.3.0): every number of an op and of its result is
+// in the player's own scale, whatever cap the slot plays with. Level, skills
+// and boosts are the real fields anyway; HP and MP go through the own maxima
+// (GameSystem::real_player: heal, HP / MP). Only the HUD shows the lowered
+// values. A level op that changes who is lowered takes effect in the same
+// step: Engine::apply_level_sync runs after apply_staff_ops.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "online_detail.hpp"
 
@@ -85,7 +93,7 @@ const char* result_name(std::uint8_t result) {
 
 // The status a lowered level leaves: the player model's HP and the HUD's
 // level, HP and MP (as apply_level_ups sends them for a raise, without its
-// panel).
+// panel): what the slot plays with, so a lowered player's lowered level.
 void status_hud(Engine& engine, GameSystem& sys, int slot) {
     auto& player = sys.players[std::size_t(slot)];
     if (auto* models = engine.get<ModelCtrlManager>())
@@ -94,7 +102,7 @@ void status_hud(Engine& engine, GameSystem& sys, int slot) {
             model->hp = player.hp;
         }
     Packet level, hp_percent, hp, mp_percent, mp;
-    level.ints.push_back(player.stats.level);
+    level.ints.push_back(player.stats.fight_level());
     hp_percent.floats.push_back(100.0f * float(player.hp) / float(std::max(player.max_hp, 1)));
     hp.ints.push_back(player.hp);
     mp_percent.floats.push_back(100.0f * float(player.mp) / float(std::max(player.max_mp, 1)));
@@ -436,7 +444,7 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
     }
     case StaffOpKind::heal:
         sys->cheat_refill(*this, op.slot);
-        return done_of(op, StaffResult::applied, StaffWhere::none, player.hp);
+        return done_of(op, StaffResult::applied, StaffWhere::none, sys->real_player(op.slot).hp);
     case StaffOpKind::card: {
         // One of the 50 cards (cheat_all_cards' row; any stage: the card
         // table itself is the hub's); value 1 when new.
@@ -589,12 +597,16 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
     case StaffOpKind::hp_mp: {
         // a HP (-1 unchanged), b MP (-1 unchanged): HP 1 to the maximum (a
         // staff op never defeats), MP 0 to the maximum; the model's HP and
-        // the HUD with them. Value: the HP.
+        // the HUD with them. Value: the HP. All in the player's own scale: a
+        // lowered player gets the same share of the small bar, and the value
+        // is what a save holds then (within half a small HP of the asked one).
         if (op.a < -1 || op.b < -1 || (op.a < 0 && op.b < 0)) return done_of(op, StaffResult::invalid);
-        if (op.a >= 0) player.hp = std::clamp(op.a, 1, std::max(player.max_hp, 1));
-        if (op.b >= 0) player.mp = std::clamp(op.b, 0, std::max(player.max_mp, 0));
+        const auto own = sys->real_player(op.slot);
+        const int own_hp = std::max(own.max_hp, 1), own_mp = std::max(own.max_mp, 0);
+        if (op.a >= 0) player.hp = rescaled_hp(std::clamp(op.a, 1, own_hp), own_hp, std::max(player.max_hp, 1), player.updata[6]);
+        if (op.b >= 0) player.mp = rescaled(std::clamp(op.b, 0, own_mp), own_mp, std::max(player.max_mp, 0), 0);
         status_hud(*this, *sys, op.slot);
-        return done_of(op, StaffResult::applied, StaffWhere::none, player.hp);
+        return done_of(op, StaffResult::applied, StaffWhere::none, sys->real_player(op.slot).hp);
     }
     case StaffOpKind::disk_set: {
         // a record (conItem 0-11), b the count 0-9 (absolute).

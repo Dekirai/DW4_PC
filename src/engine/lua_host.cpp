@@ -1,6 +1,7 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/sim_format.hpp"
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -647,6 +648,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // online the shooter slot's staff one-hit, 0.2.6).
         if (cheats().damage_dealt != 100 && result.damage > 0)
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
+        // The level sync: no enemy falls to one hit of a lowered player (a
+        // technique still did at hosts of level 1 to 8). Enemies and bosses
+        // alone: a crate is no ENEMY and breaks from one hit as before.
+        if (slot->stats.lowered() && model->category == "ENEMY")
+            result.damage = std::min(result.damage, std::max(1, int(std::int64_t(model->max_hp) * kLoweredHitPercent / 100)));
         if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
         context->attribute = result.attribute;

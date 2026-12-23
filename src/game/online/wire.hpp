@@ -265,8 +265,14 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 // operation of 22 bytes (the GM tools, step GM3a; the designs' "23" miscounts
 // the fields: 4 + 1 + 1 + 4 * 4). JOIN gains u8 spawn after
 // the entrance point with the join teleport lane.
-enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, test = 0xF0 };
+// 10 (protocol 59): LEVEL_CAP, the level sync's order for the whole stage
+// group (no slot of its own): cap u16 | grade u16 | exempt slot u8 (0xFF:
+// none) | flags u8 (engine::GuestLevel; "none" is 0, 0, 0xFF, 0).
+enum class EventKind : std::uint8_t {
+    join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, level_cap = 10, test = 0xF0
+};
 inline constexpr std::size_t kStaffEventBytes = 22;
+inline constexpr std::size_t kGuestLevelBytes = 6;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
 // stage group (argument = hook | value << 8; a relay without World:TestHooks
 // ignores it).
@@ -359,6 +365,7 @@ struct Event {
     std::uint8_t spawn = kSpawnEntrance;
     bool equip_any = false; // protocol 56: bit 7 of the JOIN seat byte, from the relay
     engine::BonusRates bonus{};
+    engine::GuestLevel guest_level{}; // LEVEL_CAP
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -638,7 +645,9 @@ struct CoArrival {     // u8 slot | u32 member | blob carry
 // owner box (the story owner of the visit that starts) | u8 story mode (0
 // merge, 1 replace) | str redirect stage (empty: none; DISSOLVE or a
 // protocol 57 staff JOIN's fallback from HOME) | u8
-// redirect point. NEW and CO_ARRIVE can append the 24 BONUS bytes
+// redirect point | the six bytes of LEVEL_CAP (since protocol 59, always
+// there: the order of the visit that starts; JOIN and DISSOLVE carry "none",
+// another one is refused). NEW and CO_ARRIVE can append the 24 BONUS bytes
 // (engine::BonusRates in the order of its fields, since protocol 59).
 // Omission restores normal rates. JOIN replays the target state.
 struct BarrierOk {
@@ -668,6 +677,7 @@ struct BarrierOk {
     std::uint8_t redirect_point{};
     std::uint8_t equip_any{}; // protocol 56: admitted slots in the upper nibble of own_slot
     engine::BonusRates bonus{};
+    engine::GuestLevel guest_level{};
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;
