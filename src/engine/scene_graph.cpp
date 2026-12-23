@@ -1437,6 +1437,7 @@ void particle_items(Node* n, TraversalContext& ctx, const Mat4& model, RenderSta
         auto& geometry = n->particle_geometry[i];
         if (!geometry) geometry = std::make_shared<GeometryData>();
         *geometry = GeometryData{}; // a new serial: the renderer uploads the new quads
+        geometry->streamed = true;
         if (!build_particles(n->particles[i], seconds, model, view, *geometry)) continue;
         DrawItem item;
         item.geometry = geometry.get();

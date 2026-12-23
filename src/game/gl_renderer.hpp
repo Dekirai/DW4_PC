@@ -3,6 +3,7 @@
 #include "graphics_facts.hpp"
 #include "graphics_options.hpp"
 #include "prompt_layout.hpp"
+#include "stream_geometry.hpp"
 #include "texture_pack.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
@@ -90,11 +91,14 @@ public:
     // budget, sharpening and the shadow map size.
     void set_graphics(const GraphicsOptions& options);
     const GraphicsOptions& graphics() const { return graphics_; }
-    // Clears the GL error flags; with DW4_GL_CHECK=1 an error raised since
-    // the last check is logged ("renderer: GL error 0x... <where> (frame
-    // N)", the first 20) and counted (the total when the renderer ends).
-    // Called before texture uploads and, while checking_gl(), at the end of
-    // every presented frame (no glGetError per frame otherwise).
+    // Clears the GL error flags; an error raised since the last check is
+    // logged ("renderer: GL error 0x... <where> (frame N)", the first 20)
+    // and counted (the total when the renderer ends). Called before texture
+    // uploads and about once per second (the host, after a swap); with
+    // DW4_GL_CHECK=1 (checking_gl()) also at the end of every frame, and the
+    // total is printed without an error too. GL_OUT_OF_MEMORY makes the next
+    // pass let memory go (relieve_memory); a lost context's answer is the
+    // host's to handle (gl_reset.hpp) and no error of the renderer's.
     void check_gl_errors(const char* where);
     bool checking_gl() const;
     // Once per pass, before drawing (note_stage): the documents the engine
@@ -226,14 +230,23 @@ private:
     void create_objects();
     // check_gl_errors' counting and logging of an error already taken.
     void note_gl_error(unsigned error, const char* where);
+    // After a GL_OUT_OF_MEMORY: every mesh and unused texture goes (drawn
+    // ones come again) and the textures get half the budget they had, until
+    // the player chooses another one.
+    void relieve_memory();
+    // The texture memory budget in MiB: the option's, or less after GL_OUT_OF_MEMORY.
+    int texture_budget_mb() const;
     struct Mesh {
         unsigned vao{}, vbo{}, ibo{};
         int index_count{};
+        std::uint32_t first_index{};  // (a part of the common buffers: stream_geometry)
         bool has_colors{}, has_uvs{}, has_normals{};
         std::uint64_t serial{};       // GeometryData instance the buffers hold
         std::uint64_t last_frame{};   // eviction of unused runtime geometry
     };
     void release(Mesh& mesh);
+    void release_split(std::uint64_t serial); // the prompt split of the geometry with this serial
+    void draw(const Mesh& mesh);
     std::uint64_t frame_{};
     // A GL texture object: a game texture (by its pixel hash when a pack
     // streams, else owned by its binding's record) or a pack's replacement
@@ -344,6 +357,9 @@ private:
     void release(PromptSplit& split);
     unsigned title_texture(const Texture& texture, const GpuTexture* replacement);
     const Mesh* mesh(const engine::GeometryData* geometry);
+    // The picture's streamed geometry (stream_geometry.hpp) into the buffers
+    // kept for it, once per picture; mesh() finds the parts there.
+    void stream_geometry(const std::vector<engine::DrawItem>& items);
     Texture* texture(const engine::Attribute* binding);
     void render_shadow_map();
     void render_shadow_receivers(const engine::FrameCamera& camera);
@@ -351,6 +367,10 @@ private:
     std::unique_ptr<Impl> gl_;
     unsigned program_{};
     std::unordered_map<const engine::GeometryData*, Mesh> meshes_;
+    std::unordered_map<const engine::GeometryData*, Mesh> streamed_; // the last picture's parts of the common buffers
+    std::vector<const engine::GeometryData*> stream_list_;
+    StreamPack stream_;
+    unsigned stream_vao_{}, stream_vbo_{}, stream_ibo_{};
     std::map<std::pair<const void*, std::uint32_t>, Texture> textures_;
     std::unordered_map<std::uint64_t, GpuTexture> originals_;    // the game's textures by pixel hash
     std::unordered_map<std::uint64_t, GpuTexture> replacements_; // the pack's by pack hash
@@ -385,6 +405,10 @@ private:
     unsigned shadow_fbo_{}, shadow_texture_{};
     int shadow_width_{}, shadow_height_{}, shadow_border_{};
     bool shadow_ready_{};
+    int shadow_limit_{};     // a shadow map the driver refused: only smaller scales from now on (-1: none at all)
+    bool out_of_memory_{};   // GL_OUT_OF_MEMORY seen: relieve_memory at the next pass
+    int memory_limit_mb_{};  // relieve_memory's budget (0: the option's)
+    std::uint64_t relieved_frame_{};
     TexturePack* pack_{};
     PromptSource* prompts_{};
     PromptGlyphs glyphs_;

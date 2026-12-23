@@ -233,6 +233,8 @@ struct HostView {
     std::array<float, 240> frame_times{}; // ms per presented frame (F1 graph)
     std::size_t frame_time_at = 0;
     std::chrono::steady_clock::time_point last_present, next_present;
+    double display_hz = 0; // the display's rate, asked again about once per second (pace_presents)
+    std::chrono::steady_clock::time_point display_asked, gl_checked;
     // The pass's start (the loop sets it): DW4_FRAME_STATS measures the
     // pass's own work up to the swap and the swap's wait.
     std::chrono::steady_clock::time_point pass_started;
@@ -322,7 +324,8 @@ struct PresentedScene {
 // The picture into the window: smooth motion's blend, the 4:3 screen and the
 // widescreen viewport, the scene, the name tags' places and occlusion, a
 // playing film, the kept picture (after a stage change the last picture
-// stays until the loader draws). `remote` (the story loop online): the ghost
+// stays until the loader draws). Nothing of it is drawn while the window is
+// minimized (a film goes on: its decoder keeps up). `remote` (the story loop online): the ghost
 // figures at the present's own time in a copy of the list and shadow, the
 // remote tags at their presence samples (none offline).
 PresentedScene present_scene(HostView& view, engine::Engine& engine, double accumulator, bool smooth_blending, bool report_blend,
@@ -369,11 +372,14 @@ void write_screenshot(const std::string& path, int width, int height);
 void write_bmp(const std::string& path, int width, int height, const std::vector<std::uint8_t>& rgba);
 // After the menus: about three frames of sound queued across hitches, the
 // swap (`swapped` right after it: the story loop's online session notes the
-// present), a minimized or covered window's 4 ms pause (its swap does not
-// wait for the display), the present interval and the F1 frame time graph.
+// present), the check for GL errors (about once per second; DW4_GL_CHECK:
+// every frame), a minimized or covered window's 4 ms pause (its swap does
+// not wait for the display), the present interval and the F1 frame time
+// graph.
 void finish_present(HostView& view, engine::Engine& engine, const std::function<void()>& swapped);
-// Frame limit (settings.ini fps_limit): presents are spaced out; the
-// simulation keeps its fixed 60 Hz steps.
+// Frame limit (settings.ini fps_limit; without one a rate no display shows,
+// graphics_options.hpp held_rate): presents are spaced out; the simulation
+// keeps its fixed 60 Hz steps.
 void pace_presents(HostView& view);
 // DW4_FRAME_STATS: one engine step's time (the story loop around
 // Engine::step; nothing is kept without the switch).

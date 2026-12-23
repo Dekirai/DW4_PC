@@ -6,15 +6,18 @@
 // streaming thread (requests, deliveries, reconfiguration, documents; with
 // the game data also a real document's scan and read-ahead), the memory
 // budget's evictions, the options' names, environment and settings.ini
-// round trip, and the log's graphics line. Run one part:
+// round trip, the held rate, the log's graphics line, and a picture's
+// streamed geometry packed into common buffers. Run one part:
 // dw4_graphics_tests PART [DATA].
 #include "../src/game/graphics_facts.hpp"
 #include "../src/game/graphics_options.hpp"
 #include "../src/game/settings.hpp"
+#include "../src/game/stream_geometry.hpp"
 #include "../src/game/texture_codec.hpp"
 #include "../src/game/texture_pack.hpp"
 #include "../src/game/texture_stream.hpp"
 
+#include "dw4/engine/igb_view.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/resources.hpp"
 #include "dw4/textures.hpp"
@@ -542,6 +545,32 @@ TexturePayload take_one(TextureStreamer& streamer) {
     throw std::runtime_error("no payload arrived");
 }
 
+// Every skinning palette of the game data fits the renderer's texture
+// (kPaletteRows): its joints, and the bones its vertices name.
+void bone_tests(const MountedResources& resources) {
+    std::size_t documents = 0, palettes = 0, most = 0;
+    std::string largest;
+    for (const auto& resource : resources.catalog().resources) {
+        const auto& path = resource.logical_path;
+        if (!resource.location || path.size() < 4 || path.compare(path.size() - 4, 4, ".igb") != 0) continue;
+        const auto document = read_igb_document(resources.read(path));
+        ++documents;
+        for (const auto& object : document.objects) {
+            if (!document.is_a(object, "igBlendMatrixSelect")) continue;
+            const auto list = engine::ObjectView(&document, object.reference_index).ref(10);
+            const std::size_t bones = list ? list.u32(2) : 0;
+            ++palettes;
+            if (bones > most) {
+                most = bones;
+                largest = path;
+            }
+        }
+    }
+    check(documents > 1000 && palettes > 100, "the game data's documents read: " + std::to_string(documents) + ", palettes " + std::to_string(palettes));
+    check(most > 1 && most <= std::size_t(kPaletteRows), "the largest palette fits: " + std::to_string(most) + " bones in " + largest);
+    std::cout << "(game data: " << palettes << " palettes in " << documents << " documents, at most " << most << " bones: " << largest << ")\n";
+}
+
 void stream_tests(const std::string& data) {
     const auto root = temp_root("stream");
     const auto dds = make_dds(TextureEncoding::bc7, 64, 64, random_chain(TextureEncoding::bc7, 64, 64, 7, 5), true);
@@ -646,6 +675,7 @@ void stream_tests(const std::string& data) {
         }
         check(found, "w_common07 found in the pack");
         std::cout << "(game data: w_common07.igb scanned and read ahead)\n";
+        bone_tests(resources);
     }
     std::filesystem::remove_all(root);
 }
@@ -742,6 +772,11 @@ void option_tests() {
               old.sharpening == Sharpening::off && old.texture_memory_mb == 2048 && is_original_graphics(old) && !is_modernized_graphics(old),
           "Original: the GameCube's look");
     check(!is_original_graphics(GraphicsOptions{}) && !is_modernized_graphics(GraphicsOptions{}), "the defaults are neither");
+    // The rate the loop is held at: the frame limit, else what no display shows.
+    check(held_rate(60, 144.0) == 60 && held_rate(300, 60.0) == 300, "a frame limit is the rate");
+    check(held_rate(0, 60.0) == 360 && held_rate(0, 143.998) == 360 && held_rate(0, 180.0) == 360, "no limit: 360 for the usual displays");
+    check(held_rate(0, 239.76) == 480 && held_rate(0, 360.0) == 720, "a fast display: twice its rate");
+    check(held_rate(0, 0.0) == 360 && held_rate(0, -1.0) == 360 && held_rate(0, 1e9) == 2000, "an unknown or impossible rate");
     // A settings.ini written before the Graphics options keeps showing its
     // preset; a new file (or one with [graphics]) keeps the defaults.
     const auto from_original = Settings::parse(IniFile::parse("[window]\nwidth=1280\nwidescreen=false\nsmooth_motion=false\nmsaa=0\n"));
@@ -754,6 +789,85 @@ void option_tests() {
     const auto chosen = Settings::parse(IniFile::parse("[window]\nwidth=1280\nwidescreen=false\nsmooth_motion=false\nmsaa=0\n"
                                                        "[graphics]\ntexture_quality=ultra\n"));
     check(chosen.graphics.texture_quality == TextureQuality::ultra, "[graphics] stored: as it says");
+}
+
+// One quad at x with `extra` more triangles' indices, as build_particles
+// makes them.
+engine::GeometryData quads(int count, float x) {
+    engine::GeometryData g;
+    for (int q = 0; q < count; ++q) {
+        const auto base = std::uint32_t(g.positions.size());
+        for (int k = 0; k < 4; ++k) {
+            g.positions.push_back({x + float(q), float(k), -1.0f});
+            g.colors.push_back(0x01020304u + std::uint32_t(k));
+            g.texcoords.insert(g.texcoords.end(), {float(k) * 0.25f, 1.0f - float(k) * 0.25f});
+        }
+        g.indices.insert(g.indices.end(), {base, base + 2, base + 1, base, base + 3, base + 2});
+    }
+    g.valid = !g.indices.empty();
+    g.streamed = true;
+    return g;
+}
+
+// A picture's streamed geometry in common buffers (stream_geometry.hpp).
+void pack_tests() {
+    const auto a = quads(1, 10.0f), empty = quads(0, 0.0f), b = quads(3, 20.0f);
+    StreamPack pack;
+    check(!pack.build({}) && pack.indices().empty(), "no streamed geometry: nothing to upload");
+    // (A null, a part without triangles, a part listed twice: a caster is in the picture too.)
+    check(pack.build({&a, nullptr, &empty, &b, &a}), "a new picture is packed");
+    check(pack.vertices().size() == 16 * kVertexStride && pack.indices().size() == 6 + 18, "each part once, nothing for the empty one");
+    const auto *pa = pack.find(&a), *pb = pack.find(&b);
+    check(pa && pb && !pack.find(&empty) && !pack.find(nullptr), "the parts with triangles are found");
+    check(pa->first_index == 0 && pa->index_count == 6 && pb->first_index == 6 && pb->index_count == 18, "each part's place in the index list");
+    check(pb->has_colors && pb->has_uvs && !pb->has_normals, "what a part carries");
+    for (std::uint32_t i = 0; i < 18; ++i)
+        check(pack.indices()[pb->first_index + i] == b.indices[i] + 4, "the second part's indices are moved behind the first part's vertices");
+    // Every index of a part names the vertex the part's own list names.
+    for (const auto* g : {&a, &b}) {
+        const auto* part = pack.find(g);
+        for (std::uint32_t i = 0; i < part->index_count; ++i) {
+            float position[3];
+            std::uint32_t color = 0;
+            const auto* vertex = pack.vertices().data() + pack.indices()[part->first_index + i] * kVertexStride;
+            std::memcpy(position, vertex, 12);
+            std::memcpy(&color, vertex + 24, 4);
+            const auto& want = g->positions[g->indices[i]];
+            check(position[0] == want.x && position[1] == want.y && position[2] == want.z && color == g->colors[g->indices[i]], "the vertex drawn");
+        }
+    }
+    check(!pack.build({&a, nullptr, &empty, &b, &a}) && pack.find(&b), "the same picture again (a present between two steps): nothing to upload");
+    // The next step: the same objects with new quads (a new serial).
+    auto moved = quads(2, 30.0f);
+    const auto* address = &moved;
+    check(pack.build({address}) && pack.vertices().size() == 8 * kVertexStride && !pack.find(&a), "another picture replaces the lists");
+    moved = quads(1, 31.0f);
+    check(pack.build({address}) && pack.find(address)->index_count == 6, "new quads at the same address are packed again");
+    pack.forget();
+    check(pack.build({address}), "after a new context: uploaded again");
+    check(pack.build({}) && pack.indices().empty() && !pack.find(address), "the effect ended: no part is left");
+    // The vertex layout with and without normals and weights.
+    engine::GeometryData skinned;
+    skinned.positions = {{1, 2, 3}, {4, 5, 6}};
+    skinned.normals = {{0, 1, 0}, {0, 0, 1}};
+    skinned.weight_count = 2;
+    skinned.weights = {0.75f, 0.25f, 0.5f, 0.5f};
+    skinned.blend_indices = {3, 65, 1, 2};
+    std::vector<std::uint8_t> bytes;
+    append_vertices(skinned, bytes);
+    float f[13]{};
+    check(bytes.size() == 2 * kVertexStride, "52 bytes per vertex");
+    std::memcpy(f, bytes.data(), kVertexStride);
+    std::uint32_t white = 0;
+    std::memcpy(&white, bytes.data() + 24, 4);
+    check(f[0] == 1 && f[4] == 1 && white == 0xffffffffu && f[9] == 0.75f && f[10] == 0.25f && f[11] == 3 && f[12] == 65, "a skinned vertex");
+    skinned.weight_count = 1;
+    skinned.weights = {0.0f, 0.0f};
+    skinned.blend_indices = {7, 8};
+    bytes.clear();
+    append_vertices(skinned, bytes);
+    std::memcpy(f, bytes.data() + kVertexStride, kVertexStride);
+    check(f[9] == 1.0f && f[10] == 0.0f && f[11] == 8, "one weight per vertex counts as 1");
 }
 
 // The log's graphics line (graphics_facts.hpp): what a report must say, and
@@ -822,7 +936,8 @@ int main(int argc, char** argv) {
     const std::map<std::string, std::function<void()>> parts{
         {"manifest", manifest_tests}, {"dds", dds_tests},       {"codec", codec_tests},    {"mips", mip_tests},
         {"choice", choice_tests},     {"loader", loader_tests}, {"stream", [&] { stream_tests(data); }},
-        {"budget", budget_tests},     {"options", option_tests}, {"facts", facts_tests}};
+        {"budget", budget_tests},     {"options", option_tests}, {"facts", facts_tests},
+        {"pack", pack_tests}};
     try {
         if (part == "all") {
             for (const auto& [name, run] : parts) run();
