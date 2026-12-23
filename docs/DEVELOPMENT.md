@@ -912,6 +912,8 @@ This answers a reset; it does not prevent one. What a driver does after a
 real one is the driver's: some end the program before it can ask.
 `tests/gl_reset_tests.cpp` runs every way through the guard with a made-up
 driver and clock. The game's own side is checked with `DW4_TEST_GL_RESET`.
+The online tests GR1 (the group goes on) and GR2 (no new context: the
+character is saved, the room is left, exit code 4) do so in a room.
 Never provoke a real reset for a test.
 
 What the renderer does so that it asks less of a driver: a picture's particle
