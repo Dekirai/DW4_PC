@@ -1,7 +1,15 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
 
 Update the server and all players together for online play (protocol 59). Older versions are asked to update.
+Everyone in a LAN game also needs this update (LAN version 50).
 
+* Raising a value in the X-Data shop now costs by how often you have raised it. Level and equipment no longer
+  matter. The first points cost 1 X-Data each. Every 5 boosts add 1 to the price, for HP and MP every 25, up to
+  400 as before. Most points cost much less than before.
+* Buy one point, ten, or as many as you can pay for, up to 100 at once. All your boosts stay and count, those
+  from Plugs too.
+* The new prices apply everywhere: alone, in local co-op, on LAN and online. A save state from an older version
+  keeps the old prices until the next stage load.
 * 46 new achievements, 117 in all: signature and coloured weapons, weapon fusion, loot boxes, skills, crowned
   enemies, long goals for bosses and enemies, and more. What you already did counts at once where the game kept
   count. Two of the 46 stay hidden until you have them.
@@ -20,8 +28,17 @@ Update the server and all players together for online play (protocol 59). Older 
 * Trades on the website refuse signature weapons, start weapons and unidentified weapons, as the game itself
   does.
 * Server events can do more: a better chance of each colour for weapons and armour, Mods on finds, more X-Data,
-  more EXP in a group and higher quest rewards, for all areas or only some. The notice in the field names what
-  applies.
+  more EXP for every further player in the same stage (up to 1000% in all) and higher quest rewards, for all
+  areas or only some. The notice in the field names what applies.
 * The website's home page names the event that runs or comes next, and Discord posts when one starts and ends.
 * Item drops are not shuffled online for now, even when the host's randomizer has them on. They come back online
   with a later update.
+* Online, every stage now loads fast for everybody. The Fast loading switch in the Online settings is gone.
+* Changing Loading or a preset in F1 while you are online no longer puts you out of step with the others. The
+  choice is saved for offline play.
+* The preset row in F1 now shows your own choice while you play in a world whose host uses the randomizer.
+* Your own name tag shows again online, with your account name, even while you are alone. Turn it off with My own
+  name tag (General in the controller menu, Settings in F1).
+* "Other players" is no longer a choice of Name tags: it is now Auto with My own name tag off. If you had
+  chosen it, the game carries your setting over.
+* Name tags of players who stand close together stack more calmly and no longer jump back and forth.

@@ -1684,8 +1684,7 @@ profile lists them all. They count for the achievement points like any other.
 - Following a party member waits while that member's floor loads, plays a
   scene or holds a boss fight, up to two minutes (15 minutes with a boss
   fight). From a field of your own you can follow only while nobody else
-  plays with you there. A member still on 0.2.9 can be followed but gets no
-  question and has no Join button.
+  plays with you there.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
