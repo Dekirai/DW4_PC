@@ -1165,6 +1165,8 @@ void GlRenderer::forget_document(const void* document) {
 
 // ------------------------------------------------------------ texture packs
 
+bool GlRenderer::waits_for_scan(const IgbDocument* document) const { return streaming() && !streamer_->scanned(document); }
+
 bool GlRenderer::streaming() const {
     return pack_ && pack_->replacement_count() > 0 && graphics_.texture_quality != TextureQuality::original;
 }
