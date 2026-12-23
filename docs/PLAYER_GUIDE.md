@@ -1328,6 +1328,21 @@ every colour can drop at any level.
 example "20% chance of 2 or more Mods". Boards never have Mods, and a find
 with more Mods of its own keeps them.
 
+**Bosses.** An event can let the bosses of the story, the dungeons and the
+fields drop an extra coloured weapon for each player in the stage. The weapons
+lie where the boss fell. After the last boss of an area they lie at the first
+chest your group opens. Lucemon leaves no chests on Very Hard, so there they
+lie beside a player. They belong to nobody in particular: anyone can pick them
+up, so agree on who takes which, and keep a place free in your Device Folder.
+
+Each weapon gets the event's colour for the difficulty of your group. If
+colours are bound to the level, it gets the best one up to there that player
+1's level allows. Blue needs no level, so there is always a colour. A better
++value of its own stays, as with every find. The website names the event's
+colours. A stage pays once for each visit, for the first of its bosses that
+falls. If the event starts after that, come back for a new visit. In Zone X
+only the last fight counts.
+
 **X-Data and party EXP.** At 200% an X-Data pickup is worth twice as much. The
 picture on the ground still shows the usual amount, and a notice names what you
 got. The wallet holds 9,999. Party EXP adds EXP for each further player in the

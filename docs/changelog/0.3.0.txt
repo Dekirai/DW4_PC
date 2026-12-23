@@ -30,6 +30,8 @@ Everyone in a LAN game also needs this update (LAN version 50).
 * Server events can do more: a better chance of each colour for weapons and armour, Mods on finds, more X-Data,
   more EXP for every further player in the same stage (up to 1000% in all) and higher quest rewards, for all
   areas or only some. The notice in the field names what applies.
+* Server events can also let the bosses of the story, the dungeons and the fields drop an extra coloured weapon for
+  each player, once in each visit. The weapons lie on the ground for everyone in the stage.
 * The website's home page names the event that runs or comes next, and Discord posts when one starts and ends.
 * Item drops are not shuffled online for now, even when the host's randomizer has them on. They come back online
   with a later update.

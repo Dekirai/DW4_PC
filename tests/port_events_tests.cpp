@@ -392,6 +392,7 @@ void event_notices() {
     is({.color = {0, 0, 0, 0, 10000}, .flags = BonusRates::armor}, "Armour found: Purple 100%");
     is({.mods = 1, .mods_min = 5}, "0.01% chance of 5 Mods");
     is({.boss = 5}, "Bosses drop a coloured weapon");
+    is({.boss = 3, .flags = bound}, "Colours are bound to player 1's level\nBosses drop a coloured weapon");
     is({.party = 100}, "Party EXP +100% for each further player");
     // The engine's limit for both EXP rates together, only where a party of four passes it.
     is({.exp = 400, .party = 50}, "EXP 400%\nParty EXP +50% for each further player");

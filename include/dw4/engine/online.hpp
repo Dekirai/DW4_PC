@@ -214,7 +214,7 @@ struct BonusRates {
     std::uint16_t mods = 0;               // the chance of at least mods_min Mods per found weapon or Core, basis points
     std::uint8_t mods_min = 0;            // 1 to 5, 0 without a chance
     std::uint8_t party = 0;               // more EXP for each further player in the stage, percent, up to 100
-    std::uint8_t boss = 0;                // the highest colour of a boss's extra weapon: 0 none, 1 blue to 5 purple (carried only: no boss pays yet)
+    std::uint8_t boss = 0;                // the highest colour of a boss's extra weapon (boss_reward.hpp): 0 none, 1 blue to 5 purple
     std::uint8_t flags = 0;
     // The colours count for weapons, for armour (Cores and Boards); they
     // follow the level of player 1, as the game's own.
