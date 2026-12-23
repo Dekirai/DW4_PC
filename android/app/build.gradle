@@ -128,8 +128,8 @@ def onlineDev = ((project.findProperty('dw4.onlineDev') ?: 'false') as String) =
 // which wins over a gradle.properties, and wants this line to say OFF.)
 logger.lifecycle("DW4_ONLINE_DEV: ${onlineDev ? 'ON (a development build of the online client: never for players)' : 'OFF'}")
 
-// The DW4Online server's certificate pins (root CMakeLists.txt, DEPLOY.md
-// 6.1): local/online_pins.txt of this checkout (CMake's default
+// The DW4Online server's certificate pins (root CMakeLists.txt,
+// docs/DEVELOPMENT.md): local/online_pins.txt of this checkout (CMake's default
 // DW4_ONLINE_PINS_FILE), or -Pdw4.pinsFile=<file> (scripts/release.ps1's
 // -PinsFile; passed to CMake as DW4_ONLINE_PINS_FILE only then). Without pins
 // the APK builds but its online client refuses every server (fail closed).

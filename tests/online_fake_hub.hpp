@@ -1246,7 +1246,7 @@ public:
     // Round I1b (19.30.7): GO for a member: sealed, stamped at the next seal +
     // `ahead` (the relay's stamp tick); solo-led: JOIN_REQ kind go to its
     // leader, whose JOIN_AT(J) seals J alone with GO and LEAD_FROM(J + 1).
-    // Round I1b's scenario hook (World:TestGoHook / TestHooks): a TEST event in
+    // Round I1b's scenario hook: a TEST event in
     // the member's stage group at `ahead` ticks (before a GO stamped there).
     std::uint32_t stamp_test(std::uint32_t member, w::TestHook hook, int argument, std::uint32_t ahead = 8) {
         auto& m = members[member];

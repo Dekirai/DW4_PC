@@ -665,7 +665,7 @@ int export_web(const std::filesystem::path& data, const std::filesystem::path& f
     std::cout << "web export: " << count("art/forms/") << " faces, " << count("art/forms_full/") << " renders, " << count("art/cards/") << " card pictures, " << count("art/icons/")
               << " icons, " << tables.size()
               << " tables, " << kStatCheckRecords << " stat check records, data hash " << info.data_hash << " -> " << folder.string()
-              << " (look at preview.html, then copy the folder to the server, DEPLOY.md 9.8)\n";
+              << " (look at preview.html)\n";
     return 0;
 }
 

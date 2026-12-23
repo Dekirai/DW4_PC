@@ -587,8 +587,8 @@ void starting(online::OnlineLobby& lobby) {
 // on the Instance page: *Whisper* and *Block* (CH4: the chat's line and
 // "/block"), *Report* with the fixed list of reasons (no free text; CH4
 // adds "Offensive chat") and, for the host and staff playing in the instance, *Remove* with
-// its question (19.5.6; the bar's length is the server's
-// World:RemovedBarMinutes, so the question names none). The host sends
+// its question (19.5.6; the bar's length is the server's, so the
+// question names none). The host sends
 // what was confirmed (INSTANCE_OP remove, REPORT); the relay's answers
 // come as toasts.
 void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& live) {

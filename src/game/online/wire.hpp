@@ -258,7 +258,7 @@ private:
 // ---- enumerations
 enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BARRIER_OK, REASSIGN
 // test (0xF0): round I1b's scenario hooks (slot u8 | hook u8 | argument i32),
-// stamped only by a relay with World:TestHooks / World:TestGoHook on; only
+// stamped only by a test relay; only
 // development builds apply it (TestHook), every other build skips it like an
 // unknown event (the scenarios run development builds only).
 // 8 (protocol 55, release 0.2.6, SEAMLESS.md 6.3 "Round 026"): STAFF, a staff
@@ -268,8 +268,7 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, test = 0xF0 };
 inline constexpr std::size_t kStaffEventBytes = 22;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
-// stage group (argument = hook | value << 8; a relay without World:TestHooks
-// ignores it).
+// stage group (argument = hook | value << 8; only a test relay answers it).
 enum class IntentKind : std::uint8_t { go_without = 1, give_up = 2, leave = 3, go_along = 4, test = 0x7F };
 // INTENT 4 go along's argument (round I1b): the offer id; 0 the player's
 // Cancel; kGoEndedArgument the client's report that its stamped GO ended
