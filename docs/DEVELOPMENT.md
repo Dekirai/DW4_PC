@@ -763,11 +763,31 @@ stops reading) and `DW4_TRACE_PRESENCE=1` prints each new activity.
 
 They come from a few observe-only hooks in the reconstructed game logic (boss
 death scripts and defeat flags, level ups, digivolutions, new techniques,
-cards, quest goals, player defeats, critical hits, enemy defeats, story flags;
-`engine/port_events.hpp`) plus the players' state after each step. The engine
+cards, quest goals, player defeats, critical hits, enemy defeats, story flags,
+weapon fusions, loot boxes, pickups a full folder refused;
+`engine/port_events.hpp`) plus the players' state after each step
+(`achievement_player`). The engine
 collects these events only while the host asks for them, never reads them
 back, and they are in neither the state fingerprint nor a save state. Nothing
 unlocks in test runs or while the campaign bot or a scripted walk plays.
+
+What the F1 tab, the controller menu and the notices show of them (hidden
+entries, those only the server can unlock, the totals, one notice for many
+unlocks) is `src/game/achievement_view.*`, without a window, so its test
+(`ctest -R achievement_view`) covers both menus.
+
+A new achievement goes into both tables of `src/game/achievements.cpp` (the
+rule list and its online form) behind its siblings, and into the server's
+catalogue; `dw4_achievements_tests --export data/online/achievements.json`
+writes the file that both sides' tests compare. Ids never change. An entry
+marked `online_only` has a counter that only the server writes: the game lists
+it, but has no rule for it. `saves/profile.dat` keeps the lines a version does
+not know, so an older game does not lose a newer one's unlocks.
+
+The four story bosses set their story flag again at every defeat, so
+`boss_defeated` comes for each of them (`extra` 1: fallen before in this story,
+which is no second finish); the title restores the same flags without a defeat.
+The tracker counts a boss once per stage visit.
 
 Test runs: `DW4_ACHIEVEMENTS=1` (with `DW4_PROFILE=<file>` to keep the
 profile) and `DW4_TRACE_EVENTS=1` (every event as it happens).

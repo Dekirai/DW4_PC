@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 namespace dw4::engine {
 namespace {
@@ -23,6 +24,18 @@ bool starts_with_folded(std::string_view text, std::string_view prefix) {
         if (std::tolower(static_cast<unsigned char>(text[i])) != prefix[i]) return false;
     return true;
 }
+
+// The boss stages' defeat flags, set by the boss's hit script when its HP
+// reaches 0 (stagBS01 hit_f_apocaly.lua 67, stagBS02 hit_f_belvam.lua 68,
+// stagBS03 hit_f_luce.lua 69, stagBS06 hit_f_devl3.lua 70). They are the
+// story flags of a difficulty, so they are set from the first defeat on; a
+// boss fought again in the same story sets its flag again.
+constexpr std::pair<std::int32_t, const char*> kBossFlags[] = {{67, "apocaly"}, {68, "belvam"}, {69, "luce"}, {70, "devl3"}};
+
+// The stages whose scripts set those flags without a fight: the title's
+// gameStart.lua restores them from the chosen difficulty's copies, and the
+// developers' stage has switches for them.
+bool restores_story(std::string_view stage) { return starts_with_folded(stage, "stagis10") || starts_with_folded(stage, "stag0000"); }
 
 } // namespace
 
@@ -44,6 +57,8 @@ const char* port_event_name(PortEvent::Kind kind) {
     case PortEvent::Kind::card_written: return "card_written";
     case PortEvent::Kind::character_called: return "character_called";
     case PortEvent::Kind::xdata_bonus: return "xdata_bonus";
+    case PortEvent::Kind::weapon_fused: return "weapon_fused";
+    case PortEvent::Kind::loot_opened: return "loot_opened";
     }
     return "?";
 }
@@ -58,17 +73,12 @@ void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after)
         engine.port_event({PortEvent::Kind::boss_defeated, -1, difficulty(engine), 0, scripts.back()});
         scripts.back().clear();
     }
-    if (before == after) return;
-    engine.port_event({PortEvent::Kind::story_flag, -1, flag, after, {}});
+    if (before != after) engine.port_event({PortEvent::Kind::story_flag, -1, flag, after, {}});
+    if (after != 0)
+        for (const auto& [boss_flag, key] : kBossFlags)
+            if (flag == boss_flag && !restores_story(engine.stage_name()))
+                engine.port_event({PortEvent::Kind::boss_defeated, -1, difficulty(engine), before != 0 ? 1 : 0, key});
     if (before != 0 || after == 0) return;
-    // The boss stages' defeat flags, set by the boss's hit script when its
-    // HP reaches 0 (stagBS01 hit_f_apocaly.lua 67, stagBS02 hit_f_belvam.lua
-    // 68, stagBS03 hit_f_luce.lua 69, stagBS06 hit_f_devl3.lua 70; the story
-    // flags of a difficulty run, so they rise once per run).
-    static constexpr std::pair<std::int32_t, const char*> kBossFlags[] = {
-        {67, "apocaly"}, {68, "belvam"}, {69, "luce"}, {70, "devl3"}};
-    for (const auto& [boss_flag, key] : kBossFlags)
-        if (flag == boss_flag) engine.port_event({PortEvent::Kind::boss_defeated, -1, difficulty(engine), 0, key});
     // Quest goals: the lobby's questNN.lua clears 384..389 when quest 1..6
     // is taken (and sets 376..381 for it); the quest dungeon sets its own
     // flag when the goal is reached (dngq1b2e ded_e_mammos 384, dngq2b1e

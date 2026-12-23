@@ -21,7 +21,9 @@ struct PortEvent {
         // death scripts: blosso, mammos, skulgrey, anomalo, tonogeko, mecha4,
         // diabolo, mecha5, ldknight, reported when the script sets its first
         // flag; the boss stages' defeat flags: apocaly 67, belvam 68, luce 69,
-        // devl3 70). value: the difficulty.
+        // devl3 70). value: the difficulty; extra: 1 when a boss stage's flag
+        // was set already (the boss fell in this story before, or it was hit
+        // again while it falls).
         boss_defeated,
         // An enemy fell to a hit (BLTcalcEXPUp). slot: the defeating player
         // (-1 none), value: its enemy record, extra: 1 for a crowned enemy,
@@ -72,6 +74,12 @@ struct PortEvent {
         // OnlineRules::bonus): value the amount it got, extra the amount the
         // item's picture shows. The host's notice (src/game/event_notice.hpp).
         xdata_bonus,
+        // slot fused five weapons (fusion_apply): value the result's weapon
+        // record, extra its +N.
+        weapon_fused,
+        // slot opened a loot box (loot_open): value the box's number (0 for
+        // the first), extra the word shown (LootLuck: 0 Normal .. 3 Super!).
+        loot_opened,
     };
     Kind kind{};
     std::int32_t slot = -1;
@@ -83,8 +91,9 @@ struct PortEvent {
 const char* port_event_name(PortEvent::Kind kind);
 
 // FLGset set flag from `before` to `after` (called for every FLGset): a
-// running boss death script's boss, and on a change the story flag event
-// and, on a rising edge, the boss stages' defeat flags and the quests' goals.
+// running boss death script's boss, a boss stage's defeat flag set (also when
+// it was set already), and on a change the story flag event and, on a rising
+// edge, the quests' goals.
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after);
 // A script starts (Engine::run_script): true for a dungeon boss's death
 // script, which port_script_finished must close when the run ends.

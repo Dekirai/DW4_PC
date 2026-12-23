@@ -1,17 +1,22 @@
 // The engine's observe-only port events (engine/port_events.hpp): nothing is
-// collected while the host asks for none, the hooks report boss defeats,
-// quests, cards, story flags and pickups refused by a full folder, and
-// collecting changes neither the fingerprint nor any engine state the
-// simulation reads. The host's full-folder notice (folder_notice.hpp).
+// collected while the host asks for none, the hooks report boss defeats (a
+// story boss again, never the title's restored flags), quests, cards, story
+// flags, loot boxes and pickups refused by a full folder, and collecting
+// changes neither the fingerprint nor any engine state the simulation reads.
+// The host's full-folder notice (folder_notice.hpp).
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/lua4.hpp"
 #include "event_notice.hpp"
 #include "folder_notice.hpp"
 
+#include <array>
+#include <cctype>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace dw4::engine;
@@ -19,6 +24,13 @@ int checks{};
 void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
+}
+
+bool same_stage(const std::string& name, const std::string& stage) {
+    if (name.size() != stage.size()) return false;
+    for (std::size_t i = 0; i < name.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(name[i])) != std::tolower(static_cast<unsigned char>(stage[i]))) return false;
+    return true;
 }
 
 void off_by_default() {
@@ -38,7 +50,7 @@ void flags_and_scripts() {
     check(events.size() == 2, "a story flag and a boss");
     check(events[0].kind == PortEvent::Kind::story_flag && events[0].value == 67 && events[0].extra == 1, "the flag event");
     check(events[1].kind == PortEvent::Kind::boss_defeated && events[1].text == "apocaly", "flag 67 is Apocalymon");
-    port_flag_changed(engine, 67, 1, 1);
+    port_flag_changed(engine, 119, 1, 1);
     check(engine.take_port_events().empty(), "no change, no event");
     port_flag_changed(engine, 70, 1, 0);
     events = engine.take_port_events();
@@ -91,6 +103,86 @@ void flags_and_scripts() {
     check(engine.take_port_events().empty(), "no flag, no defeat");
 }
 
+// The engine in `stage`, which needs no data until its descriptor is read.
+void enter(Engine& engine, const std::string& stage) {
+    std::array<dw4::PadSample, 4> pads{};
+    engine.request_stage(stage);
+    for (int i = 0; i < 200 && !same_stage(engine.stage_name(), stage); ++i) engine.step(pads);
+    check(same_stage(engine.stage_name(), stage), "the engine is in " + stage);
+    engine.take_port_events();
+}
+
+// The four story bosses: their flags stay set in the story, so a boss fought
+// again sets a flag that is set. The title restores them without a fight.
+void story_bosses() {
+    Engine engine{dw4::MountedResources{}};
+    engine.set_port_events(true);
+    struct {
+        const char* stage;
+        int flag;
+        const char* key;
+    } const bosses[] = {{"stagBS01", 67, "apocaly"}, {"stagBS02", 68, "belvam"}, {"stagBS03", 69, "luce"}, {"stagBS06", 70, "devl3"}};
+    for (const auto& boss : bosses) {
+        enter(engine, boss.stage);
+        engine.get<GameSystem>()->difficulty = 1;
+        port_flag_changed(engine, boss.flag, 0, 1);
+        auto events = engine.take_port_events();
+        check(events.size() == 2 && events[0].kind == PortEvent::Kind::story_flag && events[1].kind == PortEvent::Kind::boss_defeated &&
+                  events[1].text == boss.key && events[1].value == 1 && events[1].extra == 0,
+              std::string("the first defeat of ") + boss.key);
+        port_flag_changed(engine, boss.flag, 1, 1);
+        events = engine.take_port_events();
+        check(events.size() == 1 && events[0].kind == PortEvent::Kind::boss_defeated && events[0].text == boss.key && events[0].extra == 1,
+              std::string("defeated again: ") + boss.key + ", no story flag");
+        port_flag_changed(engine, boss.flag, 1, 0);
+        port_flag_changed(engine, boss.flag, 0, 0);
+        events = engine.take_port_events();
+        check(events.size() == 1 && events[0].kind == PortEvent::Kind::story_flag, "a cleared flag is no defeat");
+    }
+    for (const char* stage : {"stagIS10", "stag0000"}) {
+        enter(engine, stage);
+        for (int flag = 67; flag <= 70; ++flag) {
+            port_flag_changed(engine, flag, 0, 1);
+            port_flag_changed(engine, flag, 1, 1);
+            const auto events = engine.take_port_events();
+            check(events.size() == 1 && events[0].kind == PortEvent::Kind::story_flag && events[0].value == flag,
+                  std::string(stage) + " restores the story: no boss fell");
+        }
+    }
+    check(!engine.flags().count(67) && !engine.flags().count(70), "the reports write no flag");
+}
+
+// A loot box tells its number and the word shown, only when it was opened.
+void loot_boxes() {
+    Engine engine{dw4::MountedResources{}};
+    auto& p = engine.get<GameSystem>()->players[2];
+    p.unique = 0x5EED0001u;
+    p.name = u"Boxer";
+    p.stats.level = 120;
+    p.bits = kLootBoxPrice;
+    check(loot_open(engine, 2, 0) && engine.take_port_events().empty(), "no event while not collecting");
+    engine.set_port_events(true);
+    p.bits = kLootBoxPrice - 1;
+    check(!loot_open(engine, 2, 1) && engine.take_port_events().empty(), "refused for bits: no event");
+    p.bits = kLootBoxPrice;
+    check(!loot_open(engine, 2, 7) && engine.take_port_events().empty(), "another number: no event");
+    std::array<int, 4> words{};
+    for (std::uint32_t number = 1; number <= 3000; ++number) {
+        p.bits = kLootBoxPrice;
+        p.devices.clear();
+        const auto content = loot_open(engine, 2, number);
+        const auto events = engine.take_port_events();
+        check(content && events.size() == 1 && events[0].kind == PortEvent::Kind::loot_opened && events[0].slot == 2 &&
+                  events[0].value == int(number) && events[0].extra == int(content->shown),
+              "loot_opened: slot, number, the word shown");
+        ++words[std::size_t(events[0].extra)];
+    }
+    check(words[0] > words[2] && words[3] > 0 && words[3] < 150, "Super! is rare, and there: " + std::to_string(words[3]) + " of 3000");
+    check(std::string(port_event_name(PortEvent::Kind::loot_opened)) == "loot_opened" &&
+              std::string(port_event_name(PortEvent::Kind::weapon_fused)) == "weapon_fused",
+          "their names");
+}
+
 void cards_and_cap() {
     Engine engine{dw4::MountedResources{}};
     auto* sys = engine.get<GameSystem>();
@@ -127,6 +219,9 @@ void observe_only() {
         std::vector<dw4::Lua4Value> out;
         sys->script_call(*engine, "SYSctlCardFolder", args, out);
         port_flag_changed(*engine, 68, 0, 1);
+        port_flag_changed(*engine, 68, 1, 1);
+        sys->players[0].bits = kLootBoxPrice;
+        check(loot_open(*engine, 0, 0).has_value(), "a loot box");
         const bool watched = port_script_started(*engine, "ded_e_skulgrey.lua");
         port_flag_changed(*engine, 120, 0, 1);
         if (watched) port_script_finished(*engine);
@@ -135,6 +230,10 @@ void observe_only() {
     check(quiet.fingerprint() == collecting.fingerprint(), "collecting leaves the fingerprint unchanged");
     check(quiet.get<GameSystem>()->players[0].cards == collecting.get<GameSystem>()->players[0].cards, "the same card list");
     check(quiet.flags() == collecting.flags(), "the same flags");
+    const auto& a = quiet.get<GameSystem>()->players[0];
+    const auto& b = collecting.get<GameSystem>()->players[0];
+    check(a.bits == b.bits && a.boxes_opened == 1 && b.boxes_opened == 1 && a.xdata == b.xdata && a.devices.size() == b.devices.size(),
+          "the same box");
     check(std::string(port_event_name(PortEvent::Kind::quest_done)) == "quest_done", "event names");
 }
 
@@ -313,6 +412,8 @@ int main() {
     try {
         off_by_default();
         flags_and_scripts();
+        story_bosses();
+        loot_boxes();
         cards_and_cap();
         observe_only();
         pickups();

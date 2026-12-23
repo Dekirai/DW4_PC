@@ -190,6 +190,7 @@ bool fusion_apply(Engine& engine, int slot, const FusionPlan& shown) {
         sys->recalc_player(engine, slot);
         load_hand_weapons(engine, slot, before);
     }
+    engine.port_event({PortEvent::Kind::weapon_fused, std::clamp(slot, 0, 3), now.result.record, now.result.value, {}}); // observe-only
     return true;
 }
 

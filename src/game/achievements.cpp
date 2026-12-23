@@ -1,6 +1,8 @@
 #include "achievements.hpp"
 
 #include "dw4/card_store.hpp"
+#include "dw4/engine/loot_box.hpp"
+#include "dw4/engine/managers.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -14,7 +16,9 @@ using C = AchievementCategory;
 using Kind = engine::PortEvent::Kind;
 
 // The rule list. Ids never change once released (profiles and the online
-// account key on them); titles and descriptions may.
+// account key on them); titles, descriptions and goals may. A retired one
+// leaves the list and its id is never used again (lv_999, level 999); a
+// profile that holds it keeps the line and shows and counts it nowhere.
 constexpr AchievementDef kAchievements[] = {
     // Story (the boss stages' defeat flags and the clear flags 406..408).
     {"story_apocalymon", "Tower Toppler", "Defeat Apocalymon in Apokarimon Space.", C::story},
@@ -36,6 +40,10 @@ constexpr AchievementDef kAchievements[] = {
     {"boss_diaboromon", "Infinite Loop", "Defeat Diaboromon.", C::bosses},
     {"boss_mecha_nest", "Nest Cleaner", "Defeat the boss of the Mecha Nest.", C::bosses},
     {"boss_dungeon_all", "Key Keeper", "Defeat all nine dungeon bosses.", C::bosses, "dungeon_bosses", 9},
+    {"boss_loop_hard", "Full Circle", "Defeat all 13 bosses on Hard or higher without returning to the title.", C::bosses},
+    {"boss_50", "Boss Hunter", "Defeat 50 bosses.", C::bosses, "bosses", 50},
+    {"boss_250", "Boss Crusher", "Defeat 250 bosses.", C::bosses, "bosses", 250},
+    {"boss_1000", "Every Boss's Nightmare", "Defeat 1,000 bosses.", C::bosses, "bosses", 1000},
     // Challenges.
     {"nodmg_boss", "Untouchable", "Defeat a boss without losing HP in its stage.", C::challenge},
     {"nodmg_daemon_vh", "Flawless Demon Lord", "Defeat Daemon on Very Hard without losing HP in Zone X.", C::challenge},
@@ -51,8 +59,12 @@ constexpr AchievementDef kAchievements[] = {
     {"lv_50", "Seasoned", "Reach level 50.", C::growth, "best_level", 50},
     {"lv_99", "Veteran", "Reach level 99.", C::growth, "best_level", 99},
     {"lv_200", "Elite", "Reach level 200.", C::growth, "best_level", 200},
-    {"lv_500", "Unstoppable", "Reach level 500.", C::growth, "best_level", 500},
-    {"lv_999", "Maximum Power", "Reach level 999.", C::growth, "best_level", 999},
+    {"lv_500", "Unstoppable", "Reach level 300.", C::growth, "best_level", 300},
+    {"skill_500", "Apprentice", "Raise a skill to 500.", C::growth, "best_skill", 500},
+    {"skill_1000", "Adept", "Raise a skill to 1,000.", C::growth, "best_skill", 1000},
+    {"skill_2500", "Weapon Master", "Raise a skill to 2,500.", C::growth, "best_skill", 2500},
+    {"skill_3500", "Beyond Mastery", "Raise a skill to 3,500.", C::growth, "best_skill", 3500},
+    {"skill_all_1000", "Jack of All Trades", "Raise all nine skills of one character to 1,000 (any forms).", C::growth, "best_skills_1000", 9},
     // Forms.
     {"form_evolve", "Digivolution!", "Reach a form past the rookies.", C::forms},
     {"form_rookies", "Rookie Squad", "Reach all four rookie forms with one character.", C::forms},
@@ -60,6 +72,7 @@ constexpr AchievementDef kAchievements[] = {
     {"form_all", "Complete Evolution", "Reach all sixteen forms with one character.", C::forms, "best_forms", 16},
     {"form_susanoomon", "Fusion of Legends", "Reach Susanoomon.", C::forms},
     {"form_master", "Form Master", "Raise all sixteen forms of one character to level 99.", C::forms, "best_forms_99", 16},
+    {"form_four_100", "Strong Foundation", "Raise four forms of one character to level 100.", C::forms, "best_forms_100", 4},
     // Techniques.
     {"tech_first", "Technique!", "Learn a new technique.", C::techniques},
     {"tech_full", "Full Repertoire", "Know all six techniques of a form.", C::techniques},
@@ -72,21 +85,51 @@ constexpr AchievementDef kAchievements[] = {
     {"bits_100k", "Saving Up", "Hold 100,000 bits (with the bank).", C::collection},
     {"bits_1m", "Millionaire", "Hold 1,000,000 bits (with the bank).", C::collection},
     {"bits_max", "Bit Tycoon", "Hold 9,999,999 bits in your wallet.", C::collection},
+    {"xdata_max", "Full Data Bank", "Hold 9,999 X-Data.", C::collection, "best_xdata", 9999},
     {"hoarder", "Hoarder", "Fill all 36 places of your device folder.", C::collection},
+    {"folder_full", "No Vacancy", "Leave an item behind because your device folder is full.", C::collection, nullptr, 0, true},
     {"item_rank5", "Master Craft", "Hold a device of rank 5.", C::collection},
-    {"item_pink", "Legendary Find", "Hold a device worth 1000 or more.", C::collection},
+    {"item_pink", "Legendary Find", "Hold a purple device (+1000 or more).", C::collection},
     {"numemon_free", "Numemon Liberator", "Free all ten Numemon.", C::collection, "numemon_freed", 10},
+    // Equipment (the folder and the bank together; what is equipped where the words say so).
+    {"sig_first", "Signature Move", "Own the signature weapon of any Digimon.", C::equipment, "best_signatures", 1},
+    {"sig_equipped", "Made for Each Other", "Equip a Digimon with its own signature weapon.", C::equipment},
+    {"sig_rookies", "Rookie Armory", "Own the signature weapons of all four rookies at once.", C::equipment, "best_rookie_signatures", 4},
+    {"sig_all", "Sixteen Legends", "Own all sixteen signature weapons at once.", C::equipment, "best_signatures", 16},
+    {"weapon_green", "Green Light", "Own a green weapon (+31 or more).", C::equipment},
+    {"weapon_yellow", "Golden Edge", "Own a yellow weapon (+101 or more).", C::equipment},
+    {"set_green", "Color Coordinated", "Equip a weapon, a Core and a Board of +31 or more each.", C::equipment},
+    {"fusion_1", "Five Become One", "Fuse five weapons into a better one.", C::equipment, "fusions", 1},
+    {"fusion_25", "Master Smith", "Fuse weapons 25 times.", C::equipment, "fusions", 25},
+    {"fusion_100", "The Forge Never Sleeps", "Fuse weapons 100 times.", C::equipment, "fusions", 100},
+    {"fusion_last", "End of the Line", "Fuse a weapon into the last one of its line.", C::equipment},
+    {"box_1", "What's in the Box?", "Open a loot box.", C::equipment, "best_boxes", 1},
+    {"box_50", "Box Office", "Open 50 loot boxes with one character.", C::equipment, "best_boxes", 50},
+    {"box_500", "Unboxing Legend", "Open 500 loot boxes with one character.", C::equipment, "best_boxes", 500},
+    {"box_super", "Super!", "Get a Super! result from a loot box.", C::equipment},
     // Quests.
     {"quest_first", "Side Job", "Reach the goal of a quest.", C::quests},
     {"quest_all", "Quest Master", "Reach the goals of all eight quests.", C::quests, "quests", 8},
+    {"daily_1", "Daily Routine", "Finish a daily online quest.", C::quests},
+    {"daily_30", "Creature of Habit", "Finish 30 daily online quests.", C::quests},
+    {"daily_100", "Part of the Furniture", "Finish 100 daily online quests.", C::quests},
+    {"weekly_10", "Week After Week", "Finish 10 weekly online quests.", C::quests},
+    {"daily_streak_7", "Perfect Week", "Finish a daily online quest on seven days in a row.", C::quests},
     // Combat (counted for the players of this machine).
     {"kills_100", "Hunter", "Defeat 100 enemies.", C::combat, "kills", 100},
     {"kills_1000", "Slayer", "Defeat 1,000 enemies.", C::combat, "kills", 1000},
     {"kills_10000", "Exterminator", "Defeat 10,000 enemies.", C::combat, "kills", 10000},
     {"kills_100000", "Digital Legend", "Defeat 100,000 enemies.", C::combat, "kills", 100000},
+    {"kills_250000", "Unrelenting", "Defeat 250,000 enemies.", C::combat, "kills", 250000},
+    {"crowned_10", "Crown Collector", "Defeat 10 crowned enemies.", C::combat, "crowned_kills", 10},
+    {"crowned_100", "Kingslayer", "Defeat 100 crowned enemies.", C::combat, "crowned_kills", 100},
+    {"crowned_1000", "End of the Monarchy", "Defeat 1,000 crowned enemies.", C::combat, "crowned_kills", 1000},
     {"crit_1000", "Critical Mass", "Land 1,000 critical hits.", C::combat, "criticals", 1000},
+    {"crit_10000", "Razor Sharp", "Land 10,000 critical hits.", C::combat, "criticals", 10000},
+    {"crit_100000", "Precision Machine", "Land 100,000 critical hits.", C::combat, "criticals", 100000},
     {"numemon_hunter", "Numemon Hunter", "Defeat 500 Numemon.", C::combat, "numemon_kills", 500},
     {"first_defeat", "Ouch", "Be defeated for the first time.", C::combat},
+    {"defeats_100", "Practice Makes Perfect", "Be defeated 100 times.", C::combat, "defeats", 100, true},
     {"raise_ally", "Second Chance", "See a defeated partner get back up in the same stage.", C::combat},
     // Time (in-game time without stage loads).
     {"time_1h", "Getting Started", "Play for 1 hour.", C::time, "play_minutes", 60},
@@ -96,15 +139,23 @@ constexpr AchievementDef kAchievements[] = {
     // Together.
     {"mp_couch", "Couch Co-op", "Defeat a boss with two or more players.", C::multiplayer},
     {"mp_fullhouse", "Full House", "Defeat a boss with four players.", C::multiplayer},
+    {"full_boss_10", "Dream Team", "Defeat 10 bosses online in a group of four.", C::multiplayer},
     {"online_join", "Connected", "Play an online session.", C::multiplayer},
     {"online_host", "Room Host", "Host an online session with three or more players.", C::multiplayer},
     {"online_raid", "Raid Night", "Defeat a boss in an online session.", C::multiplayer},
+    {"party_follow", "Right Behind You", "Follow a party member to where they play.", C::multiplayer},
+    {"guest_boss_10", "Helping Hand", "Defeat 10 bosses in someone else's game.", C::multiplayer},
+    {"guest_boss_100", "Everyday Hero", "Defeat 100 bosses in someone else's game.", C::multiplayer},
+    {"friend_1", "First Contact", "Make a friend online.", C::multiplayer},
+    {"trade_1", "Fair Trade", "Finish a trade with another player.", C::multiplayer},
+    {"event_play", "Life of the Party", "Play 30 minutes during a server event.", C::multiplayer},
 };
 
 // The online form of every achievement, in the order of kAchievements
 // (docs/SEAMLESS.md 11). Events are the moments the game sees (story and
 // boss credits go to every member of the instance it happened in); stats are
-// the counters the server adds up; states are what the server reads from the
+// the counters the server adds up (the game's own, and with the last mark the
+// ones only the server writes); states are what the server reads from the
 // uploaded online character. Goals are the server's units: speed limits in
 // seconds of in-game time (loads excluded), lowlevel the highest level.
 using OK = AchievementOnlineKind;
@@ -127,6 +178,10 @@ constexpr AchievementOnline kOnline[] = {
     {"boss_diaboromon", OK::event},
     {"boss_mecha_nest", OK::event},
     {"boss_dungeon_all", OK::event},
+    {"boss_loop_hard", OK::event},
+    {"boss_50", OK::stat, 50, "bosses_defeated"},
+    {"boss_250", OK::stat, 250, "bosses_defeated"},
+    {"boss_1000", OK::stat, 1000, "bosses_defeated"},
     {"nodmg_boss", OK::event},
     {"nodmg_daemon_vh", OK::event},
     {"deathless_clear", OK::event, 0, nullptr, true},
@@ -140,14 +195,19 @@ constexpr AchievementOnline kOnline[] = {
     {"lv_50", OK::state, 50},
     {"lv_99", OK::state, 99},
     {"lv_200", OK::state, 200},
-    {"lv_500", OK::state, 500},
-    {"lv_999", OK::state, 999},
+    {"lv_500", OK::state, 300},
+    {"skill_500", OK::state, 500},
+    {"skill_1000", OK::state, 1000},
+    {"skill_2500", OK::state, 2500},
+    {"skill_3500", OK::state, 3500},
+    {"skill_all_1000", OK::state, 9},
     {"form_evolve", OK::event},
     {"form_rookies", OK::state},
     {"form_eight", OK::state, 8},
     {"form_all", OK::state, 16},
     {"form_susanoomon", OK::state},
     {"form_master", OK::state, 16},
+    {"form_four_100", OK::state, 4},
     {"tech_first", OK::event},
     {"tech_full", OK::event},
     {"tech_rank5", OK::event},
@@ -158,19 +218,48 @@ constexpr AchievementOnline kOnline[] = {
     {"bits_100k", OK::state, 100000},
     {"bits_1m", OK::state, 1000000},
     {"bits_max", OK::state, 9999999},
+    {"xdata_max", OK::state, 9999},
     {"hoarder", OK::state, 36},
+    {"folder_full", OK::event},
     {"item_rank5", OK::state, 5},
     {"item_pink", OK::state, 1000},
     {"numemon_free", OK::event},
+    {"sig_first", OK::state, 1},
+    {"sig_equipped", OK::state},
+    {"sig_rookies", OK::state, 4},
+    {"sig_all", OK::state, 16},
+    {"weapon_green", OK::state, 31},
+    {"weapon_yellow", OK::state, 101},
+    {"set_green", OK::state, 31},
+    {"fusion_1", OK::stat, 1, "weapons_fused"},
+    {"fusion_25", OK::stat, 25, "weapons_fused"},
+    {"fusion_100", OK::stat, 100, "weapons_fused"},
+    {"fusion_last", OK::event},
+    {"box_1", OK::state, 1},
+    {"box_50", OK::state, 50},
+    {"box_500", OK::state, 500},
+    {"box_super", OK::event},
     {"quest_first", OK::event},
     {"quest_all", OK::event},
+    {"daily_1", OK::stat, 1, "quests_daily", false, true},
+    {"daily_30", OK::stat, 30, "quests_daily", false, true},
+    {"daily_100", OK::stat, 100, "quests_daily", false, true},
+    {"weekly_10", OK::stat, 10, "quests_weekly", false, true},
+    {"daily_streak_7", OK::stat, 7, "quest_streak", false, true},
     {"kills_100", OK::stat, 100, "enemies_defeated"},
     {"kills_1000", OK::stat, 1000, "enemies_defeated"},
     {"kills_10000", OK::stat, 10000, "enemies_defeated"},
     {"kills_100000", OK::stat, 100000, "enemies_defeated"},
+    {"kills_250000", OK::stat, 250000, "enemies_defeated"},
+    {"crowned_10", OK::stat, 10, "crowned_defeated"},
+    {"crowned_100", OK::stat, 100, "crowned_defeated"},
+    {"crowned_1000", OK::stat, 1000, "crowned_defeated"},
     {"crit_1000", OK::stat, 1000, "critical_hits"},
+    {"crit_10000", OK::stat, 10000, "critical_hits"},
+    {"crit_100000", OK::stat, 100000, "critical_hits"},
     {"numemon_hunter", OK::stat, 500, "numemon_defeated"},
     {"first_defeat", OK::event},
+    {"defeats_100", OK::stat, 100, "defeats"},
     {"raise_ally", OK::event},
     {"time_1h", OK::stat, 3600, "play_seconds"},
     {"time_10h", OK::stat, 36000, "play_seconds"},
@@ -178,16 +267,23 @@ constexpr AchievementOnline kOnline[] = {
     {"time_500h", OK::stat, 1800000, "play_seconds"},
     {"mp_couch", OK::event},
     {"mp_fullhouse", OK::event},
+    {"full_boss_10", OK::stat, 10, "full_bosses", false, true},
     {"online_join", OK::event},
     {"online_host", OK::event},
     {"online_raid", OK::event},
+    {"party_follow", OK::stat, 1, "follows_done", false, true},
+    {"guest_boss_10", OK::stat, 10, "guest_bosses", false, true},
+    {"guest_boss_100", OK::stat, 100, "guest_bosses", false, true},
+    {"friend_1", OK::stat, 1, "friends_made", false, true},
+    {"trade_1", OK::stat, 1, "trades_done", false, true},
+    {"event_play", OK::stat, 1800, "event_seconds", false, true},
 };
 static_assert(std::size(kOnline) == std::size(kAchievements), "one online form per achievement");
 
 constexpr AchievementCounter kCounters[] = {
     {"kills", "enemies_defeated"},   {"criticals", "critical_hits"}, {"numemon_kills", "numemon_defeated"},
     {"bosses", "bosses_defeated"},   {"defeats", "defeats"},         {"play_fields", "play_seconds"},
-    {"crowned_kills", "crowned_defeated"},
+    {"crowned_kills", "crowned_defeated"}, {"fusions", "weapons_fused"},
 };
 
 std::string json_text(std::string_view text) {
@@ -210,6 +306,14 @@ constexpr DungeonBoss kDungeonBosses[] = {
     {"diabolo", "boss_diaboromon"}, {"mecha5", "boss_mecha_nest"}, {"ldknight", nullptr},
 };
 
+// The 13 bosses of "Full Circle", as boss_defeated names them: those of the
+// nine dungeons and the four of the boss stages. (The scripts mark the same 13
+// with the flags 598-610, on Hard and Very Hard.)
+constexpr const char* kLoopBosses[] = {"blosso", "mammos",   "skulgrey", "anomalo", "tonogeko", "mecha4", "diabolo",
+                                       "mecha5", "ldknight", "apocaly",  "belvam",  "luce",     "devl3"};
+constexpr std::uint32_t kLoopAll = (1u << std::size(kLoopBosses)) - 1;
+static_assert(std::size(kLoopBosses) == 13);
+
 constexpr std::int64_t kFieldsPerHour = 215784; // 59.94 fields per second
 
 bool starts_with(std::string_view text, std::string_view prefix) {
@@ -217,6 +321,15 @@ bool starts_with(std::string_view text, std::string_view prefix) {
     for (std::size_t i = 0; i < prefix.size(); ++i)
         if (std::tolower(static_cast<unsigned char>(text[i])) != prefix[i]) return false;
     return true;
+}
+
+// The signature weapons' entries. A run with shuffled items cannot unlock them.
+bool is_signature(std::string_view id) { return id.starts_with("sig_"); }
+
+// An achievement id as the list writes them.
+bool id_text(std::string_view key) {
+    return !key.empty() && key.size() < 64 &&
+           std::all_of(key.begin(), key.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
 }
 
 } // namespace
@@ -230,6 +343,7 @@ const char* achievement_category_name(AchievementCategory category) {
     case C::forms: return "Forms";
     case C::techniques: return "Techniques";
     case C::collection: return "Collection";
+    case C::equipment: return "Equipment";
     case C::quests: return "Quests";
     case C::combat: return "Combat";
     case C::time: return "Time";
@@ -264,6 +378,7 @@ const char* achievement_category_key(AchievementCategory category) {
     case C::forms: return "digivolution";
     case C::techniques: return "technique";
     case C::collection: return "collection";
+    case C::equipment: return "equipment";
     case C::quests: return "quest";
     case C::combat: return "combat";
     case C::time: return "time";
@@ -294,7 +409,8 @@ std::string achievement_catalogue_json() {
                ", \"kind\": " + json_text(achievement_online_kind_name(online.kind)) +
                ", \"goal\": " + (online.goal ? std::to_string(online.goal) : std::string("null")) +
                ", \"stat\": " + (online.server_stat ? json_text(online.server_stat) : std::string("null")) +
-               ", \"ownerOnly\": " + (online.owner_only ? "true" : "false") + "}";
+               ", \"ownerOnly\": " + (online.owner_only ? "true" : "false") + ", \"hidden\": " + (def.hidden ? "true" : "false") +
+               ", \"onlineOnly\": " + (online.online_only ? "true" : "false") + "}";
         out += i + 1 < std::size(kAchievements) ? ",\n" : "\n";
     }
     out += "  ]\n}\n";
@@ -315,6 +431,75 @@ const char* achievement_gate_text(AchievementGate gate) {
     return "";
 }
 
+AchievementPlayer achievement_player(const engine::GameSystem& system, int slot) {
+    AchievementPlayer seen;
+    if (slot < 0 || slot >= int(system.players.size())) return seen;
+    const auto& player = system.players[std::size_t(slot)];
+    const auto& stats = player.stats;
+    seen.joined = player.joined && stats.ready;
+    seen.unique = player.unique;
+    seen.level = stats.level;
+    seen.exp = stats.exp;
+    seen.species = stats.species;
+    seen.hp = player.hp;
+    seen.max_hp = player.max_hp;
+    seen.bits = player.bits;
+    seen.bank_bits = player.bank_bits;
+    seen.xdata = player.xdata;
+    seen.boxes = int(player.boxes_opened);
+    seen.techniques = int(player.wazalist.size());
+
+    // Forms, their levels and the best value of each skill in any reached form.
+    const bool in_form = stats.species >= 0 && stats.species < 16;
+    for (const auto& [species, reached] : player.base_isuse)
+        if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
+    seen.form_levels = player.base_level;
+    std::array<int, 9> skills{};
+    const auto keep_best = [&](const std::array<int, 9>& form) {
+        for (std::size_t k = 0; k < skills.size(); ++k) skills[k] = std::max(skills[k], form[k]);
+    };
+    for (std::size_t f = 0; f < 16; ++f)
+        if (seen.forms[f]) keep_best(player.base_skill[f]);
+    if (in_form) {
+        auto& level = seen.form_levels[std::size_t(stats.species)];
+        level = std::max(level, stats.level);
+        keep_best(stats.skill);
+    }
+    for (const int skill : skills) {
+        seen.best_skill = std::max(seen.best_skill, skill);
+        seen.skills_1000 += skill >= 1000 ? 1 : 0;
+    }
+
+    // Devices. The unidentified rows show no colour, whatever their +N.
+    const auto identified = [](const engine::ItemDevice& d) {
+        return !(d.type == 0 && d.record == 276) && !(d.type == 1 && d.record == 31) && !(d.type == 2 && d.record == 44);
+    };
+    seen.devices = int(player.devices.size());
+    for (const auto& device : player.devices) {
+        seen.best_rank = std::max(seen.best_rank, device.rank);
+        seen.best_value = std::max(seen.best_value, device.value);
+    }
+    for (const auto* place : {&player.devices, &player.bank_devices})
+        for (const auto& device : *place) {
+            if (device.type != 0 || !identified(device)) continue;
+            seen.best_weapon_value = std::max(seen.best_weapon_value, device.value);
+            if (signature_form(device.record) >= 0) seen.signatures |= std::uint16_t(1u << (device.record - kSignatureFirst));
+        }
+    // Equipped: any of the three Power Sockets, the Core's and the Board's place.
+    int weapon = 0, core = 0, board = 0;
+    for (const int index : player.power_socket)
+        if (const auto* d = player.device(index); d && d->type == 0 && identified(*d)) {
+            weapon = std::max(weapon, d->value);
+            seen.signature_equipped |= in_form && signature_form(d->record) == stats.species;
+        }
+    for (const int index : player.main_slot)
+        if (const auto* d = player.device(index); d && d->type == 1 && identified(*d)) core = std::max(core, d->value);
+    for (const int index : player.sub_slot)
+        if (const auto* d = player.device(index); d && d->type == 2 && identified(*d)) board = std::max(board, d->value);
+    seen.gear_min_value = std::min({weapon, core, board});
+    return seen;
+}
+
 std::int64_t AchievementProfile::stat(std::string_view key) const {
     const auto found = stats.find(std::string(key));
     return found == stats.end() ? 0 : found->second;
@@ -329,6 +514,7 @@ std::string AchievementProfile::serialize() const {
     for (const auto& [unique, c] : characters)
         out << "char " << unique << ' ' << c.play_frames << ' ' << c.defeats << ' ' << int(c.from_start) << ' ' << int(c.assisted)
             << ' ' << int(c.coop_very_hard) << ' ' << int(c.beyond_rookie) << '\n';
+    for (const auto& line : unknown_lines) out << line << '\n';
     out << "end\n"; // a complete file (save: only a complete one becomes the .bak)
     return out.str();
 }
@@ -344,7 +530,7 @@ std::optional<AchievementProfile> AchievementProfile::parse(std::string_view tex
         if (!(fields >> kind)) continue;
         if (kind == "unlock" || kind == "unlock_randomizer") {
             std::int64_t time = 0;
-            if (fields >> key >> time && find_achievement(key))
+            if (fields >> key >> time && id_text(key))
                 (kind == "unlock" ? profile.unlocked : profile.unlocked_randomizer)[key] = time;
         } else if (kind == "stat") {
             std::int64_t value = 0;
@@ -360,6 +546,9 @@ std::optional<AchievementProfile> AchievementProfile::parse(std::string_view tex
                 c.beyond_rookie = beyond != 0;
                 profile.characters[unique] = c;
             }
+        } else if (kind != "end" && line.size() <= 512 && profile.unknown_lines.size() < 1000) {
+            if (line.back() == '\r') line.pop_back();
+            profile.unknown_lines.push_back(line);
         }
     }
     return profile;
@@ -391,7 +580,7 @@ bool AchievementTracker::unlocked(std::string_view id, bool randomizer) const {
 
 void AchievementTracker::unlock(const char* id, bool randomizer, std::int64_t now, std::vector<AchievementUnlock>& out) {
     auto& map = randomizer ? profile_.unlocked_randomizer : profile_.unlocked;
-    if (!map.emplace(id, now).second) return;
+    if (!map.try_emplace(id, now).second) return;
     dirty_ = true;
     out.push_back({find_achievement(id), randomizer});
 }
@@ -417,7 +606,13 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         stage_serial_ = step.stage_serial;
         stage_damage_ = false;
         have_last_ = false;
+        stage_bosses_.clear();
     }
+    // "Full Circle" starts over at the title and with every character made or
+    // called for the story's place (whatever the gate says).
+    if (starts_with(step.stage, "stagis10")) boss_loop_ = 0;
+    for (const auto& e : events)
+        if ((e.kind == Kind::new_character || e.kind == Kind::character_called) && e.slot == step.own_slot) boss_loop_ = 0;
     // The story character: player 1 offline, this machine's player online.
     const auto& p1 = step.players[std::size_t(std::clamp(step.own_slot, 0, 3))];
     bool local_alive_hp_loss = false;
@@ -500,6 +695,10 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         switch (e.kind) {
         case Kind::boss_defeated: {
             if (!local_player) break;
+            // A boss hit again while it falls (the defeat flag is set once
+            // more) is still the one of this stage visit.
+            if (std::find(stage_bosses_.begin(), stage_bosses_.end(), e.text) != stage_bosses_.end()) break;
+            stage_bosses_.push_back(e.text);
             add_stat("bosses", 1);
             give("boss_first");
             if (e.text == "apocaly") {
@@ -512,8 +711,15 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             } else if (e.text == "devl3") {
                 give("story_daemon");
                 if (step.difficulty == 2 && !stage_damage_) give("nodmg_daemon_vh");
-                story_clear(std::clamp(e.value, 0, 2));
+                // (extra 1: fallen before in this story; that is no second finish.)
+                if (e.extra == 0) story_clear(std::clamp(e.value, 0, 2));
             }
+            // (The quest dungeons' bosses have the dungeons' names, but the
+            // game itself does not count them for the round of 13 either.)
+            if (e.value >= 1 && !starts_with(step.stage, "dngq"))
+                for (std::size_t i = 0; i < std::size(kLoopBosses); ++i)
+                    if (e.text == kLoopBosses[i]) boss_loop_ |= 1u << i;
+            if (boss_loop_ == kLoopAll) give("boss_loop_hard");
             for (std::size_t i = 0; i < std::size(kDungeonBosses); ++i) {
                 if (e.text != kDungeonBosses[i].key) continue;
                 if (kDungeonBosses[i].id) give(kDungeonBosses[i].id);
@@ -591,8 +797,17 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the randomizer's bond, game_main)
         case Kind::character_called:
             break; // (the online character's Game Start, online_run)
-        case Kind::pickup_refused:
-            break; // (the full-folder notice, folder_notice.hpp)
+        case Kind::pickup_refused: // (value 1: the Device Folder; also the notice of folder_notice.hpp)
+            if (local_slot(e.slot) && e.value == 1) give("folder_full");
+            break;
+        case Kind::weapon_fused:
+            if (!local_slot(e.slot)) break;
+            add_stat("fusions", 1);
+            if (e.value % 25 == 24) give("fusion_last");
+            break;
+        case Kind::loot_opened:
+            if (local_slot(e.slot) && e.extra == int(engine::LootLuck::super)) give("box_super");
+            break;
         case Kind::xdata_bonus:
             break; // (the event's notice, event_notice.hpp)
         case Kind::card_written:
@@ -604,13 +819,28 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     for (const auto& p : step.players) {
         if (!p.joined || !p.local) continue;
         max_stat("best_level", p.level);
-        int forms = 0, forms_99 = 0;
+        int forms = 0, forms_99 = 0, forms_100 = 0;
         for (int f = 0; f < 16; ++f) {
             forms += p.forms[std::size_t(f)] ? 1 : 0;
             forms_99 += p.forms[std::size_t(f)] && p.form_levels[std::size_t(f)] >= 99 ? 1 : 0;
+            forms_100 += p.forms[std::size_t(f)] && p.form_levels[std::size_t(f)] >= 100 ? 1 : 0;
         }
         max_stat("best_forms", forms);
         max_stat("best_forms_99", forms_99);
+        max_stat("best_forms_100", forms_100);
+        max_stat("best_skill", p.best_skill);
+        max_stat("best_skills_1000", p.skills_1000);
+        max_stat("best_xdata", p.xdata);
+        max_stat("best_boxes", p.boxes);
+        // (A run with shuffled items may hand out signature weapons.)
+        if (!randomizer) {
+            max_stat("best_signatures", std::popcount(p.signatures));
+            max_stat("best_rookie_signatures", std::popcount(std::uint16_t(p.signatures & 0xF)));
+            if (p.signature_equipped) give("sig_equipped");
+        }
+        if (p.best_weapon_value >= 31) give("weapon_green");
+        if (p.best_weapon_value >= 101) give("weapon_yellow");
+        if (p.gear_min_value >= 31) give("set_green");
         if (p.forms[0] && p.forms[1] && p.forms[2] && p.forms[3]) give("form_rookies");
         if (p.techniques >= 6) give("tech_full");
         const std::int64_t bits = std::int64_t(p.bits) + p.bank_bits;
@@ -640,7 +870,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     if (step.online && step.hosting && step.online_players >= 3) give("online_host");
     // Counter goals.
     for (const auto& def : kAchievements)
-        if (def.stat && def.goal > 0 && profile_.stat(def.stat) >= def.goal) give(def.id);
+        if (def.stat && def.goal > 0 && profile_.stat(def.stat) >= def.goal && !(randomizer && is_signature(def.id))) give(def.id);
     return out;
 }
 

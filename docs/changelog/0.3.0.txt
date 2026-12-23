@@ -1,0 +1,27 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
+
+Update the server and all players together for online play (protocol 59). Older versions are asked to update.
+
+* 46 new achievements, 117 in all: signature and coloured weapons, weapon fusion, loot boxes, skills, crowned
+  enemies, long goals for bosses and enemies, and more. What you already did counts at once where the game kept
+  count. Two of the 46 stay hidden until you have them.
+* Twelve of the new ones belong to your online account: daily and weekly quests, friends, trades, following your
+  party, bosses in someone else's game or in a group of four, and server events.
+* Unstoppable now asks for level 300 instead of 500. Maximum Power (level 999) is gone for everybody, because it
+  was practically out of reach. Whoever had it no longer has its 100 points online.
+* The achievement lists in F1 and in the controller menu write large numbers with separators. When many
+  achievements unlock at once, you get one notice instead of a long row.
+* On the website, the Achievements page marks new ones and shows how far your counters are. Your profile lists
+  the five goals you are nearest to.
+* Achievements you had already earned online are added the next time you play. Your achievement points rise
+  once because of that, so places on the leaderboard can change.
+* Story bosses count every time you defeat them, not only the first time in a story. This also goes for the
+  weekly quest Defeat bosses.
+* Trades on the website refuse signature weapons, start weapons and unidentified weapons, as the game itself
+  does.
+* Server events can do more: a better chance of each colour for weapons and armour, Mods on finds, more X-Data,
+  more EXP in a group and higher quest rewards, for all areas or only some. The notice in the field names what
+  applies.
+* The website's home page names the event that runs or comes next, and Discord posts when one starts and ends.
+* Item drops are not shuffled online for now, even when the host's randomizer has them on. They come back online
+  with a later update.

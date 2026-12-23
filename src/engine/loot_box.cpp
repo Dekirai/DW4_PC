@@ -188,6 +188,7 @@ std::optional<LootContent> loot_open(Engine& engine, int slot, std::uint32_t num
     p.boxes_opened = number + 1;
     if (content.device) p.devices.push_back(content.item);
     else p.xdata = std::min(p.xdata + content.xdata, std::max(p.xdata, kLootXdataCap));
+    engine.port_event({PortEvent::Kind::loot_opened, slot, std::int32_t(number), std::int32_t(content.shown), {}}); // observe-only
     return content;
 }
 

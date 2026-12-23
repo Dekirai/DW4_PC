@@ -96,6 +96,7 @@ struct Row {
     std::vector<float> graph; // a progress row as a line graph of these values (ms; Performance)
     float graph_full = 33.4f; // the graph's top (ms)
     InfoTone right_tone = InfoTone::dim;
+    bool dimmed = false; // an entry this machine cannot reach (an online achievement): paler words
     bool highlight = false;
     // B taken by the row (Phase D)
     std::function<void()> on_back;

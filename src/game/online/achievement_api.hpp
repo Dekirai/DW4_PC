@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace dw4::game::online::achievements {
 
@@ -62,6 +63,19 @@ struct UnlockAnswer {
     std::string ruleset;
 };
 std::optional<UnlockAnswer> parse_unlock(const HttpResponse& response);
+
+// What the server unlocked itself with a counter batch (POST /stats) or an
+// uploaded online character (PUT /online-character): the codes that became
+// true just now ("unlocked"), and how many more the account already held
+// before they existed ("caughtUp", a number only; none from an older server).
+// `ruleset`: the list the counters' unlocks went to ("standard", "randomizer";
+// empty in a character's answer, whose codes the local notices tell).
+struct ServerUnlocks {
+    std::vector<std::string> codes;
+    int caught_up = 0;
+    std::string ruleset;
+};
+ServerUnlocks parse_server_unlocks(const HttpResponse& response);
 
 // The problem's "code" ("requirement_not_met", "not_in_room", ...); empty without one.
 std::string problem_code(const HttpResponse& response);

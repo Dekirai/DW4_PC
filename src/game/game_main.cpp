@@ -21,6 +21,7 @@
 #include "texture_pack.hpp"
 #include "language.hpp"
 #include "pal_import_job.hpp"
+#include "achievement_view.hpp"
 #include "achievements.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
@@ -2455,27 +2456,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
                 step.difficulty = sys->difficulty;
                 for (int slot = 0; slot < 4; ++slot) {
-                    const auto& player = sys->players[std::size_t(slot)];
                     auto& seen = step.players[std::size_t(slot)];
-                    seen.joined = player.joined && player.stats.ready;
+                    seen = dw4::game::achievement_player(*sys, slot);
                     seen.local = online ? slot == room_slot : !net.active() || slot == net.local_slot();
-                    seen.unique = player.unique;
-                    seen.level = player.stats.level;
-                    seen.exp = player.stats.exp;
-                    seen.species = player.stats.species;
-                    seen.hp = player.hp;
-                    seen.max_hp = player.max_hp;
-                    seen.bits = player.bits;
-                    seen.bank_bits = player.bank_bits;
-                    seen.devices = int(player.devices.size());
-                    for (const auto& device : player.devices) {
-                        seen.best_rank = std::max(seen.best_rank, device.rank);
-                        seen.best_value = std::max(seen.best_value, device.value);
-                    }
-                    for (const auto& [species, reached] : player.base_isuse)
-                        if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
-                    seen.form_levels = player.base_level;
-                    seen.techniques = int(player.wazalist.size());
                 }
                 for (const auto& [card, owned] : sys->players[std::size_t(room_slot)].cards) step.cards += owned == 1 ? 1 : 0;
             }
@@ -2551,16 +2534,30 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             std::printf("[%d] online achievement %s (%s)\n", frame, unlock.def->id,
                                         dw4::game::achievement_online_kind_name(dw4::game::find_achievement_online(unlock.def->id)->kind));
             }
-            for (const auto& unlock : unlocked) {
-                if (!unlock.def) continue;
-                if (options.smoke_frames)
-                    std::printf("[%d] achievement %s%s (%s)\n", frame, unlock.def->id, unlock.randomizer ? " [randomizer]" : "", unlock.def->title);
-                if (settings.achievement_popups || options.smoke_frames)
-                    toasts.push_back({std::string(unlock.randomizer ? "Achievement unlocked (randomizer)" : "Achievement unlocked"),
-                                      std::string(unlock.def->title) + " - " + unlock.def->description,
-                                      std::chrono::steady_clock::now() + std::chrono::seconds(6)});
-            }
+            if (options.smoke_frames)
+                for (const auto& unlock : unlocked)
+                    if (unlock.def)
+                        std::printf("[%d] achievement %s%s (%s)\n", frame, unlock.def->id, unlock.randomizer ? " [randomizer]" : "", unlock.def->title);
+            // (Many at once, as after an update that adds some: one notice per list, achievement_view.hpp.)
+            if (settings.achievement_popups || options.smoke_frames)
+                for (auto& notice : dw4::game::achievement_notices(unlocked)) {
+                    if (options.smoke_frames) std::printf("[%d] achievement notice %s: %s\n", frame, notice.title.c_str(), notice.text.c_str());
+                    toasts.push_back({std::move(notice.title), std::move(notice.text), std::chrono::steady_clock::now() + std::chrono::seconds(6)});
+                }
             if (!unlocked.empty() || std::chrono::steady_clock::now() - last_profile_save > std::chrono::minutes(2)) save_profile();
+        };
+        // The online achievements the server only added now for what the
+        // account had already done (its answers to the counters and to the
+        // character's uploads name no single one of them): one line.
+        auto caught_up_notice = [&] {
+            int count = online_achievements ? online_achievements->take_caught_up() : 0;
+            if (online)
+                if (auto* character = online->character()) count += character->take_caught_up();
+            if (count <= 0) return;
+            const auto text = dw4::game::online_catch_up_notice(count);
+            std::cout << "online: " << text << '\n';
+            if (settings.achievement_popups || options.smoke_frames)
+                toasts.push_back({"Online", text, std::chrono::steady_clock::now() + std::chrono::seconds(8)});
         };
         // DW4_DEV_DUMP: the presents of a test run, counted from its start.
         std::optional<dw4::game::DevDumper> dev_dumper;
@@ -4619,10 +4616,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The online account's achievements: new unlocks as toasts, refusals in the log.
                 if (online_achievements)
                     for (auto& notice : online_achievements->take_notices()) {
-                        std::cout << "online: " << notice << '\n';
-                        if (notice.rfind("Online achievement: ", 0) == 0 && (settings.achievement_popups || options.smoke_frames))
-                            toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
+                        std::cout << "online: " << notice.text << '\n';
+                        if (notice.toast && (settings.achievement_popups || options.smoke_frames))
+                            toasts.push_back({"Online", notice.text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
                     }
+                // What the server added for deeds from before (an update's new
+                // achievements): one line for the counters and the character.
+                caught_up_notice();
                 // The loading screen's line, the connection, the leave prompt.
                 const auto overlay = session.overlay(online_now);
                 std::string line = overlay.loading;
@@ -4695,6 +4695,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // PC's leaving save stays pending in the card cache instead of overwriting that.)
                     if (session.replaced()) online->replaced();
                     online->save_on_leave(); // (the automatic save when leaving the room, SEAMLESS.md 9)
+                    caught_up_notice();
                     // (What became of that save: a refused one names its backup file.)
                     if (auto* character = online->character())
                         for (auto& notice : character->take_notices()) {
@@ -6010,12 +6011,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Achievements", nullptr, tab_flags("Achievements"))) {
-                        const auto list = dw4::game::achievement_list();
                         const auto& profile = achievements.profile();
-                        ImGui::Text("%zu of %zu unlocked", profile.unlocked.size(), list.size());
-                        if (!profile.unlocked_randomizer.empty()) {
+                        const auto all = dw4::game::achievement_count(profile);
+                        ImGui::Text("%zu of %zu unlocked", all.done, all.total);
+                        if (const auto random = dw4::game::achievement_randomizer_count(profile)) {
                             ImGui::SameLine();
-                            ImGui::TextDisabled("(randomizer runs: %zu)", profile.unlocked_randomizer.size());
+                            ImGui::TextDisabled("(randomizer runs: %zu)", random);
                         }
                         const std::int64_t minutes = dw4::game::menu_still() ? 0 : profile.stat("play_minutes");
                         ImGui::TextDisabled("In-game time %lld h %02lld min (without loading).", (long long)(minutes / 60), (long long)(minutes % 60));
@@ -6024,48 +6025,44 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::TextColored(ImVec4(1, 0.7f, 0.4f, 1), "%s", dw4::game::achievement_gate_text(last_gate));
                         ImGui::PushTextWrapPos(0.0f);
                         ImGui::TextDisabled("Offline achievements stay on %s (%s). Cheats, rebalancing and a save state loaded in "
-                                            "the running stage pause them; runs with the randomizer count separately.",
-                                            dw4::game::kThisMachine, profile_path.empty() ? "not saved" : profile_path.string().c_str());
+                                            "the running stage pause them; runs with the randomizer count separately. %s",
+                                            dw4::game::kThisMachine, profile_path.empty() ? "not saved" : profile_path.string().c_str(),
+                                            std::string(dw4::game::kOnlineAchievementAbout).c_str());
                         ImGui::PopTextWrapPos();
-                        auto day = [](std::int64_t unix_seconds) {
-                            const std::chrono::sys_days days = std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds(std::chrono::seconds(unix_seconds)));
-                            const std::chrono::year_month_day date(days);
-                            char text[16];
-                            std::snprintf(text, sizeof text, "%04d-%02u-%02u", int(date.year()), unsigned(date.month()), unsigned(date.day()));
-                            return std::string(text);
-                        };
                         for (int category = 0; category <= int(dw4::game::AchievementCategory::multiplayer); ++category) {
                             const auto cat = dw4::game::AchievementCategory(category);
-                            std::size_t total = 0, done = 0;
-                            for (const auto& def : list)
-                                if (def.category == cat) {
-                                    ++total;
-                                    done += profile.unlocked.count(def.id) ? 1 : 0;
-                                }
-                            const std::string header = std::string(dw4::game::achievement_category_name(cat)) + " (" + std::to_string(done) + "/" +
-                                                       std::to_string(total) + ")###cat" + std::to_string(category);
+                            const auto count = dw4::game::achievement_count(profile, cat);
+                            const std::string header = std::string(dw4::game::achievement_category_name(cat)) + " (" + std::to_string(count.done) + "/" +
+                                                       std::to_string(count.total) + ")###cat" + std::to_string(category);
                             if (!ImGui::CollapsingHeader(header.c_str(), dw4::game::f1_tree_flags())) continue;
+                            const auto lines = dw4::game::achievement_lines(profile, cat);
+                            // The right column takes what its widest words need ("750,000 / 1,000,000"), so no bar cuts its numbers.
+                            float right_width = 0;
+                            for (const auto& line : lines) {
+                                float width = ImGui::CalcTextSize(line.right.c_str()).x;
+                                if (!line.randomizer.empty()) width = std::max(width, ImGui::CalcTextSize(("(randomizer " + line.randomizer + ")").c_str()).x);
+                                right_width = std::max(right_width, width);
+                            }
+                            right_width += ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemInnerSpacing.x * 2.0f;
                             if (!ImGui::BeginTable(("ach" + std::to_string(category)).c_str(), 3, ImGuiTableFlags_SizingStretchProp)) continue;
-                            for (const auto& def : list) {
-                                if (def.category != cat) continue;
-                                const auto found = profile.unlocked.find(def.id);
-                                const auto random = profile.unlocked_randomizer.find(def.id);
+                            ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+                            ImGui::TableSetupColumn("text", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+                            ImGui::TableSetupColumn("state", ImGuiTableColumnFlags_WidthFixed, right_width);
+                            for (const auto& line : lines) {
                                 ImGui::TableNextRow();
                                 ImGui::TableNextColumn();
-                                if (found != profile.unlocked.end()) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1), "%s", def.title);
-                                else ImGui::TextDisabled("%s", def.title);
+                                ImGui::PushStyleColor(ImGuiCol_Text, line.unlocked ? ImVec4(1.0f, 0.85f, 0.3f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                                ImGui::TextWrapped("%s", line.title.c_str());
+                                ImGui::PopStyleColor();
                                 ImGui::TableNextColumn();
-                                ImGui::TextWrapped("%s", def.description);
+                                if (line.online) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                                ImGui::TextWrapped("%s", line.text.c_str());
+                                if (line.online) ImGui::PopStyleColor();
                                 ImGui::TableNextColumn();
-                                if (found != profile.unlocked.end()) ImGui::Text("%s", day(found->second).c_str());
-                                else if (def.stat && def.goal > 0)
-                                    ImGui::ProgressBar(float(std::min<std::int64_t>(profile.stat(def.stat), def.goal)) / float(def.goal), ImVec2(-1, 0),
-                                                       (std::to_string(std::min<std::int64_t>(profile.stat(def.stat), def.goal)) + " / " + std::to_string(def.goal)).c_str());
-                                else ImGui::TextDisabled("-");
-                                if (random != profile.unlocked_randomizer.end()) {
-                                    ImGui::SameLine();
-                                    ImGui::TextDisabled("(randomizer %s)", day(random->second).c_str());
-                                }
+                                if (line.progress >= 0) ImGui::ProgressBar(line.progress, ImVec2(-1, 0), line.right.c_str());
+                                else if (line.unlocked) ImGui::TextUnformatted(line.right.c_str());
+                                else ImGui::TextDisabled("%s", line.right.c_str());
+                                if (!line.randomizer.empty()) ImGui::TextDisabled("(randomizer %s)", line.randomizer.c_str());
                             }
                             ImGui::EndTable();
                         }
