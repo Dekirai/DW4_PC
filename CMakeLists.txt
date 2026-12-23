@@ -435,7 +435,7 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
   # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)
@@ -548,6 +548,12 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The AFK mark's clock (idle_tracker.hpp): what counts as input, from made-up SDL events and controller
+    # states (no device, no window), its dead zone against gamepad_input's.
+    add_executable(dw4_idle_tracker_tests tests/idle_tracker_tests.cpp src/game/idle_tracker.cpp src/game/controls.cpp
+      src/game/settings.cpp src/game/graphics_options.cpp)
+    target_link_libraries(dw4_idle_tracker_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME idle_tracker COMMAND dw4_idle_tracker_tests)
     # The PAL import's host side (pal_import_job.cpp, docs/L10N_PS2.md 8): a UTF-8 path with an umlaut opens
     # through SDL, a folder is named, the outcome's sentence (no disc needed).
     add_executable(dw4_pal_import_job_tests tests/pal_import_job_tests.cpp src/game/pal_import_job.cpp)

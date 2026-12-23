@@ -26,6 +26,7 @@
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
+#include "idle_tracker.hpp"
 #include "ghost_figures.hpp"
 #include "event_notice.hpp"
 #include "folder_notice.hpp"
@@ -2185,7 +2186,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Overhead name tags (settings.ini [hud]; test runs: DW4_LABELS=
         // auto|all|others|off, others: auto without the own tag; settings: as
         // settings.ini says; DW4_TRACE_LABELS=N prints their screen positions
-        // every N frames, without a window too).
+        // and the AFK marks every N frames, without a window too).
         auto& labels = view.labels;
         // Ghost figures (ghost_figures.hpp, SEAMLESS.md 12): the other room
         // members in this hub stage as their Digimon, from their presence;
@@ -3410,6 +3411,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         load_timing.started ? (long long)(load_timing.started - load_timing.begin) : -1LL, control.c_str(),
                         load_timing.total_ms, load_timing.longest_ms);
         };
+        // Release 0.3.0, the AFK mark (idle_tracker.hpp): how long this
+        // machine's player gave no input in a world session.
+        // DW4_AFK_SECONDS=N (development builds, the scenarios of
+        // tools/online_test): away after N seconds instead of five minutes.
+        dw4::game::IdleTracker idle{[]() -> double {
+#ifdef DW4_ONLINE_DEV
+            if (const char* text = std::getenv("DW4_AFK_SECONDS"); text && *text) return std::atof(text);
+#endif
+            return dw4::game::IdleTracker::kAwayAfter;
+        }()};
+        idle.start(steady_seconds()); // (a session of the command line runs already)
         while (running) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
@@ -3458,7 +3470,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the last frame's: a field active there takes this pass's keys.)
             const bool field_typing = (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || dw4::game::screen2_typing();
             const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
+            if (!online) idle.start(steady_seconds());
             while (SDL_PollEvent(&event)) {
+                if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
                     continue;
                 // A binding being edited, ImGui, quit, the window size,
@@ -3486,6 +3500,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (field_typed && !field_typing) view.pad_latch = true;
             field_typed = field_typing;
             if (online) online->session().set_chat_global(settings.chat_global);
+            // The AFK mark: what is held on this machine's devices, whoever has
+            // the input (the game, the F1 menu, the chat, a field).
+            if (online) {
+                const double now_s = steady_seconds();
+                int key_count = 0;
+                const bool* keys = SDL_GetKeyboardState(&key_count);
+                idle.held(keys, key_count, SDL_GetMouseState(nullptr, nullptr), now_s);
+                for (SDL_Gamepad* pad : view.gamepads) idle.pad(dw4::game::read_pad(pad, view.family_of(pad)), now_s);
+                idle.second_screen_touch(dw4::game::screen2_seconds_since_touch(), now_s);
+                idle.chat_lines(online->session().chat_lines_sent(), now_s);
+            }
             if (view.quit_requested) running = false;
             // Back from the background (Android; the loop stood in
             // SDL_PollEvent): the game goes on where it stopped, without
@@ -3733,6 +3758,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the sealed ticks at the server's pace; parked or catching up:
             // none).
             if (online) {
+                // The AFK mark: everybody hears of a change with this pass
+                // (PRESENCE2's away flag; presentation only).
+                if (const double now_s = steady_seconds(); idle.away(now_s) != online->session().away()) {
+                    const bool away = idle.away(now_s);
+                    online->session().set_away(away);
+                    if (away) std::printf("online: away (no input for %d s)\n", int(idle.idle_seconds(now_s)));
+                    else std::printf("online: back (%s)\n", idle.last() ? dw4::game::idle_input_name(*idle.last()) : "start");
+                    std::fflush(stdout);
+                }
                 online->pass(steady_seconds());
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
@@ -4220,6 +4254,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (const auto stick = scripted.stick(frame, int(i))) pads[i].left = *stick;
                     if (const auto stick = scripted.stick(frame, int(i), true)) pads[i].right = *stick;
                 }
+                // (The AFK mark in a test run: its scripts are the player, and
+                // what they press or push is that player's controller.)
+                if (options.smoke_frames && online && !driven &&
+                    (pads[0].buttons || pads[0].left.x != 0 || pads[0].left.y != 0 || pads[0].right.x != 0 || pads[0].right.y != 0))
+                    idle.input(dw4::game::IdleInput::pad, steady_seconds());
                 if (net.active()) {
                     // This machine's controller plays its slot; the others
                     // come from the session.
@@ -4675,16 +4714,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::vector<dw4::game::OverheadLabels::RemotePlayer> remote;
                 for (const auto& tag : present_remote)
                     remote.push_back({tag.member, tag.name, tag.stage, {tag.x, tag.y, tag.z}, tag.species, tag.level, tag.hp, tag.max_hp, tag.mp,
-                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member))});
+                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member)), tag.away});
                 labels.set_remote_players(std::move(remote));
                 // Release 0.2.6 (owner decision 19.12): the members in this engine's slots by their account
                 // names and relation colours, as chat, the party page and the player card name them.
                 std::array<dw4::game::SlotMember, 4> slot_members;
                 for (int s = 0; s < 4; ++s)
                     if (const auto member = session.slot_member(s))
-                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member)};
+                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member), session.member_away(*member)};
                 labels.set_slot_members(slot_members);
                 labels.set_own_name(session.own_name()); // (the own tag: this account, whatever the slots say)
+                labels.set_own_away(session.away());     // (the own AFK mark: this machine's devices, not the relay's word)
                 // The audio device follows the simulation's pace (6.4).
                 if (audio) {
                     const float ratio = float(session.audio_ratio());
@@ -4714,6 +4754,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     labels.set_remote_players({});
                     labels.set_slot_members(std::nullopt);
                     labels.set_own_name({});
+                    labels.set_own_away(false);
                     present_remote.clear();
                     ghosts.clear();
                     if (lobby) lobby->session_ended(reason);
@@ -4891,6 +4932,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!online) { // (offline couch co-op and LAN: the saves' names)
                 labels.set_slot_members(std::nullopt);
                 labels.set_own_name({});
+                labels.set_own_away(false);
             }
             if (steps > 0 && (label_rule().mode != dw4::game::LabelMode::off || trace_labels)) labels.capture(engine, own_slot());
             if (discord) {
@@ -4921,21 +4963,28 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 view.wide_height = float(screen_height);
                 view.widen = wide ? (float(screen_width) / float(screen_height)) / (float(width) / float(height)) : 1.0f;
                 view.window_height = float(height);
-                const bool hidden = dw4::game::OverheadLabels::hidden(engine);
+                // (A window open here hides the tags, not the own AFK mark:
+                // tag_shown and mark_shown, as draw_overhead_labels.)
+                const bool hidden = dw4::game::OverheadLabels::hidden(engine, false);
+                auto rule = label_rule();
+                rule.window = dw4::game::OverheadLabels::window_open(engine);
                 for (const auto& label : labels.current()) {
                     const auto point = dw4::game::project_label(label.head, view);
-                    const bool shown = !hidden && (label.hp > 0 || label.capsule) && point && dw4::game::label_visible(label_rule(), label.own, labels.players());
-                    std::printf("[%d] label slot=%d%s '%s'%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
+                    const bool shown = !hidden && point && dw4::game::tag_shown(rule, label, labels.players());
+                    const bool marked = !hidden && point && dw4::game::mark_shown(rule, label);
+                    std::printf("[%d] label slot=%d%s '%s'%s%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
                                 label.slot, label.capsule ? " capsule" : "", label.name.c_str(),
-                                label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x,
-                                label.head.y, label.head.z, label.head.y - label.feet.y);
+                                label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.away ? " away" : "",
+                                label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x, label.head.y, label.head.z,
+                                label.head.y - label.feet.y);
                     const auto feet = dw4::game::project_label(label.feet, view, 1.0f);
                     if (point)
-                        std::printf("screen=(%.1f, %.1f) feet=(%.1f, %.1f) distance %.0f alpha %.2f%s%s\n", point->x, point->y,
+                        std::printf("screen=(%.1f, %.1f) feet=(%.1f, %.1f) distance %.0f alpha %.2f%s%s%s\n", point->x, point->y,
                                     feet ? feet->x : -1.0f, feet ? feet->y : -1.0f, point->distance, dw4::game::label_fade(point->distance),
-                                    shown ? "" : " (hidden)", traced_occlusion.contains(label.key) ? " (behind the scene)" : "");
+                                    shown ? "" : " (hidden)", traced_occlusion.contains(label.key) ? " (behind the scene)" : "",
+                                    marked ? " (mark)" : "");
                     else
-                        std::printf("off screen%s\n", hidden ? " (hidden)" : "");
+                        std::printf("off screen%s\n", hidden || rule.window ? " (hidden)" : "");
                 }
             }
             // (Every stage load, also of the same stage: the texture cache is

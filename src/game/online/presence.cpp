@@ -139,6 +139,7 @@ std::vector<RemoteSample> PresenceTracks::sample(double now) const {
         s.clip = motion.clip;
         s.loop = (motion.flags & wire::Presence::loop) != 0;
         s.busy = (last.presence.flags & wire::Presence::busy) != 0;
+        s.away = (last.presence.flags & wire::Presence::away) != 0;
         s.weapon = last.presence.weapon;
         s.speed = a != b && b->sent > a->sent ? distance(a->presence, b->presence) / float(b->sent - a->sent) : 0.0f;
         s.segment = (t >= 1.0 ? b : a)->segment;

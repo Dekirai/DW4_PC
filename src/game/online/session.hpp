@@ -352,6 +352,16 @@ public:
     // it as this member's MEMBER_INFO). It needs no slot: slot_member speaks
     // for the other slots, which name_slots checks.
     const std::string& own_name() const { return config_.own_name; }
+    // Release 0.3.0, the AFK mark (presentation only). This machine's player
+    // gave no input for five minutes (IdleTracker; the loop sets it every
+    // pass before poll): PRESENCE2's away flag, sent at once when it changes.
+    void set_away(bool away) { away_ = away; }
+    bool away() const { return away_; }
+    // Whether another member of the own instance is away, as the newest
+    // INSTANCE_INFO says (for the members in this engine's slots, whose
+    // PRESENCE never comes; the others' is RemoteSample::away). Never the own
+    // member: that is away(), which the relay's answer would trail.
+    bool member_away(std::uint32_t member) const { return away_members_.contains(member); }
     // Round I1a: the own instance as the relay last described it
     // (INSTANCE_INFO; wid 0 = home), and the instance this engine is in
     // (BARRIER_OK's wid; 0 = home).
@@ -463,6 +473,9 @@ public:
     // "Not sent." after kChatAnswerSeconds without one), the WORLD_NOTICE
     // toasts as system lines, the client's own refusals.
     const chat::Log& chat_log() const { return chat_log_; }
+    // Counts the lines sent from this machine (it starts anywhere, only a
+    // change says something): input for the AFK mark (IdleTracker).
+    std::uint32_t chat_lines_sent() const { return chat_req_; }
     chat::Context chat_context() const;
     // [chat] global (Addendum G): off refuses /g and drops arriving Global
     // lines on this machine (the app sets it every frame).
@@ -840,7 +853,8 @@ private:
     // keeps PRESENCE2's step clock. hide_presence: an empty stage at once when
     // the last one sent showed the member (it leaves its stage: a departure,
     // a barrier, a load), so the others' tag and figure go now instead of
-    // when the last one turns stale.
+    // when the last one turns stale; and again when the away flag changes
+    // while the member is hidden.
     void send_presence(double now);
     void hide_presence(double now);
     void depart(double now);
@@ -1026,6 +1040,10 @@ private:
     PaceController pace_;
     double held_present_ = 0; // present_accumulator's last value (held while no step runs)
     std::set<std::uint32_t> lagging_members_;
+    // The AFK mark: this machine's player, what the last PRESENCE2 that went
+    // out said of it, and INSTANCE_INFO's away members.
+    bool away_ = false, away_told_ = false;
+    std::set<std::uint32_t> away_members_;
     // Round I1a: the world (19.18). The instance this engine is in (BARRIER_OK),
     // its host, how this member came into it (the toast waits for
     // INSTANCE_INFO), the relay's description of it, the members' flags.

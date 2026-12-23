@@ -982,6 +982,12 @@ The lines at the bottom of the screen that name another player of your group
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
 use the same names. Couch co-op and LAN show the names of the saves.
 
+Online an animated *zzZ* floats over the tag of a player who has given no input
+for five minutes, on the own screen and on everybody else's, until the first
+input (controller, keyboard, mouse, touch or a chat line); it shows also while
+that player has a window open and over your own Digimon with *My own name tag*
+off, but never with *Name tags* off.
+
 ## Discord Rich Presence
 
 With the Discord desktop app running, Discord shows what you play:

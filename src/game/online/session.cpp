@@ -540,6 +540,8 @@ void Session::poll(double now) {
             send_story(now, false);
         }
         send_presence(now);
+    } else if (connected() && (!presence_sent_ || presence_sent_->stage.empty())) {
+        hide_presence(now); // (at a barrier, joining: hidden already; whether it is away is still told)
     }
     if (test_stall_phase_ == 1) {
         // DW4_ONLINE_TEST_BARRIER_STALL (development builds, W4bs): the whole pass stalls
@@ -572,7 +574,8 @@ void Session::send_presence(double now) {
     if (departing_ && (engine_.load_serial() != departing_serial_ || now - departing_at_ > kDepartingLimit)) departing_ = false;
     const auto facts = engine_.presence(slot_);
     if (!facts.in_stage) {
-        // Loading, a title screen: the member left the stage it showed (once).
+        // Loading, a title screen, a defeated player's capsule: the member
+        // left the stage it showed (told once, and whether it is away).
         hide_presence(now);
         presence_at_ = now;
         return;
@@ -611,7 +614,8 @@ void Session::send_presence(double now) {
 #endif
     p.version = w::kPresenceVersion;
     p.clip = wire_name(facts.clip, w::kMaxClip);
-    p.flags = std::uint8_t((facts.clip_loops ? w::Presence::loop : 0) | (facts.busy ? w::Presence::busy : 0));
+    p.flags = std::uint8_t((facts.clip_loops ? w::Presence::loop : 0) | (facts.busy ? w::Presence::busy : 0) |
+                           (away_ ? w::Presence::away : 0));
     p.warp = warp_;
     p.weapon = wire_name(facts.weapon, w::kMaxWeapon);
     // (The clock is compared below without it.)
@@ -629,10 +633,19 @@ void Session::send_presence(double now) {
 void Session::hide_presence(double now) {
     // The last one sent at once with an empty stage: the hub sends it to the
     // members still in the stage it showed (its "left" path), whose tag and
-    // figure of this member fade out now.
-    if (!presence_sent_ || presence_sent_->stage.empty()) return;
-    auto p = *presence_sent_;
+    // figure of this member fade out now. Once hidden, again only when the
+    // AFK mark begins or ends: the relay goes on telling the own stage group
+    // what it heard last (away_told_, also over a reconnect, which forgets
+    // the last one sent).
+    const bool shows = presence_sent_ && !presence_sent_->stage.empty();
+    const bool news = presence_v2_ && connected() && away_told_ != away_;
+    if (!shows && !news) return;
+    auto p = presence_sent_.value_or(w::Presence{});
     p.stage.clear();
+    if (presence_v2_) {
+        p.version = w::kPresenceVersion;
+        p.flags = std::uint8_t((p.flags & ~w::Presence::away) | (away_ ? w::Presence::away : 0));
+    }
     transmit(std::move(p), now);
 }
 
@@ -661,6 +674,7 @@ void Session::transmit(w::Presence p, double now) {
         if (presence_sent_ && presence_sent_->version != 0 && std::int32_t(p.sent_ms - presence_sent_->sent_ms) <= 0)
             p.sent_ms = presence_sent_->sent_ms + 1;
         send(w::Type::presence2, w::encode_presence2(p, false));
+        if (connected()) away_told_ = (p.flags & w::Presence::away) != 0; // (playing on alone without a link: not told)
     }
     presence_sent_ = std::move(p);
 }
@@ -857,6 +871,16 @@ void Session::handle(const w::Frame& frame, double now) {
         lagging_members_.clear();
         for (const auto& x : m.members)
             if (x.flags & w::InstanceMember::lagging) lagging_members_.insert(x.member);
+        // (Release 0.3.0, the AFK mark: the others' away flags. The own row is
+        // left out: this machine knows it first, away().)
+        std::set<std::uint32_t> away;
+        for (const auto& x : m.members) {
+            if (x.member == member_id_) continue;
+            const bool now_away = (x.flags & w::InstanceMember::away) != 0;
+            if (now_away) away.insert(x.member);
+            if (now_away != away_members_.contains(x.member)) trace("member %s member=%u", now_away ? "away" : "back", unsigned(x.member));
+        }
+        away_members_ = std::move(away);
         if (m.wid != 0 && m.host) host_ = m.host;
         // (A new instance: an earlier one's end says nothing about its members.)
         if (!instance_ || instance_->wid != m.wid) ended_by_ = 0;
@@ -1284,6 +1308,7 @@ void Session::on_world_notice_toasts(const w::WorldNotice& m) {
         remote_.erase(m.member);
         tracks_.forget(m.member);
         lagging_members_.erase(m.member);
+        away_members_.erase(m.member);
         break;
     case w::NoticeKind::went_to:
         // (With the floor, as the go-along texts: "Kim went to Sand Labyrinth
