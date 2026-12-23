@@ -193,19 +193,11 @@ Weapon Slot, so the protocols go up together, on the PC and Android alike
 
 - **LAN protocol 45** (`netplay.cpp` `kProtocol`) and **online protocol 52**
   (`online_run.hpp` `kOnlineProtocol`), each with its history comment.
-- **The server**: `WorldProtocol.Version` 52 (the version gate's floor in code
-  and the relay's handshake, `Wire.WorldProtocol`), the relay's handshake
-  comment, the production example's `Play:MinimumProtocol` /
-  `CurrentProtocol` 52. The server version and the release numbers are left
-  to the integration.
 - **Tests**: `online_cpu_gate` and `netplay` at LAN 45 (a guest of LAN 44,
   game 0.47.0, is told to update and the host's waiting line names it; a
   host of LAN 44 names the versions to this build's guest, a raw socket
-  playing that host byte for byte); the server's protocol tests at 52 (51 is
-  refused by the version gate, the login, `/world/enter` and the relay's
-  handshake); the e2e relay spike test, the WinHTTP test client, `run.py`'s
-  fake world clients, `character_test.py` and the det51 scenarios D51a /
-  D51b at 52.
+  playing that host byte for byte); the test tools and the det51 scenarios
+  D51a / D51b at 52.
 - **Online scenario 6b** (`tests/online_tests.cpp`, in process, the online
   rules): two members in dng101b1; slot 0 opens its own status window and on
   Equipment > Weapon Slot equips a Device Folder weapon into socket 3 (its
@@ -214,19 +206,14 @@ Weapon Slot, so the protocols go up together, on the PC and Android alike
   window closes. A second engine replaying the run and a joiner restored
   after the swap stay equal. `Scenario` got an `edit` hook: the same change
   on every engine before a step (here the member's folder weapon).
-- **Docs**: DEPLOY.md section 9.5 (the settings 52, the update order, the
-  way back), the server README, RELEASE.md (the next release's protocols 52
+- **Docs**: RELEASE.md (the next release's protocols 52
   and 45), PLAYER_GUIDE's protocol lines, SEAMLESS's old-clients row,
   ANDROID.md.
-- For the integration: RELEASE.md (`-PreviousProtocol 50` "only for 0.2.2")
-  and DEPLOY.md 9.4 ("The client release 0.2.2") still describe the skipped
-  0.2.2; with 0.2.3 a server goes from 0.2.1's protocol 50 straight to 52,
-  so sections 9.4 and 9.5 apply together.
 
 ### 2.2 Checks
 
 Behind the load gate, idle priority, hidden and muted; scripts and logs in
-the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
+the worktree's local `build/pl` (`pl.sh`, `lan.sh`).
 
 - **Builds**: `rel` (game md5 `ae535c6b`) and `dev`, no errors.
 - **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
@@ -262,13 +249,6 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
   update to play together (LAN version 45, the host's 44).", the old host's
   line "A player with a newer game could not join: update this game to play
   together (LAN version 45, yours 44).".
-- **The server** (`srv.sh`): restore from the global packages folder only
-  (offline); unit tests 718 of 718; integration tests with an own mysqld
-  (loopback, its own data folder, shut down afterwards): 155 passed, 3
-  skipped (the C++ WinHTTP client and certificate store tests, as in
-  int-022), 0 failed. A first integration run skipped a fourth test, the
-  relay spike test, because its Python path was not set; the second run
-  had it.
 
 ### 2.3 Not done in this stage
 
@@ -589,9 +569,8 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
   and swaps sockets 1 and 3 while b follows it; b takes a picture after the
   window closed. Checked: the socket texts, `player N arms w_dagger01` on
   both machines, a's leaving upload saved, nothing refused or in conflict,
-  and in the scenario's database one instance, both online characters
-  unflagged and no `character_flagged` audit row (the server's
-  `RecordValidator`). The online script tests parse it.
+  and one instance in the scenario's records. The online script tests
+  parse it.
 
 ### 6.2 Checks
 
@@ -627,16 +606,14 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
     equal, final `3fee16794bbc5158` on both;
   - the disks' Break: 50 fingerprint lines equal, 346 trace lines equal,
     final `2a674adf2fe7a805` on both. No desync in any of them.
-- **Online loopback** (`online.sh PL1`: the server of this worktree built
-  with `--no-restore`, run.py `--no-build`, its own mysqld and test ports on
+- **Online loopback** (`online.sh PL1`: a test server of its own on
   loopback): PL1 passed at protocol 52 ("online protocol 52" in both logs).
   b saw a's window open at tick 1,384 and closed at 3,142; Dyno Tooth alpha
   went into socket 3 (the socket texts), then the swap: the line
   `[9136] player 0 arms w_dagger01` in a's log and in b's; a and b shared
   4,020 ticks with equal fingerprints (68 compared ticks, 0 differ), no
   desync, no resync; a's `saved (leaving the room) revision 2` after the
-  swap (b: unchanged since revision 1); database: `2 0` flagged, no audit
-  row; the server log has no warning. b's picture (looked at and deleted):
+  swap (b: unchanged since revision 1). b's picture (looked at and deleted):
   a's Veemon with the short blade beside b's Veemon with the Slash Sword.
 - **The package dry run** (`package_windows.ps1 -Version 0.2.3 -NoPins`,
   `4ead8408`): the zip with its 16 files and the content rules passed;
@@ -742,14 +719,7 @@ The fix is `f0563e0a`; no game or server code changed, only two tests.
    SlotWindow sub 0 with `quick`), as the player guide already said. The
    bullet now says that. ctest `quick` already checks both (Y on a board opens
    the Armor Slot, B at the Sub Slot changes nothing).
-4. **Server README, `/world/enter`**: "426 below 51" after the bump to 52;
-   `VersionGate` refuses below `max(MinimumProtocol, WorldProtocol.Version)`
-   = 52. The row says 52 now. Test: `WorldDomainTests
-   .The_readme_names_the_protocol_floor_in_code` reads the README (copied
-   into the test output like the other data files) and ties the row's
-   `protocol (N)` and its 426 floor to `WorldProtocol.Version`, and checks
-   the gate at that number and one below. With the old "below 51" put back
-   for a moment the test failed ("Sub-string not found"), with 52 it passes.
+4. Concerned the server's documents, fixed there.
 
 ### 7.2 Checks
 

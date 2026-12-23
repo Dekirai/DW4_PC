@@ -1,7 +1,7 @@
 # Round remove-DO (Data Overflow removed): notes
 
-Branch `remove-data-overflow` from main c26a1f2c (release 0.2.2: game 0.47.0, online protocol 51, LAN protocol 44,
-server schema 14). The owner's decision (2 December 2026): Data Overflow, the port's own survival mode (not in the
+Branch `remove-data-overflow` from main c26a1f2c (release 0.2.2: game 0.47.0, online protocol 51, LAN protocol
+44). The owner's decision (2 December 2026): Data Overflow, the port's own survival mode (not in the
 original game; rounds O1a, O1b and DO balance), is discarded completely and removed. Its planned progression work
 is discarded too; its branches and drafts are not touched by this round (the owner decides about them separately).
 
@@ -67,12 +67,9 @@ is discarded too; its branches and drafts are not touched by this round (the own
   other value (TickStateError: CHECKPOINT_BAD and the classic join, a path 0.2.2 data never takes). STATEHASH and
   STATE_DATA stay byte for byte those of 0.2.2, so mixed rooms of 0.2.2 and this build stay compatible. The padding
   goes with the next layout or protocol bump (comment at `kTickLayout`).
-- **Server**: untouched (DW4Online has no Data Overflow part: no table, migration, endpoint, page, achievement or
-  board). Schema 14, `Play:MinimumProtocol` / `CurrentProtocol` 51 and `MinimumClientVersion` stay; no server
-  release, no migration, nothing dropped or deleted.
-- Option B (drop the bytes now) would need tick layout 3, online protocol 52, the server's
-  `WorldProtocol.Version` 52, `Play:MinimumProtocol` / `CurrentProtocol` 52, a server release before the client and
-  an update for every 0.2.2 player; LAN would stay 44.
+- **Server**: untouched, it has no Data Overflow part.
+- Option B (drop the bytes now) would need tick layout 3, online protocol 52 and an update for every 0.2.2 player;
+  LAN would stay 44.
 
 ## 4. Players' files
 

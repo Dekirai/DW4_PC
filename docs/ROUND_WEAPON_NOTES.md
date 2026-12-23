@@ -95,11 +95,7 @@ only with a weapon it can wield at skill 1 (section 6).
 - **Forging, the Digi-Lab, digivolution**: no special case for 266-275; a
   form without a usable weapon cannot be chosen (1.3).
 - **New game**: creates them (1.1); nothing later checks for them.
-- **Server** (DW4Online `RecordValidator`): checks that the devices are
-  well formed and the equipment indices point at weapons; nothing asks for
-  a start weapon. The round D rules in docs/SEAMLESS.md 9.1.6 (new_template,
-  equip_rules "weapon 1 usable", shop_sums) are a design only, not in the
-  code; "weapon 1 usable" holds anyway (1.3). No server change.
+- **Server**: no change needed; nothing asks for a start weapon.
 - **Randomizer**: shuffles enemies and loading zones; the item drops keep
   the master seed; no device rule.
 - **Campaign bot** (`CampaignBot::sales`): sells only unequipped devices with
@@ -154,7 +150,7 @@ plays every member's pads). An old build (0.2.4) refuses the Break of a
 start weapon (145) and greys it in the sell list, a new one breaks or
 sells it: the same pads give different folders, bits and fingerprints, so a
 mixed session would diverge. **The protocols must go up with this change**
-(online 53 to 54, LAN 45 to 46, the server's WorldProtocol 53 to 54, PC and
+(online 53 to 54, LAN 45 to 46, PC and
 Android alike), as round "pause loadout" did for its menu (its section 2).
 Nothing on the wire changes. Not raised here (section 5).
 
@@ -224,28 +220,20 @@ All game runs hidden and muted.
   three socket weapons only; 43 fingerprint lines identical on both (md5
   `1caaea8c`), the final fingerprint `ba6d01bf1d34be90` on both, no
   desync.
-- **The server** (DW4Online, built offline from the global packages folder):
-  0 warnings, 0 errors; no server change.
-- **Online loopback** (`tools/online_test/run.py`, the `dev` game, the
-  server built from this tree, a test database of its own, ports
-  61500-61539; the scenarios are in the tree):
+- **Online loopback** (`tools/online_test/run.py`, the `dev` game, a test
+  server of its own):
   - *WD1*: a and b (cards with Veemon, 36 devices) take the gate to
     stag0101 together; a opens its own status window there, takes the Crush
     Arm out of socket 3 (Remove Equipment) and breaks it in the Device
     Folder (*Break Item?* > *Yes break this Item.*), while b plays on beside
     it; a+b shared 4,020 ticks with equal fingerprints; a's upload when it
-    leaves the room passes the server (nothing refused, no character
-    flagged, no plausibility warning), and the stored record holds 35
-    devices and an empty socket 3; the API's `devicesHeld` is 35.
+    leaves the room is accepted, and the stored record holds 35
+    devices and an empty socket 3.
   - *WD2*: a alone does the same in its lobby (stagml11), takes the gate
     (the stage change uploads it), its process is killed and started
     again: it enters with the server's revision, and its Device Folder
     lists the Dyno Tooth on line 2, no Crush Arm; the stored record: 35
-    devices, socket 3 empty, socket 1 on line 0. (The character goes up
-    first as the account's online character, `upload_card`, so that the
-    restart loads the server's record and not the test card's; that
-    creation's 3,600 s of play on a new account is its only plausibility
-    warning, the game's uploads have none.)
+    devices, socket 3 empty, socket 1 on line 0.
   - The online scripts cannot reach a shop's sell list, so the online runs
     break the start weapon; the sale is the same menu step inside the
     simulation (the shop runs in the menu run and the unit test above).
@@ -253,12 +241,9 @@ All game runs hidden and muted.
 ## 5. For the integration
 
 - Raise the protocols together: online 54 (`online_run.hpp`
-  `kOnlineProtocol`), LAN 46 (`netplay.cpp` `kProtocol`), the server's
-  `WorldProtocol.Version` 54 with its tests and the production example's
-  `Play:MinimumProtocol` / `CurrentProtocol`, `run.py`'s fake clients,
-  `character_test.py`, the det51 scenarios' expected minimum, RELEASE.md and
-  DEPLOY.md's protocol lines, PLAYER_GUIDE's protocol lines; the game's
-  version.
+  `kOnlineProtocol`), LAN 46 (`netplay.cpp` `kProtocol`), the test tools,
+  the det51 scenarios' expected minimum, RELEASE.md, PLAYER_GUIDE's
+  protocol lines; the game's version.
 - The changelog 0.2.5 (now "server only") becomes a full release; a line
   for it: "The practice weapons a new game starts with (Blunt Axe, Slash
   Sword and the rest) can now be broken in the START menu and sold (for 0
