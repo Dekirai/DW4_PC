@@ -18,6 +18,7 @@ test-run switches and the online server. Players find their guide in
 - [Feature notes and test switches](#feature-notes-and-test-switches)
 - [Online development](#online-development)
 - [Online server (DW4Online)](#online-server-dw4online)
+- [The contract with the server](#the-contract-with-the-server)
 - [Release builds and the server pins](#release-builds-and-the-server-pins)
 - [Release packages](#release-packages)
 - [Further documentation](#further-documentation)
@@ -1002,6 +1003,45 @@ end-to-end tests `scripts\e2e.ps1`. Building, configuration, the deployment
 kit for a Windows server (Windows service, TLS, backups, updates) and the API
 are described in [server/DW4Online/README.md](../server/DW4Online/README.md)
 and [server/DW4Online/deploy/DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md).
+
+## The contract with the server
+
+What the game and its server must agree on is in `data/online`, and the game
+has the originals. `data/online/contract.sha256` is the manifest: every shared
+file with its SHA-256; the first 12 digits of its own SHA-256 are the
+contract's id. The server's side works on the same bytes. Not shared:
+`session_values.txt` (the game's own) and `stage_graph.json` (the server's own).
+
+- `wire.json`: `kOnlineProtocol` and the lowest protocol the relay admits, the
+  message types, limits, reserved user names, the settings hash and the golden
+  bytes of every message. ctest `online_wire` holds the game's code to it, the
+  server's `WireGoldenTests` the relay's; a vector only one side knows fails.
+- `achievements.json`, `areas.json`, `chat_charset.txt`, `record_golden.json`,
+  `spawn_monsters.txt`, `staff_golden.txt`, `story_golden.json` and
+  `story_sets.json`: tables and golden vectors, each with a test on both sides
+  (`staff_golden.txt`: ctest `staff_golden`, with the game data).
+
+After a change on purpose, in this order:
+
+```bat
+rem 1. The changed file: for wire.json (its "minimum" and "refused" by hand),
+build\Release\dw4_online_wire_tests.exe --write data\online\wire.json
+rem    for the achievements,
+build\Release\dw4_achievements_tests.exe --export data\online\achievements.json
+rem    for the staff tools' effects on a character (GAME: the extracted disc).
+build\Release\dw4_staff_golden_tests.exe --write GAME
+rem 2. The manifest.
+cmake -DWRITE=1 -P tests/contract_check.cmake
+rem 3. The server's side, until its tests are green again.
+```
+
+ctest `contract` is red while a file is not the one the manifest names.
+`contract_peer` compares the manifest with the server's checkout that
+`DW4_SERVER_DIR` names and is skipped without it; with `DW4_CONTRACT_STRICT=1`
+(a release) a missing or different one is an error. The server's `ContractTests`
+do the same the other way round with `DW4_GAME_DIR`. The files have LF line ends
+in every checkout (`.gitattributes`). After a merge conflict in `wire.json` or
+the manifest take either side and write both anew.
 
 ## Release builds and the server pins
 

@@ -354,6 +354,11 @@ if(BUILD_TESTING)
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   # (online_wire: the numbers and golden bytes of data/online/wire.json, which the server's tests read too.)
   target_compile_definitions(dw4_online_wire_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The files of data/online shared with the server are the manifest's, and the server's checkout has the same manifest
+  # (docs/DEVELOPMENT.md "The contract with the server"; the second one is skipped without DW4_SERVER_DIR).
+  add_test(NAME contract COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/contract_check.cmake)
+  add_test(NAME contract_peer COMMAND ${CMAKE_COMMAND} -DPEER=1 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/contract_check.cmake)
+  set_tests_properties(contract_peer PROPERTIES SKIP_REGULAR_EXPRESSION "contract_peer: skipped")
   # The online chat's client rules (release 0.2.6): the character list against the relay's file, the parser and labels,
   # Tab, the log ring, the system lines' texts.
   add_executable(dw4_chat_tests tests/chat_tests.cpp)
