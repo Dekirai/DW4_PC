@@ -1128,18 +1128,23 @@ local co-op have no such rule.
 
 - **Only your strength in the fight changes.** Your own level, EXP, skills,
   techniques, items and X-Data boosts are not touched and are what is saved.
-  EXP, skill gains, Bits, items, quests and achievements count for your own
-  level as always. HP and MP keep their share: 60% stays 60%.
+  EXP, skill gains, quests and achievements count for your own level as always,
+  and what you pick up is yours. HP and MP keep their share: 60% stays 60%.
+- **How good finds are and how many Bits a pickup gives** follows the level
+  player 1 plays at. Alone on a floor you are player 1, so there it is your
+  lowered level.
 - **Where you see it.** The arrival text names the level you play at ("You play
   at level 33 here. Your own level 300 and your items stay yours."). The HUD
   shows that level and "Own LV: 300" under it, name tags show "Lv 33 (300)", and
-  a line under the START menu says it again. The menu's values and technique
-  names are the lowered ones: a technique can have the name of a lower rank.
-- **Items count up to the host's level for every guest,** also for one who is
-  not above it: the +value of weapon, Core and Board, Mods, X-Data boosts and
-  the grades of Core and Board. The START menu says so when one of yours counts
-  less. The colours of the equipment preview are right for the fight here; at
-  home another weapon can be the stronger one.
+  a line under the START menu says it again. The menu's level, values and
+  technique names are the lowered ones: a technique can have the name of a lower
+  rank. "Next Level" is still the EXP to your own next level.
+- **Strong items and X-Data boosts count only up to about the host's level,**
+  for every guest, also for one who is not above it: the +value of weapon, Core
+  and Board, Mods, X-Data boosts and the grades of Core and Board. The arrival
+  text and the START menu say so when one of yours counts less. The colours of
+  the equipment preview are right for the fight here; at home another weapon can
+  be the stronger one.
 - **The level of the Digimon form that is played counts,** for you and for the
   host. With a strong host on a fresh level 1 form the guests play at level 1.
 - **One hit of a lowered guest takes at most 60% of an enemy's full HP,** and
