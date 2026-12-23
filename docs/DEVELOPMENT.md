@@ -87,12 +87,13 @@ What runs today:
   skills, techniques). docs/ROUND_PAUSE_LOADOUT_NOTES.md has the details.
 - Lobby programs: weapon, armor and chip shops with their level-based stock
   and stat previews, the disk shop, selling, the junk shop with bit donations,
-  the bank (devices and bits), the X data keeper (stats and chip upgrades), the
-  appraiser for unknown devices and the Digi-Lab: digivolution into the forms
-  reached (each form keeps its level, EXP, skills and stat ups), the strongest
-  usable weapon equipped, then the evolution scene; the card keeper opens
-  booster packs (three cards drawn by their weights, named in their rarity
-  colours) and shows the album of the 50 cards.
+  the bank (devices and bits), the X data keeper (stats, from 0.3.0 at the
+  port's own prices of `boost_price.hpp` and up to 100 points at once, and chip
+  upgrades), the appraiser for unknown devices and the Digi-Lab: digivolution
+  into the forms reached (each form keeps its level, EXP, skills and stat ups),
+  the strongest usable weapon equipped, then the evolution scene; the card
+  keeper opens booster packs (three cards drawn by their weights, named in
+  their rarity colours) and shows the album of the 50 cards.
 - Status effects of players and enemies: poison ticks, sleep, stun, bind,
   attack and power down (plus the speed/power up, refract and metal commands)
   with the original FIGHTCALC chances and times, their DOWN/UP values in the
