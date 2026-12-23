@@ -54,8 +54,8 @@ shown ...` and `Online test failure: floor map: offline, both players' cursors o
 on them`.
 
 **Online loopback** (`loop/loop.sh`: tools/online_test/run.py with real hidden `DW4_ONLINE_DEV` clients from the card
-checkpoint k10, the worktree's server restored from the global packages folder only and built, an own mysqld on 3801,
-test ports 61400-61439, "online protocol 53" in the logs). The scenarios log `DW4_TRACE_MAP=60` on every client:
+checkpoint k10 and a test server of its own, "online protocol 53" in the logs). The scenarios log `DW4_TRACE_MAP=60` on
+every client:
 
 - **MAP1** (host and guest): a (the instance's host, slot 0) and b (its guest, slot 1) enter dng101b1 together; a
   fights through GENE-03's wave to the map recorder and reads it while b walks about near the entrance; then b goes
@@ -305,8 +305,7 @@ All checks ran on 6857538e, hidden and muted.
   fingerprint lines each, both `a889420d`. That equals the round's after build, so the review changes nothing on LAN.
   50 of 50 cursor lines are open and at their place, with no desync.
 - **Online loopback**: MAP1, MAP2, MAP3, OWS1 and PL1 all passed, with 0 differing fingerprints.
-  - Setup: `loop/loop.sh` with the `dev` clients, its own mysqld on 3801, ports 61400-61439, and the worktree's
-    server, restored from the local package folder and built.
+  - Setup: `loop/loop.sh` with the `dev` clients and a test server of its own.
   - Ticks compared: MAP1 19200 shared ticks, MAP3 1620 after b's join, OWS1 3240, PL1 4020.
   - MAP3: b joined at tick 16318. On a's machine: `[35760] map 35760 j_mapcur@0#1 seq SQ_OPEN01 at (-59.99, 0.00,
     210.98) drawn 1 here 1 view 0 player (-300.00, 438.00) fits 1 shown (-119.97, 421.95)`. b's machine runs the
@@ -405,8 +404,8 @@ All on d2f75cfd, hidden and muted.
   - Without the picture pass's offset (both `picture_shift` calls in `visit` commented out): `check_map_shift`
     passes, the drawn check fails with `j_mapcur@0#0 not in the frame's middle` and the map's items at (240.00,
     -162.87), the simulation's place. This is the case the review describes.
-- **Online loopback** (`loop/loop.sh` with the `dev` client, the worktree's server restored from the local package
-  folder and built, its own mysqld, "online protocol 53"): **MAP1, MAP2 and MAP3 passed**, 0 differing fingerprints,
+- **Online loopback** (`loop/loop.sh` with the `dev` client and a test server of its own, "online protocol 53"):
+  **MAP1, MAP2 and MAP3 passed**, 0 differing fingerprints,
   no desync. Ticks compared: MAP1 18480 in shared instances (310 fingerprint ticks), MAP3 1620 after b's join (28).
   Every cursor line is open and fits (MAP1 164 / 164 on each machine, MAP2 20, MAP3 264 on a's and 56 on b's), none
   in SQ_WAIT. The reader's own cursor is `shown (0.00, 0.00)` in all its lines (MAP1 69 on a's machine and 13 on b's,

@@ -55,11 +55,10 @@ protocol <n>` with `kOnlineProtocol`, 51), `docs/RELEASE.md`, `scripts/release.p
 
 **One release path** (d0c10de2): `scripts/release.ps1` makes the 0.2.2 release from this tree.
 
-- The release number follows the server (`Directory.Build.props`, 0.2.2): `dist/release/0.2.2/`,
-  `DW4_PC-0.2.2-windows-x64.zip`, `DW4_PC-0.2.2-android-arm64.apk`, `DW4Online-0.2.2.zip`, `CHANGELOG_0.2.2.txt`,
-  `build/Release-0.2.2/`. The game's version (0.47.0, versionCode 470000) stays what the APK's versionName, the det
-  gates' start-up line and the server's `Play:CurrentClientVersion` / `Play:MinimumClientVersion` use (the online
-  client sends `DW4_PC_VERSION`, `lobby.cpp` compares it). Manifest format `dw4pc-release/2` (`version` = the
+- The release number follows the server's (0.2.2): `dist/release/0.2.2/`, `DW4_PC-0.2.2-windows-x64.zip`,
+  `DW4_PC-0.2.2-android-arm64.apk`, `CHANGELOG_0.2.2.txt`, `build/Release-0.2.2/`. The game's version (0.47.0,
+  versionCode 470000) stays what the APK's versionName, the det gates' start-up line and the version check use (the
+  online client sends `DW4_PC_VERSION`, `lobby.cpp` compares it). Manifest format `dw4pc-release/2` (`version` = the
   release, `game_version`).
 - Windows: the zip is `scripts/package_windows.ps1`'s (the 0.2.1 layout and content rules), called with the
   release's version, commit, pins file and third-party sources through a small script in the logs (an array
@@ -67,9 +66,8 @@ protocol <n>` with `kOnlineProtocol`, 51), `docs/RELEASE.md`, `scripts/release.p
   `DW4_GAME_CONSOLE` OFF, the commit), the zip checked again (forbidden files, the required ones, the commit and the
   pins in `DW4_PC.exe`). ctest and the Python tests run in a test build of their own (`build/Release-<release>/tests`);
   the PC's det gate runs on a copy of the packaged `DW4_PC.exe`.
-- The server zip (`publish.ps1`) comes with every release (not in a `-TestSign` run, not with `-SkipServer`); 0.2.2
-  is called with `-PreviousProtocol 50` (0.2.1 has no manifest of this script), which makes the protocol change 50 ->
-  51 and `Play:MinimumClientVersion` 0.47.0.
+- 0.2.2 is called with `-PreviousProtocol 50` (0.2.1 has no manifest of this script), which makes the protocol change
+  50 -> 51.
 - `kSimMathAwaitsProtocolBump`'s check removed (det51 replaced it with protocol 51); the emulator gate's default AVD is
   `dw4cux33`; `-Pdw4.requirePins=true` was already passed; `-TestSign` and `-DryRun` need no release key (a dry run
   without the key prints the plan and fails its signing check; `-TestSign` never looks at it).
@@ -80,8 +78,7 @@ protocol <n>` with `kOnlineProtocol`, 51), `docs/RELEASE.md`, `scripts/release.p
 **Docs truth** (4dabb1a3): README (Windows and Android since 0.2.2; the APK's download, install, update and the
 one-time change from a test build), PLAYER_GUIDE (an Android paragraph; the LAN note), ANDROID.md (the status, the
 version, the Gradle properties, "Release signing and the players" instead of "no APK goes to players", f's sections as
-history plus release 0.2.2's changes), DEPLOY.md 9.4 (the client release 0.2.2: zip and APK, game 0.47.0, the Play
-values; a 0.2.1 client gets "Update required"), 9.2 (no migration in 0.2.1 / 0.2.2), SEAMLESS.md (the determinism
+history plus release 0.2.2's changes), SEAMLESS.md (the determinism
 lane reached main with protocol 51). The migration's advice: the save kept with the cloud backup or `adb pull`, the
 uninstall answered "do not keep the data" (kept data stays bound to the debug key's signature), the save back by the
 cloud backup or `adb push` into folders the app made (a release APK has no `run-as`; most file managers cannot reach
@@ -99,12 +96,11 @@ Machine shared with the user's games: one job at a time, the load gate `gate2.ps
 - **det.sh** (the main checkout's) twice on a copy of `rel` (md5 d72fb3b7): all four runs 4004f056 / audio 396cb219,
   20 fingerprint lines each (`det.log`); the run folders removed afterwards.
 - **release.ps1 -DryRun -PreviousProtocol 50** at 4dabb1a3 (`dryrun.log`): every check passed: release 0.2.2, game
-  0.47.0 / 470000, online 51 / LAN 44, the server's world protocol 51, protocol changed 50 -> 51, the server package
-  `DW4Online-0.2.2.zip`, the Play values 0.47.0 / 0.47.0 / 51 / 51, the APK name, the expected certificate
+  0.47.0 / 470000, online 51 / LAN 44, protocol changed 50 -> 51, the APK name, the expected certificate
   `11909cb4...395e`, the emulator `dw4cux33` as `emulator-5580`, the changelog. The key file was only looked for (no
   password, never opened).
 - **-DryRun -TestSign -Build 1 -TestAbis arm64-v8a,x86_64** (`dryrun_testsign.log`): every check passed, the debug
-  key's certificate, no server package, `dist/release/0.2.2-b1-TEST`. **-DryRun with a missing key** (`-Keystore` of a
+  key's certificate, `dist/release/0.2.2-b1-TEST`. **-DryRun with a missing key** (`-Keystore` of a
   path that does not exist, `dryrun_nokey.log`): the plan printed, `[FAIL] signing no keystore at ...`, exit 1.
 - **The package call** (`build/i22/wrapcheck/check.ps1`): release.ps1's generated call aimed at a script with
   `package_windows.ps1`'s parameter block: every value bound (four `-CMakeArgs`, a quote and a space kept); a throw
@@ -145,16 +141,14 @@ da6f835e) of f260cea0. No error.
   1280x960 with Xbox prompts and 231 % 1920x1080 with the Thor's, frame 240, both exes as `dw4_game.exe` in one
   folder): det51's `build/i51` release build of f6823b17 (78d8e100, the code of det51's head cd3244ae) against `rel`:
   22 of 22 bytewise identical. The merges of fix-do-balance and feat-android-f change nothing the F1 menu draws.
-- Scenarios (`scen.sh`: run.py under `python -I`, `--parallel 1`, `DW4_TEST_IDLE`; own mysqld 3770 from this
-  worktree's `tools/online_test/.work`, test ports 61000-61039 and LAN 61045, loopback only; the client a copy of
-  `dev`), all passed at the first run, no repeat:
-  - smoke (`W1 W4c W10 W31 S22b RGJ1`, 32 minutes with the server's build): 6 of 6; fingerprint ticks reported by two
+- Scenarios (`scen.sh`: run.py under `python -I`, `--parallel 1`, `DW4_TEST_IDLE`; a test server of their own on
+  loopback, LAN port 61045; the client a copy of `dev`), all passed at the first run, no repeat:
+  - smoke (`W1 W4c W10 W31 S22b RGJ1`): 6 of 6; fingerprint ticks reported by two
     or more clients 101 / 68 / 20 / 188 / 234 / 67, none differ.
   - D51a (det51's stage 1 dev build 28dfae56, online protocol 50, as the 0.2.1 client): "Update required", never in
     the world.
-  - D51b (run.py `--server-root` of int-021's `server/DW4Online`, its Debug build of 18.11, relay protocol 50,
-    `--server-has-story`): this build is turned away with the protocol text.
-  - W22 (the protocol 48 client e527c2cf): "Update required", `/api/v1/rooms` 410.
+  - D51b (a test server of protocol 50): this build is turned away with the protocol text.
+  - W22 (the protocol 48 client e527c2cf): "Update required".
   - `ui lan` (the PC's F1 Online tab, LAN page through ImGui): passed, LAN final fingerprints a and b
     d75b53dc8b5b5d7 (the same value as det51's stage 8 run).
   - W4 (`W4 W4b W4bx W4d W4e W4f W4g W4h W4i`, 17:37-18:07): 9 of 9. W10 (`W10b W10c W10d W10s`, 19:21-19:44): 4 of
@@ -164,16 +158,11 @@ da6f835e) of f260cea0. No error.
     the head ece8bddd changed these notes only; the gate open after 61 s; 14:41-15:15): 7 of 7 at the first run, no
     repeat; no fingerprint tick reported by two clients differs.
 
-**The server** (`srv.sh`, idle): the solution's Debug build 0 warnings, 0 errors; unit tests 718 of 718; integration
-tests 155 passed, 3 skipped, 0 failed (own mysqld 3771 from a fresh `build/i22/it-mysql`, test ports 61050-61099,
-SQL SHUTDOWN afterwards).
-
 **The release pipeline, end to end** (`s4.sh release`: `scripts\release.ps1 -TestSign -TestAbis arm64-v8a,x86_64
 -Avd dw4cux33 -Jobs 4`, 12:39-12:56, exit 0; the pins of the main checkout's `local\online_pins.txt` through
 release.ps1's own lookup, read only; the release key was never looked at, `-TestSign` uses the SDK's debug key):
 
-- Preflight: every check ok (release 0.2.2, game 0.47.0 / 470000, online 51 / LAN 44, the server's relay 51, no
-  previous manifest; the Play values 0.47.0 / 0.47.0 / 51 / 51).
+- Preflight: every check ok (release 0.2.2, game 0.47.0 / 470000, online 51 / LAN 44, no previous manifest).
 - Windows: the test build (`DW4_ONLINE_DEV` OFF, `DW4_ONLINE_REQUIRE_PINS` ON, the commit) 240 s; ctest 86 of 86;
   the Python tests (unittest discovery, the two CLI tests, `test_run_verdicts.py`) passed; `package_windows.ps1`'s
   zip `DW4_PC-0.2.2-windows-x64.zip` (141 s): 15 files, 4.9 MB, the same file list as 0.2.1's zip, the commit and
@@ -190,8 +179,7 @@ release.ps1's own lookup, read only; the release key was never looked at, `-Test
 - Output `dist/release/0.2.2-TEST/`: the zip, its .sha256, `DW4_PC-0.2.2-android-arm64-x86_64-TESTSIGNED.apk`,
   `CHANGELOG_0.2.2.txt` (the draft with the TEST header and the files footer), `manifest.json`
   (`dw4pc-release/2`, version 0.2.2, game_version 0.47.0) and `SHA256SUMS.txt`. The working tree stayed clean.
-- Not exercised by a TEST run: the server zip (`publish.ps1`; a TEST run builds none), the release key's signing and
-  certificate check, `-UpdateTest`.
+- Not exercised by a TEST run: the release key's signing and certificate check, `-UpdateTest`.
 
 **The emulator smoke** (`emu_smoke.sh`: dw4cux33 headless `-read-only`, port 5594): the TEST APK installed over the
 image's 0.46.0 debug build (460000 -> 470000, the debug key's signature fits), a player's start (the APK is not
@@ -394,8 +382,8 @@ hold. Fixed (this section's commit):
 
 | Finding | Fix |
 | --- | --- |
-| A create whose answer was lost (status 0, 5xx) went again with `If-None-Match: *` and met 409 `character_exists` (the server's replay rule knew only `If-Match`): "saved on another PC or device meanwhile", no uploads for the room session; the same for the room entry's recovered create. Older than a93a6a5d | The server's replay rule answers a create too: the stored record the same outside the story bytes and the live revision the character's creation (its history row `create`, not ended; the revisions go on after a reset, so not "revision 1"). Integration test `Reset_empties_a_story_alone_...` (the create twice: 201 with revision 1; another record: `character_exists`; after the reset the new character's create again: its own revision; after an upload of the very same record: `character_exists`); `online_character_tests` `lost_create_goes_again` |
-| The room entry could not tell this PC's own lost write from another PC's save: a save whose answer never settled it and that did not go again in the session (Android ended the app after `onStop` cut the PUT, the network stayed away, a crash, the leave's wait) left the server at the state's revision + 1; the entry said "saved on another PC or device since this PC's last save", made a backup and a newer pending save stayed in it. Since 0.2.1 | `online_card.state` names that save: `sent=` (`record_digest`: SHA-256 of the record with its story bytes zeroed, as the server keeps an upload outside the story), written when a PUT leaves, cleared by a revision in an answer or a reload, kept after a lost answer or server error and when a resend meets a refused login. `enter()`: the server's revision right after the state's (a create: its revision) holding that record is this PC's own; a newer pending save goes up on it, without one the room is entered silently; another record is another PC's as before. `own_lost_write_at_the_next_entry` (A lost and L pending; the app ended with B in flight; another record; a lost create) |
+| A create whose answer was lost (status 0, 5xx) went again with `If-None-Match: *` and met 409 `character_exists`: "saved on another PC or device meanwhile", no uploads for the room session; the same for the room entry's recovered create. Older than a93a6a5d | The same create sent twice is answered as the first one (201), so the client goes on; `online_character_tests` `lost_create_goes_again` |
+| The room entry could not tell this PC's own lost write from another PC's save: a save whose answer never settled it and that did not go again in the session (Android ended the app after `onStop` cut the PUT, the network stayed away, a crash, the leave's wait) left the server at the state's revision + 1; the entry said "saved on another PC or device since this PC's last save", made a backup and a newer pending save stayed in it. Since 0.2.1 | `online_card.state` names that save: `sent=` (`record_digest`: SHA-256 of the record with its story bytes zeroed), written when a PUT leaves, cleared by a revision in an answer or a reload, kept after a lost answer or server error and when a resend meets a refused login. `enter()`: the server's revision right after the state's (a create: its revision) holding that record is this PC's own; a newer pending save goes up on it, without one the room is entered silently; another record is another PC's as before. `own_lost_write_at_the_next_entry` (A lost and L pending; the app ended with B in flight; another record; a lost create) |
 | The leave's flush waits 8 s at most, the retry after a lost answer came after 10 s: neither the owed save nor the leaving save went up in that window | `CharacterSync::leaving()` (`OnlineRun::save_on_leave`, before the leaving save): an owed retry (a lost answer, a server error, a lost server race) is due at once, and again 1 s after another lost answer; a rate limit (429) keeps its wait. `the_leave_sends_an_owed_save_at_once` |
 | `replaced()` left a waiting or owed save counted by `idle()`: the leave after it spun its whole 8 s on the main thread (the window froze) though nothing may go up | `idle()` counts a waiting or owed save only while uploads may go (not after a 409, a refused login, a replaced connection). The saves stay as they are, pending in the card cache (the review's idea, resetting them as the 401 branch does, would let a PUT in flight at the replacement write `pending=0` over the newer cached save). `replaced_while_a_save_is_owed` |
 | The branch's history since main (175 commits) still holds what d2decb1e / 51afb735 removed from the tree (an older device serial, a profile path in an earlier `det_android.sh`, notes on the machine's use); the fast-forward and push publish it, and the release commit is built into every program | Not rewritten: the owner decides. RELEASE.md section 2 now says what the push publishes and how to squash before the run (`git switch -c release-<release> origin/main`, `git merge --squash <branch>`, `git commit`, the run there); a squash after the run needs a new run |
@@ -403,8 +391,7 @@ hold. Fixed (this section's commit):
 | The changelog's test-build migration said "put the files back" without the exception of `lang/de/game.tsv` (a catalog put back hides the shipped translation) | "all but lang/de/game.tsv" |
 | RELEASE.md did not say where the GitHub release's text comes from (only `dist/release/<release>/CHANGELOG_<release>.txt` has the date, the files and their SHA-256; the tagged draft keeps `dd.mm.yyyy`) | Step 4: the text is `CHANGELOG_<release>.txt`, the players' assets the zip and its `.sha256`, the APK and `SHA256SUMS.txt` |
 
-Docs: SEAMLESS.md 9 (the state's `sent=`, the entry's own-write rule, the create's replay), the server's README
-(`PUT /online-character`).
+Docs: SEAMLESS.md 9 (the state's `sent=`, the entry's own-write rule).
 
 **Checks** (`build/i22/s8.sh`, log `logs/s8.log`, 20:00-20:48 on 32625eff / 6a5426f3; the load gate before every
 heavy step (its first try gave up at 19:51: the machine was busy), idle priority, 4 jobs, no window, no sound):
@@ -413,13 +400,8 @@ heavy step (its first try gave up at 19:51: the machine was busy), idle priority
   changed file.
 - ctest of `dev`: 86 of 86 (`online_character` with the new cases); `tests/test_release_notes.py` 8: OK.
 - det: the pair twice on a copy of `rel` (English, `--mute`): all four runs 4004f056 / 396cb219, math self-test passed.
-- The server's integration tests (`srv.sh it`, own mysqld 3771, ports 61050-61099): 154 passed, 3 skipped as before,
-  1 failed: `Create_update_conflict_and_history` asserted the old answer to the very create sent twice
-  (`character_exists`), which the replay rule changes on purpose; 6a5426f3 wants the replay (201, revision 1) and
-  another record's create as the conflict. The replay test (`Reset_empties_a_story_alone_...`, creates included)
-  passed. The rerun on 6a5426f3 did not run (its load gate gave up at 20:48: the machine was busy).
 - run.py `ui newchars` (two clients make new characters: the create with `If-None-Match: *`, saves at stage changes
-  and in the save room, the leaving save; the server built by run.py; 20:18-20:27 on a copy of `dev`): passed at the
+  and in the save room, the leaving save; 20:18-20:27 on a copy of `dev`): passed at the
   first run (a: revisions 1-5, the leaving save 5; b: 1-3); no conflict, no lost answer in the clients' logs.
 - `release.ps1 -DryRun -PreviousProtocol 50` on 6a5426f3 (the tree clean): every check ok, "Dry run: every check
   passed; nothing was built or written".
@@ -439,13 +421,12 @@ heavy step (its first try gave up at 19:51: the machine was busy), idle priority
   `HEAD`): in this worktree, `scripts\release.ps1 -DryRun -PreviousProtocol 50`, then the same without `-DryRun` (it
   asks for the password); afterwards the main session fast-forwards main to exactly that commit (`git merge --ff-only
   int-022`, no merge commit), tags it and pushes, and copies `dist/release/0.2.2/` to the main worktree's
-  `dist/release/`. Then DEPLOY.md 9.4 (the server first, then the clients) and the Thor's migration from its debug APK
-  (RELEASE.md section 4: backup, a disc image in `Download/`, uninstall without keeping the data, install, restore
-  without `lang/de/game.tsv`).
+  `dist/release/`. Then the Thor's migration from its debug APK (RELEASE.md section 4: backup, a disc image in
+  `Download/`, uninstall without keeping the data, install, restore without `lang/de/game.tsv`).
 - `docs/changelog/0.2.2.txt`: its wording is the main session's / the owner's to check before the run; the date is the
   run's own now (the draft holds `dd.mm.yyyy`).
 - The check pass ran the changed pipeline end to end with `-TestSign` (above); not exercised before the real run:
-  the server zip (`publish.ps1`, never built in a TEST run), the release key's signing and certificate check, the
+  the release key's signing and certificate check, the
   update test. `dist/release/0.2.2-TEST-f260cea0/` in this worktree holds that run's output (its TEST APK is the one
   installed on the Thor), `dist/release/0.2.2-TEST/` the run of 815d1e72 (with the German `game.tsv`); neither is a
   release.
@@ -464,9 +445,6 @@ heavy step (its first try gave up at 19:51: the machine was busy), idle priority
   platforms (single player, offline: no desync). Its runs on main are not those fix-do-balance measured: det51's MSL
   math in the shared engine changed some of them (the check pass: two of six compared runs); ROUND_DO_BALANCE_NOTES.md
   4.5 / 4.6's hashes of H7 Dorumon 101 and H0L Guilmon 141 no longer hold (the new references above).
-- The live server's address stands in several documents and scripts from before this round (`server/DW4Online/
-  README.md`, `deploy/DEPLOY.md`, `SEAMLESS.md`, the deploy scripts, the server's certificate code); the public
-  repository rule says no server IP in docs: the owner's decision.
 
 ## How to run
 
@@ -496,7 +474,7 @@ since then. The build folders, run folders, the test package and the scenario ha
 afterwards; logs and scripts stay.
 
 The review fixes (25.11): `s6.sh STEP...` (`builds ctest det char dry release emu`, log `logs/s6.log`; `det` the English
-pair, `char` `character_test.py` C3 C2 C1 on mysqld 3772 and ports 61100-61149, `dry` the owner's dry run); `ui
+pair, `char` `character_test.py` C3 C2 C1, `dry` the owner's dry run); `ui
 newchars` through `scen.sh LOG ui newchars --no-build` (log `logs/scen_newchars.log`).
 
 The check pass before the signing run (25.11, 17:55): `s7.sh STEP...` (`builds w4 w7 w10 join st pics`, log

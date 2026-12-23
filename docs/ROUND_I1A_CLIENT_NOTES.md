@@ -6,8 +6,8 @@ items (19.30.4's first task, the replace at a guest's NEW, `areas.json`
 format 2's reader). The wire contract is SEAMLESS 19.18 / 19.19 and the
 shared file `DW4_PC-wt/i1a-contract.md` (outside the repo).
 
-Own stack: mysqld 3633 (not needed by the client lane so far), test ports
-57400-57599, loopback only, headless only, own PIDs only.
+Own stack: test ports 57400-57599, loopback only, headless only, own PIDs
+only.
 
 ## Builds and tests
 

@@ -117,9 +117,8 @@ WINDOW_CLOSE WINDOW_OPEN; slot 1 ...; 36 own sounds, 0 cursor sounds of the inst
   run 40 fingerprint lines md5 `4d17168b` on host and guest, final fingerprint `cba8128773cc91ce`; 52 sound lines on
   each side (the window's 14 sounds among them, owner -1: LAN plays the original window, heard on both machines), 0
   differing lines before / after, audio `74784727` on all four, no drop, no desync.
-- **Online loopback** (`loop.sh`: tools/online_test/run.py with real hidden `DW4_ONLINE_DEV` clients, this worktree's
-  server built with `--no-restore` after an offline restore, an own mysqld on 3781, test ports 61200-61239; "online
-  protocol 52" in the logs). New scenarios: **OWS1** (a, the instance's host, slot 0, and b, its guest, slot 1, in
+- **Online loopback** (`loop.sh`: tools/online_test/run.py with real hidden `DW4_ONLINE_DEV` clients and a test server
+  of its own; "online protocol 52" in the logs). New scenarios: **OWS1** (a, the instance's host, slot 0, and b, its guest, slot 1, in
   stag0101: a opens its own window and browses its pages, then b) and **OWS2** (a alone: the lobby's window, a hub
   stage, then its own window alone in stag0101); both with `DW4_TRACE_SOUND` and `DW4_AUDIO_MIX` (the mixer runs
   without a device).
