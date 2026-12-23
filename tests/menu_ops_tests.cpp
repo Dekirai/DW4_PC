@@ -89,7 +89,9 @@ void ops_match_direct_assignment() {
         const Settings wild = Settings::parse(dw4::IniFile::parse("[audio]\nmusic = 250\neffects = -3\nmovies = 70\n"));
         check(wild.music_volume == 100 && wild.effects_volume == 0 && wild.movie_volume == 70, "the group volumes are clamped");
     }
-    same("label mode", [](ops::Target t) { ops::set_label_mode(t, LabelMode::others); }, [](Settings& s) { s.overhead_labels = "others"; });
+    same("label mode", [](ops::Target t) { ops::set_label_mode(t, LabelMode::all); }, [](Settings& s) { s.overhead_labels = "all"; });
+    same("label mode off", [](ops::Target t) { ops::set_label_mode(t, LabelMode::off); }, [](Settings& s) { s.overhead_labels = "off"; });
+    same("own label", [](ops::Target t) { ops::set_own_label(t, false); }, [](Settings& s) { s.own_label = false; });
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });
     same("next level", [](ops::Target t) { ops::set_next_level(t, NextLevelMode::everywhere); }, [](Settings& s) { s.next_level = "everywhere"; });
@@ -159,6 +161,44 @@ void ops_match_direct_assignment() {
     }
 }
 
+// [hud] own_label, and "others", the mode of 0.2.10 and earlier it replaces.
+void own_label_setting() {
+    const auto read = [](const std::string& text) { return Settings::parse(dw4::IniFile::parse(text)); };
+    const auto shown = [](const Settings& s) { return s.overhead_labels + (s.own_label ? " +own" : " -own"); };
+    check(shown(Settings{}) == "auto +own" && shown(read("")) == "auto +own", "the own tag is on by default");
+    check(shown(read("[hud]\noverhead_labels = all\n")) == "all +own", "a file from before the switch keeps its mode");
+    check(shown(read("[hud]\noverhead_labels = all\nown_label = false\n")) == "all -own", "the switch reads back");
+    // Whoever chose "others" keeps what it showed, whatever own_label says
+    // (this version never writes "others": the file comes from an older one).
+    for (const char* text : {"[hud]\noverhead_labels = others\n", "[hud]\noverhead_labels = OTHERS\n",
+                             "[hud]\noverhead_labels = others\nown_label = true\n"}) {
+        Settings carried = read(text);
+        check(shown(carried) == "auto -own", "others: auto without the own tag");
+        carried.store();
+        const std::string written = carried.ini().text();
+        check(written.find("others") == std::string::npos, "others is written no more");
+        Settings again = read(written);
+        check(shown(again) == "auto -own", "carried over once: the new form reads back");
+        // Turned on later, it stays on.
+        again.own_label = true;
+        again.store();
+        check(shown(read(again.ini().text())) == "auto +own", "the switch turned on afterwards stays on");
+    }
+    // Every combination round trips. An earlier version reads overhead_labels
+    // alone: always one of the words it knows.
+    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::off})
+        for (const bool own : {true, false}) {
+            Settings s;
+            s.overhead_labels = label_mode_name(mode);
+            s.own_label = own;
+            s.store();
+            const Settings back = read(s.ini().text());
+            check(shown(back) == shown(s), "the name tags' settings round trip");
+            const std::string word = s.ini().get_or("hud", "overhead_labels", "");
+            check(word == "auto" || word == "all" || word == "off", "a word every version knows");
+        }
+}
+
 void tables() {
     check(std::string(menu::kPresetNames[2]) == "Custom" && std::string(menu::kLoadingNames[1]) == "Fast", "preset and loading labels");
     check(std::size(menu::kMsaaValues) == std::size(menu::kMsaaNames), "MSAA values and names");
@@ -172,6 +212,9 @@ void tables() {
     check(note.find("only the server's admins can see it") != std::string::npos && note.find("staff") == std::string::npos,
           "register note: only the admins see the e-mail address");
     check(std::string(menu::kLabelModeNames[0]) == "Auto (two or more players)", "the PC's label");
+    check(std::size(menu::kLabelModeNames) == 3 && std::string(menu::kLabelModeNames[int(LabelMode::all)]) == "All players" &&
+              std::string(menu::kLabelModeNames[int(LabelMode::off)]) == "Off",
+          "the name tags' choices in the mode's order, \"Other players\" gone");
     check(std::string(menu::kScreen2ModeNames[0]).rfind(menu::kScreen2ModeShort[0], 0) == 0, "the short screen2 name starts the long one");
 }
 
@@ -252,6 +295,7 @@ int main() {
     try {
         ops_match_direct_assignment();
         next_level_setting();
+        own_label_setting();
         minimap_and_updates();
         tables();
         choice_arithmetic();

@@ -42,9 +42,9 @@ ImVec4 slot_colour(int slot) {
 
 } // namespace
 
-void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, LabelMode mode,
-                          int players, float scale, bool numbers, ImFont* font) {
-    if (!list || mode == LabelMode::off) return;
+void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
+                          int players, float scale, bool numbers, ImFont* font, LabelStacking* stacking) {
+    if (!list || rule.mode == LabelMode::off) return;
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;
     const float small_size = 13.0f * scale;
@@ -61,14 +61,14 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
     auto note_size = [&](const OverheadLabel& label) {
         return label.note.empty() ? ImVec2(0, 0) : font->CalcTextSizeA(small_size, 1e9f, 0.0f, label.note.c_str());
     };
-    const auto boxes = layout_overhead_labels(labels, view, mode, players, [&](const OverheadLabel& label) {
+    const auto boxes = layout_overhead_labels(labels, view, rule, players, [&](const OverheadLabel& label) {
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
         const float name_width = name_size.x + level_size.x + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
-    });
+    }, stacking);
     // Farthest first, so the nearer tags are drawn over the farther ones.
     std::vector<std::size_t> order(labels.size());
     std::iota(order.begin(), order.end(), std::size_t(0));
@@ -122,13 +122,8 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
             list->AddRectFilled(ImVec2(tx, top), ImVec2(tx + stripe, low), ImGui::ColorConvertFloat4ToU32(c), 1.0f);
             tx += mark;
         }
-        // (Round I1a, 19.5.2: party green, friend blue, staff gold.)
-        const ImU32 name_fill = label.own                ? colour(1.0f, 0.92f, 0.55f, alpha)
-                                : (label.relation & 2) ? colour(0.45f, 0.95f, 0.45f, alpha)
-                                : (label.relation & 1) ? colour(0.55f, 0.78f, 1.0f, alpha)
-                                : (label.relation & 4) ? colour(1.0f, 0.80f, 0.20f, alpha)
-                                                       : colour(1, 1, 1, alpha);
-        outlined_text(list, font, text_size, ImVec2(tx, y), name_fill, alpha, label.name.c_str());
+        const auto [red, green, blue] = label_name_colour(label);
+        outlined_text(list, font, text_size, ImVec2(tx, y), colour(red, green, blue, alpha), alpha, label.name.c_str());
         outlined_text(list, font, small_size, ImVec2(tx + name_size.x, y + name_size.y - level_size.y), colour(0.8f, 0.9f, 1.0f, alpha), alpha,
                       level);
     }

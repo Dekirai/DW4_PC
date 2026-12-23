@@ -585,9 +585,18 @@ labels' head point and its height above the feet, screen position, the feet's
 screen position, the distance and whether the last picture hid the player, for
 the 1280x960 test window or `DW4_WINDOW`, without a window too); `DW4_MSAA=n`
 gives a test run's hidden window the multisampling of a player's settings
-(screenshots). Online (the engine's online rules on, also `DW4_ONLINE` test
-runs) Auto and All act as Others: the own player's tag is never drawn
-(`effective_label_mode`).
+(screenshots). Which tags show is one rule (`LabelRule`, `label_visible`):
+the mode, the own tag's switch (`[hud] own_label`) and whether the engine's
+online rules are on (also `DW4_ONLINE` test runs), where the own tag shows also
+while nobody else is there. `DW4_LABELS=others` is auto without the own tag,
+as is a `settings.ini` of 0.2.10 or earlier with `overhead_labels=others`,
+which `Settings::parse` carries over. Online the own tag names the account
+(`OverheadLabels::set_own_name`; the slots' members speak for the others only).
+`DW4_LABELS=settings` takes both from the test run's own `settings.ini`. Tags
+that overlap stack by their heads' height on the screen, the lowest keeping its
+place; `LabelStacking` holds the order and the stacked pairs of the last
+picture, so swaying figures do not make them jump. A name's colour is decided
+in `label_name_colour` alone.
 
 ### Next LV in the HUD
 

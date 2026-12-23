@@ -183,9 +183,12 @@ struct Settings {
     bool dump_textures = false;         // write decoded textures to mods/dump/textures
     std::set<std::string> disabled_mods; // content mods (mods/<id>) switched off
     // [hud] overhead name tags (overhead_labels.hpp): auto (only with two
-    // or more players), all, others (not over this machine's player), off;
-    // their size in percent and whether the bars show numbers.
+    // or more players), all, off; the tag over this machine's own player
+    // (online also while alone, unless overhead_labels is off); their size
+    // in percent and whether the bars show numbers. parse() reads "others",
+    // a mode until 0.2.10, as auto without the own tag.
     std::string overhead_labels = "auto";
+    bool own_label = true;
     int label_scale = 100;
     bool label_numbers = false;
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,

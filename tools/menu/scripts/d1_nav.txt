@@ -59,6 +59,26 @@ expect setting hud.overhead_labels all
 pad left
 expect setting hud.overhead_labels auto
 pad down
+expect focus general.own_label
+pad a
+expect setting hud.own_label false
+pad a
+expect setting hud.own_label true
+# (Locked while the name tags are off.)
+pad up
+pad right
+pad right
+expect setting hud.overhead_labels off
+pad down
+expect focus general.own_label
+pad a
+expect setting hud.own_label true
+pad up
+pad left
+pad left
+expect setting hud.overhead_labels auto
+pad down
+pad down
 pad right
 expect setting hud.label_scale 110
 pad left
@@ -102,6 +122,8 @@ expect setting window.widescreen true
 pad a
 expect setting window.widescreen false
 pad down
+expect focus display.next_level
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30
@@ -126,6 +148,8 @@ pad left
 expect value display.screen2_mode Automatic
 pad down
 expect focus display.screen2_overlay
+pad down
+expect focus display.minimap
 pad down
 expect focus display.advanced
 pad right

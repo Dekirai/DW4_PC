@@ -53,12 +53,14 @@ void PictureState::reset() {
     documents_count = 0;
 }
 
-LabelMode HostView::label_mode(bool online) const {
+LabelRule HostView::label_rule(bool online) const {
+    LabelRule rule = parse_label_rule(settings.overhead_labels, settings.own_label);
     if (test_run) {
         const char* mode = std::getenv("DW4_LABELS");
-        return effective_label_mode(mode ? parse_label_mode(mode) : trace_labels ? LabelMode::all : LabelMode::off, online);
+        if (!mode || std::string_view(mode) != "settings") rule = parse_label_rule(mode ? mode : trace_labels ? "all" : "off");
     }
-    return effective_label_mode(parse_label_mode(settings.overhead_labels), online);
+    rule.online = online;
+    return rule;
 }
 
 NextLevelMode HostView::next_level_mode() const {
@@ -693,14 +695,14 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // Overhead name tags: where they stand on this picture and whether it
     // hides their players (its depth buffer, read right after the scene is
     // drawn).
-    const auto tag_mode = view.label_mode(engine.online().enabled);
-    scene.tag_mode = tag_mode;
+    const LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    scene.tag_rule = tag_rule;
     auto& tags = scene.tags;
     auto& tag_view = scene.tag_view;
     auto& labels = view.labels;
     if (engine.presenting() || !renderer->draw_kept_picture(width, height)) {
         renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
-        if (tag_mode != LabelMode::off && !OverheadLabels::hidden(engine)) {
+        if (tag_rule.mode != LabelMode::off && !OverheadLabels::hidden(engine)) {
             scene.tags_shown = true;
             tag_view.camera = camera;
             tag_view.widen = wide.width > screen.width && wide.height > 0 && screen.height > 0
@@ -738,7 +740,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             std::vector<std::array<int, 2>> pixels;
             for (std::size_t i = 0; i < tags.size(); ++i) {
                 const auto& tag = tags[i];
-                if ((tag.hp <= 0 && !tag.capsule) || !label_visible(tag_mode, tag.own, labels.players())) continue;
+                if ((tag.hp <= 0 && !tag.capsule) || !label_visible(tag_rule, tag.own, labels.players())) continue;
                 auto probes = occlusion_probes(tag.head, tag_view);
                 const std::size_t first = pixels.size();
                 for (const auto& probe : probes) pixels.push_back({int(probe.x), height - 1 - int(probe.y)});
@@ -890,8 +892,8 @@ void new_ui_frame(bool test_gamepad) {
 void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
     const float size = float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f;
-    draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_mode, view.labels.players(), std::max(size, 0.5f),
-                         view.settings.label_numbers, view.tag_font);
+    draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), std::max(size, 0.5f),
+                         view.settings.label_numbers, view.tag_font, &view.labels.stacking());
 }
 
 void render_ui() {
@@ -1425,10 +1427,15 @@ void settings_presence_section(HostView& view, const char* discord_status) {
 #endif
     if (open) {
         ImGui::PushTextWrapPos(0.0f);
-        // (LabelMode order: automatic, all, others, off.)
+        // (LabelMode order: automatic, all, off.)
         int mode = int(parse_label_mode(settings.overhead_labels));
-        if (ImGui::Combo("Name tags", &mode, menu::kLabelModeNames, 4)) ops::set_label_mode(host_ops(view), LabelMode(mode));
-        ImGui::TextDisabled("Online: never over your own Digimon.");
+        if (ImGui::Combo("Name tags", &mode, menu::kLabelModeNames, IM_ARRAYSIZE(menu::kLabelModeNames)))
+            ops::set_label_mode(host_ops(view), LabelMode(mode));
+        const bool tags_off = LabelMode(mode) == LabelMode::off;
+        ImGui::BeginDisabled(tags_off);
+        if (bool on = settings.own_label; ImGui::Checkbox(menu::kOwnLabel, &on)) ops::set_own_label(host_ops(view), on);
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("%s", tags_off ? menu::kOwnLabelLocked : menu::kOwnLabelNote);
         if (int size = settings.label_scale; ImGui::SliderInt("Name tag size", &size, 50, 200, "%d%%")) ops::set_label_scale(host_ops(view), size);
         if (bool on = settings.label_numbers; ImGui::Checkbox("HP / MP numbers on name tags", &on)) ops::set_label_numbers(host_ops(view), on);
         ImGui::TextDisabled("Name, level, HP and MP over the players' Digimon (not in cutscenes, menus and loads).");

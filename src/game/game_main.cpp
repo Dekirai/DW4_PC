@@ -2169,8 +2169,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return std::nullopt;
         };
         // Overhead name tags (settings.ini [hud]; test runs: DW4_LABELS=
-        // auto|all|others|off, DW4_TRACE_LABELS=N prints their screen
-        // positions every N frames, without a window too).
+        // auto|all|others|off, others: auto without the own tag; settings: as
+        // settings.ini says; DW4_TRACE_LABELS=N prints their screen positions
+        // every N frames, without a window too).
         auto& labels = view.labels;
         // Ghost figures (ghost_figures.hpp, SEAMLESS.md 12): the other room
         // members in this hub stage as their Digimon, from their presence;
@@ -2213,7 +2214,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const int trace_labels = options.smoke_frames && std::getenv("DW4_TRACE_LABELS") ? std::atoi(std::getenv("DW4_TRACE_LABELS")) : 0;
         view.trace_labels = trace_labels;
         auto& traced_occlusion = view.traced_occlusion; // the labels the last picture hid (traces)
-        auto label_mode = [&] { return view.label_mode(engine.online().enabled); }; // (online: never over the own player)
+        auto label_rule = [&] { return view.label_rule(engine.online().enabled); }; // (online: the own tag also while alone)
         // Discord Rich Presence (settings.ini [discord]). Test runs talk only
         // to a test pipe (DW4_DISCORD_PIPE=<pipe name prefix>), never to a
         // running Discord; DW4_TRACE_PRESENCE=1 prints each new activity.
@@ -4648,6 +4649,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (const auto member = session.slot_member(s))
                         slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member)};
                 labels.set_slot_members(slot_members);
+                labels.set_own_name(session.own_name()); // (the own tag: this account, whatever the slots say)
                 // The audio device follows the simulation's pace (6.4).
                 if (audio) {
                     const float ratio = float(session.audio_ratio());
@@ -4675,6 +4677,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     online_audio_ratio = 1.0f;
                     labels.set_remote_players({});
                     labels.set_slot_members(std::nullopt);
+                    labels.set_own_name({});
                     present_remote.clear();
                     ghosts.clear();
                     if (lobby) lobby->session_ended(reason);
@@ -4849,8 +4852,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
             }
             if (steps > 0 && draw) interpolator.advance();
-            if (!online) labels.set_slot_members(std::nullopt); // (offline couch co-op and LAN: the saves' names)
-            if (steps > 0 && (label_mode() != dw4::game::LabelMode::off || trace_labels)) labels.capture(engine, own_slot());
+            if (!online) { // (offline couch co-op and LAN: the saves' names)
+                labels.set_slot_members(std::nullopt);
+                labels.set_own_name({});
+            }
+            if (steps > 0 && (label_rule().mode != dw4::game::LabelMode::off || trace_labels)) labels.capture(engine, own_slot());
             if (discord) {
                 discord->configure(options.smoke_frames ? true : settings.discord, settings.discord_client_id);
                 const auto activity = presence_activity();
@@ -4882,7 +4888,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const bool hidden = dw4::game::OverheadLabels::hidden(engine);
                 for (const auto& label : labels.current()) {
                     const auto point = dw4::game::project_label(label.head, view);
-                    const bool shown = !hidden && (label.hp > 0 || label.capsule) && point && dw4::game::label_visible(label_mode(), label.own, labels.players());
+                    const bool shown = !hidden && (label.hp > 0 || label.capsule) && point && dw4::game::label_visible(label_rule(), label.own, labels.players());
                     std::printf("[%d] label slot=%d%s '%s'%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
                                 label.slot, label.capsule ? " capsule" : "", label.name.c_str(),
                                 label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x,
