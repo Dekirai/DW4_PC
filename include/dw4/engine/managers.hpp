@@ -1513,6 +1513,20 @@ public:
     std::optional<std::int32_t> number(std::string_view table, int row, std::string_view column) const;
     // The table exists and has that char, short, int or bool column (8031F54C finds it).
     bool has_column(std::string_view table, std::string_view column) const;
+    // A string column's cells, by row, in one pass over the table (text()
+    // makes that pass for every cell). The views live as long as the table.
+    std::vector<std::string_view> texts(std::string_view table, std::string_view column) const {
+        std::vector<std::string_view> out;
+        const auto found = tables_.find(table);
+        if (found == tables_.end()) return out;
+        const auto names = found->second.list(12), values = found->second.list(13);
+        for (std::size_t c = 0; c < names.size(); ++c) {
+            if (!names[c] || names[c].str(2) != column) continue;
+            for (std::size_t at = c; at < values.size(); at += names.size()) out.push_back(values[at] ? values[at].str(2) : std::string_view{});
+            break;
+        }
+        return out;
+    }
     // First row whose string column equals value, or -1.
     int find_row(std::string_view table, std::string_view column, std::string_view value) const;
     // 8031F760: the row count, from the string cells per string column.
@@ -1662,6 +1676,23 @@ public:
             if (ram->data && ram->started && !ram->done && ram->work)
                 out.push_back({std::string(ram->data.str(2)), ram->enemy_name, ram->enemies, ram->enemy_models});
         return out;
+    }
+    // The enemy rows all the stage's generators name, running or not, each
+    // once and in ascending order (/spawn's strength, online_spawn.cpp).
+    std::vector<int> enemy_rows() const {
+        std::set<int> rows;
+        for (const auto& ram : rams_)
+            if (ram->data) rows.insert(ram->data.i32(7));
+        return {rows.begin(), rows.end()};
+    }
+    // Whether a generator still has that model on its list. It only asks
+    // whether the model is generated (refresh), so a monster somebody else
+    // makes there before it looked would count as its own.
+    bool lists_enemy(std::string_view model, int index) const {
+        for (const auto& ram : rams_)
+            for (std::size_t i = 0; i < ram->enemies.size(); ++i)
+                if (ram->enemies[i] == index && (i < ram->enemy_models.size() ? ram->enemy_models[i] : ram->enemy_name) == model) return true;
+        return false;
     }
     // Started "radar" generators still waiting for a player within reach of
     // their base (test bot).

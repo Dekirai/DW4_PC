@@ -617,6 +617,15 @@ public:
     // `front_first` (a staff drop, slot -1): in front of the anchor first,
     // then its -X side, its +X side, behind it.
     std::optional<Mat4> place_next_to(int slot, int anchor, bool front_first = false) const;
+    // The staff command /spawn: up to `count` spots in front of `slot`'s
+    // player for monsters with the collision cylinder of that model: 30 units
+    // ahead and to 60 degrees either side, then 45, then beside the player.
+    // Each has a way on the ground without a wall, room for the monster, a
+    // floor within half the distance of the player's height, no mat, and no
+    // player, enemy or other spot near. Facing the player. Fewer spots than
+    // asked for when there is no room (never the player's own spot). The
+    // same on every machine, as place_next_to.
+    std::vector<Mat4> spawn_spots(int slot, std::string_view model, int index, int count) const;
     // Before a step (LEAVE, when membership_safe()): the slot's player, HUD
     // panels, quick panel, item label, capsule and weapon go; joined off.
     void online_remove_player(int slot);
@@ -645,7 +654,8 @@ public:
     // a data op in a UI stage (stagIS*); a level, skill, boost or HP / MP op
     // on the current form while the player is not ready or at 0 HP; a
     // teleport while the slot's or the target's player is not where a
-    // traveller could appear (join_spawn_ready).
+    // traveller could appear (join_spawn_ready); a spawn while the slot's
+    // player is not (its list and clear do not wait).
     bool staff_op_waits(const StaffOp& op) const;
     // The ops finished since the last call, with their slots (the client's
     // STAFF_DONE). Not simulation state: a restore starts with none.
