@@ -1,0 +1,6 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
+
+Update the server and all players together for online play (protocol 59). Older versions are asked to update.
+
+* Server events can also let the bosses of the story, the dungeons and the fields drop an extra coloured weapon for
+  each player, once in each visit. The weapons lie on the ground for everyone in the stage.
