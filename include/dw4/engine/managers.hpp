@@ -2137,6 +2137,10 @@ public:
     int down_value(Engine& engine, const ModelRam& ram, int index) const;
     // 803B0620: a cure ends the poison of a model.
     void clear_poison(ModelRam& ram);
+    // Every status effect of the model ends and its icons go, as at 0 HP. The
+    // icons are models of their own that only this work lists: a model erased
+    // with HP left (/spawn, online_spawn.cpp) would leave them in the air.
+    void end_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).

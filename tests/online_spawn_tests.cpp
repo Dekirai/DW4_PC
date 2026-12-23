@@ -7,7 +7,7 @@
 //  - stag0101, one member: every refusal, which models are taken, the mark in
 //    the tick state and the fingerprint, a rollback, what a fall pays beside
 //    an ordinary one, a wave of the same family, /spawn clear, a monster that
-//    never lands;
+//    never lands, the status icons of the ones that go;
 //  - a boss (dng101b2), stag0404's Imperialdramon, Infermon's copies, the hub;
 //  - two engines of one group side by side, step for step: a fight with a
 //    join and a fork, copies and a fall into nothing;
@@ -327,6 +327,22 @@ struct Rig {
         packet.strings.emplace_back(player()->info_name);
         send("MODELCTRL", target.info_name, target.index, "CHKBULLET", std::move(packet));
     }
+    // Its status effects, and their icons above it.
+    void afflict(const ModelRam& target) {
+        const auto set = [&](std::string_view command, std::vector<std::int32_t> ints) {
+            Packet packet;
+            packet.ints.assign(ints.begin(), ints.end());
+            send("MODELCTRL", target.info_name, target.index, command, std::move(packet));
+        };
+        set("SETPOISON", {1200, 1});
+        set("SETBIND", {1200});
+        set("SETSTUN", {1200});
+        set("SQ_STUN", {});
+    }
+    int icons() const {
+        return int(std::count_if(models->rams().begin(), models->rams().end(),
+                                 [](const auto& ram) { return ram->generated && ram->info_name.starts_with("i_stdownic"); }));
+    }
     int items() const {
         return int(std::count_if(models->rams().begin(), models->rams().end(), [](const auto& ram) { return ram->category == "ITEM" && ram->generated; }));
     }
@@ -591,6 +607,42 @@ void in_the_air(Rig& rig) {
     check(!engine.spawned_monsters(), "from there too");
 }
 
+// The icons are models of their own, which only the monster's status lists:
+// they go with it, whoever takes it away (boss() has the third way).
+void status_icons(Rig& rig) {
+    auto& engine = rig.engine;
+    rig.quiet();
+    rig.wait_ready();
+    rig.steps(3);
+    check(!rig.icons(), "no status icon before");
+    // (More rounds than the stage has models of an icon: each has to come back.)
+    int models = 0;
+    while (rig.models->find("i_stdownic04", models)) ++models;
+    check(models > 0, "the stage has the icon of a bound model");
+    for (int round = 0; round <= models; ++round) {
+        check(rig.place(kGoburi, 1) == 1, "a monster");
+        rig.afflict(*rig.spawned().at(0));
+        rig.steps(5);
+        const int shown = rig.icons();
+        check(shown == 4, "poison, bind, stun and the frame are shown: " + std::to_string(shown));
+        check(is(rig.clear(), StaffResult::applied, 1), "a clear");
+        rig.steps(3);
+        check(!engine.spawned_monsters() && !rig.icons(), "takes the icons too: " + std::to_string(rig.icons()) + " left in round " + std::to_string(round));
+        rig.wait_ready();
+    }
+    check(rig.place(kGoburi, 1) == 1, "one that never lands");
+    auto* ram = rig.spawned().at(0);
+    rig.afflict(*ram);
+    for (int i = 0; i < int(kSpawnAirborneTicks) + 3; ++i) {
+        ram->on_ground = false;
+        if (i == 5) check(rig.icons() == 4, "with its icons");
+        rig.step();
+    }
+    rig.steps(3);
+    check(!engine.spawned_monsters() && !rig.icons(), "goes with them: " + std::to_string(rig.icons()) + " left");
+    rig.quiet();
+}
+
 // A wave of the same family: the same number of enemies clears it.
 void beside_a_wave(Rig& rig, const std::string& generator, int plain) {
     auto& engine = rig.engine;
@@ -731,6 +783,7 @@ void one_member(Rig& rig) {
     falls(rig);
     clearing(rig);
     in_the_air(rig);
+    status_icons(rig);
     beside_a_wave(rig, generator, plain);
     rollback(rig);
     mark(rig); // (last: a refused state leaves an engine half applied)
@@ -749,6 +802,9 @@ void boss(Rig& rig) {
     check(engine.spawnable_monsters() == families_of("dng101b2") && !engine.spawn_boss_here(), "the boss's floor without the boss");
     check(rig.place(kNume, 1) == 1, "ordinary monsters come there");
     rig.wait_ready();
+    rig.afflict(*rig.spawned().at(0));
+    rig.steps(5);
+    check(rig.icons() == 4, "with status icons");
     rig.events.clear();
     const int exp = rig.sys->players[0].stats.exp;
     auto* blossomon = rig.make("e_blosso", 0, row_of(rig, "e_blosso"), rig.player()->node->matrix);
@@ -758,6 +814,7 @@ void boss(Rig& rig) {
     rig.steps(3);
     check(!engine.spawned_monsters() && rig.sys->players[0].stats.exp == exp && !rig.events_of(PortEvent::Kind::enemy_defeated),
           "and the ones that were there go, without a reward");
+    check(!rig.icons(), "and their status icons: " + std::to_string(rig.icons()) + " left");
     blossomon->generated = false;
     rig.quiet();
 }

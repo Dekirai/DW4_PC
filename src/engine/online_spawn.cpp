@@ -53,7 +53,10 @@ bool has_end_script(const Engine& engine, std::string_view name) { return engine
 bool marked(const ModelRam& ram) { return ram.generated && ram.staff_spawned != 0; }
 bool going(const ModelRam& ram) { return ram.seq_name == "SQ_ERAS"; } // (generated until its next update)
 
-void erase(Engine& engine, const ModelRam& ram) {
+// With its status icons: SQ_ERAS leaves them, as the status work runs only
+// with the monster's own update.
+void erase(Engine& engine, ModelCtrlManager& models, ModelRam& ram) {
+    models.end_status(engine, ram);
     Packet none;
     engine.messenger().send(engine, "MODELCTRL", ram.info_name, ram.index, "SQ_ERAS", none);
 }
@@ -170,7 +173,7 @@ void Engine::staff_monster_rule() {
         const bool lost = !ram->on_ground && ram->staff_spawned >= kSpawnMarkMax;
         if (boss || lost) {
             log("staff: spawned " + ram->info_name + "#" + std::to_string(ram->index) + (boss ? " goes, a boss is here" : " goes, it never landed"));
-            erase(*this, *ram);
+            erase(*this, *models, *ram);
         } else {
             ram->staff_spawned = ram->on_ground ? std::uint16_t(1) : std::uint16_t(ram->staff_spawned + 1);
         }
@@ -189,7 +192,7 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
         int removed = 0;
         for (const auto& ram : models->rams())
             if (marked(*ram) && !going(*ram)) {
-                erase(*this, *ram);
+                erase(*this, *models, *ram);
                 ++removed;
             }
         return done(StaffResult::applied, removed);
