@@ -133,6 +133,8 @@ public:
     // Tries at packages that could not be read, built or drawn since the
     // shop opened: one for each.
     std::size_t failures() const { return failures_; }
+    // Packages built and idle motions measured so far: at most one a picture.
+    std::size_t built() const { return built_; }
 
 private:
     struct Loaded;   // the worker's result
@@ -169,7 +171,7 @@ private:
     std::uint64_t pass_{};
     bool worked_{};       // this picture has built or measured a package
     std::string at_work_; // the package whose nodes are in use (what a failure names)
-    std::size_t failures_{};
+    std::size_t failures_{}, built_{};
     bool broken_{};       // something else failed: no panel until the shop closes
     std::vector<const void*> released_;
     std::vector<engine::DrawItem> list_;

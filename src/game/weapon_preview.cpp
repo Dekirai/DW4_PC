@@ -624,12 +624,22 @@ void check_nodes(const Node* root) {
     (void)placements(root, known);
 }
 
+// The renderer walks a texture's list of smaller pictures at its first draw,
+// outside of any guard: one that leads nowhere throws here instead. (A picture
+// that cannot be decoded is its own business: it leaves the texture out.)
+void check_texture(const DrawItem& item) {
+    if (item.state.texture)
+        if (const auto smaller = item.state.texture->texture.ref(16)) (void)smaller.elements();
+}
+
 // The longest pass of a motion the nodes have of their own (nanoseconds, 0:
-// they stand still; a moving texture does not count).
+// they stand still; a moving texture does not count), at most ten minutes
+// (a damaged one says anything).
 std::int64_t own_motion(const Node* node) {
     if (!node) return 0;
     std::int64_t longest = 0;
-    if (node->sequence && node->sequence->valid && !node->texture_transform) longest = std::max<std::int64_t>(node->sequence->duration, 0);
+    if (node->sequence && node->sequence->valid && !node->texture_transform)
+        longest = std::clamp<std::int64_t>(node->sequence->duration, 0, 600'000'000'000);
     for (const Node* child : node->children) longest = std::max(longest, own_motion(child));
     return longest;
 }
@@ -751,6 +761,7 @@ WeaponPreview::Package* WeaponPreview::package(const std::string& name) {
     if (p.built) return &p;
     if (worked_) return nullptr;
     worked_ = true;
+    ++built_;
     p.built = p.failed = true;
     if (!p.loaded.document) { // (the worker has said why)
         ++failures_;
@@ -804,6 +815,7 @@ void WeaponPreview::build_weapon(Package& p) {
             engine::traverse(node, context, Mat4{}, RenderState{}, context.time);
             for (const auto& item : items) {
                 const auto& geometry = *item.geometry;
+                check_texture(item);
                 if (pass <= 0) {
                     const std::size_t base = points.size();
                     for (const auto& q : geometry.positions) add_point(points, engine::transform_point(q, item.model));
@@ -909,10 +921,10 @@ void WeaponPreview::place(std::vector<DrawItem>& items, const PanelAreas& areas,
 
 // How the weapon alone stands largest in a room.
 WeaponPreview::Shown WeaponPreview::stand_in(const std::vector<Body>& bodies, float width, float height) {
-    const auto with = [&](std::vector<Standing> stands) {
+    const auto with = [&](std::vector<Standing> stands, bool may_lean = true) {
         std::vector<TurningBody> sizes;
         for (const auto& standing : stands) sizes.push_back(standing.size);
-        return Shown{width, height, layout_bodies(sizes, width, height), std::move(stands)};
+        return Shown{width, height, layout_bodies(sizes, width, height, may_lean), std::move(stands)};
     };
     // As it lies in the hand; raised when that shows it much larger (a glove,
     // a gun in the narrow panel).
@@ -924,22 +936,29 @@ WeaponPreview::Shown WeaponPreview::stand_in(const std::vector<Body>& bodies, fl
     auto best = with(std::move(upright));
     if (const auto& first = bodies.front().upright.size; first.radius > first.half_height)
         if (auto other = with(std::move(raised)); other.layout.scale > best.layout.scale * 1.25f) best = std::move(other);
-    // One weapon that its width keeps small (the narrow panel): tilted within
-    // its flat side a hook or a ring beside a handle turns in less room.
+    // One weapon that its width keeps small (the narrow panel): without the
+    // lean where that costs size, and tilted within its flat side: a hook or
+    // a ring beside a handle turns in less room then. (There is hardly more
+    // to win: the turn is as wide as the smallest circle around the weapon
+    // seen from above, and other axes make that one 1 % smaller at best.)
     if (bodies.size() == 1 && best.layout.height < 0.6f * height) {
         const auto& body = bodies.front();
         const Mat4 stand = best.stands.front().stand;
-        float worth = best.layout.scale * 1.04f;
-        for (int i = -14; i <= 14; ++i) {
+        const auto corners = outermost(body.points); // (these find the tilt, all of them decide the size)
+        const auto tilted = [&](float angle, const std::vector<Vec3f>& points) {
             Standing standing;
-            standing.stand = stand * turn_z(0.035f * float(i));
-            standing.size = turning_body(body.points, standing.stand, standing.middle);
+            standing.stand = stand * turn_z(angle);
+            standing.size = turning_body(points, standing.stand, standing.middle);
             if (body.moves) widen(standing.size, kBetweenMoments);
-            auto tilted = with({std::move(standing)});
-            if (tilted.layout.scale <= worth) continue;
-            worth = tilted.layout.scale;
-            best = std::move(tilted);
-        }
+            return with({std::move(standing)}, false);
+        };
+        constexpr float kStep = 0.035f;
+        int found = 0;
+        float worth = tilted(0, corners).layout.scale * 1.04f;
+        for (int i = -14; i <= 14; ++i)
+            if (const float scale = tilted(kStep * float(i), corners).layout.scale; scale > worth) worth = scale, found = i;
+        for (int i = found ? found - 1 : 0; i <= (found ? found + 1 : 0); ++i)
+            if (auto other = tilted(kStep * float(i), body.points); other.layout.scale > best.layout.scale) best = std::move(other);
     }
     return best;
 }
@@ -999,6 +1018,7 @@ const WeaponPreview::Idle* WeaponPreview::idle(Package& form, const std::string&
     if (const auto found = form.idles.find(label); found != form.idles.end()) return &found->second;
     if (worked_) return nullptr;
     worked_ = true;
+    ++built_;
     auto& motions = *form.loaded.database;
     Idle idle;
     idle.clip = form.loaded.idle.at(label);
@@ -1009,11 +1029,13 @@ const WeaponPreview::Idle* WeaponPreview::idle(Package& form, const std::string&
     for (int moment = 0; moment < kIdleMoments; ++moment) {
         engine::ActorPose pose;
         items.clear();
-        draw_figure(form.root, *form.cache, motions, idle.clip, clip->duration * moment / kIdleMoments, pose, idle.actor, items);
+        const auto time = std::int64_t(double(clip->duration) * moment / kIdleMoments);
+        draw_figure(form.root, *form.cache, motions, idle.clip, time, pose, idle.actor, items);
         for (const auto& item : items) {
             const auto& g = *item.geometry;
             auto [skin, fresh] = form.skin.try_emplace(&g);
             if (fresh) {
+                check_texture(item);
                 // By bone: a corner that several bones move lies between the
                 // places each of them alone would take it to.
                 skin->second.resize(skinned(item) ? 256 : 1);

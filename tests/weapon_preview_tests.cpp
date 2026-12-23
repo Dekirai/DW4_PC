@@ -242,6 +242,12 @@ struct Shop {
     std::map<Cells, std::string> model_by_name;                    // the weapon table: NAME to MODEL
     std::filesystem::path folder = std::filesystem::temp_directory_path() / "dw4_weapon_preview_tests";
 
+    ~Shop() {
+        engine.reset();
+        std::error_code error;
+        std::filesystem::remove_all(folder, error);
+    }
+
     SubWindowManager& windows() { return *engine->get<SubWindowManager>(); }
     const DatabaseManager& tables() { return *engine->get<DatabaseManager>(); }
 
@@ -326,12 +332,13 @@ struct Shop {
         if (!model_by_name.empty()) compare();
     }
     void show(double seconds, float half_width) {
-        const std::size_t before = items.size();
+        const std::size_t before = items.size(), built = preview->built();
         const auto start = std::chrono::steady_clock::now();
         picture = &preview->add(*engine, items, seconds, half_width, look);
         const double cost = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (cost > longest) longest = cost, longest_at = preview->shown();
         check(items.size() == before, "the engine's list stays as it is");
+        check(preview->built() <= built + 1, "at most one package built or motion measured in a picture");
         released += preview->take_released().size();
     }
     // The lobby's weapon shop stage with a level 50 Agumon.
@@ -552,6 +559,7 @@ double moment(int i) {
 
 void alone(Shop& s) {
     s.look = WeaponPreviewLook::alone;
+    s.longest = 0;
     // Every weapon package of the disc by the name a table row has for it;
     // one that no row names takes the place of another one's file.
     std::map<std::string, int> records;
@@ -589,11 +597,13 @@ void alone(Shop& s) {
         s.engine->set_resource_overrides({});
     }
     std::filesystem::remove_all(s.folder / "mod");
+    std::cout << "alone: the longest picture " << s.longest << " ms (" << s.longest_at << ")\n";
     sweep.report("alone", 0.85f);
 }
 
 void held(Shop& s) {
     s.look = WeaponPreviewLook::held;
+    s.longest = 0;
     auto& species = s.engine->get<GameSystem>()->players[0].stats.species;
     const int own = species;
     std::map<std::string, int> records;
@@ -627,6 +637,7 @@ void held(Shop& s) {
     species = own;
     for (const auto& [key, box] : boxes) sweep.close(std::string(form_by_species(std::get<0>(key))->model) + " with " + std::get<1>(key), std::get<2>(key), box);
     check(sweep.shown == 2 * 928, std::to_string(sweep.shown / 2) + " forms with weapons");
+    std::cout << "held: the longest picture " << s.longest << " ms (" << s.longest_at << ")\n";
     sweep.report("held", 0.80f);
 }
 
@@ -726,6 +737,21 @@ void damaged(Shop& s) {
                 put(bytes, std::size_t(positions.data() - document.bytes().data()), 0x7FC00000);
             }
         fails("a corner that is no number", bytes);
+        // The renderer reads a texture's list of smaller pictures without a
+        // guard: a broken list that nothing else of the model needs.
+        bool spare = false;
+        for (const auto& list : document.objects) {
+            if (spare || !document.is_a(list, "igObjectList") || !document.field(list, 2)) continue;
+            bytes = whole;
+            put(bytes, offset_of(document, list, 2), 0x00FFFFFF);
+            d.write(d.model, bytes);
+            if (!d.drawn(30)) continue;
+            spare = true;
+            for (const auto& object : document.objects)
+                if (document.is_a(object, "igTextureAttr")) put(bytes, offset_of(document, object, 16), list.reference_index);
+            fails("a texture whose list of smaller pictures is broken", bytes);
+        }
+        check(spare, "a list the model does not need");
         fails("a cut file", {whole.begin(), whole.begin() + std::ptrdiff_t(whole.size() / 2)});
         fails("an empty file", {});
         // A damaged form: the weapon stands there alone.
