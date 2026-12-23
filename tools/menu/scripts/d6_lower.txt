@@ -6,12 +6,12 @@ expect page display
 shot d6_00_lower
 tap 300 253.2
 expect setting window.widescreen true
-tap 486.6 315.2
-expect setting window.fps_limit 30
+tap 487 402
+expect setting hud.next_level everywhere
 pad down
-expect focus display.frame_limit
+expect focus display.next_level
 pad left
-expect setting window.fps_limit 0
+expect setting hud.next_level online
 shot d6_01_lower_pad
 pad r1
 expect page graphics

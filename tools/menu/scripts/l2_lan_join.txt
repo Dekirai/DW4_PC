@@ -18,6 +18,10 @@ pad down
 expect page online
 pad right
 pad down
+expect focus online.follow_popup
+pad down
+expect focus online.chat
+pad down
 expect focus online.lan
 key enter
 wait 2

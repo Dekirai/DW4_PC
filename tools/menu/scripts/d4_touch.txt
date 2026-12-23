@@ -10,9 +10,9 @@ expect page display
 tap 400 171.9
 expect setting window.widescreen true
 tap 781 226.8
-expect setting window.fps_limit 30
+expect setting hud.next_level everywhere
 tap 605 226.8
-expect setting window.fps_limit 0
+expect setting hud.next_level online
 tap 690 117.7
 wait 2
 expect dialog picker

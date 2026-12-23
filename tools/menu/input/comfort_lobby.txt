@@ -16,7 +16,6 @@
 #   the weapon shop: its list and the preview of the stats
 2300 SEND SUBWND GENERATE WPU/I<0>
 2500 A 3
-2620 A 3
 2740 DPAD_DOWN 3
 2860 DPAD_DOWN 3
 2980 B 3
@@ -27,7 +26,6 @@
 #   the armour shop: a Core's or Board's needs (the level)
 3600 SEND SUBWND GENERATE APU/I<0>
 3800 A 3
-3920 A 3
 4040 DPAD_DOWN 3
 4160 B 3
 4260 B 3
