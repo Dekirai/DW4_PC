@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <sstream>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -173,6 +174,7 @@ void crash_stamp(long long unix_seconds, char (&out)[32]) {
 }
 
 std::optional<CrashNotice> take_crash_notice() { return std::exchange(g_notice, std::nullopt); }
+bool crash_notice_waits() { return g_notice.has_value(); }
 
 void set_crash_graphics(std::string_view line) {
     // (The buffer's last byte stays 0: a crash in the middle of this still finds an end.)
@@ -632,6 +634,58 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
 
 void set_crash_game_log(const std::filesystem::path& game_log) { copy_wide(game_log, g_log); }
 
+// running.txt: "running" (or "reset": a normal end after a reset of the
+// driver), the troubled runs in a row before it, the graphics line.
+void RunMark::begin(const std::filesystem::path& folder, bool reported) {
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    file_ = folder / "running.txt";
+    const HANDLE file = CreateFileW(file_.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return; // (another game of this folder holds it, or the folder cannot be written)
+    handle_ = file;
+    char text[2048];
+    DWORD size = 0;
+    if (!ReadFile(file, text, sizeof text, &size, nullptr)) size = 0;
+    std::istringstream in(std::string(text, size));
+    std::string state, count, graphics;
+    std::getline(in, state);
+    std::getline(in, count);
+    std::getline(in, graphics);
+    if (state == "running" || state == "reset") trouble_ = std::clamp(std::atoi(count.c_str()), 0, 1000);
+    if (state == "running" && !reported) {
+        ++trouble_;
+        left_ = graphics;
+    }
+    write(true);
+}
+
+void RunMark::write(bool running) {
+    if (!handle_) return;
+    const std::string text = std::string(running ? "running" : "reset") + "\n" + std::to_string(trouble_ + (running ? 0 : resets_)) + "\n" + graphics_ + "\n";
+    SetFilePointer(handle_, 0, nullptr, FILE_BEGIN);
+    SetEndOfFile(handle_);
+    put(handle_, text.c_str());
+    FlushFileBuffers(handle_); // (the PC may go with the driver)
+}
+
+void RunMark::graphics(std::string_view line) {
+    graphics_ = line.substr(0, 1024);
+    write(true);
+}
+
+void RunMark::forget_trouble() {
+    trouble_ = 0;
+    write(true);
+}
+
+void RunMark::end() {
+    if (!handle_) return;
+    if (resets_) write(false);
+    CloseHandle(handle_);
+    handle_ = nullptr;
+    if (!resets_) DeleteFileW(file_.c_str());
+}
+
 // ===================================================================== Android
 #elif defined(__ANDROID__)
 namespace {
@@ -875,6 +929,14 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
     if (!folder.empty()) take_marker_and_prune(folder);
 }
 void set_crash_game_log(const std::filesystem::path&) {}
+#endif
+
+#ifndef _WIN32
+void RunMark::begin(const std::filesystem::path&, bool) {}
+void RunMark::write(bool) {}
+void RunMark::graphics(std::string_view) {}
+void RunMark::forget_trouble() {}
+void RunMark::end() {}
 #endif
 
 void test_crash_at(int frame) {

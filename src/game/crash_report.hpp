@@ -65,12 +65,52 @@ void set_crash_graphics(std::string_view line);
 // The last run's crash, once (install_crash_handler read it); nullopt when the
 // last run ended without one.
 std::optional<CrashNotice> take_crash_notice();
+bool crash_notice_waits(); // there is one to take
 
 // Test runs only (a --smoke-test run): DW4_TEST_CRASH=FRAME[:abort|:call]
 // ends the run at that frame as a crash would (a write through a null
 // pointer, abort(), or a call through a null function pointer), so the
 // handler and the next start's notice can be checked.
 void test_crash_at(int frame);
+
+// The mark of a run that plays the game (Windows; nothing elsewhere: Android
+// ends an app in the background as it likes): crash/running.txt, held open
+// while the game runs and removed at its normal end. A run that was killed,
+// or that went with the graphics driver (it ends the program without an
+// exception, so the handler above writes no report), leaves it, and the next
+// start says so. It also counts the troubled runs in a row: those left ones
+// and those the driver was reset in (gl_reset.hpp).
+class RunMark {
+public:
+    RunMark() = default;
+    RunMark(const RunMark&) = delete;
+    RunMark& operator=(const RunMark&) = delete;
+    ~RunMark() { end(); }
+    // `reported`: the last run left a crash report, whose notice comes
+    // instead. A second game from the same folder leaves the first one's
+    // mark alone and has none.
+    void begin(const std::filesystem::path& folder, bool reported);
+    // The graphics line of a last run that did not end normally (maybe
+    // empty); nullopt when it did.
+    const std::optional<std::string>& left() const { return left_; }
+    // The troubled runs in a row before this one; forget_trouble starts the count again.
+    int trouble() const { return trouble_; }
+    void forget_trouble();
+    void graphics(std::string_view line); // this run's graphics line
+    void note_reset() { ++resets_; }      // the graphics driver was reset in this run
+    void end();                           // the normal end
+
+private:
+    void write(bool running);
+    std::filesystem::path file_;
+    void* handle_ = nullptr;
+    std::optional<std::string> left_;
+    std::string graphics_;
+    int trouble_ = 0, resets_ = 0;
+};
+// The notice for left().
+inline constexpr const char* kLeftRunNotice =
+    "The last run did not end normally. If the screen went black, the graphics driver was reset.";
 
 // The crash folder's report names (tests): dw4_crash_YYYYMMDD_HHMMSS from a
 // calendar time; stores and arithmetic only (async-signal-safe), seconds since

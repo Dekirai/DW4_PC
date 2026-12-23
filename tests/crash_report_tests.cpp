@@ -137,6 +137,77 @@ void foreign_names(const std::filesystem::path& dir) {
 }
 
 #ifdef _WIN32
+// The mark of a run (RunMark): left behind, a normal end, a second game of
+// the same folder, the count of troubled runs and its new start.
+void run_marks(const std::filesystem::path& dir) {
+    const auto file = dir / "running.txt";
+    {
+        RunMark mark; // the first start ever: the folder is made
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 0 && std::filesystem::exists(file), "a first run leaves its mark while it runs");
+        mark.graphics("Card, Driver 1");
+        check(read_all(file) == "running\n0\nCard, Driver 1\n", "the mark holds the graphics line: " + read_all(file));
+        RunMark second;
+        second.begin(dir, false);
+        check(!second.left() && second.trouble() == 0, "a second game of the folder says nothing about the first");
+        second.graphics("Other");
+        second.end();
+        check(read_all(file) == "running\n0\nCard, Driver 1\n", "and leaves its mark alone");
+    }
+    check(!std::filesystem::exists(file), "a normal end removes the mark");
+    // Ends without a normal end: the file stays as the process left it.
+    touch(file, "running\n0\nCard, Driver 1\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.left() == "Card, Driver 1" && mark.trouble() == 1, "a run that did not end is noticed with its graphics line");
+        check(read_all(file) == "running\n1\n\n", "and counted in this run's mark: " + read_all(file));
+    }
+    check(!std::filesystem::exists(file), "a normal end after it starts the count again");
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.trouble() == 2, "two in a row");
+        mark.forget_trouble();
+        check(mark.trouble() == 0 && read_all(file) == "running\n0\n\n", "the player was asked: the count starts again");
+    }
+    // A crash with a report: its own notice, not this one.
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, true);
+        check(!mark.left() && mark.trouble() == 1, "a reported crash is no unknown end");
+    }
+    // Resets of the driver: the run ended normally, but counts.
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        mark.graphics("Card");
+        mark.note_reset();
+    }
+    check(read_all(file) == "reset\n1\nCard\n", "a run with a reset is remembered: " + read_all(file));
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 1, "it did end normally: no notice");
+        mark.note_reset();
+    }
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 2, "two runs with a reset");
+    }
+    check(!std::filesystem::exists(file), "a quiet run ends the row");
+    // A file that is no mark.
+    touch(file, "\xff\xfe" + std::string(5000, 'x'));
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 0, "a foreign file is no mark");
+    }
+}
+
 // ---------------------------------------------------------------- the child
 volatile int g_depth_limit = INT_MAX;
 int deep(int n) {
@@ -393,6 +464,7 @@ int main(int argc, char** argv) {
         notices(dir / "notices");
         foreign_names(dir / "foreign");
 #ifdef _WIN32
+        run_marks(dir / "marks" / "crash");
         handler_runs();
 #endif
     } catch (const std::exception& error) {

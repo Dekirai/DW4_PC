@@ -575,6 +575,15 @@ bool Settings::save() {
     return ini_.save(file);
 }
 
+void use_safer_graphics(Settings& settings) {
+    settings.fullscreen = false;
+    settings.vsync = true;
+    settings.fps_limit = 60;
+    settings.msaa = 0;
+    settings.smooth_motion = false;
+    settings.graphics = preset_graphics(false, settings.graphics);
+}
+
 float ui_scale_factor(int setting_percent, float display_scale, bool follow_display) {
     if (setting_percent > 0) return std::clamp(float(setting_percent) / 100.0f, 1.0f, 4.0f);
     if (!follow_display || !(display_scale > 0.0f)) return 1.0f;

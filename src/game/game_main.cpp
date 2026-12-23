@@ -401,6 +401,33 @@ struct GameWindow {
 };
 GameWindow g_game_window;
 
+// crash/running.txt while the game plays (crash_report.hpp; not in test runs).
+dw4::game::RunMark g_run_mark;
+
+// After two troubled runs in a row (they did not end normally, or the
+// graphics driver was reset): safer graphics for this and the next starts, if
+// the player wants them. Before the window opens: it may be what fails.
+void offer_safer_graphics(dw4::game::Settings& settings) {
+    if (g_run_mark.trouble() < 2) return;
+    g_run_mark.forget_trouble();
+    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start as before"},
+                                                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Start with safer graphics"}};
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_INFORMATION;
+    box.title = "Digimon World 4 PC";
+    box.message = "The last runs did not end normally, or the graphics driver was reset.\n\n"
+                  "Safer graphics: a window instead of full screen, VSync on, 60 pictures per second, no anti-aliasing, no smooth "
+                  "motion and the Original graphics. You can change each of them again in F1 > Settings.";
+    box.numbuttons = 2;
+    box.buttons = buttons;
+    int chosen = 0;
+    if (!SDL_ShowMessageBox(&box, &chosen)) return;
+    std::cout << "graphics: after troubled runs the player chose " << (chosen == 1 ? "safer graphics\n" : "to start as before\n");
+    if (chosen != 1) return;
+    dw4::game::use_safer_graphics(settings);
+    settings.save();
+}
+
 // The window's context: one that is lost with a reset of the graphics driver
 // and says so (GL_ARB_robustness), else, where the driver refuses that, an
 // ordinary one. (Not on Android: a lost context there is SDL's to notice.)
@@ -2042,6 +2069,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             graphics_text = std::move(text);
             std::cout << "graphics (" << dw4::game::local_time_text() << "): " << graphics_text << std::endl;
             dw4::game::set_crash_graphics(graphics_text);
+            g_run_mark.graphics(graphics_text);
         };
         note_graphics();
         bool graphics_menu_open = false;
@@ -2469,6 +2497,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (const auto crash = dw4::game::take_crash_notice()) {
             std::cout << "crash report: the last run crashed; its report is crash/" << crash->file << '\n';
             toasts.push_back({crash->title, crash->text, std::chrono::steady_clock::now() + std::chrono::seconds(20)});
+        } else if (g_run_mark.left()) {
+            toasts.push_back({"Last run", dw4::game::kLeftRunNotice, std::chrono::steady_clock::now() + std::chrono::seconds(15)});
         }
         dw4::game::AchievementGate last_gate = dw4::game::AchievementGate::open;
         std::uint64_t taint_stage = ~0ull;
@@ -3523,10 +3553,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const auto outcome = reset_guard.check(reset_host);
                 reset_test.reset();
                 if (outcome == dw4::game::ResetGuard::Outcome::ended) {
+                    g_run_mark.note_reset();
                     end_without_graphics();
                     break;
                 }
                 if (outcome == dw4::game::ResetGuard::Outcome::rebuilt) {
+                    g_run_mark.note_reset();
                     toasts.push_back({"Graphics", dw4::game::kResetNotice, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
                     // (The time it took is not caught up.)
                     dw4::game::note_lifecycle(dw4::game::LifecycleNote::foreground);
@@ -7430,7 +7462,16 @@ int main(int argc, char** argv) {
             return dw4::game::export_web(options.data, options.export_web,
                                          {data_hash(resources), std::string("DW4_PC ") + DW4_PC_VERSION + (commit.empty() ? "" : " " + commit)});
         }
+#ifndef SDL_PLATFORM_ANDROID
+        if (!options.smoke_frames) {
+            const auto root = program_dir();
+            g_run_mark.begin((root.empty() ? std::filesystem::path(".") : root) / "crash", dw4::game::crash_notice_waits());
+            if (const auto& left = g_run_mark.left()) std::cout << "last run: it did not end normally; graphics: " << (left->empty() ? "unknown" : *left) << '\n';
+            if (interactive) offer_safer_graphics(settings);
+        }
+#endif
         const int code = run(options, settings);
+        g_run_mark.end();
         if (code == dw4::game::kGraphicsLostExit && interactive)
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Digimon World 4 PC", dw4::game::kResetEnd, nullptr);
         return code;
