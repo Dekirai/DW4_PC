@@ -1,7 +1,8 @@
 // The weapon shop's preview (weapon_preview.hpp).
-// Without game data: where its panel stands in 4:3 and in widescreen, how the
-// game's window stretches, how a name breaks, how one or two weapons share the
-// room (every corner of every turn stays in it).
+// Without game data: that a normal run shows no panel yet, where the panel
+// stands in 4:3 and in widescreen, how the game's window stretches, how a name
+// breaks, how one or two weapons share the room (every corner of every turn
+// stays in it).
 // With the game data (argument 1; argument 2 runs one part alone):
 // - shop: the real buy list, scrolled and paged as fast as the pad allows (the
 //   stock of a level 50 Agumon), then line by line with every weapon of the
@@ -10,9 +11,10 @@
 //   leads to, never against SubWindowManager::shop_row(), which the preview
 //   reads.
 // - alone: all 74 weapon packages, through many moments of their turn and of
-//   their own motion, inside the panel in 16:9 and 4:3.
+//   their own motion, inside the panel in 16:9 and 4:3: nothing is cut at the
+//   edge of the model's picture, nothing covers the frame or the name.
 // - held: every form with every weapon it can hold, the same, from several
-//   opening moments of the idle motion.
+//   opening moments of the idle motion; both of them stand there each time.
 // - damaged: packages with bad references, a ring of nodes, corners that are no
 //   numbers, a cut file and random damage: the picture goes on, the name
 //   stands there, and a package is tried once.
@@ -50,6 +52,9 @@ void check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 bool near(float a, float b, float tolerance = 1e-3f) { return std::abs(a - b) <= tolerance; }
+
+// Nobody gets the panel by accident. (The settings' row for it replaces this.)
+void normal_run() { check(weapon_preview_look(false) == WeaponPreviewLook::off, "a normal run shows no preview yet"); }
 
 // The shop's windows and the button help, measured on their meshes.
 constexpr float kPriceRight = 238, kHelpBottom = 156, kMessageTop = -125.5f;
@@ -172,12 +177,23 @@ void layouts() {
 
 // ------------------------------------------------- with the game's own data
 
-// An item as it is drawn, in the 2D layers' units (skinned like the shader).
-void add_drawn(const DrawItem& item, PanelRect& r) {
+// What a model's pictures covered, in the 2D layers' units, and the edges they
+// are cut at (their own viewport).
+struct Covered {
+    PanelRect box{1e9f, 1e9f, -1e9f, -1e9f}, edge{-1e9f, -1e9f, 1e9f, 1e9f};
+};
+PanelRect common(const PanelRect& a, const PanelRect& b) {
+    return {std::max(a.left, b.left), std::max(a.bottom, b.bottom), std::min(a.right, b.right), std::min(a.top, b.top)};
+}
+// An item as it is drawn (skinned like the shader).
+void add_drawn(const DrawItem& item, Covered& covered) {
     const auto& g = *item.geometry;
     const auto& viewport = item.state.viewport.value();
     const Mat4 to_clip = item.state.view.value_or(Mat4{}) * item.state.projection.value();
     const bool skinned = item.palette && !item.palette->empty() && g.weight_count > 0;
+    covered.edge = common(covered.edge, {float(viewport[0]) - 320, 240 - float(viewport[1] + viewport[3]), float(viewport[0] + viewport[2]) - 320,
+                                         240 - float(viewport[1])});
+    auto& r = covered.box;
     for (std::size_t v = 0; v < g.positions.size(); ++v) {
         Vec3f p = g.positions[v];
         if (skinned) {
@@ -236,10 +252,12 @@ struct Shop {
     std::string longest_at;
     // The buy list's pictures: with the row's weapon and name, with the name
     // alone (the model still loads), without both (a page turns, the panel
-    // opens), of another weapon than the list prints.
-    std::size_t right{}, name_alone{}, blank{}, wrong{}, released{};
+    // opens), of another weapon than the list prints or, held, without the
+    // Digimon that can hold it; with that Digimon.
+    std::size_t right{}, name_alone{}, blank{}, wrong{}, with_digimon{}, released{};
     std::map<std::string, std::vector<std::vector<Vec3f>>> shapes; // by package: its geometries' corners
     std::map<Cells, std::string> model_by_name;                    // the weapon table: NAME to MODEL
+    std::set<Cells> agumon_holds;                                  // and the names whose SOUBI lists the player's Agumon
     std::filesystem::path folder = std::filesystem::temp_directory_path() / "dw4_weapon_preview_tests";
 
     ~Shop() {
@@ -261,13 +279,18 @@ struct Shop {
     }
     const FontImage& font() { return *engine->get<TextCtlManager>()->font("NORMAL"); }
     void read_table() {
+        const int species = engine->get<GameSystem>()->players[0].stats.species;
+        check(form_by_species(species) && form_by_species(species)->model == std::string_view("p_agumon"), "the player is an Agumon");
         for (int record = 0; record < 276; ++record) {
             Cells cells;
             for (const char16_t c : decode_game_text(tables().text("weapon", record, "NAME")))
                 if (const auto glyph = font().glyphs.find(c); c != u' ' && glyph != font().glyphs.end()) cells.emplace_back(glyph->second.u0, glyph->second.v1);
             const auto model = tables().text("weapon", record, "MODEL");
+            const bool holds = std::uint32_t(tables().number("weapon", record, "SOUBI").value_or(0)) & (1u << species);
             const auto [known, fresh] = model_by_name.emplace(cells, model);
-            check(!cells.empty() && (fresh || known->second == model), "weapon " + std::to_string(record) + " has a name of its own");
+            check(!cells.empty() && (fresh || (known->second == model && agumon_holds.contains(cells) == holds)),
+                  "weapon " + std::to_string(record) + " has a name of its own");
+            if (holds) agumon_holds.insert(cells);
         }
     }
     // The name beside the list's cursor in the engine's own picture.
@@ -307,15 +330,19 @@ struct Shop {
         const std::string model = entry == model_by_name.end() ? std::string() : entry->second;
         if (panel.name && cells_of(*panel.name->geometry) != row) ++wrong;
         if (!panel.model.empty()) {
-            const std::string form = look == WeaponPreviewLook::held ? "p_agumon" : "";
-            std::size_t weapon = 0;
+            // Held, the Digimon stands there exactly when it can hold the weapon.
+            const bool with_figure = look == WeaponPreviewLook::held && agumon_holds.contains(row);
+            std::size_t weapon = 0, figure = 0;
             bool only = !model.empty() && preview->shown() == model;
             for (const auto* item : panel.model) {
                 const bool of_weapon = only && drawn_from(*item, model);
+                const bool of_figure = only && !of_weapon && with_figure && drawn_from(*item, "p_agumon");
                 weapon += of_weapon;
-                only = only && (of_weapon || (!form.empty() && drawn_from(*item, form)));
+                figure += of_figure;
+                only = of_weapon || of_figure;
             }
-            if (!only || !weapon) ++wrong;
+            if (!only || !weapon || (with_figure && !figure)) ++wrong;
+            with_digimon += figure > 0;
         }
         if (model.empty()) return; // (no list, or a line that is no weapon)
         ++(panel.name && !panel.model.empty() ? right : panel.name ? name_alone : blank);
@@ -442,7 +469,7 @@ void shop(Shop& s, WeaponPreviewLook look) {
     check(!s.printed_model().empty() && s.preview->shown() == s.printed_model() && s.picture->size() > s.items.size(),
           "the panel shows the weapon the first line names");
     // As fast as the pad allows: down through the page, page after page.
-    s.right = s.name_alone = s.blank = 0;
+    s.right = s.name_alone = s.blank = s.with_digimon = 0;
     std::set<std::string> weapons;
     std::set<int> rows;
     int turns = 0;
@@ -454,12 +481,13 @@ void shop(Shop& s, WeaponPreviewLook look) {
         rows.insert(row ? row->row : -1);
         if (const std::string now = std::to_string(row ? row->row / 12 : -1); now != page) page = now, ++turns;
     }
-    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor");
+    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor, or without the Digimon");
     check(rows.size() > 12 && weapons.size() > 2, std::to_string(rows.size()) + " lines, " + std::to_string(weapons.size()) + " weapons seen");
     check(s.right + s.name_alone + s.blank == 1500, "the list was open in every picture");
+    check((s.with_digimon > 0) == (look == WeaponPreviewLook::held), std::to_string(s.with_digimon) + " pictures with the Digimon");
     check(s.blank <= std::size_t(2 * turns), std::to_string(s.blank) + " pictures without a name in " + std::to_string(turns) + " page turns");
     std::cout << (look == WeaponPreviewLook::held ? "shop, held: " : "shop, alone: ") << rows.size() << " lines, " << weapons.size()
-              << " weapons; of 1500 pictures of the open list " << s.right << " with the line's weapon and name, " << s.name_alone
+              << " weapons; of 1500 pictures of the open list " << s.right << " with the line's weapon and name (" << s.with_digimon << " in the Digimon's hands), " << s.name_alone
               << " with the name before its model, " << s.blank << " empty (" << turns << " pages); longest " << s.longest << " ms (" << s.longest_at << ")\n";
     s.settle();
     check(s.preview->shown() == s.printed_model(), "the last line's weapon stands there");
@@ -520,7 +548,8 @@ void whole_table(Shop& s) {
 
 // What is left of the panel inside its frame line and above the name's lines
 // (one in widescreen, two in 4:3), by the game's own measures, not by
-// panel_areas: a model that reaches past it is cut or covers something.
+// panel_areas: a model that reaches past it covers something. (Its picture
+// may end before that: Covered::edge.)
 PanelRect free_of(float half_width) {
     const auto r = weapon_panel(half_width);
     return {r.left + 5, r.bottom + 4 + (r.width() < 120 ? 2 * 19.0f : 19.0f), r.right - 5, r.top - 5};
@@ -530,9 +559,10 @@ struct Sweep {
     std::vector<std::string> cut;
     float least_fill = 9;
     std::string least;
-    // `box`: everything one weapon's pictures covered in one format.
-    void close(const std::string& what, float half_width, const PanelRect& box) {
-        const auto free = free_of(half_width);
+    // `covered`: by all of one weapon's pictures in one format.
+    void close(const std::string& what, float half_width, const Covered& covered) {
+        const auto& box = covered.box;
+        const auto free = common(free_of(half_width), covered.edge);
         ++shown;
         const float over = std::max({free.left - box.left, box.right - free.right, free.bottom - box.bottom, box.top - free.top});
         const std::string where = what + (half_width > 330 ? " in 16:9" : " in 4:3");
@@ -556,6 +586,11 @@ double moment(int i) {
     const double turn = 2 * 3.14159265358979 / double(kPreviewTurn);
     return (std::fmod(double(i) * 0.6180339887, 1.0) + double(random() % 60)) * turn;
 }
+
+// Weapons whose width keeps them small in 4:3: how high they stand there at
+// least, about 2 % below today's size. The first one needs the whole width of
+// the room, the others the search for their tilt (86, 91 and 83 without it).
+const std::map<std::string, float> kLeastHeight{{"w_axe03", 67.0f}, {"w_dagger04", 114.5f}, {"w_katana04", 124.0f}, {"w_sword04", 87.5f}};
 
 void alone(Shop& s) {
     s.look = WeaponPreviewLook::alone;
@@ -586,13 +621,15 @@ void alone(Shop& s) {
         s.put(records.at(model));
         for (const float half : {426.7f, 320.0f}) {
             check(s.load(s.now, half, model), package + " is there");
-            PanelRect box{1e9f, 1e9f, -1e9f, -1e9f};
+            Covered covered;
             for (int i = 0; i < 160; ++i) {
                 s.show(s.now + moment(i), half);
                 ++sweep.pictures;
-                for (const auto* item : panel_of(s.items, *s.picture).model) add_drawn(*item, box);
+                for (const auto* item : panel_of(s.items, *s.picture).model) add_drawn(*item, covered);
             }
-            sweep.close(package, half, box);
+            sweep.close(package, half, covered);
+            if (const auto least = kLeastHeight.find(package); half < 330 && least != kLeastHeight.end())
+                check(covered.box.height() >= least->second, package + " in 4:3 is only " + std::to_string(covered.box.height()) + " high");
         }
         s.engine->set_resource_overrides({});
     }
@@ -608,7 +645,7 @@ void held(Shop& s) {
     const int own = species;
     std::map<std::string, int> records;
     for (int record = 0; record < 276; ++record) records.emplace(s.tables().text("weapon", record, "MODEL"), record);
-    std::map<std::tuple<int, std::string, float>, PanelRect> boxes;
+    std::map<std::tuple<int, std::string, float>, Covered> cases;
     // (By opening moment first, then by form: a weapon comes back to a form
     // only after others, so each time counts as a new opening.)
     Sweep sweep;
@@ -616,26 +653,32 @@ void held(Shop& s) {
     for (const double opening : {0.0, 0.55, 1.25, 2.1}) {
         for (int form = 0; form < 16; ++form) {
             species = form;
+            const std::string figure(form_by_species(form)->model);
             for (const auto& [model, record] : records) {
                 if (!(std::uint32_t(s.tables().number("weapon", record, "SOUBI").value_or(0)) & (1u << form))) continue;
                 s.put(record);
                 const double from = s.now += 500 + opening;
                 check(s.load(from, 426.7f, model), model + " is there");
                 for (const float half : {426.7f, 320.0f}) {
-                    auto& box = boxes.try_emplace({form, model, half}, PanelRect{1e9f, 1e9f, -1e9f, -1e9f}).first->second;
+                    auto& covered = cases[{form, model, half}];
                     for (int i = 0; i < 12; ++i) {
                         s.show(from + moment(i), half);
                         ++sweep.pictures;
                         const auto panel = panel_of(s.items, *s.picture);
-                        check(panel.model.size() > 1, "the figure and its weapon");
-                        for (const auto* item : panel.model) add_drawn(*item, box);
+                        const auto there = [&](const std::string& package) {
+                            return std::any_of(panel.model.begin(), panel.model.end(), [&](const auto* item) { return s.drawn_from(*item, package); });
+                        };
+                        check(there(figure), figure + " is missing behind its " + model);
+                        check(there(model), figure + " stands there without " + model);
+                        for (const auto* item : panel.model) add_drawn(*item, covered);
                     }
                 }
             }
         }
     }
     species = own;
-    for (const auto& [key, box] : boxes) sweep.close(std::string(form_by_species(std::get<0>(key))->model) + " with " + std::get<1>(key), std::get<2>(key), box);
+    for (const auto& [key, covered] : cases)
+        sweep.close(std::string(form_by_species(std::get<0>(key))->model) + " with " + std::get<1>(key), std::get<2>(key), covered);
     check(sweep.shown == 2 * 928, std::to_string(sweep.shown / 2) + " forms with weapons");
     std::cout << "held: the longest picture " << s.longest << " ms (" << s.longest_at << ")\n";
     sweep.report("held", 0.80f);
@@ -803,6 +846,7 @@ void damaged(Shop& s) {
 
 int main(int argc, char** argv) {
     try {
+        normal_run();
         panel();
         stretch();
         names();
