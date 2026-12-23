@@ -1382,7 +1382,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     //   DW4_CAM_LOCAL=<slot> this machine's view slot and split identity
     //   DW4_LEASH_OFF=1      the leash off alone (the solo check of 4.6)
     //   DW4_ONLINE=<mask>    the online overrides on with these slots present
-    //                        (the exit port, the gate disc fork, give up)
+    //                        (the exit port, the gate disc fork, give up);
+    //                        loads are fast ones then, as in every online
+    //                        world: compare with an offline run that has
+    //                        --loading fast
     const auto apply_test_online = [](dw4::engine::Engine& e) {
         static const char* cameras = std::getenv("DW4_CAMERAS");
         static const char* local = std::getenv("DW4_CAM_LOCAL");
