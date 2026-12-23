@@ -22,8 +22,9 @@
 // - late: the Device Folder, the equip list, the bank, the sell list and the
 //   Appraiser with packages that take up to 120 ms: never another row's weapon.
 // - windows: a folder of 36 models each loaded once, the item menu, from the
-//   sockets to their list and back, off, leaving and a stage change while the
-//   worker reads, the texture packs' wait.
+//   sockets to their list and back, off, another choice while the game's time
+//   stands still, leaving and a stage change while the worker reads, the
+//   texture packs' wait.
 #include "weapon_preview.hpp"
 
 #include "presence_data.hpp"
@@ -1124,6 +1125,45 @@ void late(Rig& s) {
     std::cout << "late: five lists with packages up to 120 ms late, never another row's weapon\n";
 }
 
+// The choice changes beside the open list while the game's time stands still, as
+// under F1 (pause_in_menu): it acts in the next picture, not when the game runs
+// again. The list is open and the preview off.
+void switched(Rig& s) {
+    s.idle(10);
+    for (int i = 0; i < 36 && !s.agumon_holds.contains(s.kept_name); ++i) {
+        s.step(b::down);
+        s.idle(10);
+    }
+    const auto row = s.answer();
+    check(row && row->settled && !s.kept_model.empty() && s.agumon_holds.contains(s.kept_name), "a settled row with a weapon an Agumon holds");
+    const double now = double(s.engine->frame()) * dw4::engine::kFieldSeconds;
+    const auto full = weapon_panel(426.7f, row->place);
+    const auto change = [&](WeaponLook look, const std::string& what) {
+        s.look = look;
+        s.show(now, 426.7f);
+        if (look == WeaponLook::off) {
+            check(s.picture == &s.items && !s.preview->open() && s.preview->shown().empty() && s.preview->kept() == 0, what + ": gone in the next picture");
+            return;
+        }
+        for (int i = 0; i < 400; ++i) {
+            const auto panel = panel_of(s.items, *s.picture);
+            check(panel.window && panel.name && near(box(*panel.window->geometry).height(), full.height()),
+                  what + ": the whole panel with the name in picture " + std::to_string(i));
+            if (!panel.model.empty() && s.shows(panel, s.kept_name, s.kept_model) && s.figure_there == (look == WeaponLook::held)) return;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            s.show(now, 426.7f);
+        }
+        check(false, what + ": the weapon stands there");
+    };
+    change(WeaponLook::alone, "off to alone");
+    change(WeaponLook::held, "alone to held");
+    change(WeaponLook::off, "held to off");
+    change(WeaponLook::held, "off to held");
+    change(WeaponLook::alone, "held to alone");
+    change(WeaponLook::off, "alone to off");
+    std::cout << "switched: each change of the choice acts in the next picture while the game's time stands still\n";
+}
+
 void windows(Rig& s) {
     s.look = WeaponLook::alone;
     Windows w{s};
@@ -1184,6 +1224,7 @@ void windows(Rig& s) {
         check(s.picture == &s.items, "off: the list itself");
     }
     check(s.answer().has_value() && s.preview->loads() == 0 && s.preview->kept() == 0, "off: nothing is asked for");
+    switched(s);
     s.close_windows();
     s.look = WeaponLook::alone;
 

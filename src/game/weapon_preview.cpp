@@ -1375,7 +1375,12 @@ const std::vector<DrawItem>& WeaponPreview::add_panel(const engine::Engine& engi
     last_seconds_ = seconds;
     follow(row);
     const bool opens = kept_ && open_ <= 0;
-    open_ = kept_ ? std::min(open_ + passed / kOpenSeconds, 1.0) : std::max(open_ - passed / kCloseSeconds, 0.0);
+    // Another look acts in this very picture: F1 holds the game's time while
+    // it is open, so beside its menu nothing would open or close.
+    const bool changed = look_ && *look_ != look;
+    look_ = look;
+    if (changed) open_ = kept_ ? 1 : 0;
+    else open_ = kept_ ? std::min(open_ + passed / kOpenSeconds, 1.0) : std::max(open_ - passed / kCloseSeconds, 0.0);
     if (!kept_ && open_ <= 0) {
         shown_.clear();
         turning_.clear();

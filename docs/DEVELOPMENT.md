@@ -715,7 +715,9 @@ another member's: those run on every machine. Four answers:
 own Digimon) or `off`; one choice for the shops and the inventory, F1 > Display
 "Weapon preview" (`menu_choices.hpp`, `ops::set_weapon_preview`; not in the
 comfort table, which holds on / off switches). `HostView::weapon_look()` gives it
-to every picture anew, so a change acts at once. Test runs:
+to every picture anew, so a change acts at once. The panel opens, closes and
+turns on the game's time, which the open F1 menu holds offline; a changed look
+therefore skips the opening and the closing. Test runs:
 `DW4_WEAPON_PREVIEW=alone|held|off`, off without it whatever settings.ini says
 (the reference pictures stay).
 

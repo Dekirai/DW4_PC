@@ -128,7 +128,8 @@ public:
     WeaponPreview& operator=(const WeaponPreview&) = delete;
 
     // The frame's list with the panel in, `in` itself when no list with a
-    // weapon is open. `seconds`: the picture's own game time. Nothing in it
+    // weapon is open. `seconds`: the picture's own game time; it may stand
+    // still (F1), and another `look` acts all the same. Nothing in it
     // ends the game: a package that cannot be built or drawn is marked and
     // not tried again, its row shows the frame with the name.
     const std::vector<engine::DrawItem>& add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, double seconds,
@@ -224,6 +225,7 @@ private:
     std::optional<Kept> kept_;
     PanelPlace place_{};
     double last_seconds_{}, open_{};
+    std::optional<WeaponLook> look_; // the last picture's, none before the first
     std::string shown_, turning_;
     double turn_start_{};
     // The panel's own geometry, kept until what it was made from changes.
