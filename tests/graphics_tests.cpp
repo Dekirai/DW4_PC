@@ -546,29 +546,27 @@ TexturePayload take_one(TextureStreamer& streamer) {
 }
 
 // Every skinning palette of the game data fits the renderer's texture
-// (kPaletteRows): its joints, and the bones its vertices name.
+// (kPaletteRows). All entries of the archives, not only the catalog's paths:
+// the stages' packages have none, and the largest model lies in two of them.
 void bone_tests(const MountedResources& resources) {
     std::size_t documents = 0, palettes = 0, most = 0;
-    std::string largest;
-    for (const auto& resource : resources.catalog().resources) {
-        const auto& path = resource.logical_path;
-        if (!resource.location || path.size() < 4 || path.compare(path.size() - 4, 4, ".igb") != 0) continue;
-        const auto document = read_igb_document(resources.read(path));
-        ++documents;
-        for (const auto& object : document.objects) {
-            if (!document.is_a(object, "igBlendMatrixSelect")) continue;
-            const auto list = engine::ObjectView(&document, object.reference_index).ref(10);
-            const std::size_t bones = list ? list.u32(2) : 0;
-            ++palettes;
-            if (bones > most) {
-                most = bones;
-                largest = path;
+    for (const auto& archive : resources.archives()) {
+        for (std::size_t i = 0; i < archive.entries().size(); ++i) {
+            const auto head = archive.read_prefix(i, 48);
+            if (head.size() < 48 || head[40] != 0xda || head[41] != 0xfa || head[42] || head[43]) continue; // (no igb)
+            const auto document = read_igb_document(archive.read(i));
+            ++documents;
+            for (const auto& object : document.objects) {
+                if (!document.is_a(object, "igBlendMatrixSelect")) continue;
+                const auto list = engine::ObjectView(&document, object.reference_index).ref(10);
+                ++palettes;
+                most = std::max<std::size_t>(most, list ? list.u32(2) : 0);
             }
         }
     }
-    check(documents > 1000 && palettes > 100, "the game data's documents read: " + std::to_string(documents) + ", palettes " + std::to_string(palettes));
-    check(most > 1 && most <= std::size_t(kPaletteRows), "the largest palette fits: " + std::to_string(most) + " bones in " + largest);
-    std::cout << "(game data: " << palettes << " palettes in " << documents << " documents, at most " << most << " bones: " << largest << ")\n";
+    check(documents > 2000 && palettes > 100, "the game data's documents read: " + std::to_string(documents) + ", palettes " + std::to_string(palettes));
+    check(most > 64 && most <= std::size_t(kPaletteRows), "the largest palette fits: " + std::to_string(most) + " bones");
+    std::cout << "(game data: " << palettes << " palettes in " << documents << " documents, at most " << most << " bones)\n";
 }
 
 void stream_tests(const std::string& data) {
@@ -903,6 +901,7 @@ void facts_tests() {
     other.display_hz = 59.94;
     other.fullscreen = false;
     other.options.lod_bias = -0.5f;
+    other.options.texture_quality = TextureQuality::original;
     const std::string changed = graphics_line(other);
     check(changed.find("window 2560x1440, 59.94 Hz;") != std::string::npos && changed.find("anti-aliasing off (asked 8x)") != std::string::npos &&
               changed.find("vsync on (asked on), no limit") != std::string::npos && changed.find("; Custom: ") != std::string::npos &&
