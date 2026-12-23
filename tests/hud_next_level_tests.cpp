@@ -124,14 +124,14 @@ void menu_foot_box() {
         return p;
     }()).size();
     const std::size_t items = std::string("Strong items and X-Data boosts count only up to about level 300 here.").size(),
-                      kim = std::string("Instance: Kim's (Public)").size(), longest = std::string("Instance: abcdefghijklmnop's (Friends)").size();
+                      kim = std::string("Instance: Kim's (Public)").size(), longest = std::string("Instance: abcdefghijklmnopqrst's (Friends)").size();
     check(fits(four_three, 1, lowered, kim, "100 %, 4:3").two_lines && fits(four_three, 1, items, longest, "100 %, 4:3, items").two_lines,
           "100 % in a 4:3 window: two lines");
     check(fits(wide, 1, lowered, longest, "100 %, 16:9").two_lines, "100 % in a 16:9 window: two lines");
     // The handheld: one line, in full size for a lowered guest.
     auto fit = fits(wide, 2.31f, lowered, kim, "231 %");
     check(!fit.two_lines && fit.font == 1.0f, "231 %: one line in full size");
-    fit = fits(wide, 2.31f, lowered, longest, "231 %, a name of 16 letters");
+    fit = fits(wide, 2.31f, lowered, longest, "231 %, a name of 20 letters");
     check(!fit.two_lines && fit.font > 0.98f, "231 %: with the longest name too (" + std::to_string(fit.font) + ")");
     fit = fits(wide, 2.31f, items, longest, "231 %, items");
     check(!fit.two_lines && fit.font > 0.75f, "231 %: the longest line stays above 170 % (" + std::to_string(fit.font) + ")");
