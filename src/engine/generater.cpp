@@ -214,9 +214,13 @@ void GeneraterManager::refresh(Engine& engine, GeneRam& ram, bool last_pass) {
         if (model && model->hp <= 0 && model->node) {
             const auto& m = model->node->matrix;
             const Vec3f at{m(3, 0), m(3, 1), m(3, 2)};
-            const bool last = last_pass && ram.enemies.size() == 1;
-            drop(engine, ram, at, last);
-            boss_reward(engine, ram, at, last);
+            const bool last = ram.enemies.size() == 1;
+            drop(engine, ram, at, last && last_pass);
+            // The original's "last" list needs the pass that ends the wave. The
+            // event does not: all have spawned and the last one is beaten, also
+            // while a script holds the generator (the orb of stag0302, whose
+            // time runs out while the boss falls).
+            boss_reward(engine, ram, at, last && ram.state == 3);
         }
         forget(ram, i);
     }
@@ -476,6 +480,11 @@ void GeneraterManager::boss_reward(Engine& engine, GeneRam& ram, const Vec3f& po
     // event began; of the chests a single opened one has.
     for (const auto& other : rams_)
         if (other->enemy_name == ram.enemy_name && (other->clears > 0 || (chests && gone(*other) > 0))) return;
+    // update() counts this wave as cleared right after this pass, but a held one
+    // only when a script starts it again, and never if it is reset first. So it
+    // counts here. (Started again it counts twice, which only the test bot and
+    // the shuffle's draw for a further wave could notice.)
+    if (last && (ram.freeze || ram.system_freeze)) ++ram.clears;
     Vec3f at = position;
     if (row->trigger == BossTrigger::beside_player)
         if (const int slot = nearest_living(*models, *sys, position); slot >= 0)

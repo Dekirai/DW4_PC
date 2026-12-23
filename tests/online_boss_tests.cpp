@@ -7,8 +7,10 @@
 //  - with it (argument 1, the CMake cache value DW4_TEST_DATA): the colour and
 //    the Mods; then every row on every difficulty in its real stage with four
 //    players: the trigger exists, the game's own drop stays as it is, the
-//    count, the grade, the place, the draws, once per visit. On one row also
-//    fewer players, a full ground, the randomizer, a checkpoint, no event.
+//    count, the grade, the place, the draws, once per visit, also when the
+//    generator is held while the boss falls (in stag0302 by the stage's own
+//    script). On one row also fewer players, a full ground, the randomizer, a
+//    checkpoint, no event.
 // Argument 2: only the stages whose name begins with it.
 #include "dw4/engine/boss_reward.hpp"
 #include "dw4/engine/engine.hpp"
@@ -311,27 +313,39 @@ struct Rig {
                 out.push_back({m->info_name, m->index, m->item_table, m->item_record, m->item_device.pack(), place(*m)});
         return out;
     }
-    // `count` members of a wave fall in one step, the draws from a fixed seed.
-    Fall fall(const Wave& wave, std::size_t from, std::size_t count = 1, std::uint32_t seed = 5150) {
+    // A mark in the engine's log, and its lines about boss weapons since then.
+    std::string mark() {
+        static int marks = 0;
+        const auto line = "mark " + std::to_string(++marks);
+        engine.log(line);
+        return line;
+    }
+    std::vector<std::string> told_since(const std::string& from) const {
+        const auto& log = engine.log_lines();
+        auto line = std::find(log.begin(), log.end(), from);
+        check(line != log.end(), "the log of a step");
+        std::vector<std::string> out;
+        for (; line != log.end(); ++line)
+            if (line->starts_with("boss weapon")) out.push_back(*line);
+        return out;
+    }
+    // `count` members of a wave fall in one step, the draws from a fixed seed;
+    // not `beaten`: something takes them away with HP left.
+    Fall fall(const Wave& wave, std::size_t from, std::size_t count = 1, std::uint32_t seed = 5150, bool beaten = true) {
         for (auto i = from; i < from + count; ++i) {
             auto& m = member(wave, i);
-            m.hp = 0;
+            if (beaten) m.hp = 0;
+            check(beaten || m.hp > 0, "HP left");
             m.generated = false;
         }
-        static int falls = 0;
-        const auto mark = "fall " + std::to_string(++falls);
-        engine.log(mark);
+        const auto before = mark();
         fight::generator().seed(seed + std::uint32_t(from));
         Fall out;
         out.before = fight::generator();
         generators->update(engine);
         out.after = fight::generator();
         out.items = lying();
-        const auto& log = engine.log_lines();
-        auto line = std::find(log.begin(), log.end(), mark);
-        check(line != log.end(), "the log of a step");
-        for (; line != log.end(); ++line)
-            if (line->starts_with("boss weapon")) out.told.push_back(*line);
+        out.told = told_since(before);
         return out;
     }
     // A wave stands and falls again on the same visit: nothing more.
@@ -576,6 +590,64 @@ void row_in_its_stage(Rig& rig, const Row& row, int difficulty, Seen& seen) {
             for (auto& p : rig.sys->players) p.hp = 0;
             paid(rig, plain[pays], rig.fall(wave, pays), row, difficulty, at, what + ", everybody down");
         }
+        if (!chests) {
+            // A script holds the generator before the last one falls: the
+            // game's own drop is not its "last" one then, the event pays.
+            const auto held = [&](const BonusRates& rates, bool beaten) {
+                rig.begin(rates, level);
+                wave = rig.stand(name);
+                if (row.trigger == kBeside)
+                    for (auto& p : rig.sys->players) p.hp = 0; // (so it lies where the boss fell)
+                for (std::size_t i = 0; i < pays; ++i) check(rig.fall(wave, i).told.empty(), what + ": not before the last one");
+                at = Rig::place(rig.member(wave, pays));
+                rig.generator("STOP", name);
+                return rig.fall(wave, pays, 1, 5150, beaten);
+            };
+            const auto without = held(quiet, true);
+            paid(rig, without, held(event, true), row, difficulty, at, what + ", held");
+            rig.nothing_more(names, what + ": held, the visit has paid");
+            // Started again, the wave ends without a second payment.
+            check(held(event, true).told.size() == 4, what + ": held, once more");
+            const auto mark = rig.mark();
+            rig.generator("START", name);
+            rig.generators->update(rig.engine);
+            const auto all = rig.generators->status();
+            check(std::any_of(all.begin(), all.end(), [&](const auto& s) { return s.name == name && s.done; }) && rig.told_since(mark).empty(),
+                  what + ": the held wave ends later, nothing more");
+            rig.nothing_more(names, what + ": held and started again, the visit has paid");
+            check(held(event, false).told.empty(), what + ": taken away with HP left");
+        }
+    }
+}
+
+// stag0302: the time of the quest's orb runs out while the boss falls. The
+// stage's own script holds the generators and lets everybody play a defeat; a
+// boss with HP left was not beaten.
+void orb(Rig& rig, const Row& row, int difficulty) {
+    const auto name = rig.generators_of(row.enemy).at(0);
+    for (const bool beaten : {true, false}) {
+        rig.begin(kEvent[std::size_t(difficulty)], kLevel[std::size_t(difficulty)]);
+        // (The script does nothing during a scene, so the arrival's ends first.)
+        for (int i = 0; i < 3000 && rig.engine.demo().running_for(-1) != 0; ++i) {
+            for (auto& pad : rig.pads) pad.buttons = i % 40 < 3 ? dw4::pad_button::a : 0;
+            rig.step();
+        }
+        for (auto& pad : rig.pads) pad.buttons = 0;
+        check(rig.engine.demo().running_for(-1) == 0, "no scene runs");
+        const auto wave = rig.stand(name);
+        check(wave.members.size() == 1, "one boss at the orb");
+        auto& boss = rig.member(wave, 0);
+        check(boss.hp > 0, "the boss stands");
+        if (beaten) boss.hp = 0;
+        const auto mark = rig.mark();
+        check(rig.engine.run_script("tim_g_orbz03.lua"), "the orb's script");
+        for (int i = 0; i < 1800 && boss.generated; ++i) rig.step();
+        check(!boss.generated && (boss.hp <= 0) == beaten, "the boss is gone after the orb's script");
+        rig.step();
+        const auto all = rig.generators->status();
+        check(std::any_of(all.begin(), all.end(), [&](const auto& s) { return s.name == name && s.stopped && s.filled && s.alive == 0; }), "the script holds the generator");
+        const auto told = rig.told_since(mark).size();
+        check(told == (beaten ? 4u : 0u), std::string("the orb's time runs out, the boss ") + (beaten ? "falls: " : "has HP left: ") + std::to_string(told) + " weapons");
     }
 }
 
@@ -605,6 +677,10 @@ void details(Rig& rig, const Row& row, int difficulty) {
         check(int(got.told.size()) == std::popcount(members), std::to_string(std::popcount(members)) + " players");
         paid(rig, plain, got, row, difficulty, at, "slots " + std::to_string(members));
     }
+    // Frozen by the engine instead of held by a script.
+    const auto frozen = [&] { rig.generator("ONFREEZE", name); };
+    const auto frozen_plain = last(false, frozen);
+    paid(rig, frozen_plain, last(true, frozen), row, difficulty, at, "a frozen generator");
     // The randomizer swaps the game's own drops, never the boss's.
     const auto swapped = [&] { rig.engine.cheats().drop_seed = 77; };
     const auto swapped_plain = last(false, swapped);
@@ -674,6 +750,7 @@ void stages(const std::filesystem::path& data, std::string_view only) {
                     rig.begin({}, 1);
                 }
                 if (row.enemy == "f_luce") check(rig.generators_of("g_box").empty(), "Lucemon's chests are missing on Very Hard");
+                if (row.stage == "stag0302") orb(rig, row, difficulty);
                 row_in_its_stage(rig, row, difficulty, seen);
                 if (row.stage == "dng308b3" && difficulty == 1) details(rig, row, difficulty);
             }

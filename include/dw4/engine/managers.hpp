@@ -1727,13 +1727,15 @@ private:
     void refresh(Engine& engine, GeneRam& ram, bool last_pass = false);
     void drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
     // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online
-    // only): called by refresh() right after every drop() with the same
-    // arguments, before the fallen member is forgotten. Pays when
-    // find_boss_reward has a row for the stage, ram.enemy_name and the
-    // difficulty, its trigger is met (`last`; for a first chest no other one
-    // of a running wave of the family is gone) and the visit has not paid yet:
-    // no generator of this family in the stage has cleared a wave
-    // (GeneRam::clears, part of the tick state; no new state).
+    // only): called by refresh() right after every drop(), before the fallen
+    // member is forgotten. `last`: the whole wave has spawned and this is its
+    // last member, also of a generator that STOP or ONFREEZE holds (drop()'s
+    // `last` is false there, as in the original). Pays when find_boss_reward
+    // has a row for the stage, ram.enemy_name and the difficulty, its trigger
+    // is met (`last`; for a first chest no other one of a running wave of the
+    // family is gone) and the visit has not paid yet: no generator of this
+    // family in the stage has cleared a wave (GeneRam::clears, part of the
+    // tick state; no new state). A held wave that pays counts as cleared.
     //
     // One weapon for each joined player, in slot order, tied to nobody. For
     // each: FIND_SPACE "g_000weapon" (none free: one log line "boss weapon:
