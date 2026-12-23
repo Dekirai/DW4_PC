@@ -853,7 +853,8 @@ private:
     // keeps PRESENCE2's step clock. hide_presence: an empty stage at once when
     // the last one sent showed the member (it leaves its stage: a departure,
     // a barrier, a load), so the others' tag and figure go now instead of
-    // when the last one turns stale.
+    // when the last one turns stale; and again when the away flag changes
+    // while the member is hidden.
     void send_presence(double now);
     void hide_presence(double now);
     void depart(double now);
@@ -1039,8 +1040,9 @@ private:
     PaceController pace_;
     double held_present_ = 0; // present_accumulator's last value (held while no step runs)
     std::set<std::uint32_t> lagging_members_;
-    // The AFK mark: this machine's player, and INSTANCE_INFO's away members.
-    bool away_ = false;
+    // The AFK mark: this machine's player, what the last PRESENCE2 that went
+    // out said of it, and INSTANCE_INFO's away members.
+    bool away_ = false, away_told_ = false;
     std::set<std::uint32_t> away_members_;
     // Round I1a: the world (19.18). The instance this engine is in (BARRIER_OK),
     // its host, how this member came into it (the toast waits for
