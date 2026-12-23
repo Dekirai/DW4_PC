@@ -1,5 +1,5 @@
-# DW4 staff op golden vectors: lane-026-c f45b4174's Engine::run_staff_op on records applied with
-# GameSystem::apply_record and taken with make_record (scratch generator, not committed). Plain numbers.
+# DW4 staff op golden vectors: Engine::run_staff_op on records applied with GameSystem::apply_record and
+# taken with make_record (dw4_staff_golden_tests --write DATA gives the results anew). Plain numbers.
 # tables: rows of weapon armor1 armor2 abChip impItem conItem. weapon: record SOUBI SKILL SKILLPOINT (the
 # folder rule's facts of the weapons used here). base NAME, then 'f FIELD values...'. case ID BASE SLOT OP A
 # B C D RESULT WHERE VALUE, then FIELD:INDEX=VALUE for every dumped record field the op changed.
