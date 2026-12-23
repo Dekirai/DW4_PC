@@ -74,9 +74,9 @@ together with PCs ([Android](#android-ayn-thor) below).
   [L10N_PS2.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N_PS2.md)
   section 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
-  online a setting of the instance's host), rebalancing and cheats (not in the
-  online world), 117 achievements, Discord Rich Presence, name tags, texture
-  packs and content mods.
+  online a setting of the instance's host, for now without item drops),
+  rebalancing and cheats (not in the online world), 117 achievements, Discord
+  Rich Presence, name tags, texture packs and content mods.
 
 ## What you need
 
