@@ -1193,7 +1193,9 @@ after the next reset.
 Leave the world and choose **Online → Player trade** to open the website.
 Both players must be friends. Each side can offer one unequipped item
 from the Device Folder, wallet Bits, or both. Move bank items into the
-folder first. You can cancel until both players have confirmed the same
+folder first. Weapons that the game does not let you give away (start
+weapons, weapons for one Digimon only and the unidentified weapon) can't be
+traded here either. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
 The server transfers both offers together and keeps their history. A game

@@ -252,6 +252,10 @@ void facts(Rig& rig) {
     }
     std::cout << "  facts: " << unbreakable << " of them; every form's SOUBI bit: " << (every_form ? "yes" : "no")
               << "; KAITORI 0 for all: " << (priceless ? "yes" : "no") << '\n';
+    // The server refuses exactly these weapons in website trades (TradeRules.FirstBoundWeapon).
+    bool bound = db.rows("weapon") == 277;
+    for (int r = 0; r < db.rows("weapon"); ++r) bound = bound && (cell(rig, "weapon", r, "ISJYOUDO") == 0) == (r >= 250);
+    check(bound, "the weapons that are not transferable are records 250 to 276");
     std::cout << "  facts: the forms' start weapons (shinka row MODEL_NAME NAME INI_WEAPON1-3):\n";
     for (int f = 0; f < 16 && f < db.rows("shinka"); ++f)
         std::cout << "    " << f << ' ' << db.text("shinka", f, "MODEL_NAME") << ' ' << db.text("shinka", f, "NAME") << ' '
