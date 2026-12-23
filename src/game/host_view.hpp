@@ -235,6 +235,8 @@ struct HostView {
     std::chrono::steady_clock::time_point last_present, next_present;
     double display_hz = 0; // the display's rate, asked again about once per second (pace_presents)
     std::chrono::steady_clock::time_point display_asked, gl_checked;
+    bool swap_failed = false;     // SDL's refusal to swap was logged (once)
+    std::string graphics_failure; // the OpenGL objects could not be made again: the game must end
     // The pass's start (the loop sets it): DW4_FRAME_STATS measures the
     // pass's own work up to the swap and the swap's wait.
     std::chrono::steady_clock::time_point pass_started;
@@ -309,6 +311,12 @@ enum class PictureMade { kept, drawn, traversed };
 // may still add 2D items to), or without pictures the traversal of it; a
 // field the running update covers (Engine::held) keeps the last picture.
 PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending);
+// Every OpenGL object again in the context that is current now (a lost one
+// before it: Android's return from the background, a reset of the driver);
+// throws when it cannot. forget_graphics: the context is gone for good, no
+// part calls OpenGL any more (ImGui's backend is not shut down then either).
+void rebuild_graphics(HostView& view);
+void forget_graphics(HostView& view);
 
 // What present_scene drew, for the ImGui frame and the dumps after it.
 struct PresentedScene {

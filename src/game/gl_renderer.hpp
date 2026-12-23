@@ -77,6 +77,11 @@ public:
 // The current context is OpenGL ES (the Android port) rather than desktop
 // OpenGL (its GL_VERSION string).
 bool gl_is_es();
+// The current context tells about a reset of the graphics driver and is lost
+// with it (GL_RESET_NOTIFICATION_STRATEGY: GL_LOSE_CONTEXT_ON_RESET), so
+// glGetGraphicsResetStatus can be asked (gl_reset.hpp). Clears the GL error
+// flags.
+bool gl_tells_resets();
 
 class GlRenderer {
 public:
@@ -215,8 +220,14 @@ public:
     Trimmed trim_textures();
     // The context was lost and a new one is current (Android's
     // SDL_EVENT_RENDER_DEVICE_RESET): every object is made again, the old
-    // names are forgotten without deleting them.
+    // names are forgotten without deleting them. Throws when the new one
+    // cannot take the shaders.
     void reset_context();
+    // The context is gone for good: the names are forgotten, and nothing
+    // here calls OpenGL any more, the end of the renderer neither.
+    void forget_context();
+    // DW4_TEST_GL_RESET=...:noshader: the next reset_context fails at its shaders.
+    void fail_next_reset() { fail_reset_ = true; }
     // Dev tool (DW4_DEV_IDS, dev_present.hpp): render() draws every item in
     // a flat colour that encodes its position in the draw list (index + 1 in
     // R, G, B), without blending, multisampling or shadow receivers; the
@@ -405,6 +416,7 @@ private:
     unsigned shadow_fbo_{}, shadow_texture_{};
     int shadow_width_{}, shadow_height_{}, shadow_border_{};
     bool shadow_ready_{};
+    bool fail_reset_{};      // fail_next_reset
     int shadow_limit_{};     // a shadow map the driver refused: only smaller scales from now on (-1: none at all)
     bool out_of_memory_{};   // GL_OUT_OF_MEMORY seen: relieve_memory at the next pass
     int memory_limit_mb_{};  // relieve_memory's budget (0: the option's)

@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 // Extension enums (GL 3.3 core has these only as extensions).
 #ifndef GL_TEXTURE_MAX_ANISOTROPY
@@ -734,11 +735,8 @@ void GlRenderer::note_gl_error(unsigned error, const char* where) {
 
 bool GlRenderer::checking_gl() const { return gl_->check_gl; }
 
-void GlRenderer::reset_context() {
-    // (Every GL object went with the lost context: the names are only
-    // forgotten. The loading thread holds none; it starts again, configured
-    // as before, and the pack's textures come again as they are drawn.)
-    streamer_.reset();
+void GlRenderer::forget_context() {
+    // (Every GL object went with the lost context.)
     upload_.reset();
     meshes_.clear();
     streamed_.clear();
@@ -767,6 +765,15 @@ void GlRenderer::reset_context() {
     shadow_ready_ = false;
     shadow_limit_ = 0;
     out_of_memory_ = false;
+    caps_ = Caps{};
+    gl_->palette_texture = gl_->kept_fbo = gl_->strip_vbo = gl_->resolve_fbo = gl_->resolve_texture = 0;
+    gl_->depth_fbo = gl_->depth_texture = gl_->probe_fbo = gl_->probe_texture = gl_->probe_program = gl_->probe_vao = gl_->probe_vbo = 0;
+}
+
+void GlRenderer::reset_context() {
+    // (The loading thread holds no GL objects; it starts again, configured
+    // as before, and the pack's textures come again as they are drawn.)
+    forget_context();
     // (The checks' counts go on in the new context's Impl: one total at the end.)
     auto fresh = std::make_unique<Impl>();
     fresh->gl_errors = gl_->gl_errors;
@@ -775,6 +782,7 @@ void GlRenderer::reset_context() {
     fresh->clamp_crossing = gl_->clamp_crossing;
     fresh->clamp_report = gl_->clamp_report;
     gl_->check_gl = gl_->check_depth_clamp = false;
+    gl_->gl_errors = 0;
     gl_ = std::move(fresh);
     create_objects();
     configure_streamer();
@@ -782,6 +790,7 @@ void GlRenderer::reset_context() {
 
 void GlRenderer::create_objects() {
     auto& gl = *gl_;
+    if (std::exchange(fail_reset_, false)) throw std::runtime_error("shader: refused (DW4_TEST_GL_RESET)");
     std::string vertex = kVertex;
     constexpr std::string_view kRows = "PALETTE_ROWS - 1";
     vertex.replace(vertex.find(kRows), kRows.size(), std::to_string(kPaletteRows - 1));
@@ -862,11 +871,7 @@ void GlRenderer::create_objects() {
     if (caps_.anisotropic) glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &caps_.max_anisotropy);
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &caps_.max_texture_size);
     caps_.memory_info = SDL_GL_ExtensionSupported("GL_NVX_gpu_memory_info");
-    GLint strategy = 0;
-    glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy); // (an error without the extension, cleared below)
-    caps_.reset_notification = strategy == GL_LOSE_CONTEXT_ON_RESET;
-    // (A few at most: a lost context answers GL_CONTEXT_LOST without end.)
-    take_gl_error();
+    caps_.reset_notification = gl_tells_resets(); // (and clears the error flags)
     // Test switches: DW4_TEXTURE_CPU_DECODE=1 decodes the block formats on
     // the loading thread as for a GPU without them; DW4_TEXTURE_UPLOAD_MS
     // sets the pass's upload time (default 1.5 ms).
@@ -2793,6 +2798,14 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
             ++it;
         }
     }
+}
+
+bool gl_tells_resets() {
+    GLint strategy = 0;
+    glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy); // (an error without the extension)
+    // (A few errors at most: a lost context answers GL_CONTEXT_LOST without end.)
+    take_gl_error();
+    return strategy == GL_LOSE_CONTEXT_ON_RESET;
 }
 
 bool gl_is_es() {

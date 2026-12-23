@@ -5,6 +5,7 @@
 #include "gc_adapter.hpp"
 #include "pad_usb.hpp"
 #include "gl_renderer.hpp"
+#include "gl_reset.hpp"
 #include "host_view.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
@@ -393,8 +394,57 @@ struct GameWindow {
     int samples_asked = 0;       // (the settings' anti-aliasing level the window was opened with)
     ImFont* tag_font = nullptr;  // the overhead name tags' font (also the online screens' headings)
     ImFont* body_font = nullptr; // the online screens' text over the title
+    // glGetGraphicsResetStatus, when the context tells about resets
+    // (gl_reset.hpp); null otherwise.
+    unsigned(APIENTRY* reset_status)() = nullptr;
+    bool gone = false;           // the driver did not come back: no OpenGL call any more
 };
 GameWindow g_game_window;
+
+// The window's context: one that is lost with a reset of the graphics driver
+// and says so (GL_ARB_robustness), else, where the driver refuses that, an
+// ordinary one. (Not on Android: a lost context there is SDL's to notice.)
+// DW4_NO_RESET_NOTIFICATION=1: an ordinary one at once.
+SDL_GLContext make_context(SDL_Window* window) {
+#ifndef SDL_PLATFORM_ANDROID
+    static const bool off = [] {
+        const char* value = std::getenv("DW4_NO_RESET_NOTIFICATION");
+        return value && *value && *value != '0';
+    }();
+    if (!off) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_RESET_NOTIFICATION, SDL_GL_CONTEXT_RESET_LOSE_CONTEXT);
+        if (SDL_GLContext context = SDL_GL_CreateContext(window)) return context;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_RESET_NOTIFICATION, SDL_GL_CONTEXT_RESET_NO_NOTIFICATION);
+#endif
+    return SDL_GL_CreateContext(window);
+}
+
+// `context`, current now, is the window's: whether it tells about resets.
+void use_context(GameWindow& w, SDL_GLContext context) {
+    w.context = context;
+    w.reset_status = nullptr;
+    if (!dw4::game::gl_tells_resets()) return;
+    for (const char* name : {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusARB", "glGetGraphicsResetStatusKHR"})
+        if (!w.reset_status) w.reset_status = reinterpret_cast<unsigned(APIENTRY*)()>(SDL_GL_GetProcAddress(name));
+}
+
+// A new context in the place of a lost one, which goes; false and SDL's
+// reason when there is none.
+bool renew_context(GameWindow& w, int swap_interval, std::string& why) {
+    const SDL_GLContext lost = w.context;
+    const SDL_GLContext fresh = make_context(w.window);
+    if (!fresh) {
+        why = SDL_GetError();
+        return false;
+    }
+    SDL_GL_MakeCurrent(w.window, fresh);
+    SDL_GL_DestroyContext(lost);
+    use_context(w, fresh);
+    SDL_GL_SetSwapInterval(swap_interval);
+    if (w.samples > 1 && !dw4::game::gl_is_es()) glEnable(GL_MULTISAMPLE);
+    return true;
+}
 
 // DW4_TEST_CONTEXT_LOSS (a test switch, presentation only): a comma list of
 // frame numbers and the word "background". At each frame of a test run the
@@ -510,7 +560,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         settings.widescreen = std::getenv("DW4_WIDESCREEN") != nullptr;
     }
     w.window = SDL_CreateWindow("Digimon World 4 PC", window_width, window_height, flags);
-    w.context = w.window ? SDL_GL_CreateContext(w.window) : nullptr;
+    w.context = w.window ? make_context(w.window) : nullptr;
     // A level the GPU does not have (8x on the AYN Thor's Adreno 740, which
     // has 4x): the next lower one, down to none.
     for (int samples = msaa / 2; !w.context && msaa > 1; samples /= 2) {
@@ -518,7 +568,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 1 ? 1 : 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples > 1 ? samples : 0);
         w.window = SDL_CreateWindow("Digimon World 4 PC", window_width, window_height, flags);
-        w.context = w.window ? SDL_GL_CreateContext(w.window) : nullptr;
+        w.context = w.window ? make_context(w.window) : nullptr;
         if (w.context) std::printf("window: %dx anti-aliasing is not offered here; %dx instead\n", msaa, samples > 1 ? samples : 0);
         if (samples <= 1) break;
     }
@@ -532,6 +582,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         throw std::runtime_error(error);
     }
     SDL_GL_MakeCurrent(w.window, w.context);
+    use_context(w, w.context);
 #ifdef SDL_PLATFORM_ANDROID
     SDL_AddEventWatch(context_reset_watch, nullptr);
     SDL_AddEventWatch(context_loss_test_watch, nullptr);
@@ -624,16 +675,14 @@ bool status_frame(GameWindow& w, const char* title, const std::vector<std::strin
     while (SDL_PollEvent(&event)) {
         ImGui_ImplSDL3_ProcessEvent(&event);
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) keep = false;
-#ifdef SDL_PLATFORM_ANDROID
         // A lost OpenGL context during the first start or the LAN lobby (no
         // renderer yet): ImGui's GL objects again.
         if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
             std::cout << "lifecycle: the OpenGL context was recreated (status screen)\n";
             ImGui_ImplOpenGL3_Shutdown();
-            ImGui_ImplOpenGL3_Init("#version 300 es");
+            ImGui_ImplOpenGL3_Init(dw4::game::gl_is_es() ? "#version 300 es" : "#version 330");
             dw4::game::console_glyphs().reset(); // (an F1 menu shown before left its pictures' names)
         }
-#endif
     }
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -3426,28 +3475,77 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         load_timing.started ? (long long)(load_timing.started - load_timing.begin) : -1LL, control.c_str(),
                         load_timing.total_ms, load_timing.longest_ms);
         };
+        // A reset of the graphics driver (gl_reset.hpp), asked once per pass:
+        // a new context and every object again, or the game ends as if the
+        // player had closed it (no OpenGL call after that), with its own exit
+        // code and a message after the shutdown (main).
+        dw4::game::ResetGuard reset_guard;
+        dw4::game::ResetHost reset_host;
+        std::vector<dw4::game::ResetTest> reset_tests; // DW4_TEST_GL_RESET, test runs only
+        if (const char* list = options.smoke_frames ? std::getenv("DW4_TEST_GL_RESET") : nullptr) reset_tests = dw4::game::parse_reset_tests(list);
+        std::optional<dw4::game::ResetTest> reset_test;
+        int reset_test_asks = 0;
+        reset_host.status = [&]() -> unsigned {
+            if (!reset_test && !reset_tests.empty() && frame >= reset_tests.front().frame) {
+                reset_test = reset_tests.front();
+                reset_tests.erase(reset_tests.begin());
+                reset_test_asks = 0;
+            }
+            if (reset_test && (++reset_test_asks <= 2 || reset_test->kind == dw4::game::ResetTest::Kind::stuck)) return 0x8255; // (unknown)
+            return g_game_window.reset_status ? g_game_window.reset_status() : 0u;
+        };
+        reset_host.new_context = [&](std::string& why) {
+            if (reset_test && reset_test->kind == dw4::game::ResetTest::Kind::nocontext) {
+                why = "refused (DW4_TEST_GL_RESET)";
+                return false;
+            }
+            return renew_context(g_game_window, view.test_run || !settings.vsync ? 0 : 1, why);
+        };
+        reset_host.rebuild = [&] {
+            if (renderer && reset_test && reset_test->kind == dw4::game::ResetTest::Kind::noshader) renderer->fail_next_reset();
+            dw4::game::rebuild_graphics(view);
+        };
+        reset_host.now = steady_seconds;
+        reset_host.wait = [](double seconds) { SDL_Delay(Uint32(seconds * 1000.0)); };
+        reset_host.log = [](const std::string& line) { std::cerr << line << std::endl; };
+        reset_host.where = [&] { return "stage " + engine.stage_name() + ", frame " + std::to_string(frame) + " (" + dw4::game::local_time_text() + ")"; };
+        const auto end_without_graphics = [&] {
+            dw4::game::forget_graphics(view);
+            SDL_GL_MakeCurrent(window, nullptr);
+            g_game_window.gone = true;
+            exit_code = dw4::game::kGraphicsLostExit;
+            running = false;
+        };
         while (running) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
+            if (draw) {
+                const auto outcome = reset_guard.check(reset_host);
+                reset_test.reset();
+                if (outcome == dw4::game::ResetGuard::Outcome::ended) {
+                    end_without_graphics();
+                    break;
+                }
+                if (outcome == dw4::game::ResetGuard::Outcome::rebuilt) {
+                    toasts.push_back({"Graphics", dw4::game::kResetNotice, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
+                    // (The time it took is not caught up.)
+                    dw4::game::note_lifecycle(dw4::game::LifecycleNote::foreground);
+                }
+            }
             bool pass_presented = false; // (online.log's pictures per second)
             float pass_phase = -1;       // (online.log's smooth motion: the picture's place between two steps; -1: none)
             if (draw && !context_loss_frames.empty() && frame >= context_loss_frames.front()) {
                 context_loss_frames.erase(context_loss_frames.begin());
                 // (DW4_TEST_CONTEXT_LOSS: SDL_androidevents.c's restore after a
                 // lost context, with the old context really gone.)
-                SDL_GLContext lost = g_game_window.context;
-                if (SDL_GLContext fresh = SDL_GL_CreateContext(window)) {
-                    SDL_GL_MakeCurrent(window, fresh);
-                    SDL_GL_DestroyContext(lost);
-                    g_game_window.context = fresh;
-                    SDL_GL_SetSwapInterval(0);
+                if (std::string why; renew_context(g_game_window, 0, why)) {
                     SDL_Event reset{};
                     reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
                     reset.render.windowID = SDL_GetWindowID(window);
                     SDL_PushEvent(&reset);
                     std::cout << "test: the OpenGL context lost and made again at frame " << frame << '\n';
                 } else {
-                    std::cout << "test: no second OpenGL context at frame " << frame << ": " << SDL_GetError() << '\n';
+                    std::cout << "test: no second OpenGL context at frame " << frame << ": " << why << '\n';
                 }
             }
             // The menu script's inputs of this pass (before the events are read).
@@ -3503,6 +3601,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             field_typed = field_typing;
             if (online) online->session().set_chat_global(settings.chat_global);
             if (view.quit_requested) running = false;
+            if (!view.graphics_failure.empty()) { // (host_event: the objects after a lost context)
+                end_without_graphics();
+                break;
+            }
             if (graphics_menu_open && !show_menu) note_graphics();
             graphics_menu_open = show_menu;
             // Back from the background (Android; the loop stood in
@@ -6927,7 +7029,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         }
         if (button_prompts) dw4::game::ButtonPrompts::set_active(nullptr);
     }
-    if (draw) {
+    if (draw && !g_game_window.gone) {
         dw4::game::screen2_shutdown();
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -6935,7 +7037,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     }
     if (audio) SDL_DestroyAudioStream(audio);
     // (The window's current handle: Android may have replaced the context.)
-    if (context) SDL_GL_DestroyContext(g_game_window.context ? g_game_window.context : context);
+    if (context && !g_game_window.gone) SDL_GL_DestroyContext(g_game_window.context ? g_game_window.context : context);
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
     return exit_code;
@@ -7328,7 +7430,10 @@ int main(int argc, char** argv) {
             return dw4::game::export_web(options.data, options.export_web,
                                          {data_hash(resources), std::string("DW4_PC ") + DW4_PC_VERSION + (commit.empty() ? "" : " " + commit)});
         }
-        return run(options, settings);
+        const int code = run(options, settings);
+        if (code == dw4::game::kGraphicsLostExit && interactive)
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Digimon World 4 PC", dw4::game::kResetEnd, nullptr);
+        return code;
     } catch (const std::exception& error) {
         std::cerr << program_name << ": " << error.what() << '\n';
         // Without a console the reason shows in a message box.

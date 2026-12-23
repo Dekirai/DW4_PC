@@ -195,6 +195,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
         // only)
         "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
+        // a made-up reset of the graphics driver at given frames of a test run, and a context that does not tell
+        // about resets (gl_reset.hpp, game_main.cpp: the OpenGL context and its objects, presentation only)
+        "DW4_TEST_GL_RESET", "DW4_NO_RESET_NOTIFICATION",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
         // controllers, and a look at Windows' device list; a test run's pads are its script's)
         "DW4_CONTROLLER_LOG", "DW4_TEST_SWITCH2",

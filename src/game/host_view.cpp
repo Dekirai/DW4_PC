@@ -160,6 +160,28 @@ void menu_back_key(HostView& view) {
     toggle_menu_by(view, "the Back key");
 }
 
+void forget_graphics(HostView& view) {
+    screen2_device_reset();
+    if (view.renderer) view.renderer->forget_context();
+    if (view.prompts) view.prompts->reset_context();
+    view.minimap.reset_context();
+    console_glyphs().reset(); // (the console menu's pictures)
+    view.picture.items_current = false;
+}
+
+void rebuild_graphics(HostView& view) {
+    // (The second screen's context first: the shared font texture is
+    // then the window's to make again.)
+    screen2_device_reset();
+    ImGui_ImplOpenGL3_Shutdown();
+    if (!ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330")) throw std::runtime_error("the menus' graphics cannot start");
+    if (view.renderer) view.renderer->reset_context();
+    if (view.prompts) view.prompts->reset_context();
+    view.minimap.reset_context();
+    console_glyphs().reset();
+    view.picture.items_current = false;
+}
+
 bool host_event(HostView& view, const SDL_Event& event) {
     auto& settings = view.settings;
     auto& capture = view.capture;
@@ -167,16 +189,13 @@ bool host_event(HostView& view, const SDL_Event& event) {
     // (SDL_androidevents.c): every GL object again, ImGui's too.
     if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && view.draw) {
         std::cout << "lifecycle: the OpenGL context was recreated\n";
-        // (The second screen's context first: the shared font texture is
-        // then the window's to make again.)
-        screen2_device_reset();
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330");
-        if (view.renderer) view.renderer->reset_context();
-        if (view.prompts) view.prompts->reset_context();
-        view.minimap.reset_context();
-        console_glyphs().reset(); // (the console menu's pictures)
-        view.picture.items_current = false;
+        try {
+            rebuild_graphics(view);
+        } catch (const std::exception& error) {
+            // (The loop ends the game with everything saved: game_main.cpp.)
+            view.graphics_failure = error.what();
+            std::cerr << "lifecycle: the graphics could not be made again: " << view.graphics_failure << '\n';
+        }
         return false;
     }
     // The game window's focus ([menu] pause_unfocused, both platforms: the
@@ -1078,7 +1097,7 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
     // (The frame's GL errors, the scene's and the menus': DW4_GL_CHECK.)
     if (view.renderer && view.renderer->checking_gl()) view.renderer->check_gl_errors("in the frame");
     const auto before_swap = std::chrono::steady_clock::now();
-    SDL_GL_SwapWindow(view.window);
+    if (!SDL_GL_SwapWindow(view.window) && !std::exchange(view.swap_failed, true)) std::cerr << "renderer: no swap: " << SDL_GetError() << '\n';
     if (swapped) swapped();
     frame_stats(view, before_swap);
     // (About once per second: glGetError may wait for the driver's thread.)
