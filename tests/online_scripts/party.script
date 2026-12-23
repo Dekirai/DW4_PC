@@ -1,0 +1,10 @@
+# The small party: invite, card, the answers, promote, remove, leave.
+campaign until stage=stagml11,control
+party invite bob
+party card bob
+party accept
+party decline
+party promote bob
+party remove bob
+party leave
+idle until frames>=60

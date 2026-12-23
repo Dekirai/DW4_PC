@@ -1,0 +1,8 @@
+# Steps that only a development build acts on.
+campaign until stage=stagml11,control
+setflag 595
+setflag 409 1
+shop CNOS fail stagechange
+testhook busy 1200 until frames>=10
+testhook mat matz02 until frames>=30
+testhook defeat until dead fail frames>=600

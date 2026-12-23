@@ -1,0 +1,5 @@
+# The way every run begins: out of the title into the lobby, then a common start by the clock.
+campaign until stage=stagml11,control
+idle until epoch>=1700000090
+log at home
+idle until present>=1,time>=5

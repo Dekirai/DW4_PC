@@ -1,0 +1,4 @@
+# The figures of other players in a hub stage, with a picture.
+campaign until stage=stagml11,control
+idle until ghosts>=2,figures>=1 or frames>=1800
+shot lobby_ghosts

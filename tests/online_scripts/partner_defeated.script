@@ -1,0 +1,5 @@
+# The other member's defeat, and the level it keeps.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+wander 440 20 40 until partnerdead or frames>=6000
+idle until level>=5,lost>=1 or frames>=600

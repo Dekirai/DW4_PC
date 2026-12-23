@@ -1,0 +1,8 @@
+# The go-along offer: taken, taken back, and a held one left for the lobby.
+campaign until stage=stagml11,control
+idle until offers>=1,notices>=1,offerstage=dng205b1 fail frames>=3600
+goalong dng205b1 until go=waiting or go=stamped or go=going
+cancelgo until go=none
+goalong until go=stamped fail waited>=30
+idle until goback=1 fail stage=dng204b1
+goback until stage=stagml11,control fail frames>=1800

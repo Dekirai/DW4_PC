@@ -1,0 +1,4 @@
+# A map recorder and a talk; the other members see that a talk runs.
+campaign until stage=stagml11,control
+talkto n_recorder#1 until talking=1 or frames>=2400 fail stagechange
+talk until talking=0,scenes=0
