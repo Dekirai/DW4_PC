@@ -4,11 +4,11 @@ Update the server and all players together for online play (protocol 59). Older 
 
 * 46 new achievements, 117 in all: signature and coloured weapons, weapon fusion, loot boxes, skills, crowned
   enemies, long goals for bosses and enemies, and more. What you already did counts at once where the game kept
-  count.
+  count. Two of the 46 stay hidden until you have them.
+* Twelve of the new ones belong to your online account: daily and weekly quests, friends, trades, following your
+  party, bosses in someone else's game or in a group of four, and server events.
 * Unstoppable now asks for level 300 instead of 500. Maximum Power (level 999) is gone for everybody, because it
   was practically out of reach. Whoever had it no longer has its 100 points online.
-* Twelve of them belong to your online account: daily and weekly quests, friends, trades, following your party,
-  bosses in someone else's game or in a group of four, and server events. Two stay hidden until you have them.
 * The achievement lists in F1 and in the controller menu write large numbers with separators. When many
   achievements unlock at once, you get one notice instead of a long row.
 * On the website, the Achievements page marks new ones and shows how far your counters are. Your profile lists

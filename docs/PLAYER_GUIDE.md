@@ -1571,9 +1571,11 @@ Achievements page also shows how far your counters are, and your profile the
 five goals you are nearest to.
 
 When an update adds achievements you had already earned online, the server
-adds them the next time you play. The game then shows one line, for example
-"12 online achievements added for what you already did.", and your profile lists
-them. They count for the achievement points like any other.
+adds them the next time you play. The game then tells you how many, for example
+"12 online achievements added for what you already did." This line can come
+twice, each time with its own number: once for what the server counts (enemies,
+quests, friends and so on), once for your character when it is next saved. Your
+profile lists them all. They count for the achievement points like any other.
 
 ### Requirements and messages
 
