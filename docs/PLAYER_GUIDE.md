@@ -219,7 +219,8 @@ settings.ini):
   as a slowly turning 3D model, with its name where the panel is wide enough:
   in the Device Folder, at the Weapon Slot and in its list (also at the
   Digi-Lab), in the bank, when you sell, in the weapon shop and the junk shop,
-  and at the Appraisal Keeper. *Weapon* (the default) shows the weapon alone,
+  at the Appraisal Keeper, for a weapon upgrade and for what a loot box held.
+  *Weapon* (the default) shows the weapon alone,
   *In hand* shows your Digimon with it (a weapon its form cannot hold still
   appears alone), *Off* shows no panel. On a Core, a Board, a chip or an empty
   socket the panel is empty, and on an unidentified weapon too: what it is you
