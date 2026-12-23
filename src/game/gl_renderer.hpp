@@ -228,6 +228,8 @@ public:
     void forget_context();
     // DW4_TEST_GL_RESET=...:noshader: the next reset_context fails at its shaders.
     void fail_next_reset() { fail_reset_ = true; }
+    // DW4_TEST_GL_RESET=...:memory: as if the driver had answered GL_OUT_OF_MEMORY.
+    void make_up_out_of_memory();
     // Dev tool (DW4_DEV_IDS, dev_present.hpp): render() draws every item in
     // a flat colour that encodes its position in the draw list (index + 1 in
     // R, G, B), without blending, multisampling or shadow receivers; the

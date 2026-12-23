@@ -3550,6 +3550,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
             if (draw) {
+                if (!reset_tests.empty() && reset_tests.front().kind == dw4::game::ResetTest::Kind::memory && frame >= reset_tests.front().frame) {
+                    reset_tests.erase(reset_tests.begin());
+                    if (renderer) renderer->make_up_out_of_memory();
+                }
                 const auto outcome = reset_guard.check(reset_host);
                 reset_test.reset();
                 if (outcome == dw4::game::ResetGuard::Outcome::ended) {

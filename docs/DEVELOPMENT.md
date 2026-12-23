@@ -473,10 +473,11 @@ player's quick panel flag).
   function pointer: the crash report's check (below).
   `DW4_NO_CRASH_HANDLER=1` installs no crash handler at all (any run: for a
   debugger, a sanitizer build or Windows' own error reporting).
-- `DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader][,...]` (test runs
-  only) makes the game believe in a reset of the graphics driver at those
+- `DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader|:memory][,...]` (test
+  runs only) makes the game believe in a reset of the graphics driver at those
   frames ("A graphics reset" below). Nothing touches the driver: the answer
   of `glGetGraphicsResetStatus` is made up, the new context is a real one.
+  `:memory` makes up a `GL_OUT_OF_MEMORY` instead of a reset.
   `DW4_NO_RESET_NOTIFICATION=1` (any run) asks for an ordinary context.
 - `DW4_TEST_MINIMIZED=FROM-TO` (test runs only) treats the window as
   minimised for those presents: the scene is not drawn then, all else goes on.

@@ -138,8 +138,8 @@ void test_switch() {
     using Kind = ResetTest::Kind;
     check(parse_reset_tests("").empty(), "nothing set");
     check(parse_reset_tests("300") == std::vector<ResetTest>{{300, Kind::plain}}, "one frame");
-    check(parse_reset_tests("900:stuck,300,600:nocontext,700:noshader") ==
-              std::vector<ResetTest>{{300, Kind::plain}, {600, Kind::nocontext}, {700, Kind::noshader}, {900, Kind::stuck}},
+    check(parse_reset_tests("900:stuck,300,600:nocontext,700:noshader,100:memory") ==
+              std::vector<ResetTest>{{100, Kind::memory}, {300, Kind::plain}, {600, Kind::nocontext}, {700, Kind::noshader}, {900, Kind::stuck}},
           "in frame order with their kinds");
     check(parse_reset_tests("x,-5,10:other,:stuck,,20") == std::vector<ResetTest>{{20, Kind::plain}}, "what is no entry is left out");
 }

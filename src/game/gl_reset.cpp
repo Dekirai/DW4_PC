@@ -63,6 +63,7 @@ std::vector<ResetTest> parse_reset_tests(std::string_view list) {
         if (kind == ":stuck") test.kind = ResetTest::Kind::stuck;
         else if (kind == ":nocontext") test.kind = ResetTest::Kind::nocontext;
         else if (kind == ":noshader") test.kind = ResetTest::Kind::noshader;
+        else if (kind == ":memory") test.kind = ResetTest::Kind::memory;
         else if (!kind.empty()) continue;
         tests.push_back(test);
     }

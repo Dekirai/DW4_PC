@@ -60,12 +60,13 @@ private:
 // "an unknown cause").
 const char* reset_cause(unsigned status);
 
-// DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader][,...] (test runs): at
-// that frame the status says a reset as a driver would (nothing touches the
-// driver): it clears after two asks, or never (stuck); then no new context
-// can be made (nocontext), or its shaders do not compile (noshader).
+// DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader|:memory][,...] (test
+// runs): at that frame the status says a reset as a driver would (nothing
+// touches the driver): it clears after two asks, or never (stuck); then no new
+// context can be made (nocontext), or its shaders do not compile (noshader).
+// memory: no reset, the renderer sees a made-up GL_OUT_OF_MEMORY.
 struct ResetTest {
-    enum class Kind { plain, stuck, nocontext, noshader };
+    enum class Kind { plain, stuck, nocontext, noshader, memory };
     int frame = 0;
     Kind kind = Kind::plain;
     bool operator==(const ResetTest&) const = default;

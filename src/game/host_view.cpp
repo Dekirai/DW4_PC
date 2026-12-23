@@ -826,12 +826,11 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             // its codec took last on the layer.
             if (sound && sound->movie_still().serial == picture.movie_serial && sound->movie_still().picture >= 0)
                 movie_decoder->seek(std::size_t(sound->movie_still().picture));
-            if (minimized) {
-            } else if (!movie_decoder->rgba().empty())
+            if (movie_decoder->rgba().empty())
+                movie_decoder.reset();
+            else if (!minimized)
                 renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
                                      screen, width, height);
-            else
-                movie_decoder.reset();
         } else {
             movie_decoder.reset();
         }

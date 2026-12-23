@@ -733,6 +733,8 @@ void GlRenderer::note_gl_error(unsigned error, const char* where) {
                   << (gl.gl_errors == 20 ? "; further errors are only counted" : "") << '\n';
 }
 
+void GlRenderer::make_up_out_of_memory() { note_gl_error(GL_OUT_OF_MEMORY, "made up (DW4_TEST_GL_RESET)"); }
+
 bool GlRenderer::checking_gl() const { return gl_->check_gl; }
 
 void GlRenderer::forget_context() {
