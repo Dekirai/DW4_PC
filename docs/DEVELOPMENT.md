@@ -250,6 +250,9 @@ The native source port is the active local validation scope:
   `python -I tests/test_pal_map.py` (the PAL import's map; with
   `DW4_L10N=<dw4_l10n.exe>` also the game's own import on the same discs,
   byte for byte, docs/L10N_PS2.md 8; `scripts/release.ps1` sets it).
+  `python tests/test_release_run.py` runs the preflight of
+  `scripts/release.ps1` on a made-up checkout with stand-ins for every tool
+  and key ([RELEASE.md](RELEASE.md) 3).
 - **Game checks:** hidden `--smoke-test` runs with screenshots, the automated
   story runs and the determinism references below.
 - **Online:** the client's tests need no server (see
