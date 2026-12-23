@@ -11,7 +11,6 @@
 
 namespace dw4::game {
 namespace {
-constexpr char16_t kWeaponPicture = u'\u2208'; // the sword the disc puts before every weapon's NAME
 // The font's own pictures for fire, ice, thunder and dark.
 constexpr std::array<char16_t, 4> kElementGlyphs = {u'\u2282', u'\u2283', u'\u222A', u'\u2229'};
 // Such a picture's ink in its glyph cell: 20 of the 27 rows, two free below
@@ -235,21 +234,13 @@ void WeaponWindowHud::read_title(const engine::Engine& engine, const engine::Fon
     auto& title = window.title;
     title.font = &font;
     title.binding = font.binding.get();
-    title.x_scale = 1;
     title.width = 0;
     const auto* hand = hand_of(window.cells);
-    title.text = window.refused ? std::u16string(kNoOtherWeapon.begin(), kNoOtherWeapon.end())
-                 : hand         ? engine::decode_game_text(hand->name)
-                                : std::u16string();
-    // The display language, by the whole English text (TextCtlManager::
-    // display_text's rule: a translation the font cannot draw stays English).
-    if (const auto* catalog = engine.display_text(); catalog && !title.text.empty())
-        if (auto shown = catalog->resolve(title.text); shown && !missing_glyph(font, shown->text)) {
-            title.text = std::move(shown->text);
-            title.x_scale = shown->squeeze;
-        }
-    // The cell shows what kind of weapon it is: no sword before the name.
-    title.text.erase(0, std::min(title.text.find_first_not_of(std::u16string{kWeaponPicture, u' '}), title.text.size()));
+    auto shown = shown_weapon_name(engine, font, window.refused ? std::u16string(kNoOtherWeapon.begin(), kNoOtherWeapon.end())
+                                                 : hand         ? engine::decode_game_text(hand->name)
+                                                                : std::u16string());
+    title.text = std::move(shown.text);
+    title.x_scale = shown.x_scale;
 }
 
 void WeaponWindowHud::texts(const engine::DrawItem& anchor, const engine::FontImage& font, Window& window, float alpha,
