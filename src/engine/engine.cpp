@@ -836,6 +836,10 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // its snapshot's, so a state saved again in this stage keeps it too.)
     classic_keeper_ = restoring && restoring->classic_keeper;
     snapshot.classic_keeper = classic_keeper_;
+    // (The X-Data shop's old prices go the same way. LAN and online refuse save
+    // states, so no machine of a session ever has them alone.)
+    classic_xdata_ = restoring && restoring->classic_xdata;
+    snapshot.classic_xdata = classic_xdata_;
     snapshot.serial = ++snapshot_serial_;
     snapshot_ = std::move(snapshot);
     // Online (round J): from here every member of the visit has the game SNDF
