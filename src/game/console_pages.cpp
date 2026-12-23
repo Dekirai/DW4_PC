@@ -456,7 +456,7 @@ void general_root(Builder& b) {
                              modern ? "Modernized: widescreen, smooth motion, 4x anti-aliasing, a texture pack's 4x textures, 16x anisotropic filtering, "
                                       "a 4x shadow map, straight to the title and fast loading. Anti-aliasing and the intro apply at the next start."
                                     : "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load "
-                                      "times and the original balance.",
+                                      "times, the original EXP and damage rates, and the randomizer off.",
                              {"Apply", "Cancel"}, {[&a, modern] { a.apply_preset(modern); }, {}}, 1);
             if (!modern && a.preset_notes)
                 for (auto line : a.preset_notes()) {
@@ -477,9 +477,9 @@ void general_root(Builder& b) {
         };
     }
     b.more("general.preset_info", "About the presets",
-           "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load times and the original "
-           "balance. Modernized: widescreen, smooth motion, anti-aliasing, a texture pack's 4x textures, sharper filtering and shadows, straight to the "
-           "title, fast loading.");
+           "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load times, the original "
+           "EXP and damage rates, and the randomizer off. Modernized: widescreen, smooth motion, anti-aliasing, a texture pack's 4x textures, "
+           "sharper filtering and shadows, straight to the title, fast loading.");
     if (a.preset_notes)
         for (const auto& line : a.preset_notes()) b.info(line.text, InfoTone::warn);
     {

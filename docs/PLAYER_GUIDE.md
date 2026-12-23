@@ -135,11 +135,11 @@ Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
 right mouse button), **F5** / **F9** save / load save state 1.
 
 **Presets.** *Original* is the GameCube: 4:3, 60 fps motion, no anti-aliasing,
-the game's own textures and shadows, the intro, GameCube load times and the
-original balance. *Modernized* sets widescreen, smooth motion, 4x
-anti-aliasing, skip intro, fast loading and the Modernized graphics (a
-texture pack's 4x textures, 16x anisotropic filtering, the High shadow map).
-Anything else shows as *Custom*.
+the game's own textures and shadows, the intro, GameCube load times, the
+original EXP and damage rates, and the randomizer off. *Modernized* sets
+widescreen, smooth motion, 4x anti-aliasing, skip intro, fast loading and the
+Modernized graphics (a texture pack's 4x textures, 16x anisotropic filtering,
+the High shadow map). Anything else shows as *Custom*.
 
 **Language.** F1 > Settings > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
@@ -682,7 +682,8 @@ version 50). Players on 0.2.10 or earlier need to update before joining.
 The X-Data Keeper in the lobby's Central Area raises the values of your
 Digimon. Since 0.3.0 the price of the next point follows only how often that
 value has been raised. Level and equipment no longer matter. This rule is the
-port's own; it is the same alone, in local co-op, on LAN and online.
+port's own; it is the same alone, in local co-op, on LAN and online, and no
+setting changes it, not even the *Original* preset.
 
 **The price.** The first points cost 1 X-Data each. For Strength, Defense,
 Wisdom, Spirit and Speed every 5 boosts in the value add 1 to its price, for
