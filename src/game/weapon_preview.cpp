@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <exception>
 #include <numbers>
+#include <stdexcept>
 #include <utility>
 
 namespace dw4::game {
@@ -47,6 +48,7 @@ constexpr float kWindowGap = 4.0f;  // between the shop's windows
 constexpr float kBorder = 4.0f;     // the frame line's width
 constexpr float kMaxWidth = 170.0f; // in widescreen: a portrait panel, not the whole side
 constexpr float kPad = 6.0f;        // around the model and the name
+constexpr float kNarrowPad = 3.0f;  // around the model in a narrow panel, where the width decides the size
 constexpr float kLineHeight = 19.0f; // the buy list's rows
 
 Mat4 turn_x(float angle) {
@@ -94,6 +96,18 @@ PanelRect weapon_panel(float half_width) {
     r.top = kPriceTop;
     r.bottom = kPageBottom;
     return r;
+}
+
+PanelAreas panel_areas(const PanelRect& panel) {
+    PanelAreas a;
+    const bool narrow = panel.width() < 120.0f;
+    a.name_lines = narrow ? 2 : 1;
+    a.pad = narrow ? kNarrowPad : kPad;
+    a.inside = {panel.left + kBorder, panel.bottom + kBorder, panel.right - kBorder, panel.top - kBorder};
+    const float side = narrow ? 2.0f : kPad;
+    a.name = {a.inside.left + side, a.inside.bottom + 2, a.inside.right - side, a.inside.bottom + 2 + kLineHeight * float(a.name_lines) + 4};
+    a.room = {a.inside.left + a.pad, a.name.top + a.pad, a.inside.right - a.pad, a.inside.top - a.pad};
+    return a;
 }
 
 GeometryData stretch_window(const GeometryData& window, const PanelRect& to) {
@@ -195,42 +209,81 @@ GeometryData wrap_line(const GeometryData& line, const std::vector<bool>& is_spa
     return out;
 }
 
-PreviewLayout layout_bodies(const std::vector<TurningBody>& bodies, float room_width, float room_height) {
-    PreviewLayout out;
-    if (bodies.empty() || room_width <= 0 || room_height <= 0) return out;
-    // Room units per model unit for a group `width` x `height` (its turn's
-    // whole room) whose nearest point stands `radius` before the middle.
-    const auto fit = [&](float width, float height, float radius, float& distance) {
-        distance = 7.0f * std::max({width, height, 1.0f}) * 0.5f;
-        const float nearer = 1.0f - radius / distance;
-        return std::min(room_width / std::max(width, 0.01f), room_height / std::max(height, 0.01f)) * nearer;
+namespace {
+// What a turn covers on the screen, in room units at scale 1.
+struct Cover {
+    float left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
+};
+// Both ends of (a0 + a1 cos t + a2 sin t) / (b0 + b1 cos t + b2 sin t) over a
+// full turn t: the values whose level line touches the circle. (The point
+// stays before the camera: b0 > |b1, b2|.)
+std::pair<float, float> turn_ends(double a0, double a1, double a2, double b0, double b1, double b2) {
+    const double a = b1 * b1 + b2 * b2 - b0 * b0, b = a0 * b0 - a1 * b1 - a2 * b2, c = a1 * a1 + a2 * a2 - a0 * a0;
+    const double root = std::sqrt(std::max(b * b - a * c, 0.0));
+    return {float((-b + root) / a), float((-b - root) / a)};
+}
+// The turn of `body` about its axis, leaning by `lean`, its middle at `at`,
+// seen by the preview's camera `distance` away: exact for its circles, and so
+// for everything within their hull.
+void add_turn(Cover& cover, const TurningBody& body, const Vec3f& at, float lean, float distance) {
+    const double down = std::sin(kPreviewPitch), flat = std::cos(kPreviewPitch), cl = std::cos(lean), sl = std::sin(lean);
+    const auto circle = [&](float radius, float y) {
+        const double r = radius, up = y * cl + at.y;
+        const double b0 = distance - up * down - at.z * flat, b1 = r * sl * down, b2 = -r * flat;
+        const auto [left, right] = turn_ends(y * sl + at.x, r * cl, 0, b0, b1, b2);
+        const auto [bottom, top] = turn_ends(up * flat - at.z * down, -r * sl * flat, -r * down, b0, b1, b2);
+        cover.left = std::min(cover.left, left * distance);
+        cover.right = std::max(cover.right, right * distance);
+        cover.bottom = std::min(cover.bottom, bottom * distance);
+        cover.top = std::max(cover.top, top * distance);
     };
-    const float down = std::sin(kPreviewPitch), flat = std::cos(kPreviewPitch);
-    const auto tall = [&](const TurningBody& b) { return 2 * (b.half_height * flat + b.radius * down); };
+    if (body.rim.empty()) {
+        circle(body.radius, -body.half_height);
+        circle(body.radius, body.half_height);
+    }
+    for (const auto& [radius, y] : body.rim) circle(radius, y);
+}
+} // namespace
+
+PreviewLayout layout_bodies(const std::vector<TurningBody>& bodies, float room_width, float room_height, bool may_lean) {
+    PreviewLayout best;
+    if (bodies.empty() || room_width <= 0 || room_height <= 0) return best;
+    // A group `width` x `height` model units large: the camera stands seven
+    // times half its size away, and the whole turn's picture fills the room.
+    const auto fill = [&](PreviewLayout l, float width, float height) {
+        l.distance = 3.5f * std::max({width, height, 1.0f});
+        Cover cover;
+        for (std::size_t i = 0; i < bodies.size() && i < l.at.size(); ++i) add_turn(cover, bodies[i], l.at[i], l.lean, l.distance);
+        const float wide = std::max(cover.right - cover.left, 0.01f), tall = std::max(cover.top - cover.bottom, 0.01f);
+        l.scale = std::min(room_width / wide, room_height / tall);
+        l.shift_x = (cover.left + cover.right) * -0.5f * l.scale;
+        l.shift_y = (cover.bottom + cover.top) * -0.5f * l.scale;
+        l.width = wide * l.scale;
+        l.height = tall * l.scale;
+        return l;
+    };
     if (bodies.size() == 1) {
         const auto& b = bodies.front();
-        out.scale = fit(2 * b.radius, tall(b), b.radius, out.distance);
+        best = fill({}, 2 * b.radius, 2 * b.half_height);
         // A slender one leans, as far as it hardly gets smaller by it.
         for (const float lean : {0.36f, 0.27f, 0.18f, 0.09f}) {
-            const float c = std::cos(lean), s = std::sin(lean);
-            const TurningBody leaning{b.radius * c + b.half_height * s, b.half_height * c + b.radius * s};
-            float distance = 0;
-            const float scale = fit(2 * leaning.radius, tall({b.radius, leaning.half_height}), b.radius, distance);
-            if (scale < out.scale * 0.93f) continue;
-            out.scale = scale;
-            out.distance = distance;
-            out.lean = lean;
-            break;
+            if (!may_lean) break;
+            PreviewLayout l;
+            l.lean = lean;
+            l = fill(l, 2 * b.radius, 2 * b.half_height);
+            if (l.scale < best.scale * 0.93f) continue;
+            return l;
         }
-        return out;
+        return best;
     }
     const auto &a = bodies[0], &b = bodies[1];
-    const float radius = std::max(a.radius, b.radius);
-    const float gap = 0.12f * radius + 0.3f;
+    const float down = std::sin(kPreviewPitch), flat = std::cos(kPreviewPitch);
+    const auto tall = [&](const TurningBody& body) { return 2 * (body.half_height * flat + body.radius * down); };
+    const float gap = 0.12f * std::max(a.radius, b.radius) + 0.3f;
     // `step`: how much higher the first one stands, from level to all above.
     const float all_above = (tall(a) + tall(b)) * 0.5f + gap;
     constexpr int kSteps = 24;
-    float best = 0;
+    float reached = 0;
     for (int i = 0; i <= kSteps; ++i) {
         const float step = all_above * float(i) / float(kSteps);
         float apart = 0; // their axes', from the slices that stand at the same height
@@ -240,23 +293,34 @@ PreviewLayout layout_bodies(const std::vector<TurningBody>& bodies, float room_w
         }
         const float left = std::min(-a.radius, apart - b.radius), right = std::max(a.radius, apart + b.radius);
         const float bottom = std::min(step - tall(a) * 0.5f, -tall(b) * 0.5f), top = std::max(step + tall(a) * 0.5f, tall(b) * 0.5f);
-        float distance = 0;
-        const float scale = fit(right - left, top - bottom, radius, distance);
-        if (scale * (i ? 1.0f : 1.1f) <= best) continue; // (level unless a step shows them clearly larger)
-        best = scale * (i ? 1.0f : 1.1f);
-        out.scale = scale;
-        out.distance = distance;
-        out.at[0] = {-(left + right) * 0.5f, (step - (bottom + top) * 0.5f) / flat, 0};
-        out.at[1] = {apart - (left + right) * 0.5f, -(bottom + top) * 0.5f / flat, 0};
+        PreviewLayout l;
+        l.at[0] = {-(left + right) * 0.5f, (step - (bottom + top) * 0.5f) / flat, 0};
+        l.at[1] = {apart - (left + right) * 0.5f, -(bottom + top) * 0.5f / flat, 0};
+        l = fill(l, right - left, top - bottom);
+        const float worth = l.scale * (i ? 1.0f : 1.1f); // (level unless a step shows them clearly larger)
+        if (worth <= reached) continue;
+        reached = worth;
+        best = l;
     }
-    return out;
+    return best;
 }
 
 float TurningBody::radius_at(float height) const {
-    if (half_height <= 0 || std::all_of(slices.begin(), slices.end(), [](float r) { return r == 0; })) return radius;
-    const int count = int(slices.size());
-    const int at = std::clamp(int((height / half_height + 1) * 0.5f * float(count)), 0, count - 1);
-    return std::max({slices[std::size_t(at)], slices[std::size_t(std::max(at - 1, 0))], slices[std::size_t(std::min(at + 1, count - 1))]});
+    if (half_height > 0 && std::any_of(slices.begin(), slices.end(), [](float r) { return r > 0; })) {
+        const int count = int(slices.size());
+        const int at = std::clamp(int((height / half_height + 1) * 0.5f * float(count)), 0, count - 1);
+        return std::max({slices[std::size_t(at)], slices[std::size_t(std::max(at - 1, 0))], slices[std::size_t(std::min(at + 1, count - 1))]});
+    }
+    // The circles' own outline between those above and below (at least what
+    // the body has there).
+    float wide = -1;
+    for (const auto& low : rim)
+        for (const auto& high : rim)
+            if (low[1] <= height && height <= high[1]) {
+                const float part = high[1] > low[1] ? (height - low[1]) / (high[1] - low[1]) : 0.0f;
+                wide = std::max(wide, low[0] + (high[0] - low[0]) * part);
+            }
+    return wide < 0 ? radius : wide;
 }
 
 // ----------------------------------------------------------------- loading
@@ -268,31 +332,60 @@ struct WeaponPreview::Loaded {
     double milliseconds{};
 };
 
-struct WeaponPreview::Body {
-    std::vector<Node*> parts;
-    Mat4 stand;     // from the weapon's own space into the panel's, turned by nothing yet
-    Vec3f middle{}; // after `stand`
+// A body turned upright: `stand` from the weapon's own space into the
+// panel's, turned by nothing yet, its axis through `middle` after that.
+struct WeaponPreview::Standing {
+    Mat4 stand;
+    Vec3f middle{};
     TurningBody size;
 };
 
+struct WeaponPreview::Body {
+    std::vector<Node*> parts;
+    std::vector<Vec3f> points; // in the weapon's own space, in every moment of its own motion
+    bool moves{};
+    // As it lies in the hand, and with what lies along the arm raised.
+    Standing upright, raised;
+};
+
+struct WeaponPreview::Shown {
+    float width{}, height{}; // the room
+    PreviewLayout layout;
+    std::vector<Standing> stands; // by body (in a form's hands: the whole figure)
+};
+
+struct WeaponPreview::Idle {
+    std::string clip;
+    // Moment by moment through the whole clip: the bones. What the form's
+    // own body reaches in any of them (its outermost points).
+    std::vector<std::vector<Mat4>> bones;
+    std::vector<Vec3f> points;
+    Mat4 actor; // the drawn actor's place, which the bones stand on
+};
+
 struct WeaponPreview::Package {
+    std::string name;
     Loaded loaded;
     std::unique_ptr<engine::SceneCache> cache;
     std::uint64_t used{};
     bool built{}, failed{};
-    // A weapon: its parts and the bones they hang on, the parts in the hands
-    // as bodies (upright in the hand; a second set with what lies along the
-    // arm raised), the label of its idle motion ("slash", "dual", "gun").
-    std::vector<std::pair<std::string, Node*>> parts;
-    std::vector<Body> bodies, raised;
+    // A weapon: its parts, the bones they hang on and their outermost points,
+    // the parts in the hands as bodies, the label of its idle motion
+    // ("slash", "dual", "gun").
+    struct Part {
+        std::string joint;
+        Node* node{};
+        std::vector<Vec3f> points;
+    };
+    std::vector<Part> parts;
+    std::vector<Body> bodies;
     std::string label;
-    // The room it took in a form's hands, measured once per form.
-    std::string held_form;
-    TurningBody held;
-    Vec3f held_middle{};
-    // A form.
+    Shown alone, held;     // in the last room
+    std::string held_form; // the form `held` is for
+    // A form, and for every part of its skin the points each bone moves.
     Node* root{};
-    std::vector<Node*> actors;
+    std::map<std::string, Idle, std::less<>> idles; // by weapon label
+    std::map<const GeometryData*, std::vector<std::vector<Vec3f>>> skin;
 };
 
 namespace {
@@ -333,41 +426,212 @@ std::map<std::string, std::string, std::less<>> idle_clips(const ObjectView& con
 
 bool is_form(std::string_view name) { return name.starts_with("p_"); }
 
-// The middle and the turning room of what `items` draw, after `stand`.
-bool measure(const std::vector<DrawItem>& items, const Mat4& stand, Vec3f& middle, TurningBody& size) {
-    std::vector<Vec3f> points;
-    for (const auto& item : items)
-        for (const auto& position : item.geometry->positions) points.push_back(engine::transform_point(position, item.model * stand));
-    if (points.empty()) return false;
-    Vec3f low = points.front(), high = low;
-    for (const auto& q : points) {
-        low = {std::min(low.x, q.x), std::min(low.y, q.y), std::min(low.z, q.z)};
-        high = {std::max(high.x, q.x), std::max(high.y, q.y), std::max(high.z, q.z)};
-    }
-    middle = (low + high) * 0.5f;
-    size = {};
-    size.half_height = (high.y - low.y) * 0.5f;
-    // The slices, from points along every triangle's edges (a blade has
-    // corners only at its ends).
-    const auto note = [&](const Vec3f& p) {
-        const Vec3f q = p - middle;
-        const float r = std::hypot(q.x, q.z);
-        const int count = int(size.slices.size());
-        const int at = std::clamp(int((q.y / std::max(size.half_height, 1e-3f) + 1) * 0.5f * float(count)), 0, count - 1);
-        size.slices[std::size_t(at)] = std::max(size.slices[std::size_t(at)], r);
-        size.radius = std::max(size.radius, r);
+// ------------------------------------------------------------------ measuring
+
+// Moments a weapon's own motion and a form's idle motion are measured at, and
+// what is added for the way between two of them.
+constexpr int kMotionMoments = 48, kIdleMoments = 24;
+constexpr float kBetweenMoments = 1.02f;
+
+struct Flat {
+    float x{}, y{};
+};
+// The corners of the convex hull.
+std::vector<Flat> hull_of(std::vector<Flat> points) {
+    std::sort(points.begin(), points.end(), [](const Flat& a, const Flat& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    if (points.size() < 3) return points;
+    std::vector<Flat> hull;
+    const auto side = [&](std::size_t floor, const Flat& p) {
+        while (hull.size() > floor + 1) {
+            const Flat &a = hull[hull.size() - 2], &b = hull.back();
+            if ((double(b.x) - a.x) * (double(p.y) - a.y) - (double(b.y) - a.y) * (double(p.x) - a.x) > 0) break;
+            hull.pop_back();
+        }
+        hull.push_back(p);
     };
-    std::size_t base = 0;
-    for (const auto& item : items) {
-        const auto& g = *item.geometry;
-        for (std::size_t i = 0; i + 2 < g.indices.size(); i += 3)
-            for (std::size_t k = 0; k < 3; ++k) {
-                const Vec3f from = points[base + g.indices[i + k]], to = points[base + g.indices[i + (k + 1) % 3]];
-                for (int s = 0; s < 16; ++s) note(from + (to - from) * (float(s) / 16.0f));
-            }
-        base += g.positions.size();
+    for (const auto& p : points) side(0, p);
+    hull.pop_back();
+    const std::size_t back = hull.size();
+    for (auto p = points.rbegin(); p != points.rend(); ++p) side(back, *p);
+    hull.pop_back();
+    return hull;
+}
+
+// The smallest circle around a hull's corners.
+struct Circle {
+    double x{}, y{}, r{};
+};
+Circle circle_around(const std::vector<Flat>& points) {
+    const auto two = [](const Flat& a, const Flat& b) {
+        return Circle{(double(a.x) + b.x) / 2, (double(a.y) + b.y) / 2, std::hypot(double(a.x) - b.x, double(a.y) - b.y) / 2};
+    };
+    const auto outside = [](const Circle& c, const Flat& p) { return std::hypot(p.x - c.x, p.y - c.y) > c.r * (1 + 1e-6) + 1e-6; };
+    const auto three = [&](const Flat& a, const Flat& b, const Flat& c) {
+        const double bx = double(b.x) - a.x, by = double(b.y) - a.y, cx = double(c.x) - a.x, cy = double(c.y) - a.y;
+        const double area = 2 * (bx * cy - by * cx);
+        if (std::abs(area) < 1e-9) { // (in one line: the two ends)
+            const Circle all[3]{two(a, b), two(a, c), two(b, c)};
+            return *std::max_element(all, all + 3, [](const Circle& p, const Circle& q) { return p.r < q.r; });
+        }
+        const double x = (cy * (bx * bx + by * by) - by * (cx * cx + cy * cy)) / area, y = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / area;
+        return Circle{a.x + x, a.y + y, std::hypot(x, y)};
+    };
+    if (points.empty()) return {};
+    Circle c{points[0].x, points[0].y, 0};
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        if (!outside(c, points[i])) continue;
+        c = {points[i].x, points[i].y, 0};
+        for (std::size_t j = 0; j < i; ++j) {
+            if (!outside(c, points[j])) continue;
+            c = two(points[i], points[j]);
+            for (std::size_t k = 0; k < j; ++k)
+                if (outside(c, points[k])) c = three(points[i], points[j], points[k]);
+        }
     }
-    return true;
+    return c;
+}
+
+// The points that reach furthest in any of 98 directions: the picture of a
+// turn depends on the convex hull alone, and these are its corners.
+std::vector<Vec3f> outermost(const std::vector<Vec3f>& points) {
+    static const std::vector<Vec3f> axes = [] {
+        std::vector<Vec3f> out;
+        for (int x = -2; x <= 2; ++x)
+            for (int y = -2; y <= 2; ++y)
+                for (int z = -2; z <= 2; ++z) {
+                    if (std::max({std::abs(x), std::abs(y), std::abs(z)}) != 2) continue;
+                    if (x < 0 || (x == 0 && (y < 0 || (y == 0 && z < 0)))) continue; // (its opposite is in)
+                    out.push_back(engine::normalize({float(x), float(y), float(z)}));
+                }
+        return out;
+    }();
+    if (points.size() <= axes.size() * 2) return points;
+    std::vector<std::size_t> corners;
+    for (const auto& axis : axes) {
+        std::size_t low = 0, high = 0;
+        float least = engine::dot(points[0], axis), most = least;
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            const float d = engine::dot(points[i], axis);
+            if (d < least) least = d, low = i;
+            if (d > most) most = d, high = i;
+        }
+        corners.push_back(low);
+        corners.push_back(high);
+    }
+    std::sort(corners.begin(), corners.end());
+    corners.erase(std::unique(corners.begin(), corners.end()), corners.end());
+    std::vector<Vec3f> out;
+    for (const std::size_t i : corners) out.push_back(points[i]);
+    return out;
+}
+
+void add_point(std::vector<Vec3f>& points, const Vec3f& p) {
+    // (Not a number counts as out of bounds too.)
+    if (!(std::abs(p.x) < 1e5f && std::abs(p.y) < 1e5f && std::abs(p.z) < 1e5f)) throw std::runtime_error("a corner lies out of all bounds");
+    points.push_back(p);
+}
+
+// The turn of `points` (after `stand`) about its best upright axis, the
+// middle of the smallest circle around them seen from above; `middle` lies on
+// it at half their height.
+TurningBody turning_body(const std::vector<Vec3f>& points, const Mat4& stand, Vec3f& middle) {
+    if (points.empty()) throw std::runtime_error("it has no shape");
+    std::vector<Vec3f> turned;
+    std::vector<Flat> above;
+    turned.reserve(points.size());
+    above.reserve(points.size());
+    float low = 1e9f, high = -1e9f;
+    for (const auto& p : points) {
+        const Vec3f q = turned.emplace_back(engine::transform_point(p, stand));
+        above.push_back({q.x, q.z});
+        low = std::min(low, q.y);
+        high = std::max(high, q.y);
+    }
+    const Circle circle = circle_around(hull_of(std::move(above)));
+    middle = {float(circle.x), (low + high) * 0.5f, float(circle.y)};
+    std::vector<Flat> circles;
+    circles.reserve(points.size() + 2);
+    TurningBody body;
+    body.half_height = (high - low) * 0.5f;
+    for (const auto& q : turned) {
+        const float radius = std::hypot(q.x - middle.x, q.z - middle.z);
+        body.radius = std::max(body.radius, radius);
+        circles.push_back({radius, q.y - middle.y});
+    }
+    // (A circle reaches to both sides, so its height on the axis belongs to
+    // the hull too.)
+    circles.push_back({0, -body.half_height});
+    circles.push_back({0, body.half_height});
+    for (const auto& corner : hull_of(std::move(circles))) body.rim.push_back({corner.x, corner.y});
+    return body;
+}
+
+// Its largest distances from the axis slice by slice, from the triangles'
+// edges: within a slice the furthest point of a triangle lies on one of them,
+// at its end or where it crosses into the next slice.
+void slice(TurningBody& body, const std::vector<Vec3f>& triangles, const Mat4& stand, const Vec3f& middle) {
+    const int count = int(body.slices.size());
+    if (body.half_height <= 1e-3f) return;
+    const float thick = 2 * body.half_height / float(count);
+    const auto note = [&](int at, const Vec3f& p) {
+        auto& r = body.slices[std::size_t(std::clamp(at, 0, count - 1))];
+        r = std::max(r, std::hypot(p.x, p.z));
+    };
+    for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+        std::array<Vec3f, 3> corner;
+        for (std::size_t k = 0; k < 3; ++k) corner[k] = engine::transform_point(triangles[i + k], stand) - middle;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec3f &a = corner[k], &b = corner[(k + 1) % 3];
+            const float from = (a.y + body.half_height) / thick, to = (b.y + body.half_height) / thick;
+            note(int(from), a);
+            const int first = std::max(int(std::ceil(std::min(from, to))), 0), last = std::min(int(std::floor(std::max(from, to))), count);
+            for (int edge = first; edge <= last && from != to; ++edge) {
+                const Vec3f p = a + (b - a) * ((float(edge) - from) / (to - from));
+                note(edge - 1, p);
+                note(edge, p);
+            }
+        }
+    }
+}
+
+void widen(TurningBody& body, float by) {
+    body.radius *= by;
+    body.half_height *= by;
+    for (auto& [radius, height] : body.rim) radius *= by, height *= by;
+}
+
+// A damaged package's nodes may form a ring or place each other over and
+// over: a traversal would not come back. Counts the placements below `node`.
+std::size_t placements(const Node* node, std::map<const Node*, std::size_t>& known) {
+    if (!node) return 0;
+    const auto [at, fresh] = known.emplace(node, 0);
+    if (!fresh) {
+        if (!at->second) throw std::runtime_error("its nodes form a ring");
+        return at->second;
+    }
+    std::size_t sum = 1;
+    const auto below = [&](const Node* child) {
+        sum += placements(child, known);
+        if (sum > 20000) throw std::runtime_error("its nodes are placed too often");
+    };
+    for (const Node* child : node->children) below(child);
+    for (const Node* child : node->appearance_roots) below(child);
+    below(node->copy_source);
+    return at->second = sum;
+}
+void check_nodes(const Node* root) {
+    std::map<const Node*, std::size_t> known;
+    (void)placements(root, known);
+}
+
+// The longest pass of a motion the nodes have of their own (nanoseconds, 0:
+// they stand still; a moving texture does not count).
+std::int64_t own_motion(const Node* node) {
+    if (!node) return 0;
+    std::int64_t longest = 0;
+    if (node->sequence && node->sequence->valid && !node->texture_transform) longest = std::max<std::int64_t>(node->sequence->duration, 0);
+    for (const Node* child : node->children) longest = std::max(longest, own_motion(child));
+    return longest;
 }
 } // namespace
 
@@ -428,6 +692,8 @@ struct WeaponPreview::Loader {
         } catch (const std::exception& error) {
             std::fprintf(stderr, "weapon preview: %s: %s\n", name.c_str(), error.what());
             out = {};
+        } catch (...) {
+            out = {};
         }
         out.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         return out;
@@ -475,59 +741,106 @@ void WeaponPreview::drop_all() {
 }
 
 // A package that is there, with its nodes (made here on the picture's
-// thread: the geometry's serials are not atomic); null while it loads.
+// thread: the geometry's serials are not atomic). Throws what a damaged one
+// throws, once: it counts as failed from then on.
 WeaponPreview::Package* WeaponPreview::package(const std::string& name) {
     const auto found = packages_.find(name);
     if (found == packages_.end()) return nullptr;
     auto& p = *found->second;
     p.used = pass_;
     if (p.built) return &p;
-    p.built = true;
-    p.failed = true;
-    if (!p.loaded.document) return &p;
-    p.cache = std::make_unique<engine::SceneCache>();
-    const auto& document = *p.loaded.document;
-    if (is_form(name)) {
-        const auto action = find_info(document, "beAction2Info", name);
-        const auto records = action ? action.list(6) : std::vector<ObjectView>{};
-        if (records.empty() || !records.front() || !p.loaded.database) return &p;
-        p.root = p.cache->node(records.front().ref(11));
-        for (const auto& actor : records.front().list(13))
-            if (actor) p.actors.push_back(p.cache->node(actor));
-        p.failed = !p.root || p.root->kind != NodeKind::model_node;
+    if (worked_) return nullptr;
+    worked_ = true;
+    p.built = p.failed = true;
+    if (!p.loaded.document) { // (the worker has said why)
+        ++failures_;
         return &p;
     }
-    const auto info = find_info(document, "beWeaponInfo", name);
-    if (!info) return &p;
+    at_work_ = name;
+    p.cache = std::make_unique<engine::SceneCache>();
+    if (is_form(name)) build_form(p);
+    else build_weapon(p);
+    p.failed = false;
+    return &p;
+}
+
+void WeaponPreview::build_form(Package& p) {
+    const auto action = find_info(*p.loaded.document, "beAction2Info", p.name);
+    const auto records = action ? action.list(6) : std::vector<ObjectView>{};
+    if (records.empty() || !records.front() || !p.loaded.database) throw std::runtime_error("it has no figure");
+    p.root = p.cache->node(records.front().ref(11));
+    if (!p.root || p.root->kind != NodeKind::model_node) throw std::runtime_error("it has no figure");
+    check_nodes(p.root);
+}
+
+void WeaponPreview::build_weapon(Package& p) {
+    const auto info = find_info(*p.loaded.document, "beWeaponInfo", p.name);
+    if (!info) throw std::runtime_error("it has no weapon");
     for (const auto& row : info.list(9))
         if (row && row.str(2) == "SQ_WAIT") p.label = std::string(row.str(3));
     const auto parts = info.list(7), joints = info.list(8);
-    for (std::size_t i = 0; i < parts.size() && i < joints.size(); ++i)
-        if (Node* node = parts[i] && joints[i] ? p.cache->node(parts[i]) : nullptr) p.parts.emplace_back(std::string(joints[i].str(2)), node);
-    // The parts in the hands (two weapons also carry something on the back
-    // or the legs, which belongs to the figure).
-    for (const char* hand : {"RArm04", "LArm04"}) {
-        Body body;
-        for (const auto& [joint, node] : p.parts)
-            if (joint == hand) body.parts.push_back(node);
-        if (body.parts.empty()) continue;
-        std::vector<DrawItem> items;
-        engine::TraversalContext context;
-        context.cache = p.cache.get();
-        context.output = &items;
-        for (Node* node : body.parts) engine::traverse(node, context, Mat4{}, RenderState{}, 0);
-        body.stand = upright();
-        if (!measure(items, body.stand, body.middle, body.size)) continue;
+    std::vector<Body> hands(2);
+    std::vector<Vec3f> triangles[2];
+    for (std::size_t i = 0; i < parts.size() && i < joints.size(); ++i) {
+        Node* node = parts[i] && joints[i] ? p.cache->node(parts[i]) : nullptr;
+        if (!node) continue;
+        check_nodes(node);
+        auto& part = p.parts.emplace_back();
+        part.joint = std::string(joints[i].str(2));
+        part.node = node;
+        // Its points in every moment of its own motion. The moments are the
+        // golden section of the longest pass apart, so shorter ones are met
+        // at ever new places too.
+        const std::int64_t pass = own_motion(node);
+        std::vector<Vec3f> points;
+        std::map<const GeometryData*, std::vector<Vec3f>> corners;
+        const int hand = part.joint == "RArm04" ? 0 : part.joint == "LArm04" ? 1 : -1;
+        for (int moment = 0; moment < (pass > 0 ? kMotionMoments : 1); ++moment) {
+            std::vector<DrawItem> items;
+            engine::TraversalContext context;
+            context.cache = p.cache.get();
+            context.time = std::int64_t(double(pass) * 0.6180339887 * moment);
+            context.output = &items;
+            engine::traverse(node, context, Mat4{}, RenderState{}, context.time);
+            for (const auto& item : items) {
+                const auto& geometry = *item.geometry;
+                if (pass <= 0) {
+                    const std::size_t base = points.size();
+                    for (const auto& q : geometry.positions) add_point(points, engine::transform_point(q, item.model));
+                    if (hand >= 0)
+                        for (const std::uint32_t index : geometry.indices) triangles[hand].push_back(points.at(base + index));
+                    continue;
+                }
+                auto [own, fresh] = corners.try_emplace(&geometry);
+                if (fresh) own->second = outermost(geometry.positions);
+                for (const auto& q : own->second) add_point(points, engine::transform_point(q, item.model));
+            }
+        }
+        part.points = outermost(points);
+        if (hand < 0) continue;
+        // (The parts in the hands stand alone; what two weapons also carry on
+        // the back or the legs belongs to the figure.)
+        auto& body = hands[std::size_t(hand)];
+        body.parts.push_back(node);
+        body.moves = body.moves || pass > 0;
+        const auto& kept = pass > 0 ? part.points : points;
+        body.points.insert(body.points.end(), kept.begin(), kept.end());
+    }
+    for (int hand = 0; hand < 2; ++hand) {
+        auto& body = hands[std::size_t(hand)];
+        if (body.points.empty()) continue;
         // Raised: what reaches along the arm (a glove's claws, a barrel;
         // -X from the right hand, X from the left) points up.
-        Body raised = body;
-        raised.stand = upright() * turn_z(hand[0] == 'R' ? -std::numbers::pi_v<float> / 2 : std::numbers::pi_v<float> / 2);
-        (void)measure(items, raised.stand, raised.middle, raised.size);
-        p.raised.push_back(std::move(raised));
+        body.upright.stand = upright();
+        body.raised.stand = upright() * turn_z(hand == 0 ? -std::numbers::pi_v<float> / 2 : std::numbers::pi_v<float> / 2);
+        for (Standing* standing : {&body.upright, &body.raised}) {
+            standing->size = turning_body(body.points, standing->stand, standing->middle);
+            if (body.moves) widen(standing->size, kBetweenMoments);
+            else slice(standing->size, triangles[hand], standing->stand, standing->middle);
+        }
         p.bodies.push_back(std::move(body));
     }
-    p.failed = p.bodies.empty();
-    return &p;
+    if (p.bodies.empty()) throw std::runtime_error("nothing of it lies in a hand");
 }
 
 // ----------------------------------------------------------------- drawing
@@ -562,14 +875,16 @@ void flat_state(RenderState& s, const FlatView& flat) {
 } // namespace
 
 // The model's items into the room: its camera, the lights, opaque first.
-void WeaponPreview::place(std::vector<DrawItem>& items, const PanelRect& room, float scale, float distance) const {
+void WeaponPreview::place(std::vector<DrawItem>& items, const PanelAreas& areas, const PreviewLayout& layout) const {
     // (The viewport reaches past the room by the pad: a lens never cuts the
     // model at the room's edge.)
-    const int x0 = int(std::floor(room.left - kPad + 1 + 320)), x1 = int(std::ceil(room.right + kPad - 1 + 320));
-    const int y0 = int(std::floor(240 - room.top - kPad + 1)), y1 = int(std::ceil(240 - room.bottom + kPad - 1));
-    const float width = float(x1 - x0), height = float(y1 - y0);
-    const float off_x = (room.left + room.right) * 0.5f - (float(x0 + x1) * 0.5f - 320);
-    const float off_y = (room.top + room.bottom) * 0.5f - (240 - float(y0 + y1) * 0.5f);
+    const auto& room = areas.room;
+    const float reach = areas.pad - 1;
+    const int x0 = int(std::floor(room.left - reach + 320)), x1 = int(std::ceil(room.right + reach + 320));
+    const int y0 = int(std::floor(240 - room.top - reach)), y1 = int(std::ceil(240 - room.bottom + reach));
+    const float width = float(x1 - x0), height = float(y1 - y0), scale = layout.scale, distance = layout.distance;
+    const float off_x = layout.shift_x + (room.left + room.right) * 0.5f - (float(x0 + x1) * 0.5f - 320);
+    const float off_y = layout.shift_y + (room.top + room.bottom) * 0.5f - (240 - float(y0 + y1) * 0.5f);
     const float near_plane = distance * 0.4f, far_plane = distance * 2.0f;
     Mat4 projection;
     projection(0, 0) = 2 * scale * distance / width;
@@ -592,137 +907,242 @@ void WeaponPreview::place(std::vector<DrawItem>& items, const PanelRect& room, f
     std::stable_partition(items.begin(), items.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
 }
 
-bool WeaponPreview::alone_items(Package& weapon, const PanelRect& room, double turn_seconds, double seconds, std::vector<DrawItem>& out) {
-    const auto layout_of = [&](const std::vector<Body>& bodies) {
+// How the weapon alone stands largest in a room.
+WeaponPreview::Shown WeaponPreview::stand_in(const std::vector<Body>& bodies, float width, float height) {
+    const auto with = [&](std::vector<Standing> stands) {
         std::vector<TurningBody> sizes;
-        for (const auto& body : bodies) sizes.push_back(body.size);
-        return layout_bodies(sizes, room.width(), room.height());
+        for (const auto& standing : stands) sizes.push_back(standing.size);
+        return Shown{width, height, layout_bodies(sizes, width, height), std::move(stands)};
     };
     // As it lies in the hand; raised when that shows it much larger (a glove,
     // a gun in the narrow panel).
-    auto layout = layout_of(weapon.bodies);
-    const auto* bodies = &weapon.bodies;
-    if (weapon.bodies.front().size.radius > weapon.bodies.front().size.half_height)
-        if (const auto raised = layout_of(weapon.raised); raised.scale > layout.scale * 1.25f) {
-            layout = raised;
-            bodies = &weapon.raised;
+    std::vector<Standing> upright, raised;
+    for (const auto& body : bodies) {
+        upright.push_back(body.upright);
+        raised.push_back(body.raised);
+    }
+    auto best = with(std::move(upright));
+    if (const auto& first = bodies.front().upright.size; first.radius > first.half_height)
+        if (auto other = with(std::move(raised)); other.layout.scale > best.layout.scale * 1.25f) best = std::move(other);
+    // One weapon that its width keeps small (the narrow panel): tilted within
+    // its flat side a hook or a ring beside a handle turns in less room.
+    if (bodies.size() == 1 && best.layout.height < 0.6f * height) {
+        const auto& body = bodies.front();
+        const Mat4 stand = best.stands.front().stand;
+        float worth = best.layout.scale * 1.04f;
+        for (int i = -14; i <= 14; ++i) {
+            Standing standing;
+            standing.stand = stand * turn_z(0.035f * float(i));
+            standing.size = turning_body(body.points, standing.stand, standing.middle);
+            if (body.moves) widen(standing.size, kBetweenMoments);
+            auto tilted = with({std::move(standing)});
+            if (tilted.layout.scale <= worth) continue;
+            worth = tilted.layout.scale;
+            best = std::move(tilted);
         }
-    if (layout.scale <= 0) return false;
+    }
+    return best;
+}
+
+void WeaponPreview::alone_items(Package& weapon, const PanelAreas& areas, double turn_seconds, double seconds, std::vector<DrawItem>& out) const {
+    auto& shown = weapon.alone;
+    if (shown.stands.empty() || shown.width != areas.room.width() || shown.height != areas.room.height())
+        shown = stand_in(weapon.bodies, areas.room.width(), areas.room.height());
+    const auto& layout = shown.layout;
     engine::TraversalContext context;
     context.cache = weapon.cache.get();
     context.time = std::int64_t(seconds * 1e9);
     context.output = &out;
-    for (std::size_t i = 0; i < bodies->size(); ++i) {
-        const auto& body = (*bodies)[i];
+    context.camera.view = preview_view(layout.distance);
+    for (std::size_t i = 0; i < weapon.bodies.size(); ++i) {
+        const auto& standing = shown.stands[i];
         const auto& at = layout.at[i];
-        const Mat4 world = body.stand * engine::translation(-body.middle.x, -body.middle.y, -body.middle.z) *
+        const Mat4 world = standing.stand * engine::translation(-standing.middle.x, -standing.middle.y, -standing.middle.z) *
                            turn_y(float(turn_seconds) * kPreviewTurn) * turn_z(-layout.lean) * engine::translation(at.x, at.y, at.z);
-        context.camera.view = preview_view(layout.distance);
-        for (Node* node : body.parts) engine::traverse(node, context, world, RenderState{}, context.time);
+        for (Node* node : weapon.bodies[i].parts) engine::traverse(node, context, world, RenderState{}, context.time);
     }
-    place(out, room, layout.scale, layout.distance);
-    return true;
+    place(out, areas, layout);
 }
 
-bool WeaponPreview::held_items(const engine::Engine& engine, const engine::ItemDevice& device, int player, Package& weapon, const PanelRect& room,
+namespace {
+// A form's figure in its idle motion at `time`, drawn into `out`; `actor`
+// takes the place of the actor its bones stand on.
+void draw_figure(Node* root, engine::SceneCache& cache, engine::AnimationDatabase& motions, const std::string& clip, std::int64_t time,
+                 engine::ActorPose& pose, Mat4& actor, std::vector<DrawItem>& out) {
+    engine::MotionState motion;
+    motion.clip = clip;
+    std::vector<Mat4> locals;
+    motions.set_looping(clip, true);
+    if (!engine::evaluate_pose(motions, motion, time, pose, locals)) throw std::runtime_error("its idle motion cannot be read");
+    engine::TraversalContext context;
+    context.cache = &cache;
+    context.time = time;
+    context.output = &out;
+    context.camera.view = preview_view(90.0f); // (the near level of detail)
+    context.actor_pose = [&pose](const Node&, bool) -> const engine::ActorPose* { return &pose; };
+    context.actor_hook = [&actor](const Node& node, const Mat4& model, engine::TraversalContext&) { actor = node.actor_matrix * model; };
+    root->runtime_matrix = Mat4{};
+    engine::traverse(root, context, Mat4{}, RenderState{}, time);
+}
+
+bool skinned(const DrawItem& item) { return item.palette && !item.palette->empty() && item.geometry->weight_count > 0; }
+
+int bone_of(const engine::Skeleton& skeleton, std::string_view joint) {
+    const auto found = std::find(skeleton.names.begin(), skeleton.names.end(), joint);
+    return found == skeleton.names.end() ? -1 : int(found - skeleton.names.begin());
+}
+} // namespace
+
+// The idle motion behind a weapon's label, once measured over its whole
+// length; null while this picture has built something else already.
+const WeaponPreview::Idle* WeaponPreview::idle(Package& form, const std::string& label) {
+    if (const auto found = form.idles.find(label); found != form.idles.end()) return &found->second;
+    if (worked_) return nullptr;
+    worked_ = true;
+    auto& motions = *form.loaded.database;
+    Idle idle;
+    idle.clip = form.loaded.idle.at(label);
+    const auto* clip = motions.clip(idle.clip);
+    if (!clip) throw std::runtime_error("its idle motion cannot be read");
+    std::vector<Vec3f> points;
+    std::vector<DrawItem> items;
+    for (int moment = 0; moment < kIdleMoments; ++moment) {
+        engine::ActorPose pose;
+        items.clear();
+        draw_figure(form.root, *form.cache, motions, idle.clip, clip->duration * moment / kIdleMoments, pose, idle.actor, items);
+        for (const auto& item : items) {
+            const auto& g = *item.geometry;
+            auto [skin, fresh] = form.skin.try_emplace(&g);
+            if (fresh) {
+                // By bone: a corner that several bones move lies between the
+                // places each of them alone would take it to.
+                skin->second.resize(skinned(item) ? 256 : 1);
+                if (!skinned(item)) skin->second[0] = g.positions;
+                else
+                    for (std::size_t at = 0; at < g.weights.size() && at < g.blend_indices.size(); ++at)
+                        if (g.weights[at] > 0 && at / g.weight_count < g.positions.size())
+                            skin->second[g.blend_indices[at]].push_back(g.positions[at / g.weight_count]);
+                for (auto& cloud : skin->second) cloud = outermost(cloud);
+            }
+            for (std::size_t bone = 0; bone < skin->second.size(); ++bone) {
+                if (skin->second[bone].empty()) continue;
+                const Mat4 to = skinned(item) && bone < item.palette->size() ? (*item.palette)[bone] * item.model : item.model;
+                for (const auto& p : skin->second[bone]) add_point(points, engine::transform_point(p, to));
+            }
+        }
+        idle.bones.push_back(std::move(pose.bone_world));
+    }
+    if (points.empty()) throw std::runtime_error("it has no shape");
+    idle.points = outermost(points);
+    return &form.idles.emplace(label, std::move(idle)).first->second;
+}
+
+bool WeaponPreview::held_items(const engine::Engine& engine, const engine::ItemDevice& device, int player, Package& weapon, const PanelAreas& areas,
                                double turn_seconds, double seconds, std::vector<DrawItem>& out, bool& waiting) {
     const auto* sys = engine.get<engine::GameSystem>();
     const auto* database = engine.get<engine::DatabaseManager>();
     if (!sys || !database || player < 0 || player > 3) return false;
     const int species = sys->players[std::size_t(player)].stats.species;
-    const auto* form = form_by_species(species);
+    const auto* info = form_by_species(species);
     // The weapon's own list of forms (SOUBI), and the form's idle motion for
     // its kind. (Level and skill do not matter: it is what it would look like.)
     const auto forms = std::uint32_t(database->number("weapon", device.record, "SOUBI").value_or(0));
-    if (!form || species < 0 || species > 31 || !(forms & (1u << species))) return false;
-    const std::string name = form->model;
-    auto* body = package(name);
-    if (!body) {
+    if (!info || species < 0 || species > 31 || !(forms & (1u << species))) return false;
+    auto* form = package(info->model);
+    if (!form) {
         waiting = true;
         return false;
     }
-    const auto clip = body->loaded.idle.find(weapon.label);
-    if (body->failed || clip == body->loaded.idle.end()) return false;
-    auto& motions = *body->loaded.database;
-    const auto time = std::int64_t(seconds * 1e9);
-    engine::MotionState motion;
-    motion.clip = clip->second;
-    engine::ActorPose pose;
-    std::vector<Mat4> locals;
-    motions.set_looping(motion.clip, true);
-    engine::evaluate_pose(motions, motion, time, pose, locals);
-    // The parts hang under the actors by their bones for this traversal, as
-    // WEAPON GENERATE hangs a player's.
-    const auto& skeleton = motions.skeleton();
-    std::vector<std::unique_ptr<Node>> selects;
-    for (const auto& [joint, node] : weapon.parts) {
-        const auto bone = std::find(skeleton.names.begin(), skeleton.names.end(), joint);
-        if (bone == skeleton.names.end()) continue;
-        auto select = std::make_unique<Node>();
-        select->kind = NodeKind::bone_select;
-        select->name = joint;
-        select->bone_index = int(bone - skeleton.names.begin());
-        select->children.push_back(node);
-        selects.push_back(std::move(select));
+    if (form->failed || !form->loaded.idle.contains(weapon.label)) return false;
+    const auto& skeleton = form->loaded.database->skeleton();
+    if (std::none_of(weapon.parts.begin(), weapon.parts.end(), [&](const auto& part) { return bone_of(skeleton, part.joint) >= 0; })) return false;
+    at_work_ = form->name;
+    const auto* idle = this->idle(*form, weapon.label);
+    if (!idle) {
+        waiting = true;
+        return false;
     }
-    if (selects.empty()) return false;
+    const auto time = std::int64_t(seconds * 1e9);
+    engine::ActorPose pose;
+    Mat4 actor;
+    draw_figure(form->root, *form->cache, *form->loaded.database, idle->clip, time, pose, actor, out);
+    // The parts stand on their bones, as WEAPON GENERATE hangs a player's,
+    // but are drawn by themselves: nothing of the weapon stays in the form.
+    at_work_ = weapon.name;
     engine::TraversalContext context;
-    context.cache = body->cache.get();
+    context.cache = weapon.cache.get();
     context.time = time;
     context.output = &out;
-    context.camera.view = preview_view(90.0f); // (the near level of detail)
-    context.actor_pose = [&pose](const Node&, bool) -> const engine::ActorPose* { return &pose; };
-    for (Node* actor : body->actors)
-        for (const auto& select : selects) actor->children.push_back(select.get());
-    body->root->runtime_matrix = Mat4{};
-    engine::traverse(body->root, context, Mat4{}, RenderState{}, time);
-    for (Node* actor : body->actors) actor->children.resize(actor->children.size() - selects.size());
-    for (auto& item : out)
-        if (!item.node || std::any_of(selects.begin(), selects.end(), [&](const auto& s) { return s.get() == item.node; })) item.node = nullptr;
-    if (weapon.held_form != name) {
-        weapon.held_form = name;
-        weapon.held = {};
-        std::vector<Vec3f> points;
-        for (const auto& item : out) {
-            const auto& g = *item.geometry;
-            const bool skinned = item.palette && !item.palette->empty() && g.weight_count > 0;
-            for (std::size_t v = 0; v < g.positions.size(); ++v) {
-                Vec3f p = g.positions[v];
-                if (skinned) {
-                    Vec3f sum{};
-                    for (std::uint32_t k = 0; k < g.weight_count; ++k) {
-                        const std::size_t at = v * g.weight_count + k;
-                        if (at >= g.weights.size() || at >= g.blend_indices.size() || g.blend_indices[at] >= item.palette->size()) continue;
-                        sum = sum + engine::transform_point(p, (*item.palette)[g.blend_indices[at]]) * g.weights[at];
-                    }
-                    p = sum;
+    context.camera.view = preview_view(90.0f);
+    for (const auto& part : weapon.parts)
+        if (const int bone = bone_of(skeleton, part.joint); bone >= 0)
+            engine::traverse(part.node, context, pose.bone_world.at(std::size_t(bone)) * actor, RenderState{}, time);
+    auto& held = weapon.held;
+    if (weapon.held_form != form->name || held.width != areas.room.width() || held.height != areas.room.height()) {
+        // The room of the figure with the weapon, over the whole idle motion.
+        std::vector<Vec3f> points = idle->points;
+        for (const auto& bones : idle->bones)
+            for (const auto& part : weapon.parts)
+                if (const int bone = bone_of(skeleton, part.joint); bone >= 0) {
+                    const Mat4 to = bones.at(std::size_t(bone)) * idle->actor;
+                    for (const auto& p : part.points) add_point(points, engine::transform_point(p, to));
                 }
-                points.push_back(engine::transform_point(p, item.model));
-            }
-        }
-        if (points.empty()) return false;
-        Vec3f low = points.front(), high = low;
-        for (const auto& p : points) {
-            low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
-            high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
-        }
-        weapon.held_middle = (low + high) * 0.5f;
-        weapon.held.half_height = (high.y - low.y) * 0.5f;
-        for (const auto& p : points)
-            weapon.held.radius = std::max(weapon.held.radius, std::hypot(p.x - weapon.held_middle.x, p.z - weapon.held_middle.z));
+        Standing figure;
+        figure.size = turning_body(points, figure.stand, figure.middle);
+        widen(figure.size, kBetweenMoments);
+        held = {areas.room.width(), areas.room.height(), layout_bodies({figure.size}, areas.room.width(), areas.room.height(), false), {figure}};
+        weapon.held_form = form->name;
     }
-    const float tall = 2 * (weapon.held.half_height * std::cos(kPreviewPitch) + weapon.held.radius * 0.5f * std::sin(kPreviewPitch));
-    if (tall <= 0.01f) return false;
-    const float distance = 5.0f * std::max(weapon.held.half_height, weapon.held.radius);
-    const float scale = std::min(room.height() / tall, room.width() / (2 * weapon.held.radius)) * (1 - 0.6f * weapon.held.radius / distance);
-    const Mat4 world = engine::translation(-weapon.held_middle.x, -weapon.held_middle.y, -weapon.held_middle.z) * turn_y(float(turn_seconds) * kPreviewTurn - 0.35f);
+    const auto& middle = held.stands.front().middle;
+    const Mat4 world = engine::translation(-middle.x, -middle.y, -middle.z) * turn_y(float(turn_seconds) * kPreviewTurn - 0.35f);
     for (auto& item : out) item.model = item.model * world;
-    place(out, room, scale, distance);
+    place(out, areas, held.layout);
     return true;
+}
+
+void WeaponPreview::model_items(const engine::Engine& engine, WeaponPreviewLook look, const std::string& name, const PanelAreas& areas, double seconds,
+                                std::vector<DrawItem>& out) {
+    std::string failure;
+    at_work_ = name;
+    try {
+        auto* weapon = package(name);
+        if (!weapon || weapon->failed) return;
+        if (turning_ != name) turn_start_ = seconds; // (until it is shown)
+        const double turned = seconds - turn_start_;
+        bool waiting = false;
+        if (look == WeaponPreviewLook::held && device_ && held_items(engine, *device_, player_, *weapon, areas, turned, seconds, out, waiting)) return;
+        out.clear();
+        if (!waiting) alone_items(*weapon, areas, turned, seconds, out);
+        return;
+    } catch (const std::exception& error) {
+        failure = error.what();
+    } catch (...) {
+        failure = "unknown failure";
+    }
+    // Damaged: never again in this shop visit.
+    out.clear();
+    ++failures_;
+    if (const auto found = packages_.find(at_work_); found != packages_.end()) found->second->failed = true;
+    std::fprintf(stderr, "weapon preview: %s: %s\n", at_work_.c_str(), failure.c_str());
 }
 
 const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, const std::vector<DrawItem>& in, double seconds, float half_width,
                                                 WeaponPreviewLook look) {
+    try {
+        return add_panel(engine, in, seconds, half_width, look);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "weapon preview: %s\n", error.what());
+    } catch (...) {
+        std::fprintf(stderr, "weapon preview: unknown failure\n");
+    }
+    broken_ = true;
+    ++failures_;
+    shown_.clear();
+    return in;
+}
+
+const std::vector<DrawItem>& WeaponPreview::add_panel(const engine::Engine& engine, const std::vector<DrawItem>& in, double seconds,
+                                                      float half_width, WeaponPreviewLook look) {
     const auto* windows = look == WeaponPreviewLook::off ? nullptr : engine.get<engine::SubWindowManager>();
     auto shop = windows ? windows->shop_row() : std::nullopt;
     if (shop && shop->program != 6) shop.reset();
@@ -741,8 +1161,12 @@ const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, co
         device_.reset();
         shown_.clear();
         turning_.clear();
+        broken_ = false;
+        failures_ = 0;
         return in;
     }
+    if (broken_) return in;
+    worked_ = false;
     const auto started = std::chrono::steady_clock::now();
     ++pass_;
     {
@@ -751,6 +1175,7 @@ const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, co
         for (auto& [name, loaded] : loader_->done) {
             if (packages_.contains(name)) continue;
             auto entry = std::make_unique<Package>();
+            entry->name = name;
             entry->loaded = std::move(loaded);
             entry->used = pass_;
             if (trace_) std::printf("weapon preview: %s loaded in %.2f ms\n", name.c_str(), entry->loaded.milliseconds);
@@ -827,7 +1252,7 @@ const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, co
             place_at = std::max(place_at, i + 1);
         } else if (item.node->name == "polySurfaceShape312") {
             place_at = std::max(place_at, i + 1);
-        } else if (!row_line && text && !weapon_name.empty() && item.node->name == line_name) {
+        } else if (!row_line && text && device_ && item.node->name == line_name) {
             const auto line = text->line_of(item.geometry);
             if (line && line->layer == "STWINFONT14") row_line = &item;
         }
@@ -838,7 +1263,7 @@ const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, co
     }
 
     const PanelRect full = weapon_panel(half_width);
-    const bool narrow = full.width() < 120.0f;
+    const PanelAreas areas = panel_areas(full);
     const FlatView flat = flat_view(half_width);
     PanelRect rect = full;
     const float ease = float(open_ * (2 - open_));
@@ -860,79 +1285,71 @@ const std::vector<DrawItem>& WeaponPreview::add(const engine::Engine& engine, co
         panel.push_back(std::move(item));
     }
 
-    // The model and the name, once the panel stands open.
+    // The model and the name, once the panel stands open. The name does not
+    // wait for the model: it is there with the row, and it stays when there
+    // is no model to show.
     std::string now_shown;
-    Package* weapon = weapon_name.empty() || open_ < 1 ? nullptr : package(weapon_name);
-    if (weapon && !weapon->failed && row_line) {
-        const float name_height = kLineHeight * (narrow ? 2.0f : 1.0f) + 4;
-        PanelRect inside{full.left + kBorder, full.bottom + kBorder, full.right - kBorder, full.top - kBorder};
-        const PanelRect name_area{inside.left + (narrow ? 2.0f : kPad), inside.bottom + 2, inside.right - (narrow ? 2.0f : kPad), inside.bottom + 2 + name_height};
-        const PanelRect room{inside.left + kPad, name_area.top + kPad, inside.right - kPad, inside.top - kPad};
-        if (turning_ != weapon_name) turn_start_ = seconds;
-        const double turned = seconds - turn_start_;
-        std::vector<DrawItem> model;
-        bool waiting = false;
-        bool ready = look == WeaponPreviewLook::held && held_items(engine, *device_, player_, *weapon, room, turned, seconds, model, waiting);
-        if (!ready && !waiting) {
-            model.clear();
-            ready = alone_items(*weapon, room, turned, seconds, model);
+    const bool opened = open_ >= 1;
+    std::vector<DrawItem> model;
+    if (!weapon_name.empty()) model_items(engine, look, weapon_name, areas, seconds, model); // (built while the panel still opens)
+    if (opened && !model.empty()) {
+        now_shown = weapon_name;
+        // The depth behind the model: the far plane (the scene and the
+        // windows left theirs), and again after it, so nothing later in
+        // the picture meets the model's.
+        const auto& inside = areas.inside;
+        const std::array<float, 5> key{inside.left, inside.bottom, inside.right, inside.top, 0};
+        if (!mask_ || key != mask_key_) {
+            mask_ = std::make_unique<GeometryData>();
+            mask_->positions = {{inside.left, inside.top, 1}, {inside.right, inside.top, 1}, {inside.right, inside.bottom, 1}, {inside.left, inside.bottom, 1}};
+            mask_->indices = {0, 2, 1, 0, 3, 2};
+            mask_->valid = true;
+            mask_key_ = key;
         }
-        if (ready && !model.empty()) {
-            now_shown = weapon_name;
-            // The depth behind the model: the far plane (the scene and the
-            // windows left theirs), and again after it, so nothing later in
-            // the picture meets the model's.
-            const std::array<float, 5> key{inside.left, inside.bottom, inside.right, inside.top, 0};
-            if (!mask_ || key != mask_key_) {
-                mask_ = std::make_unique<GeometryData>();
-                mask_->positions = {{inside.left, inside.top, 1}, {inside.right, inside.top, 1}, {inside.right, inside.bottom, 1}, {inside.left, inside.bottom, 1}};
-                mask_->indices = {0, 2, 1, 0, 3, 2};
-                mask_->valid = true;
-                mask_key_ = key;
+        DrawItem mask;
+        mask.geometry = mask_.get();
+        mask.node = style->node;
+        flat_state(mask.state, flat);
+        mask.state.depth_test = mask.state.depth_write = true;
+        mask.state.depth_func = 7; // ALWAYS
+        mask.state.color_write = false;
+        mask.state.alpha_test = false;
+        panel.push_back(mask);
+        for (auto& item : model) item.node = item.node ? item.node : style->node;
+        panel.insert(panel.end(), std::make_move_iterator(model.begin()), std::make_move_iterator(model.end()));
+        panel.push_back(mask);
+    }
+    // The name: the row's own glyph quads, brought from the text layer's
+    // camera into the panel's units. (Not settled, the line may still hold
+    // another row's name: only the text of the last picture stays.)
+    if (row_line && !(shop && shop->settled) && row_line->geometry->serial.value != name_serial_) row_line = nullptr;
+    if (opened && row_line && row_line->state.projection && row_line->geometry->positions.size() >= 4) {
+        if (!name_ || name_serial_ != row_line->geometry->serial.value || name_key_ != full.right) {
+            name_serial_ = row_line->geometry->serial.value;
+            name_key_ = full.right;
+            const Mat4 to_units = row_line->model * row_line->state.view.value_or(Mat4{}) * *row_line->state.projection;
+            GeometryData line;
+            line.positions.reserve(row_line->geometry->positions.size());
+            for (const auto& p : row_line->geometry->positions) {
+                const Vec3f q = engine::transform_point(p, to_units);
+                line.positions.push_back({q.x * 320, q.y * 240, 0});
             }
-            DrawItem mask;
-            mask.geometry = mask_.get();
-            mask.node = style->node;
-            flat_state(mask.state, flat);
-            mask.state.depth_test = mask.state.depth_write = true;
-            mask.state.depth_func = 7; // ALWAYS
-            mask.state.color_write = false;
-            mask.state.alpha_test = false;
-            panel.push_back(mask);
-            for (auto& item : model) item.node = item.node ? item.node : style->node;
-            panel.insert(panel.end(), std::make_move_iterator(model.begin()), std::make_move_iterator(model.end()));
-            panel.push_back(mask);
-            // The name: the row's own glyph quads, brought from the text
-            // layer's camera into the panel's units.
-            if (row_line->state.projection && row_line->geometry->positions.size() >= 4) {
-                if (!name_ || name_serial_ != row_line->geometry->serial.value || name_key_ != full.right) {
-                    name_serial_ = row_line->geometry->serial.value;
-                    name_key_ = full.right;
-                    const Mat4 to_units = row_line->model * row_line->state.view.value_or(Mat4{}) * *row_line->state.projection;
-                    GeometryData line;
-                    line.positions.reserve(row_line->geometry->positions.size());
-                    for (const auto& p : row_line->geometry->positions) {
-                        const Vec3f q = engine::transform_point(p, to_units);
-                        line.positions.push_back({q.x * 320, q.y * 240, 0});
-                    }
-                    line.texcoords = row_line->geometry->texcoords;
-                    line.colors = row_line->geometry->colors;
-                    std::vector<bool> spaces(line.positions.size() / 4, false);
-                    const auto* font = game_font(engine);
-                    const auto glyph = font ? font->glyphs.find(u' ') : decltype(font->glyphs.find(u' ')){};
-                    if (font && glyph != font->glyphs.end())
-                        for (std::size_t q = 0; q < spaces.size() && q * 8 + 1 < line.texcoords.size(); ++q)
-                            spaces[q] = std::abs(line.texcoords[q * 8] - glyph->second.u0) < 1e-4f && std::abs(line.texcoords[q * 8 + 1] - glyph->second.v1) < 1e-4f;
-                    name_ = std::make_unique<GeometryData>(wrap_line(line, spaces, name_area, kLineHeight, narrow ? 2 : 1));
-                }
-                if (!name_->positions.empty()) {
-                    DrawItem item = *row_line;
-                    item.geometry = name_.get();
-                    item.model = Mat4{};
-                    flat_state(item.state, flat);
-                    panel.push_back(std::move(item));
-                }
-            }
+            line.texcoords = row_line->geometry->texcoords;
+            line.colors = row_line->geometry->colors;
+            std::vector<bool> spaces(line.positions.size() / 4, false);
+            const auto* font = game_font(engine);
+            const auto glyph = font ? font->glyphs.find(u' ') : decltype(font->glyphs.find(u' ')){};
+            if (font && glyph != font->glyphs.end())
+                for (std::size_t q = 0; q < spaces.size() && q * 8 + 1 < line.texcoords.size(); ++q)
+                    spaces[q] = std::abs(line.texcoords[q * 8] - glyph->second.u0) < 1e-4f && std::abs(line.texcoords[q * 8 + 1] - glyph->second.v1) < 1e-4f;
+            name_ = std::make_unique<GeometryData>(wrap_line(line, spaces, areas.name, kLineHeight, areas.name_lines));
+        }
+        if (!name_->positions.empty()) {
+            DrawItem item = *row_line;
+            item.geometry = name_.get();
+            item.model = Mat4{};
+            flat_state(item.state, flat);
+            panel.push_back(std::move(item));
         }
     }
     turning_ = now_shown.empty() ? turning_ : now_shown;
