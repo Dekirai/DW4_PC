@@ -1382,7 +1382,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     //   DW4_CAM_LOCAL=<slot> this machine's view slot and split identity
     //   DW4_LEASH_OFF=1      the leash off alone (the solo check of 4.6)
     //   DW4_ONLINE=<mask>    the online overrides on with these slots present
-    //                        (the exit port, the gate disc fork, give up)
+    //                        (the exit port, the gate disc fork, give up);
+    //                        loads are fast ones then, as in every online
+    //                        world: compare with an offline run that has
+    //                        --loading fast
     const auto apply_test_online = [](dw4::engine::Engine& e) {
         static const char* cameras = std::getenv("DW4_CAMERAS");
         static const char* local = std::getenv("DW4_CAM_LOCAL");
@@ -1514,6 +1517,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine starts again at the title in online mode with the room's
     // settings and an empty online card (round S1 keeps nothing online).
     std::unique_ptr<dw4::game::OnlineRun> online;
+    // The player's own choices (settings.ini, the F1 menu, --loading, a
+    // save's randomizer bond) into the running engine: offline only. In an
+    // online world and in a LAN session the engine keeps the session's rules
+    // (engine::online_cheats, the host's settings); a choice made meanwhile
+    // is saved and applies at the offline title. Everything that changes a
+    // running engine's gameplay settings goes through here.
+    auto apply_own_gameplay = [&] {
+        if (net.active() || online) return;
+        apply_gameplay(engine.cheats());
+    };
     // The online account's achievements in the room (online_achievements.hpp).
     std::unique_ptr<dw4::game::OnlineAchievements> online_achievements;
     const auto steady_seconds = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
@@ -1569,7 +1582,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     auto open_room = [&](dw4::game::OnlineRoom room, std::unique_ptr<dw4::game::online::HttpWorker> http, bool created,
                          std::string& error) -> bool {
         std::cout << "online: the world as " << room.account << " (box " << room.box << ", camera " << room.settings.camera_mode << ", light "
-                  << room.settings.light_mode << ", fast loading " << (room.settings.fast_loading ? 1 : 0) << ")\n";
+                  << room.settings.light_mode << ")\n";
         room.endpoint = http->endpoint();
         const auto rate = calibrate(100000, 0.5);
         auto online_card = std::make_shared<dw4::save::CardStore>();
@@ -2609,7 +2622,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 break;
             }
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             if (randomizer_bound->active())
                 std::cout << "randomizer: save " << dw4::game::randomizer_unique_key(player.unique) << " plays seed " << randomizer_bound->seed
                           << " (enemies " << randomizer_bound->enemies << ", zones " << randomizer_bound->zones << ", drops "
@@ -2768,7 +2781,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             net.close();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
         };
         // The console reboots (Engine::reboot_due, the reset button): a new
         // engine boots from the disc as at power-on, with the license screen,
@@ -2824,7 +2837,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             fresh_engine();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             engine.request_stage("stagis10");
             restart_presentation();
         };
@@ -2975,13 +2988,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.preset_index = [&] {
             // "Original" only while the running game is not randomized
             // either: a loaded save's bond keeps its randomizer whatever
-            // the settings say.
-            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
+            // the settings say. (In an online world the engine plays the
+            // instance host's randomizer: not this player's choice, so it
+            // does not count here.)
+            const bool randomized = !online && dw4::game::randomizer_from_cheats(engine.cheats()).active();
             const bool original_graphics = dw4::game::is_original_graphics(settings.graphics);
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
             const bool original = !settings.widescreen && !settings.smooth_motion && settings.msaa == 0 && !settings.skip_intro &&
                                   !settings.fast_loading && settings.exp_rate == 100 && settings.damage_dealt == 100 &&
-                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !playing.active() && original_graphics;
+                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !randomized && original_graphics;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
@@ -3004,8 +3019,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 settings.exp_rate = settings.damage_dealt = settings.damage_taken = 100;
                 settings.rand_seed = 0;
             }
-            // (Online the host's gameplay settings stay.)
-            if (!net.active()) apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; a session's rules stay)
             settings_changed = true;
         };
         f1.preset_notes = [&] {
@@ -3014,6 +3028,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!playing.active()) return lines;
             if (net.active())
                 lines.push_back({dw4::game::InfoTone::warn, "This session plays the host's randomizer (" + dw4::game::describe_randomizer(playing) + ")."});
+            else if (online)
+                lines.push_back({dw4::game::InfoTone::warn, "This online world plays its host's randomizer (" + dw4::game::describe_randomizer(playing) +
+                                                                "), whatever the preset."});
             else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
                 lines.push_back({dw4::game::InfoTone::warn, "The loaded save plays the randomizer (" + dw4::game::describe_randomizer(*randomizer_bound) +
                                                                 "): its bond keeps it, whatever the preset. F1 > Cheats can let this save play the "
@@ -3026,7 +3043,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.set_loading = [&](bool fast) {
             settings.fast_loading = fast;
             loading_override.reset();
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; an online world always loads fast)
             settings_changed = true;
         };
         f1.net_active = [&] { return net.active(); };
@@ -3052,7 +3069,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.cheats_online = [&] { return net.active() || online != nullptr; };
         f1.gameplay_changed = [&] {
             if (net.active() || online) return;
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             settings_changed = true;
         };
         f1.randomizer_status = [&] {
@@ -3900,6 +3917,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                           : verb == "cancelfollow" ? session.follow_cancel()
                                                               : false;
                         std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
+                        std::fflush(stdout);
+                    } else if (out.op.rfind("f1 ", 0) == 0) {
+                        // f1 ROW CHOICE (FA2): F1's Loading row or preset, as a player's click, what it did to the running engine and
+                        // the choice the preset row shows then (this player's own, whatever randomizer the host plays: FA3).
+                        const auto rules = [&] {
+                            const auto& c = engine.cheats();
+                            char text[160];
+                            std::snprintf(text, sizeof text, "fast %d, randomizer %u/%d/%d/%u, rates %d/%d/%d", c.fast_loading ? 1 : 0, c.rand_seed,
+                                          int(c.rand_enemies), int(c.rand_zones), c.drop_seed, c.exp_rate, c.damage_dealt, c.damage_taken);
+                            return std::string(text);
+                        };
+                        const auto before = rules();
+                        if (out.op.rfind("f1 loading ", 0) == 0) f1.set_loading(out.op == "f1 loading fast");
+                        else f1.apply_preset(out.op == "f1 preset modernized");
+                        const auto after = rules();
+                        std::printf("online-script: %s: the running engine %s (%s%s%s), the preset row shows %s (frame %d)\n", out.op.c_str(),
+                                    before == after ? "keeps its rules" : "CHANGED", before.c_str(), before == after ? "" : " -> ",
+                                    before == after ? "" : after.c_str(), dw4::game::menu::kPresetNames[f1.preset_index()], frame);
                         std::fflush(stdout);
                     } else if (!out.op.empty() && online) {
                         // remove NAME / report NAME REASON (round I1b): the player card's buttons through the session.
@@ -5520,28 +5555,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             // either: a loaded save's bond keeps its randomizer whatever
                             // the settings say.
                             // (The preset's state and its block: f1_actions.hpp.)
-                            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
                             int preset = f1.preset_index();
                             if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
                             ImGui::PushTextWrapPos(0.0f);
                             ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
                                                 "intro, GameCube load times and the original balance.");
-                            if (playing.active()) {
-                                if (net.active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "This session plays the host's randomizer (%s).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                                else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1),
-                                                       "The loaded save plays the randomizer (%s): its bond keeps it, whatever the preset. "
-                                                       "F1 > Cheats can let this save play the original game.",
-                                                       dw4::game::describe_randomizer(*randomizer_bound).c_str());
-                                else
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "The randomizer is on for new games (%s, F1 > Cheats).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                            }
+                            for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none
-                            // of it (shown as it applies: online the host's choice).
+                            // of it (shown as it applies: on the LAN the host's choice; in an
+                            // online world, which always loads fast, the offline choice).
                             const bool fast = f1.loading_fast();
                             int loading = fast ? 1 : 0;
                             ImGui::BeginDisabled(net.active());
@@ -5550,6 +5573,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::PushTextWrapPos(0.0f);
                             if (net.active())
                                 ImGui::TextDisabled("Online, the host's loading choice applies to everyone.");
+                            else if (online)
+                                ImGui::TextDisabled("Online always loads fast; this choice is for offline play.");
                             else if (fast)
                                 ImGui::TextDisabled("Fast: a stage change skips the GameCube's disc reads and loading waits and takes "
                                                     "well under a second. Applies from the next stage change.");
@@ -6638,7 +6663,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::printf("[%llu] load pass %.2f ms (%s)\n", (unsigned long long)engine.frame(), ms, engine.loader_state().c_str());
                     load_timing.total_ms += ms;
                     load_timing.longest_ms = std::max(load_timing.longest_ms, ms);
-                    if (!engine.loading()) load_timing.started = engine.frame();
+                    // (The step the load ended in, not the pass's last: a busy machine takes several steps in a pass,
+                    // and a joiner comes in long after it.)
+                    if (!engine.loading()) load_timing.started = engine.load_end_frame() ? engine.load_end_frame() : engine.frame();
                 }
                 if (load_timing.started && !load_timing.control && engine.pad_input_enabled())
                     if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
@@ -6972,8 +6999,8 @@ void print_help() {
                  "Online test runs:\n"
                  "  --online-login NAME --online-play [BOX]\n"
                  "                               log in as NAME (remembered, or DW4_ONLINE_PASSWORD) and play box BOX (1-4)\n"
-                 "  --online-camera 0|1, --online-light 0|1, --online-fast\n"
-                 "                               the camera mode, light mode and fast loading the session uses\n"
+                 "  --online-camera 0|1, --online-light 0|1\n"
+                 "                               the camera mode and light mode the session uses\n"
                  "  --online-difficulty 0|1|2    the Game Start's difficulty (development builds; others ignore it)\n"
                  "  --online-calibrate STEPS [--online-calibrate-stage NAME]\n"
                  "                               print this PC's replay rate (default stage stag0102) and exit\n"
@@ -7126,7 +7153,6 @@ int main(int argc, char** argv) {
             }
             else if (arg == "--online-camera") options.online.camera = std::clamp(std::stoi(next()), 0, 1);
             else if (arg == "--online-light") options.online.light = std::clamp(std::stoi(next()), 0, 1);
-            else if (arg == "--online-fast") options.online.fast = true;
             else if (arg == "--online-difficulty") {
                 // (Development builds only, W12's test runs: it answers the
                 // Game Start's difficulty dialog. A release build ignores it.)

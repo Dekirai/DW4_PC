@@ -53,7 +53,6 @@ void settings() {
     s.difficulty = 1;
     s.camera_mode = 1;
     s.light_mode = 0;
-    s.fast_loading = true;
     s.rand_seed = 4242;
     s.rand_enemies = 1;
     s.rand_zones = 2;
@@ -61,11 +60,22 @@ void settings() {
     const auto text = settings_json(s);
     const auto back = settings_from_json(*json::parse(text));
     check(back && *back == s, "settings JSON round trip");
+    // Fast loading (0.3.0): always on online, no setting; an old server's or preference's false changes nothing.
+    check(text.find("\"fastLoading\":true") != std::string::npos, "the settings say fast loading");
+    check(settings_from_json(*json::parse(R"({"fastLoading":false})")) == RoomSettings{} &&
+              settings_from_json(*json::parse(R"({"fastLoading":true})")) == RoomSettings{},
+          "fast loading is not read");
+    check(to_wire(s).fast == 1 && to_wire(RoomSettings{}).fast == 1, "every settings block says fast loading");
+    {
+        auto block = to_wire(s);
+        block.fast = 0;
+        check(from_wire(block) == s, "a block that says otherwise is the same settings");
+    }
     check(settings_hash_text(s, 44, 123) == "DW4R2-settings/1;protocol=44;data=123;difficulty=1;camera=1;light=0;rand=4242,1,1,2;fast=1",
           "settings hash text (the relay's RoomSettings.Canonical)");
     // Golden values shared with the server's RoomSettings tests (one hash on both sides).
     check(settings_hash(s, 44, 123) == 0x54c0f0b064c906baull, "settings hash");
-    check(settings_hash(RoomSettings{}, 44, 123) == 0x3832ef80ddfb9134ull, "default settings hash (light mode 1 as the server's default)");
+    check(settings_hash(RoomSettings{}, 44, 123) == 0x3832f080ddfb92e7ull, "default settings hash (light mode 1 as the server's default)");
     RoomSettings off = s;
     off.rand_enemies = off.rand_zones = 0;
     off.rand_drops = false; // a seed without modes is no randomizer
@@ -81,9 +91,12 @@ void settings() {
     cheats.god = cheats.one_hit = cheats.infinite_mp = true;
     cheats.exp_rate = 200;
     cheats.damage_taken = 50;
+    cheats.fast_loading = true;
     apply_room_cheats(s, cheats);
     check(!cheats.god && !cheats.one_hit && !cheats.infinite_mp && cheats.exp_rate == 100 && cheats.damage_taken == 100, "no cheats online");
-    check(cheats.rand_seed == 4242 && cheats.rand_enemies == 1 && cheats.rand_zones == 2 && cheats.fast_loading, "the room's randomizer and fast loading");
+    check(cheats.rand_seed == 4242 && cheats.rand_enemies == 1 && cheats.rand_zones == 2, "the room's randomizer");
+    check(cheats.fast_loading, "the room's settings leave the engine's fast loading alone (engine::online_cheats)");
+    cheats.fast_loading = false;
     check(cheats.drop_seed == 0, "no shuffled item drops online");
     check(!online_settings(s).rand_drops && online_settings(s).randomizer(), "the other options stay on");
     // A seed with nothing but the item drops: the original game.
@@ -114,7 +127,6 @@ void api_calls() {
     api::OnlinePrefs prefs;
     prefs.default_visibility = "friends";
     prefs.settings.camera_mode = 1;
-    prefs.settings.fast_loading = true;
     prefs.settings.rand_seed = 4242;
     prefs.settings.rand_enemies = 2;
     const auto put = api::put_online_prefs_request(prefs);
@@ -141,7 +153,7 @@ void api_calls() {
     const auto entry = api::parse_world_entry(r);
     check(entry && entry->ticket == "T1" && entry->relay_port == 57401 && entry->relay_host == "127.0.0.1" && entry->protocol == 49 &&
               entry->role == "moderator" && entry->relay_role == "staff" && entry->box == 1 && entry->prefs.default_visibility == "private" &&
-              entry->prefs.settings.camera_mode == 1 && entry->prefs.settings.light_mode == 0 && entry->prefs.settings.fast_loading &&
+              entry->prefs.settings.camera_mode == 1 && entry->prefs.settings.light_mode == 0 &&
               entry->prefs.settings.rand_seed == 4242 && entry->prefs.settings.rand_drops && entry->prefs.settings.rand_zones == 1 &&
               entry->prefs.settings.difficulty == 0,
           "world entry answer");

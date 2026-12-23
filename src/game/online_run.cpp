@@ -103,7 +103,6 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
     room.endpoint = http.endpoint();
     if (options.camera) room.settings.camera_mode = *options.camera;
     if (options.light) room.settings.light_mode = *options.light;
-    if (options.fast) room.settings.fast_loading = true;
 #ifdef DW4_ONLINE_DEV
     room.difficulty = options.difficulty; // (W12's test runs; a release build ignores --online-difficulty)
 #endif
@@ -344,10 +343,10 @@ void OnlineRun::open_log(const std::filesystem::path& path, const std::string& c
     }
     client_version_ = client_version;
     log_.line("---- online session: game %s, protocol %u, server %s:%d (%s), relay port %d, account %s, world session (box %d, camera %d, "
-              "light %d, fast loading %d, randomizer %u)",
+              "light %d, randomizer %u)",
               client_version.c_str(), unsigned(kOnlineProtocol), room_.endpoint.host.c_str(), room_.endpoint.port,
               room_.endpoint.development ? "development" : "release", room_.relay_port, room_.account.c_str(), room_.box,
-              room_.settings.camera_mode, room_.settings.light_mode, room_.settings.fast_loading ? 1 : 0, room_.settings.rand_seed);
+              room_.settings.camera_mode, room_.settings.light_mode, room_.settings.rand_seed);
     session_->set_log(&log_);
     status_request_ = http_->submit(online::api::status_request());
     // (A game in the background, such as the second of two on one PC, keeps its pace: online/host_priority.hpp.)

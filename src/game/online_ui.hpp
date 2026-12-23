@@ -180,7 +180,6 @@ struct OnlineUiState {
     // Online > Settings (round I1a): the online preferences' form, filled
     // from the server's when the screen opens.
     int set_visibility = 0, set_camera = 0, set_light = 1;
-    bool set_fast = false;
     int rand_seed = 0, rand_enemies = 0, rand_zones = 0;
     bool rand_drops = false; // (kept as the account has it; online_settings leaves it out of every game)
     bool settings_filled = false;

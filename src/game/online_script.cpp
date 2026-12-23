@@ -114,7 +114,7 @@ bool OnlineScript::known_action(std::string_view name) {
                                                  "explore",  "fight",  "wander", "die", "hold", "press", "mash", "giveup", "disk", "log",
                                                  "menu",     "browse", "talkto", "shot", "depart", "remove", "report", "chat",
                                                  "type",     "party",    "setflag",  "goalong", "cancelgo", "closeoffer", "testhook", "goback", "shop",
-                                                 "loot"};
+                                                 "loot",     "f1"};
     return std::find(std::begin(names), std::end(names), name) != std::end(names);
 }
 
@@ -178,6 +178,19 @@ bool OnlineScript::load(const std::filesystem::path& file, std::string& error) {
             text.erase(0, text.find_first_not_of(" \t"));
             while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) text.pop_back();
             step.args = {text};
+            steps_.push_back(std::move(step));
+            continue;
+        }
+        if (step.action == "f1") {
+            // A row and its choice, no conditions.
+            std::string row, choice;
+            words >> row >> choice;
+            if (!(row == "loading" && (choice == "original" || choice == "fast")) && !(row == "preset" && (choice == "original" || choice == "modernized"))) {
+                error = file.string() + ":" + std::to_string(number) + ": f1 takes loading original|fast or preset original|modernized";
+                steps_.clear();
+                return false;
+            }
+            step.args = {row, choice};
             steps_.push_back(std::move(step));
             continue;
         }
@@ -700,6 +713,14 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         }
         return out;
     }
+    if (step.action == "f1") {
+        // f1 ROW CHOICE: the host calls the F1 menu's own action with it; once.
+        if (!op_sent_) {
+            op_sent_ = true;
+            out.op = "f1 " + step.args[0] + " " + step.args[1];
+        }
+        return out;
+    }
     if (step.action == "remove" || step.action == "report") {
         // remove NAME / report NAME REASON: the Instance page's buttons through the
         // session (the host applies them); one request, then the step ends.
@@ -1056,7 +1077,8 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             done = step_reached_;
         } else if (step.action == "type") {
             done = step_frames_ >= type_frames(step.args.empty() ? std::string_view() : std::string_view(step.args[0])); // (one update after the Enter)
-        } else if (step.action == "remove" || step.action == "report" || step.action == "setflag" || step.action == "chat" || step.action == "party") {
+        } else if (step.action == "remove" || step.action == "report" || step.action == "setflag" || step.action == "chat" || step.action == "party" ||
+                   step.action == "f1") {
             done = step_frames_ >= 1; // (one update: the request or the flag, then the next step)
         } else if (step.action == "shop") {
 #ifdef DW4_ONLINE_DEV

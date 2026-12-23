@@ -106,7 +106,7 @@ std::string entry_body(int box, int protocol, std::uint64_t data_hash, const std
 std::string prefs_settings_json(const RoomSettings& s) {
     const bool on = s.rand_seed != 0;
     return "\"cameraMode\":" + std::to_string(s.camera_mode) + ",\"lightMode\":" + std::to_string(s.light_mode) +
-           ",\"fastLoading\":" + (s.fast_loading ? "true" : "false") + ",\"randomizer\":{\"enabled\":" + (on ? "true" : "false") +
+           ",\"fastLoading\":true,\"randomizer\":{\"enabled\":" + (on ? "true" : "false") +
            ",\"seed\":" + std::to_string(s.rand_seed) + ",\"drops\":" + (s.rand_drops ? "true" : "false") +
            ",\"enemies\":" + std::to_string(s.rand_enemies) + ",\"zones\":" + std::to_string(s.rand_zones) + "}";
 }

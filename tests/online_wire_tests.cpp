@@ -450,7 +450,7 @@ void world_messages() {
         check(hex(wr.out) == "0101000192100000010102", "golden settings");
         w::Writer d;
         w::write_settings(d, w::Settings{});
-        check(hex(d.out) == "0000010000000000000000", "golden default settings");
+        check(hex(d.out) == "0000010100000000000000", "golden default settings");
         w::Reader r{wr.out};
         check(w::read_settings(r) == settings, "settings round trip");
         auto bad = wr.out;
@@ -498,7 +498,7 @@ void world_messages() {
         ok.delay = 3;
         check(hex(w::encode(ok)) == "07000000" "03000000" "04" "08000000" "01000000" "08" "7374616730313031" "02" "01" "ffffffff" "02" "03" "00"
                                     "00000000" "00000000" "00" "00"
-                                    "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
               "golden BARRIER_OK (home world part)");
         ok.wid = 7;
         ok.host = 5;
@@ -553,7 +553,7 @@ void world_messages() {
             refused = true;
         }
         check(refused, "an INSTANCE_INFO row's slot beyond the four and not 0xFF is refused");
-        check(hex(w::encode(w::InstanceInfo{})) == "00000000" "00000000" "00" "0000010000000000000000" "00" "00" "00" "00" "00" "00" "0000" "00",
+        check(hex(w::encode(w::InstanceInfo{})) == "00000000" "00000000" "00" "0000010100000000000000" "00" "00" "00" "00" "00" "00" "0000" "00",
               "golden INSTANCE_INFO home");
     }
     check(hex(w::encode(w::WorldNotice{w::NoticeKind::ended, 5, "kim", 1, ""})) == "08" "05000000" "03" "6b696d" "01000000" "00", "golden WORLD_NOTICE");
@@ -1117,7 +1117,7 @@ void messages() {
     // (Protocol 49: the token, the plan id and the own settings appended; the
     // relay's WireGoldenTests.World_messages_equal_the_clients holds the same.)
     check(hex(w::encode(w::Barrier{7, 2, 500, "dng101b1", 1, 3, 3, 0x1122334455667788ull, {9, 9}})) ==
-              "0700000002000000f401000008646e67313031623101030388776655443322110200000009" "09" "00000000" "0000" "0000010000000000000000",
+              "0700000002000000f401000008646e67313031623101030388776655443322110200000009" "09" "00000000" "0000" "0000010100000000000000",
           "golden BARRIER");
     check(hex(w::encode(w::State{7, 3, 61, 5, 5, w::NotJoinable::boss})) == "07000000030000003d00000005050000000000000005", "golden STATE");
     check(hex(w::encode(w::Welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, 0})) ==
@@ -1148,7 +1148,7 @@ void messages() {
     golden.mode = w::Mode::sealed;
     golden.delay = 3;
     check(hex(w::encode(golden)) == "0700000003000000" "04" "0800000001000000" "087374616730313031" "02" "01" "ffffffff" "02" "03" "00"
-                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
           "golden BARRIER_OK " + hex(w::encode(golden)));
     w::StateData small;
     small.purpose = w::StatePurpose::co_arrival;

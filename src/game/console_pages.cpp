@@ -486,8 +486,12 @@ void general_root(Builder& b) {
         const bool fast = a.loading_fast ? a.loading_fast() : settings.fast_loading;
         Row& r = b.choice("general.loading", "Loading", {menu::kLoadingNames[0], menu::kLoadingNames[1]}, fast ? 1 : 0,
                           [&a](int i) { a.set_loading(i == 1); });
-        r.badge = "Next stage";
-        r.desc = fast ? "A stage change skips the GameCube's disc reads and loading waits." : "A stage change takes as long as on the GameCube.";
+        // (An online world always loads fast, engine::online_cheats: the choice is saved for offline play, as a preset's.)
+        const bool world = a.online_room && a.online_room();
+        if (!world) r.badge = "Next stage";
+        r.desc = world  ? "Online always loads fast; this choice is for offline play."
+                 : fast ? "A stage change skips the GameCube's disc reads and loading waits."
+                        : "A stage change takes as long as on the GameCube.";
         if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
     }
     b.section("Sound");
@@ -1465,7 +1469,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
             s.set_visibility = online::api::visibility_index(prefs->default_visibility);
             s.set_camera = prefs->settings.camera_mode;
             s.set_light = prefs->settings.light_mode;
-            s.set_fast = prefs->settings.fast_loading;
             s.rand_seed = int(prefs->settings.rand_seed);
             s.rand_enemies = prefs->settings.rand_enemies;
             s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
@@ -1480,7 +1483,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
     b.choice("online.settings.camera", "Camera", {camera_mode_name(0), camera_mode_name(1)}, std::clamp(s.set_camera, 0, 1),
              [&s](int i) { s.set_camera = i; });
     b.choice("online.settings.light", "Light", {light_mode_name(0), light_mode_name(1)}, std::clamp(s.set_light, 0, 1), [&s](int i) { s.set_light = i; });
-    b.toggle("online.settings.fast", "Fast loading", s.set_fast, [&s](bool on) { s.set_fast = on; });
     b.section("Randomizer (in the instances you host)");
     Row& seed = b.add(RowKind::number, "online.settings.seed", "Seed (0: off)");
     seed.text = std::to_string(std::max(0, s.rand_seed));
@@ -1494,13 +1496,13 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
              [&s](int i) { s.rand_zones = i; });
     b.info(kLootShuffleNote);
     b.info("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty is your "
-           "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing.");
+           "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing, and every "
+           "stage loads fast.");
     b.action("online.settings.save", "Save", [&lobby, &s] {
          online::api::OnlinePrefs prefs;
          prefs.default_visibility = online::api::visibility_key(s.set_visibility);
          prefs.settings.camera_mode = s.set_camera;
          prefs.settings.light_mode = s.set_light;
-         prefs.settings.fast_loading = s.set_fast;
          prefs.settings.rand_seed = std::uint32_t(std::max(0, s.rand_seed));
          prefs.settings.rand_enemies = s.rand_enemies;
          prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;

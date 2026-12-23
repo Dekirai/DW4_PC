@@ -6,8 +6,8 @@
 // code, recover, log out (here and everywhere), change the password, the
 // account with the online character's summary, the home screen (Play, the
 // world's counts), Online > Settings (the online preferences: the new
-// instance's visibility, camera and light mode, fast loading, randomizer),
-// the confirmation that ends an offline game, and the screen while the world
+// instance's visibility, camera and light mode, randomizer), the
+// confirmation that ends an offline game, and the screen while the world
 // session runs. It never blocks: every request goes through an HttpQueue
 // (the WinHTTP worker in the game, a fake in the tests) and comes back in
 // update().

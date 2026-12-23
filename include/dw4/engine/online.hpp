@@ -358,8 +358,13 @@ inline constexpr int kJoinSpawnEntrance = 0xFF;
 inline constexpr std::uint32_t kJoinSpawnWaitTicks = 180;
 
 // The engine's view of the room's settings that reach the simulation online
-// (6.12: cheats and rebalancing are refused; the randomizer, the drops and
-// fast loading come from the room).
+// (6.12: cheats and rebalancing are refused; the randomizer comes from the
+// room). An online world always loads fast (0.3.0): this is the one place of
+// that rule. It runs in Engine::set_online, at the start of every online step
+// and in a restore before the load latches its timing, so no saved
+// preference, no relay's settings block and no menu can give one member
+// another load length than the others. LAN play has no online rules: there
+// the host's choice counts.
 struct Cheats;
 Cheats online_cheats(const Cheats& room);
 

@@ -9,7 +9,7 @@
 //   --online-login NAME        the account (password: the remembered DPAPI token,
 //                              else DW4_ONLINE_PASSWORD)
 //   --online-create "NAME"     open a room (--online-max N, --online-difficulty N,
-//                              --online-camera N, --online-light N, --online-fast)
+//                              --online-camera N, --online-light N)
 //   --online-join CODE         join a room
 // Release builds talk to the hard-coded server only; DW4_ONLINE_DEV builds
 // may point at a loopback test server (server_config.hpp).
@@ -125,14 +125,13 @@ inline constexpr std::uint32_t kOnlineProtocol = 59;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
-// presses Play; --online-camera / --online-light / --online-fast override the
-// online preferences' settings for this run (test runs).
+// presses Play; --online-camera / --online-light override the online
+// preferences' settings for this run (test runs).
 struct OnlineOptions {
     std::string user;
     bool play = false;
     int box = 1;
     std::optional<int> camera, light;
-    bool fast = false;
     std::optional<int> difficulty; // --online-difficulty N (development builds: every Game Start plays it)
     bool wanted() const { return !user.empty() && play; }
 };

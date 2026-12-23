@@ -322,11 +322,12 @@ inline constexpr std::uint8_t known = joinable | membership_safe | boss_lock | l
 
 // The settings block of protocol 49 (11 bytes: BARRIER's own, BARRIER_OK's
 // and INSTANCE_INFO's): difficulty u8 (0-2) | camera u8 (0-1) | light u8
-// (0-1) | fast loading u8 (0/1) | randomizer seed u32 | drops u8 (0/1) |
+// (0-1) | fast loading u8 (0/1; always 1 since 0.3.0, room_settings.hpp does
+// not read it) | randomizer seed u32 | drops u8 (0/1) |
 // enemies u8 (0-2) | zones u8 (0-2). The values of room_settings.hpp's
 // RoomSettings (to_wire / from_wire there).
 struct Settings {
-    std::uint8_t difficulty{}, camera{}, light = 1, fast{};
+    std::uint8_t difficulty{}, camera{}, light = 1, fast = 1;
     std::uint32_t seed{};
     std::uint8_t drops{}, enemies{}, zones{};
     bool operator==(const Settings&) const = default;

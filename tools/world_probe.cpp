@@ -109,8 +109,8 @@ void post_departure(Engine& engine, const std::string& stage, int point) {
 
 std::string settings_text(const RoomSettings& s) {
     char line[160];
-    std::snprintf(line, sizeof line, "diff %d cam %d light %d fast %d rand %u/%d/%d/%d", s.difficulty, s.camera_mode, s.light_mode,
-                  s.fast_loading ? 1 : 0, s.rand_seed, s.rand_enemies, s.rand_zones, s.rand_drops ? 1 : 0);
+    std::snprintf(line, sizeof line, "diff %d cam %d light %d rand %u/%d/%d/%d", s.difficulty, s.camera_mode, s.light_mode,
+                  s.rand_seed, s.rand_enemies, s.rand_zones, s.rand_drops ? 1 : 0);
     return line;
 }
 
@@ -317,9 +317,8 @@ JoinResult run_checkpoint_joiner(const HostRun& host, const RoomSettings& j) {
 }
 
 void settings_probe() {
-    RoomSettings base; // Normal, camera 0, light 1, original loading, no randomizer
-    RoomSettings fast = base;
-    fast.fast_loading = true;
+    // (Fast loading is no setting: every online engine loads fast, engine::online_cheats.)
+    RoomSettings base; // Normal, camera 0, light 1, no randomizer
     RoomSettings rand = base;
     rand.rand_seed = 4242;
     rand.rand_enemies = 1;
@@ -346,7 +345,6 @@ void settings_probe() {
     all.difficulty = 2;
     all.camera_mode = 1;
     all.light_mode = 0;
-    all.fast_loading = true;
 
     struct Case {
         const char* name;
@@ -356,8 +354,6 @@ void settings_probe() {
     const Case cases[] = {
         {"control: same settings", base, base, JoinModes::snapshot},
         {"control: all non-default on both", all, all, JoinModes::snapshot},
-        {"joiner fast loading", base, fast, JoinModes::snapshot},
-        {"host fast loading", fast, base, JoinModes::snapshot},
         {"joiner randomizer (all)", base, rand, JoinModes::snapshot},
         {"host randomizer (all)", rand, base, JoinModes::snapshot},
         {"other seed", rand, rand_other, JoinModes::snapshot},
@@ -432,7 +428,6 @@ void settings_probe() {
     const Case checkpoint_cases[] = {
         {"checkpoint: same settings", base, base, JoinModes::snapshot},
         {"checkpoint: all non-default on both", all, all, JoinModes::snapshot},
-        {"checkpoint: joiner fast loading", base, fast, JoinModes::snapshot},
         {"checkpoint: joiner randomizer (all)", base, rand, JoinModes::snapshot},
         {"checkpoint: host randomizer (all)", rand, base, JoinModes::snapshot},
         {"checkpoint: host enemies only", enemies, base, JoinModes::snapshot},
@@ -529,9 +524,7 @@ void settings_probe() {
                "), load latched fast loading " + (l.fast_latch ? "on" : "off") + ", loaded at " + std::to_string(l.loaded) + ", " +
                std::to_string(l.files.size()) + " files (camera " + camera + "), holds [" + l.held + "]";
     };
-    RoomSettings all_but_fast = all;
-    all_but_fast.fast_loading = false;
-    const std::pair<RoomSettings, RoomSettings> pairs[] = {{all, base}, {base, all}, {all_but_fast, base}};
+    const std::pair<RoomSettings, RoomSettings> pairs[] = {{all, base}, {base, all}};
     for (const auto& [host, own] : pairs) {
         std::printf("  H [%s], O [%s]\n", settings_text(host).c_str(), settings_text(own).c_str());
         const auto direct_own = lobby(own, std::nullopt);
@@ -1158,8 +1151,6 @@ void guestnew_probe() {
     host_rand.rand_seed = 4242;
     host_rand.rand_enemies = 1;
     host_rand.rand_drops = true;
-    RoomSettings host_fast = host_rand;
-    host_fast.fast_loading = true;
     RoomSettings host_modes = host_rand;
     host_modes.camera_mode = 1;
     host_modes.light_mode = 0;
@@ -1178,7 +1169,6 @@ void guestnew_probe() {
         {"solo: other story, host Hard", base, host_hard, false},
         {"solo: other story, host Hard + randomizer", base, host_rand, false},
         {"solo: other story, host Hard + randomizer + camera 1 + light 0", base, host_modes, false},
-        {"solo: other story, host Hard + randomizer + fast loading", base, host_fast, false},
         {"solo: guest Hard + randomizer, host default (the other way)", host_rand, base, false},
         {"co-arrival of two: other story, host Hard + randomizer", base, host_rand, true},
         {"co-arrival of two: other story, same settings", base, base, true},

@@ -477,8 +477,10 @@ void rules_cheats_and_resets() {
     OnlineRules rules;
     rules.enabled = true;
     rules.present = 1;
+    check(!engine.cheats().fast_loading, "the original load timing offline");
     engine.set_online(rules);
     check(!engine.cheats().god && engine.cheats().exp_rate == 100, "online: no cheats, no rebalancing");
+    check(engine.cheats().fast_loading, "online: always fast loading, whatever was set before");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
     const auto hash = engine.net_fingerprint();
@@ -508,7 +510,9 @@ void rules_cheats_and_resets() {
     // next online step turns them off again, the randomizer stays.
     engine.cheats().god = engine.cheats().infinite_mp = engine.cheats().one_hit = true;
     engine.cheats().damage_dealt = 500;
+    engine.cheats().fast_loading = false; // (F1's Loading row and the presets wrote it before 0.3.0)
     engine.step(pads);
+    check(engine.cheats().fast_loading, "an online step switches fast loading on again, before a load latches it");
     check(!engine.cheats().god && !engine.cheats().infinite_mp && !engine.cheats().one_hit && engine.cheats().damage_dealt == 100,
           "an online step switches the cheats and the rebalancing off again");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "an online step keeps the room's randomizer");
@@ -1030,10 +1034,9 @@ void world_paths_without_data() {
         o::RoomSettings own;
         own.camera_mode = 0;
         own.light_mode = 1;
-        own.fast_loading = true;
         o::GameEngineLink link(hooks, own);
         link.start_online(0, 0b0001);
-        check(engine.cheats().fast_loading, "the own cheats at the session's start");
+        check(engine.cheats().fast_loading, "fast loading from the session's start (Play), without any setting");
         RoomStory host;
         host.flags[4] = 1;
         host.flags[19] = 1;
@@ -1058,10 +1061,13 @@ void world_paths_without_data() {
         ok.story_revision = host.revision;
         ok.story = story::encode_story(host);
         ok.settings = o::to_wire(hs);
+        check(ok.settings.fast == 1, "the settings block says fast loading");
+        ok.settings.fast = 0; // (a relay that would pass an old preference on)
         engine.request_stage("stag0201");
         link.set_barrier(ok);
-        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242 && !engine.cheats().fast_loading,
+        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242,
               "the host's modes and cheats at BARRIER_OK, before the module reload");
+        check(engine.cheats().fast_loading, "a guest's load is a fast one, whatever the settings block says");
         // The host's own engine runs with its own settings, whatever it chose
         // for the item drops; the guest's with those of the BARRIER_OK, also
         // those of a relay that would still pass the choice on.
@@ -1071,7 +1077,7 @@ void world_paths_without_data() {
         o::apply_room_cheats(chosen, hosts);
         const auto equal = [&](const Cheats& c) {
             return c.rand_seed == hosts.rand_seed && c.rand_enemies == hosts.rand_enemies && c.rand_zones == hosts.rand_zones &&
-                   c.drop_seed == hosts.drop_seed && c.fast_loading == hosts.fast_loading;
+                   c.drop_seed == hosts.drop_seed;
         };
         check(hosts.drop_seed == 0 && hosts.rand_seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
         ok.settings = o::to_wire(chosen);
@@ -1094,8 +1100,9 @@ void world_paths_without_data() {
         home.story = story::encode_story(mine);
         engine.request_stage("stagml02");
         link.set_barrier(home);
-        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().fast_loading && engine.cheats().rand_seed == 0,
+        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().rand_seed == 0,
               "the own modes and cheats back at the DISSOLVE (before the module reload)");
+        check(engine.cheats().fast_loading, "the way home loads fast too");
         check(engine.redirect_pending_stage("stagml11", 3), "a not-in-step guest's barrier into stagML02 is redirected home");
         for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
         check(engine.flags().at(2) == 1 && engine.flags().at(4) == 0 && sys->flag_folder.at(2) == 0 && engine.counters().at(7) == 0 &&
@@ -1105,7 +1112,8 @@ void world_paths_without_data() {
     }
     {
         // M1: a restore keeps the snapshot's cheats; the member's own settings
-        // no longer go over them.
+        // no longer go over them. Fast loading is the online rule's: on after a
+        // restore, also from a snapshot that says otherwise.
         std::vector<std::uint8_t> bytes;
         {
             Engine host{dw4::MountedResources{}};
@@ -1118,7 +1126,10 @@ void world_paths_without_data() {
             host.cheats().fast_loading = false;
             host.request_stage("stagxx01");
             for (int i = 0; i < 40 && !host.stage_snapshot(); ++i) host.step(pads);
-            bytes = host.snapshot_bytes(SnapshotForm::raw);
+            check(host.stage_snapshot() && host.stage_snapshot()->cheats.fast_loading && host.fast_loading(), "an online load latches fast loading");
+            auto snapshot = *host.stage_snapshot();
+            snapshot.cheats.fast_loading = false;
+            bytes = encode_snapshot(snapshot, SnapshotForm::raw);
             host.set_online(OnlineRules{});
         }
         std::optional<Engine> holder;
@@ -1129,15 +1140,15 @@ void world_paths_without_data() {
             holder.emplace(dw4::MountedResources{});
         };
         o::RoomSettings own;
-        own.fast_loading = true;
         own.rand_seed = 1;
         own.rand_drops = true;
         o::GameEngineLink link(hooks, own);
         check(!bytes.empty() && link.restore(bytes), "the snapshot restores");
-        check(holder->cheats().rand_seed == 777 && holder->cheats().rand_enemies == 2 && !holder->cheats().fast_loading && holder->cheats().drop_seed == 0,
+        check(holder->cheats().rand_seed == 777 && holder->cheats().rand_enemies == 2 && holder->cheats().drop_seed == 0,
               "a restore keeps the snapshot's cheats (M1)");
+        check(holder->cheats().fast_loading, "a restore into an online world loads fast");
         link.start_online(1, 0b0011);
-        check(holder->cheats().rand_seed == 777 && !holder->cheats().fast_loading, "also after the session's start_online");
+        check(holder->cheats().rand_seed == 777 && holder->cheats().fast_loading, "also after the session's start_online");
         holder->set_online(OnlineRules{});
     }
     {
