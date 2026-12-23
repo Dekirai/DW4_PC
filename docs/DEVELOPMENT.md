@@ -668,7 +668,8 @@ F1's *Open fast travel* presses the button on player 1's pad (`FedPress` in
 counted in steps and dropped when another engine takes over. Never time such a
 press by `Engine::frame()`: that number goes back with every loaded state, new
 session and console restart. `travel::would_open` tells the row whether the
-press would open the window.
+press would open the window. `tools/menu/comfort.sh BUILD OUTDIR press` counts the
+button in the pad log around a loaded state.
 
 That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
 plays once with all of them and once without and compares every step's

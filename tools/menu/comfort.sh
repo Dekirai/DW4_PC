@@ -1,18 +1,19 @@
 #!/bin/bash
 # The comfort update's pictures and the lobby fast travel in the game (docs/DEVELOPMENT.md, "The comfort update"), hidden
 # and silent:
-#   comfort.sh BUILD OUTDIR [field|lobby|travel]
+#   comfort.sh BUILD OUTDIR [field|lobby|travel|press]
 # BUILD: a build folder with dw4_game; DW4_DATA (required): the game data. field and lobby play their pads twice, the
 # comfort switches off and on, and compare the fingerprint lines of every 10th step: they must be the same (the pictures
 # only look). travel plays with the switch twice (the same lines, and the three parts one after the other) and once
-# without it (it stays in the Terminal Area). The story stands in its phase 4 (flag 4; 501 and 502: the lobby's first scenes
+# without it (it stays in the Terminal Area). press: F1's row "Open fast travel" and a loaded state, its button counted
+# in the pad log (scripts/c1_travel.txt). The story stands in its phase 4 (flag 4; 501 and 502: the lobby's first scenes
 # are over). Every run has its own fresh card folder, low priority and no error boxes.
 # OUTDIR gets the logs and pictures (game pictures: keep them out of git): NAME_off and NAME_on side by side; the frames
 # are in SHOTS below. DW4_COMFORT_ENV="NAME=VALUE ..." goes to every run (DW4_WINDOW=1920x1080 DW4_WIDESCREEN=1,
 # DW4_LANGUAGE=de, DW4_PLAYERS=4). Exit 0 when every check passed, else 3.
 here=$(cd "$(dirname "$0")" && pwd)
 [ -n "$DW4_DATA" ] || { echo "comfort.sh: set DW4_DATA to the game data" >&2; exit 2; }
-[ $# -ge 2 ] || { echo "usage: comfort.sh BUILD OUTDIR [field|lobby|travel]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: comfort.sh BUILD OUTDIR [field|lobby|travel|press]" >&2; exit 2; }
 win() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 build=$(cd "$1" && pwd) out=$(mkdir -p "$2" && cd "$2" && pwd) only=$3
 exe=$build/dw4_game; [ -x "$exe.exe" ] && exe=$exe.exe
@@ -68,6 +69,22 @@ if [ -z "$only" ] || [ "$only" = travel ]; then
     if [ -z "$line" ]; then bad "travel_on: missing (after line $at): $want"; else echo "  line $line: $want"; at=$line; fi
   done
   grep -a -q -F "Fast Travel" "$out/travel_off.log" && bad "travel_off: a window opened without the switch"
+fi
+if [ -z "$only" ] || [ "$only" = press ]; then
+  card=$out/cards_press
+  rm -rf "$card" "$out/press"; mkdir -p "$card/Card A" "$card/Card B" "$out/press"
+  ( cd "$out" && env DW4_NO_ERROR_BOX=1 DW4_MENU_STYLE=console DW4_LOBBY_TRAVEL=1 DW4_TRACE_TEXT=1 DW4_PAD_LOG="$(win "$out/press.pads")" \
+    $DW4_COMFORT_ENV nice -n 19 "$exe" --data "$DW4_DATA" --stage stagml11 --flag 4=1 --flag 501=1 --flag 502=1 --loading fast --smoke-test 30000 \
+    --mute --card-dir "$(win "$card")" --menu-script "$(win "$here/scripts/c1_travel.txt")" --screenshot "$(win "$out/press/shot.bmp")" \
+    > "$out/press.log" 2>&1 )
+  code=$?
+  rm -rf "$card"
+  # (88 bytes a step: the frame, then player 1's connected, four sticks and the buttons; D-pad Down is 0x40.)
+  held=$(od -An -v -tx1 -w88 "$out/press.pads" | awk '$22 == "40" { n++ } END { print n + 0 }')
+  echo "press: game exit $code, the button in $held steps"
+  [ $code -eq 0 ] || { bad "press: the game ended with $code"; grep -a "FAILED" "$out/press.log" | head -5; }
+  [ "$held" -eq 6 ] || bad "press: $held steps with the button instead of 6 (three each time)"
+  grep -a -q -F "Fast Travel" "$out/press.log" || bad "press: no window"
 fi
 [ $failed -eq 0 ] && { echo "comfort: passed"; exit 0; }
 echo "comfort: FAILED"; exit 3

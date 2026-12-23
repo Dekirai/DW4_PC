@@ -1,0 +1,89 @@
+# C1 (tools/menu/comfort.sh press; the run starts in the lobby, stagml11): F1 > General > Open fast travel presses its
+# button for three steps, and a state of an earlier time loaded afterwards does not press it again. First a state, 2000
+# steps later the row, the window and B, then the state and 1200 steps of it; then the row once more and the state at
+# once. comfort.sh counts the steps with the button in the pad log: three for each time the row was chosen.
+wait 1000
+f1
+wait 3
+expect open
+expect page saves
+pad a
+expect focus saves.state.1
+pad a
+wait 2
+expect log menu: Saves > State 1: Save
+f1
+wait 3
+expect closed
+wait 2000
+f1
+wait 3
+expect open
+pad r1
+expect page general
+expect focus general.language
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus general.open_travel
+wait 30
+shot c1_00_row
+pad a
+wait 3
+expect closed
+wait 60
+shot c1_01_window
+pad b hold 3
+wait 60
+f1
+wait 3
+expect open
+pad l1
+expect page saves
+expect focus saves.state.1
+pad right
+pad a
+wait 2
+expect dialog confirm
+waitms 300
+pad a
+wait 4
+expect log menu: closed (Load state)
+expect closed
+wait 1200
+f1
+wait 3
+expect open
+pad r1
+expect page general
+expect focus general.open_travel
+pad a down
+f1
+pad a up
+wait 3
+expect open
+pad l1
+expect page saves
+expect focus saves.state.1
+pad right
+pad a
+wait 2
+expect dialog confirm
+waitms 300
+pad a
+wait 4
+expect log menu: closed (Load state)
+expect closed
+wait 600
