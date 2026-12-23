@@ -126,6 +126,14 @@ struct DeviceMenu : Window {
                 if (entry >= 0) entry = entry < int(moved.size()) ? moved[std::size_t(entry)] : -1;
     }
 
+    // The weapon preview keeps the chosen row's weapon, below this menu, as
+    // long as the menu is there, also while it closes (states 2 and 3). Never
+    // settled, and never a look at `device`: after Break, Sort and Give that
+    // index names another device. Once the menu is gone the list answers again.
+    std::optional<WeaponRow> weapon_row(const Engine&) const override {
+        return WeaponRow{WeaponRow::Place::menu, player};
+    }
+
     void update(Engine& engine) override {
         if (state == 2) {
             close_models(engine);

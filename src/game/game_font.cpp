@@ -1,6 +1,10 @@
 #include "game_font.hpp"
 
+#include "dw4/engine/engine.hpp"
+#include "dw4/i18n/game_text.hpp"
+
 #include <algorithm>
+#include <utility>
 
 namespace dw4::game {
 
@@ -13,6 +17,17 @@ std::optional<char16_t> missing_glyph(const engine::FontImage& font, std::u16str
     for (const char16_t c : text)
         if (c != u'\n' && c != u'\r' && !font.glyphs.contains(std::uint32_t(c))) return c;
     return std::nullopt;
+}
+
+ShownName shown_weapon_name(const engine::Engine& engine, const engine::FontImage& font, std::u16string english) {
+    ShownName name{std::move(english)};
+    if (const auto* catalog = engine.display_text(); catalog && !name.text.empty())
+        if (auto shown = catalog->resolve(name.text); shown && !missing_glyph(font, shown->text)) {
+            name.text = std::move(shown->text);
+            name.x_scale = shown->squeeze;
+        }
+    name.text.erase(0, std::min(name.text.find_first_not_of(u"\u2208 "), name.text.size()));
+    return name;
 }
 
 float text_width(const engine::FontImage& font, std::u16string_view text) {

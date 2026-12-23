@@ -15,6 +15,7 @@
 #include "overhead_labels.hpp"
 #include "pad_family.hpp"
 #include "settings.hpp"
+#include "weapon_preview_look.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -64,6 +65,7 @@ void set_own_label(Target t, bool on); // [hud] own_label
 void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);
 void set_next_level(Target t, NextLevelMode mode); // [hud] next_level
+void set_weapon_preview(Target t, WeaponLook look); // [hud] weapon_preview
 void set_map_option(Target t, bool MapOptions::*field, bool on);
 void set_comfort(Target t, bool ComfortOptions::*field, bool on); // the comfort update's switches (comfort_options.hpp)
 void set_map_scale(Target t, MapScale scale, int value);

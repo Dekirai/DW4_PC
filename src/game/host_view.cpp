@@ -73,6 +73,8 @@ NextLevelMode HostView::next_level_mode() const {
     return parse_next_level_mode(settings.next_level);
 }
 
+WeaponLook HostView::weapon_look() const { return weapon_look_now(settings.weapon_preview, test_run, std::getenv("DW4_WEAPON_PREVIEW")); }
+
 double HostView::hud_clock(const engine::Engine& engine) const {
     if (test_run) return double(engine.frame()) * engine::kFieldSeconds;
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -577,15 +579,23 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
             digest *= 0x100000001b3ull;
         }
         digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(font.get()));
-        if (digest != picture.documents_digest || files.size() != picture.documents_count) {
+        // (The weapon preview's packages, which the engine does not hold.)
+        const auto previews = view.weapon_preview.documents();
+        for (const auto& document : previews) {
+            digest *= 0x100000001b3ull;
+            digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(document.get()));
+        }
+        const std::size_t count = files.size() + previews.size();
+        if (digest != picture.documents_digest || count != picture.documents_count) {
             std::vector<std::shared_ptr<const IgbDocument>> documents;
-            documents.reserve(files.size() + 1);
+            documents.reserve(count + 1);
             for (const auto& file : files)
                 if (file.document) documents.push_back(file.document);
             if (font) documents.push_back(font);
+            documents.insert(documents.end(), previews.begin(), previews.end());
             view.renderer->stream_textures(&documents);
             picture.documents_digest = digest;
-            picture.documents_count = files.size();
+            picture.documents_count = count;
         } else {
             view.renderer->stream_textures(nullptr);
         }
@@ -729,6 +739,15 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     }
     scene.screen = screen;
     scene.wide = wide;
+    // The 3D weapon preview (weapon_preview.hpp): its panel into a copy of
+    // the list this picture presents, at the picture's own game time.
+    if (engine.presenting()) {
+        const double seconds = (double(engine.frame()) + (smooth_blending ? double(present_alpha) : 0.0)) * engine::kFieldSeconds;
+        const float half_width = wide.width > screen.width ? 320.0f * float(wide.width) / float(std::max(screen.width, 1)) : 320.0f;
+        view.weapon_preview.textures_wait = [renderer](const IgbDocument* document) { return renderer->waits_for_scan(document); };
+        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, view.weapon_look());
+        for (const void* document : view.weapon_preview.take_released()) renderer->forget_document(document);
+    }
     // From the step that took a stage change on, the original presents
     // nothing new: the last picture stays until the loader draws.
     // Overhead name tags: where they stand on this picture and whether it
@@ -1313,6 +1332,9 @@ void settings_display_section(HostView& view) {
             ImGui::EndDisabled();
             ImGui::TextDisabled("%s", locked ? menu::kNextLevelLocked : "Next LV under each level in the HUD. Online: only while you play online.");
         }
+        if (int look = int(parse_weapon_look(settings.weapon_preview)); ImGui::Combo(menu::kWeaponPreview, &look, menu::kWeaponLookNames, 3))
+            ops::set_weapon_preview(host_ops(view), WeaponLook(look));
+        ImGui::TextDisabled("%s", menu::kWeaponPreviewNote);
         comfort_checkboxes(view, ComfortPage::screen);
         if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
         if (int fps = settings.fps_limit; ImGui::SliderInt("Frame limit", &fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))

@@ -185,6 +185,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_UI_SCALE", "DW4_TOUCH_UI", "DW4_FRAME_STATS",
         // a test run's controller prompt family (button_prompts.hpp: which pictures are drawn, nothing else)
         "DW4_PROMPTS",
+        // the 3D weapon preview in a test run and how long its worker takes per package at least
+        // (weapon_preview.hpp: a panel in the presented picture, nothing else)
+        "DW4_WEAPON_PREVIEW", "DW4_WEAPON_PREVIEW_DELAY",
         // the F1 menu's picture proofs and the console menu's test switches (docs/CONSOLE_MENU.md: the PC menu's
         // headers open, its live values fixed, its scroll; the console menu's style, platform rules, start page,
         // dialog, input mode, virtual pad, the lower screen's form on the PC, the Developer category, its trace

@@ -125,6 +125,23 @@ struct Select00 : Select {
     }
 };
 
+// The Device Folder, the bank and the Appraiser stand at `list`; the Weapon
+// Slot's equip list (weapons are its only kind) at `sockets`, so the candidate
+// takes the socket's place. A list for boards, accessories or chips has the
+// weapons only as grey rows: no answer. The names stand from sub 1 on: sub 0
+// still shows the page before, in sub 2 the parent works on the folder (Break,
+// a deposit, the Appraiser), and B leaves the selection at -1 while the cursor
+// closes.
+std::optional<WeaponRow> DeviceList::weapon_row(const Engine& engine) const {
+    if (state != 1) return std::nullopt;
+    if (!kinds.empty() && std::find(kinds.begin(), kinds.end(), 0) == kinds.end()) return std::nullopt;
+    const auto* devices = folder(engine);
+    if (!devices) return std::nullopt;
+    const auto place = kinds.size() == 1 ? WeaponRow::Place::sockets : WeaponRow::Place::list;
+    return make_weapon_row(place, player, int(devices->size()), page, sub == 1 ? selection : -1,
+                           [&](int i) { return &(*devices)[std::size_t(i)]; });
+}
+
 // ---------------------------------------------------------------------------
 // beNDMWStatusCtrlBaseEquip (update 8037FF8C) and its PowerSocket / MainSlot /
 // SubSlot windows (vtables 804EBE7C / 804EBDA8 / 804EBCD4): pick a slot, then
@@ -599,6 +616,33 @@ struct SlotWindow : Window {
     void preview_pocket(Engine& engine, int arg) {
         auto* p = player_slot(engine);
         if (p && pockets(*p)) preview(engine, *pockets(*p), pocket, arg);
+    }
+
+    // The Weapon Slot's sockets (the Armor and the Sub Slot show no weapon).
+    // `selection` is a socket only under the slot cursor, sub 0; later the
+    // menus and lists write their own answers there, so those steps read
+    // `slot`. State 0 with sub 1 is the way back to the slot cursor, the names
+    // already stand. From step 6 of sub 2 the chip list covers the page. In
+    // sub 4 the equip list answers, and the panel stands still while that list
+    // opens and closes.
+    std::optional<WeaponRow> weapon_row(const Engine& engine) const override {
+        if (state >= 2 || kind != kPower || (sub == 2 && step >= 6)) return std::nullopt;
+        int line = slot;
+        if (sub == 0) {
+            line = state == 1 && step > 0 ? selection : -1;
+        } else if (sub == 4) {
+            const auto* list = find_child<DeviceList>();
+            if (list && list->state == 1) return list->weapon_row(engine);
+            line = -1;
+        }
+        const auto* p = player_slot(engine);
+        if (!p) return std::nullopt;
+        constexpr int sockets = 3;
+        auto row = make_weapon_row(WeaponRow::Place::sockets, player, sockets, 0, line,
+                                   [&](int i) { return p->device(at(p->power_socket, i)); });
+        // (Three empty sockets are still the weapons' page: the empty frame.)
+        if (!row) row = WeaponRow{WeaponRow::Place::sockets, player, line >= 0 && line < sockets};
+        return row;
     }
 
     void update(Engine& engine) override {
@@ -1120,6 +1164,12 @@ void SubWindowManager::clear_stage(Engine&) {
     main_.window.reset();
     main_.running = false;
     for (auto& own : own_) own = Program{};
+}
+
+std::optional<SubWindowManager::WeaponRow> SubWindowManager::weapon_row(const Engine& engine, int view_slot) const {
+    const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;
+    if (!program.running || !program.window) return std::nullopt;
+    return program.window->weapon_row(engine);
 }
 
 bool SubWindowManager::window_open() const {

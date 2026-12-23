@@ -677,6 +677,95 @@ fingerprint, `tools/menu/comfort.sh BUILD OUTDIR` does the same with the game
 itself in a dungeon and in the lobby's windows and keeps pictures of both, and
 the online scenario CF1 has them on one machine only.
 
+### 3D weapon preview (0.3.1)
+
+`weapon_preview.hpp`: beside a list with weapons a panel with the 3D model of
+the weapon in the row under the cursor, turning, and its name. Presentation
+only: `present_scene` hands the frame's list to `WeaponPreview::add`, which
+returns a copy with the panel behind the list's windows. There are three parts:
+the engine's question, the setting and the panel.
+
+**The question** (`SubWindowManager::weapon_row(engine, view_slot)`,
+`managers.hpp`): which weapon stands under the cursor of the window this picture
+shows. That is the member's own window if it runs, else the shared one, never
+another member's: those run on every machine. Four answers:
+
+| Answer | Meaning | The panel |
+|---|---|---|
+| none | no list with a weapon is open | closes |
+| not settled | the lines may still show the row before (a page turn, B, the item menu, Break, a sale) | repeats its last picture, never opens |
+| settled, no weapon | a Core, a Board, a chip, a gap, an empty socket, an unidentified weapon | an empty frame |
+| settled, a weapon | a copy of the device, and the weapon records around the row to load ahead | the model and its name |
+
+- "Not settled" names no weapon on purpose: in those steps the cursor's number
+  and the list do not belong together (-1 after B, one past the end after Break
+  on the last row, another device after Give).
+- Every window answers itself (`Window::weapon_row` in `subwnd_windows.hpp`; the
+  default passes its children's answer on, and none once the window closes). A
+  list builds its answer with `make_weapon_row`, the only place that knows the
+  rules; while its lines are old it passes -1 as the line. A new window with
+  weapons overrides `weapon_row`, tests its own `state` there and needs nothing
+  else.
+- It only looks. `Engine::get` gives a non-const pointer even from a const
+  engine, so an answer reads through the const `player_slot` and `find_child`.
+- An unidentified weapon never leaves the engine, not in `around` either: its
+  +N and Mods are real already and the game hides them.
+
+**The setting** (`weapon_preview_look.hpp`): `settings.ini [hud] weapon_preview`,
+`alone` (the weapon by itself, the default), `held` (in the hands of the player's
+own Digimon) or `off`; one choice for the shops and the inventory, F1 > Display
+"Weapon preview" (`menu_choices.hpp`, `ops::set_weapon_preview`; not in the
+comfort table, which holds on / off switches). `HostView::weapon_look()` gives it
+to every picture anew, so a change acts at once. The panel opens, closes and
+turns on the game's time, which the open F1 menu holds offline; a changed look
+therefore skips the opening and the closing. Test runs:
+`DW4_WEAPON_PREVIEW=alone|held|off`, off without it whatever settings.ini says
+(the reference pictures stay).
+
+**The panel**:
+- It asks anew for every picture. Between two pictures only a copy of the last
+  settled answer stays (the device and its player), never a row number and
+  nothing of the engine's.
+- Four places (`WeaponRow::Place`, `weapon_panel`), each the free field beside
+  the window's own frames: `prices` (the shops' lists: 170 units wide in
+  widescreen, 70 in 4:3), `list` (221), `menu` (the same, lower: the item menu
+  stands above it) and `sockets` (170). Between `list` and `menu` the panel
+  only changes its height; any other change of place opens it anew.
+- The window is the title box's mesh of the same picture
+  (`polySurfaceShape202`) stretched; without it (a mod's windows) there is no
+  panel.
+- The name is laid out by the panel itself (`shown_weapon_name`, shared with
+  the weapon window of the HUD): the lists' font and size, the row's colour,
+  the display language. One line, two in a panel under 150 units, none under 90
+  (the 4:3 shop, where the row's own text stands beside it).
+- The packages load on a worker thread below the game's priority, the cursor's
+  first, then its neighbours'; a weapon that is not there yet leaves its place
+  empty (the name stands there at once), never another one in it. At most 40
+  stay: a row, everything around it and the Digimon always fit. They stay until
+  this member's window closes, not only the list, so nothing loads twice
+  between a socket and its list; what the worker finishes after that is thrown
+  away. `GlRenderer::forget_document` drops the textures.
+- At most one package is built, or a third of one idle motion measured, per
+  picture: a form's first weapon of a kind comes three pictures later. A
+  package that cannot be read, built or drawn is reported once on stderr and
+  not tried again until the window closes: its row keeps the frame and the name.
+- Texture packs: `note_stage` hands the preview's documents to the streamer with
+  the stage's, and a new model waits up to three pictures for their scan.
+- The size: a weapon is measured over its own motion, a form with its weapon
+  over the whole idle motion, both as circles around the axis they turn about,
+  so the whole turn stays in the panel whenever the row was chosen. In the
+  shops' narrow 4:3 panel a weapon as broad as it is long stays small: its turn
+  is as wide as the panel.
+- `DW4_TRACE_WEAPON_PREVIEW=1`: load times, the place, the row and its weapon at
+  every change with what the picture did and its cost, every picture over 1 ms,
+  and a sum when the window closes. `DW4_WEAPON_PREVIEW_DELAY=ms`: the worker
+  takes that much longer for every package.
+- Couch co-op: one window at a time pauses the stage; `held` shows the Digimon
+  of the player who opened it (`WeaponRow::player`).
+- ctest `weapon_row` checks the answers against the windows' own text lines,
+  `weapon_preview` the panel against the list it stands beside (parts `shop`,
+  `caption`, `alone`, `held`, `damaged`, `late`, `windows`).
+
 ### Online chat (PC keys, box, emotes, notice)
 
 `chat_overlay.hpp` (0.2.6): with an online world session, no F1 menu and no

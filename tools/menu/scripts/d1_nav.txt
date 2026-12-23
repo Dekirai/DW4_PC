@@ -139,6 +139,16 @@ expect setting window.widescreen false
 pad down
 expect focus display.next_level
 pad down
+expect focus display.weapon_preview
+expect value display.weapon_preview Weapon
+pad right
+expect setting hud.weapon_preview held
+pad left
+pad left
+expect setting hud.weapon_preview off
+pad right
+expect setting hud.weapon_preview alone
+pad down
 expect focus display.charge_bar
 pad a
 expect setting hud.charge_bar false

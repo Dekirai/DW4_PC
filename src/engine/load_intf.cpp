@@ -191,6 +191,21 @@ std::string DatabaseManager::text(std::string_view table, int row, std::string_v
     return {};
 }
 
+std::vector<std::string> DatabaseManager::column(std::string_view table, std::string_view column) const {
+    std::vector<std::string> cells;
+    const auto found = tables_.find(table);
+    if (found == tables_.end()) return cells;
+    const auto names = found->second.list(12);
+    const auto values = found->second.list(13);
+    for (std::size_t c = 0; c < names.size(); ++c) {
+        if (!names[c] || names[c].str(2) != column) continue;
+        cells.reserve(values.size() / names.size());
+        for (std::size_t at = c; at < values.size(); at += names.size()) cells.push_back(values[at] ? std::string(values[at].str(2)) : std::string());
+        break;
+    }
+    return cells;
+}
+
 std::optional<std::int32_t> DatabaseManager::number(std::string_view table, int row, std::string_view column) const {
     const auto found = tables_.find(table);
     if (found == tables_.end() || row < 0) return std::nullopt;

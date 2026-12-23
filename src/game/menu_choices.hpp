@@ -41,6 +41,10 @@ inline constexpr const char* kOwnLabelLocked = "Name tags are off.";
 // ---- The HUD's Next LV line (NextLevelMode order: off, online, everywhere)
 inline constexpr const char* kNextLevelNames[] = {"Off", "Online", "Everywhere"};
 inline constexpr const char* kNextLevelLocked = "The game font lacks a letter of this line.";
+// ---- The 3D weapon preview (WeaponLook order: off, alone, held)
+inline constexpr const char* kWeaponPreview = "Weapon preview";
+inline constexpr const char* kWeaponLookNames[] = {"Off", "Weapon", "In hand"};
+inline constexpr const char* kWeaponPreviewNote = "Shows the selected weapon in 3D in shops and in the inventory.";
 // ---- The online chat's [chat] rows (F1 > Online > Chat; chat_ui.hpp BoxMode order: on, whispers, off)
 // ("auto": the Thor's default; with the lower screen's Chat tab the box shows new lines briefly.)
 inline constexpr const char* kChatBoxNames[] = {"On", "Auto (brief with the Chat tab)", "Whispers and party only", "Off"};

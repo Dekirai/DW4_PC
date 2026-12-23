@@ -293,6 +293,16 @@ if(BUILD_TESTING)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
   add_test(NAME ghosts COMMAND dw4_ghosts_tests "${DW4_TEST_DATA}")
+  # The 3D weapon preview. Without game data its places and layout only. With
+  # it: what the panel shows beside the real buy list (a level 50 Agumon's
+  # stock, then every weapon of the table put into it), the name's size and
+  # colour, all 74 weapon packages and every form with every weapon it can hold
+  # inside the panel at sampled moments, damaged packages, and the Device
+  # Folder, sockets, bank, sell list and Appraiser with packages that come late.
+  add_executable(dw4_weapon_preview_tests tests/weapon_preview_tests.cpp src/game/weapon_preview.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_weapon_preview_tests PRIVATE src/game)
+  target_link_libraries(dw4_weapon_preview_tests PRIVATE dw4_engine)
+  add_test(NAME weapon_preview COMMAND dw4_weapon_preview_tests "${DW4_TEST_DATA}")
   # Seamless online co-op, the engine side. With the game data (a disc image
   # or an extracted folder, never in the repository) it also plays membership
   # scenarios in real stages; without, those are skipped.
@@ -322,6 +332,11 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_pause_loadout_tests PRIVATE dw4_engine)
   target_compile_definitions(dw4_pause_loadout_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME pause_loadout COMMAND dw4_pause_loadout_tests "${DW4_TEST_DATA}")
+  # The weapon of the open list's row, which the host's 3D preview asks for: every window that shows weapons,
+  # step by step against its own text lines, and the same presses with and without the questions (game data).
+  add_executable(dw4_weapon_row_tests tests/weapon_row_tests.cpp)
+  target_link_libraries(dw4_weapon_row_tests PRIVATE dw4_engine)
+  add_test(NAME weapon_row COMMAND dw4_weapon_row_tests "${DW4_TEST_DATA}")
   # The start weapons' sale and discard (docs/ROUND_WEAPON_NOTES.md): the rule on made-up folders and the
   # Device Folder's Break and Give, the weapon shop's Sell and the bank's deposit with scripted pads (game data).
   add_executable(dw4_weapon_discard_tests tests/weapon_discard_tests.cpp)
@@ -451,7 +466,7 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
   # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)

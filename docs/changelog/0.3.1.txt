@@ -1,0 +1,9 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.3.1
+
+* See your weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its
+  name. In the Device Folder, at the Weapon Slot and its list (also in the Digi-Lab), in the bank, when you sell,
+  in the weapon shop and the junk shop, at the Appraisal Keeper, for a weapon upgrade and for what a loot box
+  held.
+* F1 > Display > Weapon preview (Display in the controller menu): Weapon shows it alone, In hand shows your
+  Digimon with it, Off shows no panel. It is only your own picture; other players see nothing of it.
+* An unidentified weapon stays a secret until it is appraised.

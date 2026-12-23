@@ -26,6 +26,17 @@ const engine::FontImage* game_font(const engine::Engine& engine);
 // the port never mixes in a foreign font.
 std::optional<char16_t> missing_glyph(const engine::FontImage& font, std::u16string_view text);
 
+// A name of the game's tables as the port's own windows print it (the weapon
+// window, the 3D weapon preview): in the display language, by the whole
+// English text (TextCtlManager::display_text's rule: a translation the font
+// cannot draw stays English), and without the sword the disc puts before
+// every weapon's NAME: a picture there shows the kind already.
+struct ShownName {
+    std::u16string text;
+    float x_scale = 1; // the translation's squeeze
+};
+ShownName shown_weapon_name(const engine::Engine& engine, const engine::FontImage& font, std::u16string english);
+
 // The ink width of one line as layout_text lays it out (left-aligned, font
 // units): the right edge of its last glyph.
 float text_width(const engine::FontImage& font, std::u16string_view text);

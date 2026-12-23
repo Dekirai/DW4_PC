@@ -215,6 +215,17 @@ settings.ini):
   `off`, `online`, `everywhere`). It is only this PC's picture: members with
   different choices play together as usual. The row is greyed if the game
   font lacks a letter of the line (a damaged disc extract or a font mod).
+- *Weapon preview*: beside a list with weapons a panel shows the selected one
+  as a slowly turning 3D model, with its name where the panel is wide enough:
+  in the Device Folder, at the Weapon Slot and in its list (also at the
+  Digi-Lab), in the bank, when you sell, in the weapon shop and the junk shop,
+  at the Appraisal Keeper, for a weapon upgrade and for what a loot box held.
+  *Weapon* (the default) shows the weapon alone,
+  *In hand* shows your Digimon with it (a weapon its form cannot hold still
+  appears alone), *Off* shows no panel. On a Core, a Board, a chip or an empty
+  socket the panel is empty, and on an unidentified weapon too: what it is you
+  see once it is appraised. It is only this PC's picture and changes nothing in
+  the game, online either (`[hud] weapon_preview`: `alone`, `held`, `off`).
 - *Charge bar in the HUD*: while you hold A for a charged attack, a small bar
   beside your portrait shows how far it is charged. It is full after one
   second: the bar turns nearly white, its frame flashes once, and it stays
@@ -1869,7 +1880,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

@@ -15,6 +15,7 @@
 #include "hud_next_level.hpp"
 #include "hud_weapon_window.hpp"
 #include "hud_zones.hpp"
+#include "weapon_preview.hpp"
 #include "game_updates.hpp"
 #include "global_map.hpp"
 #include "interpolation.hpp"
@@ -256,6 +257,9 @@ struct HostView {
     // online by default; test runs: DW4_NEXT_LEVEL, else off).
     NextLevelMode next_level_mode() const;
     NextLevelHud next_level; // the lines' font check and laid-out glyphs
+    // What the weapon preview shows (settings.ini [hud] weapon_preview, the
+    // weapon alone by default; test runs: DW4_WEAPON_PREVIEW, else off).
+    WeaponLook weapon_look() const;
     // One of the comfort parts (comfort_options.hpp; test runs: off unless
     // its DW4_... variable turns it on).
     bool comfort(bool ComfortOptions::*which) const { return comfort_on(settings.comfort, which, test_run); }
@@ -271,6 +275,7 @@ struct HostView {
     StatIcons stat_icons;
     TeamArrows arrows;
     HudZones zones; // what the overlays take of the screen in this picture
+    WeaponPreview weapon_preview; // the panel with the selected weapon's 3D model
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.

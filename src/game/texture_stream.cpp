@@ -116,6 +116,13 @@ bool TextureStreamer::pending(const IgbDocument* document) const {
     return on && doc != documents_.end() && !doc->second.scanned;
 }
 
+bool TextureStreamer::scanned(const IgbDocument* document) const {
+    std::lock_guard lock(mutex_);
+    if (!config_.pack || config_.pack->textures.empty() || config_.target_scale <= 0) return true;
+    const auto doc = documents_.find(document);
+    return doc != documents_.end() && doc->second.scanned;
+}
+
 void TextureStreamer::request(std::uint64_t hash, std::uint32_t original_width, std::uint32_t original_height) {
     std::lock_guard lock(mutex_);
     if (!config_.pack || !config_.pack->textures.count(hash) || config_.target_scale <= 0) return;

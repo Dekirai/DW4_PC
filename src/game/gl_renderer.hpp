@@ -202,6 +202,13 @@ public:
     // their pixel hash (the pack's and the game's own, when a pack streams)
     // stay until the memory budget evicts them.
     void clear_cache();
+    // A document outside the stage's goes (the weapon preview's cache): its
+    // textures are known by its address, which a later one may get.
+    void forget_document(const void* document);
+    // While a texture pack streams: the document's images are not known yet
+    // (its first draw would decode and hash them on this thread and show the
+    // game's own pictures).
+    bool waits_for_scan(const IgbDocument* document) const;
     // Android's low memory (SDL_EVENT_LOW_MEMORY): the textures known by
     // hash (a texture pack's, and the game's own while a pack streams) that
     // no picture drew in the last two frames go at once, as the memory

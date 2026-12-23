@@ -1519,6 +1519,9 @@ public:
     std::optional<std::int32_t> number(std::string_view table, int row, std::string_view column) const;
     // The table exists and has that char, short, int or bool column (8031F54C finds it).
     bool has_column(std::string_view table, std::string_view column) const;
+    // A string column, every row, in one pass (text() walks the whole table
+    // for each cell); empty without the table or the column. Reads only.
+    std::vector<std::string> column(std::string_view table, std::string_view column) const;
     // First row whose string column equals value, or -1.
     int find_row(std::string_view table, std::string_view column, std::string_view value) const;
     // 8031F760: the row count, from the string cells per string column.
@@ -2244,6 +2247,27 @@ public:
     // (9) shops; an empty entry is a gap, abChip 185 a sold-out line.
     using Stock = std::vector<std::optional<ItemDevice>>;
     Stock* shop_stock(int program);
+    // The weapon in the row under the cursor of an open window that shows
+    // weapons (START, the shops, the bank, the Appraiser). Read only,
+    // presentation: the host's 3D preview asks it anew for every picture, on
+    // the engine's thread, and keeps no pointer from it. Four answers:
+    // - none: no list with a weapon is open; the panel closes;
+    // - not settled: the lines may still show the row before, so no weapon is
+    //   named; the panel repeats its last picture and never opens for it;
+    // - settled without a weapon: the panel's frame stands empty;
+    // - settled with a weapon: the model and its name.
+    struct WeaponRow {
+        // Where the panel stands: beside a shop's prices, beside a device
+        // list, below that list's item menu, beside the sockets.
+        enum class Place : std::uint8_t { prices, list, menu, sockets } place{};
+        int player{};                     // Window::player, whose window it is; never view_slot()
+        bool settled{};                   // false: the lines may still show the row before; `weapon` is empty
+        std::optional<ItemDevice> weapon; // none: another kind, a gap, an empty socket, unidentified
+        std::vector<int> around;          // settled only: the other weapon records near the row, nearest first, each once, at most 36
+    };
+    // The window this picture shows: the member's own one if it runs, else
+    // the shared one; never another member's (they run on every machine).
+    std::optional<WeaponRow> weapon_row(const Engine& engine, int view_slot) const;
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
     // A status / shop window program is open (SUBWND START until its end):
