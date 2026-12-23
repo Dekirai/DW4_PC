@@ -1,7 +1,7 @@
 // The level sync's rule and values (GuestLevel, dw4/engine/level_sync.hpp):
 // what a guest above the host's level plays with. Without the game data the
 // arithmetic, who is lowered and the calls without tables; with it (argument 1
-// or DW4_TEST_DATA), one offline engine in dng101b1, then one in stagml12:
+// or DW4_TEST_DATA), one offline engine in dng101b1, then one in stagml13:
 //  - cells: the reference values of the plan;
 //  - forms: 16 forms with the same items, each with its own signature weapon;
 //  - values: 1,000 fixed characters with 8 caps each, every cap from 1 to 998:
@@ -966,7 +966,7 @@ void mods(Rig& rig) {
 void shop(Rig& rig) {
     auto& t = *rig.tables;
     const auto& db = *rig.engine->get<DatabaseManager>();
-    check(t.rows("shopChip", "00") == 30, "stagml12 has the Mod shop's stock, " + str(t.rows("shopChip", "00")) + " lines");
+    check(t.rows("shopChip", "00") == 30, "stagml13 has the Mod shop's stock, " + str(t.rows("shopChip", "00")) + " lines");
     static constexpr int row_ends[] = {9,  16, 21,  26,  31,  36,  41,  46,  51,  60,  67,  72,  77,  82, 87,
                                        92, 97, 102, 107, 112, 117, 127, 137, 147, 157, 167, 177, 187, 197};
     std::vector<int> changes, before;
@@ -1624,7 +1624,7 @@ int main(int argc, char** argv) {
                     run(part, rig);
             }
             if (only.empty() || only == "shop") {
-                auto rig = start(data, "stagml12");
+                auto rig = start(data, "stagml13");
                 run({"shop", shop}, rig);
             }
         }

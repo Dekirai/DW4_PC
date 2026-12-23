@@ -356,6 +356,10 @@ PadSample walk(std::uint64_t frame, int slot) {
     return p;
 }
 
+// stag0101's entrance scene, a shared one, ends at step 1018 to 1061 by the
+// number of players. The scripts and what is asked of them count from here.
+constexpr std::uint64_t kEntrance = 240;
+
 bool pressed(std::uint64_t frame, std::uint64_t at) { return frame >= at && frame < at + 3; }
 
 // An event that waits for the engine: the host takes the first frame from
@@ -383,7 +387,7 @@ void step_once(Engine& engine, const Case& c, Run& r) {
         pads[std::size_t(s)] = (c.walkers & (1u << s)) ? walk(frame, s) : PadSample{};
         pads[std::size_t(s)].connected = true;
     }
-    if (c.play) c.play(engine, frame, pads, r);
+    if (c.play && frame >= kEntrance) c.play(engine, frame - kEntrance, pads, r);
     auto* sys = engine.get<GameSystem>();
     const auto before = sys->players;
     const auto present = engine.online().present;
@@ -602,7 +606,7 @@ void hud_shows(const std::string& name, const Run& r) {
 }
 
 const Track& at(const Run& r, std::uint64_t frame, int slot) {
-    const auto it = r.track.find(frame);
+    const auto it = r.track.find(frame + kEntrance);
     if (it == r.track.end()) throw std::runtime_error("no track at " + std::to_string(frame));
     return it->second[std::size_t(slot)];
 }
@@ -627,9 +631,9 @@ void has_cap(const Run& r, std::uint64_t frame, int slot, LevelCap cap, const st
 void always_cap(const Run& r, std::uint64_t from, int slot, LevelCap cap, const std::string& what) {
     std::size_t steps = 0;
     for (const auto& [frame, tracks] : r.track) {
-        if (frame < from || !tracks[std::size_t(slot)].here) continue;
+        if (frame < from + kEntrance || !tracks[std::size_t(slot)].here) continue;
         ++steps;
-        has_cap(r, frame, slot, cap, what);
+        has_cap(r, frame - kEntrance, slot, cap, what);
     }
     check(steps > 100, what + ": slot " + std::to_string(slot) + " was there");
 }
@@ -847,8 +851,8 @@ void verify_way_home(const Run& r) {
     check(seen(r, "own_max_hp") == at(r, 1000, 1).real_max_hp && seen(r, "own_max_hp") > at(r, 1000, 1).max_hp, "his own maximum");
     std::uint64_t arrived = 0;
     for (const auto& [frame, tracks] : r.track)
-        if (frame > 1001 && tracks[0].here && tracks[0].level == 300) {
-            arrived = frame;
+        if (frame > 1001 + kEntrance && tracks[0].here && tracks[0].level == 300) {
+            arrived = frame - kEntrance;
             break;
         }
     check(arrived != 0, "the guest is home, in slot 0");
@@ -885,7 +889,7 @@ void failed_join(const std::filesystem::path& data) {
     c.present = 0b0001;
     c.levels = {300, 0, 0, 0};
     c.order = {};
-    c.end = 1100;
+    c.end = 1100 + kEntrance;
     c.walkers = 0b0001;
     const Run own = host_run(data, c);
     always_cap(own, 0, 0, kFree, "failed_join: the own load");
@@ -1010,6 +1014,10 @@ std::vector<Case> cases() {
     out.push_back({.name = "way_home", .levels = {30, 300, 0, 0}, .end = 2000, .play = play_way_home, .verify = verify_way_home, .identity = 1});
     out.push_back({.name = "host_out", .levels = {30, 300, 0, 0}, .end = 1650, .play = play_host_out, .verify = verify_host_out});
     out.push_back({.name = "hits", .levels = {30, 300, 0, 0}, .end = 1300, .play = play_hits, .verify = verify_hits, .difficulty = 2});
+    for (auto& c : out) {
+        c.end += kEntrance;
+        for (auto& at : c.rebuilds) at += kEntrance;
+    }
     return out;
 }
 } // namespace
