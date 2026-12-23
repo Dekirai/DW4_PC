@@ -152,12 +152,23 @@ struct ColorBand {
 };
 constexpr std::array<ColorBand, 5> kColorBands{{{1, 30}, {31, 100}, {101, 500}, {501, 999}, {1000, 1000}}};
 
-// Bound to the level, an event gives at most what the game's own roll can:
-// one above player 1's level (roll_value). A colour that starts higher is out
-// of reach and gives nothing, never a lower colour instead.
-void raise_value(ItemDevice& device, const ColorBand& band, bool bound, int level) {
+int event_level(const Engine& engine) {
+    const auto* sys = engine.get<GameSystem>();
+    return sys ? std::max(1, sys->players[0].stats.level) : 1;
+}
+
+// The highest value an event gives in a colour. Bound to the level that is at
+// most what the game's own roll can: one above player 1's level (roll_value).
+// 0: the colour starts higher and is out of reach (blue never is).
+int band_top(const ColorBand& band, bool bound, int level) {
     const int top = bound ? std::min(band.high, level + 1) : band.high;
-    if (top < band.low) return;
+    return top >= band.low ? top : 0;
+}
+
+// A colour out of reach gives nothing, never a lower colour instead.
+void raise_value(ItemDevice& device, const ColorBand& band, bool bound, int level) {
+    const int top = band_top(band, bound, level);
+    if (top == 0) return;
     const int value = band.low + int(fight::random() % std::uint32_t(top - band.low + 1));
     device.value = std::max(device.value, value);
 }
@@ -172,15 +183,19 @@ void raise_mods(ItemDevice& device, int least) {
     while (roll >= shares[mods]) roll -= shares[mods++];
     device.rank = std::max(device.rank, int(mods));
 }
+
+// The event's chance of Mods; only weapons and Cores have any.
+void roll_event_mods(ItemDevice& device, const BonusRates& rates) {
+    if (rates.mods && device.type <= 1 && fight::random() % 10000u < rates.mods) raise_mods(device, rates.mods_min);
+}
 } // namespace
 
 void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates) {
     if (!GameSystem::cheat_device_valid(engine, device)) return;
-    const auto* sys = engine.get<GameSystem>();
-    const int level = sys ? std::max(1, sys->players[0].stats.level) : 1;
     const bool armor = device.type == 1 || device.type == 2; // a Core or a Board
     if (rates.colors() && ((device.type == 0 && (rates.flags & BonusRates::weapons)) || (armor && (rates.flags & BonusRates::armor)))) {
         // One draw for all five: a find has one colour, each with its own chance.
+        const int level = event_level(engine);
         int roll = int(fight::random() % 10000u);
         for (std::size_t color = 0; color < kColorBands.size(); ++color) {
             if (roll < rates.color[color]) {
@@ -190,7 +205,18 @@ void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates&
             roll -= rates.color[color];
         }
     }
-    if (rates.mods && device.type <= 1 && fight::random() % 10000u < rates.mods) raise_mods(device, rates.mods_min);
+    roll_event_mods(device, rates);
+}
+
+void add_boss_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates) {
+    if (rates.boss == 0 || !GameSystem::cheat_device_valid(engine, device)) return;
+    const int level = event_level(engine);
+    const bool bound = rates.flags & BonusRates::level_bound;
+    // Certain, unlike a find's colour: one out of reach steps down here.
+    auto color = std::min(std::size_t(rates.boss), kColorBands.size()) - 1;
+    while (color > 0 && band_top(kColorBands[color], bound, level) == 0) --color;
+    raise_value(device, kColorBands[color], bound, level);
+    roll_event_mods(device, rates);
 }
 
 // KIND_ITEM (803AB5AC, vtable +A0): the class update the control step

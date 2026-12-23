@@ -207,6 +207,13 @@ std::vector<const Node*> LayerManager::groups() const {
     return out;
 }
 
+bool LayerManager::shown(std::string_view name) const {
+    if (layer_switch_)
+        for (std::size_t i = 0; i < layer_switch_->children.size(); ++i)
+            if (layer_switch_->children[i]->name == name) return layer_switch_->child_enabled(i);
+    return true;
+}
+
 bool LayerManager::command(Engine& engine, Ram& ram, std::string_view command, Packet& packet) {
     if (command == "ORDER") { order(engine, ram); return true; }
     if (!layer_switch_) return true;

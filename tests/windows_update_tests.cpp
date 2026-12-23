@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <map>
 
 namespace {
 using namespace dw4::update;
@@ -145,30 +146,131 @@ std::string read(const fs::path& path) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+void write(const fs::path& path, const std::string& content) {
+    std::ofstream(path, std::ios::binary) << content;
+}
+
+// A small installation with files of the player, removed again at the end.
+struct Installation {
+    fs::path root = fs::temp_directory_path() / (L"dw4 update \u00c4 " + std::to_wstring(GetCurrentProcessId()));
+    fs::path updates = root / ".dw4-update";
+
+    Installation() {
+        check(fs::create_directory(root), "fresh test folder");
+        for (const auto* folder : {"saves", "lang/de", "mods"}) fs::create_directories(root / folder);
+        for (const auto* file : {"DW4_PC.exe", "README.md", "settings.ini", "saves/save", "mods/my-mod", "lang/de/game.tsv"})
+            write(root / file, "original");
+    }
+    Installation(const Installation&) = delete;
+    Installation& operator=(const Installation&) = delete;
+    ~Installation() {
+        std::error_code ignored;
+        fs::remove_all(root, ignored);
+    }
+
+    void update(const Files& files) const { install(root, "0.2.9", image_id(root), files); }
+
+    // The last file of the swap cannot be moved while the game is held.
+    void update_while_locked(const Files& files) const {
+        HANDLE game = CreateFileW((root / kGame).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(game != INVALID_HANDLE_VALUE, "lock game for rollback test");
+        rejected([&] { update(files); }, "last file locked");
+        CloseHandle(game);
+    }
+};
+
+// Every file with its content, and every folder: for "nothing has changed".
+std::map<std::wstring, std::string> tree(const fs::path& folder) {
+    std::map<std::wstring, std::string> result;
+    for (const auto& entry : fs::recursive_directory_iterator(folder))
+        result[entry.path().lexically_relative(folder).native()] = entry.is_directory() ? "(folder)" : read(entry.path());
+    return result;
+}
+
 void apply(const Files& files) {
-    const auto root = fs::temp_directory_path() / (L"dw4 update \u00c4 " + std::to_wstring(GetCurrentProcessId()));
-    check(fs::create_directory(root), "fresh test folder");
-    fs::create_directories(root / "saves");
-    fs::create_directories(root / "lang/de");
-    fs::create_directories(root / "mods");
-    for (const auto* file : {"DW4_PC.exe", "README.md", "settings.ini", "saves/save", "mods/my-mod", "lang/de/game.tsv"})
-        std::ofstream(root / file) << "original";
-    HANDLE game = CreateFileW((root / kGame).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    check(game != INVALID_HANDLE_VALUE, "lock game for rollback test");
-    rejected([&] { install(root, "0.2.9", files); }, "last file locked");
-    CloseHandle(game);
+    const Installation game;
+    const auto& root = game.root;
+    game.update_while_locked(files);
     check(read(root / kGame) == "original" && read(root / "README.md") == "original" && read(root / "lang/de/game.tsv") == "original" &&
           !fs::exists(root / "dw4_catalog.exe"), "files restored and additions undone");
+    check(fs::is_empty(game.updates), "a failed update leaves no backup folder and no lock");
     const auto old_id = image_id(root);
-    install(root, "0.2.9", files);
+    game.update(files);
     check(image_id(root) != old_id, "stale download can detect an installation change");
     check(read(root / "settings.ini") == "original" && read(root / "saves/save") == "original" && read(root / "mods/my-mod") == "original",
           "settings, saves and mods preserved");
     for (const auto& [name, content] : files) check(read(root / name) == content, "new package installed");
-    const auto backup = root / ".dw4-update/previous-0.2.9";
+    const auto backup = game.updates / "previous-0.2.9";
     check(read(backup / kGame) == "original" && read(backup / "lang/de/game.tsv") == "original", "backup preserved");
-    rejected([&] { install(root, "0.2.9", files); }, "cannot overwrite an existing backup");
-    fs::remove_all(root);
+    const auto before = tree(root);
+    rejected([&] { install(root, "0.2.9", old_id, files); }, "the installation changed since the download");
+    check(tree(root) == before, "a stale download changes nothing");
+}
+
+// What a kill or a power loss leaves: every new file staged, the first
+// `moved` files swapped, the next one saved but its new file not in place.
+void cut_off(const Installation& game, const fs::path& backup, const Files& files, std::size_t moved) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        const auto target = game.root / files[i].first, previous = backup / files[i].first;
+        const auto pending = backup / (std::to_string(i) + ".tmp");
+        fs::create_directories(target.parent_path());
+        fs::create_directories(previous.parent_path());
+        write(pending, files[i].second);
+        if (i <= moved && fs::exists(target)) fs::rename(target, previous);
+        if (i < moved) fs::rename(pending, target);
+    }
+}
+
+// A folder of an earlier update must not block the next one, and nothing in
+// it may be touched: it can hold the only copy of a player's own file.
+void leftovers(const Files& files) {
+    const Installation game;
+    const auto& root = game.root;
+    const auto folder = [&](const char* name) { return game.updates / name; };
+    const auto translation = std::find_if(files.begin(), files.end(), [](const auto& file) { return file.first == "lang/de/game.tsv"; });
+    check(translation != files.end(), "translation in the package");
+    cut_off(game, folder("previous-0.2.9"), files, std::size_t(translation - files.begin()));
+    check(read(folder("previous-0.2.9/lang/de/game.tsv")) == "original" && !fs::exists(root / "lang/de/game.tsv") &&
+          read(root / kGame) == "original", "swap cut off at the player's own translation");
+    const auto first = tree(folder("previous-0.2.9"));
+
+    const auto before = tree(root);
+    game.update_while_locked(files);
+    check(tree(root) == before, "a failed update beside a leftover folder changes nothing");
+
+    game.update(files);
+    for (const auto& [name, content] : files) check(read(root / name) == content, "update installed after a cut-off swap");
+    check(tree(folder("previous-0.2.9")) == first, "leftover folder untouched");
+    check(read(folder("previous-0.2.9-2") / kGame) == "original" && !fs::exists(folder("previous-0.2.9-2/lang/de/game.tsv")),
+          "second backup beside the first");
+    const auto second = tree(folder("previous-0.2.9-2"));
+
+    // The player goes back to 0.2.9 by hand, then a swap stops at its first file.
+    write(root / kGame, "original again");
+    cut_off(game, folder("previous-0.2.9-3"), files, 0);
+    write(folder("previous-0.2.9-4"), "a file, not a folder");
+    const auto third = tree(folder("previous-0.2.9-3"));
+    game.update(files);
+    check(read(root / kGame) == mock_exe() && read(folder("previous-0.2.9-5") / kGame) == "original again", "next free name");
+    check(tree(folder("previous-0.2.9")) == first && tree(folder("previous-0.2.9-2")) == second &&
+          tree(folder("previous-0.2.9-3")) == third && read(folder("previous-0.2.9-4")) == "a file, not a folder", "all leftovers untouched");
+    for (const auto* file : {"settings.ini", "saves/save", "mods/my-mod"})
+        check(read(root / file) == "original", "settings, saves and mods preserved");
+}
+
+void two_copies(const Files& files) {
+    const Installation game;
+    const auto path = game.updates / "update.lock";
+    fs::create_directory(game.updates);
+    HANDLE other = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    check(other != INVALID_HANDLE_VALUE, "another copy is updating");
+    const auto before = tree(game.root);
+    rejected([&] { game.update(files); }, "one swap at a time");
+    check(tree(game.root) == before, "the second copy changes nothing");
+    CloseHandle(other);
+    check(fs::exists(path), "lock file left by a power loss");
+    game.update(files);
+    check(read(game.root / kGame) == mock_exe() && !fs::exists(path), "a lock file left behind does not block");
 }
 
 } // namespace
@@ -176,7 +278,10 @@ void apply(const Files& files) {
 int main() {
     try {
         feed();
-        apply(archive());
+        const auto files = archive();
+        apply(files);
+        leftovers(files);
+        two_copies(files);
         WindowsUpdater updater;
         updater.start("0.2.9");
         check(updater.status().find("DW4_PC.exe") != std::string::npos, "non-installed tools stay offline");

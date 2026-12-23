@@ -86,16 +86,33 @@ class Engine;
 //                    unchanged; 0 to the maximum); both -1: invalid; value:
 //                    the HP; waits while the player is not ready or at 0 HP
 //   17 disk set      a record (conItem 0-11), b count 0-9 (absolute)
+//   18 spawn         (release 0.3.0, /spawn) c what (StaffSpawnMode), d 0;
+//                    spawn_op_valid has the allowed numbers.
+//                    spawn: a the monster (an index of kSpawnModels), b count
+//                    1-5: ordinary monsters of the stage in front of the
+//                    slot's player, never more than its free models and the
+//                    free spots; value: how many.
+//                    clear (a -1, b 0): every spawned monster goes; value:
+//                    how many (0 is fine).
+//                    list (a -1, b 0): value: the monsters the stage can
+//                    show, bit i for index i.
+//                    Refused: not_here (value: the list's bits, or
+//                    kSpawnBossHere alone while a boss stands), full
+//                    (kSpawnMaxAlive or more are alive; value: how many),
+//                    no_space (value 1: every model of the monster is in use,
+//                    0: no room in front of the player); presence op
 enum class StaffOpKind : std::uint8_t {
     give_device = 1, give_disk = 2, give_key_item = 3, set_bits = 4, set_level = 5, heal = 6, card = 7, form = 8,
     drop = 9, teleport = 10, one_hit = 11, god = 12, skill = 13, boost = 14, remove_device = 15, hp_mp = 16, disk_set = 17,
+    spawn = 18,
 };
 // What became of an op (STAFF_DONE's result; the same on every engine).
 // moved: its slot is not (or no longer) present on this engine: a LEAVE, the
 // other side of a fork, an op for a slot whose JOIN has not applied (the
 // relay queues it again).
+// not_here: the stage does not have what the op asks for (op 18).
 enum class StaffResult : std::uint8_t {
-    applied = 1, full = 2, invalid = 3, expired = 4, moved = 5, no_space = 6, not_alone = 7, gone = 8,
+    applied = 1, full = 2, invalid = 3, expired = 4, moved = 5, no_space = 6, not_alone = 7, gone = 8, not_here = 9,
 };
 // Where a given device went (STAFF_DONE's where).
 enum class StaffWhere : std::uint8_t { none = 0, folder = 1, bank = 2 };
@@ -111,14 +128,15 @@ struct StaffOp {
 // 1 when set now, 0 when set already; bits: the new amount; level: the
 // form's level after it; heal: the HP; drop: the items placed; teleport: the
 // target slot; one-hit / God: the bit; skill, boost, disk set: the value
-// stored; remove device: its packed word; HP / MP: the HP).
+// stored; remove device: its packed word; HP / MP: the HP; spawn: see op 18,
+// also when it is refused).
 struct StaffDone {
     std::uint32_t id{};
     std::uint8_t op{}, result{}, where{};
     std::int32_t value{};
     bool operator==(const StaffDone&) const = default;
 };
-// Presence ops (heal, drop, teleport, one-hit / God on) expire this many
+// Presence ops (heal, drop, teleport, one-hit / God on, spawn) expire this many
 // steps after their tick; data ops and one-hit / God off wait without a limit.
 inline constexpr std::uint32_t kStaffExpiryTicks = 600;
 // The applied-op ring: the last ops finished for each slot (every result but
@@ -127,12 +145,44 @@ inline constexpr std::uint32_t kStaffExpiryTicks = 600;
 inline constexpr std::size_t kStaffRing = 16;
 constexpr bool staff_presence_op(std::uint8_t op) {
     return op == std::uint8_t(StaffOpKind::heal) || op == std::uint8_t(StaffOpKind::drop) || op == std::uint8_t(StaffOpKind::teleport) ||
-           op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god);
+           op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god) || op == std::uint8_t(StaffOpKind::spawn);
 }
 // One-hit / God "off" (a 0): only clears the slot's bit, so it never expires
 // and needs no staff-safe moment (GM design 3.1: "one-hit / god on" expire).
 constexpr bool staff_switch_off(const StaffOp& op) {
     return (op.op == std::uint8_t(StaffOpKind::one_hit) || op.op == std::uint8_t(StaffOpKind::god)) && op.a == 0;
+}
+// Op 18, the staff command /spawn. The monsters it knows, the ordinary
+// families of the enemy shuffle (randomizer.cpp). The index is the wire value:
+// within a protocol the order never changes. The server has the same list with
+// the names (DW4Online.Domain/Gm/SpawnMonsters.cs); a test on each side
+// compares its own with data/online/spawn_monsters.txt.
+inline constexpr std::array<std::string_view, 21> kSpawnModels{
+    "e_nume", "e_goburi", "e_ogre", "e_scum", "e_cockatri", "e_mecha1", "e_mummy",
+    "e_minotaru", "e_pharaoh", "e_mecha2", "e_tyrano", "e_otama", "e_geko", "e_mecha3",
+    "e_maridevi", "e_torta", "e_mecha4", "e_infermo", "e_megadra", "e_rare", "e_mecha5",
+};
+// The op's argument c.
+enum class StaffSpawnMode : std::int32_t { spawn = 0, clear = 1, list = 2 };
+// The most of one command, and the number alive from which no new ones come.
+// (Infermon copies itself, so more than that can be alive.) Simulation: every
+// engine of a stage group needs the same numbers.
+inline constexpr int kSpawnMaxCount = 5, kSpawnMaxAlive = 10;
+// not_here's value while a boss stands (above the monsters' 21 bits).
+inline constexpr std::int32_t kSpawnBossHere = 1 << 24;
+// The mark of a spawned monster (ModelRam::staff_spawned): 0 not spawned by
+// staff, 1 spawned and on the ground, 1 + n in the air for n steps. After
+// kSpawnAirborneTicks of them the monster goes, so its model is free again for
+// the stage's own waves; the mark never passes kSpawnMarkMax.
+inline constexpr std::uint16_t kSpawnAirborneTicks = 360, kSpawnMarkMax = 1 + kSpawnAirborneTicks;
+// Whether an op 18 has one of the allowed sets of numbers (any other set is
+// invalid): spawn a 0-20, b 1-5, c 0; clear a -1, b 0, c 1; list a -1, b 0,
+// c 2; d always 0.
+constexpr bool spawn_op_valid(const StaffOp& op) {
+    if (op.op != std::uint8_t(StaffOpKind::spawn) || op.d != 0) return false;
+    if (op.c == std::int32_t(StaffSpawnMode::spawn))
+        return op.a >= 0 && op.a < std::int32_t(kSpawnModels.size()) && op.b >= 1 && op.b <= kSpawnMaxCount;
+    return (op.c == std::int32_t(StaffSpawnMode::clear) || op.c == std::int32_t(StaffSpawnMode::list)) && op.a == -1 && op.b == 0;
 }
 // The staff state of an online engine (OnlineRules::staff): simulation state,
 // in the snapshot from version 45 (a 44 state reads it empty), the tick state
@@ -164,7 +214,7 @@ struct BonusRates {
     std::uint16_t mods = 0;               // the chance of at least mods_min Mods per found weapon or Core, basis points
     std::uint8_t mods_min = 0;            // 1 to 5, 0 without a chance
     std::uint8_t party = 0;               // more EXP for each further player in the stage, percent, up to 100
-    std::uint8_t boss = 0;                // the highest colour of a boss's extra weapon: 0 none, 1 blue to 5 purple (carried only: no boss pays yet)
+    std::uint8_t boss = 0;                // the highest colour of a boss's extra weapon (boss_reward.hpp): 0 none, 1 blue to 5 purple
     std::uint8_t flags = 0;
     // The colours count for weapons, for armour (Cores and Boards); they
     // follow the level of player 1, as the game's own.

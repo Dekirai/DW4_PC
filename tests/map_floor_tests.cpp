@@ -66,6 +66,31 @@ void views() {
     }
 }
 
+// The boss HP bar crosses the top of the 4:3 picture (i_bosshp06 of the last
+// stage: 640 x 480 coordinates). The map gives way only where they meet.
+void boss_bar_clear() {
+    const MapFloor floor{-300, 20, 2, 800, 400, {}};
+    const HudPart bar{89, 29, 551, 41};
+    const auto plain = map_view(1024, 768, 40, 85, floor, 100, 100, false);
+    const auto moved = map_view(1024, 768, 40, 85, floor, 100, 100, false, bar);
+    check(plain.top == 17 && moved.top == 83 && moved.left == plain.left && moved.side == plain.side && moved.scale == plain.scale,
+          "below the bar in a 4:3 picture, otherwise the same map");
+    check(close(moved.screen_x(40), plain.screen_x(40)) && close(moved.screen_y(85), 83 + 123), "the player stays centred below the bar");
+    const auto fit = map_view(1024, 768, 40, 85, floor, 100, 100, true, bar);
+    check(fit.top == 83 && close(fit.screen_y(120), 83 + 123), "a fitted map moves as well");
+    const auto largest = map_view(1024, 768, 40, 85, floor, 160, 100, false, bar);
+    check(largest.top == 83 && largest.top + largest.side < 768 * 0.75f, "the largest map still ends above the player panels");
+    // Widescreen: the bar stays in the middle.
+    const auto wide = map_view(1920, 1080, 40, 85, floor, 100, 100, false, bar);
+    check(wide.top == 24 && wide.left == 1550, "beside the bar the map keeps its corner");
+    const auto reaching = map_view(1920, 1080, 40, 85, floor, 160, 100, false, bar);
+    check(reaching.left == 1343 && reaching.top == 117, "a large map that reaches the bar goes below it");
+    const auto apart = map_view(720, 1280, 40, 85, floor, 100, 100, false, bar);
+    check(apart.top == 16, "nothing to clear above the picture");
+    const auto aside = map_view(1024, 768, 40, 85, floor, 100, 100, false, HudPart{10, 29, 300, 41});
+    check(aside.top == plain.top, "a HUD part on the left moves nothing");
+}
+
 void raster() {
     CollisionWorld world;
     // A flat rectangle in two opposite windings, plus one switchable
@@ -122,6 +147,7 @@ void raster() {
 int main() {
     try {
         views();
+        boss_bar_clear();
         raster();
         std::cout << checks << " map floor checks passed\n";
         return 0;

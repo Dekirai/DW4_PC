@@ -1,8 +1,8 @@
 #include "global_map.hpp"
 
 #include "gl_renderer.hpp"
+#include "map_placement.hpp"
 #include "online/presence.hpp"
-#include "overhead_labels.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 
@@ -184,20 +184,17 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
                      const MapOptions& options, const Viewport& viewport, int window_height) {
     hide();
     if (!options.enabled || viewport.width <= 0 || viewport.height <= 0 || !engine.presenting() || engine.loading()) return;
-    // A lift or door can have demo work while the player still controls
-    // their character. Only hide for an actual input or window lock.
-    if (OverheadLabels::window_open(engine)) return;
-    reader_.collect(engine, own_slot, remote, markers_);
-    if (markers_.empty()) return;
-    upload(engine);
-    if (!built_ || !texture_ || floor_.pixels.empty()) return;
-    const auto& own = markers_.back();
     // Viewport is bottom-up in framebuffer pixels. ImGui is top-down in
     // logical points. Use the actual 3D viewport, including letterboxing.
     const auto dpi = ImGui::GetIO().DisplayFramebufferScale;
     if (dpi.x <= 0 || dpi.y <= 0) return;
-    auto v = map_view(float(viewport.width) / dpi.x, float(viewport.height) / dpi.y,
-                      own.x, own.z, floor_, options.size, options.zoom, options.fit);
+    const auto placed = map_placement(engine, own_slot, remote, options, float(viewport.width) / dpi.x, float(viewport.height) / dpi.y,
+                                      reader_, markers_, [&]() -> const MapFloor* {
+                                          upload(engine);
+                                          return built_ && texture_ && !floor_.pixels.empty() ? &floor_ : nullptr;
+                                      });
+    if (!placed) return;
+    auto v = *placed;
     v.left += float(viewport.x) / dpi.x;
     v.top += float(window_height - viewport.y - viewport.height) / dpi.y;
     if (v.side < 16) return;

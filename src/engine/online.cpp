@@ -248,6 +248,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // 0.2.10's PF6c: a lone member's START window does not make way for a join (DW4_ONLINE_DEV builds only,
         // online_run.cpp: the own pad stays the player's, recorded as always; the simulation is the same)
         "DW4_ONLINE_TEST_NO_YIELD",
+        // 0.3.0's AFK mark: away after N seconds instead of five minutes (DW4_ONLINE_DEV builds only, game_main.cpp:
+        // when a "zzZ" shows; presentation only)
+        "DW4_AFK_SECONDS",
         // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
         // program; the simulation never sees either)
         "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
@@ -944,9 +947,15 @@ std::uint64_t Engine::net_fingerprint() {
         h.text(random.str());
     }
     if (const auto* models = get<ModelCtrlManager>())
-        for (const auto& ram : models->rams()) {
+        for (std::uint32_t next = 0; const auto& ram : models->rams()) {
+            const std::uint32_t place = next++;
             if (!ram->generated || !ram->node) continue;
             if (ram->item_table == 1 && ram->item_record <= 3 && ram->item_bits_rate != 100) h.value(ram->item_bits_rate);
+            // (/spawn: only a marked monster, so a game without one hashes as before.)
+            if (ram->staff_spawned) {
+                h.value(place);
+                h.value(ram->staff_spawned);
+            }
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) h.value(ram->node->matrix(r, c));
         }

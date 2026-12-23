@@ -653,6 +653,220 @@ void presence2_departure() {
           "HP above the maximum goes as the maximum");
 }
 
+// Release 0.3.0, the AFK mark: a member whose machine had no input for five
+// minutes (Session::set_away, the loop's IdleTracker) says so in PRESENCE2's
+// flag 4, at once when it changes, also while a window is open or its figure
+// is hidden; the others read it with the sample. The members of the own stage
+// group get no PRESENCE of each other: INSTANCE_INFO's row flag 32 tells them.
+void away_mark() {
+    {
+        PresenceTracks tracks;
+        w::Presence p;
+        p.member = 2;
+        p.stage = "stagml11";
+        p.hp = p.max_hp = 40;
+        p.version = w::kPresenceVersion;
+        p.flags = w::Presence::loop | w::Presence::away;
+        p.sent_ms = 1000;
+        tracks.add(p, "kim", 1.0);
+        auto s = tracks.sample(1.05);
+        check(s.size() == 1 && s[0].away && !s[0].busy && s[0].loop, "away comes with the sample");
+        p.flags = w::Presence::busy | w::Presence::away;
+        p.sent_ms = 1100;
+        tracks.add(p, "kim", 1.1);
+        s = tracks.sample(1.11);
+        check(s.size() == 1 && s[0].away && s[0].busy, "away beside busy, from the newest packet");
+        p.flags = w::Presence::loop;
+        p.sent_ms = 1200;
+        tracks.add(p, "kim", 1.2);
+        s = tracks.sample(1.21);
+        check(s.size() == 1 && !s[0].away && !s[0].busy, "back with the newest packet, not with the drawn time");
+        p.flags = w::Presence::away;
+        p.sent_ms = 1300;
+        tracks.add(p, "kim", 1.3);
+        check(tracks.sample(1.4).size() == 1 && tracks.sample(1.3 + PresenceTracks::kStale + 0.1).empty(), "a silent member's mark goes with its track");
+    }
+    World world;
+    world.hub.presence_v2 = true;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    b.engine.figure_x = 30.0f; // (it stands: five packets a second while nothing changes)
+    world.run(2);
+    // B's newest PRESENCE2 at the hub.
+    const auto newest = [&]() -> const w::Presence* {
+        const auto& seen = world.hub.presence2_seen;
+        for (auto i = seen.rbegin(); i != seen.rend(); ++i)
+            if (i->member == 2) return &*i;
+        return nullptr;
+    };
+    const auto says = [&](bool away) {
+        const auto* p = newest();
+        return p && ((p->flags & w::Presence::away) != 0) == away;
+    };
+    const auto shown = [&] {
+        const auto tags = a.session->remote_tags(world.now);
+        return tags.size() == 1 ? std::optional(tags[0].away) : std::nullopt;
+    };
+    check(!b.session->away() && says(false) && shown() == false, "nobody is away at first");
+    // A change goes out within the moving interval (0.1 s), not with the next of the five a second: at nine phases.
+    double slowest = 0;
+    bool away = false;
+    for (int i = 0; i < 9; ++i) {
+        away = !away;
+        b.session->set_away(away);
+        const double from = world.now;
+        while (!says(away) && world.now - from < 1) world.run(World::kPass * 0.999);
+        slowest = std::max(slowest, world.now - from);
+        world.run(0.33 + 0.017 * i);
+        check(says(away) && shown() == away, away ? "A sees B away" : "A sees B back");
+    }
+    check(slowest < 0.15, "a change is sent at once (" + std::to_string(slowest) + " s)");
+    check(b.session->away() && !a.session->away(), "B is away, A is not");
+    // A window open (START, a shop): busy and away. Its figure hidden (an own talk): the stage empty, the flag still told,
+    // since the relay passes it on to B's own stage group.
+    b.engine.figure_busy = true;
+    world.run(0.5);
+    const auto busy = a.session->remote_tags(world.now);
+    check(busy.size() == 1 && busy[0].busy && busy[0].away, "away with a window open");
+    b.engine.figure_busy = false;
+    b.engine.figure_hidden = true;
+    world.run(0.5);
+    check(newest()->stage.empty() && says(true) && !shown(), "hidden: no tag, the flag still goes to the relay");
+    b.session->set_away(false);
+    world.run(0.5);
+    check(newest()->stage.empty() && says(false), "back while hidden");
+    b.engine.figure_hidden = false;
+    world.run(0.5);
+    check(shown() == false, "B shows again, not away");
+    // An older hub takes PRESENCE only: no flag, nothing breaks.
+    {
+        World older;
+        auto& c = older.add("kim", 1);
+        auto& d = older.add("lee", 2);
+        d.session->set_away(true);
+        older.run(2);
+        const auto tags = c.session->remote_tags(older.now);
+        check(older.hub.presence2_frames == 0 && tags.size() == 1 && !tags[0].away, "PRESENCE says nothing about it");
+    }
+    // The own stage group: INSTANCE_INFO's rows, full state at every one.
+    const auto info = [&](std::vector<std::pair<std::uint32_t, int>> rows) {
+        w::InstanceInfo i;
+        i.wid = rows.empty() ? 0 : 7;
+        i.host = rows.empty() ? 0 : 1;
+        for (const auto& [m, flags] : rows) i.members.push_back({m, "stag0101", 5, std::uint8_t(flags)});
+        i.taken = std::uint8_t(rows.size());
+        world.hub.send(1, w::Type::instance_info, w::encode(i), world.now);
+        world.run(0.2);
+    };
+    constexpr int here = w::InstanceMember::connected | w::InstanceMember::same_group, gone = w::InstanceMember::away;
+    check(!a.session->member_away(2), "no INSTANCE_INFO yet: nobody is away");
+    info({{1, here | gone}, {2, here | gone}, {3, here}});
+    check(a.session->member_away(2) && !a.session->member_away(3) && !a.session->member_away(9), "INSTANCE_INFO names who is away");
+    check(!a.session->member_away(1) && !a.session->away(), "the own row is not asked: this machine knows it first");
+    info({{1, here}, {2, here | w::InstanceMember::lagging}, {3, here | gone}});
+    check(!a.session->member_away(2) && a.session->member_away(3), "the next one says who is back");
+    info({{1, here}, {2, here | gone}, {3, here | gone}});
+    world.hub.send(1, w::Type::world_notice, w::encode(w::WorldNotice{w::NoticeKind::left, 3, "sam", 0, {}}), world.now);
+    world.run(0.2);
+    check(a.session->member_away(2) && !a.session->member_away(3), "a member that left is not away any more");
+    info({});
+    check(!a.session->member_away(2), "home: nobody is");
+}
+
+// The same while the member has no figure in a stage (a defeated player's
+// capsule, a load, a barrier): its tag is hidden once, but the relay hears at
+// once that it is back, so the mark does not come up again with the tag.
+void away_without_figure() {
+    World world;
+    world.hub.presence_v2 = true;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    b.engine.figure_x = 30.0f;
+    world.run(2);
+    // B's PRESENCE2 at the hub: how many, the newest, and (from `first` on) whether one showed it away in a stage.
+    const auto sent = [&] {
+        std::vector<w::Presence> out;
+        for (const auto& p : world.hub.presence2_seen)
+            if (p.member == 2) out.push_back(p);
+        return out;
+    };
+    const auto away_in_stage = [&](std::size_t first) {
+        const auto all = sent();
+        return std::any_of(all.begin() + std::ptrdiff_t(first), all.end(),
+                           [](const w::Presence& p) { return !p.stage.empty() && (p.flags & w::Presence::away) != 0; });
+    };
+    const auto hidden = [&](bool away) {
+        const auto all = sent();
+        return !all.empty() && all.back().stage.empty() && ((all.back().flags & w::Presence::away) != 0) == away;
+    };
+    // The capsule: hidden with the flag it had, then one packet for each change and none between.
+    b.session->set_away(true);
+    world.run(0.5);
+    check(away_in_stage(0), "B is away in its stage");
+    b.engine.figure_gone = true;
+    world.run(0.5);
+    check(hidden(true) && a.session->remote_tags(world.now).empty(), "no figure: B is hidden, still away");
+    const auto before = sent().size();
+    world.run(1);
+    check(sent().size() == before, "and nothing more is sent");
+    for (const bool away : {false, true, false}) {
+        const auto count = sent().size();
+        b.session->set_away(away);
+        world.run(0.15);
+        check(hidden(away), away ? "away without a figure is told at once" : "back without a figure is told at once");
+        world.run(1);
+        check(sent().size() == count + 1, "once");
+    }
+    b.engine.figure_gone = false;
+    world.run(0.5);
+    const auto tags = a.session->remote_tags(world.now);
+    check(tags.size() == 1 && !tags[0].away && !away_in_stage(before), "B's tag comes back without the mark");
+    // A field barrier that the server holds, and the load after it.
+    b.session->set_away(true);
+    world.run(0.5);
+    world.hub.wait_hold = 2.0;
+    b.engine.transition_steps = 240;
+    bool exit = true;
+    b.input = [&exit](const fake::Client& c) -> std::uint32_t { return exit && c.engine.frame_ >= 20 ? fake::kExitButton : 0u; };
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::parked; }), "B is parked at a barrier");
+    exit = false;
+    world.run(0.2);
+    check(b.session->mode() == Mode::parked && hidden(true), "hidden at the barrier, still away");
+    const auto parked = sent().size();
+    b.session->set_away(false);
+    world.run(0.1);
+    check(b.session->mode() == Mode::parked && hidden(false) && sent().size() == parked + 1, "back at the barrier is told at once, once");
+    check(world.run_until(15, [&] { return !b.engine.pending_ && b.session->mode() == Mode::solo && !sent().back().stage.empty(); }), "B is in its next stage");
+    check(!away_in_stage(parked), "and never showed the mark there");
+    // Back while the connection is lost and no figure stands there: told after the reconnect.
+    b.session->set_away(true);
+    world.run(0.5);
+    b.engine.figure_gone = true;
+    world.run(0.5);
+    check(hidden(true), "away without a figure before the connection drops");
+    world.hub.drop(2);
+    world.run(0.5);
+    b.session->set_away(false);
+    world.run(1);
+    check(hidden(true) && b.session->wants_transport(), "nothing goes without a connection");
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return hidden(false); }), "back is told after the reconnect");
+    // An older hub: hidden once as ever, no word of it.
+    World older;
+    auto& c = older.add("kim", 1);
+    auto& d = older.add("lee", 2);
+    older.run(1);
+    d.engine.figure_gone = true;
+    older.run(0.5);
+    const auto frames = older.hub.presence_frames;
+    d.session->set_away(true);
+    c.engine.figure_gone = true;
+    older.run(0.5);
+    const auto after = older.hub.presence_frames;
+    older.run(1);
+    check(older.hub.presence_frames == after && after <= frames + 3 && older.hub.presence2_frames == 0, "PRESENCE: nothing more once hidden");
+}
+
 void co_arrival() {
     World world;
     world.hub.co_arrival_hold = 3.0;
@@ -4380,6 +4594,9 @@ int main(int argc, char** argv) {
         presence2_smooth();
         presence2_walk();
         presence2_departure();
+        std::cout << "the AFK mark\n";
+        away_mark();
+        away_without_figure();
         std::cout << "co-arrival, reconnect\n";
         co_arrival();
         std::cout << "a 45 s cut, the resume's pads\n";

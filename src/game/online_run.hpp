@@ -120,7 +120,10 @@ namespace dw4::game {
 // 59 (0.3.0): the event rates of BARRIER_OK and the tick event BONUS have 24
 // bytes (engine::BonusRates) and belong to the difficulty and the area of the
 // stage group; the simulation follows them (snapshot 48). Item drops are never
-// shuffled online (room_settings.hpp). A 58 client gets "Update required".
+// shuffled online (room_settings.hpp). Also the staff op 18 spawn (/spawn) with
+// its result 9 not_here: an engine without it answers invalid and spawns
+// nothing, so a group must never mix the two. A 58 client gets "Update
+// required".
 inline constexpr std::uint32_t kOnlineProtocol = 59;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):

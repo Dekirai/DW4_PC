@@ -632,7 +632,9 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const auto* slot = shooter_slot();
         auto* model = context_model();
         const bool critical = slot && model && fight::player_critical(*this, *slot, model->record, bullet_kind);
-        if (critical && port_events_enabled() && context) port_event({PortEvent::Kind::critical_hit, context->shooter, 0, 0, {}});
+        // (Against a monster /spawn made the hit is as critical, but no statistic counts it.)
+        if (critical && port_events_enabled() && context && !model->staff_spawned)
+            port_event({PortEvent::Kind::critical_hit, context->shooter, 0, 0, {}});
         return number(critical ? 1 : 0);
     }
     if (method == "BLTgetDamageValue") {
@@ -686,7 +688,10 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* sys = get<GameSystem>();
         if (!model || !sys || !context) return number(0);
         const int killer = context->shooter_name.starts_with('p') ? context->shooter : -1;
-        if (port_events_enabled()) {
+        // A monster /spawn made pays its EXP and nothing else: the kill
+        // counters, and with them the achievements, the quests and the board
+        // of defeated enemies, all start from this event.
+        if (port_events_enabled() && !model->staff_spawned) {
             // The original enemy's RARITY selects the crown (i_rareicon,
             // SETRAREICON). Its status may already be clear at 0 HP. A
             // script can also set that status independently of the record.

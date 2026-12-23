@@ -1,44 +1,59 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
 
-Update the server and all players together for online play (protocol 59). Older versions are asked to update.
-Everyone in a LAN game also needs this update (LAN version 50).
+The game's own version is 0.55.0. This update is required for online play (protocol 59): older versions get
+"Update required". A LAN game needs 0.3.0 on every device (LAN version 50).
 
-* Raising a value in the X-Data shop now costs by how often you have raised it. Level and equipment no longer
-  matter. The first points cost 1 X-Data each. Every 5 boosts add 1 to the price, for HP and MP every 25, up to
-  400 as before. Most points cost much less than before.
+* Server events can now give coloured weapons, Cores and Boards on Normal, Hard and Very Hard, each colour with
+  its own chance. In most events the better colours need player 1's level: green from 30, yellow from 100,
+  orange from 500, purple from 999. An event never makes a find worse.
+* Events can also add Mods to weapons and Cores, raise X-Data pickups and quest rewards, and give more EXP for
+  every further player in the same stage, up to 1000% in all.
+* During an event the bosses of the story, the dungeons and the fields can drop an extra coloured weapon for
+  each player, once in each visit. The weapons lie on the ground for everyone in the stage.
+* Events can be limited to some of the four areas and can repeat every day, every week or every two weeks. A
+  notice in the field names what applies. The website's home page shows the event that runs or comes next, and
+  Discord posts when one starts and ends.
+* Raising a value with X-Data has new prices. The price depends only on how often you have raised that value:
+  the first points cost 1 X-Data each, and every 5 boosts add 1 (for HP and MP every 25), up to 400 as before.
+  Most points cost much less than before.
 * Buy one point, ten, or as many as you can pay for, up to 100 at once. All your boosts stay and count, those
-  from Plugs too.
-* The new prices apply everywhere: alone, in local co-op, on LAN and online. A save state from an older version
-  keeps the old prices until the next stage load.
+  from Plugs too. The new prices apply everywhere: alone, in local co-op, on LAN and online. A save state from
+  an older version keeps the old prices until the next stage load.
 * 46 new achievements, 117 in all: signature and coloured weapons, weapon fusion, loot boxes, skills, crowned
   enemies, long goals for bosses and enemies, and more. What you already did counts at once where the game kept
   count. Two of the 46 stay hidden until you have them.
-* Twelve of the new ones belong to your online account: daily and weekly quests, friends, trades, following your
-  party, bosses in someone else's game or in a group of four, and server events.
-* Unstoppable now asks for level 300 instead of 500. Maximum Power (level 999) is gone for everybody, because it
-  was practically out of reach. Whoever had it no longer has its 100 points online.
-* The achievement lists in F1 and in the controller menu write large numbers with separators. When many
-  achievements unlock at once, you get one notice instead of a long row.
-* On the website, the Achievements page marks new ones and shows how far your counters are. Your profile lists
-  the five goals you are nearest to.
+* Twelve of the new ones belong to your online account: daily and weekly quests, friends, trades, following
+  your party, bosses in someone else's game or in a group of four, and server events.
+* Unstoppable now asks for level 300 instead of 500. Maximum Power (level 999) is gone for everybody, because
+  it was practically out of reach. Whoever had it no longer has its 100 points online.
 * Achievements you had already earned online are added the next time you play. Your achievement points rise
   once because of that, so places on the leaderboard can change.
+* On the website, the Achievements page marks new ones and shows how far your counters are. Your profile lists
+  the five goals you are nearest to. When many achievements unlock at once, the game shows one notice instead
+  of a long row, and its lists write large numbers with separators.
 * Story bosses count every time you defeat them, not only the first time in a story. This also goes for the
   weekly quest Defeat bosses.
+* Online, every stage now loads fast for everybody. The Fast loading switch in the Online settings is gone.
+  Changing Loading or a preset in F1 while you are online no longer puts you out of step with the others. The
+  choice is saved for offline play, and F1's preset row always shows your own choice.
+* Your own name tag shows again online, with your account name, even while you are alone. Turn it off with My
+  own name tag (Settings in F1, General in the controller menu). This replaces the choice Other players of Name
+  tags. If you had chosen it, the game carries your setting over.
+* Name tags of players who stand close together stack more calmly and no longer jump back and forth.
+* An animated "zzZ" over the name tag marks a player who has given no input for five minutes, until the first
+  input. It is only a sign for the others: nobody is removed for being away.
+* The minimap no longer covers a boss's HP bar in 4:3. It goes away during talks and scenes, and it stays on
+  when you are defeated while a partner fights on.
+* Rewards from Discord and from quests are announced in one plain sentence with the amounts.
+* If the connection drops while your online character is being saved and a reward arrives right after, the game
+  recognises its own save and goes on. It no longer reports a save from another PC.
+* Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
+  is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or
+  update by hand once.
 * Trades on the website refuse signature weapons, start weapons and unidentified weapons, as the game itself
   does.
-* Server events can do more: a better chance of each colour for weapons and armour, Mods on finds, more X-Data,
-  more EXP for every further player in the same stage (up to 1000% in all) and higher quest rewards, for all
-  areas or only some. The notice in the field names what applies.
-* The website's home page names the event that runs or comes next, and Discord posts when one starts and ends.
-* Item drops are not shuffled online for now, even when the host's randomizer has them on. They come back online
-  with a later update.
-* Online, every stage now loads fast for everybody. The Fast loading switch in the Online settings is gone.
-* Changing Loading or a preset in F1 while you are online no longer puts you out of step with the others. The
-  choice is saved for offline play.
-* The preset row in F1 now shows your own choice while you play in a world whose host uses the randomizer.
-* Your own name tag shows again online, with your account name, even while you are alone. Turn it off with My own
-  name tag (General in the controller menu, Settings in F1).
-* "Other players" is no longer a choice of Name tags: it is now Auto with My own name tag off. If you had
-  chosen it, the game carries your setting over.
-* Name tags of players who stand close together stack more calmly and no longer jump back and forth.
+* Item drops are not shuffled online for now, even when the host's randomizer has them on. Its other settings
+  still count.
+* Administrators can use /spawn to bring up to five monsters of the current field or dungeon into play for
+  everybody there. They give EXP, but no items, Bits or X-Data, and count for no quest or achievement.
+* An administrator who hosts other players no longer ends their game with /tp.

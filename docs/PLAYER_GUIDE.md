@@ -184,6 +184,13 @@ in the upper right of the play area. Turn on **Fit whole area** to see
 the full floor. Resize the map or adjust opacity in either mode.
 You can zoom while following the player.
 
+The map makes room for the game's own picture. It goes away during talks,
+scenes and open windows and comes back with your HUD. Where it would cover
+a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+defeat it follows the partner you are watching, or on a shared screen a
+player who is still standing. Your capsule shows among the items. With
+nobody left there is no map.
+
 Use **Markers** to show party members, other online players in the area,
 enemies, bosses, NPCs, save points, items, boxes, interactive objects,
 exits and enemy spawners independently. The last layer starts hidden.
@@ -684,9 +691,9 @@ version 50). Players on 0.2.10 or earlier need to update before joining.
 
 The X-Data Keeper in the lobby's Central Area raises the values of your
 Digimon. Since 0.3.0 the price of the next point follows only how often that
-value has been raised. Level and equipment no longer matter. This rule is the
-port's own; it is the same alone, in local co-op, on LAN and online, and no
-setting changes it, not even the *Original* preset.
+value has been raised. This rule is the port's own; it is the same alone, in
+local co-op, on LAN and online, and no setting changes it, not even the
+*Original* preset.
 
 **The price.** The first points cost 1 X-Data each. For Strength, Defense,
 Wisdom, Spirit and Speed every 5 boosts in the value add 1 to its price, for
@@ -975,6 +982,12 @@ The lines at the bottom of the screen that name another player of your group
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
 use the same names. Couch co-op and LAN show the names of the saves.
 
+Online an animated *zzZ* floats over the tag of a player who has given no input
+for five minutes, on the own screen and on everybody else's, until the first
+input (controller, keyboard, mouse, touch or a chat line); it shows also while
+that player has a window open and over your own Digimon with *My own name tag*
+off, but never with *Name tags* off.
+
 ## Discord Rich Presence
 
 With the Discord desktop app running, Discord shows what you play:
@@ -1040,11 +1053,11 @@ The home screen then has:
   save room writes, at every stage change and when you go offline.
 - **Settings**: the visibility of the instances you start (*Public*,
   *Friends*, *Private*), camera and light mode and the randomizer
-  of the instances you host (without shuffled item drops: they come back
-  online with a later update). Your settings count at home and in
-  every instance you host; as a guest you play with the host's. The difficulty
-  is the character's, chosen at the Game Start; online there are no cheats and
-  no rebalancing, and every stage [loads fast](#fast-loading).
+  of the instances you host (item drops are not shuffled online for now). Your
+  settings count at home and in every instance you host; as a guest you play
+  with the host's. The difficulty is the character's, chosen at the Game
+  Start; online there are no cheats and no rebalancing, and every stage
+  [loads fast](#fast-loading).
 - **Account** (password, online character reset, log out everywhere) and
   **Log out**, and "Online now: <n> players, <m> instances".
 
@@ -1272,9 +1285,10 @@ after the next reset.
 
 Leave the world and choose **Online → Player trade** to open the website.
 Both players must be friends. Each side can offer one unequipped item
-from the Device Folder, wallet Bits, or both. Signature weapons, start weapons
-and unidentified weapons cannot be traded, as in the game itself. Move bank
-items into the folder first. You can cancel until both players have confirmed the same
+from the Device Folder, wallet Bits, or both. Move bank items into the
+folder first. Weapons that the game does not let you give away (start
+weapons, weapons for one Digimon only and the unidentified weapon) can't be
+traded here either. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
 The server transfers both offers together and keeps their history. A game
@@ -1313,6 +1327,21 @@ every colour can drop at any level.
 **Mods.** An event can add a chance of Mods to each weapon and Core found, for
 example "20% chance of 2 or more Mods". Boards never have Mods, and a find
 with more Mods of its own keeps them.
+
+**Bosses.** An event can let the bosses of the story, the dungeons and the
+fields drop an extra coloured weapon for each player in the stage. The weapons
+lie where the boss fell. After the last boss of an area they lie at the first
+chest your group opens. Lucemon leaves no chests on Very Hard, so there they
+lie beside a player. They belong to nobody in particular: anyone can pick them
+up, so agree on who takes which, and keep a place free in your Device Folder.
+
+Each weapon gets the event's colour for the difficulty of your group. If
+colours are bound to the level, it gets the best one up to there that player
+1's level allows. Blue needs no level, so there is always a colour. A better
++value of its own stays, as with every find. The website names the event's
+colours. A stage pays once for each visit, for the first of its bosses that
+falls. If the event starts after that, come back for a new visit. In Zone X
+only the last fight counts.
 
 **X-Data and party EXP.** At 200% an X-Data pickup is worth twice as much. The
 picture on the ground still shows the usual amount, and a notice names what you
@@ -1557,23 +1586,62 @@ server's audit log.
 | `/gmlog (n)` | moderator | your last commands and what became of them |
 | `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
 | `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
+| `/spawn monster (count)`, `/spawn list`, `/spawn clear` | admin | brings up to 5 monsters of the current stage in front of you, names the monsters this stage has, takes the spawned ones away again |
 | `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
 
 `/tp name` follows the player into their instance, including private groups
 and boss fights. The four-player limit still applies. Travel can wait up to
 two minutes for a load or a safe moment to join. In the field the final step
 uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves.
+their latest validated position. Only the admin moves. While you host
+other players, `/tp` works only inside your own instance: anywhere else it is
+refused, because your instance would end for them. Inside it your loading
+screen waits until the player can be joined. If that takes too long or the
+player leaves, you come back next to another of your guests. Only when nobody
+can be joined for another half a minute do you end up in the lobby, and the
+instance ends.
 
 Boosts an admin sets on the server's website count for the prices of the
 [X-Data shop](#the-x-data-shop-raising-values) like bought ones: after 500
 given Strength boosts the player's next point costs 101 X-Data.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
+what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
 its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
 and hyphens do not count).
+
+**`/spawn`** (from release 0.3.0) works in fields and dungeons, alone or in a
+group. Everybody in your stage sees the monsters and can fight them, and they
+hit as hard as the stage's own.
+
+- `/spawn list` names the monsters you can call where you are. A stage only
+  has its own kinds. Bosses and crowned enemies are never among them.
+- `/spawn goburimon 3` brings three. Without a number it is one, five are the
+  most. Each is as strong as the strongest ordinary one of its kind in the
+  stage on the current difficulty. Fewer come where there is little room in
+  front of you, when that makes ten alive, or when the stage has no more
+  models of that kind. The answer then says how many came.
+- `/spawn clear` takes away every spawned monster of the stage, whichever
+  admin called it.
+- Case, spaces and hyphens do not count in a name, and its beginning is enough
+  if it fits one monster only: `/spawn mecha rogue 5` or `/spawn tyr 2`. For a
+  small typing error the answer suggests a name.
+- They give EXP and skill points, but no items, Bits or X-Data. They count for
+  no quest, no achievement and no list of defeated enemies.
+- While ten are alive, no more can be called. Infermon copies itself, and the
+  copies are spawned monsters too, so there can be more than ten of them.
+- When a boss appears, the spawned monsters go, and none can be called until
+  it is gone. One that falls off a ledge and does not land goes after six
+  seconds.
+- When you leave, they stay with the players who are still in the stage. If
+  you are the host, going home ends the instance, as always.
+- Some stages allow none: the lobby and other places without enemies, the
+  story's boss fights, the ride on the train, quests that count defeated
+  enemies, and places where one fallen player ends the quest for everybody.
+
+The command waits a few seconds while you jump, talk, load or have a menu
+open. You can use it ten times a minute.
 
 **Ranks** (from release 0.2.6). An admin acts on every account. A moderator
 acts on player accounts only: other moderators and admins only an admin can

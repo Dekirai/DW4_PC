@@ -64,6 +64,14 @@ ItemDevice roll_item_device(int table, int record, int level);
 // the placeholder records stay as rolled. One draw where a colour is on offer,
 // one more for the value of a hit; one for the Mods, one more for their number.
 void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
+// The same for the extra weapon of a boss (BonusRates::boss, boss_reward.hpp),
+// right after its own roll. Its colour is certain: the highest one in reach
+// that is not above rates.boss. Here a colour out of reach does step down, and
+// blue is always in reach. Then the Mods, as above; the colours' chances
+// (BonusRates::color) and their flags do not count. The better value and the
+// higher number of Mods stay. One draw for the value, one for a chance of Mods,
+// one more for their number. Does nothing with rates.boss 0.
+void add_boss_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
 // 803B07E0: the name color of a device by its value (grey for chips and the
 // placeholder records).
 Vec3f device_color(const ItemDevice& device);
@@ -121,6 +129,8 @@ public:
     // picture only, Engine::scoped_picture_hidden).
     const Node* group(std::string_view name) const;
     std::vector<const Node*> groups() const;
+    // Whether the layer switch shows that group (true without such a layer).
+    bool shown(std::string_view name) const;
 
 private:
     void order(Engine& engine, Ram& ram);
@@ -1513,6 +1523,20 @@ public:
     std::optional<std::int32_t> number(std::string_view table, int row, std::string_view column) const;
     // The table exists and has that char, short, int or bool column (8031F54C finds it).
     bool has_column(std::string_view table, std::string_view column) const;
+    // A string column's cells, by row, in one pass over the table (text()
+    // makes that pass for every cell). The views live as long as the table.
+    std::vector<std::string_view> texts(std::string_view table, std::string_view column) const {
+        std::vector<std::string_view> out;
+        const auto found = tables_.find(table);
+        if (found == tables_.end()) return out;
+        const auto names = found->second.list(12), values = found->second.list(13);
+        for (std::size_t c = 0; c < names.size(); ++c) {
+            if (!names[c] || names[c].str(2) != column) continue;
+            for (std::size_t at = c; at < values.size(); at += names.size()) out.push_back(values[at] ? values[at].str(2) : std::string_view{});
+            break;
+        }
+        return out;
+    }
     // First row whose string column equals value, or -1.
     int find_row(std::string_view table, std::string_view column, std::string_view value) const;
     // 8031F760: the row count, from the string cells per string column.
@@ -1663,6 +1687,23 @@ public:
                 out.push_back({std::string(ram->data.str(2)), ram->enemy_name, ram->enemies, ram->enemy_models});
         return out;
     }
+    // The enemy rows all the stage's generators name, running or not, each
+    // once and in ascending order (/spawn's strength, online_spawn.cpp).
+    std::vector<int> enemy_rows() const {
+        std::set<int> rows;
+        for (const auto& ram : rams_)
+            if (ram->data) rows.insert(ram->data.i32(7));
+        return {rows.begin(), rows.end()};
+    }
+    // Whether a generator still has that model on its list. It only asks
+    // whether the model is generated (refresh), so a monster somebody else
+    // makes there before it looked would count as its own.
+    bool lists_enemy(std::string_view model, int index) const {
+        for (const auto& ram : rams_)
+            for (std::size_t i = 0; i < ram->enemies.size(); ++i)
+                if (ram->enemies[i] == index && (i < ram->enemy_models.size() ? ram->enemy_models[i] : ram->enemy_name) == model) return true;
+        return false;
+    }
     // Started "radar" generators still waiting for a player within reach of
     // their base (test bot).
     struct Radar {
@@ -1718,6 +1759,25 @@ private:
     int spawn(Engine& engine, GeneRam& ram, int count);
     void refresh(Engine& engine, GeneRam& ram, bool last_pass = false);
     void drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
+    // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online
+    // only): called by refresh() right after every drop(), before the fallen
+    // member is forgotten. `last`: the whole wave has spawned and this is its
+    // last member, also of a generator that STOP or ONFREEZE holds (drop()'s
+    // `last` is false there, as in the original). Pays when find_boss_reward
+    // has a row for the stage, ram.enemy_name and the difficulty, its trigger
+    // is met (`last`; for a first chest no other one of a running wave of the
+    // family is gone) and the visit has not paid yet: no generator of this
+    // family in the stage has cleared a wave (GeneRam::clears, part of the
+    // tick state; no new state). A held wave that pays counts as cleared.
+    //
+    // One weapon for each joined player, in slot order, tied to nobody. For
+    // each: FIND_SPACE "g_000weapon" (none free: one log line "boss weapon:
+    // no free item", stop, no draw), one draw % kWeaponLines for the line,
+    // GENERATE {boss_weapon_record(line, grade), 3} (its own three draws),
+    // add_boss_bonus, the log line "boss weapon #<record> +<value> Mods
+    // <rank> (<family>)". The record is never swapped by the randomizer.
+    // Without a payment nothing is drawn.
+    void boss_reward(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
     void forget(GeneRam& ram, std::size_t member);
     void start_work(Engine& engine, GeneRam& ram, int live_players);
     void sweep(Engine& engine);
@@ -2032,6 +2092,10 @@ public:
         // (8031E4C4) steps the channels, the turn and MUTEKI.
         std::optional<dw4::MotionTimer> keika;
         std::int32_t record = -1;    // GENERATE record number (enemy DATABASE row)
+        // Online: the mark of a monster the staff command /spawn made, or of
+        // a copy such a monster made of itself (online.hpp, kSpawnMarkMax).
+        // Simulation state: it decides what the monster's fall pays.
+        std::uint16_t staff_spawned{};
         std::optional<NodeTimer> attack_delay; // player: the named RAM timer "ATDELAY"
         int combo_phase{};           // player work +128
         bool combo_released{};       // player work +12C
@@ -2102,6 +2166,10 @@ public:
     int down_value(Engine& engine, const ModelRam& ram, int index) const;
     // 803B0620: a cure ends the poison of a model.
     void clear_poison(ModelRam& ram);
+    // Every status effect of the model ends and its icons go, as at 0 HP. The
+    // icons are models of their own that only this work lists: a model erased
+    // with HP left (/spawn, online_spawn.cpp) would leave them in the air.
+    void end_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).

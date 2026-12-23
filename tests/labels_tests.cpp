@@ -1,8 +1,9 @@
 // Overhead name tags: the projection onto the window (the game camera, the
 // renderer's widescreen widening, the window's pixel scale), the head point
 // and its follow of the head (traces of a jump, a run and a leap), the
-// distance fade, which labels show in which mode, and the smooth-motion
-// blend with jumps and remote players.
+// distance fade, which labels show in which mode, the smooth-motion blend
+// with jumps and remote players, and the AFK mark (who carries it, when it
+// shows without the tag, its place in the layout, its letters).
 #include "overhead_labels.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -652,7 +653,7 @@ void stacking() {
     int changes = 0;
     const auto step = [&](float z) {
         tags[1].head.z = z;
-        const auto boxes = layout_overhead_labels(tags, view, online, 2, size, &memory);
+        const auto boxes = layout_overhead_labels(tags, view, online, 2, size, {}, &memory);
         check(boxes[0].shown && boxes[1].shown && std::abs(boxes[0].y - boxes[1].y) >= kHeight + kGap - 0.01f, "neither tag covers the other");
         const std::array<float, 2> now{lift(boxes[0]), lift(boxes[1])};
         const float most = kHeight + kGap + kHold + 1.0f;
@@ -672,7 +673,7 @@ void stacking() {
         std::optional<std::array<float, 2>> before;
         for (int i = 0; i < 48; ++i) {
             tags[1].head = at + sway * std::sin(float(i) * 3.14159265f / 8.0f);
-            const auto boxes = layout_overhead_labels(tags, view, online, 2, size, &kept);
+            const auto boxes = layout_overhead_labels(tags, view, online, 2, size, {}, &kept);
             const std::array<float, 2> now{lift(boxes[0]), lift(boxes[1])};
             if (i >= 16 && before) // (the first sway may settle the order)
                 check(std::abs(now[0] - (*before)[0]) <= moved && std::abs(now[1] - (*before)[1]) <= moved, what);
@@ -702,10 +703,231 @@ void stacking() {
 
     // The pictures' memory: the keys as placed, forgotten with the stage.
     OverheadLabels labels;
-    layout_overhead_labels(tags, view, online, 8, size, &labels.stacking());
+    layout_overhead_labels(tags, view, online, 8, size, {}, &labels.stacking());
     check(labels.stacking().order.size() == 8 && labels.stacking().order.front() == 0 && !labels.stacking().pairs.empty(), "what was placed is kept");
     labels.reset();
     check(labels.stacking().order.empty() && labels.stacking().pairs.empty(), "a stage load forgets it");
+}
+
+// The AFK mark's rule against the tag's, for every mode, own tag switch, this
+// machine's window, player and state: online only, the player away and alive;
+// off with the name tags, not with the own tag's switch; an open window here
+// hides every tag and the others' marks, not the own one.
+void away_rule() {
+    for (const auto mode : {LabelMode::automatic, LabelMode::all, LabelMode::off})
+        for (const bool own_switch : {true, false})
+            for (const bool online : {true, false})
+                for (const bool window : {false, true})
+                    for (const bool own : {true, false})
+                        for (const bool away : {true, false}) {
+                            const LabelRule rule{mode, own_switch, online, window};
+                            auto tag = label(0, {});
+                            tag.own = own;
+                            tag.away = away;
+                            const std::string at = std::string(label_mode_name(mode)) + (own_switch ? ", own on" : ", own off") +
+                                                   (online ? ", online" : ", offline") + (window ? ", window" : "") + (own ? ", the own player" : ", another") +
+                                                   (away ? ", away" : "");
+                            check(mark_shown(rule, tag) == (online && mode != LabelMode::off && away && (own || !window)), at + ": the mark");
+                            check(tag_shown(rule, tag, 2) == (!window && label_visible(rule, own, 2)), at + ": the tag, away or not");
+                            // Defeated: neither; a capsule: its name, never the mark.
+                            tag.hp = 0;
+                            check(!mark_shown(rule, tag) && !tag_shown(rule, tag, 2), at + ", defeated: neither");
+                            tag.capsule = true;
+                            check(!mark_shown(rule, tag) && tag_shown(rule, tag, 2) == (!window && label_visible(rule, own, 2)), at + ", a capsule: its name alone");
+                            // A label of the mark alone (busy): never a tag.
+                            tag.capsule = false;
+                            tag.hp = 1;
+                            tag.mark_only = true;
+                            check(!tag_shown(rule, tag, 2), at + ", mark only: no tag");
+                            check(mark_shown(rule, tag) == (online && mode != LabelMode::off && away && (own || !window)), at + ", mark only: the mark");
+                        }
+    check(!parse_label_rule("all").window && !LabelRule{}.window, "no window unless somebody says so");
+}
+
+// Who carries the mark: the own player by set_own_away, a member of the own
+// instance by its slot, a player of another instance by its presence.
+void away_players() {
+    std::array<SlotMember, 4> members;
+    members[0] = {"Kim", 0, true};
+    members[1] = {"Robin", 2 | 8, true};
+    members[2] = {"", 0, true}; // its name not heard yet
+    const auto named = [&](int slot, const std::array<SlotMember, 4>* from) {
+        auto tag = label(std::uint64_t(slot), {});
+        tag.away = true;
+        name_slot_label(tag, slot, "aaaaaaaa", from);
+        return tag;
+    };
+    check(named(1, &members).away && named(1, &members).name == "Robin", "a member that is away");
+    check(named(2, &members).away && named(2, &members).name == "aaaaaaaa", "also before its name is known");
+    check(!named(3, &members).away && !named(1, nullptr).away, "one that is not; nobody offline and on LAN");
+
+    OverheadLabels labels;
+    check(!labels.own_away(), "not away by default");
+    auto own = label(0, {}), other = label(1, {});
+    own.own = true;
+    other.away = true;
+    labels.capture({own, other}, 2, "stagml11");
+    check(!labels.current()[0].away && labels.current()[1].away, "the own player not away, the other one is");
+    labels.set_own_away(true);
+    labels.reset();
+    check(labels.own_away(), "a stage load keeps it");
+    own.away = false; // (the slots' members know nothing of the own player)
+    labels.capture({own, label(1, {})}, 2, "stagml11");
+    check(labels.current()[0].away && !labels.current()[1].away, "the own player away, on the own label alone");
+    labels.set_own_away(false);
+    own.away = true;
+    labels.capture({own}, 1, "stagml11");
+    check(!labels.current()[0].away, "back: the relay's late word does not bring the own mark back");
+
+    // Players of other instances: a window open (busy) hides the tag, and the
+    // mark stays; busy alone has no label at all, but counts.
+    using Remote = OverheadLabels::RemotePlayer;
+    labels.set_remote_players({Remote{7, "Taiki", "stagml11", {}, 0, 12, 80, 100, 10, 20, false, 2, true}, Remote{8, "Kira", "stagml11", {}, 0, 12, 80, 100, 10, 20, true, 0, true},
+                               Remote{9, "Lee", "stagml11", {}, 0, 12, 80, 100, 10, 20, true, 0, false}, Remote{10, "Max", "stagml11", {}, 0, 12, 80, 100, 10, 20},
+                               Remote{11, "Kim", "dng101b1", {}, 0, 12, 80, 100, 10, 20, false, 0, true}});
+    labels.capture({own}, 1, "STAGML11");
+    const auto& now = labels.current();
+    check(now.size() == 4 && labels.players() == 5, "four labels, five players in the stage");
+    check(now[1].key == 0x100 + 7 && now[1].away && !now[1].mark_only, "away: the tag and the mark");
+    check(now[2].key == 0x100 + 8 && now[2].away && now[2].mark_only, "away with a window open: the mark alone");
+    check(now[3].key == 0x100 + 10 && !now[3].away && !now[3].mark_only, "neither");
+    const LabelRule rule{LabelMode::automatic, true, true};
+    check(tag_shown(rule, now[1], 5) && mark_shown(rule, now[1]) && !tag_shown(rule, now[2], 5) && mark_shown(rule, now[2]) && tag_shown(rule, now[3], 5) &&
+              !mark_shown(rule, now[3]),
+          "and what shows of them");
+    // The mark goes with the player's presence.
+    labels.set_remote_players({});
+    labels.capture({own}, 1, "stagml11");
+    check(labels.current().size() == 1, "gone with the player");
+}
+
+// The mark's place: on top of the tag, which stays where it was; alone in the
+// tag's place; the other tags move up over it.
+void away_layout() {
+    const auto view = view_4x3();
+    auto size = [](const OverheadLabel& l) {
+        check(!l.mark_only, "a label of the mark alone is not asked for a tag's size");
+        return std::make_pair(80.0f, 30.0f);
+    };
+    const std::pair<float, float> mark{kAwayMarkWidth, kAwayMarkHeight};
+    const LabelRule online{LabelMode::automatic, true, true};
+    std::vector<OverheadLabel> tags = {label(0, {0, 0, 0}), label(0x101, {40, 0, 0})};
+    tags[0].own = true;
+    const auto before = layout_overhead_labels(tags, view, online, 2, size, mark);
+    check(before[0].tag && before[0].mark_height == 0.0f && before[1].mark_height == 0.0f && near(before[0].height, 30), "nobody away: no mark, no room for one");
+    tags[0].away = tags[1].away = true;
+    auto boxes = layout_overhead_labels(tags, view, online, 2, size, mark);
+    for (std::size_t i = 0; i < 2; ++i) {
+        check(boxes[i].shown && boxes[i].tag && boxes[i].mark_height == kAwayMarkHeight, "away: the tag and the mark");
+        check(near(boxes[i].y + boxes[i].mark_height, before[i].y) && near(boxes[i].y + boxes[i].height, before[i].y + before[i].height) &&
+                  near(boxes[i].x, before[i].x) && boxes[i].width == before[i].width && boxes[i].alpha == before[i].alpha,
+              "the tag stands where it stands without the mark");
+    }
+    check(!layout_overhead_labels(tags, view, online, 2, size)[0].mark_height, "no size for the mark: none");
+    // A tag narrower than the mark: the box takes the mark's width, centred.
+    const auto narrow = layout_overhead_labels(tags, view, online, 2, [](const OverheadLabel&) { return std::make_pair(10.0f, 30.0f); }, mark);
+    check(narrow[0].width == kAwayMarkWidth && near(narrow[0].x + narrow[0].width * 0.5f, narrow[0].anchor_x), "a narrow tag");
+    // The mark alone, right above the head: the own tag's switch off, a player
+    // with a window open; with a window open here the own one only.
+    boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, false, true}, 2, size, mark);
+    check(boxes[0].shown && !boxes[0].tag && boxes[0].width == kAwayMarkWidth && boxes[0].height == kAwayMarkHeight &&
+              near(boxes[0].y + boxes[0].height, boxes[0].anchor_y),
+          "My own name tag off: the own mark alone, at the head");
+    check(boxes[1].tag && boxes[1].mark_height > 0.0f, "the other's tag and mark");
+    tags[1].mark_only = true;
+    boxes = layout_overhead_labels(tags, view, online, 2, size, mark);
+    check(boxes[0].tag && boxes[1].shown && !boxes[1].tag && near(boxes[1].y + boxes[1].height, boxes[1].anchor_y), "a busy player's mark alone, at the head");
+    tags[1].away = false;
+    check(!layout_overhead_labels(tags, view, online, 2, size, mark)[1].shown, "back while busy: nothing");
+    tags[1].away = true;
+    tags[1].mark_only = false;
+    boxes = layout_overhead_labels(tags, view, {LabelMode::automatic, true, true, true}, 2, size, mark);
+    check(boxes[0].shown && !boxes[0].tag && boxes[0].mark_height > 0.0f && !boxes[1].shown, "a window open here: the own mark, nothing else");
+    boxes = layout_overhead_labels(tags, view, {LabelMode::off, true, true}, 2, size, mark);
+    check(!boxes[0].shown && !boxes[1].shown, "the name tags off: no mark either");
+    boxes = layout_overhead_labels(tags, view, {LabelMode::all}, 2, size, mark);
+    check(boxes[0].tag && boxes[1].tag && !boxes[0].mark_height && !boxes[1].mark_height, "offline and LAN: no mark");
+    tags[0].hp = tags[1].hp = 0;
+    tags[1].capsule = true;
+    boxes = layout_overhead_labels(tags, view, online, 2, size, mark);
+    check(!boxes[0].shown && boxes[1].tag && !boxes[1].mark_height, "defeated: none, and none over a capsule");
+    // As faint as its tag: far away, behind a wall.
+    tags = {label(0x101, {0, 0, 0})};
+    tags[0].away = tags[0].mark_only = true;
+    tags[0].occlusion = 1.0f;
+    check(near(layout_overhead_labels(tags, view, online, 1, size, mark)[0].alpha, 0.35f, 0.001f), "behind a wall the mark is faint too");
+    // Stacked: a tag or mark moves up over the mark of the player in front, the
+    // own one like everybody's, and back down when that player's mark goes.
+    tags = {label(0, {0, 0, 0}), label(0x101, {0, 0, 1}), label(0x102, {0, 0, -20})};
+    tags[0].own = tags[0].away = tags[1].away = true;
+    boxes = layout_overhead_labels(tags, view, online, 3, size, mark);
+    check(near(boxes[1].y + boxes[1].height, boxes[1].anchor_y), "the player in front keeps its place");
+    check(boxes[0].y + boxes[0].height + 2.0f <= boxes[1].y + 0.01f, "the own tag stands above the mark of the player in front");
+    check(boxes[2].y + boxes[2].height + 2.0f <= boxes[0].y + 0.01f, "and the tag of a player behind above the own mark");
+    tags[0].away = false;
+    const auto back = layout_overhead_labels(tags, view, online, 3, size, mark);
+    check(back[1].y == boxes[1].y && near(back[0].y, boxes[0].y + kAwayMarkHeight) && near(back[2].y, boxes[2].y + kAwayMarkHeight),
+          "no room kept for a mark that is gone");
+    // Two that stand about level while one or both are away: a sway changes
+    // neither their places nor their pair (LabelStacking).
+    for (const bool both : {false, true}) {
+        tags = {label(0, {0, 0, 0}), label(0x101, {0, 0, 0})};
+        tags[0].own = tags[0].away = true;
+        tags[1].away = tags[1].mark_only = both;
+        LabelStacking kept;
+        std::optional<bool> own_lower;
+        for (int i = 0; i < 48; ++i) {
+            tags[1].head.y = 0.5f * std::sin(float(i) * 3.14159265f / 8.0f);
+            boxes = layout_overhead_labels(tags, view, online, 2, size, mark, &kept);
+            check(boxes[0].y + boxes[0].height <= boxes[1].y || boxes[1].y + boxes[1].height <= boxes[0].y, "neither covers the other");
+            const bool lower = boxes[0].y > boxes[1].y;
+            check(!own_lower || *own_lower == lower, "swaying beside a player that is away: no tag changes places");
+            own_lower = lower;
+        }
+    }
+}
+
+// The letters: inside the box at every time, always one readable, all three
+// for a second, no jump but at a letter's new start, where it is not seen.
+void away_animation() {
+    constexpr int kSteps = 3000;
+    int all_readable = 0;
+    auto before = away_letters(-1.0 / 1000.0);
+    float highest[3]{}, lowest[3]{-1000, -1000, -1000};
+    for (int step = 0; step <= kSteps; ++step) {
+        const double at = kAwayPeriod * step / kSteps;
+        const auto letters = away_letters(at);
+        const std::string when = " at " + std::to_string(at);
+        check(letters[0].letter == 'z' && letters[1].letter == 'z' && letters[2].letter == 'Z', "zzZ" + when);
+        check(letters[0].size < letters[1].size && letters[1].size < letters[2].size, "each larger than the one before" + when);
+        int readable = 0;
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto& l = letters[i];
+            check(l.alpha >= 0.0f && l.alpha <= 1.0f, "an opacity" + when);
+            check(l.x - l.size * 0.5f >= -kAwayMarkWidth * 0.5f - 0.01f && l.x + l.size * 0.5f <= kAwayMarkWidth * 0.5f + 0.01f &&
+                      l.y + l.size * 0.5f <= 0.01f && l.y - l.size * 0.5f >= -kAwayMarkHeight - 0.01f,
+                  "inside the box" + when);
+            check(std::abs(l.alpha - before[i].alpha) < 0.02f, "fades, never blinks" + when);
+            if (l.alpha > 0.02f) check(l.x >= before[i].x - 0.001f && l.y <= before[i].y + 0.001f, "to the right and up while it is seen" + when);
+            readable += l.alpha >= 0.5f;
+            highest[i] = std::min(highest[i], l.y);
+            lowest[i] = std::max(lowest[i], l.y);
+        }
+        check(readable >= 1, "at least one letter readable" + when);
+        all_readable += readable == 3;
+        before = letters;
+    }
+    for (int i = 0; i < 3; ++i) check(lowest[i] - highest[i] > 3.0f, "each letter rises");
+    check(highest[0] > highest[1] && highest[1] > highest[2], "one above the other");
+    check(double(all_readable) / kSteps * kAwayPeriod > 0.95, "all three readable for about a second of the period");
+    // One after the other, over again every period, for any clock.
+    const auto first = away_letters(0.15 * kAwayPeriod);
+    check(first[0].alpha == 1.0f && first[1].alpha == 0.0f, "the first z before the second");
+    for (const double clock : {0.0, 1.0, 2.5, 1234567.0, -0.7})
+        for (std::size_t i = 0; i < 3; ++i) {
+            const auto a = away_letters(clock), b = away_letters(clock + 5 * kAwayPeriod);
+            check(near(a[i].alpha, b[i].alpha, 0.001f) && near(a[i].x, b[i].x, 0.001f) && near(a[i].y, b[i].y, 0.001f), "over again every period");
+        }
 }
 
 int main() {
@@ -724,6 +946,10 @@ int main() {
         occlusion();
         layout();
         stacking();
+        away_rule();
+        away_players();
+        away_layout();
+        away_animation();
         std::cout << checks << " name tag checks passed\n";
         return 0;
     } catch (const std::exception& error) {

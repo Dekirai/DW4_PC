@@ -694,15 +694,17 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // nothing new: the last picture stays until the loader draws.
     // Overhead name tags: where they stand on this picture and whether it
     // hides their players (its depth buffer, read right after the scene is
-    // drawn).
-    const LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    // drawn). A window of this member's own hides the tags and the others'
+    // AFK marks, not the own mark (tag_shown, mark_shown).
+    LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    tag_rule.window = OverheadLabels::window_open(engine);
     scene.tag_rule = tag_rule;
     auto& tags = scene.tags;
     auto& tag_view = scene.tag_view;
     auto& labels = view.labels;
     if (engine.presenting() || !renderer->draw_kept_picture(width, height)) {
         renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
-        if (tag_rule.mode != LabelMode::off && !OverheadLabels::hidden(engine)) {
+        if (tag_rule.mode != LabelMode::off && !OverheadLabels::hidden(engine, false)) {
             scene.tags_shown = true;
             tag_view.camera = camera;
             tag_view.widen = wide.width > screen.width && wide.height > 0 && screen.height > 0
@@ -730,8 +732,10 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                                 tag.head = remote_head(tag.feet, sample.species);
                             }
             view.traced_occlusion.clear();
-            // Every shown tag's probes read in one go (on OpenGL ES one pass
-            // and one read-back, GlRenderer::read_depths).
+            // Every shown tag's and mark's probes read in one go (on OpenGL ES
+            // one pass and one read-back, GlRenderer::read_depths). None with
+            // a window open: its panels may stand in the depth buffer, in
+            // front of the own mark, the only one that shows then.
             struct Probed {
                 std::size_t tag{}, first{};
                 std::vector<OcclusionProbe> probes;
@@ -740,7 +744,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             std::vector<std::array<int, 2>> pixels;
             for (std::size_t i = 0; i < tags.size(); ++i) {
                 const auto& tag = tags[i];
-                if ((tag.hp <= 0 && !tag.capsule) || !label_visible(tag_rule, tag.own, labels.players())) continue;
+                if (tag_rule.window || (!tag_shown(tag_rule, tag, labels.players()) && !mark_shown(tag_rule, tag))) continue;
                 auto probes = occlusion_probes(tag.head, tag_view);
                 const std::size_t first = pixels.size();
                 for (const auto& probe : probes) pixels.push_back({int(probe.x), height - 1 - int(probe.y)});
@@ -893,7 +897,8 @@ void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
     const float size = float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f;
     draw_overhead_labels(ImGui::GetBackgroundDrawList(), scene.tags, scene.tag_view, scene.tag_rule, view.labels.players(), std::max(size, 0.5f),
-                         view.settings.label_numbers, view.tag_font, &view.labels.stacking());
+                         view.settings.label_numbers, view.tag_font,
+                         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), &view.labels.stacking());
 }
 
 void render_ui() {

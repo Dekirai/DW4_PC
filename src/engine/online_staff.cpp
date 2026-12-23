@@ -6,7 +6,8 @@
 // results go into the slot's ring (the upload names the applied ids) and to
 // the client (take_staff_results, STAFF_DONE). Nothing here runs offline.
 //
-// Built: the queue, the staff-safe rule, ops 1-17 (give device validated as
+// Built: the queue, the staff-safe rule, op 18 (/spawn, its effect in
+// online_spawn.cpp), ops 1-17 (give device validated as
 // GameSystem::cheat_device, disk, key item; bits / bank / X-Data, level,
 // heal, card, form, drop, teleport; one-hit and God as a bit per slot, only
 // for a player alone (staff_alone_rule); skill, boost, device remove, HP /
@@ -78,7 +79,7 @@ StaffDone hub_teleport(Engine& engine, const StaffOp& op) {
 }
 
 const char* result_name(std::uint8_t result) {
-    static const char* names[] = {"?", "applied", "full", "invalid", "expired", "moved", "no_space", "not_alone", "gone"};
+    static const char* names[] = {"?", "applied", "full", "invalid", "expired", "moved", "no_space", "not_alone", "gone", "not_here"};
     return result < std::size(names) ? names[result] : "?";
 }
 
@@ -293,8 +294,11 @@ void Engine::apply_staff_ops() {
             finish_staff(op.slot, done_of(op, StaffResult::expired));
             continue;
         }
-        // (One-hit / God are flags: they need no player model.)
-        const bool model = presence && op.op != std::uint8_t(StaffOpKind::one_hit) && op.op != std::uint8_t(StaffOpKind::god);
+        // (One-hit / God are flags: they need no player model. Nor do
+        // /spawn's list and clear: a fallen admin can still clear.)
+        const bool model = presence && op.op != std::uint8_t(StaffOpKind::one_hit) && op.op != std::uint8_t(StaffOpKind::god) &&
+                           !(op.op == std::uint8_t(StaffOpKind::spawn) &&
+                             (op.c == std::int32_t(StaffSpawnMode::clear) || op.c == std::int32_t(StaffSpawnMode::list)));
         if (!(blocked & bit(op.slot)) && (off || staff_safe(op.slot, model)) && !staff_op_waits(op)) {
             pending.erase(pending.begin() + std::ptrdiff_t(i));
             finish_staff(op.slot, run_staff_op(op));
@@ -336,6 +340,8 @@ bool Engine::staff_op_waits(const StaffOp& op) const {
         return target >= 0 && target <= 3 && target != op.slot && (online_.present & bit(target)) && !(online_.leaving & bit(target)) &&
                !join_spawn_ready(target);
     }
+    case StaffOpKind::spawn:
+        return op.c == std::int32_t(StaffSpawnMode::spawn) && !join_spawn_ready(op.slot);
     default:
         return false;
     }
@@ -596,6 +602,8 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         player.disk_count(op.a) = op.b;
         return done_of(op, StaffResult::applied, StaffWhere::none, op.b);
     }
+    case StaffOpKind::spawn:
+        return run_spawn_op(op);
     default:
         return done_of(op, StaffResult::invalid);
     }

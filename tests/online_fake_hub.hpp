@@ -169,7 +169,7 @@ public:
     dw4::engine::StoryValues story_values() const override { return story; }
     PresenceFacts presence(int slot) const override {
         PresenceFacts f;
-        f.in_stage = !pending_;
+        f.in_stage = !pending_ && !figure_gone;
         f.x = figure_x ? *figure_x : figure_walk ? float(frame_) * *figure_walk : float(state_ & 0xFF);
         f.z = float(slot);
         f.level = 3;
@@ -184,12 +184,13 @@ public:
     // PRESENCE2's figure facts (round 60); figure_x holds the figure still,
     // figure_walk moves it this far every step (else it follows the state, a
     // new place every step); figure_hidden: the model is not shown (a
-    // scene); figure_hp: HP other than the maximum (a script may raise it
+    // scene); figure_gone: no figure in the stage (a defeated player's
+    // capsule); figure_hp: HP other than the maximum (a script may raise it
     // above).
     std::optional<float> figure_x, figure_walk;
     std::optional<int> figure_hp;
     std::string figure_clip = "waitD";
-    bool figure_busy = false, figure_hidden = false;
+    bool figure_busy = false, figure_hidden = false, figure_gone = false;
     // A departure the stage announces (Engine::take_heading: its NEXTSTAGE
     // is due after a scene; a test sets it, the next step reports it).
     std::optional<HeadingInfo> heading;

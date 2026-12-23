@@ -49,7 +49,7 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp
-  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp
+  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp src/engine/online_spawn.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
 # "Determinism across platforms"): its own line, so branches that add engine
@@ -243,7 +243,8 @@ if(BUILD_TESTING)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
-  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
+  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/map_floor.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_map_markers_tests PRIVATE src/game)
   target_link_libraries(dw4_map_markers_tests PRIVATE dw4_engine)
   add_test(NAME map_markers COMMAND dw4_map_markers_tests "${DW4_TEST_DATA}")
@@ -268,10 +269,21 @@ if(BUILD_TESTING)
   add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
   target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
   add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
+  # The staff command /spawn (op 18): its monster list against data/online/spawn_monsters.txt and the numbers of the op;
+  # with the game data the refusals, the mark, the reward, two engines side by side and every monster of every stage.
+  add_executable(dw4_online_spawn_tests tests/online_spawn_tests.cpp)
+  target_link_libraries(dw4_online_spawn_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
   # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)
   add_test(NAME online_event COMMAND dw4_online_event_tests "${DW4_TEST_DATA}")
+  # The extra weapon of a boss during an online event: its table, and with the game data every row on every
+  # difficulty in its own stage (about 60 stage loads; a second argument plays only the stages of that name).
+  add_executable(dw4_online_boss_tests tests/online_boss_tests.cpp)
+  target_link_libraries(dw4_online_boss_tests PRIVATE dw4_engine)
+  add_test(NAME online_boss COMMAND dw4_online_boss_tests "${DW4_TEST_DATA}")
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
@@ -428,7 +440,7 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
   # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)
@@ -541,6 +553,12 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The AFK mark's clock (idle_tracker.hpp): what counts as input, from made-up SDL events and controller
+    # states (no device, no window), its dead zone against gamepad_input's.
+    add_executable(dw4_idle_tracker_tests tests/idle_tracker_tests.cpp src/game/idle_tracker.cpp src/game/controls.cpp
+      src/game/settings.cpp src/game/graphics_options.cpp)
+    target_link_libraries(dw4_idle_tracker_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME idle_tracker COMMAND dw4_idle_tracker_tests)
     # The PAL import's host side (pal_import_job.cpp, docs/L10N_PS2.md 8): a UTF-8 path with an umlaut opens
     # through SDL, a folder is named, the outcome's sentence (no disc needed).
     add_executable(dw4_pal_import_job_tests tests/pal_import_job_tests.cpp src/game/pal_import_job.cpp)

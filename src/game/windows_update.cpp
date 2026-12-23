@@ -276,18 +276,44 @@ std::array<std::uint32_t, 5> image_id(const fs::path& root) {
             info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
 }
 
-void install(const fs::path& root, const std::string& release, const Files& files) {
+// One swap at a time: two running copies of the game may quit together.
+// Windows lets go of the file and removes it even when the game is killed.
+// One left over by a power loss is opened again, so it never blocks.
+using SwapLock = std::unique_ptr<void, decltype(&CloseHandle)>;
+
+SwapLock lock_swap(const fs::path& updates) {
+    HANDLE file = CreateFileW((updates / "update.lock").c_str(), GENERIC_WRITE | DELETE, 0, nullptr, OPEN_ALWAYS,
+                              FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    require(file != INVALID_HANDLE_VALUE, kInstallError);
+    return SwapLock(file, CloseHandle);
+}
+
+// The folder of this version can be there already: the player went back to
+// it after an update, or a swap was cut off. It may hold the only copy of a
+// player's own file, so never reuse, change or delete it. Take a free name:
+// previous-0.2.9, then previous-0.2.9-2, previous-0.2.9-3 and so on.
+fs::path backup_folder(const fs::path& updates, const std::string& release) {
+    const auto name = "previous-" + release;
+    for (int n = 1; n < 1000; ++n) {
+        const auto folder = updates / (n == 1 ? name : name + "-" + std::to_string(n));
+        if (CreateDirectoryW(folder.c_str(), nullptr)) return folder;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) break;
+    }
+    throw std::runtime_error(kInstallError);
+}
+
+void install(const fs::path& root, const std::string& release, const std::array<std::uint32_t, 5>& image, const Files& files) {
     version(release);
     const auto updates = root / ".dw4-update";
-    const auto backup = updates / ("previous-" + release);
+    directory(updates);
+    const auto lock = lock_swap(updates);
+    // Under the lock: another copy may have finished its update just now.
+    require(image_id(root) == image, kInstallError);
+    const auto backup = backup_folder(updates, release);
     std::vector<Replacement> moves;
     for (const auto& [name, contents] : files) {
         moves.push_back({root / name, backup / name, backup / (std::to_string(moves.size()) + ".tmp")});
     }
-    directory(updates);
-    // Exclusive to this source version. Also prevents two running copies
-    // of the old game from overwriting one another's update or backup.
-    require(CreateDirectoryW(backup.c_str(), nullptr), kInstallError);
     try {
         for (const auto* folder : {"licenses", "docs", "tools", "lang", "lang/de"}) {
             directory(root / folder);
@@ -403,8 +429,7 @@ void WindowsUpdater::finish(bool apply) {
     }
     if (apply && !files_.empty()) {
         try {
-            require(image_id(root_) == image_, kInstallError);
-            install(root_, release_, files_);
+            install(root_, release_, image_, files_);
             report("Update installed.");
         } catch (...) {
             report(kInstallError);
