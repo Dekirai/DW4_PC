@@ -339,7 +339,7 @@ struct Rig {
     }
     void watch() {
         ++totals.steps;
-        const char now = !row ? 'n' : row->settled ? 's' : 'u';
+        const char now = state(row);
         if (trail.empty() || trail.back() != now) trail += now;
         if (row) contract(*row);
         if (!row) {
@@ -440,10 +440,16 @@ struct Rig {
     }
 
     // --- expectations at rest (nothing without questions) --------------------
+    // (From the answer that stands there: the first step after it may already
+    // be a "not settled" one.)
     void mark() {
         trail.clear();
         named.clear();
+        if (!watching || !calls) return;
+        trail = state(row);
+        if (row && row->settled) named.push_back(key(row->weapon));
     }
+    static char state(const std::optional<Row>& r) { return !r ? 'n' : r->settled ? 's' : 'u'; }
     void went(std::initializer_list<std::string_view> ways, const std::string& what) {
         if (!calls) return;
         std::string wanted;
