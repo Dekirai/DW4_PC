@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 project(DW4_PC VERSION 0.54.0 LANGUAGES C CXX)
+# The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
+# The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
+# tag on GitHub. scripts/release.ps1 reads both lines.
+set(DW4_PC_RELEASE "0.2.10")
+if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+  message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -99,15 +106,15 @@ endif()
 # with If-Match, the automatic saves; the cloud backup of the local save.
 target_sources(dw4_online PRIVATE src/game/online/character.cpp src/game/online/cloud_save.cpp)
 # The SPKI pins of the DW4Online server's certificate (docs/SEAMLESS.md 10,
-# server/DW4Online/deploy/DEPLOY.md 6.1), a build step: never a key in the
+# docs/DEVELOPMENT.md "Release builds and the server pins"), a build step: never a key in the
 # repository. DW4_ONLINE_PINS="<in use>,<spare>" or, when it is empty, the
 # pins in DW4_ONLINE_PINS_FILE (default local/online_pins.txt, gitignored;
 # deploy/print-pins.ps1 -Out writes it: one pin per line, # comments). A pin
 # is the base64 SHA-256 of the certificate's SubjectPublicKeyInfo (44
 # characters). Without pins the client refuses the server (fail closed);
 # DW4_ONLINE_REQUIRE_PINS=ON makes that a configure error (release packages).
-set(DW4_ONLINE_PINS "" CACHE STRING "SPKI pins of the DW4Online server: in use[,spare] (DEPLOY.md 6.1)")
-set(DW4_ONLINE_PINS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/local/online_pins.txt" CACHE FILEPATH "SPKI pins of the DW4Online server, one per line (DEPLOY.md 6.1)")
+set(DW4_ONLINE_PINS "" CACHE STRING "SPKI pins of the DW4Online server: in use[,spare] (docs/DEVELOPMENT.md)")
+set(DW4_ONLINE_PINS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/local/online_pins.txt" CACHE FILEPATH "SPKI pins of the DW4Online server, one per line (docs/DEVELOPMENT.md)")
 option(DW4_ONLINE_REQUIRE_PINS "Fail the configure step without DW4Online server pins (release packages)" OFF)
 set(DW4_PIN_LIST "")
 set(dw4_pins_source "DW4_ONLINE_PINS")
@@ -150,9 +157,9 @@ if(dw4_pin_count GREATER 0)
   endif()
   message(STATUS "DW4Online server pins: ${dw4_pin_count} (${dw4_pins_source})")
 elseif(DW4_ONLINE_REQUIRE_PINS)
-  message(FATAL_ERROR "DW4Online server pins missing: set DW4_ONLINE_PINS or write ${DW4_ONLINE_PINS_FILE} (server/DW4Online/deploy/DEPLOY.md 6.1)")
+  message(FATAL_ERROR "DW4Online server pins missing: set DW4_ONLINE_PINS or write ${DW4_ONLINE_PINS_FILE} (docs/DEVELOPMENT.md, Release builds and the server pins)")
 else()
-  message(STATUS "DW4Online server pins: none (the online client refuses the server until they are set, DEPLOY.md 6.1)")
+  message(STATUS "DW4Online server pins: none (the online client refuses the server until they are set, docs/DEVELOPMENT.md)")
 endif()
 string(REPLACE ";" "," DW4_PINS_JOINED "${DW4_PIN_LIST}")
 
@@ -291,12 +298,13 @@ if(BUILD_TESTING)
   add_executable(dw4_loot_box_tests tests/loot_box_tests.cpp)
   target_link_libraries(dw4_loot_box_tests PRIVATE dw4_engine)
   add_test(NAME loot_box COMMAND dw4_loot_box_tests "${DW4_TEST_DATA}")
-  # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
+  # The online test driver's script language (src/game/online_script.hpp). The scenario scripts themselves live with the
+  # online server's tests: with their folder in DW4_ONLINE_SCENARIOS the test loads every one of them too.
+  set(DW4_ONLINE_SCENARIOS "" CACHE PATH "Folder of the online test scenarios (empty: the script language alone)")
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
   target_link_libraries(dw4_online_script_tests PRIVATE dw4_engine)
-  target_compile_definitions(dw4_online_script_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-  add_test(NAME online_script COMMAND dw4_online_script_tests)
+  add_test(NAME online_script COMMAND dw4_online_script_tests "${DW4_ONLINE_SCENARIOS}")
   add_executable(dw4_achievements_tests tests/achievements_tests.cpp src/game/achievements.cpp)
   target_include_directories(dw4_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_achievements_tests PRIVATE dw4_engine)
@@ -411,15 +419,7 @@ if(DW4_BUILD_APP)
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
-  # Release tags use the server package number, not the game's network version.
-  # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)
-  set(release_props "${CMAKE_CURRENT_SOURCE_DIR}/cmake/release.props")
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${release_props}")
-  file(STRINGS "${release_props}" release_line REGEX "<Version>")
-  if(NOT release_line MATCHES "<Version>([0-9]+[.][0-9]+[.][0-9]+([.][0-9]+)?)</Version>")
-    message(FATAL_ERROR "No DW4_PC release number in ${release_props}")
-  endif()
-  target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${CMAKE_MATCH_1}")
+  target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)
     target_sources(dw4_game PRIVATE src/game/windows_update.cpp)
     if(BUILD_TESTING)

@@ -14,7 +14,7 @@ the shipped form (scripts/lang_rules.ps1: no English column, no notes, the commi
 official text), no PDB; no file names the build machine's profile folder ("Users/" or "Users\", ASCII or UTF-16) or a
 PDB path; DW4_PC.exe is a Windows (GUI) program and needs no C++ runtime DLL.
 
--Version names the release (release numbers follow the server, for example 0.2.1); the game's own version, CMake's
+-Version names the release (DW4_PC_RELEASE in CMakeLists.txt, for example 0.3.0); the game's own version, CMake's
 project version, is not changed. Player packages need the server's certificate pins (DW4_ONLINE_REQUIRE_PINS=ON):
 -CMakeArgs "-DDW4_ONLINE_PINS=<in use>,<spare>", else -PinsFile, else local/online_pins.txt. Every run passes both pin
 variables (CMake cache variables: a value of an earlier run in the same -BuildDirectory never stays), and a content rule

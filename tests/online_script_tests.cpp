@@ -1,7 +1,8 @@
 // The online test driver's script language (src/game/online_script.hpp): steps,
 // "until" groups joined by "or", "fail" conditions, log lines, unknown names;
-// and every scenario script of tools/online_test loads (its actions and
-// conditions are known to the driver).
+// and, with the folder of the online server's test scenarios as the argument,
+// that every scenario script loads (its actions and conditions are known to
+// the driver).
 #include "online_script.hpp"
 
 #include <filesystem>
@@ -135,8 +136,7 @@ void type_keys() {
     check(OnlineScript::type_frames("") == 1 + e && OnlineScript::type_key("", 1 + e).enter, "an empty line: the key and Enter");
 }
 
-void scenario_scripts() {
-    const std::filesystem::path root = std::filesystem::path(DW4_SOURCE_DIR) / "tools" / "online_test" / "scenarios";
+void scenario_scripts(const std::filesystem::path& root) {
     int scripts = 0;
     for (const auto& dir : std::filesystem::directory_iterator(root)) {
         if (!dir.is_directory()) continue;
@@ -154,12 +154,13 @@ void scenario_scripts() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         parse_steps();
         unknown_names();
         type_keys();
-        scenario_scripts();
+        if (argc > 1 && *argv[1]) scenario_scripts(argv[1]);
+        else std::cout << "no scenario folder: the script language alone\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;
