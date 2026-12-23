@@ -316,12 +316,80 @@ void counters_batches() {
           "the refusal goes to the log only");
 }
 
+// A boss does not wait for the minute: the server judges it (somebody else's
+// game, a group of four) by where the player is when the counters arrive.
+void boss_batches() {
+    OnlineAchievementConfig config;
+    config.stats_interval = 60;
+    config.room_interval = 0;
+    Harness h(config);
+    h.sync->pass(0);
+    auto step = room_step(0, false);
+    const PortEvent kill[] = {{Kind::enemy_defeated, 0, 1, 0, "e_goburi"}};
+    const auto boss = [&](const char* name, double now) {
+        const PortEvent events[] = {{Kind::boss_defeated, -1, 0, 0, name}};
+        h.sync->observe(step, events, AchievementGate::open, false, 1, now);
+    };
+    const auto batches = [&](double now) {
+        h.sync->pass(now);
+        return h.take("/stats");
+    };
+    const char* taken = R"({"totals":{},"unlocked":[]})";
+
+    h.sync->observe(step, kill, AchievementGate::open, false, 1, 5);
+    check(batches(19).empty(), "a kill waits for the minute");
+    boss("blosso", 20);
+    auto stats = batches(20);
+    check(stats.size() == 1 && body(stats[0])["deltas"]["bosses_defeated"].i64() == 1 && body(stats[0])["deltas"]["enemies_defeated"].i64() == 1,
+          "a boss goes out in the same pass, with what waited");
+    h.reply(stats[0].id, 200, taken);
+    // The player is elsewhere when the next batch is due: it carries no boss.
+    h.sync->observe(step, kill, AchievementGate::open, false, 1, 30);
+    check(batches(79).empty(), "the next minute begins with the boss's batch");
+    stats = batches(80);
+    check(stats.size() == 1 && !body(stats[0])["deltas"].find("bosses_defeated"), "the boss is told once");
+
+    // A boss while a batch is open: right after its answer.
+    boss("mammos", 81);
+    check(batches(81).empty() && batches(85).empty(), "one batch at a time");
+    h.reply(stats[0].id, 200, taken);
+    stats = batches(86);
+    check(stats.size() == 1 && body(stats[0])["deltas"]["bosses_defeated"].i64() == 1 && !body(stats[0])["deltas"].find("enemies_defeated"),
+          "the second boss after the answer");
+
+    // No answer: again after 10 s, then 20 s; once taken, the minute counts again.
+    h.reply(stats[0].id, 0, "");
+    check(batches(87).empty() && batches(96).empty(), "not at once");
+    stats = batches(97);
+    check(stats.size() == 1 && body(stats[0])["deltas"]["bosses_defeated"].i64() == 1, "a lost boss after 10 s");
+    h.reply(stats[0].id, 503, "");
+    check(batches(98).empty() && batches(117).empty(), "the second wait is longer");
+    stats = batches(118);
+    check(stats.size() == 1, "after 20 s");
+    h.reply(stats[0].id, 200, taken);
+    h.sync->observe(step, kill, AchievementGate::open, false, 1, 119);
+    check(batches(177).empty(), "taken");
+    stats = batches(178);
+    check(stats.size() == 1, "a minute later");
+    h.reply(stats[0].id, 0, "");
+    check(batches(179).empty() && batches(237).empty() && batches(238).size() == 1, "without a boss an unanswered batch waits the minute");
+    check(h.sync->tracker().profile().stat("sent.bosses_defeated") == 2, "both bosses arrived");
+
+    // A boss that does not count sends nothing.
+    Harness closed(config);
+    closed.sync->pass(0);
+    const PortEvent daemon[] = {{Kind::boss_defeated, -1, 0, 0, "devl3"}};
+    closed.sync->observe(step, daemon, AchievementGate::cheats, false, 1, 1);
+    closed.sync->pass(1);
+    check(closed.take("/stats").empty(), "cheats: no batch");
+}
+
 // The server's answers to the counters: what only it counts gets a notice
 // here, everything else has the local tracker's; what it added for earlier
 // deeds is a number.
 void server_unlocks() {
     const auto got = api::parse_server_unlocks({200, R"({"totals":{},"unlocked":["daily_1",7,"kills_100"],"caughtUp":12})", {}, false, {}});
-    check(got.codes == std::vector<std::string>{"daily_1", "kills_100"} && got.caught_up == 12, "codes and the number");
+    check(got.codes == std::vector<std::string>{"daily_1", "kills_100"} && got.caught_up == 12 && got.ruleset.empty(), "codes and the number");
     const auto older = api::parse_server_unlocks({200, R"({"totals":{},"unlocked":[]})", {}, false, {}});
     check(older.codes.empty() && older.caught_up == 0, "an older server names no number");
     check(api::parse_server_unlocks({200, R"({"caughtUp":-4})", {}, false, {}}).caught_up == 0 &&
@@ -357,6 +425,10 @@ void server_unlocks() {
     notices = batch(R"({"totals":{},"unlocked":["daily_30","weekly_10","friend_1","trade_1"],"caughtUp":3})");
     check(notices.size() == 1 && notices[0].text.rfind("4 online achievements unlocked.", 0) == 0 && notices[0].toast, "four at once: one notice");
     check(h.sync->take_caught_up() == 3, "beside the names");
+    notices = batch(R"({"totals":{},"unlocked":["trade_1"],"caughtUp":0,"ruleset":"randomizer"})");
+    check(notices.size() == 1 && notices[0].text == "Online achievement: Fair Trade (randomizer)", "a randomizer instance's own list");
+    notices = batch(R"({"totals":{},"unlocked":["friend_1"],"caughtUp":0,"ruleset":"standard"})");
+    check(notices.size() == 1 && notices[0].text == "Online achievement: First Contact", "the standard list needs no mark");
 }
 
 void retries_and_pending() {
@@ -432,6 +504,7 @@ int main() {
         events_only_for_this_slot();
         owner_and_evidence();
         counters_batches();
+        boss_batches();
         server_unlocks();
         retries_and_pending();
         std::cout << checks << " online achievement checks passed\n";

@@ -68,9 +68,12 @@ std::optional<UnlockAnswer> parse_unlock(const HttpResponse& response);
 // uploaded online character (PUT /online-character): the codes that became
 // true just now ("unlocked"), and how many more the account already held
 // before they existed ("caughtUp", a number only; none from an older server).
+// `ruleset`: the list the counters' unlocks went to ("standard", "randomizer";
+// empty in a character's answer, whose codes the local notices tell).
 struct ServerUnlocks {
     std::vector<std::string> codes;
     int caught_up = 0;
+    std::string ruleset;
 };
 ServerUnlocks parse_server_unlocks(const HttpResponse& response);
 

@@ -89,6 +89,7 @@ ServerUnlocks parse_server_unlocks(const HttpResponse& response) {
         if (const auto code = item.str()) out.codes.push_back(*code);
     }
     out.caught_up = int(std::clamp<std::int64_t>((*v)["caughtUp"].i64().value_or(0), 0, 1000));
+    out.ruleset = (*v)["ruleset"].str().value_or("");
     return out;
 }
 
