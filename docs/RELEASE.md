@@ -151,7 +151,11 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    (`-WithoutServerCheck`: nothing in this repository can tell whether the
    server speaks the release's online protocol. A real run started on its own
    therefore stops without this switch; whoever gives it has compared the
-   protocols by hand, "The protocol change" below.)
+   protocols by hand, "The protocol change" below. A release made together with
+   the server is started by the server's own release command instead. That one
+   makes a dry run with `-PlanFile`, compares the two sides, and names the
+   commit it compared in the environment variable `DW4_PAIRED_COMMIT`: the real
+   run begins only for exactly that commit. A dry run needs neither.)
 
    (`sh scripts/release.sh -DryRun` in Git Bash.)
 
@@ -165,7 +169,9 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    `dist/release/<previous release>/`, which git ignores, and pass
    `-CompareWith` the previous zip). The
    preflight's *previous release* check fails without a manifest, with one of
-   a test run and with one that is older than the last published release.
+   a test run, with one that is older than the last published release and with
+   one that is not a game release's (`format` `dw4pc-release/3`; the releases up
+   to 0.2.10 wrote `/2`, which is read, too).
    Which release that is, it reads from the notes in `docs/changelog/`: the
    newest below this one whose second line is not `NEVER RELEASED: `. A signed
    draft that never goes out gets that mark and a place in the script's
@@ -263,7 +269,11 @@ real run):
   (`MAJOR*10000000 + MINOR*10000 + PATCH*100 + BUILD`, `-Build N` for a
   rebuild), the release number (`DW4_PC_RELEASE`) is `x.y.z` and its tag stands
   on no other commit, the online and LAN protocols;
-- the commit holds the game only: no `server/` folder;
+- the commit and its history hold the game only: no file under `server/` or
+  `tools/online_test/`;
+- the comparison with the server (section 2 step 2): `DW4_PAIRED_COMMIT` names
+  this commit, or `-WithoutServerCheck` was given (a dry run and a `-TestSign`
+  run pass without either and say so);
 - signing: `android/release_certificate.txt` holds the release key's
   certificate digest (not a refused one), the keystore exists outside the
   repository and its worktrees and is neither `%USERPROFILE%\.android\*` (the
@@ -490,7 +500,7 @@ line, the online client's version). The changelog may name both.
 | `-DryRun` | Preflight and plan only (no password asked, the key never opened) |
 | `-TestSign` | Sign with the debug key, outputs marked TEST (section 4) |
 | `-WithoutServerCheck` | A real run without a comparison with the server (section 2 step 2) |
-| `-PlanFile FILE` | Writes the preflight's values (release, versions, protocols, commit) as JSON when every check passed, with `-DryRun` too |
+| `-PlanFile FILE` | Writes the preflight's values as JSON (`dw4pc-plan/1`: release, game version, TEST or not, build number, protocols, commit, checkout, output folder) when every check passed, with `-DryRun` too; an older file of that name is removed when one fails |
 | `-Keystore`, `-KeyAlias`, `-KeystorePasswordEnv` | The release key (default `%USERPROFILE%\.dw4-signing\dw4pc-release.p12` or `$env:DW4_RELEASE_KEYSTORE`, alias `dw4pc`, the password asked for) |
 | `-ShowCertificate` | Print the keystore's certificate line for `android/release_certificate.txt` |
 | `-Build N` | The versionCode's BUILD (a rebuild of the same game version: the folder `<release>-b<N>`, the APK `...-build<N>-...`) |
