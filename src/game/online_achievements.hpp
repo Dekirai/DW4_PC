@@ -33,6 +33,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4::game {
@@ -86,8 +87,19 @@ public:
     void flush(double now, double seconds);
     bool save();
 
-    // Lines for the player and the test traces ("Online achievement: <title>", refusals).
-    std::vector<std::string> take_notices();
+    // Lines for the log, and with `toast` for the player too: an event the
+    // server took ("Online achievement: <title>") and the entries only it can
+    // count (AchievementOnline::online_only), from its answers to the counter
+    // batches. Every other unlock has the local tracker's notice already; a
+    // refusal is only logged.
+    struct Notice {
+        std::string text;
+        bool toast = false;
+    };
+    std::vector<Notice> take_notices();
+    // How many achievements the server added since the last call for what the
+    // account had done before they existed.
+    int take_caught_up() { return std::exchange(caught_up_, 0); }
     const AchievementTracker& tracker() const { return tracker_; }
     struct Pending {
         std::string code;
@@ -123,7 +135,8 @@ private:
     std::optional<std::uint64_t> room_in_flight_;
     double next_stats_ = 0, next_room_ = 0, next_save_ = 0;
     bool started_ = false;
-    std::vector<std::string> notices_;
+    std::vector<Notice> notices_;
+    int caught_up_ = 0;
 };
 
 } // namespace dw4::game

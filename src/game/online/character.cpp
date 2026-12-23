@@ -1,5 +1,6 @@
 #include "character.hpp"
 
+#include "achievement_api.hpp"
 #include "api.hpp"
 #include "cloud_save.hpp"
 #include "json.hpp"
@@ -857,6 +858,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         resend_ = false; // (the server holds flying_ now: a newer save goes on this revision)
         unsettled_ = false;
         ++uploads_;
+        caught_up_ += achievements::parse_server_unlocks(response).caught_up;
         last_problem_.clear();
         races_ = 0;
         // GM4b: the server holds the named ops from this revision on (their consumed revision): no later upload names them.

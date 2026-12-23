@@ -1,5 +1,7 @@
 #include "online_achievements.hpp"
 
+#include "achievement_view.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -128,8 +130,17 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
         if (outcome == api::Outcome::retry) return; // the next batch carries these too
         // Taken, or refused for good (implausible, unranked): either way the server will not count them again.
         for (const auto& [key, value] : stats_sending_) tracker_.profile().stats[std::string(kSentPrefix) + key] = value;
-        if (outcome == api::Outcome::refused)
-            notices_.push_back("Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")");
+        if (outcome == api::Outcome::refused) {
+            notices_.push_back({"Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")"});
+            return;
+        }
+        const auto unlocks = api::parse_server_unlocks(response);
+        caught_up_ += unlocks.caught_up;
+        std::vector<std::string> titles; // (only what no local notice tells)
+        for (const auto& code : unlocks.codes)
+            if (const auto* online = find_achievement_online(code); online && online->online_only)
+                if (const auto* def = find_achievement(code)) titles.push_back(def->title);
+        for (auto& line : online_achievement_notices(titles)) notices_.push_back({std::move(line), true});
         return;
     }
     const auto found = unlocks_in_flight_.find(id);
@@ -141,11 +152,11 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
     switch (outcome) {
     case api::Outcome::done:
         if (const auto a = api::parse_unlock(response); a && a->newly_unlocked)
-            notices_.push_back("Online achievement: " + title + (a->ruleset == "randomizer" ? " (randomizer)" : ""));
+            notices_.push_back({"Online achievement: " + title + (a->ruleset == "randomizer" ? " (randomizer)" : ""), true});
         break;
     case api::Outcome::refused:
-        notices_.push_back("Online achievement " + p.code + " refused: " + api::problem_code(response) + " (HTTP " +
-                           std::to_string(response.status) + ")");
+        notices_.push_back({"Online achievement " + p.code + " refused: " + api::problem_code(response) + " (HTTP " +
+                            std::to_string(response.status) + ")"});
         break;
     case api::Outcome::retry:
         ++p.attempts;
@@ -259,8 +270,8 @@ bool OnlineAchievements::save_pending() const {
     return !error;
 }
 
-std::vector<std::string> OnlineAchievements::take_notices() {
-    std::vector<std::string> out;
+std::vector<OnlineAchievements::Notice> OnlineAchievements::take_notices() {
+    std::vector<Notice> out;
     out.swap(notices_);
     return out;
 }

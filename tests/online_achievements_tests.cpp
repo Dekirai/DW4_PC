@@ -177,7 +177,7 @@ void events_only_for_this_slot() {
     h.reply(posts[0].id, 200, R"({"code":"online_join","ruleset":"standard","newlyUnlocked":true})");
     h.sync->pass(3);
     const auto notices = h.sync->take_notices();
-    check(notices.size() == 1 && notices[0] == "Online achievement: Connected", "a notice for the new unlock");
+    check(notices.size() == 1 && notices[0].text == "Online achievement: Connected" && notices[0].toast, "a notice for the new unlock");
 
     // A boss: was there (the guest gets the boss and the clear, not the owner's challenges).
     const PortEvent daemon[] = {{Kind::boss_defeated, -1, 0, 0, "devl3"}, {Kind::story_flag, -1, 406, 1, {}}};
@@ -220,7 +220,8 @@ void owner_and_evidence() {
     }
     // (All went out by now: collect from the notices instead of the requests.)
     const auto notices = h.sync->take_notices();
-    std::set<std::string> seen(notices.begin(), notices.end());
+    std::set<std::string> seen;
+    for (const auto& notice : notices) seen.insert(notice.text);
     for (const char* title : {"Online achievement: Digital World Saved", "Online achievement: Speed Demon", "Online achievement: Never Fallen",
                               "Online achievement: Rookie Pride", "Online achievement: Swift Tamer"})
         check(seen.count(title), std::string("the owner: ") + title);
@@ -311,7 +312,51 @@ void counters_batches() {
     h.sync->pass(243);
     check(h.sync->tracker().profile().stat("sent.enemies_defeated") == 32, "a refused batch is dropped");
     const auto notices = h.sync->take_notices();
-    check(!notices.empty() && notices.back().find("stats_implausible") != std::string::npos, "the refusal is told");
+    check(!notices.empty() && notices.back().text.find("stats_implausible") != std::string::npos && !notices.back().toast,
+          "the refusal goes to the log only");
+}
+
+// The server's answers to the counters: what only it counts gets a notice
+// here, everything else has the local tracker's; what it added for earlier
+// deeds is a number.
+void server_unlocks() {
+    const auto got = api::parse_server_unlocks({200, R"({"totals":{},"unlocked":["daily_1",7,"kills_100"],"caughtUp":12})", {}, false, {}});
+    check(got.codes == std::vector<std::string>{"daily_1", "kills_100"} && got.caught_up == 12, "codes and the number");
+    const auto older = api::parse_server_unlocks({200, R"({"totals":{},"unlocked":[]})", {}, false, {}});
+    check(older.codes.empty() && older.caught_up == 0, "an older server names no number");
+    check(api::parse_server_unlocks({200, R"({"caughtUp":-4})", {}, false, {}}).caught_up == 0 &&
+              api::parse_server_unlocks({200, R"({"caughtUp":99999999})", {}, false, {}}).caught_up == 1000,
+          "a number out of range is bounded");
+    check(api::parse_server_unlocks({422, R"({"caughtUp":3})", {}, false, {}}).caught_up == 0, "a refusal unlocks nothing");
+
+    OnlineAchievementConfig config;
+    config.stats_interval = 60;
+    config.room_interval = 0;
+    Harness h(config);
+    h.sync->pass(0);
+    auto step = room_step(0, false);
+    double now = 0;
+    const PortEvent kill[] = {{Kind::enemy_defeated, 0, 1, 0, "e_goburi"}};
+    const auto batch = [&](const std::string& answer) {
+        h.sync->observe(step, kill, AchievementGate::open, false, 1, now + 1);
+        h.take("/achievements/unlock");
+        now += 61;
+        h.sync->pass(now);
+        const auto stats = h.take("/stats");
+        check(stats.size() == 1, "a batch");
+        h.reply(stats[0].id, 200, answer);
+        h.sync->pass(now + 1);
+        return h.sync->take_notices();
+    };
+    auto notices = batch(R"({"totals":{},"unlocked":["daily_1","kills_100","no_such_code"],"caughtUp":0})");
+    check(notices.size() == 1 && notices[0].text == "Online achievement: Daily Routine" && notices[0].toast,
+          "the daily quest is told, the kills are the local tracker's");
+    check(h.sync->take_caught_up() == 0, "nothing from before");
+    notices = batch(R"({"totals":{},"unlocked":[],"caughtUp":12})");
+    check(notices.empty() && h.sync->take_caught_up() == 12 && h.sync->take_caught_up() == 0, "earlier deeds: a number, once");
+    notices = batch(R"({"totals":{},"unlocked":["daily_30","weekly_10","friend_1","trade_1"],"caughtUp":3})");
+    check(notices.size() == 1 && notices[0].text.rfind("4 online achievements unlocked.", 0) == 0 && notices[0].toast, "four at once: one notice");
+    check(h.sync->take_caught_up() == 3, "beside the names");
 }
 
 void retries_and_pending() {
@@ -354,7 +399,8 @@ void retries_and_pending() {
         pending += ".pending";
         check(!std::filesystem::exists(pending) && h.sync->pending().empty(), "a refusal is dropped, nothing left");
         const auto notices = h.sync->take_notices();
-        check(!notices.empty() && notices.back().find("requirement_not_met") != std::string::npos, "the refusal is told");
+        check(!notices.empty() && notices.back().text.find("requirement_not_met") != std::string::npos && !notices.back().toast,
+              "the refusal goes to the log only");
     }
     std::error_code error;
     std::filesystem::remove_all(folder, error);
@@ -386,6 +432,7 @@ int main() {
         events_only_for_this_slot();
         owner_and_evidence();
         counters_batches();
+        server_unlocks();
         retries_and_pending();
         std::cout << checks << " online achievement checks passed\n";
         return 0;

@@ -252,8 +252,10 @@ void new_character() {
     check(sync.revision() == 1 && sync.unique() == 500, "revision 1");
     auto [id2, put2] = http.take();
     check(header(put2, "If-Match") == "\"1\"" && body_record(put2) == r3, "the newest waiting save follows with If-Match");
-    check(sync.on_response(id2, answer(200, "{\"revision\":2}")), "second answer");
+    check(sync.take_caught_up() == 0, "a server that names no caught-up achievements");
+    check(sync.on_response(id2, answer(200, "{\"revision\":2,\"unlocked\":[\"lv_10\"],\"caughtUp\":3}")), "second answer");
     check(sync.revision() == 2 && !card.state().pending && card.state().revision == 2, "confirmed: nothing pending");
+    check(sync.take_caught_up() == 3 && sync.take_caught_up() == 0, "achievements for what the character already held: told once");
     // An unchanged save is skipped.
     sync.auto_save(r3, CharacterSync::Why::leave);
     check(http.sent.empty(), "identical to the confirmed record: no upload");

@@ -99,6 +99,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dw4::game::online {
@@ -364,6 +365,9 @@ public:
     std::string status_text() const;
     // Messages for the player (toasts), oldest first.
     std::vector<std::string> take_notices();
+    // Achievements the server added with the uploads since the last call for
+    // what the character already held before they existed (online/achievement_api.hpp).
+    int take_caught_up() { return std::exchange(caught_up_, 0); }
 
     static const char* why_name(Why why);
 
@@ -440,6 +444,7 @@ private:
     bool test_unknown_sent_ = false;
     std::string last_problem_;
     std::vector<std::string> notices_;
+    int caught_up_ = 0;
 };
 
 } // namespace dw4::game::online

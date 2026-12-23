@@ -306,8 +306,13 @@ if(BUILD_TESTING)
   target_include_directories(dw4_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_achievements_tests PRIVATE dw4_engine)
   add_test(NAME achievements COMMAND dw4_achievements_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/achievements.json")
+  # What the menus and the notices show of them (hidden and online entries, the totals, many unlocks at once).
+  add_executable(dw4_achievement_view_tests tests/achievement_view_tests.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
+  target_include_directories(dw4_achievement_view_tests PRIVATE src/game)
+  target_link_libraries(dw4_achievement_view_tests PRIVATE dw4_engine)
+  add_test(NAME achievement_view COMMAND dw4_achievement_view_tests)
   # The online account's achievements (docs/SEAMLESS.md 11) against a fake request queue.
-  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievements.cpp)
+  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
   target_include_directories(dw4_online_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_online_achievements_tests PRIVATE dw4_online)
   add_test(NAME online_achievements COMMAND dw4_online_achievements_tests)
@@ -411,7 +416,7 @@ if(DW4_BUILD_APP)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
   add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
-    src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
+    src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp
