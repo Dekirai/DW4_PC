@@ -39,8 +39,8 @@ namespace dw4::game {
 // player's own Digimon stands idle with the weapon in its hands (the weapon
 // alone when its form cannot hold that kind).
 enum class WeaponPreviewLook { off, alone, held };
-// THE switch.
-inline constexpr WeaponPreviewLook kWeaponPreviewLook = WeaponPreviewLook::alone;
+// THE switch of a normal run: off until the settings have a row for it.
+inline constexpr WeaponPreviewLook kWeaponPreviewLook = WeaponPreviewLook::off;
 // The switch; in a test run DW4_WEAPON_PREVIEW=off|alone|held, off without it
 // (the reference pictures stay).
 WeaponPreviewLook weapon_preview_look(bool test_run);
