@@ -682,11 +682,7 @@ the online scenario CF1 has them on one machine only.
 the weapon in the row under the cursor, turning, and its name. Presentation
 only: `present_scene` hands the frame's list to `WeaponPreview::add`, which
 returns a copy with the panel behind the list's windows. There are three parts:
-the engine's question, the setting and the panel. The panel still asks the
-prototype's question, `SubWindowManager::shop_row()`, so it opens in the weapon
-shop only; its change to `weapon_row()` takes `ShopRow`, `shop_row()` and
-`subwnd::sales_row` away, and `WeaponPreviewLook` with `kWeaponPreviewLook`,
-which decides nothing any more.
+the engine's question, the setting and the panel.
 
 **The question** (`SubWindowManager::weapon_row(engine, view_slot)`,
 `managers.hpp`): which weapon stands under the cursor of the window this picture
@@ -724,26 +720,47 @@ to every picture anew, so a change acts at once. Test runs:
 (the reference pictures stay).
 
 **The panel**:
+- It asks anew for every picture. Between two pictures only a copy of the last
+  settled answer stays (the device and its player), never a row number and
+  nothing of the engine's.
+- Four places (`WeaponRow::Place`, `weapon_panel`), each the free field beside
+  the window's own frames: `prices` (the shops' lists: 170 units wide in
+  widescreen, 70 in 4:3), `list` (221), `menu` (the same, lower: the item menu
+  stands above it) and `sockets` (170). Between `list` and `menu` the panel
+  only changes its height; any other change of place opens it anew.
 - The window is the title box's mesh of the same picture
-  (`polySurfaceShape202`) stretched, the name the glyph quads of the row's
-  text line; without them (a mod's windows) there is no panel or no name.
-- The packages load on a worker thread, the cursor's first, then its
-  neighbours'; a weapon that is not there yet leaves its place empty (the
-  name stands there at once), never another one in it. The cache goes when
-  the shop closes; `GlRenderer::forget_document` drops the textures.
+  (`polySurfaceShape202`) stretched; without it (a mod's windows) there is no
+  panel.
+- The name is laid out by the panel itself (`shown_weapon_name`, shared with
+  the weapon window of the HUD): the lists' font and size, the row's colour,
+  the display language. One line, two in a panel under 150 units, none under 90
+  (the 4:3 shop, where the row's own text stands beside it).
+- The packages load on a worker thread below the game's priority, the cursor's
+  first, then its neighbours'; a weapon that is not there yet leaves its place
+  empty (the name stands there at once), never another one in it. At most 40
+  stay: a row, everything around it and the Digimon always fit. They stay until
+  this member's window closes, not only the list, so nothing loads twice
+  between a socket and its list; what the worker finishes after that is thrown
+  away. `GlRenderer::forget_document` drops the textures.
 - At most one package is built (or one idle motion measured) per picture. A
   package that cannot be read, built or drawn is reported once on stderr and
-  not tried again until the shop closes: its row keeps the frame and the name.
+  not tried again until the window closes: its row keeps the frame and the name.
+- Texture packs: `note_stage` hands the preview's documents to the streamer with
+  the stage's, and a new model waits up to three pictures for their scan.
 - The size: a weapon is measured over its own motion, a form with its weapon
   over the whole idle motion, both as circles around the axis they turn about,
   so the whole turn stays in the panel whenever the row was chosen. In the
-  narrow 4:3 panel a weapon as broad as it is long stays small: its turn is
-  as wide as the panel.
-- `DW4_TRACE_WEAPON_PREVIEW=1`: load times, the row and its weapon at every
-  change, the cost per picture when the shop closes.
-- Couch co-op: the shop is one program that pauses the stage, so there is
-  one buy list at a time; `held` shows the Digimon of the player who opened
-  it.
+  shops' narrow 4:3 panel a weapon as broad as it is long stays small: its turn
+  is as wide as the panel.
+- `DW4_TRACE_WEAPON_PREVIEW=1`: load times, the place, the row and its weapon at
+  every change with what the picture did and its cost, every picture over 1 ms,
+  and a sum when the window closes. `DW4_WEAPON_PREVIEW_DELAY=ms`: the worker
+  takes that much longer for every package.
+- Couch co-op: one window at a time pauses the stage; `held` shows the Digimon
+  of the player who opened it (`WeaponRow::player`).
+- ctest `weapon_row` checks the answers against the windows' own text lines,
+  `weapon_preview` the panel against the list it stands beside (parts `shop`,
+  `caption`, `alone`, `held`, `damaged`, `late`, `windows`).
 
 ### Online chat (PC keys, box, emotes, notice)
 

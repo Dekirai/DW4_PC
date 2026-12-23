@@ -70,10 +70,8 @@ engine answers one const question, `SubWindowManager::weapon_row`: the weapon
 under the cursor of the window this machine shows. The open window answers it
 itself, so the host never learns which one it is, holds no row number and
 never gets an unidentified weapon. Nothing of it enters the tick state, a
-snapshot or the wire; `[hud] weapon_preview` is a local setting only. (The
-panel still asks the prototype's `shop_row()`, holds that row's number and opens
-in the weapon shop only, until it changes to `weapon_row`: DEVELOPMENT.md, "3D
-weapon preview".)
+snapshot or the wire; `[hud] weapon_preview` is a local setting only
+(DEVELOPMENT.md, "3D weapon preview").
 
 The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
