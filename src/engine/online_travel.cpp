@@ -1,4 +1,5 @@
-// 0.2.6 travel: a joiner appears next to the host (the 0.2.6 join design, 1.6).
+// 0.2.6 travel: a joiner appears next to the host (the 0.2.6 join design, 1.6);
+// and where the monsters of the staff command /spawn stand (spawn_spots).
 // Which present member a travelling joiner may appear next to, and the spot
 // next to it, from shared engine state only: every machine of a stage group,
 // and a joiner replaying to the JOIN, takes the same decision at the same
@@ -19,6 +20,36 @@
 namespace dw4::engine {
 namespace {
 constexpr std::uint8_t bit(int slot) { return std::uint8_t(1u << slot); }
+
+// A model's facing: its +Z axis in the ground plane, of length 1 (the yaw the
+// controller reads, atan2(m20, m22)).
+struct Facing {
+    float x{}, z = 1.0f;
+};
+Facing facing_of(const Mat4& m) {
+    const float x = m(2, 0), z = m(2, 2);
+    const float length = sim::hypot(x, z);
+    return length > 0.0f ? Facing{x / length, z / length} : Facing{};
+}
+
+// Upright at a point, facing that way (a pure turn about Y).
+Mat4 standing(const Vec3f& at, const Facing& f) {
+    Mat4 out;
+    out(0, 0) = f.z;
+    out(0, 2) = -f.x;
+    out(2, 0) = f.x;
+    out(2, 2) = f.z;
+    out(3, 0) = at.x;
+    out(3, 1) = at.y;
+    out(3, 2) = at.z;
+    return out;
+}
+
+// Inside a mat's box, grown by `grow`.
+bool inside(const MatCtrlManager::MatBox& b, const Vec3f& p, float grow) {
+    return p.x >= b.min.x - grow && p.x <= b.max.x + grow && p.y >= b.min.y - grow && p.y <= b.max.y + grow && p.z >= b.min.z - grow &&
+           p.z <= b.max.z + grow;
+}
 } // namespace
 
 bool Engine::join_spawn_ready(int slot) const {
@@ -81,26 +112,12 @@ std::optional<Mat4> Engine::place_next_to(int slot, int anchor, bool front_first
     if (!ram || !ram->node) return std::nullopt;
     const Mat4& m = ram->node->matrix;
     const Vec3f at{m(3, 0), m(3, 1), m(3, 2)};
-    // The anchor's facing: its +Z axis in the ground plane (the yaw the
-    // controller reads, atan2(m20, m22)); the side axis a quarter turn of it.
-    float fx = m(2, 0), fz = m(2, 2);
-    if (const float length = sim::hypot(fx, fz); length > 0.0f) {
-        fx /= length;
-        fz /= length;
-    } else {
-        fx = 0.0f;
-        fz = 1.0f;
-    }
+    // The anchor's facing; the side axis a quarter turn of it.
+    const Facing facing = facing_of(m);
+    const float fx = facing.x, fz = facing.z;
     const float sx = fz, sz = -fx;
-    // The joiner faces the way the anchor faces (a pure turn about Y).
-    Mat4 out;
-    out(0, 0) = sx;
-    out(0, 2) = sz;
-    out(2, 0) = fx;
-    out(2, 2) = fz;
-    out(3, 0) = at.x;
-    out(3, 1) = at.y;
-    out(3, 2) = at.z;
+    // The joiner faces the way the anchor faces.
+    Mat4 out = standing(at, facing);
     auto* hitland = get<HitLandManager>();
     if (!hitland) return out;
     const auto& world = hitland->world();
@@ -145,13 +162,9 @@ std::optional<Mat4> Engine::place_next_to(int slot, int anchor, bool front_first
     // (its root point in the box).
     std::vector<MatCtrlManager::MatBox> mats;
     if (const auto* manager = get<MatCtrlManager>()) mats = manager->mat_boxes();
-    auto inside = [](const MatCtrlManager::MatBox& b, float x, float y, float z, float grow) {
-        return x >= b.min.x - grow && x <= b.max.x + grow && y >= b.min.y - grow && y <= b.max.y + grow && z >= b.min.z - grow &&
-               z <= b.max.z + grow;
-    };
     auto on_mat = [&](float x, float y, float z) {
         for (const auto& b : mats)
-            if (inside(b, x, y, z, shape.width) && !inside(b, at.x, at.y, at.z, 0.0f)) return true;
+            if (inside(b, {x, y, z}, shape.width) && !inside(b, at, 0.0f)) return true;
         return false;
     };
     // Behind the anchor, at its -X side, at its +X side, in front of it (a
@@ -171,6 +184,94 @@ std::optional<Mat4> Engine::place_next_to(int slot, int anchor, bool front_first
     }
     // None: the anchor's exact spot.
     return out;
+}
+
+std::vector<Mat4> Engine::spawn_spots(int slot, std::string_view model, int index, int count) const {
+    const detail::MxcsrGuard mxcsr;
+    std::vector<Mat4> spots;
+    const auto* models = get<ModelCtrlManager>();
+    auto* hitland = get<HitLandManager>();
+    const auto* ram = models ? models->player(slot) : nullptr;
+    if (!ram || !ram->node || !hitland) return spots;
+    const auto own = hitland->delivery_shape(ram->info_name, ram->index);
+    const auto monster = hitland->delivery_shape(model, index);
+    if (!own || !monster) return spots;
+    const Mat4& m = ram->node->matrix;
+    const Vec3f at{m(3, 0), m(3, 1), m(3, 2)};
+    const Facing facing = facing_of(m);
+    const float sx = facing.z, sz = -facing.x;
+    const auto& world = hitland->world();
+    auto wall = [&](const Vec3f& p, const Vec3f& direction, float width, const HitLandManager::DeliveryShape& shape) {
+        return world.check_wall(p, direction, width, shape.down, shape.flags, false).hit;
+    };
+    // The floor height at the end of the way out from the player, none when
+    // something is in between. The way follows the ground in steps, each
+    // within the monster's floor window, so a slope is fine and a ledge, a
+    // gap or a floor above is not. It is free of the walls that stop the
+    // player and those that stop the monster, so neither is shut away from
+    // the other, and a little slimmer than the player: a wall it touches
+    // does not close the way along it.
+    constexpr float kStep = 3.75f; // (an eighth of 30, a twelfth of 45)
+    const float slim = 0.9f * own->width;
+    auto way_out = [&](const Vec3f& direction, float distance) -> std::optional<float> {
+        float y = at.y;
+        const int steps = int(distance / kStep);
+        for (int n = 1; n <= steps; ++n) {
+            const float s = kStep * float(n);
+            const float x = at.x + direction.x * s, z = at.z + direction.z * s;
+            const auto land = world.check_land({x, y, z}, slim, monster->up, monster->down);
+            if (!land.found || !land.in_range) return std::nullopt;
+            y = land.position.y;
+            if (wall({x, y, z}, direction, slim, *own)) return std::nullopt;
+            if (monster->flags != own->flags && wall({x, y, z}, direction, slim, *monster)) return std::nullopt;
+        }
+        return y;
+    };
+    // Somebody there: a player, an enemy, a monster of this command. (The
+    // stages' own groups stand a median of 40 units apart.)
+    const float apart = std::max(2.0f * monster->width, 10.0f);
+    auto near_to = [&](const Mat4& other, float x, float z) {
+        const float ox = other(3, 0) - x, oz = other(3, 2) - z;
+        return ox * ox + oz * oz < apart * apart;
+    };
+    auto taken = [&](float x, float z) {
+        for (const auto& other : models->rams())
+            if (other->generated && other->node && (other->is_player || other->category == "ENEMY") && near_to(other->node->matrix, x, z)) return true;
+        return std::any_of(spots.begin(), spots.end(), [&](const Mat4& spot) { return near_to(spot, x, z); });
+    };
+    // A mat the player does not stand on (place_next_to): an exit, a pit.
+    std::vector<MatCtrlManager::MatBox> mats;
+    if (const auto* manager = get<MatCtrlManager>()) mats = manager->mat_boxes();
+    auto on_mat = [&](const Vec3f& p) {
+        return std::any_of(mats.begin(), mats.end(), [&](const auto& b) { return inside(b, p, monster->width) && !inside(b, at, 0.0f); });
+    };
+    // Straight ahead, 30 and 60 degrees to either side (their cosine and
+    // sine), near, then farther; then at the player's sides.
+    struct Candidate {
+        float ahead, aside, distance;
+    };
+    constexpr float kHalf = 0.5f, kRoot = 0.8660254f, kNear = 30.0f, kFar = 45.0f;
+    static constexpr std::array<Candidate, 12> candidates{{
+        {1.0f, 0.0f, kNear}, {kRoot, kHalf, kNear}, {kRoot, -kHalf, kNear}, {kHalf, kRoot, kNear}, {kHalf, -kRoot, kNear},
+        {1.0f, 0.0f, kFar},  {kRoot, kHalf, kFar},  {kRoot, -kHalf, kFar},  {kHalf, kRoot, kFar},  {kHalf, -kRoot, kFar},
+        {0.0f, 1.0f, kNear}, {0.0f, -1.0f, kNear},
+    }};
+    for (const auto& c : candidates) {
+        if (int(spots.size()) >= count) break;
+        const Vec3f out{facing.x * c.ahead + sx * c.aside, 0.0f, facing.z * c.ahead + sz * c.aside};
+        const float x = at.x + out.x * c.distance, z = at.z + out.z * c.distance;
+        if (taken(x, z)) continue;
+        const auto y = way_out(out, c.distance);
+        if (!y) continue;
+        // The monster's own room there: its floor, and no wall ahead of it or
+        // at its sides (out along the way and across it).
+        const auto land = world.check_land({x, *y, z}, monster->width, monster->up, monster->down);
+        if (!land.found || !land.in_range || !(std::abs(land.position.y - at.y) <= 0.5f * c.distance)) continue;
+        const Vec3f spot{x, land.position.y, z};
+        if (wall(spot, out, monster->width, *monster) || wall(spot, {out.z, 0.0f, -out.x}, monster->width, *monster) || on_mat(spot)) continue;
+        spots.push_back(standing(spot, {-out.x, -out.z}));
+    }
+    return spots;
 }
 
 } // namespace dw4::engine

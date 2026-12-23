@@ -1984,8 +1984,10 @@ void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls)
     close_leaving_prompt();
     // 0.2.6 (GM tools): one-hit / God only for a player alone, then the
     // waiting staff ops whose slot is staff-safe, before the step's
-    // simulation (online_staff.cpp).
+    // simulation (online_staff.cpp). Before the ops, the monsters /spawn made
+    // that must not stay go (online_spawn.cpp).
     staff_alone_rule();
+    staff_monster_rule();
     apply_staff_ops();
     step_impl(effective);
     finish_online_step(effective);

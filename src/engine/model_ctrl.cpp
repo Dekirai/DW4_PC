@@ -856,6 +856,18 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ++ram.hitbox_generation;
         ram.struck = 0;
         ++ram.life;
+        // Online, the staff command /spawn (online_spawn.cpp): its mark ends
+        // with the monster's life. An enemy that a marked monster's own script
+        // makes (Infermon copies itself) carries it too: the scripts send
+        // their GENERATE at once, so the running script's model is the parent.
+        // (on_ground outlives a GENERATE and only a model that moves is asked
+        // again; the marked one starts on the ground, or it would count as in
+        // the air because its model's last life ended there.)
+        bool copied = false;
+        if (const auto* context = ram.category == "ENEMY" ? engine.model_context() : nullptr)
+            if (const auto* parent = find(context->name, context->index)) copied = parent->staff_spawned != 0;
+        ram.staff_spawned = copied ? 1 : 0;
+        if (copied) ram.on_ground = true;
         // beNDMWMdlPEBaseInfoWork (players and enemies, 803398B0) holds the
         // status work: _dispRamNoList, _dispPosNoList, _timerList,
         // _isFirstList, _downDataList and _upDataList (+0xF0..+0x10C) are

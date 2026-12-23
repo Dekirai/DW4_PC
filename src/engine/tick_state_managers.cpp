@@ -848,6 +848,8 @@ void ModelCtrlManager::tick_state(TickArchive& a) {
         a.io(r.muteki);
         a.io(r.keika);
         a.io(r.record);
+        a.io(r.staff_spawned);
+        if (r.staff_spawned > kSpawnMarkMax) throw TickStateError("models", "invalid mark of a spawned monster");
         a.io(r.attack_delay);
         a.io(r.combo_phase);
         a.io(r.combo_released);

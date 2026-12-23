@@ -1565,6 +1565,7 @@ server's audit log.
 | `/gmlog (n)` | moderator | your last commands and what became of them |
 | `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
 | `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
+| `/spawn monster (count)`, `/spawn list`, `/spawn clear` | admin | brings up to 5 monsters of the current stage in front of you, names the monsters this stage has, takes the spawned ones away again |
 | `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
 
 `/tp name` follows the player into their instance, including private groups
@@ -1588,6 +1589,38 @@ what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
 its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
 and hyphens do not count).
+
+**`/spawn`** (from release 0.3.0) works in fields and dungeons, alone or in a
+group. Everybody in your stage sees the monsters and can fight them, and they
+hit as hard as the stage's own.
+
+- `/spawn list` names the monsters you can call where you are. A stage only
+  has its own kinds. Bosses and crowned enemies are never among them.
+- `/spawn goburimon 3` brings three. Without a number it is one, five are the
+  most. Each is as strong as the strongest ordinary one of its kind in the
+  stage on the current difficulty. Fewer come where there is little room in
+  front of you, when that makes ten alive, or when the stage has no more
+  models of that kind. The answer then says how many came.
+- `/spawn clear` takes away every spawned monster of the stage, whichever
+  admin called it.
+- Case, spaces and hyphens do not count in a name, and its beginning is enough
+  if it fits one monster only: `/spawn mecha rogue 5` or `/spawn tyr 2`. For a
+  small typing error the answer suggests a name.
+- They give EXP and skill points, but no items, Bits or X-Data. They count for
+  no quest, no achievement and no list of defeated enemies.
+- While ten are alive, no more can be called. Infermon copies itself, and the
+  copies are spawned monsters too, so there can be more than ten of them.
+- When a boss appears, the spawned monsters go, and none can be called until
+  it is gone. One that falls off a ledge and does not land goes after six
+  seconds.
+- When you leave, they stay with the players who are still in the stage. If
+  you are the host, going home ends the instance, as always.
+- Some stages allow none: the lobby and other places without enemies, the
+  story's boss fights, the ride on the train, quests that count defeated
+  enemies, and places where one fallen player ends the quest for everybody.
+
+The command waits a few seconds while you jump, talk, load or have a menu
+open. You can use it ten times a minute.
 
 **Ranks** (from release 0.2.6). An admin acts on every account. A moderator
 acts on player accounts only: other moderators and admins only an admin can

@@ -79,6 +79,15 @@ void ModelCtrlManager::clear_poison(ModelRam& ram) {
     if (ram.status) ram.status->timer[0] = 0;
 }
 
+void ModelCtrlManager::end_status(Engine& engine, ModelRam& ram) {
+    if (!ram.status) return;
+    auto& st = *ram.status;
+    for (int slot = 0; slot < 12; ++slot)
+        if (st.icon[std::size_t(slot)] != -1) erase_icon(engine, slot, st.icon[std::size_t(slot)]);
+    st.timer.fill(0);
+    st.icon.fill(-1);
+}
+
 // A player's [66] / [67] are its GAMERAM DOWNDATA / UPDATA lists (803AE5F8 /
 // 803AE87C); an enemy's own lists hold 6 and 7 values.
 void ModelCtrlManager::set_down(Engine& engine, ModelRam& ram, int index, int value) {
@@ -266,13 +275,7 @@ void ModelCtrlManager::update_status(Engine& engine, ModelRam& ram) {
         Packet p;
         command(engine, ram, sequence, p);
     };
-    if (ram.hp == 0) {
-        for (int slot = 0; slot < 12; ++slot)
-            if (st.icon[std::size_t(slot)] != -1) erase_icon(engine, slot, st.icon[std::size_t(slot)]);
-        st.timer.fill(0);
-        st.icon.fill(-1);
-        return;
-    }
+    if (ram.hp == 0) return end_status(engine, ram);
     const bool on = ram.control_enabled;
     const int slot_index = std::clamp(ram.index, 0, 3);
     auto* sys = engine.get<GameSystem>();
@@ -439,13 +442,7 @@ void ModelCtrlManager::update_status(Engine& engine, ModelRam& ram) {
 void ModelCtrlManager::status_sequence_check(Engine& engine, ModelRam& ram) {
     if (!ram.status) return;
     auto& st = *ram.status;
-    if (ram.hp == 0) {
-        for (int slot = 0; slot < 12; ++slot)
-            if (st.icon[std::size_t(slot)] != -1) erase_icon(engine, slot, st.icon[std::size_t(slot)]);
-        st.timer.fill(0);
-        st.icon.fill(-1);
-        return;
-    }
+    if (ram.hp == 0) return end_status(engine, ram);
     if (st.timer[8] && ram.seq_name != "SQ_SLEP") {
         remove_timer(ram, "SLEEP");
         st.start[8] = false;

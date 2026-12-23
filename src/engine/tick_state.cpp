@@ -38,7 +38,9 @@ namespace {
 // bytes of the removed Data Overflow hitbox fields (layout 2 wrote 26
 // constant bytes per MODELCTRL hitbox and an empty second box list per model
 // RAM for protocol 51; docs/ROUND_REMOVE_DO_NOTES.md 3).
-constexpr std::uint32_t kTickLayout = 3;
+// 4 (online protocol 59, release 0.3.0): the mark of a monster /spawn made
+// (ModelRam::staff_spawned), two bytes per model RAM.
+constexpr std::uint32_t kTickLayout = 4;
 constexpr std::uint32_t kMagic = 0x54345744; // "DW4T"
 
 // Section tags (fixed order).
