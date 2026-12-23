@@ -728,9 +728,17 @@ to every picture anew, so a change acts at once. Test runs:
   (`polySurfaceShape202`) stretched, the name the glyph quads of the row's
   text line; without them (a mod's windows) there is no panel or no name.
 - The packages load on a worker thread, the cursor's first, then its
-  neighbours'; a weapon that is not there yet leaves the panel empty, never
-  another one in it. The cache goes when the shop closes;
-  `GlRenderer::forget_document` drops the textures.
+  neighbours'; a weapon that is not there yet leaves its place empty (the
+  name stands there at once), never another one in it. The cache goes when
+  the shop closes; `GlRenderer::forget_document` drops the textures.
+- At most one package is built (or one idle motion measured) per picture. A
+  package that cannot be read, built or drawn is reported once on stderr and
+  not tried again until the shop closes: its row keeps the frame and the name.
+- The size: a weapon is measured over its own motion, a form with its weapon
+  over the whole idle motion, both as circles around the axis they turn about,
+  so the whole turn stays in the panel whenever the row was chosen. In the
+  narrow 4:3 panel a weapon as broad as it is long stays small: its turn is
+  as wide as the panel.
 - `DW4_TRACE_WEAPON_PREVIEW=1`: load times, the row and its weapon at every
   change, the cost per picture when the shop closes.
 - Couch co-op: the shop is one program that pauses the stage, so there is
