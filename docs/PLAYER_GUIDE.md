@@ -375,8 +375,8 @@ or walking, with no other button held. A window lists the places of the lobby,
 one page per area: Up and Down choose, Left and Right change the area, A goes
 there, B closes. Places the story has not opened yet are not listed. A place in
 another area loads that area first. In couch co-op any player can open the
-window and everybody travels along; it is refused while someone is in a quick
-panel or a scene. Fast travel is not available in the Commander Room, in the
+window and everybody travels along; it is refused while someone is in the air
+or in a scene. Fast travel is not available in the Commander Room, in the
 corridor of the emergency consoles, in dungeons or in a LAN game. *Lobby fast
 travel* (F1 > Settings, on Android F1 > General; `[gameplay] lobby_travel`)
 turns it off, and *Open fast travel* beside it opens the window without the

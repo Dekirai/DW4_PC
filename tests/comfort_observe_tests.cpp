@@ -10,7 +10,6 @@
 // refused, lobby).
 #include "comfort_rig.hpp"
 #include "dw4/engine/lobby_travel.hpp"
-#include "dw4/engine/tick_state.hpp"
 #include "hud_charge_bar.hpp"
 #include "hud_insert.hpp"
 #include "hud_weapon_window.hpp"
@@ -62,7 +61,10 @@ struct Overlay {
         LabelView view;
         view.wide_width = 1280, view.wide_height = view.window_height = 720, view.widen = 0.75f;
         Vec4f clear;
-        engine.render(items, view.camera, clear);
+        // (With its shadows, as the host asks: without them it is another
+        // traversal than the replay's, and enemies then act differently.)
+        ShadowFrame shadow;
+        engine.render(items, view.camera, clear, &shadow);
         const HudContext hud{engine, items, slots, now, 0.25 / 60};
         bars.clear(), windows.clear(), lines.clear();
         charge.collect(hud, bars);
@@ -99,12 +101,15 @@ struct Overlay {
 void same_without(Rig& rig, const std::filesystem::path& data, const char* cards, const std::string& what) {
     const auto snapshot = *rig.engine->stage_snapshot();
     const auto log = rig.log;
-    const auto end = rig.engine->save_tick_state(TickForm::canonical);
-    Rig plain(data, cards, rig.players);
-    plain.collect_events = false;
-    const int different = plain.replay_differences(snapshot, log, rig.load_drawn);
-    check(different == 0, what + ": " + std::to_string(log.size()) + " steps, " + std::to_string(different) + " with another fingerprint without the pictures");
-    check(plain.engine->save_tick_state(TickForm::canonical) == end, what + ": the same state at the end");
+    std::vector<std::uint8_t> plain_end;
+    {
+        Rig plain(data, cards, rig.players);
+        plain.collect_events = false;
+        const int different = plain.replay_differences(snapshot, log, rig.load_drawn);
+        check(different == 0, what + ": " + std::to_string(log.size()) + " steps, " + std::to_string(different) + " with another fingerprint without the pictures");
+        plain_end = plain.carried();
+    }
+    check(!plain_end.empty() && rig.carried() == plain_end, what + ": the same story, characters and items carried into the next stage");
 }
 
 // Three weapons in hand that `slot` can use, on the start weapons' sockets.

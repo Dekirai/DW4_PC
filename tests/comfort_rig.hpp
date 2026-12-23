@@ -78,6 +78,12 @@ struct Rig {
         sys().ninzu = players;
         for (std::size_t slot = 0; slot < 4; ++slot) sys().players[slot].joined = int(slot) < players;
     }
+    // The game's one system generator belongs to the process, not to an
+    // engine, and a new engine seeds it: a rig made while another one is in
+    // play (a replay beside it) gives it back as it was.
+    ~Rig() { eng::fight::generator() = outside_; }
+    Rig(const Rig&) = delete;
+    Rig& operator=(const Rig&) = delete;
 
     std::filesystem::path data, card_root;
     std::unique_ptr<eng::Engine> engine;
@@ -87,7 +93,7 @@ struct Rig {
     struct Step {
         std::array<dw4::PadSample, 4> pads{};
         bool travel = false, drawn = false;
-        std::uint64_t print = 0; // Engine::fingerprint after the step, with keep_prints
+        std::uint64_t print = 0; // Engine::net_fingerprint after the step, with keep_prints
     };
     std::vector<Step> log;
     bool load_drawn = false, keep_prints = false;
@@ -149,7 +155,7 @@ struct Rig {
             log.clear();
             load_drawn = drawn;
         } else {
-            log.push_back({samples, travel, drawn, keep_prints ? engine->fingerprint() : 0});
+            log.push_back({samples, travel, drawn, keep_prints ? engine->net_fingerprint() : 0});
         }
     }
     void step(std::uint32_t buttons = 0, bool travel = false, int slot = 0) { step(pads(buttons, slot), travel); }
@@ -196,6 +202,15 @@ struct Rig {
         return settle() && lower(engine->stage_name()) == lower(stage);
     }
 
+    // What the game carries into its next stage: that stage's snapshot.
+    std::vector<std::uint8_t> carried() {
+        const auto before = serial_;
+        engine->get<eng::PlayerPointManager>()->set_point_no(1);
+        engine->request_stage("stagml11");
+        for (int i = 0; i < 600 && serial_ == before; ++i) step();
+        return serial_ == before ? std::vector<std::uint8_t>{} : engine->snapshot_bytes(eng::SnapshotForm::raw);
+    }
+
     // The log again on a new engine, as a save state file's load does.
     // Returns the steps whose fingerprint differs from the recorded one
     // (keep_prints), -1 when there is nothing to replay.
@@ -209,13 +224,14 @@ struct Rig {
             engine->step(s.pads, false, s.travel);
             if (s.drawn) engine->traverse_scene();
             (void)engine->take_port_events();
-            if (engine->fingerprint() != s.print) ++different;
+            if (engine->net_fingerprint() != s.print) ++different;
         }
         serial_ = engine->stage_snapshot() ? engine->stage_snapshot()->serial : 0;
         return different;
     }
 
 private:
+    eng::SystemRandom outside_ = eng::fight::generator(); // (read before fresh())
     std::uint64_t serial_ = 0;
 };
 

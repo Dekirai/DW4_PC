@@ -411,6 +411,7 @@ void buttons(const std::filesystem::path& data) {
         if (travel::offered()) check(rig.window(), "standing with control it opens the window");
         check(answer() == Answer::busy, "the menu's row: not over an open window");
         const auto before = rig.position();
+        rig.idle(40); // (like the status window it takes no button in its first half second)
         rig.press(b::b, 90);
         check(!rig.window() && flat(before, rig.position()) < 0.5f, "B closes it, the player stays");
         check(rig.settle(600), "control is back after B");
@@ -460,12 +461,13 @@ void buttons(const std::filesystem::path& data) {
         check(!opened, "no window in the start scene of the Terminal Area");
     }
     // With a cursor in play the permission changes nothing. The same presses twice, one engine with the permission in every
-    // step, one without: every step's fingerprint is the same.
+    // step, one without: every step's fingerprint is the same. (The quick panels are a field's: the lobby has none.)
     struct Case {
         const char* name;
         std::uint32_t opens;
+        const char* stage;
     };
-    for (const auto& c : {Case{"the disk panel", b::l}, Case{"the status window", b::start}}) {
+    for (const auto& c : {Case{"the disk panel", b::l, "dng101b1"}, Case{"the status window", b::start, "stagml12"}}) {
         std::vector<std::uint64_t> prints[2];
         bool opened[2]{};
         for (int with = 0; with < 2; ++with) {
@@ -473,7 +475,7 @@ void buttons(const std::filesystem::path& data) {
             rig.keep_prints = true;
             tell(rig, {"", 4, kSide, true});
             for (int record = 0; record < 4; ++record) rig.player().disk_count(record) = 5;
-            if (!check(rig.enter("stagml12", 0), std::string(c.name) + ": the stage")) break;
+            if (!check(rig.enter(c.stage, 0), std::string(c.name) + ": the stage")) break;
             const std::size_t from = rig.log.size();
             rig.press(c.opens, 90, with == 1);
             opened[with] = rig.window() || rig.model()->panel_open;
@@ -721,7 +723,6 @@ void couch(const std::filesystem::path& data) {
         const std::string who = std::to_string(joined) + " players";
         Rig rig(data, "travel_couch", joined);
         tell(rig, {"", 4, kSide, true});
-        for (int slot = 0; slot < joined; ++slot) rig.player(slot).disk_count(0) = 5;
         if (!check(rig.enter("stagml12", 0), who + ": the Central Area")) continue;
         const auto together = [&](const std::string& what, const travel::Place& place) {
             auto* land = rig.engine->get<HitLandManager>();
@@ -758,14 +759,16 @@ void couch(const std::filesystem::path& data) {
             rig.press(b::a, 0, false, joined - 1);
             if (check(rig.settle() && armor != list.end(), who + ": the last player's travel")) together(who + ", the last player's travel", **armor);
         }
-        // Somebody in a quick panel: nobody is torn out of it, nobody moves.
-        const auto before = rig.position(0);
-        for (int i = 0; i < 3; ++i) rig.step(b::l, false, 1);
-        rig.idle(30);
-        if (check(rig.model(1)->panel_open, who + ": player 2's disk panel is open") && choose(rig, *weapons)) {
-            rig.idle(240);
-            check(flat(before, rig.position(0)) < 0.5f && rig.model(1)->panel_open, who + ": refused while player 2 is in a quick panel");
-        }
+        // Somebody busy (in the air): nobody is torn out of it, no window opens.
+        for (int i = 0; i < 3; ++i) rig.step(b::x, false, 1);
+        rig.idle(5);
+        check(rig.model(1)->seq_name == "SQ_JUMP", who + ": player 2 jumps");
+        check(travel::would_open(*rig.engine, 0) == travel::Answer::busy, who + ": the menu's row waits for player 2");
+        press_down(rig, true);
+        check(!rig.window(), who + ": refused while player 2 is in the air");
+        rig.idle(60);
+        press_down(rig, true);
+        check(rig.window(), who + ": open once he stands again");
     }
 }
 
