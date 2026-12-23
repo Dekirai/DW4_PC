@@ -156,7 +156,8 @@ void folder_scripts(const std::filesystem::path& root) {
         if (file.extension() != ".script") return;
         OnlineScript script;
         std::string error;
-        check(script.load(file, error), "script " + file.string() + ": " + error);
+        const bool loaded = script.load(file, error);  // (before the text below is put together)
+        check(loaded, "script " + file.string() + ": " + error);
         ++scripts;
     };
     for (const auto& entry : std::filesystem::directory_iterator(root)) {
