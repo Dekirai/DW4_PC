@@ -2984,13 +2984,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.preset_index = [&] {
             // "Original" only while the running game is not randomized
             // either: a loaded save's bond keeps its randomizer whatever
-            // the settings say.
-            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
+            // the settings say. (In an online world the engine plays the
+            // instance host's randomizer: not this player's choice, so it
+            // does not count here.)
+            const bool randomized = !online && dw4::game::randomizer_from_cheats(engine.cheats()).active();
             const bool original_graphics = dw4::game::is_original_graphics(settings.graphics);
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
             const bool original = !settings.widescreen && !settings.smooth_motion && settings.msaa == 0 && !settings.skip_intro &&
                                   !settings.fast_loading && settings.exp_rate == 100 && settings.damage_dealt == 100 &&
-                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !playing.active() && original_graphics;
+                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !randomized && original_graphics;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
@@ -3022,6 +3024,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!playing.active()) return lines;
             if (net.active())
                 lines.push_back({dw4::game::InfoTone::warn, "This session plays the host's randomizer (" + dw4::game::describe_randomizer(playing) + ")."});
+            else if (online)
+                lines.push_back({dw4::game::InfoTone::warn, "This online world plays its host's randomizer (" + dw4::game::describe_randomizer(playing) +
+                                                                "), whatever the preset."});
             else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
                 lines.push_back({dw4::game::InfoTone::warn, "The loaded save plays the randomizer (" + dw4::game::describe_randomizer(*randomizer_bound) +
                                                                 "): its bond keeps it, whatever the preset. F1 > Cheats can let this save play the "
@@ -3910,7 +3915,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
                         std::fflush(stdout);
                     } else if (out.op.rfind("f1 ", 0) == 0) {
-                        // f1 ROW CHOICE (FA2): F1's Loading row or preset, as a player's click, and what it did to the running engine.
+                        // f1 ROW CHOICE (FA2): F1's Loading row or preset, as a player's click, what it did to the running engine and
+                        // the choice the preset row shows then (this player's own, whatever randomizer the host plays: FA3).
                         const auto rules = [&] {
                             const auto& c = engine.cheats();
                             char text[160];
@@ -3922,9 +3928,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         if (out.op.rfind("f1 loading ", 0) == 0) f1.set_loading(out.op == "f1 loading fast");
                         else f1.apply_preset(out.op == "f1 preset modernized");
                         const auto after = rules();
-                        std::printf("online-script: %s: the running engine %s (%s%s%s) (frame %d)\n", out.op.c_str(),
+                        std::printf("online-script: %s: the running engine %s (%s%s%s), the preset row shows %s (frame %d)\n", out.op.c_str(),
                                     before == after ? "keeps its rules" : "CHANGED", before.c_str(), before == after ? "" : " -> ",
-                                    before == after ? "" : after.c_str(), frame);
+                                    before == after ? "" : after.c_str(), dw4::game::menu::kPresetNames[f1.preset_index()], frame);
                         std::fflush(stdout);
                     } else if (!out.op.empty() && online) {
                         // remove NAME / report NAME REASON (round I1b): the player card's buttons through the session.
@@ -5540,25 +5546,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             // either: a loaded save's bond keeps its randomizer whatever
                             // the settings say.
                             // (The preset's state and its block: f1_actions.hpp.)
-                            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
                             int preset = f1.preset_index();
                             if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
                             ImGui::PushTextWrapPos(0.0f);
                             ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
                                                 "intro, GameCube load times and the original balance.");
-                            if (playing.active()) {
-                                if (net.active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "This session plays the host's randomizer (%s).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                                else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1),
-                                                       "The loaded save plays the randomizer (%s): its bond keeps it, whatever the preset. "
-                                                       "F1 > Cheats can let this save play the original game.",
-                                                       dw4::game::describe_randomizer(*randomizer_bound).c_str());
-                                else
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "The randomizer is on for new games (%s, F1 > Cheats).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                            }
+                            for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none
                             // of it (shown as it applies: on the LAN the host's choice; in an
