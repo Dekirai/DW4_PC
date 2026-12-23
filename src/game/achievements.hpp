@@ -23,9 +23,13 @@
 #include <string_view>
 #include <vector>
 
+namespace dw4::engine {
+class GameSystem;
+}
+
 namespace dw4::game {
 
-enum class AchievementCategory { story, bosses, challenge, growth, forms, techniques, collection, quests, combat, time, multiplayer };
+enum class AchievementCategory { story, bosses, challenge, growth, forms, techniques, collection, equipment, quests, combat, time, multiplayer };
 const char* achievement_category_name(AchievementCategory category);
 
 struct AchievementDef {
@@ -35,6 +39,7 @@ struct AchievementDef {
     AchievementCategory category;
     const char* stat = nullptr; // the profile counter its progress shows (with goal)
     std::int64_t goal = 0;
+    bool hidden = false;     // no name, text or progress until it is unlocked
 };
 std::span<const AchievementDef> achievement_list();
 const AchievementDef* find_achievement(std::string_view id);
@@ -61,6 +66,9 @@ struct AchievementOnline {
     std::int64_t goal = 0;             // the server's goal or limit (0: none): a count, a level, seconds of in-game time
     const char* server_stat = nullptr; // the server's counter of a stat achievement
     bool owner_only = false;           // a story challenge: only the room owner's machine reports it
+    // Only the server can count it (daily quests, friends, trades, ...): the
+    // game shows it, but never unlocks or reports it and has no counter for it.
+    bool online_only = false;
 };
 std::span<const AchievementOnline> achievement_online_list();
 const AchievementOnline* find_achievement_online(std::string_view id);
@@ -76,6 +84,17 @@ struct AchievementCounter {
 };
 std::span<const AchievementCounter> achievement_online_counters();
 
+// The signature weapons: weapon records 250-265, one for each of the 16 forms
+// (the only form whose SOUBI bit the record has). The records behind them are
+// the start weapons and the unidentified weapon.
+inline constexpr int kSignatureFirst = 250, kSignatureCount = 16;
+inline constexpr std::array<std::uint8_t, kSignatureCount> kSignatureForms{0, 1, 2, 3, 15, 5, 4, 12, 7, 14, 6, 10, 8, 13, 11, 9};
+// The form a weapon record belongs to, -1 for every other weapon.
+constexpr int signature_form(int record) {
+    const int n = record - kSignatureFirst;
+    return n >= 0 && n < kSignatureCount ? kSignatureForms[std::size_t(n)] : -1;
+}
+
 // One player as the host saw it after a step.
 struct AchievementPlayer {
     bool joined{};
@@ -88,7 +107,21 @@ struct AchievementPlayer {
     std::array<bool, 16> forms{};  // BASE_ISUSE
     std::array<int, 16> form_levels{};
     int techniques{};           // WAZALIST entries of the current form
+    // Weapons of the folder and the bank together.
+    std::uint16_t signatures{}; // bit n: record kSignatureFirst + n
+    int best_weapon_value{};    // the highest +N (not the unidentified weapon's)
+    // What is equipped.
+    bool signature_equipped{};  // the current form's own signature weapon in a Power Socket
+    int gear_min_value{};       // the smallest +N of the best socketed weapon, the Core and the Board; 0 without all three
+    int best_skill{};           // the highest skill of a reached form
+    int skills_1000{};          // how many of the nine skills reach 1,000 in their best form
+    int boxes{};                // loot boxes this character opened
+    int xdata{};
 };
+// The engine's player in `slot` as the tracker reads it (`local` is the
+// caller's to set). The current form's level and skills live in its stats
+// until the next form change, so the higher of both counts.
+AchievementPlayer achievement_player(const engine::GameSystem& system, int slot);
 
 // The state after a step.
 struct AchievementStep {
@@ -131,13 +164,18 @@ struct AchievementProfile {
         bool coop_very_hard{};       // played Very Hard with others
         bool beyond_rookie{};        // used a form past the rookies
     };
+    // (Both may hold ids this version does not know, of a newer game: their
+    // events do not happen twice, so an older game keeps them. Count only
+    // entries of achievement_list().)
     std::map<std::string, std::int64_t> unlocked;            // id -> unix time
     std::map<std::string, std::int64_t> unlocked_randomizer; // the same in randomizer runs
     std::map<std::string, std::int64_t> stats;
     std::map<std::uint32_t, Character> characters;
 
     std::int64_t stat(std::string_view key) const;
-    // "DW4PROFILE 1" then one line per value; unknown lines are skipped.
+    // Lines of a kind this version does not know, written again as they are.
+    std::vector<std::string> unknown_lines;
+    // "DW4PROFILE 1" then one line per value; broken lines are skipped.
     std::string serialize() const;
     static std::optional<AchievementProfile> parse(std::string_view text);
     // The file: written to a temporary file and moved over, the previous
@@ -174,6 +212,11 @@ private:
     // The running stage: its serial and whether a local player lost HP in it.
     std::uint64_t stage_serial_{};
     bool stage_damage_{};
+    // The bosses that fell in it: one hit again while it falls is no second one.
+    std::vector<std::string> stage_bosses_;
+    // The bosses seen to fall on Hard or higher since the title (bit n:
+    // kLoopBosses[n]), for "Full Circle"; never saved.
+    std::uint32_t boss_loop_{};
     std::array<int, 4> last_hp_{};
     bool have_last_{};
 };

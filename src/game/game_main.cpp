@@ -2441,27 +2441,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
                 step.difficulty = sys->difficulty;
                 for (int slot = 0; slot < 4; ++slot) {
-                    const auto& player = sys->players[std::size_t(slot)];
                     auto& seen = step.players[std::size_t(slot)];
-                    seen.joined = player.joined && player.stats.ready;
+                    seen = dw4::game::achievement_player(*sys, slot);
                     seen.local = online ? slot == room_slot : !net.active() || slot == net.local_slot();
-                    seen.unique = player.unique;
-                    seen.level = player.stats.level;
-                    seen.exp = player.stats.exp;
-                    seen.species = player.stats.species;
-                    seen.hp = player.hp;
-                    seen.max_hp = player.max_hp;
-                    seen.bits = player.bits;
-                    seen.bank_bits = player.bank_bits;
-                    seen.devices = int(player.devices.size());
-                    for (const auto& device : player.devices) {
-                        seen.best_rank = std::max(seen.best_rank, device.rank);
-                        seen.best_value = std::max(seen.best_value, device.value);
-                    }
-                    for (const auto& [species, reached] : player.base_isuse)
-                        if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
-                    seen.form_levels = player.base_level;
-                    seen.techniques = int(player.wazalist.size());
                 }
                 for (const auto& [card, owned] : sys->players[std::size_t(room_slot)].cards) step.cards += owned == 1 ? 1 : 0;
             }
