@@ -62,9 +62,11 @@ HttpResponse answer(int status, std::string body) {
     return r;
 }
 
-std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0) {
+std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0, const std::string& base_digest = {}) {
     return "{\"revision\":" + std::to_string(revision) + ",\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(play) +
-           (reward_base ? ",\"rewardBase\":" + std::to_string(reward_base) : "") + ",\"flagged\":false,\"summary\":{}}";
+           (reward_base ? ",\"rewardBase\":" + std::to_string(reward_base) : "") +
+           (reward_base ? ",\"rewardBaseDigest\":" + (base_digest.empty() ? std::string("null") : "\"" + base_digest + "\"") : "") +
+           ",\"flagged\":false,\"summary\":{}}";
 }
 
 struct FakeHttp {
@@ -1375,6 +1377,94 @@ void reward_recovery() {
     std::filesystem::remove_all(card.folder());
 }
 
+// own_lost_write_at_the_next_entry with a Discord or quest reward written after the save: the server's record holds the reward, so
+// it is no copy of the save any more. The server names the save below the rewards by its digest.
+void own_lost_write_below_a_reward() {
+    const auto base = make_record(50, 10), sent = make_record(50, 11), newer = make_record(50, 12), paid = make_record(50, 20);
+    const auto digest = record_digest(sent);
+    // The game goes on `state` with `sent` in flight and no answer; `later`: a newer save waits behind it.
+    const auto lose = [&](const OnlineCard& card, const HttpResponse& entry, bool later) {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(entry, error), "enter before the reward");
+        sync.tick(0);
+        sync.auto_save(sent, CharacterSync::Why::stage_change);
+        auto [id, put] = http.take();
+        check(put.method == "PUT" && body_record(put) == sent, "the save goes up");
+        sync.on_response(id, answer(0, ""));
+        if (later) {
+            sync.staff_applied(90); // (the reward reached the running game)
+            sync.auto_save(newer, CharacterSync::Why::leave);
+        }
+        check(card.state().pending && card.state().sent == digest, "the save is named, its answer is missing");
+    };
+    const auto start = answer(200, character_json(3, base, 100));
+    {
+        // Nothing newer: the server has it, with the rewards on top. Nothing to upload, nothing to tell.
+        const OnlineCard card(fresh_folder("reward_ownlost"));
+        lose(card, start, false);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(6, paid, 160, 4, digest)), error), "enter");
+        check(http.sent.empty() && sync.take_notices().empty() && !std::filesystem::exists(card.backups()), "the save is known again");
+        check(sync.revision() == 6 && !card.state().pending && record_of_box(*card.read(), 0) == paid, "the character with the rewards is played");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // A newer save goes up on the lost save's revision with the ids it holds, so the server merges it with the reward.
+        const OnlineCard card(fresh_folder("reward_ownlost_newer"));
+        lose(card, start, true);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, paid, 160, 4, digest)), error), "enter");
+        check(!told_saved_elsewhere(sync) && !std::filesystem::exists(card.backups()), "not another PC's save");
+        const auto merged = make_record(50, 21);
+        stage_c::Script wait{http, {{"PUT", answer(200, "{\"revision\":6}")}, {"GET", answer(200, character_json(6, merged, 170))}}, {}};
+        check(sync.settle(std::ref(wait), error), "settled");
+        check(header(wait.asked[0], "If-Match") == "\"4\"" && body_record(wait.asked[0]) == newer && body_staff_ops(wait.asked[0]) == Ids{90},
+              "the newer save goes up on the lost one's revision");
+        check(sync.revision() == 6 && record_of_box(*card.read(), 0) == merged, "the merged character is played");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // A new character's create, then the reward.
+        const OnlineCard card(fresh_folder("reward_ownlost_new"));
+        lose(card, answer(404, "{\"code\":\"no_online_character\"}"), false);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(8, paid, 60, 7, digest)), error), "enter");
+        check(http.sent.empty() && sync.take_notices().empty() && !std::filesystem::exists(card.backups()), "the create is known again");
+        std::filesystem::remove_all(card.folder());
+    }
+    for (const auto& other : {std::string(), record_digest(make_record(50, 13))}) {
+        // Another record below the rewards, or a server that does not name it: kept aside and told, as before.
+        const OnlineCard card(fresh_folder("reward_notown"));
+        lose(card, start, true);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, paid, 160, 4, other)), error), "enter");
+        check(http.sent.empty() && told_saved_elsewhere(sync) && std::filesystem::exists(card.backups()), "another PC's save stays protected");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // The ids of the cached save are unknown (the card and its state do not belong together): it does not go up.
+        const OnlineCard card(fresh_folder("reward_ownlost_torn"));
+        lose(card, start, true);
+        stage_c::edit_file(card, card_with_record(nullptr, make_record(50, 14), 0, true, 0));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(5, paid, 160, 4, digest)), error), "enter");
+        check(http.sent.empty() && std::filesystem::exists(card.backups()), "a save without its ids is kept aside");
+        std::filesystem::remove_all(card.folder());
+    }
+}
+
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
@@ -1521,6 +1611,7 @@ int main() {
         cloud_backup();
         staff_ops_named();
         reward_recovery();
+        own_lost_write_below_a_reward();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;

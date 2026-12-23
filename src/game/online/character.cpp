@@ -155,6 +155,7 @@ std::optional<Character> parse_character(const HttpResponse& response) {
     c.revision = int(*revision);
     if (const auto base = (*v)["rewardBase"].i64(); base && *base > 0 && *base < c.revision)
         c.reward_base = int(*base);
+    if (c.reward_base) c.reward_base_digest = (*v)["rewardBaseDigest"].str().value_or("");
     std::copy(bytes->begin(), bytes->end(), c.record.begin());
     c.play_seconds = std::max<std::int64_t>(0, (*v)["playSeconds"].i64().value_or(0));
     c.flagged = (*v)["flagged"].flag().value_or(false);
@@ -471,25 +472,30 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // it (the session ended before it went again: Android ended the app after onStop cut the PUT, the network
         // stayed away, a crash, the leave's wait ran out). The server's next revision (a create: its revision, as the
         // revisions go on after a reset) holding that very record is that write, not another PC's save.
-        const bool own_write = !server->reward_base && !state.sent.empty() && (state.revision == 0 || state.revision == server->revision - 1) &&
-                               record_digest(server->record) == state.sent;
+        // With rewards written after it the save is the revision below them, which the server names by its digest.
+        const bool own_base = server->reward_base > 0 && !state.sent.empty() && state.revision < server->reward_base &&
+                              server->reward_base_digest == state.sent;
+        const bool own_write = own_base || (!server->reward_base && !state.sent.empty() &&
+                                            (state.revision == 0 || state.revision == server->revision - 1) &&
+                                            record_digest(server->record) == state.sent);
         const bool same_character = unsent && record_unique(*cached_record) == unique_;
         // An award can have exactly the bytes this PC sent. Only the server knows whether it
-        // accepted the upload. Keep the original If-Match so the merge credits the reward once.
+        // accepted the upload. Keep the original If-Match so the merge credits the reward once
+        // (after an own write whose answer was lost: that write's revision).
         // A crash between the card and state writes can leave ids for a different record.
         const bool cache_matches = same_character && (state.pending_digest.empty() ? state.staff_ops.empty()
                                                                                  : state.pending_digest == record_digest(*cached_record));
         const bool rewards = cache_matches && (!state.unique || state.unique == unique_) && server->reward_base > 0 &&
-                             state.revision >= server->reward_base && state.revision < server->revision;
+                             (own_base || (state.revision >= server->reward_base && state.revision < server->revision));
         if (same_character && own_write && record_digest(*cached_record) == state.sent) {
             // (The cache's save is that write: nothing newer to upload.)
             trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
-        } else if (same_character && (state.revision == server->revision || own_write || rewards)) {
+        } else if (same_character && (state.revision == server->revision || (own_write && !own_base) || rewards)) {
             // A save of the last session that never reached the server (a
             // crash or a lost connection): it goes up first (after an own
             // write whose answer was lost: on that write's revision).
             box_ = state.box;
-            if (rewards) revision_ = state.revision;
+            if (rewards) revision_ = own_base ? server->reward_base : state.revision;
             if (cache_matches) card_named_[std::size_t(box_)] = state.staff_ops;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
