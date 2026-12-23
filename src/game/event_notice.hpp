@@ -70,7 +70,10 @@ inline std::string event_notice(const engine::BonusRates& rates) {
                      "   ");
         if (rates.boss) out.part("Bosses drop a coloured weapon", "   ");
     }
-    if (rates.party) out.line("Party EXP +" + std::to_string(rates.party) + "% for each further player");
+    // (The engine stops the two EXP rates together at 1000 %, GameSystem::experience_up.)
+    if (rates.party)
+        out.line("Party EXP +" + std::to_string(rates.party) + "% for each further player" +
+                 (rates.exp * (100 + 3 * rates.party) / 100 > 1000 ? " (EXP 1000% at most)" : ""));
     return out.text;
 }
 

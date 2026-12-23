@@ -294,6 +294,9 @@ void event_notices() {
     is({.mods = 1, .mods_min = 5}, "0.01% chance of 5 Mods");
     is({.boss = 5}, "Bosses drop a coloured weapon");
     is({.party = 100}, "Party EXP +100% for each further player");
+    // The engine's limit for both EXP rates together, only where a party of four passes it.
+    is({.exp = 400, .party = 50}, "EXP 400%\nParty EXP +50% for each further player");
+    is({.exp = 401, .party = 50}, "EXP 401%\nParty EXP +50% for each further player (EXP 1000% at most)");
     const BonusRates longest{.exp = 1000, .bits = 1000, .drop = 1000, .xdata = 1000, .color = {1111, 1111, 1111, 1111, 1111}, .mods = 1111,
                              .mods_min = 2, .party = 100, .boss = 5, .flags = std::uint8_t(both | bound)};
     const auto text = event_notice(longest);

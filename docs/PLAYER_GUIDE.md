@@ -1230,6 +1230,7 @@ with more Mods of its own keeps them.
 picture on the ground still shows the usual amount, and a notice names what you
 got. The wallet holds 9,999. Party EXP adds EXP for each further player in the
 same stage: at +50% two players get one and a half times their usual share each.
+The event's EXP rate and party EXP together end at 1000%.
 
 Finds are what enemies, chests, crates and barrels leave. An event can be
 limited to some of the four areas. "Normal rates apply here now." then also
