@@ -185,6 +185,7 @@ void run_marks(const std::filesystem::path& dir) {
         mark.begin(dir, false);
         mark.graphics("Card");
         mark.note_reset();
+        check(read_all(file) == "running\n1\nCard\n", "a reset is on the disk at once: " + read_all(file));
     }
     check(read_all(file) == "reset\n1\nCard\n", "a run with a reset is remembered: " + read_all(file));
     {
@@ -199,6 +200,31 @@ void run_marks(const std::filesystem::path& dir) {
         check(!mark.left() && mark.trouble() == 2, "two runs with a reset");
     }
     check(!std::filesystem::exists(file), "a quiet run ends the row");
+    // A reset the game went on after, and later in the same run the driver
+    // ended it: a noted reset and a run without an end.
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.left() == "Card" && mark.trouble() == 2, "a reset and a hard end in one run are two");
+    }
+    // Windows ends its session with the game open: it tells the window, then
+    // ends the program.
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, nullptr, nullptr);
+        check(window != nullptr, "a hidden window");
+        mark.watch(window);
+        mark.watch(window); // (twice does no harm)
+        SendMessageW(window, WM_QUERYENDSESSION, 0, 0);
+        SendMessageW(window, WM_ENDSESSION, FALSE, 0);
+        check(std::filesystem::exists(file), "the session does not end after all: the mark stays");
+        SendMessageW(window, WM_ENDSESSION, TRUE, 0);
+        check(!std::filesystem::exists(file), "the session ends: a normal end");
+        SendMessageW(window, WM_ENDSESSION, TRUE, 0);
+        DestroyWindow(window);
+    }
     // A file that is no mark.
     touch(file, "\xff\xfe" + std::string(5000, 'x'));
     {

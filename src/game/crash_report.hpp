@@ -97,8 +97,15 @@ public:
     int trouble() const { return trouble_; }
     void forget_trouble();
     void graphics(std::string_view line); // this run's graphics line
-    void note_reset() { ++resets_; }      // the graphics driver was reset in this run
+    // The graphics driver was reset in this run: written at once, a second
+    // reset may end the program.
+    void note_reset();
     void end();                           // the normal end
+    // The game's window (its HWND): when Windows ends the session (a shutdown
+    // or a sign-out with the game open), it ends the program after telling its
+    // window so, which counts as a normal end. (A message Windows sends, not
+    // posts: SDL's message hook never sees it.)
+    void watch(void* window);
 
 private:
     void write(bool running);

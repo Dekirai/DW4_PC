@@ -634,8 +634,19 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
 
 void set_crash_game_log(const std::filesystem::path& game_log) { copy_wide(game_log, g_log); }
 
+namespace {
+// RunMark::watch: the mark and the window's own procedure (SDL's).
+RunMark* g_watching = nullptr;
+WNDPROC g_watched_window = nullptr;
+LRESULT CALLBACK watch_session(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_ENDSESSION && wparam && g_watching) g_watching->end();
+    return CallWindowProcW(g_watched_window, window, message, wparam, lparam);
+}
+} // namespace
+
 // running.txt: "running" (or "reset": a normal end after a reset of the
-// driver), the troubled runs in a row before it, the graphics line.
+// driver), the troubled runs in a row with this run's resets, the graphics
+// line.
 void RunMark::begin(const std::filesystem::path& folder, bool reported) {
     std::error_code error;
     std::filesystem::create_directories(folder, error);
@@ -661,7 +672,7 @@ void RunMark::begin(const std::filesystem::path& folder, bool reported) {
 
 void RunMark::write(bool running) {
     if (!handle_) return;
-    const std::string text = std::string(running ? "running" : "reset") + "\n" + std::to_string(trouble_ + (running ? 0 : resets_)) + "\n" + graphics_ + "\n";
+    const std::string text = std::string(running ? "running" : "reset") + "\n" + std::to_string(trouble_ + resets_) + "\n" + graphics_ + "\n";
     SetFilePointer(handle_, 0, nullptr, FILE_BEGIN);
     SetEndOfFile(handle_);
     put(handle_, text.c_str());
@@ -678,7 +689,22 @@ void RunMark::forget_trouble() {
     write(true);
 }
 
+void RunMark::note_reset() {
+    ++resets_;
+    write(true);
+}
+
+void RunMark::watch(void* window) {
+    const auto handle = static_cast<HWND>(window);
+    const auto own = reinterpret_cast<LONG_PTR>(&watch_session);
+    if (!handle || GetWindowLongPtrW(handle, GWLP_WNDPROC) == own) return;
+    g_watched_window = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(handle, GWLP_WNDPROC));
+    g_watching = this;
+    SetWindowLongPtrW(handle, GWLP_WNDPROC, own);
+}
+
 void RunMark::end() {
+    if (g_watching == this) g_watching = nullptr;
     if (!handle_) return;
     if (resets_) write(false);
     CloseHandle(handle_);
@@ -936,6 +962,8 @@ void RunMark::begin(const std::filesystem::path&, bool) {}
 void RunMark::write(bool) {}
 void RunMark::graphics(std::string_view) {}
 void RunMark::forget_trouble() {}
+void RunMark::note_reset() {}
+void RunMark::watch(void*) {}
 void RunMark::end() {}
 #endif
 
