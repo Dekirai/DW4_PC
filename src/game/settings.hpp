@@ -290,6 +290,11 @@ private:
     IniFile ini_;
 };
 
+// What a start after trouble with the graphics driver offers (game_main.cpp):
+// a window, vsync, 60 pictures per second, no anti-aliasing, no smooth motion
+// and the Original graphics. Everything else stays as the player has it.
+void use_safer_graphics(Settings& settings);
+
 // The menus' scale (ImGui) for a ui_scale setting (percent, 0 = auto) and
 // the display's scale (SDL_GetWindowDisplayScale: Android's density, the
 // Thor's 369 dpi panel 2.31). Auto follows the display where the port asks

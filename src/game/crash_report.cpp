@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <sstream>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -56,6 +57,7 @@ constexpr char kPrefix[] = "dw4_crash_";
 constexpr const char* kLogName = "crash.log";
 
 std::optional<CrashNotice> g_notice;
+char g_graphics[1024]; // set_crash_graphics' line; empty: none yet
 
 // The build in one line: "DW4_PC 0.51.1, commit none" (string literals only:
 // the Android handler writes it inside a signal handler).
@@ -172,6 +174,14 @@ void crash_stamp(long long unix_seconds, char (&out)[32]) {
 }
 
 std::optional<CrashNotice> take_crash_notice() { return std::exchange(g_notice, std::nullopt); }
+bool crash_notice_waits() { return g_notice.has_value(); }
+
+void set_crash_graphics(std::string_view line) {
+    // (The buffer's last byte stays 0: a crash in the middle of this still finds an end.)
+    const std::size_t size = std::min(line.size(), sizeof g_graphics - 1);
+    for (std::size_t i = 0; i < size; ++i) g_graphics[i] = static_cast<unsigned char>(line[i]) < 0x20 ? ' ' : line[i];
+    g_graphics[size] = 0;
+}
 
 // ===================================================================== Windows
 #ifdef _WIN32
@@ -430,6 +440,11 @@ __declspec(noinline) void write_report(EXCEPTION_POINTERS* ep, const char* detai
     char line[1024];
     std::snprintf(line, sizeof line, "%s  %s  %s at %s\r\n", when, build_line(), what, where);
     put(entry, line);
+    if (g_graphics[0]) {
+        put(entry, "  graphics: ");
+        put(entry, g_graphics);
+        put(entry, "\r\n");
+    }
     for (int i = 0; i < count; ++i) {
         char frame[MAX_PATH * 3 + 32];
         module_text(frames[i], frame, sizeof frame);
@@ -619,6 +634,84 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
 
 void set_crash_game_log(const std::filesystem::path& game_log) { copy_wide(game_log, g_log); }
 
+namespace {
+// RunMark::watch: the mark and the window's own procedure (SDL's).
+RunMark* g_watching = nullptr;
+WNDPROC g_watched_window = nullptr;
+LRESULT CALLBACK watch_session(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_ENDSESSION && wparam && g_watching) g_watching->end();
+    return CallWindowProcW(g_watched_window, window, message, wparam, lparam);
+}
+} // namespace
+
+// running.txt: "running" (or "reset": a normal end after a reset of the
+// driver), the troubled runs in a row with this run's resets, the graphics
+// line.
+void RunMark::begin(const std::filesystem::path& folder, bool reported) {
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    file_ = folder / "running.txt";
+    const HANDLE file = CreateFileW(file_.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return; // (another game of this folder holds it, or the folder cannot be written)
+    handle_ = file;
+    char text[2048];
+    DWORD size = 0;
+    if (!ReadFile(file, text, sizeof text, &size, nullptr)) size = 0;
+    std::istringstream in(std::string(text, size));
+    std::string state, count, graphics;
+    std::getline(in, state);
+    std::getline(in, count);
+    std::getline(in, graphics);
+    if (state == "running" || state == "reset") trouble_ = std::clamp(std::atoi(count.c_str()), 0, 1000);
+    if (state == "running" && !reported) {
+        ++trouble_;
+        left_ = graphics;
+    }
+    write(true);
+}
+
+void RunMark::write(bool running) {
+    if (!handle_) return;
+    const std::string text = std::string(running ? "running" : "reset") + "\n" + std::to_string(trouble_ + resets_) + "\n" + graphics_ + "\n";
+    SetFilePointer(handle_, 0, nullptr, FILE_BEGIN);
+    SetEndOfFile(handle_);
+    put(handle_, text.c_str());
+    FlushFileBuffers(handle_); // (the PC may go with the driver)
+}
+
+void RunMark::graphics(std::string_view line) {
+    graphics_ = line.substr(0, 1024);
+    write(true);
+}
+
+void RunMark::forget_trouble() {
+    trouble_ = 0;
+    write(true);
+}
+
+void RunMark::note_reset() {
+    ++resets_;
+    write(true);
+}
+
+void RunMark::watch(void* window) {
+    const auto handle = static_cast<HWND>(window);
+    const auto own = reinterpret_cast<LONG_PTR>(&watch_session);
+    if (!handle || GetWindowLongPtrW(handle, GWLP_WNDPROC) == own) return;
+    g_watched_window = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(handle, GWLP_WNDPROC));
+    g_watching = this;
+    SetWindowLongPtrW(handle, GWLP_WNDPROC, own);
+}
+
+void RunMark::end() {
+    if (g_watching == this) g_watching = nullptr;
+    if (!handle_) return;
+    if (resets_) write(false);
+    CloseHandle(handle_);
+    handle_ = nullptr;
+    if (!resets_) DeleteFileW(file_.c_str());
+}
+
 // ===================================================================== Android
 #elif defined(__ANDROID__)
 namespace {
@@ -785,6 +878,11 @@ void write_report(int sig, siginfo_t* info, ucontext_t* uc) {
         put(out, fd >= 0 ? "  report " : "  no report file");
         put(out, fd >= 0 ? name : "");
         put(out, "\n");
+        if (g_graphics[0]) {
+            put(out, "  graphics: ");
+            put(out, g_graphics);
+            put(out, "\n");
+        }
     };
     if (path_of(kLogName, path)) {
         const int entry = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0660);
@@ -793,6 +891,11 @@ void write_report(int sig, siginfo_t* info, ucontext_t* uc) {
     }
     brief(STDERR_FILENO);
     if (fd >= 0) {
+        if (g_graphics[0]) {
+            put(fd, "graphics: ");
+            put(fd, g_graphics);
+            put(fd, "\n");
+        }
         put(fd, "pc ");
         put_place(fd, pc);
         put(fd, "\nlr ");
@@ -852,6 +955,16 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
     if (!folder.empty()) take_marker_and_prune(folder);
 }
 void set_crash_game_log(const std::filesystem::path&) {}
+#endif
+
+#ifndef _WIN32
+void RunMark::begin(const std::filesystem::path&, bool) {}
+void RunMark::write(bool) {}
+void RunMark::graphics(std::string_view) {}
+void RunMark::forget_trouble() {}
+void RunMark::note_reset() {}
+void RunMark::watch(void*) {}
+void RunMark::end() {}
 #endif
 
 void test_crash_at(int frame) {

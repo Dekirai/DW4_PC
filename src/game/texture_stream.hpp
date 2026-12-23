@@ -42,6 +42,22 @@ struct BudgetEntry {
 // the total above the budget.
 std::vector<std::uint64_t> choose_evictions(std::vector<BudgetEntry> entries, std::size_t budget, std::uint64_t keep_from);
 
+// When the renderer lets memory go after a GL_OUT_OF_MEMORY
+// (GlRenderer::relieve_memory). The first time at once; what is let go is
+// made again by the next picture, so the next times wait kLeast pictures
+// after the last one, twice as many each time up to kMost, until memory held
+// out for long. A request inside that time waits for its end: what failed
+// meanwhile stays broken until then, and nothing else would tell.
+class ReliefClock {
+public:
+    static constexpr std::uint64_t kLeast = 60, kMost = 3600;
+    void ask() { asked_ = true; }
+    bool due(std::uint64_t picture); // asked for, and its time has come: the request is taken
+private:
+    bool asked_{}, relieved_{};
+    std::uint64_t last_{}, wait_ = kLeast;
+};
+
 class TextureStreamer {
 public:
     struct Config {

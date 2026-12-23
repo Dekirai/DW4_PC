@@ -36,6 +36,19 @@ std::vector<std::uint64_t> choose_evictions(std::vector<BudgetEntry> entries, st
     return out;
 }
 
+bool ReliefClock::due(std::uint64_t picture) {
+    if (!asked_) return false;
+    if (relieved_) {
+        const std::uint64_t since = picture - last_;
+        if (since < wait_) return false;
+        wait_ = since < 2 * kMost ? std::min(2 * wait_, kMost) : kLeast;
+    }
+    asked_ = false;
+    relieved_ = true;
+    last_ = picture;
+    return true;
+}
+
 TextureStreamer::TextureStreamer() = default;
 
 TextureStreamer::~TextureStreamer() {

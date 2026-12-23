@@ -1,8 +1,11 @@
 #pragma once
 
+#include "graphics_facts.hpp"
 #include "graphics_options.hpp"
 #include "prompt_layout.hpp"
+#include "stream_geometry.hpp"
 #include "texture_pack.hpp"
+#include "texture_stream.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
 
@@ -75,6 +78,11 @@ public:
 // The current context is OpenGL ES (the Android port) rather than desktop
 // OpenGL (its GL_VERSION string).
 bool gl_is_es();
+// The current context tells about a reset of the graphics driver and is lost
+// with it (GL_RESET_NOTIFICATION_STRATEGY: GL_LOSE_CONTEXT_ON_RESET), so
+// glGetGraphicsResetStatus can be asked (gl_reset.hpp). Clears the GL error
+// flags.
+bool gl_tells_resets();
 
 class GlRenderer {
 public:
@@ -89,11 +97,14 @@ public:
     // budget, sharpening and the shadow map size.
     void set_graphics(const GraphicsOptions& options);
     const GraphicsOptions& graphics() const { return graphics_; }
-    // Clears the GL error flags; with DW4_GL_CHECK=1 an error raised since
-    // the last check is logged ("renderer: GL error 0x... <where> (frame
-    // N)", the first 20) and counted (the total when the renderer ends).
-    // Called before texture uploads and, while checking_gl(), at the end of
-    // every presented frame (no glGetError per frame otherwise).
+    // Clears the GL error flags; an error raised since the last check is
+    // logged ("renderer: GL error 0x... <where> (frame N)", the first 20)
+    // and counted (the total when the renderer ends). Called before texture
+    // uploads and about once per second (the host, after a swap); with
+    // DW4_GL_CHECK=1 (checking_gl()) also at the end of every frame, and the
+    // total is printed without an error too. GL_OUT_OF_MEMORY makes one of
+    // the next passes let memory go (relieve_memory); a lost context's answer is the
+    // host's to handle (gl_reset.hpp) and no error of the renderer's.
     void check_gl_errors(const char* where);
     bool checking_gl() const;
     // Once per pass, before drawing (note_stage): the documents the engine
@@ -108,8 +119,11 @@ public:
         bool memory_info{}; // GL_NVX_gpu_memory_info (the free GPU memory in the texture figures)
         float max_anisotropy = 1.0f;
         int max_texture_size = 2048;
+        bool reset_notification{}; // the driver tells about a reset (GL_RESET_NOTIFICATION_STRATEGY: LOSE_CONTEXT_ON_RESET)
     };
     const Caps& caps() const { return caps_; }
+    // The driver's vendor, renderer and version strings (graphics_facts.hpp), read once per context.
+    const GlStrings& gl_strings() const { return gl_strings_; }
     // Texture memory and streaming figures (F1 menu, DW4_TRACE_TEXTURES);
     // the peak and the per-stage counts restart with reset_texture_stats().
     struct TextureStats {
@@ -166,6 +180,11 @@ public:
     void render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
                 const engine::Vec4f& clear_color, const Viewport& screen, const Viewport& wide, int window_width,
                 int window_height);
+    // The end of render(), and all of a pass that draws nothing (a minimised
+    // window): the pictures' count goes on, which the texture memory budget
+    // tells old textures by, and the buffers of geometry not drawn for 120
+    // pictures go.
+    void end_picture();
     // A movie picture (RGBA rows, top first) over the whole 4:3 screen;
     // `picture` its number (MovieDecoder::picture_id: uploaded once; 0:
     // uploaded every time).
@@ -207,8 +226,17 @@ public:
     Trimmed trim_textures();
     // The context was lost and a new one is current (Android's
     // SDL_EVENT_RENDER_DEVICE_RESET): every object is made again, the old
-    // names are forgotten without deleting them.
+    // names are forgotten without deleting them. Throws when the new one
+    // cannot take the shaders. Every program is made here, none while a
+    // picture is drawn, where nothing would catch that.
     void reset_context();
+    // The context is gone for good: the names are forgotten, and nothing
+    // here calls OpenGL any more, the end of the renderer neither.
+    void forget_context();
+    // DW4_TEST_GL_RESET=...:noshader: the next reset_context fails at its shaders.
+    void fail_next_reset() { fail_reset_ = true; }
+    // DW4_TEST_GL_RESET=...:memory: as if the driver had answered GL_OUT_OF_MEMORY.
+    void make_up_out_of_memory();
     // Dev tool (DW4_DEV_IDS, dev_present.hpp): render() draws every item in
     // a flat colour that encodes its position in the draw list (index + 1 in
     // R, G, B), without blending, multisampling or shadow receivers; the
@@ -222,14 +250,24 @@ private:
     void create_objects();
     // check_gl_errors' counting and logging of an error already taken.
     void note_gl_error(unsigned error, const char* where);
+    // After a GL_OUT_OF_MEMORY (ReliefClock: when): every mesh and texture
+    // goes but the pack's just drawn (drawn ones come again), and the
+    // textures get half the budget they had, until the player chooses
+    // another one.
+    void relieve_memory();
+    // The texture memory budget in MiB: the option's, or less after GL_OUT_OF_MEMORY.
+    int texture_budget_mb() const;
     struct Mesh {
         unsigned vao{}, vbo{}, ibo{};
         int index_count{};
+        std::uint32_t first_index{};  // (a part of the common buffers: stream_geometry)
         bool has_colors{}, has_uvs{}, has_normals{};
         std::uint64_t serial{};       // GeometryData instance the buffers hold
         std::uint64_t last_frame{};   // eviction of unused runtime geometry
     };
     void release(Mesh& mesh);
+    void release_split(std::uint64_t serial); // the prompt split of the geometry with this serial
+    void draw(const Mesh& mesh);
     std::uint64_t frame_{};
     // A GL texture object: a game texture (by its pixel hash when a pack
     // streams, else owned by its binding's record) or a pack's replacement
@@ -340,6 +378,9 @@ private:
     void release(PromptSplit& split);
     unsigned title_texture(const Texture& texture, const GpuTexture* replacement);
     const Mesh* mesh(const engine::GeometryData* geometry);
+    // The picture's streamed geometry (stream_geometry.hpp) into the buffers
+    // kept for it, once per picture; mesh() finds the parts there.
+    void stream_geometry(const std::vector<engine::DrawItem>& items);
     Texture* texture(const engine::Attribute* binding);
     void render_shadow_map();
     void render_shadow_receivers(const engine::FrameCamera& camera);
@@ -347,6 +388,10 @@ private:
     std::unique_ptr<Impl> gl_;
     unsigned program_{};
     std::unordered_map<const engine::GeometryData*, Mesh> meshes_;
+    std::unordered_map<const engine::GeometryData*, Mesh> streamed_; // the last picture's parts of the common buffers
+    std::vector<const engine::GeometryData*> stream_list_;
+    StreamPack stream_;
+    unsigned stream_vao_{}, stream_vbo_{}, stream_ibo_{};
     std::map<std::pair<const void*, std::uint32_t>, Texture> textures_;
     std::unordered_map<std::uint64_t, GpuTexture> originals_;    // the game's textures by pixel hash
     std::unordered_map<std::uint64_t, GpuTexture> replacements_; // the pack's by pack hash
@@ -356,6 +401,7 @@ private:
     std::unique_ptr<Upload> upload_;
     GraphicsOptions graphics_;
     Caps caps_;
+    GlStrings gl_strings_;
     bool cpu_decode_{};               // DW4_TEXTURE_CPU_DECODE: block formats decoded on the CPU (test of that path)
     double upload_budget_ms_ = 1.5;   // uploads per pass (DW4_TEXTURE_UPLOAD_MS)
     double upload_ns_per_byte_ = 1.0; // the measured upload rate (a running average)
@@ -380,6 +426,12 @@ private:
     unsigned shadow_fbo_{}, shadow_texture_{};
     int shadow_width_{}, shadow_height_{}, shadow_border_{};
     bool shadow_ready_{};
+    bool fail_reset_{};      // fail_next_reset
+    int shadow_limit_{};     // a shadow map the driver refused: only smaller scales from now on (-1: none at all)
+    ReliefClock relief_;     // GL_OUT_OF_MEMORY seen: relieve_memory when it is due
+    bool kept_failed_{}, sharpen_failed_{}; // their textures were refused at this size: not drawn
+    bool kept_again_{};      // keep_picture makes its texture again (relieve_memory)
+    int memory_limit_mb_{};  // relieve_memory's budget (0: the option's)
     TexturePack* pack_{};
     PromptSource* prompts_{};
     PromptGlyphs glyphs_;

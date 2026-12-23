@@ -188,11 +188,16 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_MENU_EXPAND", "DW4_MENU_STILL", "DW4_MENU_SCROLL", "DW4_MENU_STYLE", "DW4_MENU_PLATFORM", "DW4_MENU_PAGE",
         "DW4_MENU_DIALOG", "DW4_MENU_INPUT", "DW4_MENU_PAD", "DW4_MENU_LOWER", "DW4_MENU_DEVELOPER", "DW4_MENU_TRACE",
         "DW4_MENU_LAYOUT_LOG", "DW4_MENU_SCRIPT",
+        // a test run's window taken for minimized in a range of pictures (host_view.cpp: nothing is drawn then)
+        "DW4_TEST_MINIMIZED",
         // the second screen's panels in a test run (screen2.hpp: the overlay window, its tab, the F1 menu there;
         // presentation only) and a provoked loss of the OpenGL context (game_main.cpp, context_loss_test: at given
         // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
         // only)
         "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
+        // a made-up reset of the graphics driver at given frames of a test run, and a context that does not tell
+        // about resets (gl_reset.hpp, game_main.cpp: the OpenGL context and its objects, presentation only)
+        "DW4_TEST_GL_RESET", "DW4_NO_RESET_NOTIFICATION",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
         // controllers, and a look at Windows' device list; a test run's pads are its script's)
         "DW4_CONTROLLER_LOG", "DW4_TEST_SWITCH2",

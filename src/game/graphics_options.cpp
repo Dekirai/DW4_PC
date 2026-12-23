@@ -202,6 +202,13 @@ bool is_modernized_graphics(const GraphicsOptions& g) {
            g.shadow_quality != ShadowQuality::original;
 }
 
+int held_rate(int fps_limit, double display_hz) {
+    constexpr int kLeast = 360, kMost = 2000; // (kMost: a display that names a rate nobody has)
+    if (fps_limit > 0) return fps_limit;
+    if (!(display_hz > 0)) return kLeast;
+    return int(std::clamp(std::ceil(display_hz * 2.0), double(kLeast), double(kMost)));
+}
+
 GraphicsOptions graphics_from_env(GraphicsOptions base, const char* (*lookup)(const char*)) {
     auto get = [&](const char* name) -> std::optional<std::string_view> {
         const char* value = lookup ? lookup(name) : nullptr;

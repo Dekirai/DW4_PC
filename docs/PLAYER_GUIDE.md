@@ -98,7 +98,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
-| `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it |
+| `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it. `running.txt` is there while the game runs (see [When the graphics driver resets](#when-the-graphics-driver-resets)) |
 | `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
 | `mods\` | Content mods (`mods\<id>`), texture packs (`mods\textures`) and texture dumps (`mods\dump\textures`) |
 | `lang\` | Language packs (`lang\<code>\`) |
@@ -223,7 +223,8 @@ settings.ini):
   `off`, `online`, `everywhere`). It is only this PC's picture: members with
   different choices play together as usual. The row is greyed if the game
   font lacks a letter of the line (a damaged disc extract or a font mod).
-- *VSync*, *Frame limit* (presented frames per second, 0 = off; the game
+- *VSync*, *Frame limit* (presented frames per second, 0 = off, which still
+  holds at 360 or twice the display's rate, whichever is more; the game
   always updates 60 times a second).
 - *Smooth motion*: above about 75 presents per second the picture blends
   between the last two updates: objects, skinned characters, UV scrolls, the
@@ -273,6 +274,33 @@ The *Original* preset sets all of them to the GameCube's look; *Modernized*
 picks Ultra, Anisotropic 16x and the High shadow map. A settings.ini from
 before these options keeps the preset it showed (Original or Modernized
 graphics).
+
+### When the graphics driver resets
+
+Windows restarts the graphics driver when the card stops answering for about
+two seconds: the screen goes black for a moment. The game then makes its
+graphics again, says "The graphics driver was reset. The game goes on." and
+goes on where you were. If that does not work, or if it happens twice within
+five minutes, the game saves your settings, achievements and online character,
+leaves the room and closes with a message. In single player, what you did
+since your last save is lost.
+
+Some drivers close the program before it can do any of this. The next start
+then says "The last run did not end normally." After two such runs the game
+asks whether to start with safer graphics: a window, VSync, 60 pictures per
+second, no anti-aliasing, no smooth motion and the Original graphics. Nothing
+else changes, and you can set each of them back in F1. Enter or Esc starts the
+game as before. (Ending the game in the Task Manager counts as such a run too.)
+
+The game cannot tell why a driver was reset: the driver's version, heat, an
+overclocked or failing card, or another program can be the reason. When it
+happens to you, please send a [bug report](../README.md#reporting-problems)
+with:
+
+- `saves\game.log`, or `saves\game.previous.log` when you started the game
+  again since (the line `graphics` near its start names your card and driver);
+- `crash\crash.log` if there is one;
+- where you were and what you did.
 
 ## Fast loading
 
