@@ -56,8 +56,8 @@ expect dialog confirm
 waitms 300
 pad left
 key enter
-wait 2
-expect log 'Host a LAN game?' -> Host
+# (No `expect log ... -> Host` before it: the port can be open in the same two passes, and an expect takes every line
+# up to it away from waitlog.)
 waitlog 10000 lan: hosting on port 61048: Waiting for players: 1 of 2
 wait 3
 waitms 700

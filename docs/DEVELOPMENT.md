@@ -791,6 +791,11 @@ therefore skips the opening and the closing. Test runs:
   picture: a form's first weapon of a kind comes three pictures later. A
   package that cannot be read, built or drawn is reported once on stderr and
   not tried again until the window closes: its row keeps the frame and the name.
+- A graphics reset ("A graphics reset" below) needs nothing here: the panel has
+  no OpenGL object of its own, the renderer makes its meshes and textures again
+  at the next draw. Check it with `DW4_TEST_GL_RESET` while a list is open: the
+  next picture is the same but for the notice. (The stats' pictures are one
+  texture of the renderer: `forget_context` and `relieve_memory` drop it.)
 - Texture packs: `note_stage` hands the preview's documents to the streamer with
   the stage's, and a new model waits up to three pictures for their scan.
 - The size: a weapon is measured over its own motion, a form with its weapon
