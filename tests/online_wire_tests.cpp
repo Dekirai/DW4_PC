@@ -1284,7 +1284,7 @@ void messages() {
     check(throws([&] { w::decode_input(wild_stick); }), "a stick value beyond 74 is refused");
     std::vector<std::uint8_t> bad_tick{0x10, 0x00};
     check(throws([&] { w::Reader r{bad_tick}; w::read_tick(r); }), "a mask bit above slot 3 is refused");
-    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x0A, 0x02, 0x00, 0xAA, 0xBB};
+    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x6F, 0x02, 0x00, 0xAA, 0xBB};
     {
         w::Reader r{unknown_event};
         const auto skipped = w::read_tick(r);
