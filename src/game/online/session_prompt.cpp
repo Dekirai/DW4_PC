@@ -10,7 +10,7 @@
 // New instance: CHOICE goes, then the held press in the next pad, and the
 // departure's BARRIER names the plan. B: a B press goes to the game (the
 // original cancel closes the menu; the player stands at the gate). No
-// OPTIONS within World:PlanWaitMs: the press goes out anyway and the barrier
+// OPTIONS within plan_wait: the press goes out anyway and the barrier
 // is decided as a loading-screen arrival. The connection lost while it holds:
 // the press is dropped, the menu closed by B, "Connection lost. Try the gate
 // again in a moment.".
@@ -175,7 +175,7 @@ PadSample Session::gate_filter(const PadSample& local, double now) {
 void Session::send_plan(double now) {
     if (now - plan_sent_at_ < 1.0 || !transport_) return;
     plan_sent_at_ = now;
-    gate_since_ = now; // (World:PlanWaitMs counts from the PLAN, not from a press the throttle held back)
+    gate_since_ = now; // (the wait counts from the PLAN, not from a press the throttle held back)
     gate_plan_ = next_plan_;
     next_plan_ = std::uint16_t(next_plan_ >= 0xFFFE ? 1 : next_plan_ + 1);
     w::Plan plan;

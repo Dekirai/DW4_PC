@@ -111,8 +111,8 @@ target_sources(dw4_online PRIVATE src/game/online/character.cpp src/game/online/
 # The SPKI pins of the DW4Online server's certificate (docs/SEAMLESS.md 10,
 # docs/DEVELOPMENT.md "Release builds and the server pins"), a build step: never a key in the
 # repository. DW4_ONLINE_PINS="<in use>,<spare>" or, when it is empty, the
-# pins in DW4_ONLINE_PINS_FILE (default local/online_pins.txt, gitignored;
-# deploy/print-pins.ps1 -Out writes it: one pin per line, # comments). A pin
+# pins in DW4_ONLINE_PINS_FILE (default local/online_pins.txt, gitignored:
+# one pin per line, # comments). A pin
 # is the base64 SHA-256 of the certificate's SubjectPublicKeyInfo (44
 # characters). Without pins the client refuses the server (fail closed);
 # DW4_ONLINE_REQUIRE_PINS=ON makes that a configure error (release packages).

@@ -1745,7 +1745,7 @@ bool has_notice(std::vector<std::string> notices, const std::string& part) {
 // rows the overlay opens without a time limit, the cursor on the
 // preselection, kept on its instance through a refresh; A sends CHOICE
 // before the press and the BARRIER names the plan; B closes the gate's menu
-// by the game's own cancel, no BARRIER; no OPTIONS within World:PlanWaitMs:
+// by the game's own cancel, no BARRIER; no OPTIONS within the wait:
 // the press goes out anyway and the BARRIER has plan 0; the connection lost
 // while it holds: the press is dropped and the menu closed. The
 // loading-screen form: BARRIER_WAIT choice + OPTIONS, no five-second
@@ -1941,7 +1941,7 @@ void prompt_gate_form() {
     }
     {
         // PLAN's throttle: B, then the gate again within the second: the second PLAN waits until a second after the
-        // first, and World:PlanWaitMs counts from it (the press is not released early).
+        // first, and the wait counts from it (the press is not released early).
         World world;
         world.hub.prompt = prompt_rows();
         auto& a = at_gate(world, "lee", 2);
@@ -1962,7 +1962,7 @@ void prompt_gate_form() {
         check(a.engine.gate_confirms == 0, "the press still held");
     }
     {
-        // W2b: the relay drops the PLAN: the press goes out after World:PlanWaitMs; the BARRIER has no plan.
+        // W2b: the relay drops the PLAN: the press goes out after the wait; the BARRIER has no plan.
         World world;
         world.hub.co_arrival_hold = 0.2;
         world.hub.drop_plans = true;

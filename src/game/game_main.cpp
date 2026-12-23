@@ -1487,7 +1487,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     else
         std::printf("math self-test: passed\n");
     // The release server's certificate pins this build carries (a build
-    // step: local/online_pins.txt, DEPLOY.md 6.1). Without them the online
+    // step: local/online_pins.txt). Without them the online
     // client refuses the server; the line tells which build that is (the
     // review of det51: an APK built in a checkout without the file).
     if (const auto release = dw4::game::online::release_endpoint(); release.pinned)

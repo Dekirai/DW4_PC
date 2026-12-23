@@ -2092,8 +2092,8 @@ void Session::step_done(double now) {
         // wire::kReadyCheckTicks): a joiner rebuilt from that checkpoint
         // names it in READY, the relay compares the two. (On a multiple of 60
         // the NETFP above is the one; none in a fork's step: from there the
-        // sides differ, and the relay takes such a READY unchecked after
-        // Instances:ReadyFingerprintWaitMs.)
+        // sides differ, and the relay takes such a READY unchecked after a
+        // short wait.)
         if (executed == check_fp_ticks_.front() && member && !hub_ && executed % 60 != 0 && !split) {
             const auto t0 = clock_seconds();
             const auto fp = engine_.net_fingerprint();

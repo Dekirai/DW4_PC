@@ -112,7 +112,7 @@ struct SessionConfig {
     // Round I1b, the arrival prompt (19.7.4): the gate form holds the own
     // player's confirming press while the engine names a departure from home
     // (off: every arrival gets the loading-screen form, DW4_ONLINE_TEST_GATE_
-    // FORM=0, W11b); World:PlanWaitMs, after which a held press goes out
+    // FORM=0, W11b); the wait after which a held press goes out
     // without an answer; the development builds' automatic answer and its
     // delay (a picture of the prompt in a test run).
     bool gate_form = true;
@@ -460,7 +460,7 @@ public:
     bool set_visibility(wire::Visibility visibility);
     // Round I1b (moderation, 19.6.6): the host (or staff playing in the
     // instance) removes a member (INSTANCE_OP 2): it goes home and cannot see
-    // or join the instance for World:RemovedBarMinutes (10). False when this
+    // or join the instance for a while. False when this
     // member may not (not the host or staff, outside an instance, the own id,
     // not connected).
     bool remove_member(std::uint32_t member);
@@ -675,8 +675,8 @@ public:
     void test_arm_answer_cut() { test_answer_cut_armed_ = true; }
     bool test_take_answer_cut() { return std::exchange(test_answer_cut_fired_, false); }
     // Development builds' scenario hooks of round I1b (the online script's
-    // testhook, goalong closed): INTENT kind test asks a relay with
-    // World:TestHooks for a TEST event in the own sealed stage group (false
+    // testhook, goalong closed): INTENT kind test asks a test relay
+    // for a TEST event in the own sealed stage group (false
     // when not sealed or not connected); go_along_raw sends INTENT 4 for an
     // offer whatever the client thinks of it (a request that crossed the
     // offer's close: the relay answers *go refused*).
