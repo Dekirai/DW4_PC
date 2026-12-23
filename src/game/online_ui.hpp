@@ -27,7 +27,7 @@ struct ImFont;
 namespace dw4::game {
 
 // Under the randomizer of the online settings (online::online_settings).
-inline constexpr const char* kLootShuffleNote = "Shuffled loot online comes back with a later update.";
+inline constexpr const char* kLootShuffleNote = "Item drops are not shuffled online for now.";
 
 // The running world session as this machine's session sees it (the relay's
 // INSTANCE_INFO and the own stage group), filled by the host every frame.

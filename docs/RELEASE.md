@@ -40,6 +40,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.2.8 | 0.52.0 | 56 | 48 | Windows zip, Android APK and server zip via `scripts/release.ps1`. Update clients and server together. |
 | 0.2.9 | 0.53.0 | 57 | 49 | Favorites, weapon mods, admin teleport and scheduled bonuses. Update all clients and the server together. |
 | 0.2.10 | 0.54.0 | 58 (57 admitted) | 49 | Party follow, `/goto`, the lone START menu makes way. Update the server first; 0.2.9 clients keep playing. |
+| 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK and server zip via `scripts/release.ps1`. Update all clients and the server together; LAN needs 0.3.0 on every machine. Migrations 0026 and 0027 (schema 27). |
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -373,11 +374,7 @@ number) other than the previous release's, and no existing
 N` rebuild of the clients).
 
 **Waiting for the next release notes** (step 1: the release commit moves each
-item into `docs/changelog/<release>.txt` and deletes it here):
-
-- Administrators can use /spawn to bring monsters of the current field or dungeon into play for everybody there. They
-  give EXP, but no items, Bits or X-Data, and count for no quest or achievement. (0.3.0)
-
+item into `docs/changelog/<release>.txt` and deletes it here): none built yet.
 0.2.5's release commit moved the comfort round's four items (the volumes, the
 crash reports, the GameCube save import on Android, the icon) into
 `docs/changelog/0.2.5.txt`, as 0.2.3's did with the items that waited before.

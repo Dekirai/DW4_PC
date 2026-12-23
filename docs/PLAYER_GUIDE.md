@@ -691,9 +691,9 @@ version 50). Players on 0.2.10 or earlier need to update before joining.
 
 The X-Data Keeper in the lobby's Central Area raises the values of your
 Digimon. Since 0.3.0 the price of the next point follows only how often that
-value has been raised. Level and equipment no longer matter. This rule is the
-port's own; it is the same alone, in local co-op, on LAN and online, and no
-setting changes it, not even the *Original* preset.
+value has been raised. This rule is the port's own; it is the same alone, in
+local co-op, on LAN and online, and no setting changes it, not even the
+*Original* preset.
 
 **The price.** The first points cost 1 X-Data each. For Strength, Defense,
 Wisdom, Spirit and Speed every 5 boosts in the value add 1 to its price, for
@@ -1053,11 +1053,11 @@ The home screen then has:
   save room writes, at every stage change and when you go offline.
 - **Settings**: the visibility of the instances you start (*Public*,
   *Friends*, *Private*), camera and light mode and the randomizer
-  of the instances you host (without shuffled item drops: they come back
-  online with a later update). Your settings count at home and in
-  every instance you host; as a guest you play with the host's. The difficulty
-  is the character's, chosen at the Game Start; online there are no cheats and
-  no rebalancing, and every stage [loads fast](#fast-loading).
+  of the instances you host (item drops are not shuffled online for now). Your
+  settings count at home and in every instance you host; as a guest you play
+  with the host's. The difficulty is the character's, chosen at the Game
+  Start; online there are no cheats and no rebalancing, and every stage
+  [loads fast](#fast-loading).
 - **Account** (password, online character reset, log out everywhere) and
   **Log out**, and "Online now: <n> players, <m> instances".
 
