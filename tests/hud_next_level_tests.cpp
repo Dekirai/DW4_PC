@@ -67,6 +67,82 @@ void amounts() {
     check(largest == 3264519, "the largest step is level 998's");
 }
 
+// The level sync: a lowered player's line names the own level, in every mode;
+// the sentence under the status window.
+void lowered() {
+    auto guest = stats_at(300, int(nextexp(299)));
+    check(hud_level_line(guest, true) == "Next LV: 353161" && hud_level_line(guest, false).empty(),
+          "no cap: the Next LV line, only where it is on (" + hud_level_line(guest, true) + ")");
+    guest.level_cap = 300; // (the item caps for every guest: a cap, but not lowered)
+    guest.grade_cap = 273;
+    check(hud_level_line(guest, true).starts_with("Next LV: ") && hud_level_line(guest, false).empty(), "at the cap: as without one");
+    guest.level_cap = 33;
+    guest.grade_cap = 30;
+    check(hud_level_line(guest, true) == "Own LV: 300" && hud_level_line(guest, false) == "Own LV: 300", "lowered: the own level in every mode");
+    for (const char16_t c : std::u16string(u"Own LV: 0123456789"))
+        check(kNextLevelGlyphs.find(c) != std::u16string_view::npos, "the line's characters are in the checked set");
+    engine::GameSystem::PlayerSlot player;
+    player.stats = guest;
+    check(level_sync_line(nullptr, player) == "You play at level 33 here (own level 300)", "the line of a lowered guest");
+    const engine::DatabaseManager tables;
+    player.stats.level = 33;
+    check(level_sync_line(&tables, player).empty() && level_sync_line(nullptr, player).empty(), "at the cap and nothing above it: none");
+    player.upcnt[2] = 34;
+    check(level_sync_line(&tables, player) == "Strong items and X-Data boosts count only up to about level 30 here.",
+          "at the cap with a boost above it: the level of the grades");
+    player.stats.level_cap = player.stats.grade_cap = 0;
+    check(level_sync_line(&tables, player).empty(), "no cap: none");
+}
+
+// The box of the line and the instance's: always between the help strip's
+// lower edge and the window's, inside the 4:3 picture, whatever the menus' size.
+void menu_foot_box() {
+    // The strip ends at 906 of 960 and at 1019 of 1080 (pictures of the Device
+    // Folder); a character of the menus' font is 7 x 13 at 100 %, a line with
+    // room for a button's picture 18 high.
+    const auto wide = menu_foot(1920, 1080), four_three = menu_foot(1280, 960), tall = menu_foot(960, 1280);
+    check(near(four_three.top, 906) && near(four_three.height, 54) && near(four_three.width, 1280), "4:3: 54 units under the strip");
+    check(near(wide.top, 1019.25f) && near(wide.height, 60.75f) && near(wide.width, 1440), "16:9: the picture's width, not the window's");
+    check(near(tall.top, 280 + 720 * kHelpStripEnd) && near(tall.width, 960) && tall.height > 300, "a taller window: the bar below the picture too");
+    const auto fits = [&](const MenuFoot& foot, float scale, std::size_t level, std::size_t instance, const std::string& what) {
+        const auto width = [&](std::size_t letters) { return float(letters) * 7 * scale; };
+        const float pad = 8 * scale, line = 18 * scale;
+        const TextSize two{level && instance ? width(std::max(level, instance)) : 0.0f, (13 + 4) * scale + line};
+        const TextSize one{width(level && instance ? level + 3 + instance : level + instance), line};
+        const auto fit = fit_menu_foot(foot, pad, two, one);
+        const auto& text = fit.two_lines ? two : one;
+        const float height = text.h * fit.font + 2 * fit.pad_y, box = text.w * fit.font + 2 * pad;
+        check(fit.top >= foot.top - 0.01f && fit.top + height <= foot.top + foot.height + 0.01f, what + ": between the strip and the window's edge");
+        check(box <= foot.width + 0.01f, what + ": inside the 4:3 picture");
+        check(!fit.two_lines || (fit.font == 1.0f && two.w > 0), what + ": two lines in full size");
+        return fit;
+    };
+    const auto lowered = level_sync_line(nullptr, [] {
+        engine::GameSystem::PlayerSlot p;
+        p.stats = stats_at(999, 0);
+        p.stats.level_cap = 330;
+        return p;
+    }()).size();
+    const std::size_t items = std::string("Strong items and X-Data boosts count only up to about level 300 here.").size(),
+                      kim = std::string("Instance: Kim's (Public)").size(), longest = std::string("Instance: abcdefghijklmnopqrst's (Friends)").size();
+    check(fits(four_three, 1, lowered, kim, "100 %, 4:3").two_lines && fits(four_three, 1, items, longest, "100 %, 4:3, items").two_lines,
+          "100 % in a 4:3 window: two lines");
+    check(fits(wide, 1, lowered, longest, "100 %, 16:9").two_lines, "100 % in a 16:9 window: two lines");
+    // The handheld: one line, in full size for a lowered guest.
+    auto fit = fits(wide, 2.31f, lowered, kim, "231 %");
+    check(!fit.two_lines && fit.font == 1.0f, "231 %: one line in full size");
+    fit = fits(wide, 2.31f, lowered, longest, "231 %, a name of 20 letters");
+    check(!fit.two_lines && fit.font > 0.98f, "231 %: with the longest name too (" + std::to_string(fit.font) + ")");
+    fit = fits(wide, 2.31f, items, longest, "231 %, items");
+    check(!fit.two_lines && fit.font > 0.75f, "231 %: the longest line stays above 170 % (" + std::to_string(fit.font) + ")");
+    check(fits(wide, 2.31f, 0, kim, "231 %, the instance alone").font == 1.0f && fits(wide, 2.31f, items, 0, "231 %, the level alone").font == 1.0f,
+          "231 %: one of them alone in full size");
+    for (const float scale : {1.0f, 1.5f, 2.0f, 2.31f, 3.0f, 4.0f})
+        for (const auto& foot : {menu_foot(640, 480), four_three, wide, menu_foot(3840, 2160), tall})
+            for (const auto level : {std::size_t(0), lowered, items})
+                (void)fits(foot, scale, level, longest, std::to_string(int(scale * 100)) + " %, " + std::to_string(int(foot.width)) + " wide");
+}
+
 void modes() {
     check(parse_next_level_mode("off") == NextLevelMode::off && parse_next_level_mode("Everywhere") == NextLevelMode::everywhere &&
               parse_next_level_mode("online") == NextLevelMode::online && parse_next_level_mode("bogus") == NextLevelMode::online,
@@ -82,6 +158,8 @@ void modes() {
             check(net_indicator_on_top(mode, online) == next_level_shown(mode, online), "the ping box goes up exactly while the lines show");
     check(!net_indicator_on_top(NextLevelMode::off, true) && net_indicator_on_top(NextLevelMode::online, true),
           "online: off keeps the lower left, the default moves it");
+    check(net_indicator_on_top(NextLevelMode::off, true, true) && !net_indicator_on_top(NextLevelMode::off, false, true),
+          "a lowered player's Own LV line moves it with the option off too");
     // On top, the box keeps out of the quest timer's and name's column (the
     // 4:3 picture's upper left: from 30 of 640 on, down to 96 of 480).
     check(net_indicator_top_y(1280, 960, 16, 300, 16) == 192.0f, "4:3 window: the box goes below the column (96 / 480 of 960)");
@@ -262,6 +340,8 @@ void real_font(const std::filesystem::path& data, const char* charset) {
 int main(int argc, char** argv) {
     try {
         amounts();
+        lowered();
+        menu_foot_box();
         modes();
         insertion();
         item_look();

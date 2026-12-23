@@ -149,6 +149,12 @@ void whom() {
     std::vector<OverheadLabel> lobby{own, label(0x101, -1, {10, 0, 0}, 1), label(0x102, -1, {20, 0, 0}, 2), label(0x103, -1, {30, 0, 0}, 3), label(0x104, -1, {40, 0, 0}, 0),
                                      label(0x105, -1, {40, 0, 0}, 4)};
     check(keys(team_marks(lobby, 0, 0, true)) == Keys{0x102, 0x103}, "the lobby: party members' figures alone (friends have their tag)");
+    // A party member with a window open has no tag, away or not: the AFK mark
+    // alone (mark_only) brings no arrow.
+    auto busy = lobby;
+    busy[2].away = busy[2].mark_only = true;
+    busy[3].away = true;
+    check(keys(team_marks(busy, 0, 0, true)) == Keys{0x103}, "a figure that stands there for its AFK mark alone: no mark; away with its tag: one");
     std::vector<OverheadLabel> many{own};
     for (int i = 0; i < 6; ++i) many.push_back(label(0x110 + std::uint64_t(i), -1, {float(i), 0, 0}, 2));
     check(team_marks(many, 0, 0, true).size() == 3, "at most three");

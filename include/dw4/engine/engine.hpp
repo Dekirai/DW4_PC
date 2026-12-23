@@ -494,6 +494,11 @@ struct StageSnapshot {
     // restored 43 / 44 state, whose recorded presses met that list; a stage
     // load clears it. Snapshot 45, at the end.
     bool classic_keeper{};
+    // The X-Data shop (0.3.0, dw4/engine/boost_price.hpp): it asks the prices
+    // of 0.2.10 and before, in their windows, until the next stage load. Set
+    // only by a restored state of version 47 or older, whose recorded presses
+    // bought there; a stage load clears it. Snapshot 48, behind classic_keeper.
+    bool classic_xdata{};
 };
 
 // Save state files: a snapshot as bytes and back (throws on damaged or
@@ -538,11 +543,21 @@ public:
     const OnlineRules& online() const { return online_; }
     void set_equip_any(int slot, bool enabled);
     void set_bonus_rates(BonusRates rates);
+    // The level sync (online_level.cpp). The relay's order for this stage
+    // group; none offline or for an invalid one. It only sets the order: the
+    // slots follow at GENERATE (GameSystem::set_level_cap) or in
+    // apply_level_sync, at a step where nothing holds them back.
+    void set_guest_level(const GuestLevel& level);
+    // What the order asks for `slot` now: 0, 0 for the exempt slot, a slot
+    // that is not present and, without GuestLevel::gear_for_all, a player
+    // whose own level is not above the cap.
+    LevelCap wanted_level_cap(int slot) const;
     // Round G-core: the call shop's run under the online rules (SYSgetPlayerNinzu
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
     // Only between steps, at a tick every member applies. Turning online on
-    // fixes the cheats to the room's (online_cheats), switches the console
+    // fixes the cheats to the room's (online_cheats: fast loading always on),
+    // switches the console
     // reset off and records the present slots' personal session values.
     void set_online(const OnlineRules& rules);
     // The slots with their own box camera (OnlineRules::player_cameras); 0:
@@ -631,6 +646,15 @@ public:
     // The lobby fast travel's way to another part (lobby_travel.cpp): every
     // player here leaves as through an exit, NEXTSTAGE as named.
     void lobby_depart(const std::string& stage, int point);
+    // The staff command /spawn: up to `count` spots in front of `slot`'s
+    // player for monsters with the collision cylinder of that model: 30 units
+    // ahead and to 60 degrees either side, then 45, then beside the player.
+    // Each has a way on the ground without a wall, room for the monster, a
+    // floor within half the distance of the player's height, no mat, and no
+    // player, enemy or other spot near. Facing the player. Fewer spots than
+    // asked for when there is no room (never the player's own spot). The
+    // same on every machine, as place_next_to.
+    std::vector<Mat4> spawn_spots(int slot, std::string_view model, int index, int count) const;
     // Before a step (LEAVE, when membership_safe()): the slot's player, HUD
     // panels, quick panel, item label, capsule and weapon go; joined off.
     void online_remove_player(int slot);
@@ -659,7 +683,8 @@ public:
     // a data op in a UI stage (stagIS*); a level, skill, boost or HP / MP op
     // on the current form while the player is not ready or at 0 HP; a
     // teleport while the slot's or the target's player is not where a
-    // traveller could appear (join_spawn_ready).
+    // traveller could appear (join_spawn_ready); a spawn while the slot's
+    // player is not (its list and clear do not wait).
     bool staff_op_waits(const StaffOp& op) const;
     // The ops finished since the last call, with their slots (the client's
     // STAFF_DONE). Not simulation state: a restore starts with none.
@@ -677,6 +702,17 @@ public:
     // MDLaddHp and poison (God).
     bool one_hit_for(int slot) const;
     bool god_for(int slot) const;
+    // The staff command /spawn (op 18, online_spawn.cpp), from shared state
+    // only: the same on every engine of a stage group. The monsters this
+    // stage can show, bit i for kSpawnModels[i] (0: none, also in a hub or UI
+    // stage and in the stages /spawn refuses).
+    std::uint32_t spawnable_monsters() const;
+    // The enemy row a spawned one gets here (its strength), -1 for none.
+    int spawn_record(int monster) const;
+    // Whether a boss of the stage stands: no new ones, the spawned ones go.
+    bool spawn_boss_here() const;
+    // The spawned monsters that are generated, their copies included.
+    int spawned_monsters() const;
     // Round I1a (docs/SEAMLESS.md 19.6.5): HOME, before a step (a stamped
     // event, at a membership-safe step): exactly the present slots of `mask`
     // take the home departure, defeated or not: the gate disc's records
@@ -1261,6 +1297,9 @@ public:
     // The Appraisal Keeper's old list (StageSnapshot::classic_keeper): kept
     // from a restored snapshot until the next stage load.
     bool classic_keeper() const { return classic_keeper_; }
+    // The X-Data shop's old prices and windows (StageSnapshot::classic_xdata),
+    // kept the same way. Only the shop's windows read it.
+    bool classic_xdata() const { return classic_xdata_; }
     // A stage load is running (NEXTSTAGE to first.lua).
     bool loading() const { return loader_state_ != -1; }
     // Fast loading (a PC option, Cheats::fast_loading as it was when the
@@ -1446,6 +1485,7 @@ private:
     bool loader_fast_{};                     // see fast_loading()
     bool stage_active_{}; // beSystem +0x2C, see stage_active()
     bool classic_keeper_{}; // see classic_keeper()
+    bool classic_xdata_{}; // see classic_xdata()
     bool soft_reset_allowed_{}; // stage data +63, set after first.lua outside the title stages
     ConsoleReset console_reset_;   // beSystem +0x5F..0x62 and the controllers' reset combination
     bool rebooting_{};             // the reset button restarted the console (rebooting())
@@ -1520,6 +1560,16 @@ private:
     // first step), on every engine alike.
     void staff_alone_rule();
     StaffDone run_staff_op(const StaffOp& op);
+    // /spawn (online_spawn.cpp): op 18's effect, and at the start of every
+    // online step, before the ops, the end of the spawned monsters that must
+    // not stay (a boss stands; too long in the air).
+    StaffDone run_spawn_op(const StaffOp& op);
+    void staff_monster_rule();
+    // The level sync (online_level.cpp): in every online step after the staff
+    // ops, before the simulation: a slot whose cap is not the wanted one and
+    // that nothing holds back (staff_safe with presence: no shared scene, no
+    // own window, its player there and alive) gets it.
+    void apply_level_sync();
     void finish_staff(int slot, const StaffDone& done);
     void drop_staff(int slot);
     void end_exact_teleports(int target);

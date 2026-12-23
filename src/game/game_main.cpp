@@ -5,6 +5,7 @@
 #include "gc_adapter.hpp"
 #include "pad_usb.hpp"
 #include "gl_renderer.hpp"
+#include "gl_reset.hpp"
 #include "host_view.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
@@ -21,10 +22,12 @@
 #include "texture_pack.hpp"
 #include "language.hpp"
 #include "pal_import_job.hpp"
+#include "achievement_view.hpp"
 #include "achievements.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
+#include "idle_tracker.hpp"
 #include "ghost_figures.hpp"
 #include "event_notice.hpp"
 #include "folder_notice.hpp"
@@ -393,10 +396,165 @@ struct GameWindow {
     SDL_Window* window = nullptr;
     SDL_GLContext context = nullptr;
     int samples = 0;
+    int samples_asked = 0;       // (the settings' anti-aliasing level the window was opened with)
     ImFont* tag_font = nullptr;  // the overhead name tags' font (also the online screens' headings)
     ImFont* body_font = nullptr; // the online screens' text over the title
+    // glGetGraphicsResetStatus, when the context tells about resets
+    // (gl_reset.hpp); null otherwise.
+    unsigned(APIENTRY* reset_status)() = nullptr;
+    bool gone = false;           // the driver did not come back: no OpenGL call any more
+    int swap_interval = 1;       // (as the window was opened)
+    dw4::game::ResetGuard reset_guard;
 };
 GameWindow g_game_window;
+
+// crash/running.txt while the game plays (crash_report.hpp; not in test runs).
+dw4::game::RunMark g_run_mark;
+
+// After two troubled runs in a row (they did not end normally, or the
+// graphics driver was reset): safer graphics for this and the next starts, if
+// the player wants them. Before the window opens: it may be what fails.
+void offer_safer_graphics(dw4::game::Settings& settings) {
+    if (g_run_mark.trouble() < 2) return;
+    g_run_mark.forget_trouble();
+    // (Return as well as Escape starts as before: the other choice changes
+    // the player's settings, and Windows also leaves a mark when it, or the
+    // Task Manager, ended a run that had no trouble.)
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start as before"},
+        {0, 1, "Start with safer graphics"}};
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_INFORMATION;
+    box.title = "Digimon World 4 PC";
+    box.message = "The last runs did not end normally, or the graphics driver was reset.\n\n"
+                  "Safer graphics: a window instead of full screen, VSync on, 60 pictures per second, no anti-aliasing, no smooth "
+                  "motion and the Original graphics. You can change each of them again in F1 > Settings.";
+    box.numbuttons = 2;
+    box.buttons = buttons;
+    int chosen = 0;
+    if (!SDL_ShowMessageBox(&box, &chosen)) return;
+    std::cout << "graphics: after troubled runs the player chose " << (chosen == 1 ? "safer graphics\n" : "to start as before\n");
+    if (chosen != 1) return;
+    dw4::game::use_safer_graphics(settings);
+    settings.save();
+}
+
+// The window's context: one that is lost with a reset of the graphics driver
+// and says so (GL_ARB_robustness), else, where the driver refuses that, an
+// ordinary one. (Not on Android: a lost context there is SDL's to notice.)
+// DW4_NO_RESET_NOTIFICATION=1: an ordinary one at once.
+SDL_GLContext make_context(SDL_Window* window) {
+#ifndef SDL_PLATFORM_ANDROID
+    static const bool off = [] {
+        const char* value = std::getenv("DW4_NO_RESET_NOTIFICATION");
+        return value && *value && *value != '0';
+    }();
+    if (!off) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_RESET_NOTIFICATION, SDL_GL_CONTEXT_RESET_LOSE_CONTEXT);
+        if (SDL_GLContext context = SDL_GL_CreateContext(window)) return context;
+    }
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_RESET_NOTIFICATION, SDL_GL_CONTEXT_RESET_NO_NOTIFICATION);
+#endif
+    return SDL_GL_CreateContext(window);
+}
+
+// `context`, current now, is the window's: whether it tells about resets.
+void use_context(GameWindow& w, SDL_GLContext context) {
+    w.context = context;
+    w.reset_status = nullptr;
+    if (!dw4::game::gl_tells_resets()) return;
+    for (const char* name : {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusARB", "glGetGraphicsResetStatusKHR"})
+        if (!w.reset_status) w.reset_status = reinterpret_cast<unsigned(APIENTRY*)()>(SDL_GL_GetProcAddress(name));
+}
+
+// A new context in the place of a lost one, which goes; false and SDL's
+// reason when there is none.
+bool renew_context(GameWindow& w, int swap_interval, std::string& why) {
+    const SDL_GLContext lost = w.context;
+    const SDL_GLContext fresh = make_context(w.window);
+    if (!fresh) {
+        why = SDL_GetError();
+        return false;
+    }
+    SDL_GL_MakeCurrent(w.window, fresh);
+    SDL_GL_DestroyContext(lost);
+    use_context(w, fresh);
+    SDL_GL_SetSwapInterval(swap_interval);
+    if (w.samples > 1 && !dw4::game::gl_is_es()) glEnable(GL_MULTISAMPLE);
+    return true;
+}
+
+// DW4_TEST_GL_RESET (gl_reset.hpp; read in test runs only): the made-up
+// resets still to come and the one that is going on.
+struct TestResets {
+    std::vector<dw4::game::ResetTest> list;
+    std::optional<dw4::game::ResetTest> now;
+    int asks = 0;
+    bool is(dw4::game::ResetTest::Kind kind) const { return now && now->kind == kind; }
+    // The next one of this frame goes (`memory`: of that kind, or of the others).
+    std::optional<dw4::game::ResetTest> take(bool status_screen, int frame, bool memory) {
+        for (auto it = list.begin(); it != list.end(); ++it) {
+            if (it->status_screen != status_screen || frame < it->frame || (it->kind == dw4::game::ResetTest::Kind::memory) != memory) continue;
+            const auto test = *it;
+            list.erase(it);
+            return test;
+        }
+        return std::nullopt;
+    }
+    // The answer in the driver's place; 0: the driver is asked.
+    unsigned status(bool status_screen, int frame) {
+        if (!now && (now = take(status_screen, frame, false))) asks = 0;
+        return now && (++asks <= 2 || now->kind == dw4::game::ResetTest::Kind::stuck) ? 0x8255u : 0u; // (unknown)
+    }
+};
+TestResets g_test_resets;
+
+// What the guard of the window's resets needs, without the objects to make
+// again and the place (rebuild, where).
+dw4::game::ResetHost window_reset_host(GameWindow& w, bool status_screen, const int& frame, std::function<int()> swap_interval) {
+    dw4::game::ResetHost host;
+    host.status = [&w, status_screen, &frame] {
+        if (const unsigned made_up = g_test_resets.status(status_screen, frame)) return made_up;
+        return w.reset_status ? w.reset_status() : 0u;
+    };
+    host.new_context = [&w, swap_interval = std::move(swap_interval)](std::string& why) {
+        if (g_test_resets.is(dw4::game::ResetTest::Kind::nocontext)) {
+            why = "refused (DW4_TEST_GL_RESET)";
+            return false;
+        }
+        return renew_context(w, swap_interval(), why);
+    };
+    host.now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    host.wait = [](double seconds) { SDL_Delay(Uint32(seconds * 1000.0)); };
+    host.log = [](const std::string& line) { std::cerr << line << std::endl; };
+    return host;
+}
+
+// Before the game runs (each frame of a status screen, and once before the
+// renderer is made): the guard, with the menus' graphics alone to make
+// again. False when the driver did not come back: the window shows nothing
+// any more, and the game cannot start.
+bool keep_window_context(GameWindow& w) {
+    if (w.gone) return false;
+    static int frame = 0;
+    ++frame;
+    static dw4::game::ResetHost host = [&w] {
+        auto h = window_reset_host(w, true, frame, [&w] { return w.swap_interval; });
+        h.rebuild = [] {
+            if (g_test_resets.is(dw4::game::ResetTest::Kind::noshader)) throw std::runtime_error("shader: refused (DW4_TEST_GL_RESET)");
+            dw4::game::restart_menu_graphics();
+        };
+        h.where = [] { return "a screen before the game (" + dw4::game::local_time_text() + ")"; };
+        return h;
+    }();
+    const auto outcome = w.reset_guard.check(host);
+    g_test_resets.now.reset();
+    if (outcome != dw4::game::ResetGuard::Outcome::none) g_run_mark.note_reset();
+    if (outcome != dw4::game::ResetGuard::Outcome::ended) return true;
+    SDL_GL_MakeCurrent(w.window, nullptr);
+    w.gone = true;
+    return false;
+}
 
 // DW4_TEST_CONTEXT_LOSS (a test switch, presentation only): a comma list of
 // frame numbers and the word "background". At each frame of a test run the
@@ -499,6 +657,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
     const int msaa = test_run && !dev_window
                          ? (std::getenv("DW4_MSAA") ? std::atoi(std::getenv("DW4_MSAA")) : 0)
                          : settings.msaa;
+    w.samples_asked = msaa;
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, msaa > 1 ? 1 : 0);
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa > 1 ? msaa : 0);
     // Test runs ignore settings.ini: 1280x960 unless DW4_WINDOW=WxH, 4:3
@@ -511,7 +670,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         settings.widescreen = std::getenv("DW4_WIDESCREEN") != nullptr;
     }
     w.window = SDL_CreateWindow("Digimon World 4 PC", window_width, window_height, flags);
-    w.context = w.window ? SDL_GL_CreateContext(w.window) : nullptr;
+    w.context = w.window ? make_context(w.window) : nullptr;
     // A level the GPU does not have (8x on the AYN Thor's Adreno 740, which
     // has 4x): the next lower one, down to none.
     for (int samples = msaa / 2; !w.context && msaa > 1; samples /= 2) {
@@ -519,7 +678,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 1 ? 1 : 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples > 1 ? samples : 0);
         w.window = SDL_CreateWindow("Digimon World 4 PC", window_width, window_height, flags);
-        w.context = w.window ? SDL_GL_CreateContext(w.window) : nullptr;
+        w.context = w.window ? make_context(w.window) : nullptr;
         if (w.context) std::printf("window: %dx anti-aliasing is not offered here; %dx instead\n", msaa, samples > 1 ? samples : 0);
         if (samples <= 1) break;
     }
@@ -533,11 +692,16 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         throw std::runtime_error(error);
     }
     SDL_GL_MakeCurrent(w.window, w.context);
+    use_context(w, w.context);
+#ifdef SDL_PLATFORM_WIN32
+    g_run_mark.watch(SDL_GetPointerProperty(SDL_GetWindowProperties(w.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+#endif
 #ifdef SDL_PLATFORM_ANDROID
     SDL_AddEventWatch(context_reset_watch, nullptr);
     SDL_AddEventWatch(context_loss_test_watch, nullptr);
 #endif
-    SDL_GL_SetSwapInterval(test_run || !settings.vsync ? 0 : 1);
+    w.swap_interval = test_run || !settings.vsync ? 0 : 1;
+    SDL_GL_SetSwapInterval(w.swap_interval);
     if (!test_run && settings.fullscreen) SDL_SetWindowFullscreen(w.window, true);
     SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &w.samples);
     // (OpenGL ES has no switch: multisampling follows the surface.)
@@ -618,24 +782,29 @@ StatusGlCheck g_status_gl;
 // One frame of a screen in the game window before the game runs (the first
 // start's copy or conversion, the LAN lobby): a panel with the lines, a
 // progress bar when progress >= 0, and a Cancel button. False once the
-// player cancels or closes the window.
+// player cancels or closes the window. (After a reset of the graphics driver
+// that did not come back, w.gone: only the window's closing is read.)
 bool status_frame(GameWindow& w, const char* title, const std::vector<std::string>& lines, double progress) {
     bool keep = true;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         ImGui_ImplSDL3_ProcessEvent(&event);
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) keep = false;
-#ifdef SDL_PLATFORM_ANDROID
-        // A lost OpenGL context during the first start or the LAN lobby (no
-        // renderer yet): ImGui's GL objects again.
-        if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+        // Android's lost OpenGL context during the first start or the LAN
+        // lobby (no renderer yet): ImGui's GL objects again. (No exception
+        // may leave: a worker thread runs beside most of these screens.)
+        if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && !w.gone) {
             std::cout << "lifecycle: the OpenGL context was recreated (status screen)\n";
-            ImGui_ImplOpenGL3_Shutdown();
-            ImGui_ImplOpenGL3_Init("#version 300 es");
-            dw4::game::console_glyphs().reset(); // (an F1 menu shown before left its pictures' names)
+            try {
+                dw4::game::restart_menu_graphics();
+            } catch (const std::exception& error) {
+                std::cerr << "lifecycle: the graphics could not be made again: " << error.what() << '\n';
+                w.gone = true;
+            }
         }
-#endif
     }
+    // (The PC's: a reset of the graphics driver.)
+    if (!keep_window_context(w)) return keep;
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -1224,6 +1393,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // motion, the window settings of a settings.ini copy, picture dumps.
     const auto dev = options.smoke_frames ? dw4::game::DevPresent::from_environment() : dw4::game::DevPresent{};
     const bool dev_window = options.smoke_frames && dev.window_settings();
+    if (const char* list = options.smoke_frames ? std::getenv("DW4_TEST_GL_RESET") : nullptr) g_test_resets.list = dw4::game::parse_reset_tests(list);
     // Smoke runs retain the original picture unless they supply a map preference.
     if (options.smoke_frames) settings.minimap.enabled = false;
     if (dev_window) dev.apply(settings);
@@ -1390,7 +1560,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     //   DW4_CAM_LOCAL=<slot> this machine's view slot and split identity
     //   DW4_LEASH_OFF=1      the leash off alone (the solo check of 4.6)
     //   DW4_ONLINE=<mask>    the online overrides on with these slots present
-    //                        (the exit port, the gate disc fork, give up)
+    //                        (the exit port, the gate disc fork, give up);
+    //                        loads are fast ones then, as in every online
+    //                        world: compare with an offline run that has
+    //                        --loading fast
     const auto apply_test_online = [](dw4::engine::Engine& e) {
         static const char* cameras = std::getenv("DW4_CAMERAS");
         static const char* local = std::getenv("DW4_CAM_LOCAL");
@@ -1467,6 +1640,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const std::string where = options.net_host ? "Hosting on port " + std::to_string(options.net_port)
                                                            : "Joining " + options.net_join + ":" + std::to_string(options.net_port);
                 if (!status_frame(*lobby_window, "Digimon World 4 PC - Online", {where, status}, -1.0)) cancelled = true;
+                if (lobby_window->gone) throw std::runtime_error(dw4::game::kResetEnd);
             } else {
                 SDL_Event event;
                 while (SDL_PollEvent(&event))
@@ -1522,6 +1696,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine starts again at the title in online mode with the room's
     // settings and an empty online card (round S1 keeps nothing online).
     std::unique_ptr<dw4::game::OnlineRun> online;
+    // The player's own choices (settings.ini, the F1 menu, --loading, a
+    // save's randomizer bond) into the running engine: offline only. In an
+    // online world and in a LAN session the engine keeps the session's rules
+    // (engine::online_cheats, the host's settings); a choice made meanwhile
+    // is saved and applies at the offline title. Everything that changes a
+    // running engine's gameplay settings goes through here.
+    auto apply_own_gameplay = [&] {
+        if (net.active() || online) return;
+        apply_gameplay(engine.cheats());
+    };
     // The online account's achievements in the room (online_achievements.hpp).
     std::unique_ptr<dw4::game::OnlineAchievements> online_achievements;
     const auto steady_seconds = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
@@ -1577,7 +1761,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     auto open_room = [&](dw4::game::OnlineRoom room, std::unique_ptr<dw4::game::online::HttpWorker> http, bool created,
                          std::string& error) -> bool {
         std::cout << "online: the world as " << room.account << " (box " << room.box << ", camera " << room.settings.camera_mode << ", light "
-                  << room.settings.light_mode << ", fast loading " << (room.settings.fast_loading ? 1 : 0) << ")\n";
+                  << room.settings.light_mode << ")\n";
         room.endpoint = http->endpoint();
         const auto rate = calibrate(100000, 0.5);
         auto online_card = std::make_shared<dw4::save::CardStore>();
@@ -1823,6 +2007,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
 
     {
         std::optional<dw4::game::GlRenderer> gl_renderer;
+        // (A reset of the graphics driver since the window was opened, in the
+        // LAN lobby or a long conversion: no renderer in a lost context.)
+        if (draw && !keep_window_context(g_game_window)) {
+            if (online) leave_room();
+            throw std::runtime_error(dw4::game::kResetEnd);
+        }
         if (draw) gl_renderer.emplace();
 #ifdef DW4_GHOST_PROBE
         if (draw && std::getenv("DW4_PROBE_GHOSTS_REPORT"))
@@ -1973,6 +2163,36 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!texture_pack.index().error.empty()) std::cerr << "texture pack: " << texture_pack.index().error << '\n';
             std::cout << "texture pack: " << texture_pack.replacement_count() << " textures (format " << texture_pack.index().format << ")\n";
         }
+        // The graphics line (graphics_facts.hpp): the card, its driver and the
+        // options in use, in the log now and when the F1 menu closes with
+        // other options, and in every crash.log entry.
+        std::string graphics_text;
+        auto note_graphics = [&] {
+            if (!renderer) return;
+            dw4::game::GraphicsFacts facts;
+            facts.gl = renderer->gl_strings();
+            SDL_GetWindowSizeInPixels(window, &facts.width, &facts.height);
+            facts.fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+            if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) facts.display_hz = mode->refresh_rate;
+            facts.msaa = samples;
+            facts.msaa_asked = g_game_window.samples_asked;
+            facts.vsync_asked = settings.vsync && !options.smoke_frames;
+            SDL_GL_GetSwapInterval(&facts.swap_interval);
+            facts.fps_limit = settings.fps_limit;
+            facts.smooth_motion = settings.smooth_motion;
+            facts.options = renderer->graphics();
+            facts.pack = texture_pack.replacement_count() > 0;
+            facts.pack_textures = texture_pack.replacement_count();
+            facts.reset_notification = renderer->caps().reset_notification;
+            std::string text = dw4::game::graphics_line(facts);
+            if (text == graphics_text) return;
+            graphics_text = std::move(text);
+            std::cout << "graphics (" << dw4::game::local_time_text() << "): " << graphics_text << std::endl;
+            dw4::game::set_crash_graphics(graphics_text);
+            g_run_mark.graphics(graphics_text);
+        };
+        note_graphics();
+        bool graphics_menu_open = false;
         // The game text's display language (docs/L10N.md): the language packs
         // in lang/ next to the program, settings.ini [preferences] language.
         // Presentation only (the engine takes it between two steps). Test
@@ -2177,9 +2397,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return std::nullopt;
         };
         // Overhead name tags (settings.ini [hud]; test runs: DW4_LABELS=
-        // auto|all|others|off, others: auto without the own tag;
-        // DW4_TRACE_LABELS=N prints their screen positions every N frames,
-        // without a window too).
+        // auto|all|others|off, others: auto without the own tag; settings: as
+        // settings.ini says; DW4_TRACE_LABELS=N prints their screen positions
+        // and the AFK marks every N frames, without a window too).
         auto& labels = view.labels;
         // Ghost figures (ghost_figures.hpp, SEAMLESS.md 12): the other room
         // members in this hub stage as their Digimon, from their presence;
@@ -2398,6 +2618,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (const auto crash = dw4::game::take_crash_notice()) {
             std::cout << "crash report: the last run crashed; its report is crash/" << crash->file << '\n';
             toasts.push_back({crash->title, crash->text, std::chrono::steady_clock::now() + std::chrono::seconds(20)});
+        } else if (g_run_mark.left()) {
+            toasts.push_back({"Last run", dw4::game::kLeftRunNotice, std::chrono::steady_clock::now() + std::chrono::seconds(15)});
         }
         dw4::game::AchievementGate last_gate = dw4::game::AchievementGate::open;
         std::uint64_t taint_stage = ~0ull;
@@ -2450,27 +2672,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
                 step.difficulty = sys->difficulty;
                 for (int slot = 0; slot < 4; ++slot) {
-                    const auto& player = sys->players[std::size_t(slot)];
                     auto& seen = step.players[std::size_t(slot)];
-                    seen.joined = player.joined && player.stats.ready;
+                    seen = dw4::game::achievement_player(*sys, slot);
                     seen.local = online ? slot == room_slot : !net.active() || slot == net.local_slot();
-                    seen.unique = player.unique;
-                    seen.level = player.stats.level;
-                    seen.exp = player.stats.exp;
-                    seen.species = player.stats.species;
-                    seen.hp = player.hp;
-                    seen.max_hp = player.max_hp;
-                    seen.bits = player.bits;
-                    seen.bank_bits = player.bank_bits;
-                    seen.devices = int(player.devices.size());
-                    for (const auto& device : player.devices) {
-                        seen.best_rank = std::max(seen.best_rank, device.rank);
-                        seen.best_value = std::max(seen.best_value, device.value);
-                    }
-                    for (const auto& [species, reached] : player.base_isuse)
-                        if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
-                    seen.form_levels = player.base_level;
-                    seen.techniques = int(player.wazalist.size());
                 }
                 for (const auto& [card, owned] : sys->players[std::size_t(room_slot)].cards) step.cards += owned == 1 ? 1 : 0;
             }
@@ -2551,16 +2755,30 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             std::printf("[%d] online achievement %s (%s)\n", frame, unlock.def->id,
                                         dw4::game::achievement_online_kind_name(dw4::game::find_achievement_online(unlock.def->id)->kind));
             }
-            for (const auto& unlock : unlocked) {
-                if (!unlock.def) continue;
-                if (options.smoke_frames)
-                    std::printf("[%d] achievement %s%s (%s)\n", frame, unlock.def->id, unlock.randomizer ? " [randomizer]" : "", unlock.def->title);
-                if (settings.achievement_popups || options.smoke_frames)
-                    toasts.push_back({std::string(unlock.randomizer ? "Achievement unlocked (randomizer)" : "Achievement unlocked"),
-                                      std::string(unlock.def->title) + " - " + unlock.def->description,
-                                      std::chrono::steady_clock::now() + std::chrono::seconds(6)});
-            }
+            if (options.smoke_frames)
+                for (const auto& unlock : unlocked)
+                    if (unlock.def)
+                        std::printf("[%d] achievement %s%s (%s)\n", frame, unlock.def->id, unlock.randomizer ? " [randomizer]" : "", unlock.def->title);
+            // (Many at once, as after an update that adds some: one notice per list, achievement_view.hpp.)
+            if (settings.achievement_popups || options.smoke_frames)
+                for (auto& notice : dw4::game::achievement_notices(unlocked)) {
+                    if (options.smoke_frames) std::printf("[%d] achievement notice %s: %s\n", frame, notice.title.c_str(), notice.text.c_str());
+                    toasts.push_back({std::move(notice.title), std::move(notice.text), std::chrono::steady_clock::now() + std::chrono::seconds(6)});
+                }
             if (!unlocked.empty() || std::chrono::steady_clock::now() - last_profile_save > std::chrono::minutes(2)) save_profile();
+        };
+        // The online achievements the server only added now for what the
+        // account had already done (its answers to the counters and to the
+        // character's uploads name no single one of them): one line.
+        auto caught_up_notice = [&] {
+            int count = online_achievements ? online_achievements->take_caught_up() : 0;
+            if (online)
+                if (auto* character = online->character()) count += character->take_caught_up();
+            if (count <= 0) return;
+            const auto text = dw4::game::online_catch_up_notice(count);
+            std::cout << "online: " << text << '\n';
+            if (settings.achievement_popups || options.smoke_frames)
+                toasts.push_back({"Online", text, std::chrono::steady_clock::now() + std::chrono::seconds(8)});
         };
         // DW4_DEV_DUMP: the presents of a test run, counted from its start.
         std::optional<dw4::game::DevDumper> dev_dumper;
@@ -2622,7 +2840,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 break;
             }
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             if (randomizer_bound->active())
                 std::cout << "randomizer: save " << dw4::game::randomizer_unique_key(player.unique) << " plays seed " << randomizer_bound->seed
                           << " (enemies " << randomizer_bound->enemies << ", zones " << randomizer_bound->zones << ", drops "
@@ -2783,7 +3001,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             net.close();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
         };
         // The console reboots (Engine::reboot_due, the reset button): a new
         // engine boots from the disc as at power-on, with the license screen,
@@ -2841,7 +3059,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             fresh_engine();
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             engine.request_stage("stagis10");
             restart_presentation();
         };
@@ -2994,13 +3212,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.preset_index = [&] {
             // "Original" only while the running game is not randomized
             // either: a loaded save's bond keeps its randomizer whatever
-            // the settings say.
-            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
+            // the settings say. (In an online world the engine plays the
+            // instance host's randomizer: not this player's choice, so it
+            // does not count here.)
+            const bool randomized = !online && dw4::game::randomizer_from_cheats(engine.cheats()).active();
             const bool original_graphics = dw4::game::is_original_graphics(settings.graphics);
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
             const bool original = !settings.widescreen && !settings.smooth_motion && settings.msaa == 0 && !settings.skip_intro &&
                                   !settings.fast_loading && settings.exp_rate == 100 && settings.damage_dealt == 100 &&
-                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !playing.active() && original_graphics;
+                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !randomized && original_graphics;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
@@ -3023,8 +3243,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 settings.exp_rate = settings.damage_dealt = settings.damage_taken = 100;
                 settings.rand_seed = 0;
             }
-            // (Online the host's gameplay settings stay.)
-            if (!net.active()) apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; a session's rules stay)
             settings_changed = true;
         };
         f1.preset_notes = [&] {
@@ -3033,6 +3252,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!playing.active()) return lines;
             if (net.active())
                 lines.push_back({dw4::game::InfoTone::warn, "This session plays the host's randomizer (" + dw4::game::describe_randomizer(playing) + ")."});
+            else if (online)
+                lines.push_back({dw4::game::InfoTone::warn, "This online world plays its host's randomizer (" + dw4::game::describe_randomizer(playing) +
+                                                                "), whatever the preset."});
             else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
                 lines.push_back({dw4::game::InfoTone::warn, "The loaded save plays the randomizer (" + dw4::game::describe_randomizer(*randomizer_bound) +
                                                                 "): its bond keeps it, whatever the preset. F1 > Cheats can let this save play the "
@@ -3045,7 +3267,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.set_loading = [&](bool fast) {
             settings.fast_loading = fast;
             loading_override.reset();
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay(); // (offline; an online world always loads fast)
             settings_changed = true;
         };
         f1.net_active = [&] { return net.active(); };
@@ -3084,7 +3306,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.cheats_online = [&] { return net.active() || online != nullptr; };
         f1.gameplay_changed = [&] {
             if (net.active() || online) return;
-            apply_gameplay(engine.cheats());
+            apply_own_gameplay();
             settings_changed = true;
         };
         f1.randomizer_status = [&] {
@@ -3428,28 +3650,67 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         load_timing.started ? (long long)(load_timing.started - load_timing.begin) : -1LL, control.c_str(),
                         load_timing.total_ms, load_timing.longest_ms);
         };
+        // Release 0.3.0, the AFK mark (idle_tracker.hpp): how long this
+        // machine's player gave no input in a world session.
+        // DW4_AFK_SECONDS=N (development builds, the scenarios of
+        // tools/online_test): away after N seconds instead of five minutes.
+        dw4::game::IdleTracker idle{[]() -> double {
+#ifdef DW4_ONLINE_DEV
+            if (const char* text = std::getenv("DW4_AFK_SECONDS"); text && *text) return std::atof(text);
+#endif
+            return dw4::game::IdleTracker::kAwayAfter;
+        }()};
+        idle.start(steady_seconds()); // (a session of the command line runs already)
+        // A reset of the graphics driver (gl_reset.hpp), asked once per pass:
+        // a new context and every object again, or the game ends as if the
+        // player had closed it (no OpenGL call after that), with its own exit
+        // code and a message after the shutdown (main).
+        auto reset_host = window_reset_host(g_game_window, false, frame, [&] { return view.test_run || !settings.vsync ? 0 : 1; });
+        reset_host.rebuild = [&] {
+            if (renderer && g_test_resets.is(dw4::game::ResetTest::Kind::noshader)) renderer->fail_next_reset();
+            dw4::game::rebuild_graphics(view);
+        };
+        reset_host.where = [&] { return "stage " + engine.stage_name() + ", frame " + std::to_string(frame) + " (" + dw4::game::local_time_text() + ")"; };
+        const auto end_without_graphics = [&] {
+            dw4::game::forget_graphics(view);
+            SDL_GL_MakeCurrent(window, nullptr);
+            g_game_window.gone = true;
+            exit_code = dw4::game::kGraphicsLostExit;
+            running = false;
+        };
         while (running) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
+            if (draw) {
+                if (g_test_resets.take(false, frame, true) && renderer) renderer->make_up_out_of_memory();
+                const auto outcome = g_game_window.reset_guard.check(reset_host);
+                g_test_resets.now.reset();
+                if (outcome == dw4::game::ResetGuard::Outcome::ended) {
+                    g_run_mark.note_reset();
+                    end_without_graphics();
+                    break;
+                }
+                if (outcome == dw4::game::ResetGuard::Outcome::rebuilt) {
+                    g_run_mark.note_reset();
+                    toasts.push_back({"Graphics", dw4::game::kResetNotice, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
+                    // (The time it took is not caught up.)
+                    dw4::game::note_lifecycle(dw4::game::LifecycleNote::foreground);
+                }
+            }
             bool pass_presented = false; // (online.log's pictures per second)
             float pass_phase = -1;       // (online.log's smooth motion: the picture's place between two steps; -1: none)
             if (draw && !context_loss_frames.empty() && frame >= context_loss_frames.front()) {
                 context_loss_frames.erase(context_loss_frames.begin());
                 // (DW4_TEST_CONTEXT_LOSS: SDL_androidevents.c's restore after a
                 // lost context, with the old context really gone.)
-                SDL_GLContext lost = g_game_window.context;
-                if (SDL_GLContext fresh = SDL_GL_CreateContext(window)) {
-                    SDL_GL_MakeCurrent(window, fresh);
-                    SDL_GL_DestroyContext(lost);
-                    g_game_window.context = fresh;
-                    SDL_GL_SetSwapInterval(0);
+                if (std::string why; renew_context(g_game_window, 0, why)) {
                     SDL_Event reset{};
                     reset.type = SDL_EVENT_RENDER_DEVICE_RESET;
                     reset.render.windowID = SDL_GetWindowID(window);
                     SDL_PushEvent(&reset);
                     std::cout << "test: the OpenGL context lost and made again at frame " << frame << '\n';
                 } else {
-                    std::cout << "test: no second OpenGL context at frame " << frame << ": " << SDL_GetError() << '\n';
+                    std::cout << "test: no second OpenGL context at frame " << frame << ": " << why << '\n';
                 }
             }
             // The menu script's inputs of this pass (before the events are read).
@@ -3476,7 +3737,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the last frame's: a field active there takes this pass's keys.)
             const bool field_typing = (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || dw4::game::screen2_typing();
             const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
+            if (!online) idle.start(steady_seconds());
             while (SDL_PollEvent(&event)) {
+                if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
                     continue;
                 // A binding being edited, ImGui, quit, the window size,
@@ -3504,7 +3767,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (field_typed && !field_typing) view.pad_latch = true;
             field_typed = field_typing;
             if (online) online->session().set_chat_global(settings.chat_global);
+            // The AFK mark: what is held on this machine's devices, whoever has
+            // the input (the game, the F1 menu, the chat, a field).
+            if (online) {
+                const double now_s = steady_seconds();
+                int key_count = 0;
+                const bool* keys = SDL_GetKeyboardState(&key_count);
+                idle.held(keys, key_count, SDL_GetMouseState(nullptr, nullptr), now_s);
+                for (SDL_Gamepad* pad : view.gamepads) idle.pad(dw4::game::read_pad(pad, view.family_of(pad)), now_s);
+                idle.second_screen_touch(dw4::game::screen2_seconds_since_touch(), now_s);
+                idle.chat_lines(online->session().chat_lines_sent(), now_s);
+            }
             if (view.quit_requested) running = false;
+            if (!view.graphics_failure.empty()) { // (host_event: the objects after a lost context)
+                end_without_graphics();
+                break;
+            }
+            if (graphics_menu_open && !show_menu) note_graphics();
+            graphics_menu_open = show_menu;
             // Back from the background (Android; the loop stood in
             // SDL_PollEvent): the game goes on where it stopped, without
             // catching up the time it stood.
@@ -3751,6 +4031,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the sealed ticks at the server's pace; parked or catching up:
             // none).
             if (online) {
+                // The AFK mark: everybody hears of a change with this pass
+                // (PRESENCE2's away flag; presentation only).
+                if (const double now_s = steady_seconds(); idle.away(now_s) != online->session().away()) {
+                    const bool away = idle.away(now_s);
+                    online->session().set_away(away);
+                    if (away) std::printf("online: away (no input for %d s)\n", int(idle.idle_seconds(now_s)));
+                    else std::printf("online: back (%s)\n", idle.last() ? dw4::game::idle_input_name(*idle.last()) : "start");
+                    std::fflush(stdout);
+                }
                 online->pass(steady_seconds());
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
@@ -3932,6 +4221,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                           : verb == "cancelfollow" ? session.follow_cancel()
                                                               : false;
                         std::printf("online-script: party %s %s %s (frame %d)\n", verb.c_str(), name.c_str(), sent ? "sent" : "refused", frame);
+                        std::fflush(stdout);
+                    } else if (out.op.rfind("f1 ", 0) == 0) {
+                        // f1 ROW CHOICE (FA2): F1's Loading row or preset, as a player's click, what it did to the running engine and
+                        // the choice the preset row shows then (this player's own, whatever randomizer the host plays: FA3).
+                        const auto rules = [&] {
+                            const auto& c = engine.cheats();
+                            char text[160];
+                            std::snprintf(text, sizeof text, "fast %d, randomizer %u/%d/%d/%u, rates %d/%d/%d", c.fast_loading ? 1 : 0, c.rand_seed,
+                                          int(c.rand_enemies), int(c.rand_zones), c.drop_seed, c.exp_rate, c.damage_dealt, c.damage_taken);
+                            return std::string(text);
+                        };
+                        const auto before = rules();
+                        if (out.op.rfind("f1 loading ", 0) == 0) f1.set_loading(out.op == "f1 loading fast");
+                        else f1.apply_preset(out.op == "f1 preset modernized");
+                        const auto after = rules();
+                        std::printf("online-script: %s: the running engine %s (%s%s%s), the preset row shows %s (frame %d)\n", out.op.c_str(),
+                                    before == after ? "keeps its rules" : "CHANGED", before.c_str(), before == after ? "" : " -> ",
+                                    before == after ? "" : after.c_str(), dw4::game::menu::kPresetNames[f1.preset_index()], frame);
                         std::fflush(stdout);
                     } else if (!out.op.empty() && online) {
                         // remove NAME / report NAME REASON (round I1b): the player card's buttons through the session.
@@ -4220,6 +4527,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (const auto stick = scripted.stick(frame, int(i))) pads[i].left = *stick;
                     if (const auto stick = scripted.stick(frame, int(i), true)) pads[i].right = *stick;
                 }
+                // (The AFK mark in a test run: its scripts are the player, and
+                // what they press or push is that player's controller.)
+                if (options.smoke_frames && online && !driven &&
+                    (pads[0].buttons || pads[0].left.x != 0 || pads[0].left.y != 0 || pads[0].right.x != 0 || pads[0].right.y != 0))
+                    idle.input(dw4::game::IdleInput::pad, steady_seconds());
                 if (net.active()) {
                     // This machine's controller plays its slot; the others
                     // come from the session.
@@ -4575,7 +4887,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 for (auto& notice : session.take_notices()) {
                     std::cout << "online: " << notice << '\n';
-                    toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(5)});
+                    toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::online::notice_seconds(notice))});
                 }
                 // Play's title drive (19.5.1): its end, and the lobby's welcome
                 // ("Welcome back, Kim. 14 players online, 2 friends.") once GET
@@ -4620,10 +4932,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The online account's achievements: new unlocks as toasts, refusals in the log.
                 if (online_achievements)
                     for (auto& notice : online_achievements->take_notices()) {
-                        std::cout << "online: " << notice << '\n';
-                        if (notice.rfind("Online achievement: ", 0) == 0 && (settings.achievement_popups || options.smoke_frames))
-                            toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
+                        std::cout << "online: " << notice.text << '\n';
+                        if (notice.toast && (settings.achievement_popups || options.smoke_frames))
+                            toasts.push_back({"Online", notice.text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
                     }
+                // What the server added for deeds from before (an update's new
+                // achievements): one line for the counters and the character.
+                caught_up_notice();
                 // The loading screen's line, the connection, the leave prompt.
                 const auto overlay = session.overlay(online_now);
                 std::string line = overlay.loading;
@@ -4676,16 +4991,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::vector<dw4::game::OverheadLabels::RemotePlayer> remote;
                 for (const auto& tag : present_remote)
                     remote.push_back({tag.member, tag.name, tag.stage, {tag.x, tag.y, tag.z}, tag.species, tag.level, tag.hp, tag.max_hp, tag.mp,
-                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member))});
+                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member)), tag.away});
                 labels.set_remote_players(std::move(remote));
                 // Release 0.2.6 (owner decision 19.12): the members in this engine's slots by their account
                 // names and relation colours, as chat, the party page and the player card name them.
                 std::array<dw4::game::SlotMember, 4> slot_members;
                 for (int s = 0; s < 4; ++s)
                     if (const auto member = session.slot_member(s))
-                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member)};
+                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member), session.member_away(*member)};
                 labels.set_slot_members(slot_members);
                 labels.set_own_name(session.own_name()); // (the own tag: this account, whatever the slots say)
+                labels.set_own_away(session.away());     // (the own AFK mark: this machine's devices, not the relay's word)
                 // The audio device follows the simulation's pace (6.4).
                 if (audio) {
                     const float ratio = float(session.audio_ratio());
@@ -4696,6 +5012,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // PC's leaving save stays pending in the card cache instead of overwriting that.)
                     if (session.replaced()) online->replaced();
                     online->save_on_leave(); // (the automatic save when leaving the room, SEAMLESS.md 9)
+                    caught_up_notice();
                     // (What became of that save: a refused one names its backup file.)
                     if (auto* character = online->character())
                         for (auto& notice : character->take_notices()) {
@@ -4714,6 +5031,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     labels.set_remote_players({});
                     labels.set_slot_members(std::nullopt);
                     labels.set_own_name({});
+                    labels.set_own_away(false);
                     present_remote.clear();
                     ghosts.clear();
                     if (lobby) lobby->session_ended(reason);
@@ -4890,6 +5208,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!online) { // (offline couch co-op and LAN: the saves' names)
                 labels.set_slot_members(std::nullopt);
                 labels.set_own_name({});
+                labels.set_own_away(false);
             }
             // (Which slots play here: also in a pass without a step. The arrows
             // to team mates read the labels too, with the name tags off as well.)
@@ -4923,21 +5242,28 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 view.wide_height = float(screen_height);
                 view.widen = wide ? (float(screen_width) / float(screen_height)) / (float(width) / float(height)) : 1.0f;
                 view.window_height = float(height);
-                const bool hidden = dw4::game::OverheadLabels::hidden(engine);
+                // (A window open here hides the tags, not the own AFK mark:
+                // tag_shown and mark_shown, as draw_overhead_labels.)
+                const bool hidden = dw4::game::OverheadLabels::hidden(engine, false);
+                auto rule = label_rule();
+                rule.window = dw4::game::OverheadLabels::window_open(engine);
                 for (const auto& label : labels.current()) {
                     const auto point = dw4::game::project_label(label.head, view);
-                    const bool shown = !hidden && (label.hp > 0 || label.capsule) && point && dw4::game::label_visible(label_rule(), label.own, labels.players());
-                    std::printf("[%d] label slot=%d%s '%s'%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
+                    const bool shown = !hidden && point && dw4::game::tag_shown(rule, label, labels.players());
+                    const bool marked = !hidden && point && dw4::game::mark_shown(rule, label);
+                    std::printf("[%d] label slot=%d%s '%s'%s%s Lv %d HP %d/%d MP %d/%d head=(%.1f, %.1f, %.1f) %.1f above the feet ", frame,
                                 label.slot, label.capsule ? " capsule" : "", label.name.c_str(),
-                                label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x,
-                                label.head.y, label.head.z, label.head.y - label.feet.y);
+                                label.relation ? (" relation=" + std::to_string(label.relation)).c_str() : "", label.away ? " away" : "",
+                                label.level, label.hp, label.max_hp, label.mp, label.max_mp, label.head.x, label.head.y, label.head.z,
+                                label.head.y - label.feet.y);
                     const auto feet = dw4::game::project_label(label.feet, view, 1.0f);
                     if (point)
-                        std::printf("screen=(%.1f, %.1f) feet=(%.1f, %.1f) distance %.0f alpha %.2f%s%s\n", point->x, point->y,
+                        std::printf("screen=(%.1f, %.1f) feet=(%.1f, %.1f) distance %.0f alpha %.2f%s%s%s\n", point->x, point->y,
                                     feet ? feet->x : -1.0f, feet ? feet->y : -1.0f, point->distance, dw4::game::label_fade(point->distance),
-                                    shown ? "" : " (hidden)", traced_occlusion.contains(label.key) ? " (behind the scene)" : "");
+                                    shown ? "" : " (hidden)", traced_occlusion.contains(label.key) ? " (behind the scene)" : "",
+                                    marked ? " (mark)" : "");
                     else
-                        std::printf("off screen%s\n", hidden ? " (hidden)" : "");
+                        std::printf("off screen%s\n", hidden || rule.window ? " (hidden)" : "");
                 }
             }
             // (Every stage load, also of the same stage: the texture cache is
@@ -4945,7 +5271,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The story's ghost figures start over too: no figure fades across the load.)
             if (renderer) {
                 // A pack the F1 menu's reload has read meanwhile (PackLoader).
-                if (auto read = pack_loader.take()) use_pack(std::move(*read));
+                if (auto read = pack_loader.take()) {
+                    use_pack(std::move(*read));
+                    note_graphics();
+                }
                 // DW4_TEXTURE_QUALITY_AT=FRAME:QUALITY[,FRAME:QUALITY...]
                 // (test runs): the texture quality changes at those frames as
                 // the F1 menu changes it, on the running stage.
@@ -5576,35 +5905,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         {
                             // Presets: Original (the GameCube presentation, load
-                            // times and balance) or Modernized (widescreen, smooth
-                            // motion, anti-aliasing, straight to the title, fast
-                            // loading).
+                            // times and rates, no randomizer) or Modernized
+                            // (widescreen, smooth motion, anti-aliasing, straight
+                            // to the title, fast loading).
                             // "Original" only while the running game is not randomized
                             // either: a loaded save's bond keeps its randomizer whatever
                             // the settings say.
                             // (The preset's state and its block: f1_actions.hpp.)
-                            const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
                             int preset = f1.preset_index();
                             if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
                             ImGui::PushTextWrapPos(0.0f);
                             ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
-                                                "intro, GameCube load times and the original balance.");
-                            if (playing.active()) {
-                                if (net.active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "This session plays the host's randomizer (%s).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                                else if (randomizer_unique != 0 && randomizer_bound && randomizer_bound->active())
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1),
-                                                       "The loaded save plays the randomizer (%s): its bond keeps it, whatever the preset. "
-                                                       "F1 > Cheats can let this save play the original game.",
-                                                       dw4::game::describe_randomizer(*randomizer_bound).c_str());
-                                else
-                                    ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "The randomizer is on for new games (%s, F1 > Cheats).",
-                                                       dw4::game::describe_randomizer(playing).c_str());
-                            }
+                                                "intro, GameCube load times, the original EXP and damage rates, and the randomizer off.");
+                            for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none
-                            // of it (shown as it applies: online the host's choice).
+                            // of it (shown as it applies: on the LAN the host's choice; in an
+                            // online world, which always loads fast, the offline choice).
                             const bool fast = f1.loading_fast();
                             int loading = fast ? 1 : 0;
                             ImGui::BeginDisabled(net.active());
@@ -5613,6 +5930,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::PushTextWrapPos(0.0f);
                             if (net.active())
                                 ImGui::TextDisabled("Online, the host's loading choice applies to everyone.");
+                            else if (online)
+                                ImGui::TextDisabled("Online always loads fast; this choice is for offline play.");
                             else if (fast)
                                 ImGui::TextDisabled("Fast: a stage change skips the GameCube's disc reads and loading waits and takes "
                                                     "well under a second. Applies from the next stage change.");
@@ -6049,12 +6368,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Achievements", nullptr, tab_flags("Achievements"))) {
-                        const auto list = dw4::game::achievement_list();
                         const auto& profile = achievements.profile();
-                        ImGui::Text("%zu of %zu unlocked", profile.unlocked.size(), list.size());
-                        if (!profile.unlocked_randomizer.empty()) {
+                        const auto all = dw4::game::achievement_count(profile);
+                        ImGui::Text("%zu of %zu unlocked", all.done, all.total);
+                        if (const auto random = dw4::game::achievement_randomizer_count(profile)) {
                             ImGui::SameLine();
-                            ImGui::TextDisabled("(randomizer runs: %zu)", profile.unlocked_randomizer.size());
+                            ImGui::TextDisabled("(randomizer runs: %zu)", random);
                         }
                         const std::int64_t minutes = dw4::game::menu_still() ? 0 : profile.stat("play_minutes");
                         ImGui::TextDisabled("In-game time %lld h %02lld min (without loading).", (long long)(minutes / 60), (long long)(minutes % 60));
@@ -6063,48 +6382,44 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::TextColored(ImVec4(1, 0.7f, 0.4f, 1), "%s", dw4::game::achievement_gate_text(last_gate));
                         ImGui::PushTextWrapPos(0.0f);
                         ImGui::TextDisabled("Offline achievements stay on %s (%s). Cheats, rebalancing and a save state loaded in "
-                                            "the running stage pause them; runs with the randomizer count separately.",
-                                            dw4::game::kThisMachine, profile_path.empty() ? "not saved" : profile_path.string().c_str());
+                                            "the running stage pause them; runs with the randomizer count separately. %s",
+                                            dw4::game::kThisMachine, profile_path.empty() ? "not saved" : profile_path.string().c_str(),
+                                            std::string(dw4::game::kOnlineAchievementAbout).c_str());
                         ImGui::PopTextWrapPos();
-                        auto day = [](std::int64_t unix_seconds) {
-                            const std::chrono::sys_days days = std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds(std::chrono::seconds(unix_seconds)));
-                            const std::chrono::year_month_day date(days);
-                            char text[16];
-                            std::snprintf(text, sizeof text, "%04d-%02u-%02u", int(date.year()), unsigned(date.month()), unsigned(date.day()));
-                            return std::string(text);
-                        };
                         for (int category = 0; category <= int(dw4::game::AchievementCategory::multiplayer); ++category) {
                             const auto cat = dw4::game::AchievementCategory(category);
-                            std::size_t total = 0, done = 0;
-                            for (const auto& def : list)
-                                if (def.category == cat) {
-                                    ++total;
-                                    done += profile.unlocked.count(def.id) ? 1 : 0;
-                                }
-                            const std::string header = std::string(dw4::game::achievement_category_name(cat)) + " (" + std::to_string(done) + "/" +
-                                                       std::to_string(total) + ")###cat" + std::to_string(category);
+                            const auto count = dw4::game::achievement_count(profile, cat);
+                            const std::string header = std::string(dw4::game::achievement_category_name(cat)) + " (" + std::to_string(count.done) + "/" +
+                                                       std::to_string(count.total) + ")###cat" + std::to_string(category);
                             if (!ImGui::CollapsingHeader(header.c_str(), dw4::game::f1_tree_flags())) continue;
+                            const auto lines = dw4::game::achievement_lines(profile, cat);
+                            // The right column takes what its widest words need ("750,000 / 1,000,000"), so no bar cuts its numbers.
+                            float right_width = 0;
+                            for (const auto& line : lines) {
+                                float width = ImGui::CalcTextSize(line.right.c_str()).x;
+                                if (!line.randomizer.empty()) width = std::max(width, ImGui::CalcTextSize(("(randomizer " + line.randomizer + ")").c_str()).x);
+                                right_width = std::max(right_width, width);
+                            }
+                            right_width += ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemInnerSpacing.x * 2.0f;
                             if (!ImGui::BeginTable(("ach" + std::to_string(category)).c_str(), 3, ImGuiTableFlags_SizingStretchProp)) continue;
-                            for (const auto& def : list) {
-                                if (def.category != cat) continue;
-                                const auto found = profile.unlocked.find(def.id);
-                                const auto random = profile.unlocked_randomizer.find(def.id);
+                            ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+                            ImGui::TableSetupColumn("text", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+                            ImGui::TableSetupColumn("state", ImGuiTableColumnFlags_WidthFixed, right_width);
+                            for (const auto& line : lines) {
                                 ImGui::TableNextRow();
                                 ImGui::TableNextColumn();
-                                if (found != profile.unlocked.end()) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1), "%s", def.title);
-                                else ImGui::TextDisabled("%s", def.title);
+                                ImGui::PushStyleColor(ImGuiCol_Text, line.unlocked ? ImVec4(1.0f, 0.85f, 0.3f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                                ImGui::TextWrapped("%s", line.title.c_str());
+                                ImGui::PopStyleColor();
                                 ImGui::TableNextColumn();
-                                ImGui::TextWrapped("%s", def.description);
+                                if (line.online) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                                ImGui::TextWrapped("%s", line.text.c_str());
+                                if (line.online) ImGui::PopStyleColor();
                                 ImGui::TableNextColumn();
-                                if (found != profile.unlocked.end()) ImGui::Text("%s", day(found->second).c_str());
-                                else if (def.stat && def.goal > 0)
-                                    ImGui::ProgressBar(float(std::min<std::int64_t>(profile.stat(def.stat), def.goal)) / float(def.goal), ImVec2(-1, 0),
-                                                       (std::to_string(std::min<std::int64_t>(profile.stat(def.stat), def.goal)) + " / " + std::to_string(def.goal)).c_str());
-                                else ImGui::TextDisabled("-");
-                                if (random != profile.unlocked_randomizer.end()) {
-                                    ImGui::SameLine();
-                                    ImGui::TextDisabled("(randomizer %s)", day(random->second).c_str());
-                                }
+                                if (line.progress >= 0) ImGui::ProgressBar(line.progress, ImVec2(-1, 0), line.right.c_str());
+                                else if (line.unlocked) ImGui::TextUnformatted(line.right.c_str());
+                                else ImGui::TextDisabled("%s", line.right.c_str());
+                                if (!line.randomizer.empty()) ImGui::TextDisabled("(randomizer %s)", line.randomizer.c_str());
                             }
                             ImGui::EndTable();
                         }
@@ -6260,26 +6575,57 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The line under the own status window (19.5.4, presentation
                 // only, it takes no game button): the instance's visibility;
                 // View opens the F1 menu on the Online tab's Instance page.
+                // Above it the level sync's line, also under the window of a
+                // guest who is alone on a floor (the original's shared one).
+                // Both stand below the menu's help strip, where a page of the
+                // menu shows nothing: over the strip they covered button hints
+                // and, with large menus, an item's description.
                 instance_line_shown = false;
+                ImVec2 foot_box(-1.0f, -1.0f); // (the box's upper left corner this frame; -1: none shown)
                 if (online && online->session().in_instance() && !show_menu) {
                     const auto* windows = engine.get<dw4::engine::SubWindowManager>();
-                    if (windows && windows->own_window_open(online->session().own_slot())) {
-                        const auto& session = online->session();
+                    const auto& session = online->session();
+                    const bool own_window = windows && windows->own_window_open(session.own_slot());
+                    std::string level_line;
+                    if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && (own_window || (windows && windows->shared_window_open())))
+                        level_line = dw4::game::level_sync_line(engine.get<dw4::engine::DatabaseManager>(), sys->players[std::size_t(std::clamp(session.own_slot(), 0, 3))]);
+                    if (own_window || !level_line.empty()) {
                         static const char* kVisibility[] = {"Public", "Friends", "Private"};
                         int vis = 0;
                         if (const auto& info = session.instance(); info && info->wid == session.wid()) vis = std::clamp(int(info->visibility), 0, 2);
                         const std::string line = session.is_host() ? std::string("Instance: ") + kVisibility[vis] + "   {MENU} change"
                                                                    : "Instance: " + session.member_name(session.host()) + "'s (" + kVisibility[vis] + ")";
                         const ImVec2 display = ImGui::GetIO().DisplaySize;
-                        ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - dw4::game::ui_px(64)), ImGuiCond_Always, ImVec2(0.5f, 1));
+                        const auto& style = ImGui::GetStyle();
+                        const std::string joined = level_line.empty() ? line : own_window ? level_line + "   " + line : level_line;
+                        const float line_h = dw4::game::prompt_text_height();
+                        dw4::game::TextSize two; // (none: there is one line only)
+                        if (own_window && !level_line.empty())
+                            two = {std::max(ImGui::CalcTextSize(level_line.c_str()).x, dw4::game::prompt_text_width(line)),
+                                   ImGui::GetTextLineHeight() + style.ItemSpacing.y + line_h};
+                        const auto fit = dw4::game::fit_menu_foot(dw4::game::menu_foot(display.x, display.y), style.WindowPadding.x, two,
+                                                                  {dw4::game::prompt_text_width(joined), line_h});
+                        ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, fit.top), ImGuiCond_Always, ImVec2(0.5f, 0));
                         ImGui::SetNextWindowBgAlpha(0.6f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.WindowPadding.x, fit.pad_y));
+                        // (A box may be lower than the style's smallest window.)
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
                         ImGui::Begin("##instance_line", nullptr,
                                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-                        dw4::game::prompt_text(line);
+                        if (fit.two_lines) {
+                            ImGui::TextUnformatted(level_line.c_str());
+                            dw4::game::prompt_text(line);
+                        } else {
+                            ImGui::PushFont(nullptr, style.FontSizeBase * fit.font);
+                            dw4::game::prompt_text(joined);
+                            ImGui::PopFont();
+                        }
+                        foot_box = ImGui::GetWindowPos();
                         report_window(dw4::game::HudZone::online_lines);
                         ImGui::End();
-                        instance_line_shown = true;
+                        ImGui::PopStyleVar(2);
+                        instance_line_shown = own_window;
                     }
                 }
                 // The host's exit prompt into a hub stage and his gate disk
@@ -6364,7 +6710,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames, notice_members ? &*notice_members : nullptr);
                     !lines.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
-                    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - dw4::game::ui_px(24)), ImGuiCond_Always, ImVec2(0.5f, 1));
+                    // (Above the status window's lines while those stand at the lower edge.)
+                    const float notices_foot = foot_box.y >= 0.0f ? foot_box.y - dw4::game::ui_px(4) : display.y - dw4::game::ui_px(24);
+                    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, notices_foot), ImGuiCond_Always, ImVec2(0.5f, 1));
                     ImGui::SetNextWindowBgAlpha(0.6f);
                     ImGui::Begin("##online", nullptr,
                                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
@@ -6393,14 +6741,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (playing)
                         text += "  Delay " + std::to_string(session.delay()) + " (" +
                                 std::to_string(int(session.delay() * dw4::engine::kFieldSeconds * 1000.0 + 0.5)) + " ms)";
-                    // (Lower left, or upper left while the HUD shows the Next LV
-                    // lines: the first panel's stands there; under a state notice
+                    // (Lower left, or upper left while the HUD shows the Next LV or
+                    // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
                     // name's column of the 4:3 picture unless the bar beside it
-                    // holds the box.)
-                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled)) {
-                        const float box_x = dw4::game::ui_px(12);
-                        const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
+                    // holds the box. Up there too while the status window's
+                    // lines reach into the lower left corner: large menus.)
+                    const float box_x = dw4::game::ui_px(12);
+                    const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine)) ||
+                        (foot_box.x >= 0.0f && foot_box.x < box_x + box_w)) {
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
                         ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
                                                 ImGuiCond_Always, ImVec2(0, 0));
@@ -6498,7 +6848,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     chat_overlay.preview(preview, body_font, settings, steady_seconds());
 #endif
                 // Achievement notices, top right.
-                while (!toasts.empty() && std::chrono::steady_clock::now() > toasts.front().until) toasts.pop_front();
+                // (Each by its own time: a short one does not wait for a long one before it.)
+                std::erase_if(toasts, [now = std::chrono::steady_clock::now()](const Toast& toast) { return now > toast.until; });
                 if (!toasts.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
                     ImGui::SetNextWindowPos(ImVec2(display.x - dw4::game::ui_px(12), notice_y), ImGuiCond_Always, ImVec2(1, 0));
@@ -6711,7 +7062,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::printf("[%llu] load pass %.2f ms (%s)\n", (unsigned long long)engine.frame(), ms, engine.loader_state().c_str());
                     load_timing.total_ms += ms;
                     load_timing.longest_ms = std::max(load_timing.longest_ms, ms);
-                    if (!engine.loading()) load_timing.started = engine.frame();
+                    // (The step the load ended in, not the pass's last: a busy machine takes several steps in a pass,
+                    // and a joiner comes in long after it.)
+                    if (!engine.loading()) load_timing.started = engine.load_end_frame() ? engine.load_end_frame() : engine.frame();
                 }
                 if (load_timing.started && !load_timing.control && engine.pad_input_enabled())
                     if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
@@ -6970,7 +7323,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         }
         if (button_prompts) dw4::game::ButtonPrompts::set_active(nullptr);
     }
-    if (draw) {
+    if (draw && !g_game_window.gone) {
         dw4::game::screen2_shutdown();
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
@@ -6978,7 +7331,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     }
     if (audio) SDL_DestroyAudioStream(audio);
     // (The window's current handle: Android may have replaced the context.)
-    if (context) SDL_GL_DestroyContext(g_game_window.context ? g_game_window.context : context);
+    if (context && !g_game_window.gone) SDL_GL_DestroyContext(g_game_window.context ? g_game_window.context : context);
     if (window) SDL_DestroyWindow(window);
     SDL_Quit();
     return exit_code;
@@ -7045,8 +7398,8 @@ void print_help() {
                  "Online test runs:\n"
                  "  --online-login NAME --online-play [BOX]\n"
                  "                               log in as NAME (remembered, or DW4_ONLINE_PASSWORD) and play box BOX (1-4)\n"
-                 "  --online-camera 0|1, --online-light 0|1, --online-fast\n"
-                 "                               the camera mode, light mode and fast loading the session uses\n"
+                 "  --online-camera 0|1, --online-light 0|1\n"
+                 "                               the camera mode and light mode the session uses\n"
                  "  --online-difficulty 0|1|2    the Game Start's difficulty (development builds; others ignore it)\n"
                  "  --online-calibrate STEPS [--online-calibrate-stage NAME]\n"
                  "                               print this PC's replay rate (default stage stag0102) and exit\n"
@@ -7199,7 +7552,6 @@ int main(int argc, char** argv) {
             }
             else if (arg == "--online-camera") options.online.camera = std::clamp(std::stoi(next()), 0, 1);
             else if (arg == "--online-light") options.online.light = std::clamp(std::stoi(next()), 0, 1);
-            else if (arg == "--online-fast") options.online.fast = true;
             else if (arg == "--online-difficulty") {
                 // (Development builds only, W12's test runs: it answers the
                 // Game Start's difficulty dialog. A release build ignores it.)
@@ -7371,7 +7723,19 @@ int main(int argc, char** argv) {
             return dw4::game::export_web(options.data, options.export_web,
                                          {data_hash(resources), std::string("DW4_PC ") + DW4_PC_VERSION + (commit.empty() ? "" : " " + commit)});
         }
-        return run(options, settings);
+#ifndef SDL_PLATFORM_ANDROID
+        if (!options.smoke_frames) {
+            const auto root = program_dir();
+            g_run_mark.begin((root.empty() ? std::filesystem::path(".") : root) / "crash", dw4::game::crash_notice_waits());
+            if (const auto& left = g_run_mark.left()) std::cout << "last run: it did not end normally; graphics: " << (left->empty() ? "unknown" : *left) << '\n';
+            if (interactive) offer_safer_graphics(settings);
+        }
+#endif
+        const int code = run(options, settings);
+        g_run_mark.end();
+        if (code == dw4::game::kGraphicsLostExit && interactive)
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Digimon World 4 PC", dw4::game::kResetEnd, nullptr);
+        return code;
     } catch (const std::exception& error) {
         std::cerr << program_name << ": " << error.what() << '\n';
         // Without a console the reason shows in a message box.

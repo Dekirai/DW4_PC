@@ -19,7 +19,8 @@
 // scenario instead of the set), for development; then the own window's
 // frame, a dump range (its state-safe straight states kept and their
 // canonical and raw XXH64 printed, "state hash F canonical H raw H") and a
-// join frame.
+// join frame. (Steps, window and join count on the pad program's clock,
+// program_lead; the dump range and every printed frame on the engine's.)
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -37,6 +38,8 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -78,12 +81,12 @@ void refusals() {
         threw = e.section() == "header";
     }
     check(threw, "foreign bytes are refused in the header");
-    // The version: tick layout 3 since online protocol 52 (release 0.2.3: the
-    // models' section without the removed Data Overflow hitbox fields' bytes,
-    // which layout 2 wrote as constants for protocol 51). A header of this
-    // build decodes; one of layout 2 (a protocol 51 peer's checkpoint) is
+    // The version: tick layout 4 since online protocol 59 (release 0.3.0: the
+    // models' section with the mark of a monster /spawn made, two bytes per
+    // model; the level sync's order and the player slots' caps). A header of
+    // this build decodes; one of layout 3 (an older build's checkpoint) is
     // refused in the header, so it never reaches a section reader.
-    check(tick_state_version() == snapshot_version() * 1000u + 3u, "tick layout 3 (online protocol 52)");
+    check(tick_state_version() == snapshot_version() * 1000u + 4u, "tick layout 4 (online protocol 59)");
     auto header = [](std::uint32_t version) {
         std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
         const std::uint32_t words[2] = {0x54345744u, version}; // "DW4T", the version (little endian)
@@ -92,7 +95,7 @@ void refusals() {
     };
     const auto mine = decode_tick_header(header(tick_state_version()));
     check(mine.version == tick_state_version() && mine.sections == 0, "a header of this layout decodes");
-    for (const std::uint32_t old : {snapshot_version() * 1000u + 2u, snapshot_version() * 1000u + 4u}) {
+    for (const std::uint32_t old : {snapshot_version() * 1000u + 3u, snapshot_version() * 1000u + 5u}) {
         threw = false;
         try {
             (void)decode_tick_header(header(old));
@@ -138,6 +141,22 @@ std::array<PadSample, 4> wrong_pads(std::mt19937& rng) {
     return pads;
 }
 
+// The pad program and the frames of a scenario (steps, menu_at, join_at,
+// rebuild_from) were chosen with the original's load, 312 to 389 steps in
+// these stages. Online loads fast since 0.3.0 (17 or 18 steps), so the
+// program's clock runs ahead of the engine's by the steps the load no longer
+// takes: from the load end on the members get the pads they got before.
+// Without it dng101b1 and dng102b3 stood in an open fork (no state-safe tick)
+// for most of their run: 14 and 5 states instead of 49 and 44, six rebuilds
+// and dng101b1's own window were missing, and nothing failed (run() asks now).
+std::uint64_t program_lead(std::string_view stage) {
+    static constexpr std::pair<std::string_view, std::uint64_t> kLeads[] = {
+        {"stag0101", 347}, {"dng101b1", 295}, {"stag0102", 372}, {"stagbs02", 342}, {"dng102b3", 348}, {"stagbs01", 334}, {"dngq1b2e", 332}};
+    for (const auto& [name, lead] : kLeads)
+        if (name == stage) return lead;
+    return 340;
+}
+
 struct Scenario {
     std::string stage;
     int players = 2;
@@ -158,7 +177,12 @@ struct Scenario {
     std::uint64_t rebuild_from = 0;
     // An online event's rates for the whole visit (event_play).
     BonusRates event{};
-    std::array<PadSample, 4> pads(std::uint64_t frame) const {
+    // The level sync's order for the whole visit (the event's EXP takes slot 1 over its cap).
+    GuestLevel order{};
+    // The program's frame at an engine's frame (`stage` in lower case, as the engine's stage names).
+    std::uint64_t program(std::uint64_t frame) const { return frame + program_lead(stage); }
+    std::array<PadSample, 4> pads(std::uint64_t engine_frame) const {
+        const std::uint64_t frame = program(engine_frame);
         auto out = pads_at(frame);
         if (menu_at && frame + 30 >= menu_at && frame <= menu_at + 1000) {
             auto& pad = out[1];
@@ -239,6 +263,7 @@ Engine& start(std::unique_ptr<Engine>& holder, const std::filesystem::path& data
     rules.enabled = true;
     rules.present = std::uint8_t((1u << sc.players) - 1u);
     if (rules.bonus = sc.event; sc.event != BonusRates{}) sys->difficulty = 2;
+    rules.guest_level = sc.order;
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.request_stage(sc.stage);
@@ -281,9 +306,9 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
     Engine& engine = start(holder, data, sc);
     std::uint64_t serial = 0;
     bool fresh_visit = false;
-    for (std::uint64_t i = 0; i < sc.steps; ++i) {
+    for (std::uint64_t i = program_lead(sc.stage); i < sc.steps; ++i) {
         const auto pads = sc.pads(engine.frame());
-        if (sc.join_at && !out.joined && engine.frame() >= sc.join_at && engine.joinable()) {
+        if (sc.join_at && !out.joined && sc.program(engine.frame()) >= sc.join_at && engine.joinable()) {
             out.joined = engine.frame();
             engine.online_join_player(sc.players, joiner_carry(), 0);
         }
@@ -324,6 +349,9 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
     }
     if (const auto& p = engine.get<GameSystem>()->players[0]; sc.event != BonusRates{})
         soft(p.bits > 0 && p.xdata > 0 && p.stats.level > 1, sc.stage + ": the event's Bits, X-Data and EXP were paid");
+    if (const auto& p = engine.get<GameSystem>()->players[1]; !sc.order.none())
+        soft(p.stats.lowered() && p.stats.level_cap == sc.order.cap && p.stats.grade_cap == sc.order.grade,
+             sc.stage + ": slot 1 passed the level sync's cap");
     engine.set_online(OnlineRules{});
     return out;
 }
@@ -395,7 +423,7 @@ void run_trials(const std::filesystem::path& data, const Scenario& sc, const Str
         // States for the rebuild: the first and then every 12th (after a
         // member's window, its copies come back through the journal).
         // (DW4_TICKSTATE_REBUILDS=all, diagnosis: every state, each rebuild for kRebuildHashSteps steps.)
-        const bool extra = sc.rebuild_from && frame >= sc.rebuild_from && !std::exchange(rebuild_from_taken, true);
+        const bool extra = sc.rebuild_from && sc.program(frame) >= sc.rebuild_from && !std::exchange(rebuild_from_taken, true);
         if (t.saved == 1 || (t.saved % 12 == 0 && kept.size() < 6) || extra || (dense_rebuilds() && kept.size() < 80)) kept.push_back({frame, bytes});
         // Idempotence: applied into itself, it saves the same bytes.
         t0 = std::chrono::steady_clock::now();
@@ -625,6 +653,7 @@ void stage_change_restore(const std::filesystem::path& data) {
     std::vector<std::array<PadSample, 4>> visit;
     std::map<std::uint64_t, std::vector<std::uint8_t>> canonical;
     std::uint64_t load_end = 0;
+    std::uint64_t print = 0; // the fingerprint at the first kept state, as a save state file stores it
     for (steps = 0; steps < 4000 && canonical.size() < 3; ++steps) {
         const auto pads = sc.pads(engine.frame());
         host_step(engine, pads);
@@ -634,16 +663,18 @@ void stage_change_restore(const std::filesystem::path& data) {
         }
         visit.push_back(pads);
         if (!load_end && engine.load_end_frame()) load_end = engine.load_end_frame();
-        if (load_end && engine.frame() >= load_end + 60 && engine.frame() % 100 == 0 && engine.state_safe())
+        if (load_end && engine.frame() >= load_end + 60 && engine.frame() % 100 == 0 && engine.state_safe()) {
             canonical[engine.frame()] = engine.save_tick_state(TickForm::canonical);
+            if (canonical.size() == 1) print = engine.fingerprint();
+        }
     }
     check(!snapshot.empty() && load_end != 0 && !canonical.empty(), "stage change restore: stag0102 loaded");
     check(decode_snapshot(snapshot).random_wait_min == 120.0f, "stage change restore: the snapshot keeps the random WAITCHECK minimum");
     {
         const auto kept = decode_snapshot(snapshot);
         const auto* system = static_cast<const GameSystem*>(kept.system.get());
-        check(system && system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0 && !kept.classic_keeper,
-              "stage change restore: the snapshot keeps the boxes opened, a live load the keeper's new menu");
+        check(system && system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0 && !kept.classic_keeper && !kept.classic_xdata,
+              "stage change restore: the snapshot keeps the boxes opened, a live load the keeper's new menu and the shop's new prices");
     }
     const auto straight_min = actions->random_wait_min();
     engine.set_online(OnlineRules{});
@@ -667,7 +698,8 @@ void stage_change_restore(const std::filesystem::path& data) {
                 if (compared == 1) {
                     // The boxes opened: restored with the slot, and in the tick state (a join, a repair, a return).
                     auto& slot = restored.get<GameSystem>()->players[1];
-                    check(slot.boxes_opened == 0x123456 && !restored.classic_keeper(), "stage change restore: the restored slot's boxes opened");
+                    check(slot.boxes_opened == 0x123456 && !restored.classic_keeper() && !restored.classic_xdata(),
+                          "stage change restore: the restored slot's boxes opened");
                     const auto raw = restored.save_tick_state();
                     slot.boxes_opened = 9;
                     check(restored.save_tick_state(TickForm::canonical) != mine, "stage change restore: the tick state holds the boxes opened");
@@ -684,8 +716,19 @@ void stage_change_restore(const std::filesystem::path& data) {
                   << " s\n";
     }
 
+    { // A 0.2.10 state (snapshot 47): the X-Data shop's old prices, the keeper's new menu.
+        Engine from47(data);
+        from47.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+        from47.restore(decode_snapshot(encode_snapshot_as(decode_snapshot(snapshot), 47)));
+        const auto again = decode_snapshot(from47.snapshot_bytes(SnapshotForm::raw));
+        check(from47.classic_xdata() && !from47.classic_keeper(), "old prices: a restored 47 state has them, not the keeper's old list");
+        check(again.classic_xdata && !again.classic_keeper, "old prices: saved again in that stage, they stay");
+        from47.set_online(OnlineRules{});
+    }
+
     // D14: a 0.2.5 state (snapshot 44) plays the Appraisal Keeper's old list
-    // until the next stage load; saved again in that stage it keeps it.
+    // until the next stage load; saved again in that stage it keeps it. The
+    // X-Data shop's old prices (every state before 48) end the same way.
     const auto t1 = std::chrono::steady_clock::now();
     Engine old(data);
     old.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
@@ -694,21 +737,30 @@ void stage_change_restore(const std::filesystem::path& data) {
     old.set_split_identity(-1);
     old.set_replay(true);
     check(old.classic_keeper() && old.stage_snapshot() && old.stage_snapshot()->classic_keeper, "old list: a restored 44 state has it");
-    check(decode_snapshot(old.snapshot_bytes(SnapshotForm::raw)).classic_keeper, "old list: saved again in that stage, it stays");
+    check(old.classic_xdata() && old.stage_snapshot()->classic_xdata, "old prices: a restored 44 state has them");
+    {
+        const auto again = decode_snapshot(old.snapshot_bytes(SnapshotForm::raw));
+        check(again.classic_keeper, "old list: saved again in that stage, it stays");
+        check(again.classic_xdata, "old prices: saved again in that stage, they stay");
+    }
     check(old.get<GameSystem>()->players[1].boxes_opened == 0, "old list: a 44 state's slots have no boxes opened");
-    for (std::size_t at = 0; at < visit.size() && !(old.load_end_frame() && old.frame() >= old.load_end_frame() + 60); ++at)
-        host_step(old, visit[at]);
+    for (std::size_t at = 0; at < visit.size() && old.frame() < canonical.begin()->first; ++at) host_step(old, visit[at]);
     check(old.load_end_frame() != 0 && old.classic_keeper(), "old list: kept while the stage runs");
+    check(old.classic_xdata(), "old prices: kept while the stage runs");
+    // (A state file stores the fingerprint and compares it after the replay.)
+    soft(old.frame() == canonical.begin()->first && old.fingerprint() == print, "old prices: the replay ends with the saved session's fingerprint");
     const auto old_serial = old.stage_snapshot()->serial;
     old.request_stage("stag0101");
     for (steps = 0; steps < 3000 && old.stage_snapshot()->serial == old_serial; ++steps) host_step(old, sc.pads(old.frame()));
     check(old.stage_snapshot()->serial != old_serial && !old.classic_keeper() && !old.stage_snapshot()->classic_keeper,
           "old list: the next stage load ends it");
+    check(!old.classic_xdata() && !old.stage_snapshot()->classic_xdata, "old prices: the next stage load ends them");
     old.set_online(OnlineRules{});
     std::cout << "old list (a 44 state, then a stage load after " << steps << " steps): " << ms_since(t1) / 1000.0 << " s\n";
 }
 
-void run(const std::filesystem::path& data, Scenario sc) {
+// `set`: one of the test's own scenarios, which must not lose their states unseen (program_lead).
+void run(const std::filesystem::path& data, Scenario sc, bool set) {
     const auto t0 = std::chrono::steady_clock::now();
     for (auto& c : sc.stage) c = char(std::tolower(static_cast<unsigned char>(c))); // the engine's stage names
     const auto straight = run_straight(data, sc);
@@ -726,6 +778,9 @@ void run(const std::filesystem::path& data, Scenario sc) {
               << ms_since(t0) / 1000.0 << " s\n";
     for (const auto& [why, n] : t.unsafe) std::cout << "  unsafe ticks: " << why << " " << n << '\n';
     soft(t.saved > 0, sc.stage + ": states were taken");
+    if (!set) return;
+    soft(t.saved >= 40, sc.stage + ": most of the run is state-safe (" + std::to_string(t.saved) + " states)");
+    if (sc.menu_at) soft(t.unsafe.contains("window program"), sc.stage + ": the member's own window was open");
 }
 
 } // namespace
@@ -757,11 +812,13 @@ int main(int argc, char** argv) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
-                // Under an online event: finds that draw more, Bits and X-Data at a rate, more EXP.
+                // Under an online event: finds that draw more, Bits and X-Data at a rate, more EXP; the guest
+                // plays lowered (the level sync) once that EXP takes him over the host's level.
                 set.push_back({.stage = "stag0101", .species = {"p_agumon", "p_vmon"}, .steps = 3000, .every = 61,
                                .event = {.exp = 300, .bits = 200, .drop = 1000, .xdata = 250, .color = {4000, 3000, 2000}, .mods = 8000, .mods_min = 2, .party = 50,
-                                         .flags = BonusRates::weapons | BonusRates::armor}});
-                // (The rebuild of 3405: Dorumon's hit script runs 15 steps later, a chunk
+                                         .flags = BonusRates::weapons | BonusRates::armor},
+                               .order = {2, 2, 0, GuestLevel::gear_for_all}});
+                // (The rebuild of 3405, 3033 of the engine: Dorumon's hit script runs 15 steps later, a chunk
                 // Girumon's shares and compiled first, at the join; lane jready's review.)
                 set.push_back({"stag0102", 3, {"p_agumon", "p_dorumon", "p_vmon"}, 4000, 61, 1600, 0, 0, 900, 3400});
                 set.push_back({"stagBS02", 4, {"p_agumon", "p_dorumon", "p_vmon", "p_girumon"}, 3000, 61});
@@ -772,7 +829,7 @@ int main(int argc, char** argv) {
                 set.push_back({"dngq1b2e", 2, {"p_agumon", "p_dorumon"}, 3000, 61});
             }
             if (argc <= 5) stage_change_restore(data);
-            for (const auto& sc : set) run(data, sc);
+            for (const auto& sc : set) run(data, sc, argc <= 5);
         } else {
             std::cout << "tick state scenarios skipped (no game data: DW4_TEST_DATA)\n";
         }

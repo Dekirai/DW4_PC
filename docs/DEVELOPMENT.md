@@ -87,12 +87,13 @@ What runs today:
   skills, techniques). docs/ROUND_PAUSE_LOADOUT_NOTES.md has the details.
 - Lobby programs: weapon, armor and chip shops with their level-based stock
   and stat previews, the disk shop, selling, the junk shop with bit donations,
-  the bank (devices and bits), the X data keeper (stats and chip upgrades), the
-  appraiser for unknown devices and the Digi-Lab: digivolution into the forms
-  reached (each form keeps its level, EXP, skills and stat ups), the strongest
-  usable weapon equipped, then the evolution scene; the card keeper opens
-  booster packs (three cards drawn by their weights, named in their rarity
-  colours) and shows the album of the 50 cards.
+  the bank (devices and bits), the X data keeper (stats, from 0.3.0 at the
+  port's own prices of `boost_price.hpp` and up to 100 points at once, and chip
+  upgrades), the appraiser for unknown devices and the Digi-Lab: digivolution
+  into the forms reached (each form keeps its level, EXP, skills and stat ups),
+  the strongest usable weapon equipped, then the evolution scene; the card
+  keeper opens booster packs (three cards drawn by their weights, named in
+  their rarity colours) and shows the album of the 50 cards.
 - Status effects of players and enemies: poison ticks, sleep, stun, bind,
   attack and power down (plus the speed/power up, refract and metal commands)
   with the original FIGHTCALC chances and times, their DOWN/UP values in the
@@ -473,6 +474,16 @@ player's quick panel flag).
   function pointer: the crash report's check (below).
   `DW4_NO_CRASH_HANDLER=1` installs no crash handler at all (any run: for a
   debugger, a sanitizer build or Windows' own error reporting).
+- `DW4_TEST_GL_RESET=[status]FRAME[:stuck|:nocontext|:noshader|:memory][,...]`
+  (test runs only) makes the game believe in a reset of the graphics driver at those
+  frames ("A graphics reset" below). Nothing touches the driver: the answer
+  of `glGetGraphicsResetStatus` is made up, the new context is a real one.
+  `:memory` makes up a `GL_OUT_OF_MEMORY` instead of a reset. `status5` is
+  the fifth frame of a screen before the game (the LAN lobby of `--host` with
+  `DW4_RENDER=1`), not one of the game's.
+  `DW4_NO_RESET_NOTIFICATION=1` (any run) asks for an ordinary context.
+- `DW4_TEST_MINIMIZED=FROM-TO` (test runs only) treats the window as
+  minimised for those presents: the scene is not drawn then, all else goes on.
 
 ### Dev presentation tools
 
@@ -583,7 +594,8 @@ they are in the same stage.
 Test runs: `DW4_LABELS=all` and `DW4_TRACE_LABELS=N` (every N frames the
 labels' head point and its height above the feet, screen position, the feet's
 screen position, the distance and whether the last picture hid the player, for
-the 1280x960 test window or `DW4_WINDOW`, without a window too); `DW4_MSAA=n`
+the 1280x960 test window or `DW4_WINDOW`, without a window too; ` away` and
+` (mark)`: the AFK mark, below); `DW4_MSAA=n`
 gives a test run's hidden window the multisampling of a player's settings
 (screenshots). Which tags show is one rule (`LabelRule`, `label_visible`):
 the mode, the own tag's switch (`[hud] own_label`) and whether the engine's
@@ -591,9 +603,37 @@ online rules are on (also `DW4_ONLINE` test runs), where the own tag shows also
 while nobody else is there. `DW4_LABELS=others` is auto without the own tag,
 as is a `settings.ini` of 0.2.10 or earlier with `overhead_labels=others`,
 which `Settings::parse` carries over. Online the own tag names the account
-(`OverheadLabels::set_own_name`; the slots' members speak for the others only)
-and gives way where tags overlap, so the others' stand where they would without
-it. A name's colour is decided in `label_name_colour` alone.
+(`OverheadLabels::set_own_name`; the slots' members speak for the others only).
+`DW4_LABELS=settings` takes both from the test run's own `settings.ini`. Tags
+that overlap stack by their heads' height on the screen, the lowest keeping its
+place; `LabelStacking` holds the order and the stacked pairs of the last
+picture, so swaying figures do not make them jump. A name's colour is decided
+in `label_name_colour` alone.
+
+### AFK mark
+
+After five minutes without any input an animated "zzZ" floats over the
+player's Digimon, on the own screen and on everybody else's (release 0.3.0;
+online only, presentation only). `idle_tracker.hpp` keeps the time, from this
+machine's real devices and not from the sealed pads (typing in the chat is an
+input, being pushed by an enemy is none); its header says what counts: the
+stick's dead zone is `gamepad_input`'s, a mouse has to move 40 window units
+within a second. The loop feeds it every event before the chat box, F1 or a
+binding capture takes it, and what is held once a pass. Who is told, and how:
+[SEAMLESS.md](SEAMLESS.md) 12. Which labels carry the mark is one rule too,
+`mark_shown`.
+
+A development build (`DW4_ONLINE_DEV`) shortens the time with
+`DW4_AFK_SECONDS=N` (0: never away). In a test run what the scripts press or
+push on the own pad counts as the controller; a script's `idle` step is no
+input. The words to wait for in a client's output:
+
+- `online: away (no input for N s)` and `online: back (KIND)`, KIND one of
+  `pad`, `keyboard`, `mouse`, `touch` and `chat`;
+- `DW4_TRACE_LABELS=N`: ` away` after a label's name and relation while its
+  player is away, ` (mark)` at the line's end while the mark shows. A tag that
+  does not show says `(hidden)`, with the mark over it or not (a window open
+  on the player's side: the mark alone).
 
 ### Next LV in the HUD
 
@@ -640,7 +680,9 @@ switch on. ctest `comfort_*` holds the rules.
   belongs to. `equipment_needs.hpp` reads the tables of
   `meets_equipment_requirements` (`subwnd.cpp`), which alone decides; with
   `DW4_TEST_DATA` ctest `comfort_icons` holds the two together for every row and
-  form at three levels. `DW4_TRACE_PROMPTS=1` prints the lines that got icons.
+  form at three levels. Both take the player's own level and skill, also from a
+  guest whom the level sync lowers (the status window shows the lowered level).
+  `DW4_TRACE_PROMPTS=1` prints the lines that got icons.
 - **Weapon window** (`hud_weapon_window.hpp`, `DW4_WEAPON_WINDOW=1`): opened by
   the observe-only port event `weapon_switched`. The cells are read once per
   press. `weapon_element` repeats the element rule of `recalc_player`
@@ -916,11 +958,31 @@ stops reading) and `DW4_TRACE_PRESENCE=1` prints each new activity.
 
 They come from a few observe-only hooks in the reconstructed game logic (boss
 death scripts and defeat flags, level ups, digivolutions, new techniques,
-cards, quest goals, player defeats, critical hits, enemy defeats, story flags;
-`engine/port_events.hpp`) plus the players' state after each step. The engine
+cards, quest goals, player defeats, critical hits, enemy defeats, story flags,
+weapon fusions, loot boxes, pickups a full folder refused;
+`engine/port_events.hpp`) plus the players' state after each step
+(`achievement_player`). The engine
 collects these events only while the host asks for them, never reads them
 back, and they are in neither the state fingerprint nor a save state. Nothing
 unlocks in test runs or while the campaign bot or a scripted walk plays.
+
+What the F1 tab, the controller menu and the notices show of them (hidden
+entries, those only the server can unlock, the totals, one notice for many
+unlocks) is `src/game/achievement_view.*`, without a window, so its test
+(`ctest -R achievement_view`) covers both menus.
+
+A new achievement goes into both tables of `src/game/achievements.cpp` (the
+rule list and its online form) behind its siblings, and into the server's
+catalogue; `dw4_achievements_tests --export data/online/achievements.json`
+writes the file that both sides' tests compare. Ids never change. An entry
+marked `online_only` has a counter that only the server writes: the game lists
+it, but has no rule for it. `saves/profile.dat` keeps the lines a version does
+not know, so an older game does not lose a newer one's unlocks.
+
+The four story bosses set their story flag again at every defeat, so
+`boss_defeated` comes for each of them (`extra` 1: fallen before in this story,
+which is no second finish); the title restores the same flags without a defeat.
+The tracker counts a boss once per stage visit.
 
 Test runs: `DW4_ACHIEVEMENTS=1` (with `DW4_PROFILE=<file>` to keep the
 profile) and `DW4_TRACE_EVENTS=1` (every event as it happens).
@@ -1022,6 +1084,74 @@ written, a call through a null function pointer, an exception leaving a
 threads crashing at once, text on the stacks of the crashing main thread and
 of a waiting worker: the dump keeps no 8 characters of it in a row, but the
 return addresses into the program).
+
+Each entry of `crash.log` holds the run's graphics line as well
+(`src/game/graphics_facts.hpp`), the one the game log starts with and repeats
+when F1 closes on other settings: the card, the driver, the window, the
+display's rate, anti-aliasing and vsync as asked and as granted, the frame
+limit, the preset with its values, whether a texture pack is in use and
+whether the context tells about resets. It holds no folder and no pack's
+name.
+
+`crash/running.txt` (Windows; not in test runs) is the mark of a run, held
+open while the game plays and removed at its normal end. Many drivers end the
+program themselves after a reset, without an exception, so no report is
+written: the mark that stays is all there is. The next start then shows a
+notice and logs the old run's graphics line. The file also counts troubled
+runs in a row (left marks and resets, each reset written at once); from two
+on the start offers a window, vsync, 60 pictures per second, no
+anti-aliasing, no smooth motion and the Original graphics
+(`use_safer_graphics`), before the window opens. Return and Escape start as
+before: a mark also stays when the Task Manager ended the game. A shutdown
+or sign-out with the game open is a normal end (`RunMark::watch`). A second
+game from the same folder leaves the first one's mark alone.
+
+### A graphics reset
+
+Windows restarts the graphics driver when the card does not answer for about
+two seconds; every OpenGL object of every program is lost then.
+`open_game_window` asks for a context that is lost with a reset and says so
+(`GL_ARB_robustness`), and for an ordinary one, at the same anti-aliasing,
+where the driver refuses that. The loop asks `glGetGraphicsResetStatus` once
+per pass, before its first OpenGL call, and `src/game/gl_reset.hpp` decides:
+
+1. The log gets `graphics reset: ...` with whose commands it was (this
+   game's, another program's, unknown), the stage, the frame and the time.
+2. It waits up to two seconds for the driver.
+3. A new context replaces the lost one and `rebuild_graphics`
+   (`host_view.hpp`) makes every object again, the way Android does after a
+   lost context. The player sees a notice and the game goes on.
+4. When any of it fails, or at a second reset within five minutes, the game
+   ends in the normal way: settings, achievements and the online character
+   are saved and the room is left, all without an OpenGL call
+   (`forget_graphics`), then a message says why. The exit code is 4, and no
+   update is installed after it.
+
+The screens before the game (the LAN lobby, a conversion) ask as well and
+make the menus' graphics again (`keep_window_context`). While a picture is
+drawn nothing may fail because its context is gone: every shader program is
+made in `GlRenderer::create_objects`, inside the guarded rebuild, never at its
+first use (only OpenGL ES' depth probe is, which catches its own failure).
+
+This answers a reset; it does not prevent one. What a driver does after a
+real one is the driver's: some end the program before it can ask.
+`tests/gl_reset_tests.cpp` runs every way through the guard with a made-up
+driver and clock. The game's own side is checked with `DW4_TEST_GL_RESET`.
+The online tests GR1 (the group goes on) and GR2 (no new context: the
+character is saved, the room is left, exit code 4) do so in a room.
+Never provoke a real reset for a test.
+
+What the renderer does so that it asks less of a driver: a picture's particle
+quads are packed into one vertex and one index buffer
+(`stream_geometry.hpp`), a skinning palette is never read outside its
+texture, no texture is sampled while it is drawn into, a minimised window
+draws no scene, and without a frame limit the loop is held at 360 pictures
+per second or twice the display's rate, whichever is more (`held_rate`). The
+OpenGL error flag is read once per second in every run. After a
+`GL_OUT_OF_MEMORY` the meshes, the unused textures and the game's own ones go
+(what is drawn is made again, so nothing that failed stays broken) and the
+texture budget is halved for the rest of the run; the next time comes 60
+pictures later at the earliest, then 120 and so on (`ReliefClock`).
 
 ### The icon
 

@@ -35,6 +35,7 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [Controllers and button pictures](#controllers-and-button-pictures)
 - [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
 - [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
+- [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Achievements](#achievements)
@@ -97,7 +98,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
-| `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it |
+| `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it. `running.txt` is there while the game runs (see [When the graphics driver resets](#when-the-graphics-driver-resets)) |
 | `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
 | `mods\` | Content mods (`mods\<id>`), texture packs (`mods\textures`) and texture dumps (`mods\dump\textures`) |
 | `lang\` | Language packs (`lang\<code>\`) |
@@ -127,18 +128,18 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 72 achievements |
+| **Achievements** | The 117 [achievements](#achievements) |
 | **Debug** | Stage loader, player state, notes, script log |
 
 Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
 right mouse button), **F5** / **F9** save / load save state 1.
 
 **Presets.** *Original* is the GameCube: 4:3, 60 fps motion, no anti-aliasing,
-the game's own textures and shadows, the intro, GameCube load times and the
-original balance. *Modernized* sets widescreen, smooth motion, 4x
-anti-aliasing, skip intro, fast loading and the Modernized graphics (a
-texture pack's 4x textures, 16x anisotropic filtering, the High shadow map).
-Anything else shows as *Custom*.
+the game's own textures and shadows, the intro, GameCube load times, the
+original EXP and damage rates, and the randomizer off. *Modernized* sets
+widescreen, smooth motion, 4x anti-aliasing, skip intro, fast loading and the
+Modernized graphics (a texture pack's 4x textures, 16x anisotropic filtering,
+the High shadow map). Anything else shows as *Custom*.
 
 **Language.** F1 > Settings > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
@@ -183,6 +184,13 @@ in the upper right of the play area. Turn on **Fit whole area** to see
 the full floor. Resize the map or adjust opacity in either mode.
 You can zoom while following the player.
 
+The map makes room for the game's own picture. It goes away during talks,
+scenes and open windows and comes back with your HUD. Where it would cover
+a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+defeat it follows the partner you are watching, or on a shared screen a
+player who is still standing. Your capsule shows among the items. With
+nobody left there is no map.
+
 Use **Markers** to show party members, other online players in the area,
 enemies, bosses, NPCs, save points, items, boxes, interactive objects,
 exits and enemy spawners independently. The last layer starts hidden.
@@ -212,7 +220,9 @@ settings.ini):
   "LV". *Online* (the default) shows it only while you play online, on every
   panel of your instance with that player's own values; *Everywhere* shows it
   offline, in couch co-op and on LAN too; *Off* never (`[hud] next_level`:
-  `off`, `online`, `everywhere`). It is only this PC's picture: members with
+  `off`, `online`, `everywhere`). A guest who plays at a lower level than their
+  own ([Playing with a stronger friend](#the-world)) has "Own LV: 300" there
+  with every choice. It is only this PC's picture: members with
   different choices play together as usual. The row is greyed if the game
   font lacks a letter of the line (a damaged disc extract or a font mod).
 - *Weapon preview*: beside a list with weapons a panel shows the selected one
@@ -244,9 +254,12 @@ settings.ini):
   is not yet. Where the game's text names the wrong skill (the mauls say Bash,
   the game checks Blunt), the right one stands before the number. "not for
   Agumon" in orange: your present form can never use this weapon. In a shop the
-  value is that of the player who opened it. Nothing about the items or their
-  rules changes (`[hud] item_needs`, on by default).
-- *VSync*, *Frame limit* (presented frames per second, 0 = off; the game
+  value is that of the player who opened it. A guest who plays at a lower level
+  ([Playing with a stronger friend](#the-world)) sees their own level or skill
+  there, not the lowered one: that is what the item asks for. Nothing about the
+  items or their rules changes (`[hud] item_needs`, on by default).
+- *VSync*, *Frame limit* (presented frames per second, 0 = off, which still
+  holds at 360 or twice the display's rate, whichever is more; the game
   always updates 60 times a second).
 - *Smooth motion*: above about 75 presents per second the picture blends
   between the last two updates: objects, skinned characters, UV scrolls, the
@@ -297,6 +310,33 @@ picks Ultra, Anisotropic 16x and the High shadow map. A settings.ini from
 before these options keeps the preset it showed (Original or Modernized
 graphics).
 
+### When the graphics driver resets
+
+Windows restarts the graphics driver when the card stops answering for about
+two seconds: the screen goes black for a moment. The game then makes its
+graphics again, says "The graphics driver was reset. The game goes on." and
+goes on where you were. If that does not work, or if it happens twice within
+five minutes, the game saves your settings, achievements and online character,
+leaves the room and closes with a message. In single player, what you did
+since your last save is lost.
+
+Some drivers close the program before it can do any of this. The next start
+then says "The last run did not end normally." After two such runs the game
+asks whether to start with safer graphics: a window, VSync, 60 pictures per
+second, no anti-aliasing, no smooth motion and the Original graphics. Nothing
+else changes, and you can set each of them back in F1. Enter or Esc starts the
+game as before. (Ending the game in the Task Manager counts as such a run too.)
+
+The game cannot tell why a driver was reset: the driver's version, heat, an
+overclocked or failing card, or another program can be the reason. When it
+happens to you, please send a [bug report](../README.md#reporting-problems)
+with:
+
+- `saves\game.log`, or `saves\game.previous.log` when you started the game
+  again since (the line `graphics` near its start names your card and driver);
+- `crash\crash.log` if there is one;
+- where you were and what you did.
+
 ## Fast loading
 
 The game loads a stage the way the original does: every file comes off a
@@ -323,8 +363,11 @@ stage change is over in about a third of a second of real time.
 - A change applies from the next stage change on.
 - The option changes the frames a session plays, so save states keep it (a
   state replays with the timing it was made with; afterwards the current
-  choice applies), and online sessions use the host's choice on every machine.
-  *Original* stays frame-identical to the original timing.
+  choice applies). *Original* stays frame-identical to the original timing.
+- **Online** (the server's world) every load is a fast one for everybody:
+  there is nothing to set, and the choice above is for offline play. You can
+  change it while you are online; it is saved and counts when you are back
+  offline. A **LAN** game uses the host's choice on every machine.
 - Memory card access keeps its original speed: it takes well under two
   seconds per save and the save room's messages follow it.
 
@@ -738,9 +781,50 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Use the same release on every machine if you can.
-Releases 0.2.9 and 0.2.10 play together online and on LAN (LAN version 49).
-Players on 0.2.8 or earlier need to update before joining.
+**Playing together.** Everybody needs release 0.3.0, online and on LAN (LAN
+version 50). Players on 0.2.10 or earlier need to update before joining.
+
+## The X-Data shop: raising values
+
+The X-Data Keeper in the lobby's Central Area raises the values of your
+Digimon. Since 0.3.0 the price of the next point follows only how often that
+value has been raised. This rule is the port's own; it is the same alone, in
+local co-op, on LAN and online, and no setting changes it, not even the
+*Original* preset.
+
+**The price.** The first points cost 1 X-Data each. For Strength, Defense,
+Wisdom, Spirit and Speed every 5 boosts in the value add 1 to its price, for
+HP Max and MP Max every 25. No point costs more than 400.
+
+| Boosts in the value | Strength to Speed: +1 | +10 | +100 | HP Max, MP Max: +1 | +10 | +100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 1 | 15 | 1,050 | 1 | 10 | 250 |
+| 50 | 11 | 115 | 2,050 | 3 | 30 | 450 |
+| 100 | 21 | 215 | 3,050 | 5 | 50 | 650 |
+| 250 | 51 | 515 | 6,050 | 11 | 110 | 1,250 |
+
+A full wallet of 9,999 X-Data buys 313 points of Strength when it has no
+boosts yet, or 694 points of HP Max.
+
+**What counts.** Each value counts on its own, and so does each form: raising
+Strength leaves the price of Speed alone, and a form you reach later starts at
+1 X-Data. Points from Plugs you found count like bought ones. While you choose
+a value, a line shows its boosts, for example "Boosts: 24. Price +1 for every
+5." Everything bought in earlier releases stays and counts, and nothing is paid
+back.
+
+**Several points at once.** Choose a value with A. If you can pay for more
+than one point, the game asks how many: *+1*, *+10* or the most you can pay for,
+up to 100 at once, each with its full price ("+10 for 63 X-Data"). The next
+window shows the X-Data you would have left, then the game asks once more before
+you pay. B goes back to the list and costs nothing. A value still ends at 9,999,
+HP Max and MP Max at 99,999.
+
+Ability chips keep their own prices, and HP and MP are still full when you
+leave. In local co-op and on LAN the player who talks to the keeper chooses,
+pays and gets the points. A LAN game needs release 0.3.0 on every machine
+([LAN and direct play](#lan-and-direct-play)). A save state from an older
+release keeps the old prices for a while ([Saves](#saves)).
 
 ## Saves
 
@@ -798,6 +882,14 @@ state plays on from where the replay ended. A state made in a part of the lobby
 where you pressed D-pad Down (also in a window), or into which you came by
 [fast travel](#controls), needs 0.3.1 or later. Every other state of 0.3.1 also
 loads in 0.3.0.
+
+A replay repeats purchases too. So a state from release 0.2.10 or older keeps
+the old prices and windows of the
+[X-Data shop](#the-x-data-shop-raising-values) until the next stage load, for
+example when you walk into another part of the lobby. Then the new prices
+apply, and what you bought stays. The same goes for that state saved again
+before the next stage load. States made with 0.3.0 have the new prices from the
+start.
 
 **Cloud backup.** F1 > Saves > *Cloud backup (online account)* keeps your
 local save (slot A) on your online account: log in (or use a remembered
@@ -897,20 +989,45 @@ the loading zone table and every stage's enemy pool.
 
 ## Achievements
 
-The F1 menu's Achievements tab lists 72 achievements in eleven groups (story,
-bosses, challenges, levels, forms, techniques, collection, quests, combat,
-time, together) with the date of each unlock and the progress of the counted
-ones; a notice shows at the top right when one unlocks (*Unlock notices*).
-They are kept in `saves/profile.dat` next to the program (a `.bak` of the
-previous file stays) and belong to this PC. Online play also counts for your
-online account (see [Online play](#online-play)). Rules:
+There are 117 achievements in twelve groups (story, bosses, challenges,
+levels, forms, techniques, collection, equipment, quests, combat, time,
+together). The F1 menu's Achievements tab and the controller menu's
+Achievements page list them with the date of each unlock and the progress of
+the counted ones; a notice shows at the top right when one unlocks (*Unlock
+notices*). When more than three unlock at the same moment, one notice names
+their number, for example after an update that added some your counters already
+reach. They are kept in `saves/profile.dat` next to the program (a `.bak` of
+the previous file stays) and belong to this PC. Online play also counts for
+your online account (see [Online play](#online-play)).
+
+- **Online account.** Twelve entries at the end of their groups say *Online
+  account*: daily and weekly quests, friends, trades, following your party,
+  bosses in someone else's game or in a group of four, and server events. Only
+  the server can count those, so they unlock on your account and not here, and
+  the totals above the list leave them out. All other 105 can be unlocked on
+  this PC.
+- **Hidden.** Two entries show neither their name nor their goal until you
+  have them (the website keeps five late ones of the story secret too).
+- **Equipment.** Signature weapons, coloured weapons, weapon fusion and loot
+  boxes. "Own" means the Device Folder and the bank together, at the same
+  time.
+- **Full Circle** asks for all 13 bosses (the nine of the dungeons and
+  Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
+  returning to the title. Those of the quest dungeons do not count. The game
+  itself keeps such a round, too, and rewards it. Stay in one game for that:
+  joining someone else's online game takes over that game's round in place of
+  yours.
+
+Rules:
 
 - Nothing unlocks or counts while a cheat (god mode, infinite MP, one-hit
   defeats) or a rebalancing value other than 100% has been on in the running
   stage, after a save state was loaded in the running stage, while a save
   state replays, and in test runs. Fast loading does not matter.
 - A run with the randomizer (item drops, enemies or loading zones) unlocks
-  into its own list (shown beside the date).
+  into its own list (shown beside the date). Signature weapons do not unlock
+  anything in such a run.
+- Every defeated boss counts, the story bosses again each time you beat them.
 - The run achievements (a story clear never defeated, under 8 / 4 hours, only
   rookie forms, Very Hard alone) need a new character tracked since level 1
   that never played with a closed gate (cheats, rebalancing, a loaded state).
@@ -926,7 +1043,7 @@ Name, level and HP / MP bars float over the players' Digimon (Settings tab,
 ```ini
 [hud]
 overhead_labels=auto   ; auto (only with two or more players), all, off
-own_label=true         ; My own name tag: also over your own Digimon
+own_label=true         ; My own name tag: also over your own Digimon, online also while alone
 label_scale=100        ; percent, 50-200 (the size also follows the window height)
 label_numbers=false    ; HP / MP numbers beside the bars
 team_arrows=true       ; arrows to team mates outside the picture (online)
@@ -937,21 +1054,21 @@ game. The tag sits just above the head and follows it when the head rises (a
 jump, the leap of a charged attack), fades with the distance from the camera
 and is hidden during stage loads, demos and cutscenes, status and shop
 windows, the title and menu screens, and for a defeated player. Tags that
-would overlap stack: the nearer player's keeps its place, the one behind moves
-up with a thin line down to its player. A local player's name starts with the
-colour of its HUD ring (red, blue, yellow, green). When the picture hides a
-player (a wall or a pillar between it and the camera) its tag turns faint, so
-it still shows where the player is. The text uses Windows' Segoe UI Bold
-(else Arial Bold, else the menu's font).
+would overlap stack: the lower one, as a rule the nearer player's, keeps its
+place, the other moves up with a thin line down to its player. A local
+player's name starts with the colour of its HUD ring (red, blue, yellow,
+green). When the picture hides a player (a wall or a pillar between it and the
+camera) its tag turns faint, so it still shows where the player is. The text
+uses Windows' Segoe UI Bold (else Arial Bold, else the menu's font).
 
 *My own name tag* (on by default) is the switch for the tag over your own
 Digimon. Online it shows also while you are alone, with the name of your
-account, as the others see it, in pale yellow; where tags would overlap yours
-moves out of the way of the others'. Offline and on LAN *Auto* shows tags,
-yours too, once two or more play. Turned off, you never see your own tag; the
-other players' tags stay as they are. (*Other players*, a choice of *Name
-tags* until 0.2.10, is now *Auto* with *My own name tag* off; the game carries
-your setting over.)
+account, as the others see it, in pale yellow. Offline and on LAN *Auto* shows
+tags, yours too, once two or more play. Turned off, you never see your own
+tag; the other players' tags stay as they are. In couch co-op the own tag is
+player 1's: the switch leaves the tags of players 2 to 4 alone. (*Other
+players*, a choice of *Name tags* until 0.2.10, is now *Auto* with *My own
+name tag* off; the game carries your setting over.)
 
 Online every other player's tag shows the account name, as chat, the
 Party page and the player card do (the name of the save only until the
@@ -964,7 +1081,15 @@ name of its save, white, until the server has confirmed who stands where.
 The lines at the bottom of the screen that name another player of your group
 ("Watching Kim", "Waiting for Kim", "Kim stays here unless asked along",
 "Kim is leaving this area - come along?") and the second screen's *Status* tab
-use the same names. Couch co-op and LAN show the names of the saves.
+use the same names. A guest who plays at a lower level than their own has both
+in the tag, the own one in brackets: "Lv 33 (300)" ([Playing with a stronger
+friend](#the-world)). Couch co-op and LAN show the names of the saves.
+
+Online an animated *zzZ* floats over the tag of a player who has given no input
+for five minutes, on the own screen and on everybody else's, until the first
+input (controller, keyboard, mouse, touch or a chat line); it shows also while
+that player has a window open and over your own Digimon with *My own name tag*
+off, but never with *Name tags* off.
 
 *Arrows to team mates* (on by default, online only): a member of your group who
 is outside the picture gets a small mark at its edge, an arrow with the name
@@ -1041,12 +1166,12 @@ The home screen then has:
   behave as in single player. The character is saved on the server when the
   save room writes, at every stage change and when you go offline.
 - **Settings**: the visibility of the instances you start (*Public*,
-  *Friends*, *Private*), camera and light mode, fast loading and the
-  randomizer of the instances you host (without shuffled item drops: they
-  come back online with a later update). Your settings count at home and in
-  every instance you host; as a guest you play with the host's. The difficulty
-  is the character's, chosen at the Game Start; online there are no cheats and
-  no rebalancing.
+  *Friends*, *Private*), camera and light mode and the randomizer
+  of the instances you host (item drops are not shuffled online for now). Your
+  settings count at home and in every instance you host; as a guest you play
+  with the host's. The difficulty is the character's, chosen at the Game
+  Start; online there are no cheats and no rebalancing, and every stage
+  [loads fast](#fast-loading).
 - **Account** (password, online character reset, log out everywhere) and
   **Log out**, and "Online now: <n> players, <m> instances".
 
@@ -1197,11 +1322,47 @@ their own story and the instance is hidden from them for a while. Moderators wor
 off the reports on the server's website (*Admin > Reports*).
 
 **The instance's story is its host's.** A guest plays the host's story (its
-chapter, quests and opened ways) with their own level, items, Bits and Digimon,
-and everybody's field progress counts for the host's story. Going home (the
+chapter, quests and opened ways) with their own Digimon, items and Bits,
+and everybody's field progress counts for the host's story. A guest above the
+host's level fights at about the host's level (the next section). Going home (the
 gate disc, an exit into the lobby, the game over, *Leave instance*) gives you
 your own story back ("Back on your own story."); the EXP, items and Bits you
 earned stay yours.
+
+**Playing with a stronger friend.** A guest above the host's level plus 10%
+plays at that level until they go home or the host catches up. With a host of
+level 30 that is level 33. On Hard the count starts at level 26 at least, on
+Very Hard at level 55, so a low host's guests do not fall to every blow there.
+Nobody is raised by it, and the host always plays with full strength. LAN and
+local co-op have no such rule.
+
+- **Only your strength in the fight changes.** Your own level, EXP, skills,
+  techniques, items and X-Data boosts are not touched and are what is saved.
+  EXP, skill gains, quests and achievements count for your own level as always,
+  and what you pick up is yours. HP and MP keep their share: 60% stays 60%.
+- **How good finds are and how many Bits a pickup gives** follows the level
+  player 1 plays at. Alone on a floor you are player 1, so there it is your
+  lowered level.
+- **Where you see it.** The arrival text names the level you play at ("You play
+  at level 33 here. Your own level 300 and your items stay yours."). The HUD
+  shows that level and "Own LV: 300" under it, name tags show "Lv 33 (300)", and
+  a line under the START menu says it again. The menu's level, values and
+  technique names are the lowered ones: a technique can have the name of a lower
+  rank. "Next Level" is still the EXP to your own next level.
+- **Strong items and X-Data boosts count only up to about the host's level,**
+  for every guest, also for one who is not above it: the +value of weapon, Core
+  and Board, Mods, X-Data boosts and the grades of Core and Board. The arrival
+  text and the START menu say so when one of yours counts less. The colours of
+  the equipment preview are right for the fight here; at home another weapon can
+  be the stronger one.
+- **The level of the Digimon form that is played counts,** for you and for the
+  host. With a strong host on a fresh level 1 form the guests play at level 1.
+- **One hit of a lowered guest takes at most 60% of an enemy's full HP,** and
+  their Power Down lowers an enemy's value by at most 40%.
+- **A fall costs what it costs at the level you play at:** a fifth of that
+  level's EXP step, and of your Bits only that level's share goes into the
+  capsule (level 33 of 300: 11%). The rest stays in your wallet. It does not
+  end "Never Fallen" either.
 
 **The Online menu** is the F1 menu's *Online* tab (View/Back on the pad, F1 on
 the keyboard; online it pauses nothing): the instance's host, its visibility
@@ -1275,7 +1436,9 @@ after the next reset.
 Leave the world and choose **Online → Player trade** to open the website.
 Both players must be friends. Each side can offer one unequipped item
 from the Device Folder, wallet Bits, or both. Move bank items into the
-folder first. You can cancel until both players have confirmed the same
+folder first. Weapons that the game does not let you give away (start
+weapons, weapons for one Digimon only and the unidentified weapon) can't be
+traded here either. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
 The server transfers both offers together and keeps their history. A game
@@ -1306,19 +1469,35 @@ colour for the difficulty of your group, which is its host's; it counts for
 each find, not for each enemy. A colour is a range of +values: blue +1 to
 +30, green to +100, yellow to +500, orange to +999, purple +1000. A find only
 gets better: a higher +value of its own stays. Colours are usually bound to
-player 1's level: green needs level 30, yellow 100, orange 500 and purple 999,
-and an event gives at most +(level + 1). Below the level of a colour its
-chance gives nothing. A notice without the line about the level means that
+the level player 1 plays at: green needs level 30, yellow 100, orange 500 and
+purple 999, and an event gives at most +(level + 1). Below the level of a colour
+its chance gives nothing. A notice without the line about the level means that
 every colour can drop at any level.
 
 **Mods.** An event can add a chance of Mods to each weapon and Core found, for
 example "20% chance of 2 or more Mods". Boards never have Mods, and a find
 with more Mods of its own keeps them.
 
+**Bosses.** An event can let the bosses of the story, the dungeons and the
+fields drop an extra coloured weapon for each player in the stage. The weapons
+lie where the boss fell. After the last boss of an area they lie at the first
+chest your group opens. Lucemon leaves no chests on Very Hard, so there they
+lie beside a player. They belong to nobody in particular: anyone can pick them
+up, so agree on who takes which, and keep a place free in your Device Folder.
+
+Each weapon gets the event's colour for the difficulty of your group. If
+colours are bound to the level, it gets the best one up to there that the level
+player 1 plays at allows. Blue needs no level, so there is always a colour. A better
++value of its own stays, as with every find. The website names the event's
+colours. A stage pays once for each visit, for the first of its bosses that
+falls. If the event starts after that, come back for a new visit. In Zone X
+only the last fight counts.
+
 **X-Data and party EXP.** At 200% an X-Data pickup is worth twice as much. The
 picture on the ground still shows the usual amount, and a notice names what you
 got. The wallet holds 9,999. Party EXP adds EXP for each further player in the
 same stage: at +50% two players get one and a half times their usual share each.
+The event's EXP rate and party EXP together end at 1000%.
 
 Finds are what enemies, chests, crates and barrels leave. An event can be
 limited to some of the four areas. "Normal rates apply here now." then also
@@ -1559,19 +1738,62 @@ server's audit log.
 | `/gmlog (n)` | moderator | your last commands and what became of them |
 | `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
 | `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
+| `/spawn monster (count)`, `/spawn list`, `/spawn clear` | admin | brings up to 5 monsters of the current stage in front of you, names the monsters this stage has, takes the spawned ones away again |
 | `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
 
 `/tp name` follows the player into their instance, including private groups
 and boss fights. The four-player limit still applies. Travel can wait up to
 two minutes for a load or a safe moment to join. In the field the final step
 uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves.
+their latest validated position. Only the admin moves. While you host
+other players, `/tp` works only inside your own instance: anywhere else it is
+refused, because your instance would end for them. Inside it your loading
+screen waits until the player can be joined. If that takes too long or the
+player leaves, you come back next to another of your guests. Only when nobody
+can be joined for another half a minute do you end up in the lobby, and the
+instance ends.
+
+Boosts an admin sets on the server's website count for the prices of the
+[X-Data shop](#the-x-data-shop-raising-values) like bought ones: after 500
+given Strength boosts the player's next point costs 101 X-Data.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
+what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
 its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
 and hyphens do not count).
+
+**`/spawn`** (from release 0.3.0) works in fields and dungeons, alone or in a
+group. Everybody in your stage sees the monsters and can fight them, and they
+hit as hard as the stage's own.
+
+- `/spawn list` names the monsters you can call where you are. A stage only
+  has its own kinds. Bosses and crowned enemies are never among them.
+- `/spawn goburimon 3` brings three. Without a number it is one, five are the
+  most. Each is as strong as the strongest ordinary one of its kind in the
+  stage on the current difficulty. Fewer come where there is little room in
+  front of you, when that makes ten alive, or when the stage has no more
+  models of that kind. The answer then says how many came.
+- `/spawn clear` takes away every spawned monster of the stage, whichever
+  admin called it.
+- Case, spaces and hyphens do not count in a name, and its beginning is enough
+  if it fits one monster only: `/spawn mecha rogue 5` or `/spawn tyr 2`. For a
+  small typing error the answer suggests a name.
+- They give EXP and skill points, but no items, Bits or X-Data. They count for
+  no quest, no achievement and no list of defeated enemies.
+- While ten are alive, no more can be called. Infermon copies itself, and the
+  copies are spawned monsters too, so there can be more than ten of them.
+- When a boss appears, the spawned monsters go, and none can be called until
+  it is gone. One that falls off a ledge and does not land goes after six
+  seconds.
+- When you leave, they stay with the players who are still in the stage. If
+  you are the host, going home ends the instance, as always.
+- Some stages allow none: the lobby and other places without enemies, the
+  story's boss fights, the ride on the train, quests that count defeated
+  enemies, and places where one fallen player ends the quest for everybody.
+
+The command waits a few seconds while you jump, talk, load or have a menu
+open. You can use it ten times a minute.
 
 **Ranks** (from release 0.2.6). An admin acts on every account. A moderator
 acts on player accounts only: other moderators and admins only an admin can
@@ -1611,8 +1833,8 @@ This setting leaves gear you already wear in place.
 ### Connection, logs and achievements
 
 While you play online, a small box in the lower left corner (in the upper
-left corner while the HUD shows the Next LV lines, below a quest's timer and
-name where the window has no room beside the picture) shows the ping
+left corner while the HUD shows the Next LV or Own LV lines, below a quest's
+timer and name where the window has no room beside the picture) shows the ping
 (the network's round trip to the server) and, while others share your stage,
 the input delay: every member's input waits this many 60 Hz ticks so that all
 machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at
@@ -1631,7 +1853,16 @@ online play lags (F1 > Online has "Copy path" and "Open folder" for it).
 Online, achievements also count for the online account (only your own player;
 the story challenges only on your own story, at home or as a host; cheats,
 rebalancing and save states never, randomizer runs as their own category),
-shown on the server's website with their rarity.
+shown on the server's website with their rarity. Logged in there, the
+Achievements page also shows how far your counters are, and your profile the
+five goals you are nearest to.
+
+When an update adds achievements you had already earned online, the server
+adds them the next time you play. The game then tells you how many, for example
+"12 online achievements added for what you already did." This line can come
+twice, each time with its own number: once for what the server counts (enemies,
+quests, friends and so on), once for your character when it is next saved. Your
+profile lists them all. They count for the achievement points like any other.
 
 ### Requirements and messages
 
@@ -1673,8 +1904,7 @@ shown on the server's website with their rarity.
 - Following a party member waits while that member's floor loads, plays a
   scene or holds a boss fight, up to two minutes (15 minutes with a boss
   fight). From a field of your own you can follow only while nobody else
-  plays with you there. A member still on 0.2.9 can be followed but gets no
-  question and has no Join button.
+  plays with you there.
 - Camera tours and tutorials on mats, the shaking mats and the story scenes
   still pause the whole stage instance (every member in it), as in local
   co-op; only the status window, NPC talks and the map recorders are each
@@ -1764,10 +1994,13 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 - The Android version (released with 0.2.3) computes the game
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
-  game page hosts and joins as the PC's does. This release plays LAN version
-  46 (the dungeon map and the start weapons changed): it plays LAN games only
-  with the same release. A game of LAN version 45 (0.2.3 and 0.2.4) or older
-  is answered with the update text above.
+  game page hosts and joins as the PC's does.
+- Release 0.3.0 plays LAN version 50, because the
+  [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
+  of a LAN game needs 0.3.0. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  older gets the update text above. If the host has the older game, yours says
+  "The host's game is older than yours: the host needs an update to play
+  together (LAN version 50, the host's 49)."
 
 ## Content mods
 

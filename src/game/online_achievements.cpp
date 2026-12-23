@@ -1,5 +1,7 @@
 #include "online_achievements.hpp"
 
+#include "achievement_view.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -13,7 +15,11 @@ namespace api = online::achievements;
 
 namespace {
 constexpr const char* kSentPrefix = "sent."; // profile stats: what the server already has of each counter
+constexpr const char* kBosses = "bosses_defeated";
 constexpr double kSaveSeconds = 120.0;
+
+// The wait before an unanswered report goes out again: 10 s, doubling, at most 5 minutes.
+double retry_seconds(int attempts) { return std::min(300.0, 5.0 * double(1 << std::min(attempts, 6))); }
 
 std::filesystem::path pending_file(const std::filesystem::path& profile) {
     auto file = profile;
@@ -61,7 +67,9 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     for (const auto& p : step.players) joined += p.joined ? 1 : 0;
     instance_players_ = std::max(1, joined);
     difficulty_ = step.difficulty;
+    const auto bosses = tracker_.profile().stat("bosses");
     auto unlocks = tracker_.observe(step, events, gate, randomizer, now_unix);
+    if (tracker_.profile().stat("bosses") > bosses) next_stats_ = now; // (while this machine still is where the boss fell)
     const int own = std::clamp(step.own_slot, 0, 3);
     const auto& me = step.players[std::size_t(own)];
     for (const auto& unlock : unlocks) {
@@ -125,11 +133,26 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
     }
     if (stats_in_flight_ && *stats_in_flight_ == id) {
         stats_in_flight_.reset();
-        if (outcome == api::Outcome::retry) return; // the next batch carries these too
+        if (outcome == api::Outcome::retry) { // the next batch carries these too; with a boss it does not wait a whole interval
+            if (stats_sending_[kBosses] > tracker_.profile().stat(std::string(kSentPrefix) + kBosses))
+                next_stats_ = std::min(next_stats_, now + retry_seconds(++stats_attempts_));
+            return;
+        }
+        stats_attempts_ = 0;
         // Taken, or refused for good (implausible, unranked): either way the server will not count them again.
         for (const auto& [key, value] : stats_sending_) tracker_.profile().stats[std::string(kSentPrefix) + key] = value;
-        if (outcome == api::Outcome::refused)
-            notices_.push_back("Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")");
+        if (outcome == api::Outcome::refused) {
+            notices_.push_back({"Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")"});
+            return;
+        }
+        const auto unlocks = api::parse_server_unlocks(response);
+        caught_up_ += unlocks.caught_up;
+        const std::string list = unlocks.ruleset == "randomizer" ? " (randomizer)" : "";
+        std::vector<std::string> titles; // (only what no local notice tells)
+        for (const auto& code : unlocks.codes)
+            if (const auto* online = find_achievement_online(code); online && online->online_only)
+                if (const auto* def = find_achievement(code)) titles.push_back(def->title + list);
+        for (auto& line : online_achievement_notices(titles)) notices_.push_back({std::move(line), true});
         return;
     }
     const auto found = unlocks_in_flight_.find(id);
@@ -141,15 +164,15 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
     switch (outcome) {
     case api::Outcome::done:
         if (const auto a = api::parse_unlock(response); a && a->newly_unlocked)
-            notices_.push_back("Online achievement: " + title + (a->ruleset == "randomizer" ? " (randomizer)" : ""));
+            notices_.push_back({"Online achievement: " + title + (a->ruleset == "randomizer" ? " (randomizer)" : ""), true});
         break;
     case api::Outcome::refused:
-        notices_.push_back("Online achievement " + p.code + " refused: " + api::problem_code(response) + " (HTTP " +
-                           std::to_string(response.status) + ")");
+        notices_.push_back({"Online achievement " + p.code + " refused: " + api::problem_code(response) + " (HTTP " +
+                            std::to_string(response.status) + ")"});
         break;
     case api::Outcome::retry:
         ++p.attempts;
-        p.not_before = now + std::min(300.0, 5.0 * double(1 << std::min(p.attempts, 6)));
+        p.not_before = now + retry_seconds(p.attempts);
         pending_.push_back(std::move(p));
         break;
     }
@@ -167,7 +190,7 @@ void OnlineAchievements::pass(double now) {
         room_in_flight_ = queue_->submit(api::room_request(config_.room_code));
         next_room_ = now + config_.room_interval;
     }
-    if (now >= next_stats_) {
+    if (now >= next_stats_ && !stats_in_flight_) { // (else right after the answer)
         send_stats(now);
         next_stats_ = now + config_.stats_interval;
     }
@@ -259,8 +282,8 @@ bool OnlineAchievements::save_pending() const {
     return !error;
 }
 
-std::vector<std::string> OnlineAchievements::take_notices() {
-    std::vector<std::string> out;
+std::vector<OnlineAchievements::Notice> OnlineAchievements::take_notices() {
+    std::vector<Notice> out;
     out.swap(notices_);
     return out;
 }

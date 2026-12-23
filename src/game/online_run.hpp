@@ -9,7 +9,7 @@
 //   --online-login NAME        the account (password: the remembered DPAPI token,
 //                              else DW4_ONLINE_PASSWORD)
 //   --online-create "NAME"     open a room (--online-max N, --online-difficulty N,
-//                              --online-camera N, --online-light N, --online-fast)
+//                              --online-camera N, --online-light N)
 //   --online-join CODE         join a room
 // Release builds talk to the hard-coded server only; DW4_ONLINE_DEV builds
 // may point at a loopback test server (server_config.hpp).
@@ -120,19 +120,22 @@ namespace dw4::game {
 // 59 (0.3.0): the event rates of BARRIER_OK and the tick event BONUS have 24
 // bytes (engine::BonusRates) and belong to the difficulty and the area of the
 // stage group; the simulation follows them (snapshot 48). Item drops are never
-// shuffled online (room_settings.hpp). A 58 client gets "Update required".
+// shuffled online (room_settings.hpp). Also the staff op 18 spawn (/spawn) with
+// its result 9 not_here: an engine without it answers invalid and spawns
+// nothing, so a group must never mix the two. And the level sync: the tick
+// event LEVEL_CAP 10 and six bytes at the end of BARRIER_OK's world part
+// (engine::GuestLevel). A 58 client gets "Update required".
 inline constexpr std::uint32_t kOnlineProtocol = 59;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
-// presses Play; --online-camera / --online-light / --online-fast override the
-// online preferences' settings for this run (test runs).
+// presses Play; --online-camera / --online-light override the online
+// preferences' settings for this run (test runs).
 struct OnlineOptions {
     std::string user;
     bool play = false;
     int box = 1;
     std::optional<int> camera, light;
-    bool fast = false;
     std::optional<int> difficulty; // --online-difficulty N (development builds: every Game Start plays it)
     bool wanted() const { return !user.empty() && play; }
 };

@@ -450,7 +450,7 @@ void world_messages() {
         check(hex(wr.out) == "0101000192100000010102", "golden settings");
         w::Writer d;
         w::write_settings(d, w::Settings{});
-        check(hex(d.out) == "0000010000000000000000", "golden default settings");
+        check(hex(d.out) == "0000010100000000000000", "golden default settings");
         w::Reader r{wr.out};
         check(w::read_settings(r) == settings, "settings round trip");
         auto bad = wr.out;
@@ -498,7 +498,8 @@ void world_messages() {
         ok.delay = 3;
         check(hex(w::encode(ok)) == "07000000" "03000000" "04" "08000000" "01000000" "08" "7374616730313031" "02" "01" "ffffffff" "02" "03" "00"
                                     "00000000" "00000000" "00" "00"
-                                    "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00"
+                                    "00000000ff00",
               "golden BARRIER_OK (home world part)");
         ok.wid = 7;
         ok.host = 5;
@@ -511,14 +512,17 @@ void world_messages() {
         ok.story_mode = w::StoryMode::replace;
         ok.redirect_stage = "stagml11";
         ok.redirect_point = 3;
+        ok.guest_level = {33, 30, 0, 1};
         const auto bytes = hex(w::encode(ok));
-        const std::string tail = "07000000" "05000000" "02" "04" "0101000192100000010102" "0807060504030201" "05000000" "01" "01" "08" "737461676d6c3131" "03";
+        const std::string tail = "07000000" "05000000" "02" "04" "0101000192100000010102" "0807060504030201" "05000000" "01" "01" "08" "737461676d6c3131" "03"
+                                 "2100" "1e00" "00" "01";
         check(bytes.size() > tail.size() && bytes.substr(bytes.size() - tail.size()) == tail, "golden BARRIER_OK world part");
         ok.co_arrivals = {{1, 0x01020304u, {}}};
         const auto back = w::decode_barrier_ok(w::encode(ok));
         check(back.wid == 7 && back.host == 5 && back.visibility == w::Visibility::private_ && back.arrival == w::Arrival::guest_new &&
                   back.settings == settings && back.settings_hash == ok.settings_hash && back.owner == 5 && back.story_mode == w::StoryMode::replace &&
-                  back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.co_arrivals == ok.co_arrivals,
+                  back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.guest_level == ok.guest_level &&
+                  back.co_arrivals == ok.co_arrivals,
               "BARRIER_OK world round trip");
         check(hex(w::encode(ok)).find("01" "04030201" "00000000") != std::string::npos, "golden co-arrival row with a u32 member");
         ok.equip_any = 0b1010;
@@ -544,6 +548,14 @@ void world_messages() {
               "golden INSTANCE_INFO");
         const auto back = w::decode_instance_info(w::encode(info));
         check(back.members == info.members && back.area == "dry_land" && back.role == w::Role::guest && back.taken == 2, "INSTANCE_INFO round trip");
+        // (Release 0.3.0, protocol 59, the AFK mark: row flag 32 away; the layout stays. The same bytes are in WireGoldenTests.cs.)
+        auto away = info;
+        away.members[1].flags |= w::InstanceMember::away;
+        check(hex(w::encode(away)) == "07000000" "05000000" "01" "0101000192100000010102" "08" "6472795f6c616e64" "00" "02" "05000000" "08"
+                                      "7374616730323031" "1700" "09" "ff" "09000000" "08" "646e673230346231" "0c00" "31" "02" "02" "00" "00"
+                                      "0000" "01",
+              "golden INSTANCE_INFO away");
+        check(w::decode_instance_info(w::encode(away)).members == away.members, "INSTANCE_INFO away round trip");
         auto bad = info;
         bad.members[1].slot = 4;
         bool refused = false;
@@ -553,7 +565,7 @@ void world_messages() {
             refused = true;
         }
         check(refused, "an INSTANCE_INFO row's slot beyond the four and not 0xFF is refused");
-        check(hex(w::encode(w::InstanceInfo{})) == "00000000" "00000000" "00" "0000010000000000000000" "00" "00" "00" "00" "00" "00" "0000" "00",
+        check(hex(w::encode(w::InstanceInfo{})) == "00000000" "00000000" "00" "0000010100000000000000" "00" "00" "00" "00" "00" "00" "0000" "00",
               "golden INSTANCE_INFO home");
     }
     check(hex(w::encode(w::WorldNotice{w::NoticeKind::ended, 5, "kim", 1, ""})) == "08" "05000000" "03" "6b696d" "01000000" "00", "golden WORLD_NOTICE");
@@ -716,6 +728,52 @@ void go_messages() {
         }
         t.events.front().bonus.drop = 1001;
         check(throws([&] { w::Writer x; w::write_tick(x, t); }), "invalid BONUS rate is never sent");
+    }
+    // Protocol 59, the level sync: LEVEL_CAP (10): cap u16 | grade u16 | exempt slot u8 | flags u8. The relay's
+    // WireGoldenTests "Guest_level" holds the same bytes, case for case.
+    {
+        using dw4::engine::GuestLevel;
+        const auto record = [](const GuestLevel& level) {
+            w::Event e;
+            e.kind = w::EventKind::level_cap;
+            e.guest_level = level;
+            w::TickBody t;
+            t.events = {e};
+            w::Writer tw;
+            w::write_tick(tw, t);
+            w::Reader tr{tw.out};
+            check(w::read_tick(tr) == t, "LEVEL_CAP round trip");
+            return tw.out;
+        };
+        const auto golden = record({33, 30, 0, 1});
+        check(golden.size() == 5 + w::kGuestLevelBytes && hex(golden) == "00010a0600" "2100" "1e00" "00" "01", "golden LEVEL_CAP " + hex(golden));
+        check(hex(record({999, 999, GuestLevel::no_slot, 0})) == "00010a0600" "e703" "e703" "ff" "00", "the highest cap, the host elsewhere");
+        check(hex(record({})) == "00010a0600" "0000" "0000" "ff" "00", "LEVEL_CAP none");
+        const auto refused = [&](std::size_t at, std::initializer_list<std::uint8_t> value) {
+            auto broken = golden;
+            std::copy(value.begin(), value.end(), broken.begin() + std::ptrdiff_t(5 + at));
+            return throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); });
+        };
+        check(!refused(0, {0x21, 0}), "the unchanged bytes read");
+        check(refused(0, {0xe8, 3}) && refused(0, {0x1d, 0}), "a cap above 999 or below its grade is refused");
+        check(refused(2, {0, 0}) && refused(2, {0x22, 0}), "a grade of 0 or above the cap is refused");
+        check(refused(4, {4}) && refused(4, {0xfe}) && !refused(4, {3}) && !refused(4, {0xff}), "the exempt slot is 0 to 3 or 0xFF");
+        check(refused(5, {2}) && refused(5, {0x81}) && !refused(5, {0}), "an unknown flag is refused");
+        // One form of "none": no grade, slot or flag without a cap.
+        check(!refused(0, {0, 0, 0, 0, 0xff, 0}) && refused(0, {0, 0, 1, 0, 0xff, 0}) && refused(0, {0, 0, 0, 0, 0, 0}) &&
+                  refused(0, {0, 0, 0, 0, 0xff, 1}), "none has one form");
+        for (const std::size_t length : {5, 7}) {
+            auto other = golden;
+            other.resize(5 + length);
+            other[3] = std::uint8_t(length);
+            check(throws([&] { w::Reader bad{other}; (void)w::read_tick(bad); }), "LEVEL_CAP of another length is refused");
+        }
+        w::TickBody t;
+        t.events.emplace_back().kind = w::EventKind::level_cap;
+        t.events.front().guest_level = {30, 33, 0, 0};
+        check(throws([&] { w::Writer x; w::write_tick(x, t); }), "an invalid cap is never sent");
+        check(GuestLevel{33, 30, 0, 1}.exempting(2) == GuestLevel{33, 30, 2, 1} && GuestLevel{}.exempting(2) == GuestLevel{},
+              "another exempt slot; none stays none");
     }
     // Release 0.2.6, the GM tools: the STAFF tick event (8): op id u32 | slot u8 | op u8 | a..d i32, 22 bytes.
     {
@@ -883,6 +941,15 @@ void messages() {
     check(ghost_bytes.front() == 1 && w::decode_presence2(ghost_bytes, false) == ghost, "PRESENCE2 (client)");
     ghost.member = 9;
     check(w::decode_presence2(w::encode_presence2(ghost, true), true) == ghost, "PRESENCE2 (server)");
+    {
+        // Release 0.3.0 (protocol 59), the AFK mark: flag 4, beside busy and alone.
+        auto away = ghost;
+        for (const std::uint8_t flags : {std::uint8_t(ghost.flags | w::Presence::away), w::Presence::away}) {
+            away.flags = flags;
+            check(w::decode_presence2(w::encode_presence2(away, true), true) == away, "PRESENCE2 away");
+        }
+        check(w::Presence::away == 4 && w::Presence::known_flags == 7, "PRESENCE2's flags: 1 loop, 2 busy, 4 away");
+    }
     check(w::encode(ghost, false).size() + 1 + 1 + 4 + 1 + 1 + 4 + 1 + 11 == ghost_bytes.size(), "PRESENCE2 is PRESENCE plus the figure's fields");
     check(w::decode_presence(w::encode(ghost, false), false).version == 0, "PRESENCE carries no version");
     ghost.clip.clear();
@@ -980,6 +1047,33 @@ void messages() {
         for (auto decision : {w::Decision::join, w::Decision::dissolve}) {
             active.decision = decision;
             check(throws([&] { (void)w::encode(active); }), "no event trailer for replay or dissolution");
+        }
+        // The level cap is always there, in front of the rates.
+        check(ok2.guest_level.none(), "no level cap without one");
+        for (auto decision : {w::Decision::new_instance, w::Decision::co_arrive, w::Decision::join, w::Decision::dissolve}) {
+            const bool starts = decision == w::Decision::new_instance || decision == w::Decision::co_arrive;
+            active.decision = decision;
+            active.bonus = {};
+            active.guest_level = {};
+            auto body = w::encode(active);
+            check(hex(body).ends_with("00000000ff00"), "every BARRIER_OK ends its world part with the level cap");
+            auto capped = body;
+            const std::vector<std::uint8_t> cap{0x21, 0, 0x1e, 0, 0, 1};
+            std::copy(cap.begin(), cap.end(), capped.end() - std::ptrdiff_t(cap.size()));
+            active.guest_level = {33, 30, 0, 1};
+            if (!starts) {
+                check(throws([&] { (void)w::encode(active); }), "a JOIN or DISSOLVE with a level cap is never sent");
+                check(throws([&] { (void)w::decode_barrier_ok(capped); }), "a JOIN or DISSOLVE with a level cap is refused");
+                continue;
+            }
+            check(w::encode(active) == capped && w::decode_barrier_ok(capped).guest_level == active.guest_level, "a new visit reads its level cap");
+            capped[capped.size() - 2] = 4; // (the exempt slot)
+            check(throws([&] { (void)w::decode_barrier_ok(capped); }), "an invalid level cap is refused here too");
+            active.bonus = kFestival;
+            const auto both = w::decode_barrier_ok(w::encode(active));
+            check(both.guest_level == active.guest_level && both.bonus == kFestival, "a level cap and event rates together");
+            body.pop_back();
+            check(throws([&] { (void)w::decode_barrier_ok(body); }), "a BARRIER_OK without the level cap is refused");
         }
     }
     check(ok2.decision == w::Decision::new_instance && ok2.new_inst == 8 && ok2.stage == "dng101b1" && ok2.slot_map == ok.slot_map &&
@@ -1117,7 +1211,7 @@ void messages() {
     // (Protocol 49: the token, the plan id and the own settings appended; the
     // relay's WireGoldenTests.World_messages_equal_the_clients holds the same.)
     check(hex(w::encode(w::Barrier{7, 2, 500, "dng101b1", 1, 3, 3, 0x1122334455667788ull, {9, 9}})) ==
-              "0700000002000000f401000008646e67313031623101030388776655443322110200000009" "09" "00000000" "0000" "0000010000000000000000",
+              "0700000002000000f401000008646e67313031623101030388776655443322110200000009" "09" "00000000" "0000" "0000010100000000000000",
           "golden BARRIER");
     check(hex(w::encode(w::State{7, 3, 61, 5, 5, w::NotJoinable::boss})) == "07000000030000003d00000005050000000000000005", "golden STATE");
     check(hex(w::encode(w::Welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, 0})) ==
@@ -1134,6 +1228,11 @@ void messages() {
         check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
                                                     "f401" "5802" "4600" "5000" "0472756e44" "03" "07" "04030201" "04775f6131",
               "golden PRESENCE2 " + hex(w::encode_presence2(g, false)));
+        // (Release 0.3.0, protocol 59: flag 4 away; the layout stays.)
+        g.flags = w::Presence::away;
+        check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
+                                                    "f401" "5802" "4600" "5000" "0472756e44" "04" "07" "04030201" "04775f6131",
+              "golden PRESENCE2 away " + hex(w::encode_presence2(g, false)));
     }
     w::BarrierOk golden;
     golden.inst = 7;
@@ -1148,7 +1247,7 @@ void messages() {
     golden.mode = w::Mode::sealed;
     golden.delay = 3;
     check(hex(w::encode(golden)) == "0700000003000000" "04" "0800000001000000" "087374616730313031" "02" "01" "ffffffff" "02" "03" "00"
-                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010000000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
+                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00" "00000000ff00",
           "golden BARRIER_OK " + hex(w::encode(golden)));
     w::StateData small;
     small.purpose = w::StatePurpose::co_arrival;
@@ -1207,7 +1306,7 @@ void messages() {
     check(throws([&] { w::decode_input(wild_stick); }), "a stick value beyond 74 is refused");
     std::vector<std::uint8_t> bad_tick{0x10, 0x00};
     check(throws([&] { w::Reader r{bad_tick}; w::read_tick(r); }), "a mask bit above slot 3 is refused");
-    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x0A, 0x02, 0x00, 0xAA, 0xBB};
+    std::vector<std::uint8_t> unknown_event{0x00, 0x01, 0x6F, 0x02, 0x00, 0xAA, 0xBB};
     {
         w::Reader r{unknown_event};
         const auto skipped = w::read_tick(r);

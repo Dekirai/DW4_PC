@@ -303,6 +303,25 @@ void colors(Rig& rig) {
         check(got.value >= natural.value && got.rank >= natural.rank && (got.pack() == natural.pack() || GameSystem::cheat_device_valid(rig.engine, got)),
               "never lower, never beyond what the game holds");
     }
+
+    // The level sync: a lowered player 1 gets the colours of the level he plays at, not of his own.
+    level = 999;
+    int& cap = rig.player().stats.level_cap;
+    cap = 33;
+    int low = 9999, high = 0;
+    for (int i = 0; i < 2000; ++i) {
+        auto device = kWeapon;
+        add_event_bonus(rig.engine, device, one_color(1, 10000, kWeapons | kBound));
+        low = std::min(low, device.value);
+        high = std::max(high, device.value);
+    }
+    check(low == 31 && high == 34, "level 999 playing at 33: green +" + std::to_string(low) + " to +" + std::to_string(high) + " instead of +31 to +34");
+    for (int i = 0; i < 2000; ++i) {
+        auto device = kWeapon;
+        add_event_bonus(rig.engine, device, one_color(2, 10000, kWeapons | kBound));
+        check(device.value == 0, "yellow is out of his reach there");
+    }
+    cap = 0;
     level = 1;
 }
 

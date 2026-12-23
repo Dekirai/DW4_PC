@@ -79,6 +79,20 @@ std::optional<UnlockAnswer> parse_unlock(const HttpResponse& response) {
     return a;
 }
 
+ServerUnlocks parse_server_unlocks(const HttpResponse& response) {
+    ServerUnlocks out;
+    if (!response.ok()) return out;
+    const auto v = json::parse(response.body);
+    if (!v) return out;
+    for (const auto& item : (*v)["unlocked"].items) {
+        if (out.codes.size() >= 256) break;
+        if (const auto code = item.str()) out.codes.push_back(*code);
+    }
+    out.caught_up = int(std::clamp<std::int64_t>((*v)["caughtUp"].i64().value_or(0), 0, 1000));
+    out.ruleset = (*v)["ruleset"].str().value_or("");
+    return out;
+}
+
 std::string problem_code(const HttpResponse& response) {
     if (response.ok()) return {};
     if (const auto v = json::parse(response.body))

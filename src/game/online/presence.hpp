@@ -42,12 +42,13 @@ struct RemoteSample {
     int species{}, level{}, hp{}, max_hp{}, mp{}, max_mp{};
     // PRESENCE2 (`v2`; from a PRESENCE the clip stays empty): the motion
     // clip at the sample time and whether it loops, a window open (busy: the
-    // figure stands, the tag hides), the weapon package. `speed` (units per
+    // figure stands, the tag hides) or no input for five minutes (away: the
+    // "zzZ", also while busy), the weapon package. `speed` (units per
     // second at the sample time) lets a figure guess its motion without a
     // clip; `segment` changes at every jump (nothing glides across it).
     bool v2{};
     std::string clip, weapon;
-    bool loop = true, busy = false;
+    bool loop = true, busy = false, away = false;
     float speed{};
     std::uint32_t segment{};
 };

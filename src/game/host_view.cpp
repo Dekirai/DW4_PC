@@ -59,7 +59,7 @@ LabelRule HostView::label_rule(bool online) const {
     LabelRule rule = parse_label_rule(settings.overhead_labels, settings.own_label);
     if (test_run) {
         const char* mode = std::getenv("DW4_LABELS");
-        rule = parse_label_rule(mode ? mode : trace_labels ? "all" : "off");
+        if (!mode || std::string_view(mode) != "settings") rule = parse_label_rule(mode ? mode : trace_labels ? "all" : "off");
     }
     rule.online = online;
     return rule;
@@ -183,6 +183,38 @@ void menu_back_key(HostView& view) {
     toggle_menu_by(view, "the Back key");
 }
 
+void forget_graphics(HostView& view) {
+    screen2_device_reset();
+    if (view.renderer) view.renderer->forget_context();
+    if (view.prompts) view.prompts->reset_context();
+    view.minimap.reset_context();
+    console_glyphs().reset(); // (the console menu's pictures)
+    view.picture.items_current = false;
+}
+
+void restart_menu_graphics() {
+    ImGui_ImplOpenGL3_Shutdown();
+    // (It deletes its program by the lost context's name, which the new one
+    // does not know: an error that means nothing.)
+    for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; ++i) {
+    }
+    // (ImGui reads the version without looking whether there is one.)
+    if (!glGetString(GL_VERSION)) throw std::runtime_error("the new context does not answer");
+    if (!ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330")) throw std::runtime_error("the menus' graphics cannot start");
+    console_glyphs().reset(); // (the console menu's pictures)
+}
+
+void rebuild_graphics(HostView& view) {
+    // (The second screen's context first: the shared font texture is
+    // then the window's to make again.)
+    screen2_device_reset();
+    restart_menu_graphics();
+    if (view.renderer) view.renderer->reset_context();
+    if (view.prompts) view.prompts->reset_context();
+    view.minimap.reset_context();
+    view.picture.items_current = false;
+}
+
 bool host_event(HostView& view, const SDL_Event& event) {
     auto& settings = view.settings;
     auto& capture = view.capture;
@@ -190,16 +222,13 @@ bool host_event(HostView& view, const SDL_Event& event) {
     // (SDL_androidevents.c): every GL object again, ImGui's too.
     if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && view.draw) {
         std::cout << "lifecycle: the OpenGL context was recreated\n";
-        // (The second screen's context first: the shared font texture is
-        // then the window's to make again.)
-        screen2_device_reset();
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330");
-        if (view.renderer) view.renderer->reset_context();
-        if (view.prompts) view.prompts->reset_context();
-        view.minimap.reset_context();
-        console_glyphs().reset(); // (the console menu's pictures)
-        view.picture.items_current = false;
+        try {
+            rebuild_graphics(view);
+        } catch (const std::exception& error) {
+            // (The loop ends the game with everything saved: game_main.cpp.)
+            view.graphics_failure = error.what();
+            std::cerr << "lifecycle: the graphics could not be made again: " << view.graphics_failure << '\n';
+        }
         return false;
     }
     // The game window's focus ([menu] pause_unfocused, both platforms: the
@@ -658,6 +687,23 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     return PictureMade::drawn;
 }
 
+namespace {
+// The window shows nothing (minimized): nothing is drawn into it.
+// DW4_TEST_MINIMIZED=FROM-TO (test runs, whose hidden window cannot be
+// minimized): as if it were in those presents.
+bool window_minimized(const HostView& view) {
+    if (view.test_run) {
+        static const auto range = [] {
+            std::pair<std::size_t, std::size_t> r{1, 0};
+            if (const char* text = std::getenv("DW4_TEST_MINIMIZED")) std::sscanf(text, "%zu-%zu", &r.first, &r.second);
+            return r;
+        }();
+        return view.frame_time_at >= range.first && view.frame_time_at <= range.second;
+    }
+    return view.window && (SDL_GetWindowFlags(view.window) & SDL_WINDOW_MINIMIZED) != 0;
+}
+} // namespace
+
 PresentedScene present_scene(HostView& view, engine::Engine& engine, double accumulator, bool smooth_blending, bool report_blend,
                              const RemotePresentation& remote) {
     auto& picture = view.picture;
@@ -700,7 +746,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // game's own it belongs to; never the simulation's list. All off (or
     // nothing to add): the list as it is.
     // (The Next LV line's font check runs every picture, also with the line
-    // off: the F1 row's lock; it costs nothing while the font stays.)
+    // off: the F1 row's lock; it costs nothing while the font stays.) A
+    // player the level sync lowers has a line in every mode: the own level.
     if (view.settings.minimap.enabled && engine.presenting())
         frame_items = &view.minimap.replace_floor(engine, *frame_items);
     auto& hud_items = picture.hud_items;
@@ -708,7 +755,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     hud_items.clear();
     inserts.clear();
     (void)view.next_level.missing(engine);
-    if (next_level_shown(view.next_level_mode(), engine.online().enabled)) view.next_level.collect(engine, *frame_items, inserts);
+    if (const bool next_lines = next_level_shown(view.next_level_mode(), engine.online().enabled); next_lines || any_player_lowered(engine))
+        view.next_level.collect(engine, *frame_items, inserts, next_lines);
     const HudContext hud{engine, *frame_items, view.slots, view.hud_clock(engine),
                          smooth_blending ? (1.0 - double(present_alpha)) * engine::kFieldSeconds : 0.0};
     if (view.comfort(&ComfortOptions::charge_bar)) view.charge_bar.collect(hud, inserts);
@@ -752,18 +800,25 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // nothing new: the last picture stays until the loader draws.
     // Overhead name tags: where they stand on this picture and whether it
     // hides their players (its depth buffer, read right after the scene is
-    // drawn).
-    const LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    // drawn). A window of this member's own hides the tags and the others'
+    // AFK marks, not the own mark (tag_shown, mark_shown).
+    LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    tag_rule.window = OverheadLabels::window_open(engine);
     scene.tag_rule = tag_rule;
     auto& tags = scene.tags;
     auto& tag_view = scene.tag_view;
     auto& labels = view.labels;
-    if (engine.presenting() || !renderer->draw_kept_picture(width, height)) {
-        renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
+    const bool minimized = window_minimized(view);
+    if (minimized) renderer->end_picture(); // (what else went on, the textures read ahead, counts by pictures)
+    if (engine.presenting() || (!minimized && !renderer->draw_kept_picture(width, height))) {
+        if (!minimized) renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
         // (The arrows to team mates read the same labels, also with the tags
-        // off. None beside the F1 menu while it fills this picture.)
-        const bool tags_on = tag_rule.mode != LabelMode::off, arrows_on = view.arrows_on() && !(view.show_menu && !view.menu_on_screen2);
-        if ((tags_on || arrows_on) && !OverheadLabels::hidden(engine)) {
+        // off. None while a window of this member's own is open, where of the
+        // tags only the own AFK mark is left, and none beside the F1 menu
+        // while it fills this picture.)
+        const bool tags_on = !minimized && tag_rule.mode != LabelMode::off;
+        const bool arrows_on = !minimized && view.arrows_on() && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
+        if ((tags_on || arrows_on) && !OverheadLabels::hidden(engine, false)) {
             scene.tags_shown = tags_on;
             scene.arrows_shown = arrows_on;
             tag_view.camera = camera;
@@ -792,8 +847,10 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                                 tag.head = remote_head(tag.feet, sample.species);
                             }
             view.traced_occlusion.clear();
-            // Every shown tag's probes read in one go (on OpenGL ES one pass
-            // and one read-back, GlRenderer::read_depths).
+            // Every shown tag's and mark's probes read in one go (on OpenGL ES
+            // one pass and one read-back, GlRenderer::read_depths). None with
+            // a window open: its panels may stand in the depth buffer, in
+            // front of the own mark, the only one that shows then.
             struct Probed {
                 std::size_t tag{}, first{};
                 std::vector<OcclusionProbe> probes;
@@ -802,7 +859,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             std::vector<std::array<int, 2>> pixels;
             for (std::size_t i = 0; tags_on && i < tags.size(); ++i) {
                 const auto& tag = tags[i];
-                if ((tag.hp <= 0 && !tag.capsule) || !label_visible(tag_rule, tag.own, labels.players())) continue;
+                if (tag_rule.window || (!tag_shown(tag_rule, tag, labels.players()) && !mark_shown(tag_rule, tag))) continue;
                 auto probes = occlusion_probes(tag.head, tag_view);
                 const std::size_t first = pixels.size();
                 for (const auto& probe : probes) pixels.push_back({int(probe.x), height - 1 - int(probe.y)});
@@ -836,7 +893,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             }
             // The picture the player's last frame took, from that frame's
             // second field on (none before the first).
-            if (movie->visible >= 0 && movie_decoder->seek(std::size_t(movie->visible))) {
+            if (movie->visible >= 0 && movie_decoder->seek(std::size_t(movie->visible)) && !minimized) {
                 const bool fresh = movie_decoder->picture_id() != picture.movie_drawn;
                 const auto upload_start = std::chrono::steady_clock::now();
                 renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
@@ -853,15 +910,15 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             // its codec took last on the layer.
             if (sound && sound->movie_still().serial == picture.movie_serial && sound->movie_still().picture >= 0)
                 movie_decoder->seek(std::size_t(sound->movie_still().picture));
-            if (!movie_decoder->rgba().empty())
+            if (movie_decoder->rgba().empty())
+                movie_decoder.reset();
+            else if (!minimized)
                 renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
                                      screen, width, height);
-            else
-                movie_decoder.reset();
         } else {
             movie_decoder.reset();
         }
-        renderer->keep_picture(width, height);
+        if (!minimized) renderer->keep_picture(width, height);
     }
     return scene;
 }
@@ -960,9 +1017,10 @@ void draw_tags(HostView& view, const PresentedScene& scene) {
     if (!scene.tags_shown) return;
     const auto draw = [&](const std::vector<OverheadLabel>& tags) {
         draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
-                             view.settings.label_numbers, view.tag_font);
+                             view.settings.label_numbers, view.tag_font,
+                             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), &view.labels.stacking());
     };
-    // (A mark takes over from the name tag of its member.)
+    // (A mark takes over from the name tag of its member, the AFK mark too.)
     if (scene.arrows_shown) draw(view.arrows.unmarked(scene.tags));
     else draw(scene.tags);
 }
@@ -1158,9 +1216,14 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
     // (The frame's GL errors, the scene's and the menus': DW4_GL_CHECK.)
     if (view.renderer && view.renderer->checking_gl()) view.renderer->check_gl_errors("in the frame");
     const auto before_swap = std::chrono::steady_clock::now();
-    SDL_GL_SwapWindow(view.window);
+    if (!SDL_GL_SwapWindow(view.window) && !std::exchange(view.swap_failed, true)) std::cerr << "renderer: no swap: " << SDL_GetError() << '\n';
     if (swapped) swapped();
     frame_stats(view, before_swap);
+    // (About once per second: glGetError may wait for the driver's thread.)
+    if (view.renderer && before_swap - view.gl_checked >= std::chrono::seconds(1)) {
+        view.gl_checked = before_swap;
+        view.renderer->check_gl_errors("in the last second");
+    }
     // A minimized window's swap does not wait for the display: the loop
     // would spin and take the CPU from a second game on this PC (two games
     // for one online room, round 62). Its passes are spaced 4 ms apart (the
@@ -1178,8 +1241,13 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
 }
 
 void pace_presents(HostView& view) {
-    if (!view.test_run && view.settings.fps_limit > 0) {
-        const auto interval = std::chrono::nanoseconds(1'000'000'000LL / view.settings.fps_limit);
+    if (!view.test_run) {
+        if (view.window && view.last_present - view.display_asked >= std::chrono::seconds(1)) {
+            view.display_asked = view.last_present;
+            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(view.window));
+            view.display_hz = mode ? double(mode->refresh_rate) : 0.0;
+        }
+        const auto interval = std::chrono::nanoseconds(1'000'000'000LL / held_rate(view.settings.fps_limit, view.display_hz));
         view.next_present += interval;
         const auto now = std::chrono::steady_clock::now();
         if (view.next_present > now)

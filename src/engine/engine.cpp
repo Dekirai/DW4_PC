@@ -836,6 +836,10 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // its snapshot's, so a state saved again in this stage keeps it too.)
     classic_keeper_ = restoring && restoring->classic_keeper;
     snapshot.classic_keeper = classic_keeper_;
+    // (The X-Data shop's old prices go the same way. LAN and online refuse save
+    // states, so no machine of a session ever has them alone.)
+    classic_xdata_ = restoring && restoring->classic_xdata;
+    snapshot.classic_xdata = classic_xdata_;
     snapshot.serial = ++snapshot_serial_;
     snapshot_ = std::move(snapshot);
     // Online (round J): from here every member of the visit has the game SNDF
@@ -1981,9 +1985,13 @@ void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls,
     close_leaving_prompt();
     // 0.2.6 (GM tools): one-hit / God only for a player alone, then the
     // waiting staff ops whose slot is staff-safe, before the step's
-    // simulation (online_staff.cpp).
+    // simulation (online_staff.cpp). Before the ops, the monsters /spawn made
+    // that must not stay go (online_spawn.cpp).
     staff_alone_rule();
+    staff_monster_rule();
     apply_staff_ops();
+    // The level sync after them: a staff level counts in the same step.
+    apply_level_sync();
     step_impl(effective);
     finish_online_step(effective);
 }

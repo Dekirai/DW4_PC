@@ -74,9 +74,9 @@ together with PCs ([Android](#android-ayn-thor) below).
   [L10N_PS2.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/L10N_PS2.md)
   section 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
-  online a setting of the instance's host), rebalancing and cheats (not in the
-  online world), 72 achievements, Discord Rich Presence, name tags, texture
-  packs and content mods.
+  online a setting of the instance's host, for now without item drops),
+  rebalancing and cheats (not in the online world), 117 achievements, Discord
+  Rich Presence, name tags, texture packs and content mods.
 
 ## What you need
 
@@ -106,8 +106,15 @@ Install 0.2.9 once by hand if you are on 0.2.8 or earlier. From 0.2.9,
 the installed Windows game checks this repository's latest stable release
 at startup and downloads a newer build in the background. Quit normally
 to install it. Start the game again to use the update. The previous files
-are kept under `.dw4-update/previous-<version>`. To disable this or check
+are kept under `.dw4-update/previous-<version>`. If that folder is already
+there, the next update leaves it as it is and uses
+`previous-<version>-2`, `-3` and so on. The game never deletes these
+folders; you can, once you need nothing from them. To disable this or check
 again, open **F1 → Settings → Updates**.
+
+0.2.9 and 0.2.10 cannot update while a `previous-` folder with their own
+number is there: they announce the same update at every start. Move that
+folder out of `.dw4-update`, or update by hand once.
 
 For a manual update, extract the new zip into the same folder and replace the files. Your
 `settings.ini`, `saves\`, `mods\` and `data\` (the languages imported from

@@ -349,6 +349,24 @@ static engine::BonusRates read_bonus(Reader& r) {
     return b;
 }
 
+static void write_guest_level(Writer& w, const engine::GuestLevel& g) {
+    if (!g.valid()) throw WireError("invalid level cap");
+    w.u16(g.cap);
+    w.u16(g.grade);
+    w.u8(g.host);
+    w.u8(g.flags);
+}
+
+static engine::GuestLevel read_guest_level(Reader& r) {
+    engine::GuestLevel g;
+    g.cap = r.u16();
+    g.grade = r.u16();
+    g.host = r.u8();
+    g.flags = r.u8();
+    if (!g.valid()) throw WireError("invalid level cap");
+    return g;
+}
+
 // ---- tick records
 void write_tick(Writer& w, const TickBody& tick) {
     check_mask(tick.present);
@@ -394,6 +412,7 @@ void write_tick(Writer& w, const TickBody& tick) {
             p.i32(e.argument);
             break;
         case EventKind::bonus: write_bonus(p, e.bonus); break;
+        case EventKind::level_cap: write_guest_level(p, e.guest_level); break;
         case EventKind::staff:
             p.u32(e.staff_id);
             p.u8(e.slot);
@@ -461,6 +480,7 @@ TickBody read_tick(Reader& r) {
             e.argument = p.i32();
             break;
         case EventKind::bonus: e.bonus = read_bonus(p); break;
+        case EventKind::level_cap: e.guest_level = read_guest_level(p); break;
         case EventKind::staff:
             if (length != kStaffEventBytes) throw WireError("STAFF event of another length");
             e.staff_id = p.u32();
@@ -1283,9 +1303,11 @@ std::vector<std::uint8_t> encode(const BarrierOk& m) {
     w.u8(std::uint8_t(m.story_mode));
     put_stage(w, m.redirect_stage, true);
     w.u8(m.redirect_point);
+    const bool starts = m.decision == Decision::new_instance || m.decision == Decision::co_arrive;
+    if (!m.guest_level.none() && !starts) throw WireError("a level cap requires a new instance");
+    write_guest_level(w, m.guest_level);
     if (m.bonus != engine::BonusRates{}) {
-        if (m.decision != Decision::new_instance && m.decision != Decision::co_arrive)
-            throw WireError("event rates require a new instance");
+        if (!starts) throw WireError("event rates require a new instance");
         write_bonus(w, m.bonus);
     }
     return std::move(w.out);
@@ -1345,9 +1367,11 @@ BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
     m.story_mode = StoryMode(mode);
     m.redirect_stage = stage_of(r, true);
     m.redirect_point = r.u8();
+    const bool starts = m.decision == Decision::new_instance || m.decision == Decision::co_arrive;
+    m.guest_level = read_guest_level(r);
+    if (!m.guest_level.none() && !starts) throw WireError("unexpected level cap");
     if (r.at != r.in.size()) {
-        if (m.decision != Decision::new_instance && m.decision != Decision::co_arrive)
-            throw WireError("unexpected event rates");
+        if (!starts) throw WireError("unexpected event rates");
         m.bonus = read_bonus(r);
     }
     r.end();

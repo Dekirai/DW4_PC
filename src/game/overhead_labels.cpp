@@ -287,10 +287,53 @@ bool label_visible(const LabelRule& rule, bool own, int players) {
     return rule.online || !rule.own || rule.mode == LabelMode::all || players >= 2;
 }
 
+bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players) {
+    if (rule.window || label.mark_only || (label.hp <= 0 && !label.capsule)) return false;
+    return label_visible(rule, label.own, players);
+}
+
+bool mark_shown(const LabelRule& rule, const OverheadLabel& label) {
+    if (!rule.online || rule.mode == LabelMode::off || !label.away || label.capsule || label.hp <= 0) return false;
+    return label.own || !rule.window;
+}
+
+std::array<AwayLetter, 3> away_letters(double seconds) {
+    // Where each letter begins (its centre), and when, as a share of the
+    // period. From 0.41 to 0.75 (a second of the three) all three are
+    // readable; the "Z" stays so until the next first "z" is.
+    struct Path {
+        char letter;
+        float start, x, y, size;
+    };
+    static constexpr Path kPaths[3] = {{'z', 0.0f, -17.0f, -8.0f, 16.0f}, {'z', 0.18f, -4.5f, -13.0f, 20.0f}, {'Z', 0.36f, 10.5f, -18.5f, 25.0f}};
+    // A letter's life, what of it fades in and out (shares of the period), and
+    // how far it drifts to the right and up in it.
+    constexpr float kLife = 0.85f, kFadeIn = 0.1f, kFadeOut = 0.2f, kDrift = 2.0f, kRise = 5.0f;
+    double phase = std::fmod(seconds / kAwayPeriod, 1.0);
+    if (phase < 0.0) phase += 1.0;
+    std::array<AwayLetter, 3> letters;
+    for (std::size_t i = 0; i < letters.size(); ++i) {
+        const auto& path = kPaths[i];
+        float age = float(phase) - path.start;
+        if (age < 0.0f) age += 1.0f;
+        const float along = std::min(1.0f, age / kLife);
+        letters[i] = {path.letter, path.x + kDrift * along, path.y - kRise * along, path.size,
+                      std::clamp(std::min(age / kFadeIn, (kLife - age) / kFadeOut), 0.0f, 1.0f)};
+    }
+    return letters;
+}
+
+std::string level_label(int level, int own_level) {
+    std::string text = "Lv " + std::to_string(level);
+    if (own_level > 0) text += " (" + std::to_string(own_level) + ")";
+    return text;
+}
+
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members) {
     const SlotMember* member = members && slot >= 0 && slot < 4 ? &(*members)[std::size_t(slot)] : nullptr;
     label.name = online_member_name(slot, save_name, members);
     label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
+    label.away = member && member->away;
 }
 
 void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, std::string_view account) {
@@ -412,7 +455,8 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
             label.feet = {m(3, 0), m(3, 1), m(3, 2)};
             label.head = {m(3, 0), m(3, 1) + 18.0f, m(3, 2)};
             name_slot_label(label, slot, ascii_player_name(player.name), members);
-            label.level = player.stats.level;
+            label.level = player.stats.fight_level();
+            label.own_level = player.stats.lowered() ? player.stats.level : 0;
             label.max_hp = player.max_hp;
             label.max_mp = player.max_mp;
             local.push_back(std::move(label));
@@ -430,7 +474,9 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         // colour), else the save's name.
         if (label.own) name_own_label(label, slot, ascii_player_name(player.name), own_name_);
         else name_slot_label(label, slot, ascii_player_name(player.name), members);
-        label.level = player.stats.level;
+        // (The level the HUD shows; a lowered player's own behind it, the level sync.)
+        label.level = player.stats.fight_level();
+        label.own_level = player.stats.lowered() ? player.stats.level : 0;
         label.hp = player.hp;
         label.max_hp = player.max_hp;
         label.mp = player.mp;
@@ -449,13 +495,15 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
     previous_ = std::move(current_);
     current_ = std::move(local);
     players_ = local_players;
+    for (auto& label : current_)
+        if (label.own) label.away = own_away_; // (this machine's word, whatever the slots' members say)
     for (const auto& remote : remote_) {
         if (remote.stage.empty() || remote.stage.size() != stage.size() ||
             !std::equal(stage.begin(), stage.end(), remote.stage.begin(),
                         [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }))
             continue;
         ++players_;
-        if (remote.busy) continue; // (a window open: the figure stands there, without its tag)
+        if (remote.busy && !remote.away) continue; // (a window open: the figure stands there, without its tag)
         OverheadLabel label;
         label.key = 0x100 + remote.id;
         label.head = remote_head(remote.position, remote.species);
@@ -467,6 +515,8 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
         label.mp = remote.mp;
         label.max_mp = remote.max_mp;
         label.relation = remote.relation;
+        label.away = remote.away;
+        label.mark_only = remote.busy; // (many leave with the menu open: the mark alone)
         current_.push_back(std::move(label));
     }
 }
@@ -477,6 +527,7 @@ void OverheadLabels::reset() {
     occlusion_.clear();
     head_follows_.clear();
     follow_frame_.reset();
+    stacking_ = {};
     players_ = 0;
 }
 
@@ -548,39 +599,76 @@ bool occluded_in_picture(const std::vector<OcclusionProbe>& probes, const std::f
     return true;
 }
 
+namespace {
+
+// The placing order of the last picture, kept for two tags next to each other
+// in `order` (lowest first) unless the one is now lower by more than
+// kStackHold (every swap undoes one difference to the last order, so it ends).
+void keep_order(std::vector<std::size_t>& order, const std::vector<OverheadLabel>& labels, const std::vector<LabelBox>& boxes,
+                const std::vector<std::uint64_t>& last) {
+    std::vector<std::ptrdiff_t> rank(labels.size(), -1); // in the last order; -1: not in it
+    for (const std::size_t i : order)
+        if (const auto at = std::find(last.begin(), last.end(), labels[i].key); at != last.end()) rank[i] = at - last.begin();
+    for (bool swapped = true; swapped;) {
+        swapped = false;
+        for (std::size_t n = 1; n < order.size(); ++n) {
+            const std::size_t a = order[n - 1], b = order[n];
+            const float hold = kStackHold * std::min(boxes[a].height, boxes[b].height);
+            if (rank[a] < 0 || rank[b] < 0 || rank[a] < rank[b] || boxes[a].anchor_y - boxes[b].anchor_y > hold) continue;
+            std::swap(order[n - 1], order[n]);
+            swapped = true;
+        }
+    }
+}
+
+} // namespace
+
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
-                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size) {
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
+                                             std::pair<float, float> mark, LabelStacking* stacking) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const auto& label = labels[i];
-        if ((label.hp <= 0 && !label.capsule) || !label_visible(rule, label.own, players)) continue;
+        const bool tag = tag_shown(rule, label, players);
+        const bool marked = mark.first > 0.0f && mark.second > 0.0f && mark_shown(rule, label);
+        if (!tag && !marked) continue;
         const auto point = project_label(label.head, view);
         if (!point) continue;
         const float alpha = label_fade(point->distance) * (1.0f - (1.0f - kOccludedAlpha) * std::clamp(label.occlusion, 0.0f, 1.0f));
         if (alpha <= 0.01f) continue;
-        const auto [w, h] = size(label);
+        // The mark on top of the tag, or alone in the tag's place.
+        auto [w, h] = tag ? size(label) : std::pair<float, float>{};
         auto& box = boxes[i];
         box.shown = true;
+        box.tag = tag;
+        if (marked) {
+            box.mark_height = mark.second;
+            w = std::max(w, mark.first);
+            h += mark.second;
+        }
         box.anchor_x = point->x;
         box.anchor_y = point->y;
         box.width = w;
         box.height = h;
         box.x = point->x - w * 0.5f;
-        box.y = point->y - h; // its bottom (the bars) right above the head
+        box.y = point->y - h; // its bottom (the bars, or the mark alone) right above the head
         box.alpha = alpha;
         distance[i] = point->distance;
         order.push_back(i);
     }
-    // Nearest first: a label that would overlap one already placed moves up
-    // above it (again until it is clear), so tags of players standing
-    // behind each other stack instead of covering each other. Online the own
-    // tag comes last and moves out of the others' way.
-    const auto gives_way = [&](std::size_t i) { return rule.online && labels[i].own; };
+    // Lowest head first (of two level ones the nearer): a label that would
+    // overlap one already placed moves up above it (again until it is clear),
+    // so tags of players standing behind each other stack instead of covering
+    // each other. (Nearest first would lift a tag over one whose head stands
+    // higher, by up to two tag heights at once: a tall form's, a leaping one's.)
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        return gives_way(a) != gives_way(b) ? gives_way(b) : distance[a] < distance[b];
+        return boxes[a].anchor_y != boxes[b].anchor_y ? boxes[a].anchor_y > boxes[b].anchor_y : distance[a] < distance[b];
     });
+    if (stacking) keep_order(order, labels, boxes, stacking->order);
+    const auto pair_of = [&](std::size_t a, std::size_t b) { return std::minmax({labels[a].key, labels[b].key}); };
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs;
     std::vector<std::size_t> placed;
     for (const std::size_t i : order) {
         auto& box = boxes[i];
@@ -589,16 +677,25 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
             for (const std::size_t j : placed) {
                 const auto& other = boxes[j];
                 const float gap = 2.0f;
-                const bool overlap = box.x < other.x + other.width && other.x < box.x + box.width && box.y < other.y + other.height + gap &&
-                                     other.y < box.y + box.height + gap;
+                // (Two that stacked in the last picture stay so until they stand clear sideways.)
+                const bool stacked = stacking && std::ranges::find(stacking->pairs, pair_of(i, j)) != stacking->pairs.end();
+                const float side = stacked ? kStackHold * std::min(box.height, other.height) : 0.0f;
+                const bool overlap = box.x < other.x + other.width + side && other.x < box.x + box.width + side &&
+                                     box.y < other.y + other.height + gap && other.y < box.y + box.height + gap;
                 if (overlap) {
                     box.y = other.y - box.height - gap;
                     moved = true;
+                    if (const auto pair = pair_of(i, j); std::ranges::find(pairs, pair) == pairs.end()) pairs.push_back(pair);
                 }
             }
             if (!moved) break;
         }
         placed.push_back(i);
+    }
+    if (stacking) {
+        stacking->order.clear();
+        for (const std::size_t i : order) stacking->order.push_back(labels[i].key);
+        stacking->pairs = std::move(pairs);
     }
     return boxes;
 }

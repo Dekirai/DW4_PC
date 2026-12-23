@@ -83,6 +83,12 @@
 //                       follow / stay (the popup's answer, sent once it takes
 //                       one), join [NAME] (the page's Join; without a name the
 //                       leader), cancelfollow
+//   f1 loading original|fast
+//   f1 preset original|modernized
+//                       F1's Loading row or preset as the menu applies it
+//                       (F1Actions), once; the trace line says whether the
+//                       running engine's rules (load timing, randomizer,
+//                       rebalancing) changed (scenario FA2)
 //   shop PROGRAM        (development builds) the shop window PROGRAM
 //                       (CNOS: the Appraisal Keeper) for this member's
 //                       player, as the shopkeeper's talk opens it, once,
@@ -211,7 +217,7 @@ public:
         float x{}, z{};
         float reach{4.0f};
         std::string shot; // a "shot" step ended in this update: its name
-        std::string op;   // a session operation of this update: "remove NAME", "report NAME REASON", "chat LINE" or "party OP [NAME]"
+        std::string op;   // an operation of this update: "remove NAME", "report NAME REASON", "chat LINE", "party OP [NAME]" (the session's) or "f1 ROW CHOICE"
         // Round I1b: the box's answers (applied by the host as the UI's).
         std::uint16_t go_along{};
         bool go_cancel{};

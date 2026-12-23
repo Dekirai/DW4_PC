@@ -44,6 +44,7 @@ struct Screen2Player {
     int slot = -1;               // the GameSystem slot (-1: another machine's online member)
     bool own = false;            // this machine's player
     int level = 0, hp = 0, max_hp = 0, mp = 0, max_mp = 0;
+    int own_level = 0;           // lowered by the level sync: the own level behind `level` (0: not lowered)
     int exp = -1, next_exp = -1; // -1: not known (an online member)
     int bits = -1;
     std::string where;           // an online member's area line

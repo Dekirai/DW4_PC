@@ -13,8 +13,10 @@
 // the dungeon floor map moves, the start weapons break and sell): a guest and
 // a host of 45 (0.2.3, 0.2.4) alike. LAN protocol 47 (release 0.2.6: the
 // Appraisal Keeper's menu of three lines, weapon fusion and the loot boxes):
-// a guest and a host of 46 (0.2.5) alike. Raw sockets play the earlier
-// builds' side, byte for byte as their netplay.cpp writes it. Ports:
+// a guest and a host of 46 (0.2.5) alike. LAN protocol 50 (release 0.3.0:
+// the X-Data shop's prices and its purchases of several points): a guest and
+// a host of 49 (0.2.9, 0.2.10) alike. Raw sockets play the earlier builds'
+// side, byte for byte as their netplay.cpp writes it. Ports:
 // DW4_TEST_LAN_PORT (default 61147), loopback only.
 #include "netplay.hpp"
 #include "online/cpu_gate.hpp"
@@ -61,8 +63,8 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol; 49 since release 0.2.9).
-constexpr std::uint32_t kLanProtocol = 49;
+// This build's LAN protocol (netplay.cpp kProtocol; 50 since release 0.3.0).
+constexpr std::uint32_t kLanProtocol = 50;
 constexpr std::uint8_t kHello = 1, kReject = 8;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
@@ -183,9 +185,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 49).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 50).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 49).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 50).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -217,7 +219,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 49");
+          "LAN protocol 50");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -237,8 +239,8 @@ void old_host() {
 
 // A host of an earlier LAN protocol that names the versions itself (its
 // lan_hello_problem for a newer guest): 44 (game 0.47.0, before the pause
-// loadout), 45 (0.2.3 and 0.2.4) or 46 (0.2.5), and a guest of this build, which shows
-// its text as sent.
+// loadout), 45 (0.2.3 and 0.2.4), 46 (0.2.5) or 49 (0.2.9 and 0.2.10), and a guest
+// of this build, which shows its text as sent.
 void earlier_host(std::uint32_t host_protocol) {
     const std::string who = std::to_string(host_protocol);
     const raw_socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -273,7 +275,7 @@ void earlier_host(std::uint32_t host_protocol) {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 49, the host's " + who + ").",
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 50, the host's " + who + ").",
           "the guest's text for the " + who + " host: \"" + error + "\"");
     check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
@@ -458,6 +460,8 @@ int main() {
         earlier_host(47);
         old_guest(48, "GDJEB2", "a 0.2.8 guest (LAN 48, before persistent weapon mods)");
         earlier_host(48);
+        old_guest(49, "GDJEB2", "a 0.2.10 guest (LAN 49, the X-Data shop's old prices)");
+        earlier_host(49);
         same_build();
         nobody_hosting();
         host_cancels();

@@ -1,0 +1,18 @@
+# The X-Data shop in a LAN game, the host's pad (tools/menu/xdata_lan.sh). Both players talk to the Data Keeper in the same
+# frame (the SENDs are in both scripts: like his talk they run on every machine): player 1's shop opens, player 2's
+# talk is dropped; +10 Strength for 15 X-Data. Later the same for player 2, whose shop this pad does not move.
+1200 SEND SUBWND GENERATE XDATA/I<0>
+1200 SEND SUBWND GENERATE XDATA/I<1>
+1440 A 3    # Digimon's Ability: the list
+1600 A 3    # Strength: the amounts
+1760 DOWN 3    # +10
+1820 A 3    # the preview
+1980 A 3    # the question
+2140 A 3    # yes: paid
+2300 A 3    # the note: another one?
+2460 B 3    # no: the first menu
+2620 B 3    # closed
+2900 SEND SUBWND GENERATE XDATA/I<1>
+3200 DOWN 3    # (player 2's shop: nothing)
+3240 A 3
+3280 B 3

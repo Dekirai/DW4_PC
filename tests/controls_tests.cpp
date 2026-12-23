@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -336,10 +337,32 @@ void lan_section() {
         check(parsed((std::string("[lan]\nport=") + bad + "\n").c_str()).lan_port == 52040, (std::string("[lan]: a port out of range keeps 52040: ") + bad).c_str());
     check(parsed(("[lan]\naddress=" + std::string(256, '1') + "\n").c_str()).lan_address.empty(), "[lan]: an address over 255 characters is not read");
 }
+
+// The offer after trouble with the graphics driver: six settings, no other.
+void safer_graphics() {
+    auto s = parsed("[window]\nfullscreen=1\nvsync=0\nfps_limit=0\nmsaa=8\nsmooth_motion=1\n"
+                    "[graphics]\ntexture_quality=ultra\ntexture_filter=anisotropic16\nshadow_quality=ultra\nsharpening=high\ntexture_memory=2048\n");
+    s.store();
+    const auto before = IniFile::parse(s.ini().text());
+    use_safer_graphics(s);
+    check(!s.fullscreen && s.vsync && s.fps_limit == 60 && s.msaa == 0 && !s.smooth_motion, "safer graphics: a window, vsync, 60, no MSAA, no smooth motion");
+    check(is_original_graphics(s.graphics) && s.graphics.texture_memory_mb == 2048, "safer graphics: the Original preset, the memory as it was");
+    s.store();
+    const auto again = Settings::parse(IniFile::parse(s.ini().text()));
+    check(!again.fullscreen && again.vsync && again.fps_limit == 60 && again.msaa == 0 && !again.smooth_motion && is_original_graphics(again.graphics),
+          "safer graphics: they read back");
+    // The rest of the file line for line.
+    std::istringstream was(before.text()), is(s.ini().text());
+    std::string a, b;
+    int different = 0;
+    while (std::getline(was, a) && std::getline(is, b)) different += a != b;
+    check(different == 9, "safer graphics: only their own lines change");
+}
 } // namespace
 
 int main() {
     try {
+        safer_graphics();
         keyboard_defaults();
         controller_defaults();
         migration();

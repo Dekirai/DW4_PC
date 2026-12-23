@@ -113,6 +113,32 @@ void bonus_rates() {
 }
 
 // ---------------------------------------------------------------------------
+// The level sync's order (GuestLevel)
+// ---------------------------------------------------------------------------
+// A host of level 30 in slot 0, margin 10 percent, the item caps for every guest.
+constexpr GuestLevel kOrder{33, 30, 0, GuestLevel::gear_for_all};
+constexpr std::size_t kOrderBytes = 6;                 // in a snapshot, behind the event rates
+constexpr std::size_t kCapBytes = 4 * 4 + 4;           // per player slot: four numbers and the (empty) own technique list
+
+// kOrder with one field changed.
+constexpr std::pair<const char*, GuestLevel> kOtherOrders[] = {
+    {"cap", {34, 30, 0, 1}}, {"grade", {33, 31, 0, 1}}, {"host", {33, 30, 1, 1}}, {"empty host slot", {33, 30, GuestLevel::no_slot, 1}}, {"flag", {33, 30, 0, 0}}};
+
+// Out of range, or a second form of "none".
+constexpr GuestLevel kInvalidOrders[] = {{0, 30, GuestLevel::no_slot, 0}, {0, 0, 0, 0}, {0, 0, GuestLevel::no_slot, 1}, {33, 0, 0, 0}, {33, 34, 0, 0},
+                                         {1000, 30, 0, 0}, {65535, 1, 0, 0}, {33, 30, 4, 0}, {33, 30, 0xFE, 0}, {33, 30, 0, 2}, {33, 30, 0, 255}};
+
+void level_orders() {
+    static_assert(GuestLevel{}.valid() && GuestLevel{}.none() && kOrder.valid() && !kOrder.none());
+    for (const auto& [name, order] : kOtherOrders) check(order.valid() && order != kOrder, std::string("a valid order: ") + name);
+    for (const auto& order : kInvalidOrders) check(!order.valid(), "an order that no relay may send");
+    for (const auto& order : {GuestLevel{1, 1, 3, 0}, GuestLevel{999, 999, GuestLevel::no_slot, 1}, GuestLevel{999, 1, 0, 1}})
+        check(order.valid(), "an order at its limits");
+    check(kOrder.exempting(2) == GuestLevel{33, 30, 2, 1} && kOrder.exempting(GuestLevel::no_slot).host == GuestLevel::no_slot && GuestLevel{}.exempting(2).none(),
+          "another exempt slot; none stays none");
+}
+
+// ---------------------------------------------------------------------------
 // Bytes
 // ---------------------------------------------------------------------------
 GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
@@ -124,6 +150,8 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
     p.weapons = {"w_common01", "", ""};
     p.hp = 77;
     p.max_hp = 120;
+    p.stats.real_max_hp = p.max_hp; // (as every player without a cap has them, and as an older state is read)
+    p.stats.real_max_mp = p.max_mp;
     p.stats.level = level;
     p.stats.ready = true;
     p.bits = 4321;
@@ -132,7 +160,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 48 && tick_state_version() == 48003, "snapshot version 48, the tick state's with it");
+    check(snapshot_version() == 48 && tick_state_version() == 48004, "snapshot version 48, the tick state's with it");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -177,6 +205,21 @@ void snapshot_bytes() {
         keeper.classic_keeper = true;
         check(decode_snapshot(encode_snapshot(keeper)).classic_keeper, "classic_keeper survives the bytes");
     }
+    // The X-Data shop's old prices (classic_xdata): one byte of 48, looked up
+    // here, so fields that 48 still gets behind it do not matter.
+    auto old_shop = s;
+    old_shop.classic_xdata = true;
+    const auto old_prices = encode_snapshot(old_shop);
+    {
+        check(!back.classic_xdata, "a 48 state of a live load: the X-Data shop's new prices");
+        check(old_prices.size() == bytes.size(), "classic_xdata does not change a 48 state's size");
+        const auto [now, then] = std::mismatch(bytes.begin(), bytes.end(), old_prices.begin(), old_prices.end());
+        check(now != bytes.end() && *now == 0 && *then == 1 && std::equal(now + 1, bytes.end(), then + 1, old_prices.end()),
+              "classic_xdata is one byte of a 48 state, 0 or 1");
+        check(encode_snapshot(old_shop, SnapshotForm::canonical) == old_prices, "classic_xdata is in the canonical form too");
+        const auto kept = decode_snapshot(old_prices);
+        check(kept.classic_xdata && !kept.classic_keeper, "classic_xdata survives the bytes, apart from the keeper's list");
+    }
     check(back.online == s.online, "the online rules survive the bytes");
     check(back.personal[2] == personal && !back.personal[0], "the personal values survive the bytes");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
@@ -204,11 +247,23 @@ void snapshot_bytes() {
         }
         check(encode_snapshot_as(boosted, 46) == v46 && decode_snapshot(v46).online.bonus == BonusRates{},
               "snapshot 46 lacks the event and keeps the original rates");
-        // A 47 state had three rates and the blue chance: 16 bytes less. Its
-        // blue is today's for weapons, bound to the level.
+        // A 47 state had three rates and the blue chance: 16 bytes less, and
+        // one more without classic_xdata. Its blue is today's for weapons,
+        // bound to the level.
         const auto v47 = encode_snapshot_as(s, 47);
-        check(v46.size() + 8 == v47.size() && v47.size() + 16 == bytes.size() && decode_snapshot(v47).online.bonus == BonusRates{},
+        // (48 also has the level sync: the order and every slot's cap.)
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes == bytes.size() &&
+                  decode_snapshot(v47).online.bonus == BonusRates{},
               "a 47 state without an event");
+        // A 47 state (0.2.9, 0.2.10) replays its purchases at the X-Data
+        // shop's old prices; its Appraisal Keeper keeps the menu it had.
+        const auto from47 = decode_snapshot(v47);
+        check(from47.classic_xdata && !from47.classic_keeper, "a 47 state has the shop's old prices and the keeper's new menu");
+        check(encode_snapshot(from47) == old_prices, "saved again, a 47 state's old prices stay");
+        auto keeper = s;
+        keeper.classic_keeper = true;
+        const auto keeper47 = decode_snapshot(encode_snapshot_as(keeper, 47));
+        check(keeper47.classic_xdata && keeper47.classic_keeper, "a 47 state keeps the keeper's old list it was saved with");
         const auto rates47 = [&](std::initializer_list<std::uint8_t> tail) {
             auto old = v47;
             std::copy(tail.begin(), tail.end(), old.end() - 8);
@@ -233,7 +288,7 @@ void snapshot_bytes() {
               "out-of-range rates in a 47 state are refused");
         for (const auto& rates : kInvalidRates) {
             auto bad = bytes;
-            auto at = bad.end() - 24;
+            auto at = bad.end() - 24 - kOrderBytes;
             const auto u16 = [&](int v) {
                 *at++ = std::uint8_t(v);
                 *at++ = std::uint8_t(v >> 8);
@@ -279,11 +334,21 @@ void snapshot_bytes() {
         expect_system->players[1].boxes_opened = 0;
         expect_system->players[1].devices[0].favorite = false;
         expect_system->players[1].bank_devices[0].favorite = false;
+        // (No level cap in an old state: the slot's values are the own ones.)
+        for (auto& p : expect_system->players) {
+            p.stats.real_max_hp = p.max_hp;
+            p.stats.real_max_mp = p.max_mp;
+            p.real_wazalist = p.wazalist;
+        }
         expect.system = expect_system;
         expect.classic_keeper = true;
-        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes and the old list");
+        expect.classic_xdata = true;
+        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes, the old list and the old prices");
         check(decode_snapshot(encode_snapshot(from44)).classic_keeper, "saved again, a 44 state's old list stays");
     }
+    for (std::uint32_t version = 43; version < snapshot_version(); ++version)
+        check(decode_snapshot(encode_snapshot_as(s, version)).classic_xdata,
+              "a version " + std::to_string(version) + " snapshot has the X-Data shop's old prices");
     // A version 43 state (before round I1b's integration: no minimum at the end) still loads, with the minimum 0.
     auto v43 = v44;
     v43[0] = 43;
@@ -321,6 +386,16 @@ void snapshot_bytes() {
         refused = true;
     }
     check(refused, "a version 42 snapshot is refused");
+    // A 47 state under the number 48 is refused, never half read.
+    auto relabelled47 = encode_snapshot_as(s, 47);
+    relabelled47[0] = 48;
+    bool refused47 = false;
+    try {
+        (void)decode_snapshot(relabelled47);
+    } catch (const std::exception&) {
+        refused47 = true;
+    }
+    check(refused47, "a 47 state under the number 48 is refused");
     // A newer one is refused too, never half read.
     auto newer = bytes;
     newer[0] = std::uint8_t(snapshot_version() + 1);
@@ -331,6 +406,101 @@ void snapshot_bytes() {
         refused_newer = true;
     }
     check(refused_newer, "a newer snapshot is refused");
+}
+
+// A slot the level sync lowers to 33 / 30, as GameSystem::set_level_cap leaves it.
+GameSystem::PlayerSlot lowered_player() {
+    auto p = sample_player("p_dorumon", 300);
+    p.stats.level_cap = 33;
+    p.stats.grade_cap = 30;
+    p.stats.real_max_hp = 54071;
+    p.stats.real_max_mp = 900;
+    p.wazalist = {11, 20};
+    p.real_wazalist = {14, 23};
+    return p;
+}
+
+bool same_scale(const GameSystem::PlayerSlot& a, const GameSystem::PlayerSlot& b) {
+    return a.stats.level_cap == b.stats.level_cap && a.stats.grade_cap == b.stats.grade_cap && a.stats.real_max_hp == b.stats.real_max_hp &&
+           a.stats.real_max_mp == b.stats.real_max_mp && a.hp == b.hp && a.max_hp == b.max_hp && a.wazalist == b.wazalist &&
+           a.real_wazalist == b.real_wazalist && a.stats.level == b.stats.level;
+}
+
+// The order and the slots' scale in a snapshot, a carry and a barrier.
+void level_sync_bytes() {
+    StageSnapshot s;
+    s.stage = "stag0101";
+    auto sys = std::make_shared<GameSystem>();
+    sys->players[0] = sample_player("p_agumon", 30);
+    sys->players[1] = lowered_player();
+    s.system = sys;
+    s.online.enabled = true;
+    s.online.present = 0b0011;
+    s.online.guest_level = kOrder;
+    const auto slot_of = [](const StageSnapshot& snapshot, int slot) -> const GameSystem::PlayerSlot& {
+        return static_cast<const GameSystem*>(snapshot.system.get())->players[std::size_t(slot)];
+    };
+    const auto refused = [](auto&& read) {
+        try {
+            (void)read();
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    const auto bytes = encode_snapshot(s);
+    const auto back = decode_snapshot(bytes);
+    check(back.online == s.online && back.online.guest_level == kOrder, "the order survives a stage snapshot");
+    check(same_scale(slot_of(back, 1), sys->players[1]) && slot_of(back, 1).stats.lowered() && slot_of(back, 0).stats.level_cap == 0,
+          "a slot's cap, own maxima and own techniques survive it");
+    check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes with a cap");
+    for (const auto& [name, order] : kOtherOrders) {
+        auto other = s;
+        other.online.guest_level = order;
+        const auto now = encode_snapshot(other);
+        check(now != bytes && decode_snapshot(now).online.guest_level == order, std::string("a snapshot keeps the order's ") + name);
+    }
+    for (const auto& order : kInvalidOrders) {
+        auto bad = bytes;
+        auto at = bad.end() - kOrderBytes;
+        for (const int v : {int(order.cap), int(order.grade)}) {
+            *at++ = std::uint8_t(v);
+            *at++ = std::uint8_t(v >> 8);
+        }
+        *at++ = order.host;
+        *at++ = order.flags;
+        check(refused([&] { return decode_snapshot(bad); }), "an invalid order in a snapshot is refused");
+    }
+    // An older state has neither: no order, no cap, the slot's values are the own ones.
+    for (const std::uint32_t version : {47u, 46u, 45u, 44u, 43u}) {
+        const auto old = decode_snapshot(encode_snapshot_as(s, version));
+        const auto& slot = slot_of(old, 1);
+        check(old.online.guest_level.none() && slot.stats.level_cap == 0 && slot.stats.grade_cap == 0 && !slot.stats.lowered() &&
+                  slot.stats.real_max_hp == slot.max_hp && slot.stats.real_max_mp == slot.max_mp && slot.real_wazalist == slot.wazalist,
+              "a version " + std::to_string(version) + " state has no level sync");
+    }
+    // The carry of a JOIN and of a co-arrival.
+    PlayerCarry carry;
+    carry.slot = lowered_player();
+    const auto carried = encode_carry(carry);
+    check(same_scale(decode_carry(carried).slot, carry.slot) && encode_carry(decode_carry(carried)) == carried, "a carry holds the slot's scale");
+    for (const auto& [cap, grade] : {std::pair{-1, 0}, std::pair{1000, 30}, std::pair{33, 1000}, std::pair{33, -1}}) {
+        auto bad = carry;
+        bad.slot.stats.level_cap = cap;
+        bad.slot.stats.grade_cap = grade;
+        check(refused([&] { return decode_carry(encode_carry(bad)); }), "a carry with a cap outside the levels is refused");
+    }
+    // The barrier's rules.
+    BarrierResult barrier;
+    barrier.decision = Decision::new_instance;
+    barrier.slot_map = {0, 1, -1, -1};
+    barrier.co_arrivals.push_back({2, carry});
+    barrier.rules.enabled = true;
+    barrier.rules.guest_level = kOrder;
+    const auto b = encode_barrier(barrier);
+    const auto bb = decode_barrier(b);
+    check(bb.rules == barrier.rules && bb.rules.guest_level == kOrder && same_scale(bb.co_arrivals[0].second.slot, carry.slot) && encode_barrier(bb) == b,
+          "a barrier holds the order and a co-arrival's scale");
 }
 
 void carries_and_barriers() {
@@ -462,6 +632,9 @@ void rules_offline_defaults() {
     const auto hash = engine.net_fingerprint();
     engine.set_bonus_rates(kFestival);
     check(engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash, "no event in an offline engine");
+    engine.set_guest_level(kOrder);
+    check(engine.online().guest_level.none() && engine.net_fingerprint() == hash && engine.wanted_level_cap(1) == LevelCap{},
+          "no level sync in an offline engine");
     check(engine.pad_reader_slot(0, 2) == 0 && engine.pad_reader_slot(3, -1) == 3, "offline the pad reader is the index");
     check(engine.leader() == 0, "offline the leader is slot 0");
     check(!engine.pending_stage(), "no pending stage");
@@ -477,8 +650,10 @@ void rules_cheats_and_resets() {
     OnlineRules rules;
     rules.enabled = true;
     rules.present = 1;
+    check(!engine.cheats().fast_loading, "the original load timing offline");
     engine.set_online(rules);
     check(!engine.cheats().god && engine.cheats().exp_rate == 100, "online: no cheats, no rebalancing");
+    check(engine.cheats().fast_loading, "online: always fast loading, whatever was set before");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
     const auto hash = engine.net_fingerprint();
@@ -497,6 +672,35 @@ void rules_cheats_and_resets() {
         check(!rates.valid() && engine.online().bonus == BonusRates{} && engine.net_fingerprint() == hash,
               "invalid event rates restore the original peer state");
     }
+    // The level sync's order the same way, and the slots' own scale with it.
+    engine.set_guest_level(GuestLevel{});
+    check(engine.net_fingerprint() == hash, "no order leaves the peer check as it was");
+    engine.set_guest_level(kOrder);
+    check(engine.online().guest_level == kOrder && hashes.insert(engine.net_fingerprint()).second, "an order participates in the peer check");
+    for (const auto& [name, order] : kOtherOrders) {
+        engine.set_guest_level(order);
+        check(engine.online().guest_level == order && hashes.insert(engine.net_fingerprint()).second, std::string("the peer check sees the order's ") + name);
+    }
+    for (const auto& order : kInvalidOrders) {
+        engine.set_guest_level(order);
+        check(engine.online().guest_level.none() && engine.net_fingerprint() == hash, "an invalid order is none");
+    }
+    {
+        auto& slot = engine.get<GameSystem>()->players[1];
+        const auto before = slot;
+        slot = lowered_player();
+        const auto lowered = engine.net_fingerprint();
+        check(hashes.insert(lowered).second, "a capped slot participates without an order (until its next step)");
+        for (int* value : {&slot.stats.level_cap, &slot.stats.grade_cap, &slot.max_hp, &slot.max_mp, &slot.stats.real_max_hp, &slot.stats.real_max_mp,
+                           &slot.stats.tsuyosa, &slot.stats.mamori}) {
+            ++*value;
+            check(hashes.insert(engine.net_fingerprint()).second, "the peer check sees every number of a slot's scale");
+            --*value;
+        }
+        check(engine.net_fingerprint() == lowered, "and nothing else changed it");
+        slot = before;
+        check(engine.net_fingerprint() == hash, "without the cap as before");
+    }
     engine.set_equip_any(0, true);
     engine.set_equip_any(1, true);
     check(engine.online().equip_any == 1, "an empty slot cannot inherit a grant");
@@ -508,7 +712,9 @@ void rules_cheats_and_resets() {
     // next online step turns them off again, the randomizer stays.
     engine.cheats().god = engine.cheats().infinite_mp = engine.cheats().one_hit = true;
     engine.cheats().damage_dealt = 500;
+    engine.cheats().fast_loading = false; // (F1's Loading row and the presets wrote it before 0.3.0)
     engine.step(pads);
+    check(engine.cheats().fast_loading, "an online step switches fast loading on again, before a load latches it");
     check(!engine.cheats().god && !engine.cheats().infinite_mp && !engine.cheats().one_hit && engine.cheats().damage_dealt == 100,
           "an online step switches the cheats and the rebalancing off again");
     check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "an online step keeps the room's randomizer");
@@ -1030,10 +1236,9 @@ void world_paths_without_data() {
         o::RoomSettings own;
         own.camera_mode = 0;
         own.light_mode = 1;
-        own.fast_loading = true;
         o::GameEngineLink link(hooks, own);
         link.start_online(0, 0b0001);
-        check(engine.cheats().fast_loading, "the own cheats at the session's start");
+        check(engine.cheats().fast_loading, "fast loading from the session's start (Play), without any setting");
         RoomStory host;
         host.flags[4] = 1;
         host.flags[19] = 1;
@@ -1058,10 +1263,13 @@ void world_paths_without_data() {
         ok.story_revision = host.revision;
         ok.story = story::encode_story(host);
         ok.settings = o::to_wire(hs);
+        check(ok.settings.fast == 1, "the settings block says fast loading");
+        ok.settings.fast = 0; // (a relay that would pass an old preference on)
         engine.request_stage("stag0201");
         link.set_barrier(ok);
-        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242 && !engine.cheats().fast_loading,
+        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242,
               "the host's modes and cheats at BARRIER_OK, before the module reload");
+        check(engine.cheats().fast_loading, "a guest's load is a fast one, whatever the settings block says");
         // The host's own engine runs with its own settings, whatever it chose
         // for the item drops; the guest's with those of the BARRIER_OK, also
         // those of a relay that would still pass the choice on.
@@ -1071,7 +1279,7 @@ void world_paths_without_data() {
         o::apply_room_cheats(chosen, hosts);
         const auto equal = [&](const Cheats& c) {
             return c.rand_seed == hosts.rand_seed && c.rand_enemies == hosts.rand_enemies && c.rand_zones == hosts.rand_zones &&
-                   c.drop_seed == hosts.drop_seed && c.fast_loading == hosts.fast_loading;
+                   c.drop_seed == hosts.drop_seed;
         };
         check(hosts.drop_seed == 0 && hosts.rand_seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
         ok.settings = o::to_wire(chosen);
@@ -1094,8 +1302,9 @@ void world_paths_without_data() {
         home.story = story::encode_story(mine);
         engine.request_stage("stagml02");
         link.set_barrier(home);
-        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().fast_loading && engine.cheats().rand_seed == 0,
+        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().rand_seed == 0,
               "the own modes and cheats back at the DISSOLVE (before the module reload)");
+        check(engine.cheats().fast_loading, "the way home loads fast too");
         check(engine.redirect_pending_stage("stagml11", 3), "a not-in-step guest's barrier into stagML02 is redirected home");
         for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
         check(engine.flags().at(2) == 1 && engine.flags().at(4) == 0 && sys->flag_folder.at(2) == 0 && engine.counters().at(7) == 0 &&
@@ -1105,7 +1314,8 @@ void world_paths_without_data() {
     }
     {
         // M1: a restore keeps the snapshot's cheats; the member's own settings
-        // no longer go over them.
+        // no longer go over them. Fast loading is the online rule's: on after a
+        // restore, also from a snapshot that says otherwise.
         std::vector<std::uint8_t> bytes;
         {
             Engine host{dw4::MountedResources{}};
@@ -1118,7 +1328,10 @@ void world_paths_without_data() {
             host.cheats().fast_loading = false;
             host.request_stage("stagxx01");
             for (int i = 0; i < 40 && !host.stage_snapshot(); ++i) host.step(pads);
-            bytes = host.snapshot_bytes(SnapshotForm::raw);
+            check(host.stage_snapshot() && host.stage_snapshot()->cheats.fast_loading && host.fast_loading(), "an online load latches fast loading");
+            auto snapshot = *host.stage_snapshot();
+            snapshot.cheats.fast_loading = false;
+            bytes = encode_snapshot(snapshot, SnapshotForm::raw);
             host.set_online(OnlineRules{});
         }
         std::optional<Engine> holder;
@@ -1129,15 +1342,15 @@ void world_paths_without_data() {
             holder.emplace(dw4::MountedResources{});
         };
         o::RoomSettings own;
-        own.fast_loading = true;
         own.rand_seed = 1;
         own.rand_drops = true;
         o::GameEngineLink link(hooks, own);
         check(!bytes.empty() && link.restore(bytes), "the snapshot restores");
-        check(holder->cheats().rand_seed == 777 && holder->cheats().rand_enemies == 2 && !holder->cheats().fast_loading && holder->cheats().drop_seed == 0,
+        check(holder->cheats().rand_seed == 777 && holder->cheats().rand_enemies == 2 && holder->cheats().drop_seed == 0,
               "a restore keeps the snapshot's cheats (M1)");
+        check(holder->cheats().fast_loading, "a restore into an online world loads fast");
         link.start_online(1, 0b0011);
-        check(holder->cheats().rand_seed == 777 && !holder->cheats().fast_loading, "also after the session's start_online");
+        check(holder->cheats().rand_seed == 777 && holder->cheats().fast_loading, "also after the session's start_online");
         holder->set_online(OnlineRules{});
     }
     {
@@ -1174,6 +1387,94 @@ void world_paths_without_data() {
         engine.set_online(OnlineRules{});
         check(!engine.online_home(0b0001), "nothing offline");
     }
+}
+
+// A failed join (6.6): the client's own load ran with the JOIN's answer, and
+// the BARRIER_OK that ends the join names the rules of its own stage group.
+// GameEngineLink::restore puts them into the snapshot, so the running engine,
+// the snapshot it uploads and an engine that starts from the upload agree, and
+// the upload is the one of a load whose BARRIER_OK had named them at once.
+void restore_with_rules() {
+    namespace w = dw4::game::online::wire;
+    namespace o = dw4::game::online;
+    const std::array<PadSample, 4> pads{};
+    std::optional<Engine> holder;
+    o::EngineHooks hooks;
+    hooks.engine = [&]() -> Engine& { return *holder; };
+    hooks.fresh_engine = [&] {
+        holder.reset();
+        holder.emplace(dw4::MountedResources{});
+    };
+    o::GameEngineLink link(hooks, {});
+    // The own load of a member in slot 0, as set_barrier's solo NEW makes it.
+    const auto load = [&](const o::VisitRules& rules) {
+        hooks.fresh_engine();
+        holder->get<GameSystem>()->players[0] = sample_player("p_agumon", 5);
+        link.start_online(0, 1);
+        holder->request_stage("stagxx01");
+        w::BarrierOk ok;
+        ok.decision = w::Decision::new_instance;
+        ok.slot_map = {0, -1, -1, -1};
+        ok.mode = w::Mode::solo;
+        ok.wid = 7;
+        ok.equip_any = rules.equip_any;
+        ok.bonus = rules.bonus;
+        ok.guest_level = rules.guest_level;
+        link.set_barrier(ok);
+        for (int i = 0; i < 40 && holder->barrier_set(); ++i) holder->step(pads);
+        check(!holder->barrier_set() && holder->stage_snapshot(), "failed join: the own load ran");
+        return link.snapshot_bytes(false);
+    };
+    const auto has = [&](const std::vector<std::uint8_t>& bytes, const o::VisitRules& rules) {
+        const auto online = decode_snapshot(bytes).online;
+        return online.bonus == rules.bonus && online.equip_any == rules.equip_any && online.guest_level == rules.guest_level;
+    };
+    const auto runs = [&](const o::VisitRules& rules) {
+        return holder->online().bonus == rules.bonus && holder->online().equip_any == rules.equip_any && holder->online().guest_level == rules.guest_level;
+    };
+    const o::VisitRules none, event{0, kFestival}, granted{1, {}}, both{1, kFestival};
+    // The level sync: the own fallback load has nobody exempt, the group's host is in slot 1.
+    const o::VisitRules alone{0, {}, kOrder.exempting(GuestLevel::no_slot)}, guest{0, {}, kOrder.exempting(1)}, all{1, kFestival, kOrder.exempting(1)};
+    for (const auto& [before, after] : {std::pair{none, event}, std::pair{none, granted}, std::pair{none, both}, std::pair{both, none}, std::pair{none, guest},
+                                        std::pair{alone, guest}, std::pair{alone, none}, std::pair{none, all}, std::pair{all, none}}) {
+        const auto direct = load(after);
+        const auto fallback = load(before);
+        check(has(fallback, before) && has(direct, after), "failed join: a load holds the rules of its BARRIER_OK");
+        check(link.restore(fallback) && runs(before) && link.snapshot_bytes(false) == fallback, "a restore without rules keeps the snapshot's own");
+        check(link.restore(fallback, &after), "failed join: the fallback restores");
+        link.start_online(0, 1);
+        const auto upload = link.snapshot_bytes(false);
+        check(runs(after), "failed join: the engine runs with the rules of the BARRIER_OK");
+        check(has(upload, after), "failed join: the uploaded snapshot holds them");
+        check(upload == direct, "failed join: the upload equals the snapshot of a load that had them at once");
+        std::vector<std::uint64_t> first;
+        for (int i = 0; i < 30; ++i) {
+            holder->step(pads);
+            first.push_back(holder->net_fingerprint());
+        }
+        // The next member: a fresh engine from the upload, the same steps.
+        check(link.restore(upload) && runs(after), "failed join: a joiner restores the upload");
+        bool equal = true;
+        for (const auto fingerprint : first) {
+            holder->step(pads);
+            equal = equal && holder->net_fingerprint() == fingerprint;
+        }
+        check(equal, "failed join: the joiner's fingerprints equal the first member's");
+    }
+    // Checked by the engine as at every other way in.
+    const auto fallback = load(none);
+    const o::VisitRules absent{0b0110, {}};
+    check(link.restore(fallback, &absent) && runs(none) && has(link.snapshot_bytes(false), none), "no grant for an absent slot");
+    for (const auto& rates : kInvalidRates) {
+        const o::VisitRules invalid{1, rates};
+        check(link.restore(fallback, &invalid) && runs(granted) && has(link.snapshot_bytes(false), granted), "invalid event rates count as none");
+    }
+    for (const auto& order : kInvalidOrders) {
+        const o::VisitRules invalid{1, {}, order};
+        check(link.restore(fallback, &invalid) && runs(granted) && has(link.snapshot_bytes(false), granted), "an invalid level sync order counts as none");
+    }
+    check(!link.restore(std::span(fallback).first(fallback.size() / 2), &event), "damaged bytes stay damaged with rules");
+    holder->set_online(OnlineRules{});
 }
 
 // 5.3 (the round 63 review): inside a member's own scene the instance-wide
@@ -4616,7 +4917,9 @@ void title_application_at_every_game_start() {
 int main(int argc, char** argv) {
     try {
         bonus_rates();
+        level_orders();
         snapshot_bytes();
+        level_sync_bytes();
         carries_and_barriers();
         session_tables();
         forbidden_environment();
@@ -4632,6 +4935,7 @@ int main(int argc, char** argv) {
         return_mat_of_a_guest();
         story_at_the_barrier();
         world_paths_without_data();
+        restore_with_rules();
         title_application_at_every_game_start();
         leaving_redirect();
         scoped_commands();

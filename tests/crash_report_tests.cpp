@@ -137,6 +137,103 @@ void foreign_names(const std::filesystem::path& dir) {
 }
 
 #ifdef _WIN32
+// The mark of a run (RunMark): left behind, a normal end, a second game of
+// the same folder, the count of troubled runs and its new start.
+void run_marks(const std::filesystem::path& dir) {
+    const auto file = dir / "running.txt";
+    {
+        RunMark mark; // the first start ever: the folder is made
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 0 && std::filesystem::exists(file), "a first run leaves its mark while it runs");
+        mark.graphics("Card, Driver 1");
+        check(read_all(file) == "running\n0\nCard, Driver 1\n", "the mark holds the graphics line: " + read_all(file));
+        RunMark second;
+        second.begin(dir, false);
+        check(!second.left() && second.trouble() == 0, "a second game of the folder says nothing about the first");
+        second.graphics("Other");
+        second.end();
+        check(read_all(file) == "running\n0\nCard, Driver 1\n", "and leaves its mark alone");
+    }
+    check(!std::filesystem::exists(file), "a normal end removes the mark");
+    // Ends without a normal end: the file stays as the process left it.
+    touch(file, "running\n0\nCard, Driver 1\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.left() == "Card, Driver 1" && mark.trouble() == 1, "a run that did not end is noticed with its graphics line");
+        check(read_all(file) == "running\n1\n\n", "and counted in this run's mark: " + read_all(file));
+    }
+    check(!std::filesystem::exists(file), "a normal end after it starts the count again");
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.trouble() == 2, "two in a row");
+        mark.forget_trouble();
+        check(mark.trouble() == 0 && read_all(file) == "running\n0\n\n", "the player was asked: the count starts again");
+    }
+    // A crash with a report: its own notice, not this one.
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, true);
+        check(!mark.left() && mark.trouble() == 1, "a reported crash is no unknown end");
+    }
+    // Resets of the driver: the run ended normally, but counts.
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        mark.graphics("Card");
+        mark.note_reset();
+        check(read_all(file) == "running\n1\nCard\n", "a reset is on the disk at once: " + read_all(file));
+    }
+    check(read_all(file) == "reset\n1\nCard\n", "a run with a reset is remembered: " + read_all(file));
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 1, "it did end normally: no notice");
+        mark.note_reset();
+    }
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 2, "two runs with a reset");
+    }
+    check(!std::filesystem::exists(file), "a quiet run ends the row");
+    // A reset the game went on after, and later in the same run the driver
+    // ended it: a noted reset and a run without an end.
+    touch(file, "running\n1\nCard\n");
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(mark.left() == "Card" && mark.trouble() == 2, "a reset and a hard end in one run are two");
+    }
+    // Windows ends its session with the game open: it tells the window, then
+    // ends the program.
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, nullptr, nullptr);
+        check(window != nullptr, "a hidden window");
+        mark.watch(window);
+        mark.watch(window); // (twice does no harm)
+        SendMessageW(window, WM_QUERYENDSESSION, 0, 0);
+        SendMessageW(window, WM_ENDSESSION, FALSE, 0);
+        check(std::filesystem::exists(file), "the session does not end after all: the mark stays");
+        SendMessageW(window, WM_ENDSESSION, TRUE, 0);
+        check(!std::filesystem::exists(file), "the session ends: a normal end");
+        SendMessageW(window, WM_ENDSESSION, TRUE, 0);
+        DestroyWindow(window);
+    }
+    // A file that is no mark.
+    touch(file, "\xff\xfe" + std::string(5000, 'x'));
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 0, "a foreign file is no mark");
+    }
+}
+
 // ---------------------------------------------------------------- the child
 volatile int g_depth_limit = INT_MAX;
 int deep(int n) {
@@ -154,6 +251,9 @@ constexpr const char* kGameLog = "the game's first line\r\nthe line before the c
 // account forms lie in run()'s frame) and a waiting worker's (a request).
 constexpr const char* kStackTexts[] = {"main-form-player@example.invalid", "worker-request-password-0123456789"};
 
+// The graphics line the game sets (graphics_facts.hpp); a line break in it must not break crash.log's entry.
+constexpr const char* kGraphics = "Vendor, Card/PCIe, OpenGL 3.3.0 Driver 1.2; window 1280x960\nno";
+
 int child(const std::string& mode, const std::string& run) {
     // (No Windows error dialog should anything get past the handler.)
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -164,6 +264,7 @@ int child(const std::string& mode, const std::string& run) {
         touch(game_log, kGameLog);
     }
     install_crash_handler(test_root() / run / "crash", game_log);
+    if (mode != "call") set_crash_graphics(kGraphics); // ("call": a crash before the window is open)
     if (mode == "write" || mode == "log") {
         *reinterpret_cast<volatile int*>(g_zero) = 1;
     } else if (mode == "call") {
@@ -283,6 +384,9 @@ std::string handler_run(const std::string& mode, const std::string& run, DWORD e
     check(code == exit_code, run + ": exit code 0x" + hex.str());
     const std::string log = read_all(dir / "crash.log");
     check(count_of(log, " UTC  DW4_PC ") == 1, run + ": one entry in crash.log: " + log.substr(0, 400));
+    const std::string graphics = "\r\n  graphics: Vendor, Card/PCIe, OpenGL 3.3.0 Driver 1.2; window 1280x960 no\r\n  #00 ";
+    check(count_of(log, "graphics:") == (mode == "call" ? 0u : 1u) && (mode == "call" || log.find(graphics) != std::string::npos),
+          run + ": the graphics line in crash.log: " + log.substr(0, 400));
     check(log.find(expect) != std::string::npos, run + ": crash.log has \"" + expect + "\": " + log.substr(0, 400));
     const std::string marker = read_all(dir / "pending.txt");
     if (want == Report::CrashLogOnly) {
@@ -386,6 +490,7 @@ int main(int argc, char** argv) {
         notices(dir / "notices");
         foreign_names(dir / "foreign");
 #ifdef _WIN32
+        run_marks(dir / "marks" / "crash");
         handler_runs();
 #endif
     } catch (const std::exception& error) {

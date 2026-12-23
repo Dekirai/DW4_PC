@@ -47,6 +47,10 @@ struct GeometryData {
     std::vector<std::uint32_t> indices; // Triangles.
     Vec3f bounds_min{}, bounds_max{};
     bool valid{};
+    // Made anew in every step (a running effect's particles): the renderer
+    // puts it into its common buffers instead of buffers of its own
+    // (src/game/stream_geometry.hpp). Presentation only.
+    bool streamed{};
     std::string diagnostic;
 };
 

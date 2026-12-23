@@ -93,6 +93,8 @@ void prompt_text(std::string_view text, bool wrap = false, std::uint32_t color =
 void prompt_text_disabled(std::string_view text, bool wrap = false);
 // A text's width as prompt_text draws it on one line.
 float prompt_text_width(std::string_view text);
+// The height of its lines: a picture's, also in a text without one.
+float prompt_text_height();
 // The text with the tokens as plain names ("{START}" -> "START"), for logs.
 std::string prompt_plain(std::string_view text);
 // One picture at the cursor (`size` px square), on the line like an item.

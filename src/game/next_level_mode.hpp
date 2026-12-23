@@ -38,8 +38,9 @@ inline bool next_level_shown(NextLevelMode mode, bool online) {
 // The online network indicator (the ping box, game_main) stands in the lower
 // left corner, where the first panel's Next LV line stands in a 4:3 picture
 // (NLT1's 1280x960 shot: the box over "Next LV: 597"); while the HUD shows
-// the lines it moves to the upper left corner.
-inline bool net_indicator_on_top(NextLevelMode mode, bool online) { return next_level_shown(mode, online); }
+// the lines it moves to the upper left corner. `lowered`: the level sync lowers
+// a player here, whose Own LV line stands there with every mode.
+inline bool net_indicator_on_top(NextLevelMode mode, bool online, bool lowered = false) { return next_level_shown(mode, online) || (online && lowered); }
 
 // The upper left corner of the 4:3 picture holds the quest stages' timer and
 // quest name (dngq* first.lua: i_timenm0 at V<-290,217>, i_questnm1 at

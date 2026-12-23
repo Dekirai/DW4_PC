@@ -1,0 +1,17 @@
+# The X-Data shop in a LAN game, the guest's pad (tools/menu/xdata_lan.sh, xdata_lan_host.txt): nothing while player 1
+# shops, then the same purchase in player 2's own shop.
+1200 SEND SUBWND GENERATE XDATA/I<0>
+1200 SEND SUBWND GENERATE XDATA/I<1>
+1500 DOWN 3    # (player 1's shop: nothing)
+1540 A 3
+1700 B 3
+2900 SEND SUBWND GENERATE XDATA/I<1>
+3140 A 3    # Digimon's Ability: the list
+3300 A 3    # Strength: the amounts
+3460 DOWN 3    # +10
+3520 A 3    # the preview
+3680 A 3    # the question
+3840 A 3    # yes: paid
+4000 A 3    # the note: another one?
+4160 B 3    # no: the first menu
+4320 B 3    # closed

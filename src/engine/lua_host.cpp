@@ -1,6 +1,7 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/sim_format.hpp"
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -632,7 +633,9 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const auto* slot = shooter_slot();
         auto* model = context_model();
         const bool critical = slot && model && fight::player_critical(*this, *slot, model->record, bullet_kind);
-        if (critical && port_events_enabled() && context) port_event({PortEvent::Kind::critical_hit, context->shooter, 0, 0, {}});
+        // (Against a monster /spawn made the hit is as critical, but no statistic counts it.)
+        if (critical && port_events_enabled() && context && !model->staff_spawned)
+            port_event({PortEvent::Kind::critical_hit, context->shooter, 0, 0, {}});
         return number(critical ? 1 : 0);
     }
     if (method == "BLTgetDamageValue") {
@@ -645,6 +648,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // online the shooter slot's staff one-hit, 0.2.6).
         if (cheats().damage_dealt != 100 && result.damage > 0)
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
+        // The level sync: no enemy falls to one hit of a lowered player (a
+        // technique still did at hosts of level 1 to 8). Enemies and bosses
+        // alone: a crate is no ENEMY and breaks from one hit as before.
+        if (slot->stats.lowered() && model->category == "ENEMY")
+            result.damage = std::min(result.damage, std::max(1, int(std::int64_t(model->max_hp) * kLoweredHitPercent / 100)));
         if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
         context->attribute = result.attribute;
@@ -686,7 +694,10 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* sys = get<GameSystem>();
         if (!model || !sys || !context) return number(0);
         const int killer = context->shooter_name.starts_with('p') ? context->shooter : -1;
-        if (port_events_enabled()) {
+        // A monster /spawn made pays its EXP and nothing else: the kill
+        // counters, and with them the achievements, the quests and the board
+        // of defeated enemies, all start from this event.
+        if (port_events_enabled() && !model->staff_spawned) {
             // The original enemy's RARITY selects the crown (i_rareicon,
             // SETRAREICON). Its status may already be clear at 0 HP. A
             // script can also set that status independently of the record.

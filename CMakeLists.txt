@@ -49,12 +49,15 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp
-  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp
+  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp src/engine/online_spawn.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
 # "Determinism across platforms"): its own line, so branches that add engine
 # sources above do not meet it.
 target_sources(dw4_engine PRIVATE src/engine/sim_selftest.cpp)
+# The level sync (dw4/engine/level_sync.hpp): a guest above the host's level
+# plays at the host's level.
+target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_level.cpp)
 # The import of the official PAL PlayStation 2 text from the player's own
 # disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
@@ -281,7 +284,8 @@ if(BUILD_TESTING)
   add_test(NAME comfort_players COMMAND dw4_comfort_players_tests)
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
-  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
+  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/map_floor.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_map_markers_tests PRIVATE src/game)
   target_link_libraries(dw4_map_markers_tests PRIVATE dw4_engine)
   add_test(NAME map_markers COMMAND dw4_map_markers_tests "${DW4_TEST_DATA}")
@@ -316,10 +320,27 @@ if(BUILD_TESTING)
   add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
   target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
   add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
+  # The staff command /spawn (op 18): its monster list against data/online/spawn_monsters.txt and the numbers of the op;
+  # with the game data the refusals, the mark, the reward, two engines side by side and every monster of every stage.
+  add_executable(dw4_online_spawn_tests tests/online_spawn_tests.cpp)
+  target_link_libraries(dw4_online_spawn_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
   # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)
   add_test(NAME online_event COMMAND dw4_online_event_tests "${DW4_TEST_DATA}")
+  # The extra weapon of a boss during an online event: its table, and with the game data every row on every
+  # difficulty in its own stage (about 60 stage loads; a second argument plays only the stages of that name).
+  add_executable(dw4_online_boss_tests tests/online_boss_tests.cpp)
+  target_link_libraries(dw4_online_boss_tests PRIVATE dw4_engine)
+  add_test(NAME online_boss COMMAND dw4_online_boss_tests "${DW4_TEST_DATA}")
+  # The level sync (docs/SEAMLESS.md 6.3 "Round 030"): its values, the save, several engines in lockstep (game data).
+  foreach(suite level_sync level_sync_save online_level)
+    add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
+    target_link_libraries(dw4_${suite}_tests PRIVATE dw4_engine)
+    add_test(NAME ${suite} COMMAND dw4_${suite}_tests "${DW4_TEST_DATA}")
+  endforeach()
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
@@ -343,11 +364,21 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_weapon_discard_tests PRIVATE dw4_engine)
   add_test(NAME weapon_discard COMMAND dw4_weapon_discard_tests "${DW4_TEST_DATA}")
   add_executable(dw4_weapon_fusion_tests tests/weapon_fusion_tests.cpp)
+  target_include_directories(dw4_weapon_fusion_tests PRIVATE src/game) # (the signature weapons' table, achievements.hpp)
   target_link_libraries(dw4_weapon_fusion_tests PRIVATE dw4_engine)
   add_test(NAME weapon_fusion COMMAND dw4_weapon_fusion_tests "${DW4_TEST_DATA}")
   add_executable(dw4_loot_box_tests tests/loot_box_tests.cpp)
   target_link_libraries(dw4_loot_box_tests PRIVATE dw4_engine)
   add_test(NAME loot_box COMMAND dw4_loot_box_tests "${DW4_TEST_DATA}")
+  # The X-Data shop's prices (0.3.0): the numbers alone, a header without an engine.
+  add_executable(dw4_boost_price_tests tests/boost_price_tests.cpp)
+  target_include_directories(dw4_boost_price_tests PRIVATE include)
+  add_test(NAME boost_price COMMAND dw4_boost_price_tests)
+  # The X-Data shop's windows with scripted pads (game data): offline, under the online rules, two players on
+  # one machine, and the save states of older releases with their old prices.
+  add_executable(dw4_xdata_shop_tests tests/xdata_shop_tests.cpp)
+  target_link_libraries(dw4_xdata_shop_tests PRIVATE dw4_engine)
+  add_test(NAME xdata_shop COMMAND dw4_xdata_shop_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
@@ -358,8 +389,13 @@ if(BUILD_TESTING)
   target_include_directories(dw4_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_achievements_tests PRIVATE dw4_engine)
   add_test(NAME achievements COMMAND dw4_achievements_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/achievements.json")
+  # What the menus and the notices show of them (hidden and online entries, the totals, many unlocks at once).
+  add_executable(dw4_achievement_view_tests tests/achievement_view_tests.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
+  target_include_directories(dw4_achievement_view_tests PRIVATE src/game)
+  target_link_libraries(dw4_achievement_view_tests PRIVATE dw4_engine)
+  add_test(NAME achievement_view COMMAND dw4_achievement_view_tests)
   # The online account's achievements (docs/SEAMLESS.md 11) against a fake request queue.
-  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievements.cpp)
+  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
   target_include_directories(dw4_online_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_online_achievements_tests PRIVATE dw4_online)
   add_test(NAME online_achievements COMMAND dw4_online_achievements_tests)
@@ -461,12 +497,12 @@ if(DW4_BUILD_APP)
     ${imgui_src_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
   target_include_directories(imgui PUBLIC ${imgui_src_SOURCE_DIR} ${imgui_src_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
-  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
+  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/gl_reset.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/stream_geometry.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
-    src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
+    src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   # Release tags use the server package number, not the game's network version.
   # (Three parts, or four for a fix of a release's server alone: docs/RELEASE.md.)
@@ -584,6 +620,12 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    # The AFK mark's clock (idle_tracker.hpp): what counts as input, from made-up SDL events and controller
+    # states (no device, no window), its dead zone against gamepad_input's.
+    add_executable(dw4_idle_tracker_tests tests/idle_tracker_tests.cpp src/game/idle_tracker.cpp src/game/controls.cpp
+      src/game/settings.cpp src/game/graphics_options.cpp)
+    target_link_libraries(dw4_idle_tracker_tests PRIVATE dw4_core SDL3::SDL3)
+    add_test(NAME idle_tracker COMMAND dw4_idle_tracker_tests)
     # The PAL import's host side (pal_import_job.cpp, docs/L10N_PS2.md 8): a UTF-8 path with an umlaut opens
     # through SDL, a folder is named, the outcome's sentence (no disc needed).
     add_executable(dw4_pal_import_job_tests tests/pal_import_job_tests.cpp src/game/pal_import_job.cpp)
@@ -691,15 +733,20 @@ if(DW4_BUILD_APP)
     # decoder against DirectXTex's decode of every mode and partition, BC1 /
     # BC3, mip chains, the file choice per quality, the loader, the
     # streaming thread (scan, read-ahead, requests, reconfiguration), the
-    # memory budget's evictions and the options' settings.ini round trip.
+    # memory budget's evictions, the options' settings.ini round trip and the
+    # log's graphics line.
     add_executable(dw4_graphics_tests tests/graphics_tests.cpp src/game/texture_stream.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp
-      src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
+      src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/stream_geometry.cpp src/game/controls.cpp)
     target_include_directories(dw4_graphics_tests PRIVATE ${stb_src_SOURCE_DIR})
     target_link_libraries(dw4_graphics_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
-    foreach(part manifest dds codec mips choice loader budget options)
+    foreach(part manifest dds codec mips choice loader budget options facts pack)
       add_test(NAME graphics_${part} COMMAND dw4_graphics_tests ${part})
     endforeach()
     add_test(NAME graphics_stream COMMAND dw4_graphics_tests stream "${DW4_TEST_DATA}")
+    # The guard of a graphics driver's reset (src/game/gl_reset.hpp) with a
+    # made-up driver and clock.
+    add_executable(dw4_gl_reset_tests tests/gl_reset_tests.cpp src/game/gl_reset.cpp)
+    add_test(NAME gl_reset COMMAND dw4_gl_reset_tests)
     # The run's save store: store choice, migration, imports, online session card.
     add_executable(dw4_save_store_tests tests/save_store_tests.cpp src/game/save_store.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
     target_link_libraries(dw4_save_store_tests PRIVATE dw4_core SDL3::SDL3)

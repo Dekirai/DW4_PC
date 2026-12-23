@@ -149,8 +149,7 @@ void api_calls() {
     check(!parse_rooms(answer(200, "{}")), "no list");
 
     const auto view = parse_room_view(answer(200, room_state_json("ABCD12", "Kim's room", "lee", false, 4)));
-    check(view && view->room.code == "ABCD12" && view->settings.camera_mode == 1 && view->settings.light_mode == 0 && view->settings.fast_loading,
-          "room view");
+    check(view && view->room.code == "ABCD12" && view->settings.camera_mode == 1 && view->settings.light_mode == 0, "room view");
     check(view->members.size() == 2 && view->members[0].name == "kim" && view->members[0].owner && view->members[1].slot == 1 &&
               view->members[1].instance == 12u,
           "members sorted by room slot");
@@ -564,7 +563,7 @@ void world(const std::filesystem::path& root) {
     h.pass();
     auto ready = h.lobby->take_ready();
     check(ready && ready->entry.ticket == "WT-1" && ready->token == "TOKEN-KIM" && ready->account == "kim" && ready->relay_port == 54211 &&
-              ready->entry.prefs.settings.camera_mode == 1 && ready->entry.prefs.settings.fast_loading && ready->entry.box == 1,
+              ready->entry.prefs.settings.camera_mode == 1 && ready->entry.box == 1,
           "the ready world entry");
     {
         const auto& body = std::find_if(h.queue->sent.rbegin(), h.queue->sent.rend(), [](const auto& s) { return s.first.path == "/world/enter"; })->first.body;

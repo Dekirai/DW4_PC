@@ -287,7 +287,9 @@ std::vector<TeamMark> team_marks(std::span<const OverheadLabel> labels, int own_
     std::vector<TeamMark> marks;
     for (const auto& label : labels) {
         if (marks.size() >= kMostMarks) break;
-        if (label.own) continue;
+        // (A figure with a window open has no tag and no mark, also while it
+        // stands here for its AFK mark alone.)
+        if (label.own || label.mark_only) continue;
         if (lobby) {
             // (The lobby is this member's own; the others are figures in it.)
             if (label.slot >= 0 || !(label.relation & 2)) continue;

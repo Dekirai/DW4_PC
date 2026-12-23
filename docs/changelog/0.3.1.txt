@@ -1,5 +1,12 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.1
 
+This update is for the game only: the server stays as it is. Online and on LAN you can play with friends who
+still have 0.3.0. Everything new here can be switched off in F1.
+
+* Fast travel in the lobby: tap D-pad Down to open a list of the keepers, shops, gates and quest givers of all
+  three areas, and you are there. In local co-op everybody travels along.
+* Online, the list has one more page, Players: it brings you to party members and friends in the lobby. Fast
+  travel is not available in LAN games.
 * See your weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its
   name. In the Device Folder, at the Weapon Slot and its list (also in the Digi-Lab), in the bank, when you sell,
   in the weapon shop and the junk shop, at the Appraisal Keeper, for a weapon upgrade and for what a loot box
@@ -7,3 +14,10 @@ Changelog (dd.mm.yyyy) - DW4_PC 0.3.1
 * F1 > Display > Weapon preview (Display in the controller menu): Weapon shows it alone, In hand shows your
   Digimon with it, Off shows no panel. It is only your own picture; other players see nothing of it.
 * An unidentified weapon stays a secret until it is appraised.
+* A charge bar beside your portrait shows how far a held attack is charged.
+* After you switch weapons, a small window shows your weapons and their Mod pockets for a moment.
+* New icons in the status window, the shops and the keepers' windows: one for each stat, for BITS and for the
+  type of a weapon.
+* Your own value now stands next to an item's requirement, in orange when it is too low.
+* Online, arrows at the edge of the picture point to team mates outside of it.
+* New in F1 > Settings (General in the controller menu): Open fast travel does the same as the button.

@@ -294,6 +294,40 @@ void needs_rule(Rig& rig) {
     check(!equipment_needs(engine, 0, chip) && !equipment_needs(engine, -1, {}) && !equipment_needs(engine, 4, {}), "a chip and a slot that is none: nothing");
 }
 
+// A guest whom the level sync lowers: items ask for the own level and skill,
+// so the own value stands there, never the one the fight is played at.
+void needs_lowered(Rig& rig) {
+    auto& engine = *rig.engine;
+    const auto* db = engine.get<DatabaseManager>();
+    auto& player = rig.player();
+    const auto stats = player.stats;
+    int asked = 0, differs = 0, other = 0, own = 0, above_cap = 0;
+    for (int type = 0; type < 3; ++type) {
+        ItemDevice device;
+        device.type = type;
+        const char* table = device_table(device);
+        for (device.record = 0; device.record < db->rows(table); ++device.record)
+            for (const int level : {33, 60, 300}) {
+                player.stats = stats;
+                player.stats.level = level;
+                for (std::size_t k = 0; k < player.stats.skill.size(); ++k) player.stats.skill[k] = level * 10 + int(k) * 37;
+                const auto before = equipment_needs(engine, 0, device);
+                player.stats.level_cap = 33;
+                player.stats.grade_cap = 2;
+                const auto needs = equipment_needs(engine, 0, device);
+                ++asked;
+                differs += needs && needs->met != subwnd::meets_equipment_requirements(engine, player, device);
+                other += before.has_value() != needs.has_value() || (needs && (needs->have != before->have || needs->need != before->need || needs->met != before->met));
+                if (!needs || !player.stats.lowered()) continue;
+                own += needs->have == (type == 0 ? player.stats.skill[std::size_t(needs->skill)] : level);
+                if (type != 0) above_cap += needs->met && needs->need > player.stats.fight_level();
+            }
+    }
+    player.stats = stats;
+    check(differs == 0 && other == 0, "a lowered guest: the same needs as at home, and the simulation agrees (" + std::to_string(asked) + " asked)");
+    check(own > 600 && above_cap > 0, "the own level and skill stand there, also over the level the fight is played at (" + std::to_string(own) + ", " + std::to_string(above_cap) + ")");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -312,6 +346,7 @@ int main(int argc, char** argv) {
             weapon_table(rig);
             label_room(rig);
             needs_rule(rig);
+            needs_lowered(rig);
         }
     } catch (const std::exception& e) {
         check(false, std::string("stopped: ") + e.what());

@@ -148,10 +148,12 @@ std::optional<float> player_pose_top(const engine::Engine& engine, std::string_v
 // Release 0.2.6 (owner decision 19.12): online, a member in a GameSystem slot
 // of the own instance as the session knows it: its account name (empty: not
 // heard yet) and its relation flags (MEMBER_INFO: 1 friend, 2 party, 4 staff
-// tag), as chat, the party page and the player card name it.
+// tag), as chat, the party page and the player card name it. Release 0.3.0:
+// whether it is away (Session::member_away).
 struct SlotMember {
     std::string name;
     std::uint8_t relation{};
+    bool away{};
 };
 // Seamless co-op notices for this machine's member (presentation only,
 // SEAMLESS.md 4.1 and 5.2; empty unless the instance has two or more
@@ -176,13 +178,16 @@ std::string join_names(const std::vector<std::string>& names);
 enum class LabelMode { automatic, all, off };
 LabelMode parse_label_mode(std::string_view text); // "auto", "all", "off"
 const char* label_mode_name(LabelMode mode);
-// Which tags show: settings.ini [hud] overhead_labels and own_label, and
+// Which tags show: settings.ini [hud] overhead_labels and own_label,
 // whether the engine's online rules are on (an online session, the solo
-// instance included).
+// instance included), and whether this machine's member has a window open
+// (OverheadLabels::window_open: no tag shows over it, tag_shown; whoever
+// draws or traces the labels sets it).
 struct LabelRule {
     LabelMode mode = LabelMode::automatic;
     bool own = true; // also over this machine's own player
     bool online = false;
+    bool window = false;
 };
 // `mode` is overhead_labels' text, `own` own_label. "others", a mode of its
 // own until 0.2.10 (not over this machine's player), is auto without the own
@@ -198,6 +203,10 @@ LabelRule parse_label_rule(std::string_view mode, bool own = true);
 // the own tag auto has nothing to leave out either: each tag left is another
 // player's.
 bool label_visible(const LabelRule& rule, bool own, int players);
+
+// "Lv 33"; "Lv 33 (300)" for a player the level sync lowers: the level they
+// play at and their own (`own_level`; 0: `level` is their own).
+std::string level_label(int level, int own_level);
 
 struct OverheadLabel {
     std::uint64_t key{};  // local slot 0..3, remote players 0x100 + their id, capsules 0x80 + slot
@@ -215,6 +224,7 @@ struct OverheadLabel {
     engine::Vec3f feet{}; // the model's position
     std::string name;     // ASCII
     int level{}, hp{}, max_hp{}, mp{}, max_mp{};
+    int own_level{};      // lowered by the level sync: the own level behind `level` (0: not lowered)
     // Seamless co-op: a line above the tag for the other members while this
     // member is in its own window or scene ("Kim is in the menu",
     // docs/SEAMLESS.md 5.3); empty otherwise.
@@ -223,12 +233,28 @@ struct OverheadLabel {
     // 1 friend, 2 party, 4 staff tag): the name's colour (party green, friend
     // blue, staff gold, else white).
     std::uint8_t relation{};
+    // Release 0.3.0, the AFK mark: the player gave no input for five minutes
+    // (the own one by IdleTracker, a slot's by SlotMember, a remote one by
+    // RemotePlayer), and a label that carries the mark alone: a remote player
+    // that is away with a window open (busy: no tag).
+    bool away{};
+    bool mark_only{};
 };
+// Whether a label's tag shows on this machine: label_visible, HP left (or a
+// capsule), no window open here (rule.window) and not `mark_only`.
+bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players);
+// Whether the animated "zzZ" shows over a label, with its tag or without:
+// online only, the player away, alive, not a capsule. Off with the name tags
+// (LabelMode::off), but not with "My own name tag" off. A window open on this
+// machine hides the others' (it would lie over the window), not the own one:
+// many leave with the menu open.
+bool mark_shown(const LabelRule& rule, const OverheadLabel& label);
 
 // A slot's tag name and colour: online (`members` given) the member's account
 // name and relation once its name is known, else the save's player name
 // (`save_name`, ASCII; "Player N" when empty) without a relation; offline
-// couch co-op and LAN (no `members`) always the save's name.
+// couch co-op and LAN (no `members`) always the save's name. The member's
+// `away` too, whether its name is known or not (none offline and on LAN).
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members);
 // The own tag's name: online the own account name (`account`), as everybody
 // else sees it, else (`account` empty: offline couch co-op and LAN) the
@@ -245,6 +271,14 @@ std::array<float, 3> label_name_colour(const OverheadLabel& label);
 std::array<float, 3> label_slot_colour(int slot);
 std::array<float, 3> label_hp_colour(float ratio);
 
+// What the layout keeps from one picture to the next, so that tags of players
+// who stand about level neither keep changing places nor keep jumping onto
+// each other and off again: a figure at rest sways, and so does its tag.
+struct LabelStacking {
+    std::vector<std::uint64_t> order;                          // the label keys in the order they were placed
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs; // two label keys (the smaller first) that stacked
+};
+
 class OverheadLabels {
 public:
     // A remote player's last presence (seamless co-op): only one in the
@@ -257,6 +291,7 @@ public:
         int level{}, hp{}, max_hp{}, mp{}, max_mp{};
         bool busy{}; // a status / shop window is open: counted, but no tag
         std::uint8_t relation{}; // round I1a: 1 friend, 2 party, 4 staff tag (the name's colour)
+        bool away{}; // release 0.3.0: the AFK mark; with `busy` a label of the mark alone (mark_only)
     };
     void set_remote_players(std::vector<RemotePlayer> players) { remote_ = std::move(players); }
     const std::vector<RemotePlayer>& remote_players() const { return remote_; }
@@ -268,13 +303,19 @@ public:
     // empty offline and on LAN.
     void set_own_name(std::string account) { own_name_ = std::move(account); }
     const std::string& own_name() const { return own_name_; }
+    // Online: this machine's player is away (IdleTracker, not the relay's
+    // word); false offline and on LAN.
+    void set_own_away(bool away) { own_away_ = away; }
+    bool own_away() const { return own_away_; }
 
     // After the simulation advanced (once per presented update): the
     // labels at the step's state become current, the last ones previous.
     // `own_slot`: this machine's GameSystem slot.
     void capture(engine::Engine& engine, int own_slot);
     // The same from labels already made: `local` (this engine's players,
-    // `local_players` of them joined) and the remote players in `stage`.
+    // `local_players` of them joined) and the remote players in `stage`. The
+    // own label's `away` is own_away(), a remote player's its own; one that is
+    // busy has a label only while it is away (mark_only).
     void capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage);
     void reset();
     // A label's occlusion eased towards `hidden` (an eighth of the way per
@@ -283,6 +324,8 @@ public:
     // label starts as it is).
     static constexpr int kHideAfterFrames = 12;
     float ease_occlusion(std::uint64_t key, bool hidden);
+    // The drawn pictures' stacking (draw_overhead_labels); reset() forgets it.
+    LabelStacking& stacking() { return stacking_; }
     // The labels between the previous and the current capture (alpha 0..1,
     // the renderer's smooth motion blend; a label that jumped far, appeared
     // or vanished is drawn where it is now).
@@ -297,7 +340,8 @@ public:
     // hides nothing (its tag carries a note instead), this machine's member's
     // own does (its screen shows the window). `windows` false leaves the
     // status and shop windows out (the ghost figures: a member in a window
-    // still stands there); window_open() is that part alone.
+    // still stands there; the AFK mark, with LabelRule::window for the tags);
+    // window_open() is that part alone.
     static bool hidden(engine::Engine& engine, bool windows = true);
     static bool window_open(engine::Engine& engine);
 
@@ -320,14 +364,31 @@ private:
     std::vector<RemotePlayer> remote_;
     std::optional<std::array<SlotMember, 4>> slot_members_;
     std::string own_name_;
+    bool own_away_{};
     struct Occlusion {
         std::uint64_t key{};
         float value{};        // eased: 0 seen .. 1 hidden
         int hidden_frames{};  // hidden probes in a row (at most kHideAfterFrames)
     };
     std::vector<Occlusion> occlusion_; // per label key
+    LabelStacking stacking_;
     int players_{};
 };
+
+// The AFK mark's picture: "z", "z", "Z", each larger than the one before,
+// rising to the right one after the other and fading out, over again every
+// kAwayPeriod seconds. A letter's centre from the bottom centre of the mark's
+// box (y negative: up), its text size and opacity, in the units of a tag of
+// scale 1 (the name's text is 17). The letters stay inside the box at any
+// time, half their size on every side; at least one is readable (alpha 0.5 or
+// more) at any time, all three for a second of every period.
+struct AwayLetter {
+    char letter = 'z';
+    float x{}, y{}, size{}, alpha{};
+};
+inline constexpr float kAwayMarkWidth = 50.0f, kAwayMarkHeight = 36.0f;
+inline constexpr double kAwayPeriod = 3.0;
+std::array<AwayLetter, 3> away_letters(double seconds);
 
 // The name tags' layout (draw_overhead_labels draws it): each label's box
 // (ImGui units) after the overlap pass, in `labels` order; `shown` false
@@ -335,18 +396,30 @@ private:
 // opacity is the distance fade, times 0.35 for a hidden player (eased by
 // `occlusion`).
 struct LabelBox {
-    bool shown{};
+    bool shown{};                      // the tag, the AFK mark or both
     float x{}, y{}, width{}, height{}; // top left corner and size
     float anchor_x{}, anchor_y{};      // the head point on the screen
     float alpha{};
+    // Release 0.3.0: whether the box holds the tag (tag_shown) and the AFK
+    // mark (mark_shown). The mark takes the box's top `mark_height`, centred;
+    // the tag stands below it where it stands without the mark. Alone the
+    // mark stands right above the head.
+    bool tag{};
+    float mark_height{}; // 0: no mark
 };
-// `size` gives a label's box size (its bars and texts). Overlapping labels
-// stack: the nearer one keeps its place, the farther one moves up. Online the
-// own tag is the one that gives way whatever the distances say, so the others
-// stand exactly where they would without it (a player beside the own Digimon
-// is now nearer, now farther, and the two tags would keep changing places).
+// `size` gives a label's box size (its bars and texts), asked only for a
+// label whose tag shows; `mark` is the AFK mark's size, added on top of the
+// labels that carry it, so no tag lies over another player's mark. Overlapping
+// labels stack, the own one like everybody's: the one whose head stands lower
+// on the screen (the camera looks down: as a rule the nearer player's) keeps
+// its place, the other moves up. With `stacking` (read and written) two of
+// them change places only once the upper one's head is the lower by more than
+// kStackHold of a label's height, and a stacked pair comes apart sideways only
+// once its boxes are that far clear of each other.
+inline constexpr float kStackHold = 0.3f;
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
-                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size);
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
+                                             std::pair<float, float> mark = {}, LabelStacking* stacking = nullptr);
 
 } // namespace dw4::game
 
@@ -361,9 +434,10 @@ namespace dw4::game {
 // up above each other (layout_overhead_labels), an occluded one is faint, a
 // name has label_name_colour's, a local player's carries the colour of its
 // HUD ring (1 red, 2 blue, 3 yellow, 4 green). `font`: the tags' font (null:
-// ImGui's current one).
+// ImGui's current one). `seconds`: the clock of the AFK marks' animation
+// (away_letters), any steady one. `stacking`: OverheadLabels::stacking.
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
-                          int players, float scale, bool numbers, ImFont* font = nullptr);
+                          int players, float scale, bool numbers, ImFont* font = nullptr, double seconds = 0.0, LabelStacking* stacking = nullptr);
 // The tags' own pieces, for what is drawn in their manner (the arrows to
 // team mates): text with a dark outline, and a bar.
 void draw_label_text(ImDrawList* list, ImFont* font, float size, float x, float y, std::array<float, 3> fill, float alpha, const char* text);

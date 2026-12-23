@@ -1,0 +1,83 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
+
+The game's own version is 0.55.0. This update is required for online play (protocol 59): older versions get
+"Update required". A LAN game needs 0.3.0 on every device (LAN version 50).
+
+* Level sync: online, a guest far above the host's level now fights at the host's level plus 10%. With a host
+  of level 30 that is level 33. You are never lowered below level 28 on Hard or level 60 on Very Hard. Nobody
+  is raised, and the host keeps their full strength. LAN and local co-op have no such rule.
+* Only your strength in the fight changes, and only while you are a guest. Your own level, items and skills
+  stay as they are, and EXP counts for you as always. How good finds are and how many Bits a pickup gives follow
+  the level player 1 plays at. A defeat costs only what it costs at the level you play at. The HUD and the name
+  tags show both levels.
+* For every guest, +values, Mods, X-Data boosts and better Cores and Boards count only up to about the host's
+  level. The game tells you when one of yours counts less. One hit of a lowered guest takes at most 60% of an
+  enemy's full HP.
+* Server events can now give coloured weapons, Cores and Boards on Normal, Hard and Very Hard, each colour with
+  its own chance. In most events the better colours depend on the level player 1 plays at: green from 30,
+  yellow from 100, orange from 500, purple from 999. An event never makes a find worse.
+* Events can also add Mods to weapons and Cores, raise X-Data pickups and quest rewards, and give more EXP for
+  every further player in the same stage, up to 1000% in all.
+* During an event the bosses of the story, the dungeons and the fields can drop an extra coloured weapon for
+  each player, once in each visit. The weapons lie on the ground for everyone in the stage.
+* Events can be limited to some of the four areas and can repeat every day, every week or every two weeks. A
+  notice in the field names what applies. The website's home page shows the event that runs or comes next, and
+  Discord posts when one starts and ends.
+* Raising a value with X-Data has new prices. The price depends only on how often you have raised that value:
+  the first points cost 1 X-Data each, and every 5 boosts add 1 (for HP and MP every 25), up to 400 as before.
+  Most points cost much less than before.
+* Buy one point, ten, or as many as you can pay for, up to 100 at once. All your boosts stay and count, those
+  from Plugs too. The new prices apply everywhere: alone, in local co-op, on LAN and online. A save state from
+  an older version keeps the old prices until the next stage load.
+* 46 new achievements, 117 in all: signature and coloured weapons, weapon fusion, loot boxes, skills, crowned
+  enemies, long goals for bosses and enemies, and more. What you already did counts at once where the game kept
+  count. Two of the 46 stay hidden until you have them.
+* Twelve of the new ones belong to your online account: daily and weekly quests, friends, trades, following
+  your party, bosses in someone else's game or in a group of four, and server events.
+* Unstoppable now asks for level 300 instead of 500. Maximum Power (level 999) is gone for everybody, because
+  it was practically out of reach. Whoever had it no longer has its 100 points online.
+* Achievements you had already earned online are added the next time you play. Your achievement points rise
+  once because of that, so places on the leaderboard can change.
+* On the website, the Achievements page marks new ones and shows how far your counters are. Your profile lists
+  the five goals you are nearest to. When many achievements unlock at once, the game shows one notice instead
+  of a long row, and its lists write large numbers with separators.
+* Story bosses count every time you defeat them, not only the first time in a story. This also goes for the
+  weekly quest Defeat bosses.
+* Online, every stage now loads fast for everybody. The Fast loading switch in the Online settings is gone.
+  Changing Loading or a preset in F1 while you are online no longer puts you out of step with the others. The
+  choice is saved for offline play, and F1's preset row always shows your own choice.
+* Your own name tag shows again online, with your account name, even while you are alone. Turn it off with My
+  own name tag (Settings in F1, General in the controller menu). This replaces the choice Other players of Name
+  tags. If you had chosen it, the game carries your setting over.
+* Name tags of players who stand close together stack more calmly and no longer jump back and forth.
+* An animated "zzZ" over the name tag marks a player who has given no input for five minutes, until the first
+  input. It is only a sign for the others: nobody is removed for being away.
+* The minimap no longer covers a boss's HP bar in 4:3. It goes away during talks and scenes, and it stays on
+  when you are defeated while a partner fights on.
+* When Windows resets the graphics driver, the game makes its graphics again and goes on where you were. If
+  that does not work, it saves your settings, achievements and online character and closes with a message. This
+  does not prevent such a reset, and some drivers close the game before it can do any of this.
+* If that happens while you wait in the LAN lobby, the game does the same there, so the session can go on.
+* After two starts in a row that did not end normally, the game offers to start with safer graphics. Enter or
+  Esc starts it as before. The game log and the crash log now name your graphics card, its driver and your
+  graphics settings, which helps with bug reports.
+* With the frame limit off, the game holds at 360 pictures per second or twice your display's rate, whichever
+  is more. A minimised window no longer draws the scene.
+* Fixed: one of Blossomon's roots was drawn in the wrong place.
+* Rewards from Discord and from quests are announced in one plain sentence with the amounts.
+* If the connection drops while your online character is being saved and a reward arrives right after, the game
+  recognises its own save and goes on. It no longer reports a save from another PC.
+* Fixed: when a join failed during a server event, the next player who wanted to join that stage could end up
+  alone in a stage of their own.
+* Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
+  stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
+* Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
+  is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or
+  update by hand once.
+* Trades on the website refuse signature weapons, start weapons and unidentified weapons, as the game itself
+  does.
+* Item drops are not shuffled online for now, even when the host's randomizer has them on. Its other settings
+  still count.
+* Administrators can use /spawn to bring up to five monsters of the current field or dungeon into play for
+  everybody there. They give EXP, but no items, Bits or X-Data, and count for no quest or achievement.
+* An administrator who hosts other players no longer ends their game with /tp.

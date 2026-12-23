@@ -99,6 +99,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dw4::game::online {
@@ -135,7 +136,8 @@ struct Character {
     CharacterRecord record{};
     std::int64_t play_seconds = 0;
     bool flagged = false;
-    int reward_base = 0; // earliest retained revision followed only by Discord credits, 0 if none
+    int reward_base = 0; // earliest retained revision followed only by reward credits, 0 if none
+    std::string reward_base_digest; // record_digest of the save a game wrote as reward_base, "" if none did or the server does not say
 };
 
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
@@ -364,6 +366,9 @@ public:
     std::string status_text() const;
     // Messages for the player (toasts), oldest first.
     std::vector<std::string> take_notices();
+    // Achievements the server added with the uploads since the last call for
+    // what the character already held before they existed (online/achievement_api.hpp).
+    int take_caught_up() { return std::exchange(caught_up_, 0); }
 
     static const char* why_name(Why why);
 
@@ -440,6 +445,7 @@ private:
     bool test_unknown_sent_ = false;
     std::string last_problem_;
     std::vector<std::string> notices_;
+    int caught_up_ = 0;
 };
 
 } // namespace dw4::game::online

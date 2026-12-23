@@ -4,6 +4,7 @@
 // it through menu_ops.hpp or F1Actions: the same code as the PC's F1 menu.
 #include "console_internal.hpp"
 
+#include "achievement_view.hpp"
 #include "achievements.hpp"
 #include "app_paths.hpp"
 #include "cloud_backup_panel.hpp"
@@ -30,7 +31,6 @@
 #include <imgui.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -466,7 +466,7 @@ void general_root(Builder& b) {
                              modern ? "Modernized: widescreen, smooth motion, 4x anti-aliasing, a texture pack's 4x textures, 16x anisotropic filtering, "
                                       "a 4x shadow map, straight to the title and fast loading. Anti-aliasing and the intro apply at the next start."
                                     : "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load "
-                                      "times and the original balance.",
+                                      "times, the original EXP and damage rates, and the randomizer off.",
                              {"Apply", "Cancel"}, {[&a, modern] { a.apply_preset(modern); }, {}}, 1);
             if (!modern && a.preset_notes)
                 for (auto line : a.preset_notes()) {
@@ -487,17 +487,21 @@ void general_root(Builder& b) {
         };
     }
     b.more("general.preset_info", "About the presets",
-           "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load times and the original "
-           "balance. Modernized: widescreen, smooth motion, anti-aliasing, a texture pack's 4x textures, sharper filtering and shadows, straight to the "
-           "title, fast loading.");
+           "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load times, the original "
+           "EXP and damage rates, and the randomizer off. Modernized: widescreen, smooth motion, anti-aliasing, a texture pack's 4x textures, "
+           "sharper filtering and shadows, straight to the title, fast loading.");
     if (a.preset_notes)
         for (const auto& line : a.preset_notes()) b.info(line.text, InfoTone::warn);
     {
         const bool fast = a.loading_fast ? a.loading_fast() : settings.fast_loading;
         Row& r = b.choice("general.loading", "Loading", {menu::kLoadingNames[0], menu::kLoadingNames[1]}, fast ? 1 : 0,
                           [&a](int i) { a.set_loading(i == 1); });
-        r.badge = "Next stage";
-        r.desc = fast ? "A stage change skips the GameCube's disc reads and loading waits." : "A stage change takes as long as on the GameCube.";
+        // (An online world always loads fast, engine::online_cheats: the choice is saved for offline play, as a preset's.)
+        const bool world = a.online_room && a.online_room();
+        if (!world) r.badge = "Next stage";
+        r.desc = world  ? "Online always loads fast; this choice is for offline play."
+                 : fast ? "A stage change skips the GameCube's disc reads and loading waits."
+                        : "A stage change takes as long as on the GameCube.";
         if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
     }
     b.section("Sound");
@@ -1104,14 +1108,6 @@ void cheats_player(Builder& b, int slot) {
 
 // ---------------------------------------------------------------- Achievements
 
-std::string day(std::int64_t unix_seconds) {
-    const std::chrono::sys_days days = std::chrono::floor<std::chrono::days>(std::chrono::sys_seconds(std::chrono::seconds(unix_seconds)));
-    const std::chrono::year_month_day date(days);
-    char text[16];
-    std::snprintf(text, sizeof text, "%04d-%02u-%02u", int(date.year()), unsigned(date.month()), unsigned(date.day()));
-    return text;
-}
-
 void achievements_root(Builder& b) {
     auto& a = b.a;
     HostView& view = b.view;
@@ -1119,24 +1115,20 @@ void achievements_root(Builder& b) {
     b.toggle("achievements.popups", "Unlock notices", view.settings.achievement_popups,
              [&view](bool on) { ops::set_achievement_popups(host_ops(view), on); });
     if (!a.achievements) return;
-    const auto list = achievement_list();
     const auto& profile = a.achievements->profile();
-    b.info(std::to_string(profile.unlocked.size()) + " of " + std::to_string(list.size()) + " unlocked - play time " + (a.play_time ? a.play_time() : ""),
+    const auto all = achievement_count(profile);
+    b.info(std::to_string(all.done) + " of " + std::to_string(all.total) + " unlocked - play time " + (a.play_time ? a.play_time() : ""),
            InfoTone::normal);
     if (a.achievement_notes) b.infos_of(a.achievement_notes());
     b.more("achievements.about", "About achievements",
            std::string("Offline achievements stay on ") + kThisMachine +
-               ". Cheats, rebalancing and a save state loaded in the running stage pause them; runs with the randomizer count separately.");
+               ". Cheats, rebalancing and a save state loaded in the running stage pause them; runs with the randomizer count separately. " +
+               std::string(kOnlineAchievementAbout));
     for (int category = 0; category <= int(AchievementCategory::multiplayer); ++category) {
         const auto cat = AchievementCategory(category);
-        std::size_t total = 0, done = 0;
-        for (const auto& def : list)
-            if (def.category == cat) {
-                ++total;
-                done += profile.unlocked.count(def.id) ? 1 : 0;
-            }
+        const auto count = achievement_count(profile, cat);
         b.link("achievements.cat." + std::to_string(category), achievement_category_name(cat), "cat." + std::to_string(category),
-               std::to_string(done) + " / " + std::to_string(total));
+               std::to_string(count.done) + " / " + std::to_string(count.total));
     }
 }
 
@@ -1146,24 +1138,14 @@ void achievements_category(Builder& b, int category) {
         b.page.valid = false;
         return;
     }
-    const auto& profile = a.achievements->profile();
-    for (const auto& def : achievement_list()) {
-        if (def.category != AchievementCategory(category)) continue;
-        Row& r = b.add(RowKind::entry, std::string("achievements.") + def.id, def.title);
-        r.desc = def.description;
-        const auto found = profile.unlocked.find(def.id);
-        if (found != profile.unlocked.end()) {
-            r.right = day(found->second);
-            r.right_tone = InfoTone::ok;
-        } else if (def.stat && def.goal > 0) {
-            const auto value = std::min<std::int64_t>(profile.stat(def.stat), def.goal);
-            r.progress = float(value) / float(def.goal);
-            r.right = std::to_string(value) + " / " + std::to_string(def.goal);
-        } else {
-            r.right = "-";
-        }
-        if (const auto random = profile.unlocked_randomizer.find(def.id); random != profile.unlocked_randomizer.end())
-            r.extra.push_back({InfoTone::dim, "Randomizer: " + day(random->second)});
+    for (const auto& line : achievement_lines(a.achievements->profile(), AchievementCategory(category))) {
+        Row& r = b.add(RowKind::entry, std::string("achievements.") + line.id, line.title);
+        r.desc = line.text;
+        r.right = line.right;
+        r.right_tone = line.unlocked ? InfoTone::ok : InfoTone::dim;
+        r.progress = line.progress;
+        r.dimmed = line.online;
+        if (!line.randomizer.empty()) r.extra.push_back({InfoTone::dim, "Randomizer: " + line.randomizer});
     }
 }
 
@@ -1491,7 +1473,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
             s.set_visibility = online::api::visibility_index(prefs->default_visibility);
             s.set_camera = prefs->settings.camera_mode;
             s.set_light = prefs->settings.light_mode;
-            s.set_fast = prefs->settings.fast_loading;
             s.rand_seed = int(prefs->settings.rand_seed);
             s.rand_enemies = prefs->settings.rand_enemies;
             s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
@@ -1506,7 +1487,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
     b.choice("online.settings.camera", "Camera", {camera_mode_name(0), camera_mode_name(1)}, std::clamp(s.set_camera, 0, 1),
              [&s](int i) { s.set_camera = i; });
     b.choice("online.settings.light", "Light", {light_mode_name(0), light_mode_name(1)}, std::clamp(s.set_light, 0, 1), [&s](int i) { s.set_light = i; });
-    b.toggle("online.settings.fast", "Fast loading", s.set_fast, [&s](bool on) { s.set_fast = on; });
     b.section("Randomizer (in the instances you host)");
     Row& seed = b.add(RowKind::number, "online.settings.seed", "Seed (0: off)");
     seed.text = std::to_string(std::max(0, s.rand_seed));
@@ -1520,13 +1500,13 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
              [&s](int i) { s.rand_zones = i; });
     b.info(kLootShuffleNote);
     b.info("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty is your "
-           "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing.");
+           "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing, and every "
+           "stage loads fast.");
     b.action("online.settings.save", "Save", [&lobby, &s] {
          online::api::OnlinePrefs prefs;
          prefs.default_visibility = online::api::visibility_key(s.set_visibility);
          prefs.settings.camera_mode = s.set_camera;
          prefs.settings.light_mode = s.set_light;
-         prefs.settings.fast_loading = s.set_fast;
          prefs.settings.rand_seed = std::uint32_t(std::max(0, s.rand_seed));
          prefs.settings.rand_enemies = s.rand_enemies;
          prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;

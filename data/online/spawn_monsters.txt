@@ -1,0 +1,28 @@
+# The monsters of the staff command /spawn: index, model, name (the rest of the line).
+# The index is the wire value (staff op 18, its argument a, and the bit of the list's answer): within a protocol no line
+# is moved, inserted or removed.
+# One list, two languages: the engine compiles in the models (kSpawnModels, include/dw4/engine/online.hpp), the server
+# the names and the models (DW4Online.Domain/Gm/SpawnMonsters.cs). A test on each side compares its own list with this file.
+# They are the 21 ordinary families of the enemy shuffle (src/engine/randomizer.cpp), without bosses. The game has no
+# table of enemy names; the names are written by hand.
+0 e_nume Numemon
+1 e_goburi Goburimon
+2 e_ogre Ogremon
+3 e_scum Sukamon
+4 e_cockatri Kokatorimon
+5 e_mecha1 Mecha Rogue 01
+6 e_mummy Mummymon
+7 e_minotaru Minotarumon
+8 e_pharaoh Pharaohmon
+9 e_mecha2 Mecha Rogue 02
+10 e_tyrano Tyrannomon
+11 e_otama Otamamon
+12 e_geko Gekomon
+13 e_mecha3 Mecha Rogue 03
+14 e_maridevi MarineDevimon
+15 e_torta Tortomon
+16 e_mecha4 Mecha Rogue 04
+17 e_infermo Infermon
+18 e_megadra Megadramon
+19 e_rare Raremon
+20 e_mecha5 Mecha Rogue 05

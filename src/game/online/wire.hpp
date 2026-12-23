@@ -265,8 +265,14 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 // operation of 22 bytes (the GM tools, step GM3a; the designs' "23" miscounts
 // the fields: 4 + 1 + 1 + 4 * 4). JOIN gains u8 spawn after
 // the entrance point with the join teleport lane.
-enum class EventKind : std::uint8_t { join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, test = 0xF0 };
+// 10 (protocol 59): LEVEL_CAP, the level sync's order for the whole stage
+// group (no slot of its own): cap u16 | grade u16 | exempt slot u8 (0xFF:
+// none) | flags u8 (engine::GuestLevel; "none" is 0, 0, 0xFF, 0).
+enum class EventKind : std::uint8_t {
+    join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, level_cap = 10, test = 0xF0
+};
 inline constexpr std::size_t kStaffEventBytes = 22;
+inline constexpr std::size_t kGuestLevelBytes = 6;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
 // stage group (argument = hook | value << 8; a relay without World:TestHooks
 // ignores it).
@@ -322,11 +328,12 @@ inline constexpr std::uint8_t known = joinable | membership_safe | boss_lock | l
 
 // The settings block of protocol 49 (11 bytes: BARRIER's own, BARRIER_OK's
 // and INSTANCE_INFO's): difficulty u8 (0-2) | camera u8 (0-1) | light u8
-// (0-1) | fast loading u8 (0/1) | randomizer seed u32 | drops u8 (0/1) |
+// (0-1) | fast loading u8 (0/1; always 1 since 0.3.0, room_settings.hpp does
+// not read it) | randomizer seed u32 | drops u8 (0/1) |
 // enemies u8 (0-2) | zones u8 (0-2). The values of room_settings.hpp's
 // RoomSettings (to_wire / from_wire there).
 struct Settings {
-    std::uint8_t difficulty{}, camera{}, light = 1, fast{};
+    std::uint8_t difficulty{}, camera{}, light = 1, fast = 1;
     std::uint32_t seed{};
     std::uint8_t drops{}, enemies{}, zones{};
     bool operator==(const Settings&) const = default;
@@ -358,6 +365,7 @@ struct Event {
     std::uint8_t spawn = kSpawnEntrance;
     bool equip_any = false; // protocol 56: bit 7 of the JOIN seat byte, from the relay
     engine::BonusRates bonus{};
+    engine::GuestLevel guest_level{}; // LEVEL_CAP
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -494,7 +502,10 @@ struct Intent {        // inst | visit | u8 kind | i32 argument (kind 3 leave: s
 // str clip | u8 flags | u8 warp | u32 sent ms | str weapon. `clip` is the
 // motion the member's figure plays ("runD", "waitS"; 0-16 of A-Z a-z 0-9 _,
 // empty: unknown); flags 1: the clip loops, 2: busy (a status or shop
-// window is open: the figure stands where it is, the tag hides); `warp`
+// window is open: the figure stands where it is, the tag hides), 4 (release
+// 0.3.0, protocol 59): away (no input for five minutes on the member's own
+// machine, game/idle_tracker.hpp: the "zzZ" over its tag, also while it is
+// busy); any other flag is refused by the relay; `warp`
 // counts the member's jumps (stage loads, warps: never glided across);
 // `sent ms` is the sender's clock in milliseconds (wrapping: the time of the
 // step whose place it carries), the receivers' interpolation clock; `weapon`
@@ -524,7 +535,8 @@ struct Presence {
     std::uint8_t relation{}; // (server -> client, protocol 49: the relation flags)
     static constexpr std::uint8_t loop = 1;
     static constexpr std::uint8_t busy = 2;
-    static constexpr std::uint8_t known_flags = loop | busy;
+    static constexpr std::uint8_t away = 4;
+    static constexpr std::uint8_t known_flags = loop | busy | away;
     bool operator==(const Presence&) const = default;
 };
 inline constexpr std::uint8_t kPresenceVersion = 1;
@@ -633,7 +645,9 @@ struct CoArrival {     // u8 slot | u32 member | blob carry
 // owner box (the story owner of the visit that starts) | u8 story mode (0
 // merge, 1 replace) | str redirect stage (empty: none; DISSOLVE or a
 // protocol 57 staff JOIN's fallback from HOME) | u8
-// redirect point. NEW and CO_ARRIVE can append the 24 BONUS bytes
+// redirect point | the six bytes of LEVEL_CAP (since protocol 59, always
+// there: the order of the visit that starts; JOIN and DISSOLVE carry "none",
+// another one is refused). NEW and CO_ARRIVE can append the 24 BONUS bytes
 // (engine::BonusRates in the order of its fields, since protocol 59).
 // Omission restores normal rates. JOIN replays the target state.
 struct BarrierOk {
@@ -663,6 +677,7 @@ struct BarrierOk {
     std::uint8_t redirect_point{};
     std::uint8_t equip_any{}; // protocol 56: admitted slots in the upper nibble of own_slot
     engine::BonusRates bonus{};
+    engine::GuestLevel guest_level{};
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;
@@ -708,9 +723,13 @@ struct StateData {
 // INSTANCE_INFO: u32 wid (0: the member is home; the rest empty) | u32 host |
 // u8 visibility | settings | str area | str story label | u8 n + n x (u32
 // member | str stage | u16 level | u8 flags: 1 connected, 2 lagging, 4 staff,
-// 8 host, 16 in the receiver's stage group | u8 slot) | u8 seats taken | u8
-// held | u8 reserved | u16 grace seconds left | u8 own role (0 host, 1 guest,
-// 2 staff playing, 3 spectator).
+// 8 host, 16 in the receiver's stage group, 32 away | u8 slot) | u8 seats
+// taken | u8 held | u8 reserved | u16 grace seconds left | u8 own role (0
+// host, 1 guest, 2 staff playing, 3 spectator).
+// Release 0.3.0 (protocol 59), flag 32: the member is connected and its last
+// PRESENCE2 said away. This is how the members of its own stage group hear
+// it: the relay sends them no PRESENCE of each other (their engines hold the
+// figure), and a change marks INSTANCE_INFO due like the lagging flag's.
 // Release 0.2.6 (protocol 55, owner decision 19.12): a row's slot is the
 // member's slot in the receiver's own stage group, 0xFF (no_slot) when it is
 // in another one or the relay has not sent the receiver every JOIN, LEAVE,
@@ -721,7 +740,7 @@ struct InstanceMember {
     std::uint16_t level{};
     std::uint8_t flags{};
     std::uint8_t slot = 0xFF;
-    static constexpr std::uint8_t connected = 1, lagging = 2, staff = 4, host = 8, same_group = 16;
+    static constexpr std::uint8_t connected = 1, lagging = 2, staff = 4, host = 8, same_group = 16, away = 32;
     static constexpr std::uint8_t no_slot = 0xFF;
     bool operator==(const InstanceMember&) const = default;
 };

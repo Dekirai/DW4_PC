@@ -1258,10 +1258,10 @@ void WeaponPreview::read_table(const engine::Engine& engine) {
     table_ = {};
     const auto* database = engine.get<engine::DatabaseManager>();
     if (!database) return;
-    auto models = database->column("weapon", "MODEL");
-    if (std::all_of(models.begin(), models.end(), [](const std::string& model) { return model.empty(); })) return;
-    for (const auto& name : database->column("weapon", "NAME")) table_.names.push_back(engine::decode_game_text(name));
-    table_.models = std::move(models);
+    const auto models = database->texts("weapon", "MODEL");
+    if (std::all_of(models.begin(), models.end(), [](std::string_view model) { return model.empty(); })) return;
+    for (const auto name : database->texts("weapon", "NAME")) table_.names.push_back(engine::decode_game_text(name));
+    table_.models.assign(models.begin(), models.end()); // (own copies: the views go with the stage's table)
     table_.stage = engine.stage_name();
     table_.serial = serial;
 }

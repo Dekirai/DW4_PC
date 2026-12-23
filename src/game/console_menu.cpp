@@ -1026,7 +1026,10 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
         }
     } else {
         g.label_w = inner - (r.kind == RowKind::link ? ink.u(28) : 0);
-        if (r.kind == RowKind::entry && (!r.right.empty() || r.progress >= 0)) g.label_w -= ink.u(120);
+        // (An entry's right side: the bar's 110 u, or its words where they are
+        // wider: "750,000 / 1,000,000"; never more than half of the row.)
+        if (r.kind == RowKind::entry && (!r.right.empty() || r.progress >= 0))
+            g.label_w -= std::clamp(ink.size(r.progress >= 0 ? 13 : 15, r.right).x + ink.u(10), ink.u(120), std::max(ink.u(120), inner * 0.5f));
     }
     g.label_h = r.chat_text.empty() ? ink.size(19, r.label, g.label_w).y
                                     : ChatInk{ink.font, ink.u(19)}.block(r.chat_text, g.label_w);
@@ -1422,7 +1425,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         const float pad = U(14);
         const bool focused = list_focus && int(i) == st.nav.focus;
         const bool locked = !r.locked.empty();
-        const float alpha = locked ? 0.45f : 1.0f;
+        const float alpha = locked ? 0.45f : r.dimmed ? 0.75f : 1.0f;
         // Background, focus, press.
         if (r.kind != RowKind::section && r.kind != RowKind::info && r.kind != RowKind::progress)
             ink.dl->AddLine(ImVec2(x0 + pad, y1 - 0.5f), ImVec2(x1 - pad, y1 - 0.5f), rgba(1, 1, 1, 0.06f));

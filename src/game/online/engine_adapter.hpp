@@ -75,11 +75,14 @@ public:
     std::optional<SplitInfo> take_split() override;
     std::optional<HeadingInfo> take_heading() override;
     PresenceFacts presence(int slot) const override;
+    engine::GuestLevel guest_level() const override;
+    LevelFacts level_facts(int slot) const override;
+    int items_capped_at(int slot) const override;
     engine::StoryValues story_values() const override;
     std::optional<engine::DepartureChoice> pending_departure_choice() const override;
 
     void replay_step(const std::array<PadSample, 4>& pads) override;
-    bool restore(std::span<const std::uint8_t> snapshot) override;
+    bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) override;
     void set_replay(bool on) override;
     void start_online(int own_slot, std::uint8_t present) override;
     void set_equip_any(int slot, bool enabled) override;
@@ -97,6 +100,7 @@ public:
     bool go(std::uint8_t mask, const std::string& stage, int point) override;
     void test_hook(int slot, wire::TestHook hook, int argument) override;
     void set_bonus_rates(engine::BonusRates rates) override;
+    void set_guest_level(const engine::GuestLevel& level) override;
     void staff(const wire::Event& event, std::uint32_t late) override;
     std::vector<StaffFinished> take_staff_results() override;
     int staff_hand_back(int slot) override;
@@ -150,6 +154,8 @@ public:
     // make_record changes state (store_species) and the live engine must stay
     // as every member has it. None before a game started and for a slot
     // without a character or with a defeated one (its last save stands).
+    // Always the player's own values: a slot the level sync lowers is
+    // converted there, from stored maxima, so also while a stage loads.
     std::optional<std::array<std::uint8_t, 3316>> character_record(int slot) const;
     // The game started (GameSystem::game_started).
     bool game_started() const;

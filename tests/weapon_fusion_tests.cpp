@@ -5,14 +5,15 @@
 //    for less than the fee plus one of the five), the fees 105..15,845, every
 //    result needs more than skill 1;
 //  - never listed: start, signature, unidentified and last-row weapons;
+//  - the signature weapons' forms (src/game/achievements.hpp) against SOUBI;
 //  - which five with 5, 6, 9 and 36 weapons; the best +N and the best Mods;
 //  - the keeper: equipped with and without the skill, with four and with five
 //    unequipped ones beside it; two and three equipped;
 //  - the 0.2.5 weapon rule (GameSystem::folder_change_allowed) with and
 //    without another skill-1 weapon; the current form without the skill;
 //  - the warnings (lost +N / Mods, no form can hold it);
-//  - the yes: bits one short, a plan that changed before the yes, the
-//    result at the keeper's place, chips stay in their pockets, an equipped
+//  - the yes: bits one short, a plan that changed before the yes (neither
+//    reports a fusion, port_events.hpp), the result at the keeper's place, chips stay in their pockets, an equipped
 //    keeper in socket 1 recalculated; the system generator untouched;
 //  - menu: the Appraisal Keeper's menu by pad (SUBWND GENERATE CNOS): the
 //    menu's three lines, the list (the fee, the description), the five and
@@ -28,6 +29,7 @@
 #include "dw4/engine/random.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/save_data.hpp"
+#include "achievements.hpp" // (signature_form)
 
 #include <algorithm>
 #include <array>
@@ -220,6 +222,18 @@ void steps(Rig& rig) {
         const std::string skill = weapon_skill_name(cell(rig, "weapon", r, "SKILL"));
         check(!skill.empty() && name.find(skill + " ") != std::string::npos, "steps: " + name + " is a " + skill + " weapon");
     }
+    // The achievements' table of the signature weapons: each belongs to the one
+    // form its record allows, and all 16 forms have one.
+    std::uint32_t forms = 0;
+    for (int r = 0; r <= 276; ++r) {
+        const int form = dw4::game::signature_form(r);
+        check((form >= 0) == (r >= 250 && r <= 265), "steps: records 250-265 are the signature weapons");
+        if (form < 0) continue;
+        check(cell(rig, "weapon", r, "SOUBI") == 1 << form, "steps: " + rig.db().text("weapon", r, "NAME") + " is form " + std::to_string(form) + "'s");
+        check(cell(rig, "weapon", r, "SKILLPOINT") == 2500, "steps: a signature weapon needs skill 2,500");
+        forms |= 1u << form;
+    }
+    check(forms == 0xFFFF, "steps: one signature weapon for each form");
     check(allowed == 240, "steps: 240 allowed records (" + std::to_string(allowed) + ")");
     check(min_fee == 105 && max_fee == 15845,
           "steps: fees " + std::to_string(min_fee) + ".." + std::to_string(max_fee) + " (design: 105..15,845)");
@@ -373,13 +387,20 @@ void rules(Rig& rig) {
     // A plan that changed before the yes: nothing happens.
     p.devices[4].value = 7;
     const auto before = p.devices;
+    engine.set_port_events(true); // (observe-only: what the achievements count)
     check(!fusion_apply(engine, 0, a) && p.devices.size() == before.size() && p.bits == fee, "yes: a changed plan does nothing");
     p.devices[4].value = 0;
     p.bits = fee - 1;
     check(!fusion_apply(engine, 0, a) && p.devices.size() == 6, "yes: too few bits at the yes does nothing");
     p.bits = fee;
+    check(engine.take_port_events().empty(), "yes: a refused fusion reports nothing");
     const SystemRandom random_before = fight::generator();
     check(fusion_apply(engine, 0, a), "yes: done");
+    const auto fused = engine.take_port_events();
+    engine.set_port_events(false);
+    check(fused.size() == 1 && fused[0].kind == PortEvent::Kind::weapon_fused && fused[0].slot == 0 && fused[0].value == R + 1 &&
+              fused[0].extra == 2,
+          "yes: one weapon_fused with the result's record and +N");
     check(p.devices.size() == 2 && p.devices[0].record == T && p.devices[1].pack() == weapon(R + 1, 2).pack() && p.bits == 0,
           "yes: T and the result +2, the fee paid");
     check(fight::generator() == random_before, "yes: the system generator untouched");

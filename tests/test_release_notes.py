@@ -3,9 +3,10 @@
 docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"; the release run writes the day of the
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
-never the previous one; and its SHA256SUMS.txt on made-up packages: the players' downloads only, every line checkable
-beside them; and its refusal of a server-only release's number by the notes' second line. Runs Windows
-PowerShell (skipped without it).
+never the previous one, and a run without the last published release's manifest.json fails; the server's
+Play:MinimumClientVersion from it and the changelog's line about the server package; its SHA256SUMS.txt on made-up
+packages: the players' downloads only, every line checkable beside them; and its refusal of a server-only release's
+number by the notes' second line. Runs Windows PowerShell (skipped without it).
 """
 import hashlib
 import json
@@ -101,59 +102,149 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertIn('Set-ChangelogDate', text)
         self.assertIn('Get-ChangelogHeadProblem', text)
 
-    def pick_previous(self, manifests, release='0.2.3', previous_manifest=None):
-        """release.ps1's lines from "$previous = $null" to "$protocolChanged" on a made-up dist/release with these
-        (version, online protocol) manifests and -PreviousProtocol 50; returns (the previous release's version or
-        'none', the protocol taken as the previous one, the skipped drafts, the problems: the failed checks and the
-        refusal the preflight's "previous release" line reports)."""
-        base = os.path.join(self.folder, 'release')
-        for version, protocol in manifests:
-            os.makedirs(os.path.join(base, version))
-            with open(os.path.join(base, version, 'manifest.json'), 'w', encoding='utf-8') as out:
-                json.dump({'format': 'dw4pc-release/2', 'version': version, 'test_signed': False, 'commit': '0' * 40,
-                           'protocol': {'online': protocol}, 'android': {'versionCode': 480000},
-                           'server': {'version': version}}, out)
-        chosen = os.path.join(base, previous_manifest, 'manifest.json') if previous_manifest else ''
-        script = '\n'.join([
-            "$ErrorActionPreference = 'Stop'",
-            '$checks = @()',
-            'function Add-Check($Name, $Ok, $Detail) { if (-not $Ok) { $script:checks += "$Name`: $Detail" } }',
-            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
-            "$start = $text.IndexOf('$previous = $null')",
-            "$end = $text.IndexOf('$protocolChanged = ')",
-            "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
-            "$releaseBase = '%s'; $release = '%s'; $Build = 0; $TestSign = $false" % (base.replace("'", "''"), release),
-            "$PreviousManifest = '%s'; $PreviousProtocol = 50" % chosen.replace("'", "''"),
-            '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
-            "'PREVIOUS ' + $(if ($previous) { $previous.version } else { 'none' })",
-            "'PROTOCOL ' + $previousProtocolValue",
-            "'SKIPPED ' + ($skippedDrafts -join ',')",
-            "foreach ($c in $checks) { 'CHECK ' + $c }",
-            "if ($previousProblem) { 'CHECK previous release: ' + $previousProblem }", ''])
+    def run_powershell(self, script):
+        """The output lines of a PowerShell script (its standard input), which must end with DONE."""
         result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
                                 input=script.encode('utf-8'), capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
         lines = result.stdout.decode('utf-8', 'replace').splitlines()
         self.assertNotIn('NO SNIPPET', lines)
+        self.assertIn('DONE', lines, result.stderr.decode('utf-8', 'replace'))
+        return lines
+
+    def pick_previous(self, manifests, release, notes=(), previous_manifest=None, test_sign=False, protocol=99, minimum_protocol=99,
+                      test_signed=False):
+        """release.ps1's lines from "$previous = $null" to its "previous release" check on a made-up checkout: a
+        dist/release with these (version, online protocol, Play:MinimumClientVersion) manifests (none: no such folder) and
+        docs/changelog with these (release, second line) notes. The run is the game 9.9.9's with this online protocol and
+        a server that admits minimum_protocol. Returns the previous release's version or 'none', the protocol taken as the
+        previous one, the skipped drafts, the failed checks and Play:MinimumClientVersion."""
+        repo = tempfile.mkdtemp(prefix='repo', dir=self.folder)
+        base = os.path.join(repo, 'dist', 'release')
+        for version, online, minimum_client in manifests:
+            os.makedirs(os.path.join(base, version))
+            with open(os.path.join(base, version, 'manifest.json'), 'w', encoding='utf-8') as out:
+                json.dump({'format': 'dw4pc-release/2', 'version': version, 'test_signed': test_signed, 'commit': '0' * 40,
+                           'protocol': {'online': online}, 'android': {'versionCode': 480000},
+                           'server': {'version': version, 'Play:MinimumClientVersion': minimum_client}}, out)
+        os.makedirs(os.path.join(repo, 'docs', 'changelog'))
+        for name, second in notes:
+            with open(os.path.join(repo, 'docs', 'changelog', name + '.txt'), 'w', encoding='utf-8') as out:
+                out.write('Changelog (dd.mm.yyyy) - DW4_PC %s\n%s\n\n* one\n' % (name, second))
+        chosen = os.path.join(base, previous_manifest, 'manifest.json') if previous_manifest else ''
+        lines = self.run_powershell('\n'.join([
+            "$ErrorActionPreference = 'Stop'",
+            ". '%s'" % NOTES.replace("'", "''"),
+            '$checks = @()',
+            'function Add-Check($Name, $Ok, $Detail) { if (-not $Ok) { $script:checks += "$Name`: $Detail" } }',
+            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
+            "$start = $text.IndexOf('$previous = $null')",
+            "$end = $text.IndexOf([char]10, $text.IndexOf(\"Add-Check 'previous release'\"))",
+            "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
+            "$repoRoot = '%s'; $releaseBase = '%s'" % (repo.replace("'", "''"), base.replace("'", "''")),
+            "$release = '%s'; $serverVersion = $release; $version = '9.9.9'; $Build = 0" % release,
+            "$TestSign = $%s; $SkipServer = $false; $MinimumClientVersion = ''" % ('true' if test_sign else 'false'),
+            "$protocol = %d; $minimumProtocol = %d; $PreviousManifest = '%s'" % (protocol, minimum_protocol, chosen.replace("'", "''")),
+            '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
+            "'PREVIOUS ' + $(if ($previous) { $previous.version } else { 'none' })",
+            "'PROTOCOL ' + $previousProtocolValue",
+            "'SKIPPED ' + ($skippedDrafts -join ',')",
+            "'MINIMUM ' + $MinimumClientVersion",
+            "foreach ($c in $checks) { 'CHECK ' + $c }",
+            "'DONE'", '']))
         values = dict((line + ' ').split(' ', 1) for line in lines if not line.startswith('CHECK '))
         return (values['PREVIOUS'].strip(), int(values['PROTOCOL']), values['SKIPPED'].strip(),
-                [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')])
+                [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')], values['MINIMUM'].strip())
+
+    DRAFT_022 = ('0.2.2', 'NEVER RELEASED: skipped.')
 
     def test_the_unpublished_draft_is_never_the_previous_release(self):
-        # 0.2.3 in a checkout that keeps the signed 0.2.2 draft's folder: no previous release, -PreviousProtocol 50.
-        self.assertEqual(self.pick_previous([('0.2.2', 51)]), ('none', 50, '0.2.2', []))
+        # A checkout that keeps the signed 0.2.2 draft's folder: no previous release, and so no release run.
+        previous, protocol, skipped, failed, _ = self.pick_previous([('0.2.2', 51, '0.47.0')], '0.2.3', [self.DRAFT_022])
+        self.assertEqual((previous, protocol, skipped), ('none', 0, '0.2.2'))
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn('needs the manifest.json of the last published release', failed[0])
 
     def test_the_last_published_release_below_the_draft_is_taken(self):
-        self.assertEqual(self.pick_previous([('0.2.1', 50), ('0.2.2', 51)]), ('0.2.1', 50, '0.2.2', []))
+        self.assertEqual(self.pick_previous([('0.2.1', 50, '0.46.0'), ('0.2.2', 51, '0.47.0')], '0.2.3', [('0.2.1', ''), self.DRAFT_022])[:4],
+                         ('0.2.1', 50, '0.2.2', []))
 
     def test_a_later_release_takes_0_2_3(self):
-        self.assertEqual(self.pick_previous([('0.2.2', 51), ('0.2.3', 52)], release='0.2.4'), ('0.2.3', 52, '0.2.2', []))
+        self.assertEqual(self.pick_previous([('0.2.2', 51, '0.47.0'), ('0.2.3', 52, '0.48.0')], '0.2.4', [self.DRAFT_022, ('0.2.3', '')])[:4],
+                         ('0.2.3', 52, '0.2.2', []))
 
     def test_the_draft_named_by_hand_is_refused(self):
-        previous, _, _, failed = self.pick_previous([('0.2.2', 51)], previous_manifest='0.2.2')
+        previous, _, _, failed, _ = self.pick_previous([('0.2.2', 51, '0.47.0')], '0.2.3', [self.DRAFT_022], previous_manifest='0.2.2')
         self.assertEqual(previous, '0.2.2')
         self.assertEqual(len(failed), 1)
         self.assertIn('never published', failed[0])
+
+    def test_a_run_without_the_previous_manifest_fails(self):
+        # The worktree of a release branch has no dist/release of its own. The run took that for "no previous release" and
+        # would have written the new game's version as Play:MinimumClientVersion, which locks out the admitted older games.
+        for notes, asked in (([('0.2.9', ''), ('0.2.10', '')], 'release 0.2.10'),
+                             ([('0.2.6', ''), ('0.2.6.1', 'SERVER ONLY: the server alone.')], 'release 0.2.6,')):
+            previous, _, _, failed, _ = self.pick_previous([], '0.3.0', notes, protocol=59, minimum_protocol=58)
+            self.assertEqual(previous, 'none')
+            self.assertEqual(len(failed), 1, failed)
+            self.assertIn(asked, failed[0])
+            self.assertIn('-PreviousManifest', failed[0])
+
+    def test_an_older_manifest_is_not_the_previous_release(self):
+        # (The copy of the release before the last one, left in the checkout or named by hand.)
+        for named in (None, '0.2.9'):
+            previous, _, _, failed, _ = self.pick_previous([('0.2.9', 57, '0.53.0')], '0.3.0', [('0.2.9', ''), ('0.2.10', '')], named)
+            self.assertEqual(previous, '0.2.9')
+            self.assertEqual(len(failed), 1, failed)
+            self.assertIn('not release 0.2.10', failed[0])
+
+    def test_a_named_manifest_must_exist_and_be_a_release(self):
+        failed = self.pick_previous([], '0.3.0', [('0.2.10', '')], previous_manifest='0.2.10')[3]
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn('there is no file', failed[0])
+        failed = self.pick_previous([('0.2.10', 58, '0.53.0')], '0.3.0', [('0.2.10', '')], previous_manifest='0.2.10', test_signed=True)[3]
+        self.assertEqual(len(failed), 1, failed)
+        self.assertIn('TEST run', failed[0])
+
+    def test_a_test_run_needs_no_previous_manifest(self):
+        self.assertEqual(self.pick_previous([], '0.3.0', [('0.2.10', '')], test_sign=True)[:4], ('none', 0, '', []))
+
+    def test_the_minimum_client_version_follows_the_admitted_protocol(self):
+        previous, notes = [('0.2.9', 57, '0.53.0')], [('0.2.9', '')]
+        # The server still admits the previous release's protocol: its value stays. No longer: the new game's version.
+        for minimum_protocol, wanted in ((57, '0.53.0'), (58, '9.9.9')):
+            result = self.pick_previous(previous, '0.2.10', notes, protocol=58, minimum_protocol=minimum_protocol)
+            self.assertEqual((result[3], result[4]), ([], wanted))
+
+    def test_the_last_published_release_by_the_committed_notes(self):
+        # 0.2.2 was never published (and 0.2.1 has no notes), 0.2.6.1 was a server-only release, 0.2.10 comes after 0.2.9.
+        folder = os.path.join(ROOT, 'docs', 'changelog')
+        lines = self.run_powershell('\n'.join([
+            ". '%s'" % NOTES.replace("'", "''"),
+            "foreach ($r in '0.2.3', '0.2.7', '0.2.10', '0.2.11') { \"$r after [$(Get-LastPublishedRelease '%s' $r)]\" }" % folder.replace("'", "''"),
+            "'DONE'", '']))
+        self.assertEqual(lines[:4], ['0.2.3 after []', '0.2.7 after [0.2.6]', '0.2.10 after [0.2.9]', '0.2.11 after [0.2.10]'])
+
+    def test_the_server_line_of_the_changelog(self):
+        # (the game, Play:MinimumClientVersion, the protocol, the oldest admitted one, the previous release's), what the line
+        # must say and what it must not.
+        cases = ((('0.55.0', '0.55.0', 59, 59, 58), 'go together', 'admits'),
+                 (('0.54.0', '0.53.0', 58, 57, 57), 'admits older games (version 0.53.0 or newer with online protocol 57 or newer)', 'go together'),
+                 (('0.51.1', '0.51.0', 55, 55, 55), 'games from 0.51.0 on play with it', 'go together'),
+                 # A higher minimum chosen by hand (-MinimumClientVersion) locks the older games out whatever they speak.
+                 (('0.54.0', '0.54.0', 58, 57, 57), 'go together', 'admits'))
+        calls = ["'LINE ' + (Get-ServerPackageLine 'DW4Online-1.zip' 'abc' '%s' '%s' %d %d %d)" % case[0] for case in cases]
+        lines = self.run_powershell('\n'.join([". '%s'" % NOTES.replace("'", "''")] + calls + ["'DONE'", '']))
+        lines = [line for line in lines if line.startswith('LINE ')]
+        self.assertEqual(len(lines), len(cases))
+        for (values, wanted, unwanted), line in zip(cases, lines):
+            self.assertIn('DW4Online-1.zip (SHA-256 abc): ', line)
+            self.assertIn(wanted, line, values)
+            self.assertNotIn(unwanted, line, values)
+        with open(RELEASE, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn('$footer += Get-ServerPackageLine', text)
+        self.assertNotIn('go together', text)
 
     def write_sums(self, assets, server_zip):
         """release.ps1's lines from "$sums = @(" to its SHA256SUMS.txt write (with its own Write-TextFile) on made-up

@@ -364,7 +364,6 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
             prefs.default_visibility = online::api::visibility_key(std::atoi(option(w, 1, "visibility", "0").c_str()));
             prefs.settings.camera_mode = std::atoi(option(w, 1, "camera", "0").c_str());
             prefs.settings.light_mode = std::atoi(option(w, 1, "light", "1").c_str());
-            prefs.settings.fast_loading = !option(w, 1, "fast").empty();
             prefs.settings.rand_seed = std::uint32_t(std::strtoul(option(w, 1, "seed", "0").c_str(), nullptr, 10));
             prefs.settings.rand_enemies = std::atoi(option(w, 1, "enemies", "0").c_str());
             prefs.settings.rand_zones = std::atoi(option(w, 1, "zones", "0").c_str());
