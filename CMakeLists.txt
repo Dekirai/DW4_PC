@@ -272,6 +272,11 @@ if(BUILD_TESTING)
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)
   add_test(NAME online_event COMMAND dw4_online_event_tests "${DW4_TEST_DATA}")
+  # The extra weapon of a boss during an online event: its table, and with the game data every row on every
+  # difficulty in its own stage (about 60 stage loads; a second argument plays only the stages of that name).
+  add_executable(dw4_online_boss_tests tests/online_boss_tests.cpp)
+  target_link_libraries(dw4_online_boss_tests PRIVATE dw4_engine)
+  add_test(NAME online_boss COMMAND dw4_online_boss_tests "${DW4_TEST_DATA}")
   # Round J's tick state (docs/SEAMLESS.md 6.13.3): idempotence, divergence
   # trials and the rebuild from the visit's load in real stages (game data).
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)

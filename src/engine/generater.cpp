@@ -1,3 +1,4 @@
+#include "dw4/engine/boss_reward.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 
@@ -212,7 +213,10 @@ void GeneraterManager::refresh(Engine& engine, GeneRam& ram, bool last_pass) {
         }
         if (model && model->hp <= 0 && model->node) {
             const auto& m = model->node->matrix;
-            drop(engine, ram, Vec3f{m(3, 0), m(3, 1), m(3, 2)}, last_pass && ram.enemies.size() == 1);
+            const Vec3f at{m(3, 0), m(3, 1), m(3, 2)};
+            const bool last = last_pass && ram.enemies.size() == 1;
+            drop(engine, ram, at, last);
+            boss_reward(engine, ram, at, last);
         }
         forget(ram, i);
     }
@@ -421,6 +425,82 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         // insItem 0 is Bits, 1..3 X-Data, the rest status ups (no rate).
         if (table_id == 1 && record <= 3) item->item_bits_rate = record == 0 ? bonus.bits : bonus.xdata;
         if (table_id >= 3) add_event_bonus(engine, item->item_device, bonus);
+    }
+}
+
+namespace {
+// The living player nearest to a place (the first of equals), -1 without one.
+int nearest_living(const ModelCtrlManager& models, const GameSystem& sys, const Vec3f& at) {
+    int nearest = -1;
+    float best = std::numeric_limits<float>::infinity();
+    for (int slot = 0; slot < 4; ++slot) {
+        const auto& player = sys.players[std::size_t(slot)];
+        const auto* model = models.player(slot);
+        if (!player.joined || player.hp <= 0 || !model || !model->node) continue;
+        const auto& m = model->node->matrix;
+        const float dx = m(3, 0) - at.x, dy = m(3, 1) - at.y, dz = m(3, 2) - at.z;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < best) {
+            best = d2;
+            nearest = slot;
+        }
+    }
+    return nearest;
+}
+} // namespace
+
+// The port's own, for online events only (managers.hpp, boss_reward.hpp). It
+// runs after drop(), so the game's draws and its key item stay as they are and
+// an empty drop list does not matter.
+void GeneraterManager::boss_reward(Engine& engine, GeneRam& ram, const Vec3f& position, bool last) {
+    const auto& rules = engine.online();
+    if (!rules.enabled || rules.bonus.boss == 0) return;
+    const auto* sys = engine.get<GameSystem>();
+    auto* models = engine.get<ModelCtrlManager>();
+    if (!sys || !models) return;
+    const auto* row = find_boss_reward(engine.stage_name(), ram.enemy_name, sys->difficulty);
+    if (!row) return;
+    const bool chests = row->trigger == BossTrigger::first_chest;
+    if (!chests && !last) return;
+    // The members of a running wave that are gone already; not the one that
+    // refresh() is about to forget (so of two chests opened in one step the
+    // second finds the first one gone).
+    const auto gone = [](const GeneRam& wave) {
+        if (!wave.work || wave.state < 2 || !wave.data) return 0; // nothing spawned yet
+        const auto players = wave.data.list(14);
+        const auto& counts = players.empty() ? ObjectView{} : players[std::size_t(std::clamp(wave.player_count, 1, int(players.size())) - 1)];
+        return (counts ? counts.i32(2) : 1) - wave.remaining - int(wave.enemies.size());
+    };
+    // Once per visit: some stages hold several generators of their boss, and a
+    // script can restart one. A cleared wave has paid, or fell before the
+    // event began; of the chests a single opened one has.
+    for (const auto& other : rams_)
+        if (other->enemy_name == ram.enemy_name && (other->clears > 0 || (chests && gone(*other) > 0))) return;
+    Vec3f at = position;
+    if (row->trigger == BossTrigger::beside_player)
+        if (const int slot = nearest_living(*models, *sys, position); slot >= 0)
+            if (const auto spot = engine.place_next_to(-1, slot, true)) at = {(*spot)(3, 0), (*spot)(3, 1), (*spot)(3, 2)};
+    const int grade = row->grade[std::size_t(sys->difficulty)];
+    constexpr int table_id = 3; // weapon
+    const std::string model = "g_000weapon";
+    for (const auto& player : sys->players) {
+        if (!player.joined) continue;
+        Packet find;
+        engine.messenger().send(engine, "MODELCTRL", model, -1, "FIND_SPACE", find);
+        if (find.ints.empty()) {
+            engine.log("boss weapon: no free item");
+            return;
+        }
+        const int record = boss_weapon_record(int(fight::random() % std::uint32_t(kWeaponLines)), grade);
+        Packet generate;
+        generate.vectors.push_back(at);
+        generate.ints = {record, table_id};
+        engine.messenger().send(engine, "MODELCTRL", model, find.ints[0], "GENERATE", generate);
+        auto* item = models->find(model, find.ints[0]);
+        if (!item || !item->generated || item->item_table != table_id || item->item_record != record) return;
+        add_boss_bonus(engine, item->item_device, rules.bonus);
+        engine.log("boss weapon #" + std::to_string(record) + " +" + std::to_string(item->item_device.value) + " Mods " +
+                   std::to_string(item->item_device.rank) + " (" + ram.enemy_name + ")");
     }
 }
 

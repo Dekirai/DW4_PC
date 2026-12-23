@@ -1730,10 +1730,10 @@ private:
     // only): called by refresh() right after every drop() with the same
     // arguments, before the fallen member is forgotten. Pays when
     // find_boss_reward has a row for the stage, ram.enemy_name and the
-    // difficulty, its trigger is met (`last`; for a first chest ram.enemies
-    // still holds the whole wave) and the visit has not paid yet: no
-    // generator of this family in the stage has cleared a wave (GeneRam::clears,
-    // part of the tick state; no new state).
+    // difficulty, its trigger is met (`last`; for a first chest no other one
+    // of a running wave of the family is gone) and the visit has not paid yet:
+    // no generator of this family in the stage has cleared a wave
+    // (GeneRam::clears, part of the tick state; no new state).
     //
     // One weapon for each joined player, in slot order, tied to nobody. For
     // each: FIND_SPACE "g_000weapon" (none free: one log line "boss weapon:

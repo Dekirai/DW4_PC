@@ -293,6 +293,7 @@ void event_notices() {
     is({.color = {0, 0, 0, 0, 10000}, .flags = BonusRates::armor}, "Armour found: Purple 100%");
     is({.mods = 1, .mods_min = 5}, "0.01% chance of 5 Mods");
     is({.boss = 5}, "Bosses drop a coloured weapon");
+    is({.boss = 3, .flags = bound}, "Colours are bound to player 1's level\nBosses drop a coloured weapon");
     is({.party = 100}, "Party EXP +100% for each further player");
     const BonusRates longest{.exp = 1000, .bits = 1000, .drop = 1000, .xdata = 1000, .color = {1111, 1111, 1111, 1111, 1111}, .mods = 1111,
                              .mods_min = 2, .party = 100, .boss = 5, .flags = std::uint8_t(both | bound)};
