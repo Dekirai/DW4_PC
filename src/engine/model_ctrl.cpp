@@ -901,6 +901,15 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 {
                     const int index = std::clamp(ram.index, 0, 3);
                     const auto cap = engine.wanted_level_cap(index);
+                    // The clears above leave UPDATA[7..10], the four Resist
+                    // values, as the original does: cast before this GENERATE,
+                    // nothing times them any more. A player who comes under a
+                    // cap with them would keep what the own, higher rank gave
+                    // for the whole visit, so they go here; set_level_cap
+                    // computes the resistances without them. Whoever has no cap
+                    // (offline, the host) keeps them as in the original.
+                    if (auto& arriving = sys->players[std::size_t(index)]; cap.cap > 0 && arriving.stats.level_cap == 0)
+                        std::fill_n(arriving.updata.begin() + 7, 4, 0);
                     sys->set_level_cap(engine, index, cap.cap, cap.grade);
                 }
                 const auto& slot = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];

@@ -699,6 +699,61 @@ void verify_joins(const Run& r) {
     always_cap(r, 0, 0, kFree, "the host");
 }
 
+// --- resist ----------------------------------------------------------------
+// A Resist spell's four values outlive a change of the stage (GENERATE ends the
+// timer and clears UPDATA[0..6] only, as the original). A player who comes under
+// a cap leaves them behind; who has none keeps them, the host too.
+constexpr int kResistSpell = 1800; // (the top rank's: a level 300 player's own cast)
+PlayerCarry with_resist(int form, int level) {
+    auto carry = character(form, level);
+    std::fill_n(carry.slot.updata.begin() + 7, 4, kResistSpell);
+    return carry;
+}
+void play_resist(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>&, Run& r) {
+    auto* sys = engine.get<GameSystem>();
+    const auto note = [&](const std::string& name, int slot) {
+        const auto& p = sys->players[std::size_t(slot)];
+        r.seen[name + "_cap"] = p.stats.level_cap;
+        for (std::size_t i = 0; i < 4; ++i) {
+            r.seen[name + "_buff" + std::to_string(i)] = p.updata[7 + i];
+            r.seen[name + std::to_string(i)] = p.stats.resist[i];
+        }
+    };
+    // The same player twice, without the spell's rest and with it.
+    if (frame == 900) engine.online_join_player(1, character(1, 300), 0);
+    if (frame == 910) note("plain", 1);
+    if (event(r, "leave", frame, 1000, engine.membership_safe())) engine.online_remove_player(1);
+    if (frame == 1100) {
+        engine.online_join_player(1, with_resist(1, 300), 0);
+        note("arrived", 1);
+    }
+    // Under his cap he casts it at the rank he plays with, and it counts.
+    if (frame == 1110) {
+        std::fill_n(sys->players[1].updata.begin() + 7, 4, 600);
+        sys->recalc_player(engine, 1);
+        note("cast", 1);
+    }
+    // The host, as he comes into a floor of a guest: exempt in the slot he gets.
+    if (event(r, "place", frame, 1150, engine.membership_safe())) engine.online_remove_player(2);
+    if (frame == 1250) {
+        engine.set_guest_level(kMain.exempting(2));
+        engine.online_join_player(2, with_resist(0, 30), 0);
+        note("host", 2);
+    }
+}
+void verify_resist(const Run& r) {
+    check(seen(r, "plain_cap") == 33 && seen(r, "arrived_cap") == 33 && seen(r, "host_cap") == 0, "two guests under the cap, a host without one");
+    for (int i = 0; i < 4; ++i) {
+        const auto n = std::to_string(i);
+        const auto value = [&](const std::string& name) { return seen(r, (name + n).c_str()); };
+        check(value("plain") > 0 && value("arrived") == value("plain") && value("arrived_buff") == 0,
+              "a Resist cast at home gives nothing under the cap: resistance " + n + " is " + std::to_string(value("arrived")) + ", without it " +
+                  std::to_string(value("plain")));
+        check(value("cast_buff") == 600 && value("cast") > value("plain"), "one cast there counts: resistance " + n);
+        check(value("host_buff") == kResistSpell && value("host") > kResistSpell, "the host keeps his, as in the original: resistance " + n);
+    }
+}
+
 // --- host_level_up ---------------------------------------------------------
 void play_host_level_up(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, Run& r) {
     namespace b = dw4::pad_button;
@@ -1005,6 +1060,8 @@ std::vector<Case> cases() {
                    .verify = verify_margin_10, .rebuilds = {950}});
     out.push_back({.name = "joins", .present = 0b0001, .levels = {30, 0, 0, 0}, .order = {}, .end = 1900, .walkers = 0b0001, .play = play_joins,
                    .verify = verify_joins, .rebuilds = {950, 1300}});
+    out.push_back({.name = "resist", .present = 0b0101, .levels = {30, 0, 20, 0}, .end = 1500, .play = play_resist, .verify = verify_resist,
+                   .rebuilds = {1130}});
     out.push_back({.name = "host_level_up", .present = 0b1111, .levels = {30, 300, 300, 300}, .end = 2100, .walkers = 0b0010,
                    .play = play_host_level_up, .verify = verify_host_level_up, .rebuilds = {1030, 1430}});
     // (No checkpoint: tick_state_tests has no forked instance to compare with.)
