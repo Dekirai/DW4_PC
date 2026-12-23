@@ -356,8 +356,9 @@ PadSample walk(std::uint64_t frame, int slot) {
     return p;
 }
 
-// stag0101's entrance scene, a shared one, ends at step 1018 to 1061 by the
-// number of players. The scripts and what is asked of them count from here.
+// stag0101's entrance scene is a shared one. After the original's slow load it
+// ended at step 1018 to 1061, by the number of players; online every stage loads
+// fast. The scripts and what is asked of them count from here.
 constexpr std::uint64_t kEntrance = 240;
 
 bool pressed(std::uint64_t frame, std::uint64_t at) { return frame >= at && frame < at + 3; }
