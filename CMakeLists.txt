@@ -293,11 +293,12 @@ if(BUILD_TESTING)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
   add_test(NAME ghosts COMMAND dw4_ghosts_tests "${DW4_TEST_DATA}")
-  # The weapon shop's preview. Without game data its layout only. With it:
-  # what the panel shows beside the real buy list (a level 50 Agumon's stock,
-  # then every weapon of the table put into it), all 74 weapon packages and
-  # every form with every weapon it can hold inside the panel at sampled
-  # moments, and damaged packages.
+  # The 3D weapon preview. Without game data its places and layout only. With
+  # it: what the panel shows beside the real buy list (a level 50 Agumon's
+  # stock, then every weapon of the table put into it), the name's size and
+  # colour, all 74 weapon packages and every form with every weapon it can hold
+  # inside the panel at sampled moments, damaged packages, and the Device
+  # Folder, sockets, bank, sell list and Appraiser with packages that come late.
   add_executable(dw4_weapon_preview_tests tests/weapon_preview_tests.cpp src/game/weapon_preview.cpp src/game/game_font.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_weapon_preview_tests PRIVATE src/game)
   target_link_libraries(dw4_weapon_preview_tests PRIVATE dw4_engine)

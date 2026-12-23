@@ -3768,21 +3768,6 @@ struct ShopCtrl00 : Window {
 
 } // namespace
 
-std::optional<SubWindowManager::ShopRow> sales_row(const Window& window) {
-    if (const auto* sales = dynamic_cast<const ShopSales*>(&window)) {
-        // (state 1: open; while a dialog of the list is open its answer is in
-        // `selection`, the list's row in `line`.)
-        if (sales->state != 1 || !sales->stock) return std::nullopt;
-        const bool list = sales->sub == 0 && sales->step > 0;
-        const int line = list ? sales->selection : sales->line;
-        if (line < 0 || line >= 12) return std::nullopt;
-        return SubWindowManager::ShopRow{sales->mode, sales->player, sales->stock, 12 * sales->page + line, line, !(list && sales->step == 1)};
-    }
-    for (const auto& child : window.children)
-        if (auto row = sales_row(*child)) return row;
-    return std::nullopt;
-}
-
 std::unique_ptr<Window> make_shop_program(int program) {
     if (program == 2) {
         auto lab = std::make_unique<ShopLab>();

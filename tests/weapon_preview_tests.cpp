@@ -1,15 +1,16 @@
-// The weapon shop's preview (weapon_preview.hpp).
-// Without game data: that a normal run shows no panel yet, where the panel
-// stands in 4:3 and in widescreen, how the game's window stretches, how a name
-// breaks, how one or two weapons share the room (every corner of every turn
-// stays in it).
+// The 3D weapon preview (weapon_preview.hpp).
+// Without game data: where the panel stands beside every window in 4:3 and in
+// widescreen, how the game's window stretches, how a name breaks, how one or
+// two weapons share the room (every corner of every turn stays in it).
 // With the game data (argument 1; argument 2 runs one part alone):
 // - shop: the real buy list, scrolled and paged as fast as the pad allows (the
 //   stock of a level 50 Agumon), then line by line with every weapon of the
 //   table in stock. What the panel shows is held against what the list itself
 //   prints beside the cursor and against the weapon table and package that name
-//   leads to, never against SubWindowManager::shop_row(), which the preview
-//   reads.
+//   leads to, never against the weapon of SubWindowManager::weapon_row(), which
+//   the preview reads (only whether that answer is settled).
+// - caption: the name's size, colour and lines at every width, a long
+//   translated name, another display language while the list is open.
 // - alone: all 74 weapon packages, through many moments of their turn and of
 //   their own motion, inside the panel in 16:9 and 4:3: nothing is cut at the
 //   edge of the model's picture, nothing covers the frame or the name.
@@ -18,12 +19,18 @@
 // - damaged: packages with bad references, a ring of nodes, corners that are no
 //   numbers, a cut file and random damage: the picture goes on, the name
 //   stands there, and a package is tried once.
+// - late: the Device Folder, the equip list, the bank, the sell list and the
+//   Appraiser with packages that take up to 120 ms: never another row's weapon.
+// - windows: a folder of 36 models each loaded once, the item menu, from the
+//   sockets to their list and back, off, leaving and a stage change while the
+//   worker reads, the texture packs' wait.
 #include "weapon_preview.hpp"
 
 #include "presence_data.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/i18n/game_text.hpp"
 #include "dw4/igb_document.hpp"
 
 #include <algorithm>
@@ -32,9 +39,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -46,6 +55,7 @@ namespace {
 using namespace dw4::engine;
 using namespace dw4::game;
 namespace b = dw4::pad_button;
+using Place = PanelPlace;
 int checks{};
 void check(bool condition, const std::string& message) {
     ++checks;
@@ -53,23 +63,72 @@ void check(bool condition, const std::string& message) {
 }
 bool near(float a, float b, float tolerance = 1e-3f) { return std::abs(a - b) <= tolerance; }
 
-// Nobody gets the panel by accident. (The settings' row for it replaces this.)
-void normal_run() { check(weapon_preview_look(false) == WeaponPreviewLook::off, "a normal run shows no preview yet"); }
+void set_env(const char* name, const std::string& value) {
+#ifdef _WIN32
+    _putenv_s(name, value.c_str()); // (an empty value removes it)
+#else
+    if (value.empty()) unsetenv(name);
+    else setenv(name, value.c_str(), 1);
+#endif
+}
 
-// The shop's windows and the button help, measured on their meshes.
-constexpr float kPriceRight = 238, kHelpBottom = 156, kMessageTop = -125.5f;
+// The game's own frames beside each place, measured on their meshes over all
+// their animation pictures.
+struct Frame {
+    const char* what;
+    PanelRect box;
+};
+const std::vector<Frame>& frames_of(Place place) {
+    static const Frame help{"the button help", {128, 156, 312, 216}}, title{"the title", {-108, 180, 123, 216}},
+        text{"the description", {-90, -240, 320, -125}}, list{"the list", {-148, -99, 87, 155}}, page{"its page number", {14, -125, 87, -99}},
+        menu{"the item menu with its cursor", {88, 82.7f, 218, 153}}, partners{"the partners", {-148, 50, 90, 155}},
+        sockets{"the sockets", {-134, 72, 138, 179}}, pockets{"the chip pockets", {-120, -42, 126, 85}}, names{"the names", {-148, -99, 89, 155}},
+        prices{"the prices", {89, -99, 238, 145}}, price_page{"their page number", {165, -125, 238, -99}};
+    static const std::vector<Frame> beside_prices{help, title, text, names, prices, price_page}, beside_list{help, title, text, list, page},
+        below_menu{help, title, text, list, page, menu, partners},
+        // (The equip list stands there too, and nothing moves on the way.)
+        beside_sockets{help, title, text, sockets, pockets, list, page};
+    switch (place) {
+    case Place::prices: return beside_prices;
+    case Place::list: return beside_list;
+    case Place::menu: return below_menu;
+    default: return beside_sockets;
+    }
+}
+constexpr Place kPlaces[] = {Place::prices, Place::list, Place::menu, Place::sockets};
+int lines_in(float width) { return width < 90 ? 0 : width < 150 ? 2 : 1; }
 
 void panel() {
-    for (const float half : {320.0f, 384.0f, 426.7f, 560.0f}) {
-        const auto r = weapon_panel(half);
-        check(r.left > kPriceRight && r.top < kHelpBottom && r.bottom > kMessageTop, "beside the prices, below the help, above the message");
-        check(r.right <= half - 8 && r.width() >= 60 && r.width() <= 180, "inside the picture, " + std::to_string(r.width()) + " wide");
-        const auto a = panel_areas(r);
-        check(a.pad >= 3 && a.room.left - a.pad >= r.left + 4 && a.room.right + a.pad <= r.right - 4 && a.room.top + a.pad <= r.top - 4,
-              "the model's room keeps off the frame line");
-        check(a.room.bottom - a.pad >= a.name.top && a.name.bottom >= r.bottom + 4 && a.name.height() >= 19.0f * float(a.name_lines), "and stands above the name");
+    for (const float half : {320.0f, 360.0f, 384.0f, 426.7f, 560.0f})
+        for (const Place place : kPlaces) {
+            const auto r = weapon_panel(half, place);
+            const std::string where = "place " + std::to_string(int(place)) + " at half width " + std::to_string(int(half));
+            for (const auto& frame : frames_of(place))
+                check(r.right <= frame.box.left || r.left >= frame.box.right || r.top <= frame.box.bottom || r.bottom >= frame.box.top,
+                      where + " covers " + frame.what);
+            check(r.left >= -half && r.right <= half - 8 && r.top <= 240 && r.bottom >= -240, where + ": inside the picture");
+            const auto a = panel_areas(r);
+            check(a.name_lines == lines_in(r.width()), where + ": the name's lines");
+            check(a.pad >= 3 && a.room.left - a.pad >= r.left + 4 && a.room.right + a.pad <= r.right - 4 && a.room.top + a.pad <= r.top - 4,
+                  where + ": the model's room keeps off the frame line");
+            check(a.room.bottom - a.pad >= a.name.top && a.name.bottom >= r.bottom + 4 && a.name.height() >= 19.0f * float(a.name_lines),
+                  where + ": and stands above the name");
+        }
+    const auto size = [](float half, Place place, float width, float height, int lines) {
+        const auto r = weapon_panel(half, place);
+        check(near(r.width(), width, 0.5f) && near(r.height(), height, 0.5f) && panel_areas(r).name_lines == lines,
+              "the panel is " + std::to_string(r.width()) + " x " + std::to_string(r.height()));
+    };
+    size(320, Place::prices, 70, 270, 0);
+    size(360, Place::prices, 110, 270, 2);
+    size(384, Place::prices, 134, 270, 2);
+    size(426.7f, Place::prices, 170, 270, 1);
+    size(560, Place::prices, 170, 270, 1);
+    for (const float half : {320.0f, 426.7f, 560.0f}) { // (free in 4:3 already: the same everywhere)
+        size(half, Place::list, 221, 270, 1);
+        size(half, Place::menu, 221, 207, 1);
+        size(half, Place::sockets, 170, 270, 1);
     }
-    check(weapon_panel(426.7f).width() > 2 * weapon_panel(320).width(), "widescreen gives it more room");
 }
 
 void stretch() {
@@ -150,7 +209,8 @@ void layouts() {
     };
     TurningBody hook{3, 6};
     hook.rim = {{0.4f, -6}, {3, 2}, {2, 5}, {0, 6}};
-    for (const auto& [width, height] : {std::pair{150.0f, 220.0f}, std::pair{56.0f, 212.0f}}) {
+    for (const auto& [width, height] : {std::pair{150.0f, 220.0f}, std::pair{56.0f, 212.0f}, std::pair{56.0f, 256.0f}, std::pair{201.0f, 225.0f},
+                                         std::pair{201.0f, 162.0f}, std::pair{114.0f, 206.0f}}) {
         for (const auto& body : {sword, gun, hook, TurningBody{1.5f, 5.5f}, TurningBody{7.5f, 10}}) {
             (void)fits({body}, width, height);
             const auto pair = fits({body, body}, width, height);
@@ -185,11 +245,20 @@ struct Covered {
 PanelRect common(const PanelRect& a, const PanelRect& b) {
     return {std::max(a.left, b.left), std::max(a.bottom, b.bottom), std::min(a.right, b.right), std::min(a.top, b.top)};
 }
+// Where a point of an item (already in its world) stands in the picture, in the
+// 2D layers' units.
+Vec3f on_screen(const DrawItem& item, const Vec3f& p) {
+    const auto viewport = item.state.viewport.value_or(std::array<int, 4>{0, 0, 640, 480});
+    const Mat4 to_clip = item.state.view.value_or(Mat4{}) * item.state.projection.value();
+    const float w = p.x * to_clip(0, 3) + p.y * to_clip(1, 3) + p.z * to_clip(2, 3) + to_clip(3, 3);
+    const Vec3f q = transform_point(p, to_clip);
+    if (!(w > 0)) throw std::runtime_error("a corner behind the camera");
+    return {float(viewport[0]) + (q.x / w + 1) * 0.5f * float(viewport[2]) - 320, 240 - float(viewport[1]) - (1 - q.y / w) * 0.5f * float(viewport[3]), 0};
+}
 // An item as it is drawn (skinned like the shader).
 void add_drawn(const DrawItem& item, Covered& covered) {
     const auto& g = *item.geometry;
     const auto& viewport = item.state.viewport.value();
-    const Mat4 to_clip = item.state.view.value_or(Mat4{}) * item.state.projection.value();
     const bool skinned = item.palette && !item.palette->empty() && g.weight_count > 0;
     covered.edge = common(covered.edge, {float(viewport[0]) - 320, 240 - float(viewport[1] + viewport[3]), float(viewport[0] + viewport[2]) - 320,
                                          240 - float(viewport[1])});
@@ -202,13 +271,8 @@ void add_drawn(const DrawItem& item, Covered& covered) {
                 if (g.weights[k] != 0) sum = sum + transform_point(p, (*item.palette)[g.blend_indices[k]]) * g.weights[k];
             p = sum;
         }
-        p = transform_point(p, item.model);
-        const float w = p.x * to_clip(0, 3) + p.y * to_clip(1, 3) + p.z * to_clip(2, 3) + to_clip(3, 3);
-        const Vec3f q = transform_point(p, to_clip);
-        if (!(w > 0)) throw std::runtime_error("a corner behind the camera");
-        const float x = float(viewport[0]) + (q.x / w + 1) * 0.5f * float(viewport[2]) - 320;
-        const float y = 240 - float(viewport[1]) - (1 - q.y / w) * 0.5f * float(viewport[3]);
-        r = {std::min(r.left, x), std::min(r.bottom, y), std::max(r.right, x), std::max(r.top, y)};
+        const Vec3f at = on_screen(item, transform_point(p, item.model));
+        r = {std::min(r.left, at.x), std::min(r.bottom, at.y), std::max(r.right, at.x), std::max(r.top, at.y)};
     }
 }
 
@@ -239,7 +303,7 @@ Panel panel_of(const std::vector<DrawItem>& items, const std::vector<DrawItem>& 
 // out): what a player reads, taken from the drawn geometry.
 using Cells = std::vector<std::pair<float, float>>;
 
-struct Shop {
+struct Rig {
     std::unique_ptr<Engine> engine;
     std::unique_ptr<WeaponPreview> preview = std::make_unique<WeaponPreview>();
     std::vector<DrawItem> items;
@@ -247,20 +311,29 @@ struct Shop {
     Vec4f clear{};
     ShadowFrame shadow;
     const std::vector<DrawItem>* picture{};
-    WeaponPreviewLook look = WeaponPreviewLook::alone;
+    WeaponLook look = WeaponLook::alone;
     double longest{};
     std::string longest_at;
-    // The buy list's pictures: with the row's weapon and name, with the name
-    // alone (the model still loads), without both (a page turns, the panel
-    // opens), of another weapon than the list prints or, held, without the
-    // Digimon that can hold it; with that Digimon.
-    std::size_t right{}, name_alone{}, blank{}, wrong{}, with_digimon{}, released{};
+    // The open list's pictures: with the row's weapon and name, with the name
+    // alone (the model still loads), without both (the panel opens), that
+    // repeat the row before (the answer is not settled), of another weapon than
+    // the list prints or, held, without the Digimon that can hold it; with that
+    // Digimon.
+    std::size_t right{}, name_alone{}, blank{}, repeated{}, wrong{}, with_digimon{}, released{};
+    std::string wrong_at;
+    // The last settled picture: the name its row printed and that weapon's model.
+    Cells kept_name;
+    std::string kept_model;
+    bool figure_there{};             // the Digimon stood in the panel shows() looked at last
+    int socket = -1;                 // the socket the script's cursor stands on (no list is open)
+    std::optional<int> cursor_was;
+    std::size_t at_once{}, a_step_late{}; // after a moved cursor: which line the panel shows
     std::map<std::string, std::vector<std::vector<Vec3f>>> shapes; // by package: its geometries' corners
     std::map<Cells, std::string> model_by_name;                    // the weapon table: NAME to MODEL
     std::set<Cells> agumon_holds;                                  // and the names whose SOUBI lists the player's Agumon
     std::filesystem::path folder = std::filesystem::temp_directory_path() / "dw4_weapon_preview_tests";
 
-    ~Shop() {
+    ~Rig() {
         engine.reset();
         std::error_code error;
         std::filesystem::remove_all(folder, error);
@@ -269,22 +342,28 @@ struct Shop {
     SubWindowManager& windows() { return *engine->get<SubWindowManager>(); }
     const DatabaseManager& tables() { return *engine->get<DatabaseManager>(); }
 
+    std::optional<SubWindowManager::WeaponRow> answer() { return std::as_const(windows()).weapon_row(*engine, engine->view_slot()); }
+
     // ---- what the list itself prints
+    // (Without the marks before a name: the sword, the equipped mark and its blank.)
     Cells cells_of(const GeometryData& line) {
-        const auto& space = font().glyphs.at(U' ');
+        std::set<std::pair<float, float>> marks;
+        for (const char32_t c : {U' ', U'\u3000', U'\u2208', U'\u2286', U'\u8D6B'})
+            if (const auto glyph = font().glyphs.find(c); glyph != font().glyphs.end()) marks.emplace(glyph->second.u0, glyph->second.v1);
         Cells cells;
         for (std::size_t q = 0; q + 7 < line.texcoords.size(); q += 8)
-            if (line.texcoords[q] != space.u0 || line.texcoords[q + 1] != space.v1) cells.emplace_back(line.texcoords[q], line.texcoords[q + 1]);
+            if (const std::pair cell{line.texcoords[q], line.texcoords[q + 1]}; !marks.contains(cell)) cells.push_back(cell);
         return cells;
     }
-    const FontImage& font() { return *engine->get<TextCtlManager>()->font("NORMAL"); }
+    const FontImage& font() { return *engine->get<TextCtlManager>()->font("MINIMUM"); }
     void read_table() {
         const int species = engine->get<GameSystem>()->players[0].stats.species;
         check(form_by_species(species) && form_by_species(species)->model == std::string_view("p_agumon"), "the player is an Agumon");
         for (int record = 0; record < 276; ++record) {
             Cells cells;
             for (const char16_t c : decode_game_text(tables().text("weapon", record, "NAME")))
-                if (const auto glyph = font().glyphs.find(c); c != u' ' && glyph != font().glyphs.end()) cells.emplace_back(glyph->second.u0, glyph->second.v1);
+                if (const auto glyph = font().glyphs.find(c); c != u' ' && c != u'\u2208' && glyph != font().glyphs.end())
+                    cells.emplace_back(glyph->second.u0, glyph->second.v1);
             const auto model = tables().text("weapon", record, "MODEL");
             const bool holds = std::uint32_t(tables().number("weapon", record, "SOUBI").value_or(0)) & (1u << species);
             const auto [known, fresh] = model_by_name.emplace(cells, model);
@@ -293,18 +372,35 @@ struct Shop {
             if (holds) agumon_holds.insert(cells);
         }
     }
-    // The name beside the list's cursor in the engine's own picture.
-    Cells printed() {
-        for (const auto& menu : engine->get<SelectCtrlManager>()->open_selects()) {
-            if (menu.name != "i_stcursor01" || !menu.vertical) continue;
-            char name[16];
-            std::snprintf(name, sizeof name, "font%03d", menu.cursor);
-            for (const auto& item : items) {
-                const auto line = item.geometry ? engine->get<TextCtlManager>()->line_of(item.geometry) : std::nullopt;
-                if (line && line->layer == "STWINFONT14" && line->name == name) return cells_of(*item.geometry);
-            }
+    // A text line in the engine's own picture, null when it is not drawn.
+    const DrawItem* line_item(const std::string& layer, int line) {
+        char name[16];
+        std::snprintf(name, sizeof name, "font%03d", line);
+        for (const auto& item : items) {
+            const auto found = item.geometry ? engine->get<TextCtlManager>()->line_of(item.geometry) : std::nullopt;
+            if (found && found->layer == layer && found->name == name) return &item;
         }
-        return {};
+        return nullptr;
+    }
+    std::optional<int> cursor() {
+        for (const auto& menu : engine->get<SelectCtrlManager>()->open_selects())
+            if (menu.name == "i_stcursor01" && menu.vertical) return menu.cursor;
+        return std::nullopt;
+    }
+    // The name on a line of the list, else (no list) at the script's socket.
+    Cells printed(std::optional<int> line) {
+        const DrawItem* item = line ? line_item("STWINFONT14", *line) : nullptr;
+        if (!line_item("STWINFONT14", 0) && socket >= 0) item = line_item("STWINFONT11", socket);
+        return item ? cells_of(*item->geometry) : Cells{};
+    }
+    Cells printed() { return printed(cursor()); }
+    // The cursor's place in the whole list of a shop, by its printed page number.
+    int place_in_list() {
+        const auto* item = line_item("STWINFONT30", 0);
+        const auto view = item ? engine->get<TextCtlManager>()->line_of(item->geometry) : std::nullopt;
+        const auto line = cursor();
+        if (!line || !view || !view->text || view->text->empty()) return -1;
+        return 12 * (view->text->front() - u'1') + *line;
     }
     // The corners of every geometry in a package, read here by itself.
     const std::vector<std::vector<Vec3f>>& shapes_of(const std::string& package) {
@@ -322,30 +418,79 @@ struct Shop {
             if (std::equal(shape.begin(), shape.end(), item.geometry->positions.begin(), item.geometry->positions.end(), same)) return true;
         return false;
     }
+    // Whether the panel shows the weapon of this printed name and nothing else.
+    bool shows(const Panel& panel, const Cells& row, const std::string& model) {
+        if (panel.name && cells_of(*panel.name->geometry) != row) return false;
+        if (panel.model.empty()) return true;
+        // Held, the Digimon stands there exactly when it can hold the weapon.
+        const bool with_figure = look == WeaponLook::held && agumon_holds.contains(row);
+        std::size_t weapon = 0, figure = 0;
+        figure_there = false;
+        if (model.empty() || preview->shown() != model) return false;
+        for (const auto* item : panel.model) {
+            const bool of_weapon = drawn_from(*item, model);
+            const bool of_figure = !of_weapon && with_figure && drawn_from(*item, "p_agumon");
+            weapon += of_weapon;
+            figure += of_figure;
+            if (!of_weapon && !of_figure) return false;
+        }
+        figure_there = figure > 0;
+        return weapon > 0 && (!with_figure || figure > 0);
+    }
+    void count_wrong(const std::string& why) {
+        if (wrong++ == 0) wrong_at = " (first in step " + std::to_string(engine->frame()) + ": " + why + ", shown " + preview->shown() + ")";
+    }
     // This picture's panel against the list beside it.
     void compare() {
         const auto panel = panel_of(items, *picture);
-        const auto row = printed();
-        const auto entry = model_by_name.find(row);
-        const std::string model = entry == model_by_name.end() ? std::string() : entry->second;
-        if (panel.name && cells_of(*panel.name->geometry) != row) ++wrong;
-        if (!panel.model.empty()) {
-            // Held, the Digimon stands there exactly when it can hold the weapon.
-            const bool with_figure = look == WeaponPreviewLook::held && agumon_holds.contains(row);
-            std::size_t weapon = 0, figure = 0;
-            bool only = !model.empty() && preview->shown() == model;
-            for (const auto* item : panel.model) {
-                const bool of_weapon = only && drawn_from(*item, model);
-                const bool of_figure = only && !of_weapon && with_figure && drawn_from(*item, "p_agumon");
-                weapon += of_weapon;
-                figure += of_figure;
-                only = of_weapon || of_figure;
-            }
-            if (!only || !weapon || (with_figure && !figure)) ++wrong;
-            with_digimon += figure > 0;
+        const auto row = answer();
+        const auto before = cursor_was;
+        auto line_now = cursor();
+        if (!line_now) line_now = before; // (a menu opens: the cursor is gone before the list is)
+        cursor_was = line_now;
+        if (!row) {
+            if (panel.name || !panel.model.empty()) count_wrong("a weapon without a list");
+            kept_name.clear();
+            kept_model.clear();
+            return;
         }
-        if (model.empty()) return; // (no list, or a line that is no weapon)
+        if (row->place == Place::menu) { // the row the menu was opened on
+            if (!shows(panel, kept_name, kept_model)) count_wrong("the item menu, another weapon than its row");
+            return;
+        }
+        if (!row->settled) { // the last settled row again
+            ++repeated;
+            if ((panel.name || !panel.model.empty()) && !shows(panel, kept_name, kept_model)) count_wrong("not settled, another weapon than before");
+            return;
+        }
+        const auto model = [&](const Cells& cells) {
+            const auto found = model_by_name.find(cells);
+            return found == model_by_name.end() ? std::string() : found->second;
+        };
+        // (In some stages the windows ask the cursor before it moves: then the
+        // whole window, its description too, follows one step later.)
+        auto line = printed(line_now);
+        bool good = shows(panel, model(line).empty() ? Cells{} : line, model(line));
+        if (before && line_now && before != line_now)
+            if (const auto old = printed(before); old != line && !old.empty()) {
+                const bool late = shows(panel, model(old).empty() ? Cells{} : old, model(old));
+                if (panel.name && good != late) ++(good ? at_once : a_step_late);
+                if (!good && late) good = true, line = old;
+            }
+        if (!good) count_wrong("another weapon than its line");
+        kept_name = model(line).empty() ? Cells{} : line;
+        kept_model = model(line);
+        if (kept_model.empty()) {
+            if (panel.name || !panel.model.empty()) count_wrong("a weapon on a line without one");
+            return;
+        }
+        with_digimon += good && !panel.model.empty() && figure_there;
         ++(panel.name && !panel.model.empty() ? right : panel.name ? name_alone : blank);
+    }
+    void start_counting() {
+        right = name_alone = blank = repeated = wrong = with_digimon = released = at_once = a_step_late = 0;
+        longest = 0;
+        wrong_at.clear();
     }
 
     void step(std::uint32_t buttons = 0) {
@@ -368,8 +513,8 @@ struct Shop {
         check(preview->built() <= built + 1, "at most one package built or motion measured in a picture");
         released += preview->take_released().size();
     }
-    // The lobby's weapon shop stage with a level 50 Agumon.
-    void start(const std::string& data) {
+    // A stage with a level 50 Agumon.
+    void start(const std::string& data, const std::string& stage) {
         const auto cards = folder / "cards";
         for (const char* card : {"Card A", "Card B"}) std::filesystem::create_directories(cards / card);
         engine = std::make_unique<Engine>(data);
@@ -387,7 +532,7 @@ struct Shop {
         sys.players[0].joined = true;
         for (std::size_t slot = 1; slot < sys.players.size(); ++slot) sys.players[slot].joined = false;
         sys.ninzu = 1;
-        engine->request_stage("stagml13");
+        engine->request_stage(stage);
         const auto* models = engine->get<ModelCtrlManager>();
         int frames = 0;
         for (; frames < 6000; ++frames) {
@@ -405,19 +550,19 @@ struct Shop {
         open.ints.push_back(0);
         engine->messenger().send(*engine, "SUBWND", std::nullopt, -1, "GENERATE", open);
         idle(120);
-        check(!windows().shop_row() && picture == &items, "the shop's menu: no panel");
+        check(!answer() && picture == &items, "the shop's menu: no panel");
     }
     void open_buy_list() {
         step(b::a);
         idle(90);
-        check(bool(windows().shop_row()), "the buy list is open");
+        check(answer() && place_in_list() == 0, "the buy list is open, its cursor on the first line");
     }
     void open_list() {
         open_menu();
         open_buy_list();
     }
-    void close_shop() {
-        for (int i = 0; i < 6 && windows().window_open(); ++i) {
+    void close_windows() {
+        for (int i = 0; i < 8 && windows().window_open(); ++i) {
             step(b::b);
             idle(90);
         }
@@ -445,7 +590,7 @@ struct Shop {
         picture = &items;
         for (int i = 0; i < 10; ++i) show(now += 0.05, 426.7f);
     }
-    void put(int record) { (*windows().shop_stock(6))[std::size_t(windows().shop_row()->row)] = ItemDevice{0, record}; }
+    void put(int record, int value = 0) { windows().shop_stock(6)->front() = ItemDevice{0, record, false, 0, value}; }
     // Until the row's model stands there (or, without one, `tries` pictures).
     bool load(double seconds, float half_width, const std::string& model, int tries = 400) {
         for (int i = 0; i < tries; ++i) {
@@ -457,11 +602,10 @@ struct Shop {
     }
 };
 
-void shop(Shop& s, WeaponPreviewLook look) {
+void shop(Rig& s, WeaponLook look) {
     s.look = look;
     s.preview = std::make_unique<WeaponPreview>();
-    s.right = s.name_alone = s.blank = s.wrong = s.released = 0;
-    s.longest = 0;
+    s.start_counting();
     s.step();
     check(s.picture == &s.items && s.preview->shown().empty() && s.preview->kept() == 0, "no shop: the list itself, nothing loaded");
     s.open_list();
@@ -469,7 +613,7 @@ void shop(Shop& s, WeaponPreviewLook look) {
     check(!s.printed_model().empty() && s.preview->shown() == s.printed_model() && s.picture->size() > s.items.size(),
           "the panel shows the weapon the first line names");
     // As fast as the pad allows: down through the page, page after page.
-    s.right = s.name_alone = s.blank = s.with_digimon = 0;
+    s.start_counting();
     std::set<std::string> weapons;
     std::set<int> rows;
     int turns = 0;
@@ -477,45 +621,46 @@ void shop(Shop& s, WeaponPreviewLook look) {
     for (int i = 0; i < 1500; ++i) {
         s.step(i % 5 < 2 ? (i % 200 < 10 ? b::right : b::down) : 0);
         if (!s.preview->shown().empty()) weapons.insert(s.preview->shown());
-        const auto row = s.windows().shop_row();
-        rows.insert(row ? row->row : -1);
-        if (const std::string now = std::to_string(row ? row->row / 12 : -1); now != page) page = now, ++turns;
+        const int at = s.place_in_list();
+        rows.insert(at);
+        if (const std::string now = std::to_string(at < 0 ? -1 : at / 12); now != page) page = now, ++turns;
     }
-    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor, or without the Digimon");
+    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor, or without the Digimon" + s.wrong_at);
     check(rows.size() > 12 && weapons.size() > 2, std::to_string(rows.size()) + " lines, " + std::to_string(weapons.size()) + " weapons seen");
-    check(s.right + s.name_alone + s.blank == 1500, "the list was open in every picture");
-    check((s.with_digimon > 0) == (look == WeaponPreviewLook::held), std::to_string(s.with_digimon) + " pictures with the Digimon");
-    check(s.blank <= std::size_t(2 * turns), std::to_string(s.blank) + " pictures without a name in " + std::to_string(turns) + " page turns");
-    std::cout << (look == WeaponPreviewLook::held ? "shop, held: " : "shop, alone: ") << rows.size() << " lines, " << weapons.size()
+    check(s.right + s.name_alone + s.blank + s.repeated == 1500, "the list was open in every picture");
+    check((s.with_digimon > 0) == (look == WeaponLook::held), std::to_string(s.with_digimon) + " pictures with the Digimon");
+    check(s.blank == 0, std::to_string(s.blank) + " pictures without a name");
+    check(!s.at_once || !s.a_step_late, "the panel follows the cursor now at once, now a step late");
+    std::cout << (look == WeaponLook::held ? "shop, held: " : "shop, alone: ") << rows.size() << " lines, " << weapons.size()
               << " weapons; of 1500 pictures of the open list " << s.right << " with the line's weapon and name (" << s.with_digimon << " in the Digimon's hands), " << s.name_alone
-              << " with the name before its model, " << s.blank << " empty (" << turns << " pages); longest " << s.longest << " ms (" << s.longest_at << ")\n";
+              << " with the name before its model, " << s.repeated << " that repeat the row before a page turn (" << turns << " pages); longest " << s.longest << " ms (" << s.longest_at << ")\n";
     s.settle();
     check(s.preview->shown() == s.printed_model(), "the last line's weapon stands there");
     check(s.preview->kept() <= WeaponPreview::kMaxWeapons, "the cache keeps its limit");
     // A sold-out line shows nothing.
-    const auto row = *s.windows().shop_row();
-    const auto kept = (*row.stock)[std::size_t(row.row)];
     auto& stock = *s.windows().shop_stock(6);
-    stock[std::size_t(row.row)] = ItemDevice{3, 185};
+    const auto at = std::size_t(s.place_in_list());
+    const auto kept = stock.at(at);
+    stock[at] = ItemDevice{3, 185};
     s.show(double(s.engine->frame()) * dw4::engine::kFieldSeconds, 426.7f);
     const auto sold = panel_of(s.items, *s.picture);
     check(sold.window && sold.model.empty() && !sold.name && s.preview->shown().empty(), "a sold-out line: the panel stands empty");
-    stock[std::size_t(row.row)] = kept;
+    stock[at] = kept;
     // Off: the list itself, whatever stood there.
     WeaponPreview off;
-    check(&off.add(*s.engine, s.items, 1, 320, WeaponPreviewLook::off) == &s.items && off.kept() == 0, "off: the list itself");
+    check(&off.add(*s.engine, s.items, 1, 320, WeaponLook::off) == &s.items && off.kept() == 0, "off: the list itself");
     const std::size_t loaded = s.preview->kept();
-    s.close_shop();
-    check(!s.windows().shop_row() && s.picture == &s.items && s.preview->kept() == 0 && s.released >= loaded, "closed: everything goes");
+    s.close_windows();
+    check(!s.answer() && s.picture == &s.items && s.preview->kept() == 0 && s.released >= loaded, "closed: everything goes");
     check(s.wrong == 0, "never another weapon than the list names");
 }
 
 // Every weapon of the table, nine pages of it in stock at a time: the list
 // prints them, the panel shows what stands beside the cursor.
-void whole_table(Shop& s) {
-    s.look = WeaponPreviewLook::alone;
+void whole_table(Rig& s) {
+    s.look = WeaponLook::alone;
     s.preview = std::make_unique<WeaponPreview>();
-    s.right = s.name_alone = s.blank = s.wrong = 0;
+    s.start_counting();
     std::set<Cells> names;
     std::set<std::string> weapons;
     for (int first = 0; first < 276; first += 108) {
@@ -536,9 +681,9 @@ void whole_table(Shop& s) {
             for (int i = 0; i < 30; ++i) s.step(i < 2 ? b::right : 0);
         }
         stock = own;
-        s.close_shop();
+        s.close_windows();
     }
-    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor");
+    check(s.wrong == 0, std::to_string(s.wrong) + " pictures with another name or model than the line beside the cursor" + s.wrong_at);
     check(names.size() == s.model_by_name.size(), std::to_string(names.size()) + " of " + std::to_string(s.model_by_name.size()) + " names seen");
     std::cout << "shop, the whole table: " << names.size() << " names, " << weapons.size() << " models, each the one of the line beside the cursor ("
               << s.right << " pictures, " << s.name_alone << " with the name before its model)\n";
@@ -546,13 +691,13 @@ void whole_table(Shop& s) {
 
 // ------------------------------------------------------------------- sweeps
 
-// What is left of the panel inside its frame line and above the name's lines
-// (one in widescreen, two in 4:3), by the game's own measures, not by
+// What is left of the shop's panel inside its frame line and above the name's
+// lines (one in widescreen, none in 4:3), by the game's own measures, not by
 // panel_areas: a model that reaches past it covers something. (Its picture
 // may end before that: Covered::edge.)
 PanelRect free_of(float half_width) {
-    const auto r = weapon_panel(half_width);
-    return {r.left + 5, r.bottom + 4 + (r.width() < 120 ? 2 * 19.0f : 19.0f), r.right - 5, r.top - 5};
+    const auto r = weapon_panel(half_width, Place::prices);
+    return {r.left + 5, r.bottom + (r.width() < 90 ? 5 : 4 + 19.0f), r.right - 5, r.top - 5};
 }
 struct Sweep {
     std::size_t shown{}, pictures{};
@@ -592,8 +737,8 @@ double moment(int i) {
 // the room, the others the search for their tilt (86, 91 and 83 without it).
 const std::map<std::string, float> kLeastHeight{{"w_axe03", 67.0f}, {"w_dagger04", 114.5f}, {"w_katana04", 124.0f}, {"w_sword04", 87.5f}};
 
-void alone(Shop& s) {
-    s.look = WeaponPreviewLook::alone;
+void alone(Rig& s) {
+    s.look = WeaponLook::alone;
     s.longest = 0;
     // Every weapon package of the disc by the name a table row has for it;
     // one that no row names takes the place of another one's file.
@@ -638,8 +783,8 @@ void alone(Shop& s) {
     sweep.report("alone", 0.85f);
 }
 
-void held(Shop& s) {
-    s.look = WeaponPreviewLook::held;
+void held(Rig& s) {
+    s.look = WeaponLook::held;
     s.longest = 0;
     auto& species = s.engine->get<GameSystem>()->players[0].stats.species;
     const int own = species;
@@ -684,15 +829,433 @@ void held(Shop& s) {
     sweep.report("held", 0.80f);
 }
 
+// ----------------------------------------------------------------- caption
+
+// A text as it stands in the picture: its tallest glyph, its box, its lines.
+struct Text {
+    float tallest{}, left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
+    int lines{};
+};
+Text text_of(const DrawItem& item) {
+    Text text;
+    std::set<int> rows;
+    const auto& p = item.geometry->positions;
+    for (std::size_t q = 0; q + 3 < p.size(); q += 4) {
+        float low = 1e9f, high = -1e9f;
+        for (std::size_t c = q; c < q + 4; ++c) {
+            const Vec3f at = on_screen(item, transform_point(p[c], item.model));
+            low = std::min(low, at.y), high = std::max(high, at.y);
+            text.left = std::min(text.left, at.x), text.right = std::max(text.right, at.x);
+        }
+        text.tallest = std::max(text.tallest, high - low);
+        text.bottom = std::min(text.bottom, low), text.top = std::max(text.top, high);
+        rows.insert(int(std::lround((low + high) * 0.5f / 19.0f * 4))); // (rows are 19 apart)
+    }
+    if (!rows.empty()) text.lines = 1 + int(std::lround(float(*rows.rbegin() - *rows.begin()) / 4));
+    return text;
+}
+// The laid-out name at the lists' size, by the font itself.
+float full_height(Rig& s, const std::u16string& name) {
+    const auto line = layout_text(s.font(), name, 0, 0.0f, 1);
+    float tallest = 0;
+    for (std::size_t q = 0; q + 3 < line.positions.size(); q += 4) {
+        float low = 1e9f, high = -1e9f;
+        for (std::size_t c = q; c < q + 4; ++c) low = std::min(low, line.positions[c].y), high = std::max(high, line.positions[c].y);
+        tallest = std::max(tallest, high - low);
+    }
+    return tallest * 100;
+}
+void language(Rig& s, const std::u16string& english, const std::string& shown, const std::string& flags = "") {
+    const auto parsed = dw4::i18n::GameTextCatalog::parse("\t" + dw4::i18n::encode_tokens(english) + "\t" + shown + (flags.empty() ? "" : "\t" + flags) + "\n");
+    check(parsed.accepted == 1, "the made-up translation is taken");
+    s.engine->set_display_text(parsed.catalog);
+}
+
+void caption(Rig& s) {
+    s.look = WeaponLook::alone;
+    s.preview = std::make_unique<WeaponPreview>();
+    // Beside the list itself: the row's own size, and its colour for every +N.
+    s.close_windows();
+    s.open_menu();
+    auto& stock = *s.windows().shop_stock(6);
+    const auto own = stock;
+    stock.clear();
+    static constexpr int values[] = {0, 1, 30, 31, 100, 101, 500, 501, 999, 1000, 2000, 5};
+    for (int line = 0; line < 12; ++line) stock.emplace_back(ItemDevice{0, 20 + line, false, 0, values[line]});
+    s.open_buy_list();
+    std::set<std::tuple<float, float, float>> colours;
+    for (int line = 0; line < 12; ++line) {
+        s.idle(4);
+        const auto panel = panel_of(s.items, *s.picture);
+        const auto* row = s.line_item("STWINFONT14", s.cursor().value_or(-1));
+        check(row && panel.name, "a row and its name");
+        check(near(text_of(*row).tallest, text_of(*panel.name).tallest, 0.05f),
+              "the name is " + std::to_string(text_of(*panel.name).tallest) + " high, the row " + std::to_string(text_of(*row).tallest));
+        const auto &a = row->state.color, &b = panel.name->state.color;
+        check(near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z), "the name has its row's colour, +" + std::to_string(values[line]));
+        colours.emplace(b.x, b.y, b.z);
+        for (int i = 0; i < 16; ++i) s.step(i < 2 ? b::down : 0);
+    }
+    check(colours.size() == 6, std::to_string(colours.size()) + " colours of names");
+    stock = own;
+    s.close_windows();
+    s.open_list();
+    // Every name at every width in full size, in the name's lines.
+    s.restart();
+    int two = 0;
+    for (const float half : {320.0f, 384.0f, 426.7f, 560.0f}) {
+        const auto areas = panel_areas(weapon_panel(half, Place::prices));
+        for (int record = 0; record < 276; ++record) {
+            s.put(record);
+            s.show(s.now, half);
+            const auto panel = panel_of(s.items, *s.picture);
+            check(bool(panel.name) == (areas.name_lines > 0), "beside the 4:3 shop no name, else one");
+            if (!panel.name) continue;
+            const auto text = text_of(*panel.name);
+            auto name = decode_game_text(s.tables().text("weapon", record, "NAME"));
+            name.erase(0, name.find_first_not_of(u"\u2208 "));
+            check(near(text.tallest, full_height(s, name), 0.05f), "weapon " + std::to_string(record) + " in full size at " + std::to_string(int(half)));
+            check(text.lines <= areas.name_lines && text.left >= areas.name.left && text.right <= areas.name.right && text.bottom >= areas.name.bottom - 1 &&
+                      text.top <= areas.name.top + 1, "weapon " + std::to_string(record) + ": its name stays in the name's lines");
+            two += text.lines == 2;
+        }
+    }
+    // Other languages, changed while the list is open.
+    s.put(20);
+    s.show(s.now, 384);
+    const auto english = decode_game_text(s.tables().text("weapon", 20, "NAME"));
+    const auto text = [&](float half) {
+        s.show(s.now, half);
+        const auto panel = panel_of(s.items, *s.picture);
+        check(bool(panel.name), "a translated name");
+        return std::pair(text_of(*panel.name), s.cells_of(*panel.name->geometry).size());
+    };
+    const auto before = text(384);
+    language(s, english, "{I_WEAPON}Klinge des Nordwinds");
+    const auto broken = text(384), one = text(426.7f);
+    check(broken.first.lines == 2 && near(broken.first.tallest, before.first.tallest, 1.5f) && broken.second == 18, "a long name breaks at a space, in full size: " + std::to_string(broken.first.lines) + " lines, " + std::to_string(broken.first.tallest) + " high, before " +
+              std::to_string(before.first.tallest) + ", " + std::to_string(broken.second) + " glyphs, " + std::to_string(broken.first.right - broken.first.left) + " wide");
+    check(one.first.lines == 1 && one.first.right - one.first.left > 134 && one.first.tallest > 0.8f * broken.first.tallest,
+          "and stays in one line in widescreen, a little smaller: " + std::to_string(one.first.tallest) + " high");
+    language(s, english, "{I_WEAPON}Mondscheinklingendesnordens");
+    const auto shrunk = text(384);
+    const auto name_area = panel_areas(weapon_panel(384, Place::prices)).name;
+    check(shrunk.first.lines == 1 && shrunk.second == 27 && shrunk.first.tallest < broken.first.tallest && shrunk.first.left >= name_area.left - 0.1f &&
+              shrunk.first.right <= name_area.right + 0.1f, "a long word shrinks to the panel");
+    language(s, english, "{I_WEAPON}Klinge", "squeeze=0.9");
+    const auto narrow = text(426.7f);
+    language(s, english, "{I_WEAPON}Klinge");
+    const auto wide = text(426.7f);
+    check(near(narrow.first.right - narrow.first.left, 0.9f * (wide.first.right - wide.first.left), 0.6f), "the translation's squeeze");
+    s.engine->set_display_text(nullptr);
+    check(text(384).second == before.second, "back in English");
+    std::cout << "caption: 276 names in full size at half widths 384, 426.7 and 560 (" << two << " in two lines), none in 4:3; " << colours.size()
+              << " row colours; long, squeezed and changed translations\n";
+}
+
+// ----------------------------------------------------------------- windows
+
+// The Digimon's folder: 36 rows with 20 or more models, boards, chips and an
+// unidentified weapon between them.
+std::vector<ItemDevice> folder_of(Rig& s, bool only_weapons) {
+    std::vector<ItemDevice> devices;
+    std::set<std::string> models;
+    const auto weapon = [&](bool fresh) {
+        for (int record = 0; record < 276; ++record) {
+            const auto model = s.tables().text("weapon", record, "MODEL");
+            if (model.empty() || (fresh && models.contains(model)) || (!fresh && record % 7)) continue;
+            models.insert(model);
+            devices.push_back(ItemDevice{0, record, false, 0, int(devices.size()) % 3});
+            return;
+        }
+    };
+    const auto other = [&](int type, const char* table) {
+        for (int record = 1; record < s.tables().rows(table); ++record) {
+            Cells cells;
+            for (const char16_t c : decode_game_text(s.tables().text(table, record, "NAME")))
+                if (const auto glyph = s.font().glyphs.find(c); c != u' ' && c > 0x20 && c < 0x100 && glyph != s.font().glyphs.end())
+                    cells.emplace_back(glyph->second.u0, glyph->second.v1);
+            if (cells.empty() || s.model_by_name.contains(cells)) continue;
+            devices.push_back(ItemDevice{type, record});
+            return;
+        }
+    };
+    while (devices.size() < 36) {
+        if (only_weapons) { weapon(true); continue; }
+        switch (devices.size() % 6) {
+        case 1: devices.size() % 12 == 1 ? other(1, "armor1") : other(3, "abChip"); break;
+        case 4: devices.push_back(ItemDevice{0, 276}); break;
+        default: weapon(true); break;
+        }
+    }
+    return devices;
+}
+void give_folder(Rig& s, const std::vector<ItemDevice>& devices, const std::vector<int>& sockets) {
+    auto& p = s.engine->get<GameSystem>()->players[0];
+    p.devices = devices;
+    for (auto& d : p.devices) d.flag = false;
+    p.power_socket.assign(3, -1);
+    p.power_pocket.assign(5, -1);
+    p.main_slot.assign(1, -1);
+    p.main_pocket.assign(5, -1);
+    p.sub_slot.assign(1, -1);
+    for (std::size_t i = 0; i < sockets.size(); ++i) {
+        p.power_socket[i] = sockets[i];
+        if (sockets[i] >= 0) p.devices[std::size_t(sockets[i])].flag = true;
+    }
+    p.stats.skill.fill(99);
+    s.engine->get<GameSystem>()->recalc_player(*s.engine, 0);
+}
+
+struct Windows {
+    Rig& s;
+    void press(std::uint32_t button, int frames) {
+        s.step(button);
+        s.step(button);
+        s.idle(frames - 2);
+    }
+    void program(const char* name) {
+        Packet open;
+        open.strings = {name};
+        open.ints = {0};
+        s.engine->messenger().send(*s.engine, "SUBWND", std::nullopt, -1, "GENERATE", open);
+        s.idle(120);
+    }
+    // START > Folder > Device Folder; START > Equipment > Weapon Slot.
+    void device_folder() {
+        press(b::start, 120);
+        press(b::down, 20);
+        press(b::a, 60);
+        press(b::a, 90);
+        check(s.answer() && s.answer()->place == Place::list && s.preview->open(), "the Device Folder is open, the panel beside it");
+    }
+    void weapon_slot() {
+        press(b::start, 120);
+        press(b::a, 60);
+        press(b::a, 90);
+        s.socket = 0;
+        check(s.answer() && s.answer()->place == Place::sockets && s.preview->open(), "the Weapon Slot is open, the panel beside it");
+    }
+    // Up and down with the held cursor and the held page keys, `pictures` long.
+    void scroll(int pictures) {
+        using clock = std::chrono::steady_clock;
+        auto next = clock::now();
+        static constexpr std::uint32_t ways[] = {b::down, b::right, b::down, b::up, b::left, b::up};
+        for (int i = 0; i < pictures; ++i) {
+            const auto way = ways[(i / 45) % 6];
+            // (Held for 45 pictures, or tapped as fast as the pad allows.)
+            s.step((i / 270) % 2 ? (i % 5 < 2 ? way : 0) : way);
+            next += std::chrono::milliseconds(4); // (four times as fast as a game: the packages come later)
+            std::this_thread::sleep_until(next);
+        }
+        s.settle();
+    }
+};
+
+// Never another row's weapon, however late its package comes.
+void late(Rig& s) {
+    Windows w{s};
+    const auto devices = folder_of(s, false);
+    std::set<std::string> models;
+    for (const auto& d : devices)
+        if (d.type == 0 && d.record != 276) models.insert(s.tables().text("weapon", d.record, "MODEL"));
+    auto& player = s.engine->get<GameSystem>()->players[0];
+
+    struct Station {
+        const char* name;
+        std::function<void()> open;
+    };
+    const std::vector<Station> stations{
+        {"the Device Folder", [&] { w.device_folder(); }},
+        {"the equip list",
+         [&] {
+             w.weapon_slot();
+             w.press(b::a, 40);
+             w.press(b::a, 90);
+             s.socket = -1;
+         }},
+        {"the bank",
+         [&] {
+             player.bank_devices = devices;
+             w.program("BANK");
+             w.press(b::down, 20);
+             w.press(b::a, 60);
+             w.press(b::a, 90);
+         }},
+        {"the sell list",
+         [&] {
+             w.program("WPU");
+             w.press(b::down, 20);
+             w.press(b::a, 60);
+             w.press(b::a, 90);
+         }},
+        {"the Appraiser",
+         [&] {
+             w.program("CNOS");
+             w.press(b::a, 90);
+         }},
+    };
+    for (const auto look : {WeaponLook::alone, WeaponLook::held})
+        for (const char* delay : {"0", "20", "60", "120"}) {
+            if (look == WeaponLook::held && std::string_view(delay) != "20") continue;
+            set_env("DW4_WEAPON_PREVIEW_DELAY", delay);
+            s.look = look;
+            for (const auto& station : stations) {
+                give_folder(s, devices, {0, -1, -1});
+                s.preview = std::make_unique<WeaponPreview>();
+                station.open();
+                const auto row = s.answer();
+                check(row && row->settled, std::string(station.name) + " is open and answers");
+                s.start_counting();
+                w.scroll(540);
+                const std::string what = std::string(station.name) + " at " + delay + " ms per package" + (look == WeaponLook::held ? ", held" : "");
+                check(s.wrong == 0, what + ": " + std::to_string(s.wrong) + " pictures with another row's weapon" + s.wrong_at);
+                check(s.right > 0 && s.blank == 0, what + ": " + std::to_string(s.right) + " pictures with a weapon, " + std::to_string(s.blank) + " without its name");
+                check(s.preview->loads() <= models.size() + 1, what + ": " + std::to_string(s.preview->loads()) + " loads for " + std::to_string(models.size()) + " packages");
+                std::cout << "  " << what << ": " << s.right << " pictures right, " << s.name_alone << " with the name before its model, " << s.repeated
+                          << " repeated, longest " << s.longest << " ms\n";
+                s.close_windows();
+                s.idle(10);
+                check(s.preview->kept() == 0 && !s.preview->open() && s.picture == &s.items, what + ": closed, nothing stays");
+            }
+        }
+    set_env("DW4_WEAPON_PREVIEW_DELAY", "");
+    player.bank_devices.clear();
+    std::cout << "late: five lists with packages up to 120 ms late, never another row's weapon\n";
+}
+
+void windows(Rig& s) {
+    s.look = WeaponLook::alone;
+    Windows w{s};
+    // A folder of 36 models up and down: each package once.
+    const auto many = folder_of(s, true);
+    give_folder(s, many, {0, 1, -1});
+    s.preview = std::make_unique<WeaponPreview>();
+    w.device_folder();
+    s.start_counting();
+    w.scroll(1080);
+    for (int i = 0; i < 400 && s.preview->loads() < 36; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5)), s.step();
+    check(s.preview->loads() == 36 && s.preview->kept() == 36 && s.wrong == 0,
+          std::to_string(s.preview->loads()) + " loads, " + std::to_string(s.preview->kept()) + " packages kept for 36 models" + s.wrong_at);
+    // Its item menu: the same weapon in the lower panel, in one picture.
+    s.settle();
+    w.press(b::a, 40);
+    check(s.answer() && s.answer()->place == Place::menu && s.preview->open() && s.preview->shown() == s.kept_model && !s.kept_model.empty(),
+          "the item menu keeps the weapon: " + (s.answer() ? "place " + std::to_string(int(s.answer()->place)) : std::string("no answer")) + ", shown \"" +
+              s.preview->shown() + "\", the row's \"" + s.kept_model + "\"" + s.wrong_at);
+    w.press(b::b, 60);
+    s.close_windows();
+    check(s.wrong == 0, "the item menu" + s.wrong_at);
+
+    // Socket, list, socket: the panel stands all the time and nothing loads twice.
+    s.preview = std::make_unique<WeaponPreview>();
+    w.weapon_slot();
+    s.start_counting();
+    const auto stands = [&](std::uint32_t button, int frames, const char* what) {
+        for (int i = 0; i < frames; ++i) {
+            s.step(i < 2 ? button : 0);
+            check(s.preview->open() && panel_of(s.items, *s.picture).window, std::string(what) + ": the panel stands in picture " + std::to_string(i));
+        }
+    };
+    for (int round = 0; round < 3; ++round) {
+        stands(b::a, 40, "the socket's menu");
+        stands(b::a, 90, "the equip list opens");
+        for (int i = 0; i < 400 && s.preview->loads() < 36; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5)), s.step();
+        stands(b::down, 20, "the equip list");
+        stands(b::right, 45, "the equip list's next page");
+        stands(b::b, 120, "back at the socket");
+    }
+    check(s.preview->loads() == 36, std::to_string(s.preview->loads()) + " loads for the 36 models of three visits");
+    check(s.wrong == 0, "between socket and list" + s.wrong_at);
+    s.close_windows();
+    s.socket = -1;
+    s.idle(10);
+    check(s.preview->kept() == 0, "left: nothing stays");
+
+    // Off: the engine's own list in every picture.
+    s.look = WeaponLook::off;
+    s.preview = std::make_unique<WeaponPreview>();
+    w.press(b::start, 120);
+    w.press(b::down, 20);
+    w.press(b::a, 60);
+    w.press(b::a, 90);
+    for (int i = 0; i < 200; ++i) {
+        s.step(i % 5 < 2 ? b::down : 0);
+        check(s.picture == &s.items, "off: the list itself");
+    }
+    check(s.answer().has_value() && s.preview->loads() == 0 && s.preview->kept() == 0, "off: nothing is asked for");
+    s.close_windows();
+    s.look = WeaponLook::alone;
+
+    // Left, closed and another stage while the worker still reads: nothing of it comes back.
+    set_env("DW4_WEAPON_PREVIEW_DELAY", "500");
+    s.preview = std::make_unique<WeaponPreview>();
+    for (int round = 0; round < 3; ++round) {
+        w.device_folder();
+        s.idle(5);
+        s.close_windows();
+        s.idle(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        s.idle(30);
+        check(s.preview->kept() == 0 && !s.preview->open() && s.picture == &s.items, "closed while a package loads: nothing after it");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(600)); // (the last one is done now, and unwanted)
+    s.idle(30);
+    check(s.preview->kept() == 0, "a package that comes too late is not kept");
+    w.device_folder();
+    s.idle(5);
+    s.engine->request_stage("dng101b1");
+    int frames = 0;
+    for (; frames < 6000; ++frames) {
+        s.step();
+        const auto* self = s.engine->get<ModelCtrlManager>()->player(0);
+        if (s.engine->stage_name() == "dng101b1" && !s.engine->loading() && s.engine->stage_active() && self && self->generated) break;
+    }
+    check(frames < 6000 && !s.preview->open(), "the stage changed with the folder open, no panel after it");
+    s.idle(240);
+    s.close_windows();
+    s.idle(10);
+    check(s.preview->kept() == 0 && s.picture == &s.items, "the new stage: nothing of the old one");
+    set_env("DW4_WEAPON_PREVIEW_DELAY", "");
+    s.preview = std::make_unique<WeaponPreview>();
+    s.wrong = 0;
+    s.wrong_at.clear();
+    w.device_folder();
+    s.settle();
+    check(!s.preview->shown().empty() && s.wrong == 0, "the folder in the new stage" + s.wrong_at);
+
+    // A texture pack streams: a new model waits for its scan three pictures at most.
+    const auto pictures = [&](const std::function<bool(const dw4::IgbDocument*)>& wait) {
+        s.preview = std::make_unique<WeaponPreview>();
+        s.preview->textures_wait = wait;
+        int without = 0;
+        for (int i = 0; i < 400 && s.preview->shown().empty(); ++i) {
+            const auto held = s.preview->kept();
+            s.step();
+            if (s.preview->shown().empty() && held > 0 && s.preview->open()) ++without; // (its package is there)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(!s.preview->shown().empty() && !s.preview->documents().empty(), "the model stands there in the end, its document is named");
+        return without;
+    };
+    int asked = 0;
+    const int never = pictures([&](const dw4::IgbDocument* document) { return ++asked, document != nullptr; });
+    const int at_once = pictures([](const dw4::IgbDocument*) { return false; });
+    check(never <= at_once + 6, std::to_string(never) + " pictures without the model for a scan that never ends, " + std::to_string(at_once) + " without one");
+    check(asked >= WeaponPreview::kTextureWait, "the scan was asked for");
+    s.close_windows();
+    std::cout << "windows: 36 models each loaded once; the panel stands from socket to list and back; closing and a stage change while the worker reads\n";
+}
+
 // ----------------------------------------------------------------- damaged
 
 struct Damaged {
-    Shop& s;
+    Rig& s;
     std::filesystem::path folder = s.folder / "damaged/_common";
     int record{};
     std::string model;
 
-    explicit Damaged(Shop& shop) : s(shop) {
+    explicit Damaged(Rig& rig) : s(rig) {
         std::filesystem::create_directories(folder);
         s.engine->set_resource_overrides({s.folder / "damaged"});
         for (; record < 276 && model != "w_sword02"; ++record) model = s.tables().text("weapon", record, "MODEL");
@@ -720,7 +1283,7 @@ struct Damaged {
         for (int i = 0; i < pictures; ++i) {
             s.show(s.now += 0.02, i % 2 ? 426.7f : 320.0f);
             const auto panel = panel_of(s.items, *s.picture);
-            check(panel.window && panel.name, "the frame and the name are there");
+            check(panel.window && bool(panel.name) == (i % 2 == 1), "the frame and (beside the 4:3 shop none) the name are there");
             if (s.preview->shown().empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return !s.preview->shown().empty();
@@ -730,7 +1293,7 @@ struct Damaged {
 // An object of the package and where a field's bytes lie in the file.
 std::size_t offset_of(const dw4::IgbDocument& document, const dw4::IgbObject& object, std::uint16_t slot) { return document.field(object, slot)->offset; }
 
-void damaged(Shop& s) {
+void damaged(Rig& s) {
     Damaged d(s);
     const auto whole = d.read(d.model);
     const auto document = dw4::read_igb_document(whole);
@@ -750,9 +1313,9 @@ void damaged(Shop& s) {
         parent = object.reference_index;
     }
     check(element > 0, "a node with children");
-    for (const auto look : {WeaponPreviewLook::alone, WeaponPreviewLook::held}) {
+    for (const auto look : {WeaponLook::alone, WeaponLook::held}) {
         s.look = look;
-        const std::string how = look == WeaponPreviewLook::held ? ", held" : ", alone";
+        const std::string how = look == WeaponLook::held ? ", held" : ", alone";
         d.write(d.model, whole);
         check(d.drawn(60) && s.preview->failures() == 0, "the whole package shows its weapon" + how);
         const auto fails = [&](const std::string& what, const std::vector<std::uint8_t>& bytes) {
@@ -798,7 +1361,7 @@ void damaged(Shop& s) {
         fails("a cut file", {whole.begin(), whole.begin() + std::ptrdiff_t(whole.size() / 2)});
         fails("an empty file", {});
         // A damaged form: the weapon stands there alone.
-        if (look == WeaponPreviewLook::held) {
+        if (look == WeaponLook::held) {
             d.write(d.model, whole);
             auto form = d.read("p_agumon");
             const auto figure = dw4::read_igb_document(form);
@@ -811,17 +1374,23 @@ void damaged(Shop& s) {
             std::filesystem::remove(d.folder / "p_agumon.igb");
         }
     }
-    // A model the disc does not have (the table's unidentified weapon).
-    const int sword = std::exchange(d.record, 276);
-    check(!d.drawn(30) && s.preview->failures() == 1, "a missing package: the frame with the name");
-    d.record = sword;
+    // The unidentified weapon (its model is not on the disc): the frame alone,
+    // nothing is read for it.
+    s.restart();
+    s.put(276);
+    for (int i = 0; i < 30; ++i) {
+        s.show(s.now += 0.02, i % 2 ? 426.7f : 320.0f);
+        const auto panel = panel_of(s.items, *s.picture);
+        check(panel.window && !panel.name && panel.model.empty(), "an unidentified weapon: an empty frame");
+    }
+    check(s.preview->failures() == 0, "and no try to read it");
     // Random damage: a few bytes anywhere.
     std::mt19937 random(20261222);
     std::size_t parsed = 0, refused = 0;
     std::filesystem::remove(d.folder / (d.model + ".igb"));
     for (const std::string package : {"w_axe06", "w_sword02", "w_arm05", "p_agumon"}) {
         const auto good = d.read(package);
-        s.look = WeaponPreviewLook::held;
+        s.look = WeaponLook::held;
         for (d.record = 0; s.tables().text("weapon", d.record, "MODEL") != (package[0] == 'w' ? package : d.model);) ++d.record;
         for (int i = 0; i < 100; ++i) {
             auto bytes = good;
@@ -846,7 +1415,6 @@ void damaged(Shop& s) {
 
 int main(int argc, char** argv) {
     try {
-        normal_run();
         panel();
         stretch();
         names();
@@ -855,22 +1423,29 @@ int main(int argc, char** argv) {
         if (const char* env = std::getenv("DW4_TEST_DATA"); data.empty() && env) data = env;
         const std::string part = argc > 2 ? argv[2] : "";
         if (!data.empty()) {
-#ifdef _WIN32
-            _putenv_s("DW4_LEVEL", "50"); // (the stock follows player 1's level)
-#else
-            setenv("DW4_LEVEL", "50", 1);
-#endif
-            Shop s;
-            s.start(data);
-            if (part.empty() || part == "shop") {
-                shop(s, WeaponPreviewLook::alone);
-                shop(s, WeaponPreviewLook::held);
-                whole_table(s);
+            set_env("DW4_LEVEL", "50"); // (the stock follows player 1's level)
+            set_env("DW4_WEAPON_PREVIEW_DELAY", "");
+            const auto wanted = [&](const char* name) { return part.empty() || part == name; };
+            if (wanted("shop") || wanted("caption") || wanted("alone") || wanted("held") || wanted("damaged")) {
+                Rig s;
+                s.start(data, "stagml13"); // (the lobby's weapon shop)
+                if (wanted("shop")) {
+                    shop(s, WeaponLook::alone);
+                    shop(s, WeaponLook::held);
+                    whole_table(s);
+                }
+                if (part != "shop") s.open_list();
+                if (wanted("caption")) caption(s);
+                if (wanted("alone")) alone(s);
+                if (wanted("held")) held(s);
+                if (wanted("damaged")) damaged(s);
             }
-            if (part != "shop") s.open_list();
-            if (part.empty() || part == "alone") alone(s);
-            if (part.empty() || part == "held") held(s);
-            if (part.empty() || part == "damaged") damaged(s);
+            if (wanted("late") || wanted("windows")) {
+                Rig s;
+                s.start(data, "stagml12");
+                if (wanted("late")) late(s);
+                if (wanted("windows")) windows(s);
+            }
         } else {
             std::cout << "(no game data: the shop, the weapons and the damaged packages are skipped)\n";
         }

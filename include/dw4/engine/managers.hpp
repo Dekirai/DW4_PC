@@ -1519,6 +1519,9 @@ public:
     std::optional<std::int32_t> number(std::string_view table, int row, std::string_view column) const;
     // The table exists and has that char, short, int or bool column (8031F54C finds it).
     bool has_column(std::string_view table, std::string_view column) const;
+    // A string column, every row, in one pass (text() walks the whole table
+    // for each cell); empty without the table or the column. Reads only.
+    std::vector<std::string> column(std::string_view table, std::string_view column) const;
     // First row whose string column equals value, or -1.
     int find_row(std::string_view table, std::string_view column, std::string_view value) const;
     // 8031F760: the row count, from the string cells per string column.
@@ -2244,22 +2247,6 @@ public:
     // (9) shops; an empty entry is a gap, abChip 185 a sold-out line.
     using Stock = std::vector<std::optional<ItemDevice>>;
     Stock* shop_stock(int program);
-    // The buy list of the open weapon, armor, chip or junk shop as it stands
-    // (read only, presentation: the host's weapon preview): the row under the
-    // cursor in the whole stock and its line on the page, the player whose
-    // window it is. Not settled: the lines still show the page before a turn.
-    // None while the list is not there or closes. (One shop is open at a
-    // time: its program pauses the stage.)
-    // (On its way out: the host's preview still asks it. weapon_row() below
-    // takes its place; ShopRow, shop_row() and subwnd::sales_row go with the
-    // preview's change to it.)
-    struct ShopRow {
-        int program{}, player{};
-        const Stock* stock{};
-        int row{}, line{};
-        bool settled{};
-    };
-    std::optional<ShopRow> shop_row() const;
     // The weapon in the row under the cursor of an open window that shows
     // weapons (START, the shops, the bank, the Appraiser). Read only,
     // presentation: the host's 3D preview asks it anew for every picture, on

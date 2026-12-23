@@ -1,22 +1,27 @@
 #pragma once
 
-// The weapon shop's preview (a prototype): right of the buy list's prices
-// stands a window in the style of the game's own, in it the 3D model of the
-// weapon in the row under the cursor, turning slowly, and below it the row's
-// icon and name. The name is there at once, also for a weapon whose model is
-// still loading, missing or damaged.
+// The 3D weapon preview: beside every list with weapons (the shops, START, the
+// bank, the Appraiser) stands a window in the style of the game's own, in it
+// the 3D model of the weapon in the row under the cursor, turning slowly, and
+// below it its name in the row's colour. The name is there at once, also for a
+// weapon whose model is still loading, missing or damaged.
+//
+// Which weapon that is the engine's open window says itself, anew for every
+// picture (SubWindowManager::weapon_row, managers.hpp). Between two pictures
+// only a copy of the last settled answer stays, nothing of the engine's.
 //
 // Presentation only, like the ghost figures (ghost_figures.hpp): the weapon
 // packages (_common/w_*.igb, the ones the engine loads for a player's weapon)
 // are read and parsed on a worker thread from a copy of the resources, their
 // nodes live in this class's own scene caches, and the draw items go into a
-// copy of the presented frame's list. The simulation is only read (the shop's
-// row, the text line of its name); nothing enters a snapshot, a fingerprint
-// or a replay.
+// copy of the presented frame's list. The simulation is only read; nothing
+// enters a snapshot, a fingerprint or a replay.
 //
-// The frame, the font and the colours are the picture's own: the window is
-// the shop's title box stretched to the panel (its corners keep their size),
-// the name the glyph quads of the row's text line.
+// The frame is the picture's own: the window's title box stretched to the
+// panel (its corners keep their size). The name is laid out here in the lists'
+// font and size.
+#include "weapon_preview_look.hpp"
+
 #include "dw4/engine/actor.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/scene_graph.hpp"
@@ -25,6 +30,7 @@
 #include <array>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,32 +42,29 @@
 
 namespace dw4::game {
 
-// off: no panel. alone: the weapon by itself, a pair as a pair. held: the
-// player's own Digimon stands idle with the weapon in its hands (the weapon
-// alone when its form cannot hold that kind).
-enum class WeaponPreviewLook { off, alone, held };
-// THE switch of a normal run: off until the settings have a row for it.
-inline constexpr WeaponPreviewLook kWeaponPreviewLook = WeaponPreviewLook::off;
-// The switch; in a test run DW4_WEAPON_PREVIEW=off|alone|held, off without it
-// (the reference pictures stay).
-WeaponPreviewLook weapon_preview_look(bool test_run);
-
 // The 2D layers' units: x -320..320 and y -240..240 are the 4:3 picture, y up.
 struct PanelRect {
     float left{}, bottom{}, right{}, top{};
     float width() const { return right - left; }
     float height() const { return top - bottom; }
+    bool operator==(const PanelRect&) const = default;
 };
-// The panel beside the shop's windows. `half_width` is half the visible
-// picture in those units: 320 in 4:3, more in widescreen (426.7 at 16:9).
-PanelRect weapon_panel(float half_width);
+// Where the panel stands: the free field beside the open window's frames.
+// `half_width` is half the visible picture in those units: 320 in 4:3, more in
+// widescreen (426.7 at 16:9). Only the place beside the shops' prices depends
+// on it; the others are free in 4:3 already and look the same everywhere.
+using PanelPlace = engine::SubWindowManager::WeaponRow::Place;
+PanelRect weapon_panel(float half_width, PanelPlace place);
 // The panel's parts: what its frame line leaves, the model's room and the
 // name's lines below it. The model's own viewport reaches almost `pad` past
-// the room, so a turn that fills the room is never cut.
+// the room, so a turn that fills the room is never cut. The lines are fixed by
+// the panel's width, so the model keeps its size from row to row: one, two in
+// a panel under 150 wide, none under 90 (the shops in 4:3: there the name
+// stands in full size right beside it, and most would have to shrink).
 struct PanelAreas {
     PanelRect inside, room, name;
     float pad{};
-    int name_lines{}; // two in a narrow panel
+    int name_lines{};
 };
 PanelAreas panel_areas(const PanelRect& panel);
 
@@ -107,31 +110,48 @@ inline constexpr float kPreviewTurn = 0.85f; // radians per second
 
 class WeaponPreview {
 public:
-    // Weapon packages kept while the shop is open (the page has 12 rows; all
-    // 74 packages of the disc are 1.8 MB).
-    static constexpr std::size_t kMaxWeapons = 24;
+    // Weapon packages kept while a window is open: the row's own, the at most
+    // 36 records around it (WeaponRow::around) and a form always fit, so
+    // nothing is dropped and loaded again in a circle. (All 74 packages of the
+    // disc are 1.8 MB.)
+    static constexpr std::size_t kMaxWeapons = 40;
     static constexpr double kOpenSeconds = 0.12;
+    // Two pictures: the game's own frames are gone after one or two.
+    static constexpr double kCloseSeconds = 0.033;
+    // How many pictures a new model waits for the scan of its textures while
+    // a texture pack streams.
+    static constexpr int kTextureWait = 3;
 
     WeaponPreview();
     ~WeaponPreview();
     WeaponPreview(const WeaponPreview&) = delete;
     WeaponPreview& operator=(const WeaponPreview&) = delete;
 
-    // The frame's list with the panel in, `in` itself when the shop's buy
-    // list is not open. `seconds`: the picture's own game time. Nothing in it
+    // The frame's list with the panel in, `in` itself when no list with a
+    // weapon is open. `seconds`: the picture's own game time. Nothing in it
     // ends the game: a package that cannot be built or drawn is marked and
     // not tried again, its row shows the frame with the name.
     const std::vector<engine::DrawItem>& add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, double seconds,
-                                             float half_width, WeaponPreviewLook look);
+                                             float half_width, WeaponLook look);
     // Documents let go since the last call: the renderer forgets their
     // textures (it knows them by address) before it draws again.
     std::vector<const void*> take_released();
+    // The documents whose textures a texture pack may replace (the host hands
+    // them to the renderer with the stage's).
+    std::vector<std::shared_ptr<const IgbDocument>> documents() const;
+    // Whether the textures of a document still wait for that scan; none: no
+    // texture pack, nothing to wait for.
+    std::function<bool(const IgbDocument*)> textures_wait;
 
     // The model the last picture showed ("" none; tests, traces).
     const std::string& shown() const { return shown_; }
     std::size_t kept() const { return packages_.size(); }
+    // The panel stands in the last picture, opening and closing included.
+    bool open() const { return open_ > 0; }
+    // Packages the worker has read since this preview was made.
+    std::size_t loads() const;
     // Tries at packages that could not be read, built or drawn since the
-    // shop opened: one for each.
+    // window opened: one for each.
     std::size_t failures() const { return failures_; }
     // Packages built and idle motions measured so far: at most one a picture.
     std::size_t built() const { return built_; }
@@ -144,8 +164,28 @@ private:
     struct Shown;    // how a weapon stands in one room
     struct Idle;     // a form's idle motion, measured over its whole length
     struct Loader;
+    // What of the last settled answer stays between two pictures.
+    struct Kept {
+        int player{};
+        std::optional<engine::ItemDevice> weapon; // by value; none: the empty frame
+    };
+    // The weapon table of this stage, one pass per column and stage.
+    struct Table {
+        std::string stage;
+        std::uint64_t serial{};
+        std::vector<std::string> models;   // MODEL by record
+        std::vector<std::u16string> names; // NAME by record, the disc's own text
+    };
+    using Row = engine::SubWindowManager::WeaponRow;
     const std::vector<engine::DrawItem>& add_panel(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, double seconds,
-                                                   float half_width, WeaponPreviewLook look);
+                                                   float half_width, WeaponLook look);
+    void follow(const std::optional<Row>& row);
+    void read_table(const engine::Engine& engine);
+    const std::string& model_of(int record) const;
+    void take_loaded(const engine::Engine& engine);
+    void load_ahead(const engine::Engine& engine, const Row& row, WeaponLook look);
+    // The kept weapon's name as a draw item; false: no lines for it, no font.
+    bool caption(const engine::Engine& engine, const engine::DrawItem& style, const PanelAreas& areas, engine::DrawItem& out);
     // Null while it loads or waits for its turn (one is built per picture).
     Package* package(const std::string& name);
     static void build_form(Package& p);
@@ -155,16 +195,18 @@ private:
     void drop_all();
     // The row's model for this picture; none while something loads or when a
     // package is damaged (it is marked, whatever it threw).
-    void model_items(const engine::Engine& engine, WeaponPreviewLook look, const std::string& name, const PanelAreas& areas, double seconds,
+    void model_items(const engine::Engine& engine, WeaponLook look, const std::string& name, const PanelAreas& areas, double seconds,
                      std::vector<engine::DrawItem>& out);
     static Shown stand_in(const std::vector<Body>& bodies, float width, float height);
+    // Whether a new model still waits for the scan of its textures.
+    bool textures_missing(Package& p) const;
     void alone_items(Package& weapon, const PanelAreas& areas, double turn_seconds, double seconds, std::vector<engine::DrawItem>& out) const;
     // False: the form cannot hold it (or `waiting` for the form). The Digimon
     // turns about the middle of the room it and the weapon take.
     bool held_items(const engine::Engine& engine, const engine::ItemDevice& device, int player, Package& weapon, const PanelAreas& areas,
                     double turn_seconds, double seconds, std::vector<engine::DrawItem>& out, bool& waiting);
     void place(std::vector<engine::DrawItem>& items, const PanelAreas& areas, const PreviewLayout& layout) const;
-    void trace(const engine::Engine& engine, double milliseconds);
+    void trace(const engine::Engine& engine, const char* what, double milliseconds);
 
     std::unique_ptr<Loader> loader_;
     std::map<std::string, std::unique_ptr<Package>, std::less<>> packages_;
@@ -172,25 +214,31 @@ private:
     bool worked_{};       // this picture has built or measured a package
     std::string at_work_; // the package whose nodes are in use (what a failure names)
     std::size_t failures_{}, built_{};
-    bool broken_{};       // something else failed: no panel until the shop closes
+    bool broken_{};       // something else failed: no panel until the window closes
+    bool in_use_{};       // the panel has stood since the window opened: its packages may be there
     std::vector<const void*> released_;
     std::vector<engine::DrawItem> list_;
     std::array<engine::Attribute, 3> lights_;
 
-    // The stock's packages by row (looked up when a row's device changes).
-    std::vector<std::uint32_t> row_keys_;
-    std::vector<std::string> row_models_;
-
+    Table table_;
+    std::optional<Kept> kept_;
+    PanelPlace place_{};
     double last_seconds_{}, open_{};
-    int player_{}, row_ = -1;
-    std::optional<engine::ItemDevice> device_;
     std::string shown_, turning_;
     double turn_start_{};
     // The panel's own geometry, kept until what it was made from changes.
-    std::unique_ptr<engine::GeometryData> window_, name_, mask_;
+    std::unique_ptr<engine::GeometryData> window_, mask_;
     std::array<float, 5> window_key_{}, mask_key_{};
-    std::uint64_t name_serial_{};
-    float name_key_{};
+    struct Name {
+        int record = -1;
+        const engine::FontImage* font{};
+        const engine::Attribute* binding{};
+        const void* catalog{}; // the display language's
+        PanelRect area;
+        bool operator==(const Name&) const = default;
+    };
+    Name name_key_;
+    std::unique_ptr<engine::GeometryData> name_;
     // DW4_TRACE_WEAPON_PREVIEW
     bool trace_{};
     double cost_sum_{}, cost_max_{};

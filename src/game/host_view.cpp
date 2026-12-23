@@ -579,15 +579,23 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
             digest *= 0x100000001b3ull;
         }
         digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(font.get()));
-        if (digest != picture.documents_digest || files.size() != picture.documents_count) {
+        // (The weapon preview's packages, which the engine does not hold.)
+        const auto previews = view.weapon_preview.documents();
+        for (const auto& document : previews) {
+            digest *= 0x100000001b3ull;
+            digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(document.get()));
+        }
+        const std::size_t count = files.size() + previews.size();
+        if (digest != picture.documents_digest || count != picture.documents_count) {
             std::vector<std::shared_ptr<const IgbDocument>> documents;
-            documents.reserve(files.size() + 1);
+            documents.reserve(count + 1);
             for (const auto& file : files)
                 if (file.document) documents.push_back(file.document);
             if (font) documents.push_back(font);
+            documents.insert(documents.end(), previews.begin(), previews.end());
             view.renderer->stream_textures(&documents);
             picture.documents_digest = digest;
-            picture.documents_count = files.size();
+            picture.documents_count = count;
         } else {
             view.renderer->stream_textures(nullptr);
         }
@@ -731,16 +739,13 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     }
     scene.screen = screen;
     scene.wide = wide;
-    // The weapon shop's preview (weapon_preview.hpp): its panel into a copy
-    // of the list this picture presents, at the picture's own game time.
+    // The 3D weapon preview (weapon_preview.hpp): its panel into a copy of
+    // the list this picture presents, at the picture's own game time.
     if (engine.presenting()) {
         const double seconds = (double(engine.frame()) + (smooth_blending ? double(present_alpha) : 0.0)) * engine::kFieldSeconds;
         const float half_width = wide.width > screen.width ? 320.0f * float(wide.width) / float(std::max(screen.width, 1)) : 320.0f;
-        // (weapon_preview.hpp still has an enum of its own with the same
-        // values: the check and the cast go with it.)
-        static_assert(int(WeaponPreviewLook::off) == int(WeaponLook::off) && int(WeaponPreviewLook::alone) == int(WeaponLook::alone) &&
-                      int(WeaponPreviewLook::held) == int(WeaponLook::held));
-        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, WeaponPreviewLook(view.weapon_look()));
+        view.weapon_preview.textures_wait = [renderer](const IgbDocument* document) { return renderer->waits_for_scan(document); };
+        frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, view.weapon_look());
         for (const void* document : view.weapon_preview.take_released()) renderer->forget_document(document);
     }
     // From the step that took a stage change on, the original presents

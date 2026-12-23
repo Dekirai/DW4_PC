@@ -855,10 +855,6 @@ Window& add_quick_equip(Window& parent, Engine& engine, int device);
 
 // The shop programs 1 and 3..10 (subwnd_shop.cpp).
 std::unique_ptr<Window> make_shop_program(int program);
-// The buy list below `window`, if one is open (SubWindowManager::shop_row;
-// goes with it, ShopSales::weapon_row takes its place).
-std::optional<SubWindowManager::ShopRow> sales_row(const Window& window);
-
 // The folder page (beNDMWStatusCtrlFolder, subwnd_folder.cpp) and the skill
 // page (beNDMWStatusCtrlSkill, subwnd_skill.cpp).
 Window& add_folder_page(Window& parent, Engine& engine);
