@@ -35,6 +35,7 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [Controllers and button pictures](#controllers-and-button-pictures)
 - [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
 - [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
+- [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Achievements](#achievements)
@@ -134,11 +135,11 @@ Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
 right mouse button), **F5** / **F9** save / load save state 1.
 
 **Presets.** *Original* is the GameCube: 4:3, 60 fps motion, no anti-aliasing,
-the game's own textures and shadows, the intro, GameCube load times and the
-original balance. *Modernized* sets widescreen, smooth motion, 4x
-anti-aliasing, skip intro, fast loading and the Modernized graphics (a
-texture pack's 4x textures, 16x anisotropic filtering, the High shadow map).
-Anything else shows as *Custom*.
+the game's own textures and shadows, the intro, GameCube load times, the
+original EXP and damage rates, and the randomizer off. *Modernized* sets
+widescreen, smooth motion, 4x anti-aliasing, skip intro, fast loading and the
+Modernized graphics (a texture pack's 4x textures, 16x anisotropic filtering,
+the High shadow map). Anything else shows as *Custom*.
 
 **Language.** F1 > Settings > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
@@ -676,9 +677,50 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Use the same release on every machine if you can.
-Releases 0.2.9 and 0.2.10 play together online and on LAN (LAN version 49).
-Players on 0.2.8 or earlier need to update before joining.
+**Playing together.** Everybody needs release 0.3.0, online and on LAN (LAN
+version 50). Players on 0.2.10 or earlier need to update before joining.
+
+## The X-Data shop: raising values
+
+The X-Data Keeper in the lobby's Central Area raises the values of your
+Digimon. Since 0.3.0 the price of the next point follows only how often that
+value has been raised. Level and equipment no longer matter. This rule is the
+port's own; it is the same alone, in local co-op, on LAN and online, and no
+setting changes it, not even the *Original* preset.
+
+**The price.** The first points cost 1 X-Data each. For Strength, Defense,
+Wisdom, Spirit and Speed every 5 boosts in the value add 1 to its price, for
+HP Max and MP Max every 25. No point costs more than 400.
+
+| Boosts in the value | Strength to Speed: +1 | +10 | +100 | HP Max, MP Max: +1 | +10 | +100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 1 | 15 | 1,050 | 1 | 10 | 250 |
+| 50 | 11 | 115 | 2,050 | 3 | 30 | 450 |
+| 100 | 21 | 215 | 3,050 | 5 | 50 | 650 |
+| 250 | 51 | 515 | 6,050 | 11 | 110 | 1,250 |
+
+A full wallet of 9,999 X-Data buys 313 points of Strength when it has no
+boosts yet, or 694 points of HP Max.
+
+**What counts.** Each value counts on its own, and so does each form: raising
+Strength leaves the price of Speed alone, and a form you reach later starts at
+1 X-Data. Points from Plugs you found count like bought ones. While you choose
+a value, a line shows its boosts, for example "Boosts: 24. Price +1 for every
+5." Everything bought in earlier releases stays and counts, and nothing is paid
+back.
+
+**Several points at once.** Choose a value with A. If you can pay for more
+than one point, the game asks how many: *+1*, *+10* or the most you can pay for,
+up to 100 at once, each with its full price ("+10 for 63 X-Data"). The next
+window shows the X-Data you would have left, then the game asks once more before
+you pay. B goes back to the list and costs nothing. A value still ends at 9,999,
+HP Max and MP Max at 99,999.
+
+Ability chips keep their own prices, and HP and MP are still full when you
+leave. In local co-op and on LAN the player who talks to the keeper chooses,
+pays and gets the points. A LAN game needs release 0.3.0 on every machine
+([LAN and direct play](#lan-and-direct-play)). A save state from an older
+release keeps the old prices for a while ([Saves](#saves)).
 
 ## Saves
 
@@ -733,6 +775,14 @@ may replay differently in this one (0.2.3 changed how the game computes its
 math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended.
+
+A replay repeats purchases too. So a state from release 0.2.10 or older keeps
+the old prices and windows of the
+[X-Data shop](#the-x-data-shop-raising-values) until the next stage load, for
+example when you walk into another part of the lobby. Then the new prices
+apply, and what you bought stays. The same goes for that state saved again
+before the next stage load. States made with 0.3.0 have the new prices from the
+start.
 
 **Cloud backup.** F1 > Saves > *Cloud backup (online account)* keeps your
 local save (slot A) on your online account: log in (or use a remembered
@@ -1515,6 +1565,10 @@ two minutes for a load or a safe moment to join. In the field the final step
 uses the player's position in that simulation tick. In the lobby it uses
 their latest validated position. Only the admin moves.
 
+Boosts an admin sets on the server's website count for the prices of the
+[X-Data shop](#the-x-data-shop-raising-values) like bought ones: after 500
+given Strength boosts the player's next point costs 101 X-Data.
+
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
 what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
@@ -1721,10 +1775,13 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
 - The Android version (released with 0.2.3) computes the game
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
-  game page hosts and joins as the PC's does. This release plays LAN version
-  46 (the dungeon map and the start weapons changed): it plays LAN games only
-  with the same release. A game of LAN version 45 (0.2.3 and 0.2.4) or older
-  is answered with the update text above.
+  game page hosts and joins as the PC's does.
+- Release 0.3.0 plays LAN version 50, because the
+  [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
+  of a LAN game needs 0.3.0. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  older gets the update text above. If the host has the older game, yours says
+  "The host's game is older than yours: the host needs an update to play
+  together (LAN version 50, the host's 49)."
 
 ## Content mods
 

@@ -491,6 +491,11 @@ struct StageSnapshot {
     // restored 43 / 44 state, whose recorded presses met that list; a stage
     // load clears it. Snapshot 45, at the end.
     bool classic_keeper{};
+    // The X-Data shop (0.3.0, dw4/engine/boost_price.hpp): it asks the prices
+    // of 0.2.10 and before, in their windows, until the next stage load. Set
+    // only by a restored state of version 47 or older, whose recorded presses
+    // bought there; a stage load clears it. Snapshot 48, behind classic_keeper.
+    bool classic_xdata{};
 };
 
 // Save state files: a snapshot as bytes and back (throws on damaged or
@@ -1234,6 +1239,9 @@ public:
     // The Appraisal Keeper's old list (StageSnapshot::classic_keeper): kept
     // from a restored snapshot until the next stage load.
     bool classic_keeper() const { return classic_keeper_; }
+    // The X-Data shop's old prices and windows (StageSnapshot::classic_xdata),
+    // kept the same way. Only the shop's windows read it.
+    bool classic_xdata() const { return classic_xdata_; }
     // A stage load is running (NEXTSTAGE to first.lua).
     bool loading() const { return loader_state_ != -1; }
     // Fast loading (a PC option, Cheats::fast_loading as it was when the
@@ -1419,6 +1427,7 @@ private:
     bool loader_fast_{};                     // see fast_loading()
     bool stage_active_{}; // beSystem +0x2C, see stage_active()
     bool classic_keeper_{}; // see classic_keeper()
+    bool classic_xdata_{}; // see classic_xdata()
     bool soft_reset_allowed_{}; // stage data +63, set after first.lua outside the title stages
     ConsoleReset console_reset_;   // beSystem +0x5F..0x62 and the controllers' reset combination
     bool rebooting_{};             // the reset button restarted the console (rebooting())

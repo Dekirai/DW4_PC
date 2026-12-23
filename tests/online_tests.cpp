@@ -177,6 +177,21 @@ void snapshot_bytes() {
         keeper.classic_keeper = true;
         check(decode_snapshot(encode_snapshot(keeper)).classic_keeper, "classic_keeper survives the bytes");
     }
+    // The X-Data shop's old prices (classic_xdata): one byte of 48, looked up
+    // here, so fields that 48 still gets behind it do not matter.
+    auto old_shop = s;
+    old_shop.classic_xdata = true;
+    const auto old_prices = encode_snapshot(old_shop);
+    {
+        check(!back.classic_xdata, "a 48 state of a live load: the X-Data shop's new prices");
+        check(old_prices.size() == bytes.size(), "classic_xdata does not change a 48 state's size");
+        const auto [now, then] = std::mismatch(bytes.begin(), bytes.end(), old_prices.begin(), old_prices.end());
+        check(now != bytes.end() && *now == 0 && *then == 1 && std::equal(now + 1, bytes.end(), then + 1, old_prices.end()),
+              "classic_xdata is one byte of a 48 state, 0 or 1");
+        check(encode_snapshot(old_shop, SnapshotForm::canonical) == old_prices, "classic_xdata is in the canonical form too");
+        const auto kept = decode_snapshot(old_prices);
+        check(kept.classic_xdata && !kept.classic_keeper, "classic_xdata survives the bytes, apart from the keeper's list");
+    }
     check(back.online == s.online, "the online rules survive the bytes");
     check(back.personal[2] == personal && !back.personal[0], "the personal values survive the bytes");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
@@ -204,11 +219,21 @@ void snapshot_bytes() {
         }
         check(encode_snapshot_as(boosted, 46) == v46 && decode_snapshot(v46).online.bonus == BonusRates{},
               "snapshot 46 lacks the event and keeps the original rates");
-        // A 47 state had three rates and the blue chance: 16 bytes less. Its
-        // blue is today's for weapons, bound to the level.
+        // A 47 state had three rates and the blue chance: 16 bytes less, and
+        // one more without classic_xdata. Its blue is today's for weapons,
+        // bound to the level.
         const auto v47 = encode_snapshot_as(s, 47);
-        check(v46.size() + 8 == v47.size() && v47.size() + 16 == bytes.size() && decode_snapshot(v47).online.bonus == BonusRates{},
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 == bytes.size() && decode_snapshot(v47).online.bonus == BonusRates{},
               "a 47 state without an event");
+        // A 47 state (0.2.9, 0.2.10) replays its purchases at the X-Data
+        // shop's old prices; its Appraisal Keeper keeps the menu it had.
+        const auto from47 = decode_snapshot(v47);
+        check(from47.classic_xdata && !from47.classic_keeper, "a 47 state has the shop's old prices and the keeper's new menu");
+        check(encode_snapshot(from47) == old_prices, "saved again, a 47 state's old prices stay");
+        auto keeper = s;
+        keeper.classic_keeper = true;
+        const auto keeper47 = decode_snapshot(encode_snapshot_as(keeper, 47));
+        check(keeper47.classic_xdata && keeper47.classic_keeper, "a 47 state keeps the keeper's old list it was saved with");
         const auto rates47 = [&](std::initializer_list<std::uint8_t> tail) {
             auto old = v47;
             std::copy(tail.begin(), tail.end(), old.end() - 8);
@@ -281,9 +306,13 @@ void snapshot_bytes() {
         expect_system->players[1].bank_devices[0].favorite = false;
         expect.system = expect_system;
         expect.classic_keeper = true;
-        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes and the old list");
+        expect.classic_xdata = true;
+        check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes, the old list and the old prices");
         check(decode_snapshot(encode_snapshot(from44)).classic_keeper, "saved again, a 44 state's old list stays");
     }
+    for (std::uint32_t version = 43; version < snapshot_version(); ++version)
+        check(decode_snapshot(encode_snapshot_as(s, version)).classic_xdata,
+              "a version " + std::to_string(version) + " snapshot has the X-Data shop's old prices");
     // A version 43 state (before round I1b's integration: no minimum at the end) still loads, with the minimum 0.
     auto v43 = v44;
     v43[0] = 43;
@@ -321,6 +350,16 @@ void snapshot_bytes() {
         refused = true;
     }
     check(refused, "a version 42 snapshot is refused");
+    // A 47 state under the number 48 is refused, never half read.
+    auto relabelled47 = encode_snapshot_as(s, 47);
+    relabelled47[0] = 48;
+    bool refused47 = false;
+    try {
+        (void)decode_snapshot(relabelled47);
+    } catch (const std::exception&) {
+        refused47 = true;
+    }
+    check(refused47, "a 47 state under the number 48 is refused");
     // A newer one is refused too, never half read.
     auto newer = bytes;
     newer[0] = std::uint8_t(snapshot_version() + 1);

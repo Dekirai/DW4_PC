@@ -5549,9 +5549,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         {
                             // Presets: Original (the GameCube presentation, load
-                            // times and balance) or Modernized (widescreen, smooth
-                            // motion, anti-aliasing, straight to the title, fast
-                            // loading).
+                            // times and rates, no randomizer) or Modernized
+                            // (widescreen, smooth motion, anti-aliasing, straight
+                            // to the title, fast loading).
                             // "Original" only while the running game is not randomized
                             // either: a loaded save's bond keeps its randomizer whatever
                             // the settings say.
@@ -5560,7 +5560,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
                             ImGui::PushTextWrapPos(0.0f);
                             ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
-                                                "intro, GameCube load times and the original balance.");
+                                                "intro, GameCube load times, the original EXP and damage rates, and the randomizer off.");
                             for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none

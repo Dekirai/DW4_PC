@@ -138,6 +138,7 @@ void staff_bytes() {
     {
         auto old_list = s;
         old_list.classic_keeper = true; // (D14: a 44 state's presses met the keeper's old list)
+        old_list.classic_xdata = true;  // (and the X-Data shop's old prices)
         check(encode_snapshot(from44) == encode_snapshot(old_list), "and encodes as a current state");
     }
     // A full staff state survives the bytes.
@@ -153,8 +154,8 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24,
-          "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48");
+    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24 + 1,
+          "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48, the X-Data shop's prices in 48");
     // Its 44 form reads empty, the rest the same.
     auto old = bytes;
     old.resize(v44.size());

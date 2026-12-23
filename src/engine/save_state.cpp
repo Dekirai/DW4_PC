@@ -298,6 +298,11 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     // list in this stage; a 43 / 44 state's recorded presses met that list.
     if (version >= 45) a.io(s.classic_keeper);
     else s.classic_keeper = true;
+    // 48: the X-Data shop's old prices and windows (dw4/engine/boost_price.hpp);
+    // the recorded presses of a state of 47 or older bought there. It stands
+    // before the online rates, so their distance from the end stays.
+    if (version >= 48) a.io(s.classic_xdata);
+    else s.classic_xdata = true;
     if (version >= 46) a.io(s.online.equip_any);
     else s.online.equip_any = 0;
     if (version >= 47) a.io(s.online.bonus);

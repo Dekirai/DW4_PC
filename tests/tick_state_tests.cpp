@@ -647,6 +647,7 @@ void stage_change_restore(const std::filesystem::path& data) {
     std::vector<std::array<PadSample, 4>> visit;
     std::map<std::uint64_t, std::vector<std::uint8_t>> canonical;
     std::uint64_t load_end = 0;
+    std::uint64_t print = 0; // the fingerprint at the first kept state, as a save state file stores it
     for (steps = 0; steps < 4000 && canonical.size() < 3; ++steps) {
         const auto pads = sc.pads(engine.frame());
         host_step(engine, pads);
@@ -656,16 +657,18 @@ void stage_change_restore(const std::filesystem::path& data) {
         }
         visit.push_back(pads);
         if (!load_end && engine.load_end_frame()) load_end = engine.load_end_frame();
-        if (load_end && engine.frame() >= load_end + 60 && engine.frame() % 100 == 0 && engine.state_safe())
+        if (load_end && engine.frame() >= load_end + 60 && engine.frame() % 100 == 0 && engine.state_safe()) {
             canonical[engine.frame()] = engine.save_tick_state(TickForm::canonical);
+            if (canonical.size() == 1) print = engine.fingerprint();
+        }
     }
     check(!snapshot.empty() && load_end != 0 && !canonical.empty(), "stage change restore: stag0102 loaded");
     check(decode_snapshot(snapshot).random_wait_min == 120.0f, "stage change restore: the snapshot keeps the random WAITCHECK minimum");
     {
         const auto kept = decode_snapshot(snapshot);
         const auto* system = static_cast<const GameSystem*>(kept.system.get());
-        check(system && system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0 && !kept.classic_keeper,
-              "stage change restore: the snapshot keeps the boxes opened, a live load the keeper's new menu");
+        check(system && system->players[1].boxes_opened == 0x123456 && system->players[0].boxes_opened == 0 && !kept.classic_keeper && !kept.classic_xdata,
+              "stage change restore: the snapshot keeps the boxes opened, a live load the keeper's new menu and the shop's new prices");
     }
     const auto straight_min = actions->random_wait_min();
     engine.set_online(OnlineRules{});
@@ -689,7 +692,8 @@ void stage_change_restore(const std::filesystem::path& data) {
                 if (compared == 1) {
                     // The boxes opened: restored with the slot, and in the tick state (a join, a repair, a return).
                     auto& slot = restored.get<GameSystem>()->players[1];
-                    check(slot.boxes_opened == 0x123456 && !restored.classic_keeper(), "stage change restore: the restored slot's boxes opened");
+                    check(slot.boxes_opened == 0x123456 && !restored.classic_keeper() && !restored.classic_xdata(),
+                          "stage change restore: the restored slot's boxes opened");
                     const auto raw = restored.save_tick_state();
                     slot.boxes_opened = 9;
                     check(restored.save_tick_state(TickForm::canonical) != mine, "stage change restore: the tick state holds the boxes opened");
@@ -706,8 +710,19 @@ void stage_change_restore(const std::filesystem::path& data) {
                   << " s\n";
     }
 
+    { // A 0.2.10 state (snapshot 47): the X-Data shop's old prices, the keeper's new menu.
+        Engine from47(data);
+        from47.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+        from47.restore(decode_snapshot(encode_snapshot_as(decode_snapshot(snapshot), 47)));
+        const auto again = decode_snapshot(from47.snapshot_bytes(SnapshotForm::raw));
+        check(from47.classic_xdata() && !from47.classic_keeper(), "old prices: a restored 47 state has them, not the keeper's old list");
+        check(again.classic_xdata && !again.classic_keeper, "old prices: saved again in that stage, they stay");
+        from47.set_online(OnlineRules{});
+    }
+
     // D14: a 0.2.5 state (snapshot 44) plays the Appraisal Keeper's old list
-    // until the next stage load; saved again in that stage it keeps it.
+    // until the next stage load; saved again in that stage it keeps it. The
+    // X-Data shop's old prices (every state before 48) end the same way.
     const auto t1 = std::chrono::steady_clock::now();
     Engine old(data);
     old.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
@@ -716,16 +731,24 @@ void stage_change_restore(const std::filesystem::path& data) {
     old.set_split_identity(-1);
     old.set_replay(true);
     check(old.classic_keeper() && old.stage_snapshot() && old.stage_snapshot()->classic_keeper, "old list: a restored 44 state has it");
-    check(decode_snapshot(old.snapshot_bytes(SnapshotForm::raw)).classic_keeper, "old list: saved again in that stage, it stays");
+    check(old.classic_xdata() && old.stage_snapshot()->classic_xdata, "old prices: a restored 44 state has them");
+    {
+        const auto again = decode_snapshot(old.snapshot_bytes(SnapshotForm::raw));
+        check(again.classic_keeper, "old list: saved again in that stage, it stays");
+        check(again.classic_xdata, "old prices: saved again in that stage, they stay");
+    }
     check(old.get<GameSystem>()->players[1].boxes_opened == 0, "old list: a 44 state's slots have no boxes opened");
-    for (std::size_t at = 0; at < visit.size() && !(old.load_end_frame() && old.frame() >= old.load_end_frame() + 60); ++at)
-        host_step(old, visit[at]);
+    for (std::size_t at = 0; at < visit.size() && old.frame() < canonical.begin()->first; ++at) host_step(old, visit[at]);
     check(old.load_end_frame() != 0 && old.classic_keeper(), "old list: kept while the stage runs");
+    check(old.classic_xdata(), "old prices: kept while the stage runs");
+    // (A state file stores the fingerprint and compares it after the replay.)
+    soft(old.frame() == canonical.begin()->first && old.fingerprint() == print, "old prices: the replay ends with the saved session's fingerprint");
     const auto old_serial = old.stage_snapshot()->serial;
     old.request_stage("stag0101");
     for (steps = 0; steps < 3000 && old.stage_snapshot()->serial == old_serial; ++steps) host_step(old, sc.pads(old.frame()));
     check(old.stage_snapshot()->serial != old_serial && !old.classic_keeper() && !old.stage_snapshot()->classic_keeper,
           "old list: the next stage load ends it");
+    check(!old.classic_xdata() && !old.stage_snapshot()->classic_xdata, "old prices: the next stage load ends them");
     old.set_online(OnlineRules{});
     std::cout << "old list (a 44 state, then a stage load after " << steps << " steps): " << ms_since(t1) / 1000.0 << " s\n";
 }
