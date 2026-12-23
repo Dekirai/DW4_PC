@@ -299,6 +299,11 @@ if(BUILD_TESTING)
   add_executable(dw4_boost_price_tests tests/boost_price_tests.cpp)
   target_include_directories(dw4_boost_price_tests PRIVATE include)
   add_test(NAME boost_price COMMAND dw4_boost_price_tests)
+  # The X-Data shop's windows with scripted pads (game data): offline, under the online rules, two players on
+  # one machine, and the save states of older releases with their old prices.
+  add_executable(dw4_xdata_shop_tests tests/xdata_shop_tests.cpp)
+  target_link_libraries(dw4_xdata_shop_tests PRIVATE dw4_engine)
+  add_test(NAME xdata_shop COMMAND dw4_xdata_shop_tests "${DW4_TEST_DATA}")
   # The online test driver's script language (src/game/online_script.hpp, tools/online_test).
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)

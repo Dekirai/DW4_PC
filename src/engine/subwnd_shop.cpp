@@ -1,5 +1,6 @@
 #include "subwnd_windows.hpp"
 
+#include "dw4/engine/boost_price.hpp"
 #include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 
@@ -1470,14 +1471,74 @@ struct ShopBank : Window {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Port: a note and a choice with the port's own texts, for the X-Data shop
+// and the Appraisal Keeper. They run inside the simulation like every shop
+// window (English; the font has no ASCII slash, semicolon or percent sign).
+// ---------------------------------------------------------------------------
+const Vec3f kWarnColor{1.0f, 0.35f, 0.3f};
+
+// A message of up to three lines in the message window, acknowledged with A
+// (ShopSelect00's cursor); a line in `warn` takes the warning colour, one in
+// `tint` its own colour (`rgb`, a device's +N colour).
+struct PortNote : Select {
+    std::array<std::string, 3> texts;
+    std::array<bool, 3> warn{};
+    std::array<bool, 3> tint{};
+    std::array<Vec3f, 3> rgb{};
+    void open(Engine& engine) override {
+        for (int i = 0; i < 3; ++i) {
+            const auto at = std::size_t(i);
+            text(engine, "STWINFONT29", kLines[i], texts[at].empty() ? std::string(" ") : texts[at], "LEFT");
+            if (warn[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &kWarnColor);
+            else if (tint[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &rgb[at]);
+            else textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
+        }
+        cursor = "i_stmessky";
+        count = 1;
+        position = {};
+        initial = 0;
+        no_cancel = false;
+    }
+};
+
+// A choice of two or three lines in the message window (ShopSelect01's
+// cursor); a line not in `enabled` is greyed and refuses A.
+struct PortChoice : Select {
+    std::vector<std::string> texts;
+    void open(Engine& engine) override {
+        count = int(texts.size());
+        enabled.resize(texts.size(), 1);
+        for (int i = 0; i < count; ++i) {
+            text(engine, "STWINFONT29", kLines[i], texts[std::size_t(i)], "LEFT");
+            textctl(engine, "STWINFONT29", kLines[i], enabled[std::size_t(i)] ? "DEFAULTCOLOR" : "CANCELCOLOR");
+        }
+        cursor = "i_stmesscr";
+        position = {};
+        no_cancel = false;
+    }
+};
+
+// 12,345 (the port's own texts).
+std::string grouped(long value) {
+    std::string digits = std::to_string(value < 0 ? -value : value), out;
+    for (std::size_t i = 0; i < digits.size(); ++i) {
+        if (i && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
+    }
+    return (value < 0 ? "-" : "") + out;
+}
+
 // The X data stats in list order with their UPCNT slots and limits.
 struct XdataStat {
-    const char* name;
-    int upcnt, limit;
+    const char* name; // (for the port's own lines; the list shows the game's text)
+    BoostStat boost;  // the UPCNT slot
+    int limit;
 };
-constexpr XdataStat kXdataStats[7] = {{"TSUYOSA", 2, 9999}, {"MAMORI", 3, 9999},  {"KASHIKOSA", 4, 9999},
-                                      {"SEISHIN", 5, 9999}, {"SUBAYASA", 6, 9999}, {"MHP", 0, 99999},
-                                      {"MMP", 1, 99999}};
+constexpr XdataStat kXdataStats[7] = {{"Strength", BoostStat::strength, 9999}, {"Defense", BoostStat::defense, 9999},
+                                      {"Wisdom", BoostStat::wisdom, 9999},     {"Spirit", BoostStat::spirit, 9999},
+                                      {"Speed", BoostStat::speed, 9999},       {"HP Max", BoostStat::hp_max, 99999},
+                                      {"MP Max", BoostStat::mp_max, 99999}};
 
 int xdata_stat(const GameSystem::PlayerSlot& p, int stat) {
     const auto& s = p.stats;
@@ -1493,15 +1554,51 @@ int xdata_stat(const GameSystem::PlayerSlot& p, int stat) {
 }
 
 // 80394814: one point costs a fifth of the stat above 45, rounded up, 1..400.
+// Port: the price up to release 0.2.10, now only for its save states
+// (Engine::classic_xdata); price_of below has the rule since 0.3.0.
 int xdata_cost(int value) {
     const int x = value - 45;
     const int cost = x / 5 + (x % 5 != 0 ? 1 : 0);
     return cost > 400 ? 400 : cost >= 0 ? cost : 1;
 }
 
+// Port (0.3.0, boost_price.hpp): the boosts of the form in play in a stat of
+// the list. Only this counter makes the price, never the value shown.
+int boosts_of(const GameSystem::PlayerSlot& p, int stat) { return p.upcnt[std::size_t(kXdataStats[stat].boost)]; }
+
+// The X data for the next `points` points of a stat: the one price of the
+// list, the amounts, the preview and the payment. A save state of 0.2.10 or
+// before replays its purchases, one point each, at the price of that time.
+int price_of(const Engine& engine, const GameSystem::PlayerSlot& p, int stat, int points = 1) {
+    if (engine.classic_xdata()) return xdata_cost(xdata_stat(p, stat));
+    return boost_total(kXdataStats[stat].boost, boosts_of(p, stat), points);
+}
+
+// The most points one purchase can have: what the X data pay for, up to
+// kBoostsAtOnce and the stat's limit; 0: nothing can be bought.
+int points_payable(const Engine& engine, const GameSystem::PlayerSlot& p, int stat) {
+    const int room = kXdataStats[stat].limit - xdata_stat(p, stat);
+    if (room <= 0) return 0;
+    if (engine.classic_xdata()) return price_of(engine, p, stat) <= p.xdata ? 1 : 0;
+    return boost_payable(kXdataStats[stat].boost, boosts_of(p, stat), p.xdata, std::min(room, kBoostsAtOnce));
+}
+
+// "Boosts: 24. Price +1 for every 5.": what the prices of the list follow
+// (at most 40 characters).
+std::string boost_line(const GameSystem::PlayerSlot& p, int stat) {
+    const auto& s = kXdataStats[stat];
+    const int boosts = boosts_of(p, stat);
+    const std::string line = "Boosts: " + grouped(boosts) + ".";
+    if (xdata_stat(p, stat) >= s.limit) return line; // (nothing more is sold)
+    if (boost_price(s.boost, boosts) == kBoostPriceMost) return line + " Each point costs " + std::to_string(kBoostPriceMost) + ".";
+    return line + " Price +1 for every " + std::to_string(boost_step(s.boost)) + ".";
+}
+
 // ---------------------------------------------------------------------------
 // beNDMWShopSelect11 (803A8770): the seven stats with their X data cost,
-// "----" and orange once a stat reached its limit.
+// "----" and orange once a stat reached its limit. Port: the help bar
+// (font100) shows the boosts of the stat under the cursor instead of the
+// game's prompt; the descriptions need the message window's three lines.
 // ---------------------------------------------------------------------------
 struct ShopSelect11 : Select {
     void open(Engine& engine) override {
@@ -1518,11 +1615,17 @@ struct ShopSelect11 : Select {
         recalc(engine);
         show_costs(engine);
         text_script(engine, "txt_shop.lua", mode + 1154);
+        show_boosts(engine, mode);
         cursor = "i_stcursor01";
         count = 7;
         position = kShopList;
         initial = mode;
         no_cancel = false;
+    }
+    // Port: the help bar for a stat of the list (not in an old save state).
+    void show_boosts(Engine& engine, int stat) {
+        const auto* p = player_slot(engine);
+        if (p && !engine.classic_xdata()) textset(engine, "STWINFONT29", "font100", boost_line(*p, stat));
     }
     // 803A9494
     void show_costs(Engine& engine) {
@@ -1530,9 +1633,8 @@ struct ShopSelect11 : Select {
         if (!p) return;
         static const Vec3f limited{0.9f, 0.4f, 0.2f};
         for (int i = 0; i < 7; ++i) {
-            const int value = xdata_stat(*p, i);
-            const bool open = value < kXdataStats[i].limit;
-            textset(engine, "STWINFONT19", kLines[i], open ? std::to_string(xdata_cost(value)) : std::string("----"));
+            const bool open = xdata_stat(*p, i) < kXdataStats[i].limit;
+            textset(engine, "STWINFONT19", kLines[i], open ? std::to_string(price_of(engine, *p, i)) : std::string("----"));
             if (open) textctl(engine, "STWINFONT14", kLines[i], "DEFAULTCOLOR");
             else textctl(engine, "STWINFONT14", kLines[i], "COLOR", &limited);
         }
@@ -1758,16 +1860,48 @@ struct XdataChip : Window {
 
 // ---------------------------------------------------------------------------
 // beNDMWShopCtrl10 (80393B74): X data raises a stat by one point or an
-// ability chip to its next record; leaving refills HP and MP.
+// ability chip to its next record; leaving refills HP and MP. Port (0.3.0):
+// price_of's rule in every mode, and after the choice of a stat the amount
+// (1, 10 or the most that can be paid); B leads back to the list and costs
+// nothing. The shop belongs to the player who opened it: his slot pays and
+// is raised, his pad drives the windows. In a save state of 0.2.10 or before
+// the recorded presses meet the old prices and windows (classic_xdata).
 // ---------------------------------------------------------------------------
 struct ShopXdata : Window {
-    int line{};          // +84
-    int stat{};          // +88
-    bool can_raise{};    // +40 while the stat message runs
+    int line{};              // +84
+    int stat{};              // +88
+    int points{};            // the points of this purchase, 0 while a refusal runs (+40: may raise)
+    std::vector<int> offers; // (port) the lines of the amount window
 
     void refill(GameSystem::PlayerSlot& p) {
         p.hp = p.max_hp;
         p.mp = p.max_mp;
+    }
+    // (port) The amounts: "+1 for 5 X-Data", "+10 for 63 X-Data" and the most
+    // that can be paid, `most` (above 1), once.
+    void ask_amount(Engine& engine, const GameSystem::PlayerSlot& p, int most) {
+        offers = {1};
+        if (most > 10) offers.push_back(10);
+        offers.push_back(most);
+        auto& choice = add_child<PortChoice>(engine);
+        for (const int n : offers)
+            choice.texts.push_back("+" + std::to_string(n) + " for " + grouped(price_of(engine, p, stat, n)) + " X-Data");
+        choice.text(engine, "STWINFONT29", "font100", std::string("Raise ") + kXdataStats[stat].name + " by how much?", "LEFT");
+    }
+    // The preview of `points` points with the X data left, or the refusal.
+    void show_purchase(Engine& engine, const GameSystem::PlayerSlot& p) {
+        auto& note = add_child<ShopSelect00>(engine);
+        if (points <= 0) {
+            note.mode = xdata_stat(p, stat) >= kXdataStats[stat].limit ? 1162 : 1161;
+            return;
+        }
+        note.text(engine, "STWINFONT41", "font011", "+" + std::to_string(points), "RIGHT");
+        note.text(engine, "STWINFONT41", "font012", std::to_string(p.xdata - price_of(engine, p, stat, points)), "RIGHT");
+        for (int i = 0; i < 4; ++i) note.remember("STWINFONT41", kLines[i]);
+        note.remember("STWINFONT41", "font011");
+        note.remember("STWINFONT41", "font012");
+        note.remember("STWINFONT29", "font002");
+        note.mode = 11730 + 5 * stat;
     }
     void update(Engine& engine) override {
         auto* p = player_slot(engine);
@@ -1815,6 +1949,7 @@ struct ShopXdata : Window {
                 if (!child_done()) {
                     if (selection != -1 && selection != last) {
                         text_script(engine, "txt_shop.lua", selection + 1154);
+                        if (auto* list = find_child<ShopSelect11>()) list->show_boosts(engine, selection);
                         last = selection;
                     }
                     return;
@@ -1824,32 +1959,24 @@ struct ShopXdata : Window {
                     set_sub(0);
                     return;
                 }
-                const int value = xdata_stat(*p, selection);
-                const int cost = xdata_cost(value);
                 stat = selection;
-                auto& note = add_child<ShopSelect00>(engine);
-                set_step(2);
-                can_raise = false;
-                if (value >= kXdataStats[stat].limit) {
-                    note.mode = 1162;
-                } else if (cost > p->xdata) {
-                    note.mode = 1161;
-                } else {
-                    note.text(engine, "STWINFONT41", "font011", "+1", "RIGHT");
-                    note.text(engine, "STWINFONT41", "font012", std::to_string(p->xdata - cost), "RIGHT");
-                    for (int i = 0; i < 4; ++i) note.remember("STWINFONT41", kLines[i]);
-                    note.remember("STWINFONT41", "font011");
-                    note.remember("STWINFONT41", "font012");
-                    note.remember("STWINFONT29", "font002");
-                    note.mode = 11730 + 5 * stat;
-                    can_raise = true;
+                const int most = points_payable(engine, *p, stat);
+                if (most > 1) { // (port; never in an old save state)
+                    ask_amount(engine, *p, most);
+                    mark();
+                    set_step(6);
+                    return;
                 }
+                points = most;
+                show_purchase(engine, *p);
                 mark();
+                set_step(2);
                 return;
             }
             case 2:
                 if (!child_done()) return;
-                if (!can_raise) {
+                // (port) B on the preview: the list; the original asks all the same.
+                if (points <= 0 || (selection == -1 && !engine.classic_xdata())) {
                     set_sub(1);
                     return;
                 }
@@ -1863,8 +1990,14 @@ struct ShopXdata : Window {
                     set_sub(1);
                     return;
                 }
-                p->xdata -= xdata_cost(xdata_stat(*p, stat));
-                ++p->upcnt[std::size_t(kXdataStats[stat].upcnt)];
+                // (port) The amount is still payable: nothing changes the
+                // player while the shop is open, so only a last guard.
+                if (!engine.classic_xdata() && points > points_payable(engine, *p, stat)) {
+                    set_sub(1);
+                    return;
+                }
+                p->xdata -= price_of(engine, *p, stat, points); // (read before the counter rises)
+                p->upcnt[std::size_t(kXdataStats[stat].boost)] += points;
                 recalc(engine);
                 refill(*p);
                 subwnd(engine, "UPDATE");
@@ -1883,6 +2016,17 @@ struct ShopXdata : Window {
                 if (!child_done()) return;
                 if (selection != 0) set_sub(0);
                 else set_sub(1);
+                return;
+            case 6: // (port) the amount, then the preview; B: the list
+                if (!child_done()) return;
+                if (selection < 0 || selection >= int(offers.size())) {
+                    set_sub(1);
+                    return;
+                }
+                points = offers[std::size_t(selection)];
+                show_purchase(engine, *p);
+                mark();
+                set_step(2);
                 return;
             }
             return;
@@ -1904,51 +2048,8 @@ struct ShopXdata : Window {
 // ---------------------------------------------------------------------------
 // Port (FUSION_LOOTBOX design 3.4, release 0.2.6): the Appraisal Keeper's
 // menu and the weapon fusion windows, pad only (stick, A, B, L / R for the
-// pages). They run inside the simulation like every shop window; their texts
-// are the port's own (English; the font has no ASCII slash or semicolon).
+// pages), with the port's note and choice (PortNote, PortChoice).
 // ---------------------------------------------------------------------------
-const Vec3f kWarnColor{1.0f, 0.35f, 0.3f};
-
-// A message of up to three lines in the message window, acknowledged with A
-// (ShopSelect00's cursor); a line in `warn` takes the warning colour, one in
-// `tint` its own colour (`rgb`, a device's +N colour).
-struct PortNote : Select {
-    std::array<std::string, 3> texts;
-    std::array<bool, 3> warn{};
-    std::array<bool, 3> tint{};
-    std::array<Vec3f, 3> rgb{};
-    void open(Engine& engine) override {
-        for (int i = 0; i < 3; ++i) {
-            const auto at = std::size_t(i);
-            text(engine, "STWINFONT29", kLines[i], texts[at].empty() ? std::string(" ") : texts[at], "LEFT");
-            if (warn[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &kWarnColor);
-            else if (tint[at]) textctl(engine, "STWINFONT29", kLines[i], "COLOR", &rgb[at]);
-            else textctl(engine, "STWINFONT29", kLines[i], "DEFAULTCOLOR");
-        }
-        cursor = "i_stmessky";
-        count = 1;
-        position = {};
-        initial = 0;
-        no_cancel = false;
-    }
-};
-
-// A choice of two or three lines in the message window (ShopSelect01's
-// cursor); a line not in `enabled` is greyed and refuses A.
-struct PortChoice : Select {
-    std::vector<std::string> texts;
-    void open(Engine& engine) override {
-        count = int(texts.size());
-        enabled.resize(texts.size(), 1);
-        for (int i = 0; i < count; ++i) {
-            text(engine, "STWINFONT29", kLines[i], texts[std::size_t(i)], "LEFT");
-            textctl(engine, "STWINFONT29", kLines[i], enabled[std::size_t(i)] ? "DEFAULTCOLOR" : "CANCELCOLOR");
-        }
-        cursor = "i_stmesscr";
-        position = {};
-        no_cancel = false;
-    }
-};
 
 void default_colors(Window& window, Engine& engine) {
     for (const char* l : kLines) {
@@ -2296,16 +2397,6 @@ struct FusionWindow : Window {
         }
     }
 };
-
-// 12,345 (the port's own texts).
-std::string grouped(long value) {
-    std::string digits = std::to_string(value < 0 ? -value : value), out;
-    for (std::size_t i = 0; i < digits.size(); ++i) {
-        if (i && (digits.size() - i) % 3 == 0) out += ',';
-        out += digits[i];
-    }
-    return (value < 0 ? "-" : "") + out;
-}
 
 // A share per 10,000 as boxes in 100: 3500 "35", 720 "7.2" (the shops'
 // font has no percent sign; the pages say "In 100 boxes:").
