@@ -1,7 +1,8 @@
 // The guard of a graphics reset (src/game/gl_reset.hpp) with a made-up driver
 // and clock: the status that clears after some asks or never, no new context,
-// objects that cannot be made again, a new context that is lost as well, two
-// resets within and beyond five minutes; and the test switch's list. The game
+// objects that cannot be made again, a new context that is lost as well (at
+// once, or while its objects are made), two resets within and beyond five
+// minutes; the strategy a context answers, and the test switch's list. The game
 // itself: a test run's DW4_TEST_GL_RESET.
 #include "../src/game/gl_reset.hpp"
 
@@ -24,6 +25,7 @@ struct Driver {
     int clears_after = -1;     // ... for so many more asks (-1: for ever)
     bool context = true;       // a new context can be made
     bool lost_again = false;   // ... but is lost at once
+    bool lost_while_rebuilding = false;
     std::string rebuild_error; // the objects' failure
     double clock = 1000.0;
     int asks = 0, contexts = 0, rebuilds = 0;
@@ -52,6 +54,7 @@ struct Driver {
         h.rebuild = [this] {
             ++rebuilds;
             order += 'r';
+            if (lost_while_rebuilding) reset(0x8255, -1);
             if (!rebuild_error.empty()) throw std::runtime_error(rebuild_error);
         };
         h.now = [this] { return clock; };
@@ -130,7 +133,16 @@ void failures() {
         ResetGuard guard;
         d.lost_again = true;
         d.reset(0x8253, 1);
-        check(guard.check(d.host()) == Outcome::ended && d.rebuilds == 1, "the new context lost as well: the end");
+        check(guard.check(d.host()) == Outcome::ended && d.rebuilds == 0 && guard.reason().find("lost too") != std::string::npos,
+              "the new context lost as well: the end, and nothing is made in it");
+    }
+    {
+        Driver d;
+        ResetGuard guard;
+        d.lost_while_rebuilding = true;
+        d.reset(0x8253, 1);
+        check(guard.check(d.host()) == Outcome::ended && d.rebuilds == 1 && guard.reason().find("lost too") != std::string::npos,
+              "lost while its objects are made: the end");
     }
 }
 
@@ -141,7 +153,16 @@ void test_switch() {
     check(parse_reset_tests("900:stuck,300,600:nocontext,700:noshader,100:memory") ==
               std::vector<ResetTest>{{100, Kind::memory}, {300, Kind::plain}, {600, Kind::nocontext}, {700, Kind::noshader}, {900, Kind::stuck}},
           "in frame order with their kinds");
-    check(parse_reset_tests("x,-5,10:other,:stuck,,20") == std::vector<ResetTest>{{20, Kind::plain}}, "what is no entry is left out");
+    check(parse_reset_tests("x,-5,10:other,:stuck,status,status:stuck,,20") == std::vector<ResetTest>{{20, Kind::plain}}, "what is no entry is left out");
+    check(parse_reset_tests("300,status5:stuck,status2") == std::vector<ResetTest>{{2, Kind::plain, true}, {5, Kind::stuck, true}, {300, Kind::plain}},
+          "a screen before the game");
+}
+
+void strategies() {
+    check(tells_resets(0x8252, 0), "lose the context on a reset");
+    check(!tells_resets(0x8261, 0), "no notification");
+    check(!tells_resets(-1, 0x0500), "a context that does not know the question");
+    check(tells_resets(-1, 0x0507) && tells_resets(-1, 0), "a context lost before it was asked is asked on");
 }
 } // namespace
 
@@ -150,6 +171,7 @@ int main() {
         rebuilds();
         failures();
         test_switch();
+        strategies();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

@@ -1,5 +1,6 @@
 #include "gl_renderer.hpp"
 #include "button_art.hpp"
+#include "gl_reset.hpp"
 #include "texture_pack.hpp"
 #include "texture_stream.hpp"
 
@@ -46,9 +47,6 @@
 // GL_ARB_robustness / GL_KHR_robustness (the same values; core from 4.5).
 #ifndef GL_RESET_NOTIFICATION_STRATEGY
 #define GL_RESET_NOTIFICATION_STRATEGY 0x8256
-#endif
-#ifndef GL_LOSE_CONTEXT_ON_RESET
-#define GL_LOSE_CONTEXT_ON_RESET 0x8252
 #endif
 #ifndef GL_CONTEXT_LOST
 #define GL_CONTEXT_LOST 0x0507
@@ -526,6 +524,28 @@ unsigned compile(GlRenderer::Impl& gl, unsigned type, const char* source) {
     return shader;
 }
 
+// A linked program; throws when the driver refuses it, as one whose context
+// is lost does. So only create_objects makes programs this way: there a lost
+// context is caught (gl_reset.hpp), in the middle of a picture it is not.
+unsigned make_program(GlRenderer::Impl& gl, const char* vertex, const char* fragment, const char* name) {
+    const unsigned vs = compile(gl, GL_VERTEX_SHADER, vertex);
+    const unsigned fs = compile(gl, GL_FRAGMENT_SHADER, fragment);
+    const unsigned program = gl.CreateProgram();
+    gl.AttachShader(program, vs);
+    gl.AttachShader(program, fs);
+    gl.LinkProgram(program);
+    gl.DeleteShader(vs);
+    gl.DeleteShader(fs);
+    int ok = 0;
+    gl.GetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[2048]{};
+        gl.GetProgramInfoLog(program, sizeof log, nullptr, log);
+        throw std::runtime_error(std::string(name) + " shader link failed: " + log);
+    }
+    return program;
+}
+
 GLenum blend_factor(int value, bool destination = false, bool gles = false) {
     // (OpenGL ES 3 takes SRC_ALPHA_SATURATE as a source factor only; GX has
     // no such factor, the IG enum's 10 is not known to occur.)
@@ -727,7 +747,7 @@ void GlRenderer::note_gl_error(unsigned error, const char* where) {
     auto& gl = *gl_;
     ++gl.gl_checks;
     if (error == GL_NO_ERROR || error == GL_CONTEXT_LOST) return;
-    if (error == GL_OUT_OF_MEMORY) out_of_memory_ = true;
+    if (error == GL_OUT_OF_MEMORY) relief_.ask();
     if (++gl.gl_errors <= 20)
         std::cerr << "renderer: GL error 0x" << std::hex << error << std::dec << " " << where << " (frame " << frame_ << ")"
                   << (gl.gl_errors == 20 ? "; further errors are only counted" : "") << '\n';
@@ -766,7 +786,8 @@ void GlRenderer::forget_context() {
     shadow_width_ = shadow_height_ = 0;
     shadow_ready_ = false;
     shadow_limit_ = 0;
-    out_of_memory_ = false;
+    kept_failed_ = kept_again_ = sharpen_failed_ = false;
+    relief_ = ReliefClock{};
     caps_ = Caps{};
     gl_->palette_texture = gl_->kept_fbo = gl_->strip_vbo = gl_->resolve_fbo = gl_->resolve_texture = 0;
     gl_->depth_fbo = gl_->depth_texture = gl_->probe_fbo = gl_->probe_texture = gl_->probe_program = gl_->probe_vao = gl_->probe_vbo = 0;
@@ -796,21 +817,11 @@ void GlRenderer::create_objects() {
     std::string vertex = kVertex;
     constexpr std::string_view kRows = "PALETTE_ROWS - 1";
     vertex.replace(vertex.find(kRows), kRows.size(), std::to_string(kPaletteRows - 1));
-    const unsigned vs = compile(gl, GL_VERTEX_SHADER, vertex.c_str());
-    const unsigned fs = compile(gl, GL_FRAGMENT_SHADER, kFragment);
-    program_ = gl.CreateProgram();
-    gl.AttachShader(program_, vs);
-    gl.AttachShader(program_, fs);
-    gl.LinkProgram(program_);
-    int ok = 0;
-    gl.GetProgramiv(program_, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[2048]{};
-        gl.GetProgramInfoLog(program_, sizeof log, nullptr, log);
-        throw std::runtime_error(std::string("game shader link failed: ") + log);
-    }
-    gl.DeleteShader(vs);
-    gl.DeleteShader(fs);
+    program_ = make_program(gl, vertex.c_str(), kFragment, "game");
+    movie_program_ = make_program(gl, kMovieVertex, kMovieFragment, "movie");
+    kept_program_ = make_program(gl, kKeptVertex, kMovieFragment, "kept picture");
+    sharpen_program_ = make_program(gl, kKeptVertex, kSharpenFragment, "sharpening");
+    strip_vao(gl, movie_vao_);
 #define U(name) gl.u_##name = gl.GetUniformLocation(program_, "u_" #name);
     U(model) U(view) U(proj) U(color) U(modulate) U(use_vcol) U(use_tex) U(alpha_func) U(alpha_ref)
     U(lighting) U(light_dir) U(light_col) U(light_count) U(diffuse) U(tex) U(light_ambient)
@@ -926,20 +937,6 @@ GlRenderer::~GlRenderer() {
 void GlRenderer::draw_movie(const std::uint8_t* rgba, int width, int height, std::uint64_t picture, const Viewport& screen,
                             int window_width, int window_height) {
     auto& gl = *gl_;
-    if (!movie_program_) {
-        const unsigned vs = compile(gl, GL_VERTEX_SHADER, kMovieVertex);
-        const unsigned fs = compile(gl, GL_FRAGMENT_SHADER, kMovieFragment);
-        movie_program_ = gl.CreateProgram();
-        gl.AttachShader(movie_program_, vs);
-        gl.AttachShader(movie_program_, fs);
-        gl.LinkProgram(movie_program_);
-        gl.DeleteShader(vs);
-        gl.DeleteShader(fs);
-        int ok = 0;
-        gl.GetProgramiv(movie_program_, GL_LINK_STATUS, &ok);
-        if (!ok) throw std::runtime_error("movie shader link failed");
-        if (!movie_vao_) strip_vao(gl, movie_vao_);
-    }
     if (width != movie_width_ || height != movie_height_) {
         // (Another size: the ring's textures are made again.)
         for (auto& texture : movie_textures_)
@@ -994,7 +991,8 @@ void GlRenderer::keep_picture(int window_width, int window_height) {
     if (window_width <= 0 || window_height <= 0) return;
     if (!kept_texture_) glGenTextures(1, &kept_texture_);
     glBindTexture(GL_TEXTURE_2D, kept_texture_);
-    if (window_width != kept_width_ || window_height != kept_height_) {
+    if (window_width != kept_width_ || window_height != kept_height_ || kept_again_) {
+        check_gl_errors("before the kept picture's texture");
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, window_width, window_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -1002,7 +1000,12 @@ void GlRenderer::keep_picture(int window_width, int window_height) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         kept_width_ = window_width;
         kept_height_ = window_height;
+        kept_again_ = false;
+        const GLenum error = take_gl_error();
+        note_gl_error(error, "making the kept picture's texture");
+        kept_failed_ = error != GL_NO_ERROR;
     }
+    if (kept_failed_) return; // (until another size, or relieve_memory)
     if (!gl_->gles) {
         glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, window_width, window_height);
         return;
@@ -1028,13 +1031,14 @@ std::vector<std::optional<float>> GlRenderer::read_depths(const std::vector<std:
     auto inside = [&](const std::array<int, 2>& p) { return p[0] >= 0 && p[1] >= 0 && p[0] < window_width && p[1] < window_height; };
     auto& gl = *gl_;
     if (!gl.gles) {
+        // (The picture's own errors are noted, not taken for the read's.)
+        if (!pixels.empty()) check_gl_errors("before the name tags' depth read-back");
         for (std::size_t i = 0; i < pixels.size(); ++i) {
             if (!inside(pixels[i])) continue;
-            for (int k = 0; k < 16 && glGetError() != GL_NO_ERROR; ++k) {
-            }
             float depth = 1.0f;
             glReadPixels(pixels[i][0], pixels[i][1], 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
-            if (glGetError() == GL_NO_ERROR) depths[i] = depth;
+            if (const GLenum error = take_gl_error()) note_gl_error(error, "in the name tags' depth read-back");
+            else depths[i] = depth;
         }
         return depths;
     }
@@ -1142,22 +1146,8 @@ std::vector<std::optional<float>> GlRenderer::read_depths(const std::vector<std:
 }
 
 bool GlRenderer::draw_kept_picture(int window_width, int window_height) {
-    if (!kept_texture_ || window_width != kept_width_ || window_height != kept_height_) return false;
+    if (!kept_texture_ || kept_failed_ || window_width != kept_width_ || window_height != kept_height_) return false;
     auto& gl = *gl_;
-    if (!kept_program_) {
-        const unsigned vs = compile(gl, GL_VERTEX_SHADER, kKeptVertex);
-        const unsigned fs = compile(gl, GL_FRAGMENT_SHADER, kMovieFragment);
-        kept_program_ = gl.CreateProgram();
-        gl.AttachShader(kept_program_, vs);
-        gl.AttachShader(kept_program_, fs);
-        gl.LinkProgram(kept_program_);
-        gl.DeleteShader(vs);
-        gl.DeleteShader(fs);
-        int ok = 0;
-        gl.GetProgramiv(kept_program_, GL_LINK_STATUS, &ok);
-        if (!ok) throw std::runtime_error("kept picture shader link failed");
-    }
-    if (!movie_vao_) strip_vao(gl, movie_vao_);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
@@ -1312,7 +1302,7 @@ void GlRenderer::note_bytes() {
 
 void GlRenderer::stream_textures(const std::vector<std::shared_ptr<const IgbDocument>>* documents) {
     if (documents) streamer_->set_documents(*documents);
-    if (out_of_memory_) relieve_memory();
+    if (relief_.due(frame_)) relieve_memory();
     // Uploads within the pass's time budget: a replacement goes up in bands
     // of rows (a large one over several passes) and is drawn once it is
     // complete. Each pass moves at least one piece (a texture's storage or
@@ -1359,17 +1349,40 @@ int GlRenderer::texture_budget_mb() const {
 }
 
 void GlRenderer::relieve_memory() {
-    out_of_memory_ = false;
-    // (Once per second at most: the picture after it fills the buffers again.)
-    if (relieved_frame_ && frame_ - relieved_frame_ < 60) return;
-    relieved_frame_ = std::max<std::uint64_t>(frame_, 1);
     memory_limit_mb_ = std::max(texture_budget_mb() / 2, GraphicsOptions::kMemoryMinMb);
+    const auto held = [&] {
+        Trimmed all;
+        const auto count = [&](const GpuTexture& t) {
+            all.textures += t.id != 0;
+            all.bytes += t.bytes;
+        };
+        for (const auto& [_, t] : originals_) count(t);
+        for (const auto& [_, t] : replacements_) count(t);
+        for (const auto& [_, t] : textures_) count(t.owned);
+        return all;
+    };
+    const Trimmed before = held();
     const std::size_t meshes = meshes_.size();
     for (auto& [_, m] : meshes_) release(m);
     meshes_.clear();
-    const Trimmed trimmed = trim_textures();
-    std::cerr << "renderer: the driver is out of memory: " << meshes << " meshes and " << trimmed.textures << " textures ("
-              << (trimmed.bytes >> 20) << " MiB) let go, the textures get " << memory_limit_mb_ << " MiB now\n";
+    trim_textures();
+    // What was refused is not known by name (the driver may say so later), so
+    // whatever is taken for complete is made again: the game's own textures,
+    // also those just drawn, the particles' buffers, the film's, the
+    // sharpening's and the kept picture's textures. (A pack's texture is
+    // checked when it goes up. The kept picture stays on the screen until the
+    // next one is kept: a stage change may be showing it.)
+    drop_originals();
+    streamed_.clear();
+    stream_.forget();
+    movie_width_ = movie_height_ = 0;
+    sharpen_width_ = sharpen_height_ = 0;
+    kept_again_ = true;
+    gl_->resolve_width = gl_->resolve_height = gl_->depth_width = gl_->depth_height = 0; // (OpenGL ES' copies of the window)
+    note_bytes();
+    const Trimmed after = held();
+    std::cerr << "renderer: the driver is out of memory: " << meshes << " meshes and " << before.textures - after.textures << " textures ("
+              << ((before.bytes - after.bytes) >> 20) << " MiB) let go, the textures get " << memory_limit_mb_ << " MiB now\n";
 }
 
 GlRenderer::Trimmed GlRenderer::evict_hashed(std::size_t shared_budget) {
@@ -1527,7 +1540,7 @@ bool GlRenderer::continue_upload(std::chrono::steady_clock::time_point deadline,
 void GlRenderer::refuse_upload(std::uint64_t hash, unsigned error) {
     failed_uploads_[hash] = true;
     ++stats_.failed;
-    if (error == GL_OUT_OF_MEMORY) out_of_memory_ = true;
+    if (error == GL_OUT_OF_MEMORY) relief_.ask();
     char text[160];
     std::snprintf(text, sizeof text, "the GPU refused pack texture %016llx (GL error 0x%04x): the game's own texture is drawn",
                   (unsigned long long)hash, error);
@@ -1873,32 +1886,23 @@ const GlRenderer::GpuTexture* GlRenderer::upload_original(Texture& t) {
 void GlRenderer::sharpen(const Viewport& area) {
     if (area.width <= 0 || area.height <= 0) return;
     auto& gl = *gl_;
-    if (!sharpen_program_) {
-        const unsigned vs = compile(gl, GL_VERTEX_SHADER, kKeptVertex);
-        const unsigned fs = compile(gl, GL_FRAGMENT_SHADER, kSharpenFragment);
-        sharpen_program_ = gl.CreateProgram();
-        gl.AttachShader(sharpen_program_, vs);
-        gl.AttachShader(sharpen_program_, fs);
-        gl.LinkProgram(sharpen_program_);
-        gl.DeleteShader(vs);
-        gl.DeleteShader(fs);
-        int ok = 0;
-        gl.GetProgramiv(sharpen_program_, GL_LINK_STATUS, &ok);
-        if (!ok) throw std::runtime_error("sharpening shader link failed");
-    }
-    if (!movie_vao_) strip_vao(gl, movie_vao_);
     if (!sharpen_texture_) glGenTextures(1, &sharpen_texture_);
     gl.ActiveTexture(GL_TEXTURE0);
     gl.BindSampler(0, 0);
     glBindTexture(GL_TEXTURE_2D, sharpen_texture_);
     if (area.width != sharpen_width_ || area.height != sharpen_height_) {
+        check_gl_errors("before the sharpening's texture");
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, area.width, area.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         sharpen_width_ = area.width;
         sharpen_height_ = area.height;
+        const GLenum error = take_gl_error();
+        note_gl_error(error, "making the sharpening's texture");
+        sharpen_failed_ = error != GL_NO_ERROR;
     }
+    if (sharpen_failed_) return; // (the picture stays as it is, until another size or relieve_memory)
     // (The window's picture, multisampling resolved as keep_picture's copy.)
     if (!gl.gles) glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, area.x, area.y, area.width, area.height);
     else gl.copy_window_es(area.x, area.y, area.width, area.height);
@@ -2790,6 +2794,10 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (multisample) glEnable(GL_MULTISAMPLE);
         glEnable(GL_DITHER);
     }
+    end_picture();
+}
+
+void GlRenderer::end_picture() {
     // Drop buffers of geometry not drawn for two seconds (replaced text).
     ++frame_;
     for (auto it = meshes_.begin(); it != meshes_.end();) {
@@ -2803,11 +2811,11 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
 }
 
 bool gl_tells_resets() {
-    GLint strategy = 0;
-    glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy); // (an error without the extension)
     // (A few errors at most: a lost context answers GL_CONTEXT_LOST without end.)
     take_gl_error();
-    return strategy == GL_LOSE_CONTEXT_ON_RESET;
+    GLint strategy = -1; // (what a context that writes nothing leaves)
+    glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy);
+    return tells_resets(strategy, take_gl_error());
 }
 
 bool gl_is_es() {

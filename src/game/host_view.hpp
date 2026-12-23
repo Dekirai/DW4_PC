@@ -317,6 +317,9 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
 // part calls OpenGL any more (ImGui's backend is not shut down then either).
 void rebuild_graphics(HostView& view);
 void forget_graphics(HostView& view);
+// The menus' part of rebuild_graphics (ImGui's backend and the console
+// menu's pictures): all there is to make again before the game runs.
+void restart_menu_graphics();
 
 // What present_scene drew, for the ImGui frame and the dumps after it.
 struct PresentedScene {

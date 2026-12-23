@@ -398,6 +398,8 @@ struct GameWindow {
     // (gl_reset.hpp); null otherwise.
     unsigned(APIENTRY* reset_status)() = nullptr;
     bool gone = false;           // the driver did not come back: no OpenGL call any more
+    int swap_interval = 1;       // (as the window was opened)
+    dw4::game::ResetGuard reset_guard;
 };
 GameWindow g_game_window;
 
@@ -410,8 +412,12 @@ dw4::game::RunMark g_run_mark;
 void offer_safer_graphics(dw4::game::Settings& settings) {
     if (g_run_mark.trouble() < 2) return;
     g_run_mark.forget_trouble();
-    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start as before"},
-                                                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Start with safer graphics"}};
+    // (Return as well as Escape starts as before: the other choice changes
+    // the player's settings, and Windows also leaves a mark when it, or the
+    // Task Manager, ended a run that had no trouble.)
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start as before"},
+        {0, 1, "Start with safer graphics"}};
     SDL_MessageBoxData box{};
     box.flags = SDL_MESSAGEBOX_INFORMATION;
     box.title = "Digimon World 4 PC";
@@ -471,6 +477,78 @@ bool renew_context(GameWindow& w, int swap_interval, std::string& why) {
     SDL_GL_SetSwapInterval(swap_interval);
     if (w.samples > 1 && !dw4::game::gl_is_es()) glEnable(GL_MULTISAMPLE);
     return true;
+}
+
+// DW4_TEST_GL_RESET (gl_reset.hpp; read in test runs only): the made-up
+// resets still to come and the one that is going on.
+struct TestResets {
+    std::vector<dw4::game::ResetTest> list;
+    std::optional<dw4::game::ResetTest> now;
+    int asks = 0;
+    bool is(dw4::game::ResetTest::Kind kind) const { return now && now->kind == kind; }
+    // The next one of this frame goes (`memory`: of that kind, or of the others).
+    std::optional<dw4::game::ResetTest> take(bool status_screen, int frame, bool memory) {
+        for (auto it = list.begin(); it != list.end(); ++it) {
+            if (it->status_screen != status_screen || frame < it->frame || (it->kind == dw4::game::ResetTest::Kind::memory) != memory) continue;
+            const auto test = *it;
+            list.erase(it);
+            return test;
+        }
+        return std::nullopt;
+    }
+    // The answer in the driver's place; 0: the driver is asked.
+    unsigned status(bool status_screen, int frame) {
+        if (!now && (now = take(status_screen, frame, false))) asks = 0;
+        return now && (++asks <= 2 || now->kind == dw4::game::ResetTest::Kind::stuck) ? 0x8255u : 0u; // (unknown)
+    }
+};
+TestResets g_test_resets;
+
+// What the guard of the window's resets needs, without the objects to make
+// again and the place (rebuild, where).
+dw4::game::ResetHost window_reset_host(GameWindow& w, bool status_screen, const int& frame, std::function<int()> swap_interval) {
+    dw4::game::ResetHost host;
+    host.status = [&w, status_screen, &frame] {
+        if (const unsigned made_up = g_test_resets.status(status_screen, frame)) return made_up;
+        return w.reset_status ? w.reset_status() : 0u;
+    };
+    host.new_context = [&w, swap_interval = std::move(swap_interval)](std::string& why) {
+        if (g_test_resets.is(dw4::game::ResetTest::Kind::nocontext)) {
+            why = "refused (DW4_TEST_GL_RESET)";
+            return false;
+        }
+        return renew_context(w, swap_interval(), why);
+    };
+    host.now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    host.wait = [](double seconds) { SDL_Delay(Uint32(seconds * 1000.0)); };
+    host.log = [](const std::string& line) { std::cerr << line << std::endl; };
+    return host;
+}
+
+// Before the game runs (each frame of a status screen, and once before the
+// renderer is made): the guard, with the menus' graphics alone to make
+// again. False when the driver did not come back: the window shows nothing
+// any more, and the game cannot start.
+bool keep_window_context(GameWindow& w) {
+    if (w.gone) return false;
+    static int frame = 0;
+    ++frame;
+    static dw4::game::ResetHost host = [&w] {
+        auto h = window_reset_host(w, true, frame, [&w] { return w.swap_interval; });
+        h.rebuild = [] {
+            if (g_test_resets.is(dw4::game::ResetTest::Kind::noshader)) throw std::runtime_error("shader: refused (DW4_TEST_GL_RESET)");
+            dw4::game::restart_menu_graphics();
+        };
+        h.where = [] { return "a screen before the game (" + dw4::game::local_time_text() + ")"; };
+        return h;
+    }();
+    const auto outcome = w.reset_guard.check(host);
+    g_test_resets.now.reset();
+    if (outcome != dw4::game::ResetGuard::Outcome::none) g_run_mark.note_reset();
+    if (outcome != dw4::game::ResetGuard::Outcome::ended) return true;
+    SDL_GL_MakeCurrent(w.window, nullptr);
+    w.gone = true;
+    return false;
 }
 
 // DW4_TEST_CONTEXT_LOSS (a test switch, presentation only): a comma list of
@@ -610,11 +688,15 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
     }
     SDL_GL_MakeCurrent(w.window, w.context);
     use_context(w, w.context);
+#ifdef SDL_PLATFORM_WIN32
+    g_run_mark.watch(SDL_GetPointerProperty(SDL_GetWindowProperties(w.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+#endif
 #ifdef SDL_PLATFORM_ANDROID
     SDL_AddEventWatch(context_reset_watch, nullptr);
     SDL_AddEventWatch(context_loss_test_watch, nullptr);
 #endif
-    SDL_GL_SetSwapInterval(test_run || !settings.vsync ? 0 : 1);
+    w.swap_interval = test_run || !settings.vsync ? 0 : 1;
+    SDL_GL_SetSwapInterval(w.swap_interval);
     if (!test_run && settings.fullscreen) SDL_SetWindowFullscreen(w.window, true);
     SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &w.samples);
     // (OpenGL ES has no switch: multisampling follows the surface.)
@@ -695,22 +777,29 @@ StatusGlCheck g_status_gl;
 // One frame of a screen in the game window before the game runs (the first
 // start's copy or conversion, the LAN lobby): a panel with the lines, a
 // progress bar when progress >= 0, and a Cancel button. False once the
-// player cancels or closes the window.
+// player cancels or closes the window. (After a reset of the graphics driver
+// that did not come back, w.gone: only the window's closing is read.)
 bool status_frame(GameWindow& w, const char* title, const std::vector<std::string>& lines, double progress) {
     bool keep = true;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         ImGui_ImplSDL3_ProcessEvent(&event);
         if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) keep = false;
-        // A lost OpenGL context during the first start or the LAN lobby (no
-        // renderer yet): ImGui's GL objects again.
-        if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+        // Android's lost OpenGL context during the first start or the LAN
+        // lobby (no renderer yet): ImGui's GL objects again. (No exception
+        // may leave: a worker thread runs beside most of these screens.)
+        if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && !w.gone) {
             std::cout << "lifecycle: the OpenGL context was recreated (status screen)\n";
-            ImGui_ImplOpenGL3_Shutdown();
-            ImGui_ImplOpenGL3_Init(dw4::game::gl_is_es() ? "#version 300 es" : "#version 330");
-            dw4::game::console_glyphs().reset(); // (an F1 menu shown before left its pictures' names)
+            try {
+                dw4::game::restart_menu_graphics();
+            } catch (const std::exception& error) {
+                std::cerr << "lifecycle: the graphics could not be made again: " << error.what() << '\n';
+                w.gone = true;
+            }
         }
     }
+    // (The PC's: a reset of the graphics driver.)
+    if (!keep_window_context(w)) return keep;
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -1294,6 +1383,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // motion, the window settings of a settings.ini copy, picture dumps.
     const auto dev = options.smoke_frames ? dw4::game::DevPresent::from_environment() : dw4::game::DevPresent{};
     const bool dev_window = options.smoke_frames && dev.window_settings();
+    if (const char* list = options.smoke_frames ? std::getenv("DW4_TEST_GL_RESET") : nullptr) g_test_resets.list = dw4::game::parse_reset_tests(list);
     // Smoke runs retain the original picture unless they supply a map preference.
     if (options.smoke_frames) settings.minimap.enabled = false;
     if (dev_window) dev.apply(settings);
@@ -1537,6 +1627,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const std::string where = options.net_host ? "Hosting on port " + std::to_string(options.net_port)
                                                            : "Joining " + options.net_join + ":" + std::to_string(options.net_port);
                 if (!status_frame(*lobby_window, "Digimon World 4 PC - Online", {where, status}, -1.0)) cancelled = true;
+                if (lobby_window->gone) throw std::runtime_error(dw4::game::kResetEnd);
             } else {
                 SDL_Event event;
                 while (SDL_PollEvent(&event))
@@ -1893,6 +1984,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
 
     {
         std::optional<dw4::game::GlRenderer> gl_renderer;
+        // (A reset of the graphics driver since the window was opened, in the
+        // LAN lobby or a long conversion: no renderer in a lost context.)
+        if (draw && !keep_window_context(g_game_window)) {
+            if (online) leave_room();
+            throw std::runtime_error(dw4::game::kResetEnd);
+        }
         if (draw) gl_renderer.emplace();
 #ifdef DW4_GHOST_PROBE
         if (draw && std::getenv("DW4_PROBE_GHOSTS_REPORT"))
@@ -3509,35 +3606,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // a new context and every object again, or the game ends as if the
         // player had closed it (no OpenGL call after that), with its own exit
         // code and a message after the shutdown (main).
-        dw4::game::ResetGuard reset_guard;
-        dw4::game::ResetHost reset_host;
-        std::vector<dw4::game::ResetTest> reset_tests; // DW4_TEST_GL_RESET, test runs only
-        if (const char* list = options.smoke_frames ? std::getenv("DW4_TEST_GL_RESET") : nullptr) reset_tests = dw4::game::parse_reset_tests(list);
-        std::optional<dw4::game::ResetTest> reset_test;
-        int reset_test_asks = 0;
-        reset_host.status = [&]() -> unsigned {
-            if (!reset_test && !reset_tests.empty() && frame >= reset_tests.front().frame) {
-                reset_test = reset_tests.front();
-                reset_tests.erase(reset_tests.begin());
-                reset_test_asks = 0;
-            }
-            if (reset_test && (++reset_test_asks <= 2 || reset_test->kind == dw4::game::ResetTest::Kind::stuck)) return 0x8255; // (unknown)
-            return g_game_window.reset_status ? g_game_window.reset_status() : 0u;
-        };
-        reset_host.new_context = [&](std::string& why) {
-            if (reset_test && reset_test->kind == dw4::game::ResetTest::Kind::nocontext) {
-                why = "refused (DW4_TEST_GL_RESET)";
-                return false;
-            }
-            return renew_context(g_game_window, view.test_run || !settings.vsync ? 0 : 1, why);
-        };
+        auto reset_host = window_reset_host(g_game_window, false, frame, [&] { return view.test_run || !settings.vsync ? 0 : 1; });
         reset_host.rebuild = [&] {
-            if (renderer && reset_test && reset_test->kind == dw4::game::ResetTest::Kind::noshader) renderer->fail_next_reset();
+            if (renderer && g_test_resets.is(dw4::game::ResetTest::Kind::noshader)) renderer->fail_next_reset();
             dw4::game::rebuild_graphics(view);
         };
-        reset_host.now = steady_seconds;
-        reset_host.wait = [](double seconds) { SDL_Delay(Uint32(seconds * 1000.0)); };
-        reset_host.log = [](const std::string& line) { std::cerr << line << std::endl; };
         reset_host.where = [&] { return "stage " + engine.stage_name() + ", frame " + std::to_string(frame) + " (" + dw4::game::local_time_text() + ")"; };
         const auto end_without_graphics = [&] {
             dw4::game::forget_graphics(view);
@@ -3550,12 +3623,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto pass_start = std::chrono::steady_clock::now();
             view.pass_started = pass_start;
             if (draw) {
-                if (!reset_tests.empty() && reset_tests.front().kind == dw4::game::ResetTest::Kind::memory && frame >= reset_tests.front().frame) {
-                    reset_tests.erase(reset_tests.begin());
-                    if (renderer) renderer->make_up_out_of_memory();
-                }
-                const auto outcome = reset_guard.check(reset_host);
-                reset_test.reset();
+                if (g_test_resets.take(false, frame, true) && renderer) renderer->make_up_out_of_memory();
+                const auto outcome = g_game_window.reset_guard.check(reset_host);
+                g_test_resets.now.reset();
                 if (outcome == dw4::game::ResetGuard::Outcome::ended) {
                     g_run_mark.note_reset();
                     end_without_graphics();

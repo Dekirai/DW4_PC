@@ -687,6 +687,31 @@ void budget_tests() {
     check(choose_evictions(entries, 250, 100) == std::vector<std::uint64_t>{2, 4, 1}, "until it fits");
     check(choose_evictions(entries, 0, 20) == std::vector<std::uint64_t>{2, 4, 1}, "never what was drawn from frame 20 on");
     check(choose_evictions({}, 0, 0).empty(), "no entries");
+    // Letting memory go after GL_OUT_OF_MEMORY: at once, then never twice
+    // within 60 pictures, and a request in between is kept, not lost.
+    ReliefClock clock;
+    check(!clock.due(1000), "nothing asked for");
+    clock.ask();
+    check(clock.due(1000) && !clock.due(1000) && !clock.due(5000), "the first time at once, and once per request");
+    clock = {};
+    clock.ask();
+    check(clock.due(0), "the first picture's too");
+    clock.ask();
+    check(!clock.due(2) && !clock.due(59) && clock.due(60), "asked again two pictures later: at the end of the time");
+    clock.ask();
+    check(!clock.due(179) && clock.due(180), "twice as long the next time");
+    std::uint64_t at = 180, waited = 0;
+    for (int i = 0; i < 20; ++i) {
+        clock.ask();
+        const std::uint64_t before = at;
+        while (!clock.due(at)) ++at;
+        waited = at - before;
+    }
+    check(waited == ReliefClock::kMost, "an hour of shortage: once a minute, not once a second");
+    clock.ask();
+    check(clock.due(at += 2 * ReliefClock::kMost), "asked after a long quiet time: at once");
+    clock.ask();
+    check(!clock.due(at + 59) && clock.due(at + 60), "and the times start short again");
 }
 
 // -------------------------------------------------------------- options

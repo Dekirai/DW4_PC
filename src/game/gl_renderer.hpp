@@ -5,6 +5,7 @@
 #include "prompt_layout.hpp"
 #include "stream_geometry.hpp"
 #include "texture_pack.hpp"
+#include "texture_stream.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
 
@@ -101,8 +102,8 @@ public:
     // and counted (the total when the renderer ends). Called before texture
     // uploads and about once per second (the host, after a swap); with
     // DW4_GL_CHECK=1 (checking_gl()) also at the end of every frame, and the
-    // total is printed without an error too. GL_OUT_OF_MEMORY makes the next
-    // pass let memory go (relieve_memory); a lost context's answer is the
+    // total is printed without an error too. GL_OUT_OF_MEMORY makes one of
+    // the next passes let memory go (relieve_memory); a lost context's answer is the
     // host's to handle (gl_reset.hpp) and no error of the renderer's.
     void check_gl_errors(const char* where);
     bool checking_gl() const;
@@ -179,6 +180,11 @@ public:
     void render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
                 const engine::Vec4f& clear_color, const Viewport& screen, const Viewport& wide, int window_width,
                 int window_height);
+    // The end of render(), and all of a pass that draws nothing (a minimised
+    // window): the pictures' count goes on, which the texture memory budget
+    // tells old textures by, and the buffers of geometry not drawn for 120
+    // pictures go.
+    void end_picture();
     // A movie picture (RGBA rows, top first) over the whole 4:3 screen;
     // `picture` its number (MovieDecoder::picture_id: uploaded once; 0:
     // uploaded every time).
@@ -221,7 +227,8 @@ public:
     // The context was lost and a new one is current (Android's
     // SDL_EVENT_RENDER_DEVICE_RESET): every object is made again, the old
     // names are forgotten without deleting them. Throws when the new one
-    // cannot take the shaders.
+    // cannot take the shaders. Every program is made here, none while a
+    // picture is drawn, where nothing would catch that.
     void reset_context();
     // The context is gone for good: the names are forgotten, and nothing
     // here calls OpenGL any more, the end of the renderer neither.
@@ -243,9 +250,10 @@ private:
     void create_objects();
     // check_gl_errors' counting and logging of an error already taken.
     void note_gl_error(unsigned error, const char* where);
-    // After a GL_OUT_OF_MEMORY: every mesh and unused texture goes (drawn
-    // ones come again) and the textures get half the budget they had, until
-    // the player chooses another one.
+    // After a GL_OUT_OF_MEMORY (ReliefClock: when): every mesh and texture
+    // goes but the pack's just drawn (drawn ones come again), and the
+    // textures get half the budget they had, until the player chooses
+    // another one.
     void relieve_memory();
     // The texture memory budget in MiB: the option's, or less after GL_OUT_OF_MEMORY.
     int texture_budget_mb() const;
@@ -420,9 +428,10 @@ private:
     bool shadow_ready_{};
     bool fail_reset_{};      // fail_next_reset
     int shadow_limit_{};     // a shadow map the driver refused: only smaller scales from now on (-1: none at all)
-    bool out_of_memory_{};   // GL_OUT_OF_MEMORY seen: relieve_memory at the next pass
+    ReliefClock relief_;     // GL_OUT_OF_MEMORY seen: relieve_memory when it is due
+    bool kept_failed_{}, sharpen_failed_{}; // their textures were refused at this size: not drawn
+    bool kept_again_{};      // keep_picture makes its texture again (relieve_memory)
     int memory_limit_mb_{};  // relieve_memory's budget (0: the option's)
-    std::uint64_t relieved_frame_{};
     TexturePack* pack_{};
     PromptSource* prompts_{};
     PromptGlyphs glyphs_;

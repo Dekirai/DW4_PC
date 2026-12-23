@@ -281,7 +281,8 @@ Some drivers close the program before it can do any of this. The next start
 then says "The last run did not end normally." After two such runs the game
 asks whether to start with safer graphics: a window, VSync, 60 pictures per
 second, no anti-aliasing, no smooth motion and the Original graphics. Nothing
-else changes, and you can set each of them back in F1.
+else changes, and you can set each of them back in F1. Enter or Esc starts the
+game as before. (Ending the game in the Task Manager counts as such a run too.)
 
 The game cannot tell why a driver was reset: the driver's version, heat, an
 overclocked or failing card, or another program can be the reason. When it

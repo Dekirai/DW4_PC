@@ -169,16 +169,26 @@ void forget_graphics(HostView& view) {
     view.picture.items_current = false;
 }
 
+void restart_menu_graphics() {
+    ImGui_ImplOpenGL3_Shutdown();
+    // (It deletes its program by the lost context's name, which the new one
+    // does not know: an error that means nothing.)
+    for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; ++i) {
+    }
+    // (ImGui reads the version without looking whether there is one.)
+    if (!glGetString(GL_VERSION)) throw std::runtime_error("the new context does not answer");
+    if (!ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330")) throw std::runtime_error("the menus' graphics cannot start");
+    console_glyphs().reset(); // (the console menu's pictures)
+}
+
 void rebuild_graphics(HostView& view) {
     // (The second screen's context first: the shared font texture is
     // then the window's to make again.)
     screen2_device_reset();
-    ImGui_ImplOpenGL3_Shutdown();
-    if (!ImGui_ImplOpenGL3_Init(gl_is_es() ? "#version 300 es" : "#version 330")) throw std::runtime_error("the menus' graphics cannot start");
+    restart_menu_graphics();
     if (view.renderer) view.renderer->reset_context();
     if (view.prompts) view.prompts->reset_context();
     view.minimap.reset_context();
-    console_glyphs().reset();
     view.picture.items_current = false;
 }
 
@@ -735,6 +745,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     auto& tag_view = scene.tag_view;
     auto& labels = view.labels;
     const bool minimized = window_minimized(view);
+    if (minimized) renderer->end_picture(); // (what else went on, the textures read ahead, counts by pictures)
     if (engine.presenting() || (!minimized && !renderer->draw_kept_picture(width, height))) {
         if (!minimized) renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
         if (!minimized && tag_mode != LabelMode::off && !OverheadLabels::hidden(engine)) {

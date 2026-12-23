@@ -56,19 +56,28 @@ private:
     int count_ = 0;
 };
 
+// Whether a context tells about resets, from its GL_RESET_NOTIFICATION_STRATEGY
+// (-1 when it wrote nothing) and the error that reading it left. A context
+// that does not know the question says GL_INVALID_ENUM; one that writes
+// nothing for another reason is lost already: it does tell, and must be asked.
+bool tells_resets(int strategy, unsigned error);
+
 // The log's words for a status ("this game's commands", "another program",
 // "an unknown cause").
 const char* reset_cause(unsigned status);
 
-// DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader|:memory][,...] (test
+// DW4_TEST_GL_RESET=[status]FRAME[:stuck|:nocontext|:noshader|:memory][,...] (test
 // runs): at that frame the status says a reset as a driver would (nothing
 // touches the driver): it clears after two asks, or never (stuck); then no new
 // context can be made (nocontext), or its shaders do not compile (noshader).
 // memory: no reset, the renderer sees a made-up GL_OUT_OF_MEMORY.
+// "status" before the frame ("status5"): at that frame of the screens before
+// the game (the LAN lobby) instead of the game's.
 struct ResetTest {
     enum class Kind { plain, stuck, nocontext, noshader, memory };
     int frame = 0;
     Kind kind = Kind::plain;
+    bool status_screen = false;
     bool operator==(const ResetTest&) const = default;
 };
 // In frame order; entries that are none are left out.

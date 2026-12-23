@@ -7,6 +7,11 @@
 
 namespace dw4::game {
 
+bool tells_resets(int strategy, unsigned error) {
+    if (strategy == -1) return error != 0x0500; // GL_INVALID_ENUM
+    return strategy == 0x8252;                  // GL_LOSE_CONTEXT_ON_RESET
+}
+
 const char* reset_cause(unsigned status) {
     switch (status) {
     case 0x8253: return "this game's commands";                      // GL_GUILTY_CONTEXT_RESET
@@ -38,12 +43,15 @@ ResetGuard::Outcome ResetGuard::check(const ResetHost& host) {
     }
     std::string why;
     if (!host.new_context(why)) return end("no new OpenGL context: " + why);
+    // (Asked before anything is made in it: a lost context writes no answers
+    // where the makers of its objects expect some.)
+    if (host.status() != 0) return end("the new context was lost too");
     try {
         host.rebuild();
     } catch (const std::exception& error) {
         return end(std::string("the graphics could not be made again: ") + error.what());
     }
-    if (host.status() != 0) return end("the new context was lost too");
+    if (host.status() != 0) return end("the new context was lost too, while everything was made again");
     char took[32];
     std::snprintf(took, sizeof took, "%.2f", host.now() - seen);
     host.log("graphics reset: everything was made again after " + std::string(took) + " s; the game goes on");
@@ -54,9 +62,12 @@ std::vector<ResetTest> parse_reset_tests(std::string_view list) {
     std::vector<ResetTest> tests;
     while (!list.empty()) {
         const auto comma = list.find(',');
-        const std::string_view item = list.substr(0, comma);
+        std::string_view item = list.substr(0, comma);
         list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
         ResetTest test;
+        constexpr std::string_view kStatus = "status";
+        test.status_screen = item.starts_with(kStatus);
+        if (test.status_screen) item.remove_prefix(kStatus.size());
         const auto [end, error] = std::from_chars(item.data(), item.data() + item.size(), test.frame);
         const std::string_view kind = item.substr(std::size_t(end - item.data()));
         if (error != std::errc() || test.frame < 0) continue;

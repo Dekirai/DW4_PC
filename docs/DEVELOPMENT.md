@@ -473,11 +473,13 @@ player's quick panel flag).
   function pointer: the crash report's check (below).
   `DW4_NO_CRASH_HANDLER=1` installs no crash handler at all (any run: for a
   debugger, a sanitizer build or Windows' own error reporting).
-- `DW4_TEST_GL_RESET=FRAME[:stuck|:nocontext|:noshader|:memory][,...]` (test
-  runs only) makes the game believe in a reset of the graphics driver at those
+- `DW4_TEST_GL_RESET=[status]FRAME[:stuck|:nocontext|:noshader|:memory][,...]`
+  (test runs only) makes the game believe in a reset of the graphics driver at those
   frames ("A graphics reset" below). Nothing touches the driver: the answer
   of `glGetGraphicsResetStatus` is made up, the new context is a real one.
-  `:memory` makes up a `GL_OUT_OF_MEMORY` instead of a reset.
+  `:memory` makes up a `GL_OUT_OF_MEMORY` instead of a reset. `status5` is
+  the fifth frame of a screen before the game (the LAN lobby of `--host` with
+  `DW4_RENDER=1`), not one of the game's.
   `DW4_NO_RESET_NOTIFICATION=1` (any run) asks for an ordinary context.
 - `DW4_TEST_MINIMIZED=FROM-TO` (test runs only) treats the window as
   minimised for those presents: the scene is not drawn then, all else goes on.
@@ -882,10 +884,13 @@ open while the game plays and removed at its normal end. Many drivers end the
 program themselves after a reset, without an exception, so no report is
 written: the mark that stays is all there is. The next start then shows a
 notice and logs the old run's graphics line. The file also counts troubled
-runs in a row (left marks and runs with a reset); from two on the start
-offers a window, vsync, 60 pictures per second, no anti-aliasing, no smooth
-motion and the Original graphics (`use_safer_graphics`), before the window
-opens. A second game from the same folder leaves the first one's mark alone.
+runs in a row (left marks and resets, each reset written at once); from two
+on the start offers a window, vsync, 60 pictures per second, no
+anti-aliasing, no smooth motion and the Original graphics
+(`use_safer_graphics`), before the window opens. Return and Escape start as
+before: a mark also stays when the Task Manager ended the game. A shutdown
+or sign-out with the game open is a normal end (`RunMark::watch`). A second
+game from the same folder leaves the first one's mark alone.
 
 ### A graphics reset
 
@@ -908,6 +913,12 @@ per pass, before its first OpenGL call, and `src/game/gl_reset.hpp` decides:
    (`forget_graphics`), then a message says why. The exit code is 4, and no
    update is installed after it.
 
+The screens before the game (the LAN lobby, a conversion) ask as well and
+make the menus' graphics again (`keep_window_context`). While a picture is
+drawn nothing may fail because its context is gone: every shader program is
+made in `GlRenderer::create_objects`, inside the guarded rebuild, never at its
+first use (only OpenGL ES' depth probe is, which catches its own failure).
+
 This answers a reset; it does not prevent one. What a driver does after a
 real one is the driver's: some end the program before it can ask.
 `tests/gl_reset_tests.cpp` runs every way through the guard with a made-up
@@ -922,9 +933,11 @@ quads are packed into one vertex and one index buffer
 texture, no texture is sampled while it is drawn into, a minimised window
 draws no scene, and without a frame limit the loop is held at 360 pictures
 per second or twice the display's rate, whichever is more (`held_rate`). The
-OpenGL error flag is read once per second in every run; on
-`GL_OUT_OF_MEMORY` unused textures and meshes go and the texture budget is
-halved for the rest of the run.
+OpenGL error flag is read once per second in every run. After a
+`GL_OUT_OF_MEMORY` the meshes, the unused textures and the game's own ones go
+(what is drawn is made again, so nothing that failed stays broken) and the
+texture budget is halved for the rest of the run; the next time comes 60
+pictures later at the earliest, then 120 and so on (`ReliefClock`).
 
 ### The icon
 
