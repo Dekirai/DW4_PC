@@ -1,5 +1,6 @@
 #include "engine_adapter.hpp"
 
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 
 #if __has_include("dw4/engine/online.hpp")
@@ -290,6 +291,14 @@ LevelFacts GameEngineLink::level_facts(int slot) const {
     const auto& player = sys->players[std::size_t(slot)];
     if (!player.joined || !player.stats.ready) return {};
     return {player.stats.level, player.stats.level_cap};
+}
+
+int GameEngineLink::items_capped_at(int slot) const {
+    const auto* sys = e().get<engine::GameSystem>();
+    const auto* db = e().get<engine::DatabaseManager>();
+    if (!sys || !db || slot < 0 || slot > 3) return 0;
+    const auto& player = sys->players[std::size_t(slot)];
+    return player.joined && player.stats.ready && engine::items_count_less(*db, player) ? player.stats.grade_cap : 0;
 }
 
 engine::StoryValues GameEngineLink::story_values() const {

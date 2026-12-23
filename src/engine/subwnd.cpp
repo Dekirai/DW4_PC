@@ -1342,7 +1342,9 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
         // 8034FCD4: the status texts; the shown values are kept for PREVIEW.
         auto* db = engine.get<DatabaseManager>();
         set_name("STWINFONT02", "font000", p.name);
-        set("STWINFONT04", "font000", std::to_string(std::min(s.level, 999)));
+        // (The level the values below belong to: a player the level sync lowers
+        // has a smaller one here. Next Level counts for the own one.)
+        set("STWINFONT04", "font000", std::to_string(std::min(s.fight_level(), 999)));
         set("STWINFONT04", "font001", db ? db->text("shinka", s.species, "NAME") : std::string());
         set("STWINFONT06", "font000", std::to_string(p.hp));
         set("STWINFONT06", "font001", std::to_string(p.mp));

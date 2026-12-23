@@ -235,6 +235,9 @@ public:
         const bool capped = !order.none() && slot != order.host && (own_level > order.cap || (order.flags & dw4::engine::GuestLevel::gear_for_all));
         return {own_level, capped ? order.cap : 0};
     }
+    // Something it wears is too strong for the order's grade (any cap counts here).
+    bool strong_items = false;
+    int items_capped_at(int slot) const override { return strong_items && level_facts(slot).cap > 0 ? guest_level_.grade : 0; }
     // PRESENCE2's figure facts (round 60); figure_x holds the figure still,
     // figure_walk moves it this far every step (else it follows the state, a
     // new place every step); figure_hidden: the model is not shown (a

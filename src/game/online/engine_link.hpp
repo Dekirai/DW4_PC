@@ -125,6 +125,14 @@ public:
         (void)slot;
         return {};
     }
+    // The level up to which the slot's items count (the order's grade), when
+    // something it wears or bought counts less than at home
+    // (engine::items_count_less); 0: everything counts in full. Many table
+    // look-ups: for an arrival, not for every step.
+    virtual int items_capped_at(int slot) const {
+        (void)slot;
+        return 0;
+    }
     // The engine's story values (FLAG, FLAGFOLDER, COUNTER; SEAMLESS.md 8.3):
     // the pending set against the confirmed room story comes from them.
     virtual engine::StoryValues story_values() const { return {}; }

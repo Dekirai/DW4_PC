@@ -3411,6 +3411,7 @@ void level_cap_texts() {
     };
     const std::string guest = "You're a guest in kim's story. ", usual = "Your level, items and Digimon stay yours.",
                       lowered = "You play at level 33 here. Your own level 300 and your items stay yours.",
+                      items = "Your level and items stay yours, but strong items and X-Data boosts count only up to about level 30 here.",
                       released = "You play at your own level again.";
     {
         World world;
@@ -3481,7 +3482,51 @@ void level_cap_texts() {
         told = b.session->take_notices();
         check(std::count(told.begin(), told.end(), std::string("Back on your own story.")) == 1, "level texts: the usual text at home:" + all(told));
     }
+    // Not lowered, but something he wears counts less: said once, in the chat log too.
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        auto& b = guest_of_nine(world, 2, {}, {33, 30, none, 1}, 20);
+        b.engine.strong_items = true;
+        info(world, 9);
+        world.run(1);
+        auto told = b.session->take_notices();
+        check(count(told, guest + items) == 1 && count(told, usual) == 0 && count(told, "You play at") == 0 && logged(b, items) == 1,
+              "level texts: strong items of a guest below the host:" + all(told));
+        check(notice_seconds(guest + items) == 10, "level texts: this one stays 10 seconds too");
+        world.hub.ask_level(2, {34, 31, none, 1}, world.now); // (the host's level-up)
+        world.run(1);
+        told = b.session->take_notices();
+        check(told.empty(), "level texts: the items' limit is told on arrival only:" + all(told));
+    }
     // A co-arrival: its own sentence, then only what is new; the host is told nothing.
+    for (const bool strong : {false, true}) {
+        World world;
+        world.hub.co_arrival_hold = 3.0;
+        world.hub.suggested_delay = 6;
+        world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+            if (ok.decision == w::Decision::dissolve) return;
+            ok.wid = 7;
+            ok.host = ok.owner = 1;
+            ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::co_arrival;
+            ok.guest_level = {33, 30, 0, 1};
+        };
+        auto& a = world.add("kim", 1);
+        auto& b = world.add("lee", 2);
+        a.engine.own_level = 30;
+        b.engine.own_level = 20;
+        a.engine.strong_items = b.engine.strong_items = strong;
+        co_arrive(world, a, b);
+        info(world, 1);
+        world.run(1);
+        const auto told = b.session->take_notices();
+        check(count(told, "You arrived together with kim: you're a guest in kim's story.") == 1 &&
+                  std::count(told.begin(), told.end(), items) == (strong ? 1 : 0) && count(told, "level") == (strong ? 1 : 0) &&
+                  logged(b, items) == (strong ? 1 : 0),
+              std::string("level texts: a co-arrival below the host, ") + (strong ? "strong items:" : "ordinary items:") + all(told));
+        check(count(a.session->take_notices(), "level") == 0, "level texts: the host's items count in full");
+    }
     for (const int own : {300, 3}) {
         World world;
         world.hub.co_arrival_hold = 3.0;
