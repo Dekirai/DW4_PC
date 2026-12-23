@@ -19,7 +19,8 @@
 // scenario instead of the set), for development; then the own window's
 // frame, a dump range (its state-safe straight states kept and their
 // canonical and raw XXH64 printed, "state hash F canonical H raw H") and a
-// join frame.
+// join frame. (Steps, window and join count on the pad program's clock,
+// program_lead; the dump range and every printed frame on the engine's.)
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -37,6 +38,8 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -138,6 +141,22 @@ std::array<PadSample, 4> wrong_pads(std::mt19937& rng) {
     return pads;
 }
 
+// The pad program and the frames of a scenario (steps, menu_at, join_at,
+// rebuild_from) were chosen with the original's load, 312 to 389 steps in
+// these stages. Online loads fast since 0.3.0 (17 or 18 steps), so the
+// program's clock runs ahead of the engine's by the steps the load no longer
+// takes: from the load end on the members get the pads they got before.
+// Without it dng101b1 and dng102b3 stood in an open fork (no state-safe tick)
+// for most of their run: 14 and 5 states instead of 49 and 44, six rebuilds
+// and dng101b1's own window were missing, and nothing failed (run() asks now).
+std::uint64_t program_lead(std::string_view stage) {
+    static constexpr std::pair<std::string_view, std::uint64_t> kLeads[] = {
+        {"stag0101", 347}, {"dng101b1", 295}, {"stag0102", 372}, {"stagbs02", 342}, {"dng102b3", 348}, {"stagbs01", 334}, {"dngq1b2e", 332}};
+    for (const auto& [name, lead] : kLeads)
+        if (name == stage) return lead;
+    return 340;
+}
+
 struct Scenario {
     std::string stage;
     int players = 2;
@@ -156,7 +175,10 @@ struct Scenario {
     std::uint64_t join_at = 0;
     // One more rebuild from the first state at or after this frame (0: none).
     std::uint64_t rebuild_from = 0;
-    std::array<PadSample, 4> pads(std::uint64_t frame) const {
+    // The program's frame at an engine's frame (`stage` in lower case, as the engine's stage names).
+    std::uint64_t program(std::uint64_t frame) const { return frame + program_lead(stage); }
+    std::array<PadSample, 4> pads(std::uint64_t engine_frame) const {
+        const std::uint64_t frame = program(engine_frame);
         auto out = pads_at(frame);
         if (menu_at && frame + 30 >= menu_at && frame <= menu_at + 1000) {
             auto& pad = out[1];
@@ -240,9 +262,9 @@ Straight run_straight(const std::filesystem::path& data, const Scenario& sc) {
     Engine& engine = start(holder, data, sc);
     std::uint64_t serial = 0;
     bool fresh_visit = false;
-    for (std::uint64_t i = 0; i < sc.steps; ++i) {
+    for (std::uint64_t i = program_lead(sc.stage); i < sc.steps; ++i) {
         const auto pads = sc.pads(engine.frame());
-        if (sc.join_at && !out.joined && engine.frame() >= sc.join_at && engine.joinable()) {
+        if (sc.join_at && !out.joined && sc.program(engine.frame()) >= sc.join_at && engine.joinable()) {
             out.joined = engine.frame();
             engine.online_join_player(sc.players, joiner_carry(), 0);
         }
@@ -352,7 +374,7 @@ void run_trials(const std::filesystem::path& data, const Scenario& sc, const Str
         // States for the rebuild: the first and then every 12th (after a
         // member's window, its copies come back through the journal).
         // (DW4_TICKSTATE_REBUILDS=all, diagnosis: every state, each rebuild for kRebuildHashSteps steps.)
-        const bool extra = sc.rebuild_from && frame >= sc.rebuild_from && !std::exchange(rebuild_from_taken, true);
+        const bool extra = sc.rebuild_from && sc.program(frame) >= sc.rebuild_from && !std::exchange(rebuild_from_taken, true);
         if (t.saved == 1 || (t.saved % 12 == 0 && kept.size() < 6) || extra || (dense_rebuilds() && kept.size() < 80)) kept.push_back({frame, bytes});
         // Idempotence: applied into itself, it saves the same bytes.
         t0 = std::chrono::steady_clock::now();
@@ -665,7 +687,8 @@ void stage_change_restore(const std::filesystem::path& data) {
     std::cout << "old list (a 44 state, then a stage load after " << steps << " steps): " << ms_since(t1) / 1000.0 << " s\n";
 }
 
-void run(const std::filesystem::path& data, Scenario sc) {
+// `set`: one of the test's own scenarios, which must not lose their states unseen (program_lead).
+void run(const std::filesystem::path& data, Scenario sc, bool set) {
     const auto t0 = std::chrono::steady_clock::now();
     for (auto& c : sc.stage) c = char(std::tolower(static_cast<unsigned char>(c))); // the engine's stage names
     const auto straight = run_straight(data, sc);
@@ -683,6 +706,9 @@ void run(const std::filesystem::path& data, Scenario sc) {
               << ms_since(t0) / 1000.0 << " s\n";
     for (const auto& [why, n] : t.unsafe) std::cout << "  unsafe ticks: " << why << " " << n << '\n';
     soft(t.saved > 0, sc.stage + ": states were taken");
+    if (!set) return;
+    soft(t.saved >= 40, sc.stage + ": most of the run is state-safe (" + std::to_string(t.saved) + " states)");
+    if (sc.menu_at) soft(t.unsafe.contains("window program"), sc.stage + ": the member's own window was open");
 }
 
 } // namespace
@@ -714,7 +740,7 @@ int main(int argc, char** argv) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
-                // (The rebuild of 3405: Dorumon's hit script runs 15 steps later, a chunk
+                // (The rebuild of 3405, 3033 of the engine: Dorumon's hit script runs 15 steps later, a chunk
                 // Girumon's shares and compiled first, at the join; lane jready's review.)
                 set.push_back({"stag0102", 3, {"p_agumon", "p_dorumon", "p_vmon"}, 4000, 61, 1600, 0, 0, 900, 3400});
                 set.push_back({"stagBS02", 4, {"p_agumon", "p_dorumon", "p_vmon", "p_girumon"}, 3000, 61});
@@ -725,7 +751,7 @@ int main(int argc, char** argv) {
                 set.push_back({"dngq1b2e", 2, {"p_agumon", "p_dorumon"}, 3000, 61});
             }
             if (argc <= 5) stage_change_restore(data);
-            for (const auto& sc : set) run(data, sc);
+            for (const auto& sc : set) run(data, sc, argc <= 5);
         } else {
             std::cout << "tick state scenarios skipped (no game data: DW4_TEST_DATA)\n";
         }
