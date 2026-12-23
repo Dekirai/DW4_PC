@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graphics_facts.hpp"
 #include "graphics_options.hpp"
 #include "prompt_layout.hpp"
 #include "texture_pack.hpp"
@@ -108,8 +109,11 @@ public:
         bool memory_info{}; // GL_NVX_gpu_memory_info (the free GPU memory in the texture figures)
         float max_anisotropy = 1.0f;
         int max_texture_size = 2048;
+        bool reset_notification{}; // the driver tells about a reset (GL_RESET_NOTIFICATION_STRATEGY: LOSE_CONTEXT_ON_RESET)
     };
     const Caps& caps() const { return caps_; }
+    // The driver's vendor, renderer and version strings (graphics_facts.hpp), read once per context.
+    const GlStrings& gl_strings() const { return gl_strings_; }
     // Texture memory and streaming figures (F1 menu, DW4_TRACE_TEXTURES);
     // the peak and the per-stage counts restart with reset_texture_stats().
     struct TextureStats {
@@ -356,6 +360,7 @@ private:
     std::unique_ptr<Upload> upload_;
     GraphicsOptions graphics_;
     Caps caps_;
+    GlStrings gl_strings_;
     bool cpu_decode_{};               // DW4_TEXTURE_CPU_DECODE: block formats decoded on the CPU (test of that path)
     double upload_budget_ms_ = 1.5;   // uploads per pass (DW4_TEXTURE_UPLOAD_MS)
     double upload_ns_per_byte_ = 1.0; // the measured upload rate (a running average)

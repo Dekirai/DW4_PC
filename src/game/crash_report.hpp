@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace dw4::game {
 
@@ -56,6 +57,10 @@ void install_crash_handler(const std::filesystem::path& folder, const std::files
 // The game's lines go to `game_log` from now on (a start from a console that
 // leaves it, leave_console).
 void set_crash_game_log(const std::filesystem::path& game_log);
+// The graphics line of this run (graphics_facts.hpp), one line of every
+// crash.log entry written from now on (Android: also of the text report).
+// Kept in a fixed buffer: the handler only reads it.
+void set_crash_graphics(std::string_view line);
 
 // The last run's crash, once (install_crash_handler read it); nullopt when the
 // last run ended without one.

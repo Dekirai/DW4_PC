@@ -408,7 +408,7 @@ if(DW4_BUILD_APP)
     ${imgui_src_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
   target_include_directories(imgui PUBLIC ${imgui_src_SOURCE_DIR} ${imgui_src_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
-  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
+  add_executable(dw4_game src/game/game_main.cpp src/game/gl_renderer.cpp src/game/pad_family.cpp src/game/pad_host.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/button_prompts.cpp src/game/gc_adapter.cpp src/game/pad_usb.cpp src/game/switch2_pro.cpp src/game/movie_decoder.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/controls.cpp src/game/interpolation.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/language.cpp src/game/pal_import_job.cpp src/game/rvz.cpp src/game/netplay.cpp src/game/save_store.cpp src/game/mods.cpp src/game/test_path.cpp src/game/campaign.cpp src/game/online_script.cpp
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
@@ -615,12 +615,13 @@ if(DW4_BUILD_APP)
     # decoder against DirectXTex's decode of every mode and partition, BC1 /
     # BC3, mip chains, the file choice per quality, the loader, the
     # streaming thread (scan, read-ahead, requests, reconfiguration), the
-    # memory budget's evictions and the options' settings.ini round trip.
+    # memory budget's evictions, the options' settings.ini round trip and the
+    # log's graphics line.
     add_executable(dw4_graphics_tests tests/graphics_tests.cpp src/game/texture_stream.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp
-      src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp)
+      src/game/settings.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp src/game/controls.cpp)
     target_include_directories(dw4_graphics_tests PRIVATE ${stb_src_SOURCE_DIR})
     target_link_libraries(dw4_graphics_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
-    foreach(part manifest dds codec mips choice loader budget options)
+    foreach(part manifest dds codec mips choice loader budget options facts)
       add_test(NAME graphics_${part} COMMAND dw4_graphics_tests ${part})
     endforeach()
     add_test(NAME graphics_stream COMMAND dw4_graphics_tests stream "${DW4_TEST_DATA}")

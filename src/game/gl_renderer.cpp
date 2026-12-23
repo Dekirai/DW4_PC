@@ -42,6 +42,13 @@
 #ifndef GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX
 #define GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX 0x9049
 #endif
+// GL_ARB_robustness / GL_KHR_robustness (the same values; core from 4.5).
+#ifndef GL_RESET_NOTIFICATION_STRATEGY
+#define GL_RESET_NOTIFICATION_STRATEGY 0x8256
+#endif
+#ifndef GL_LOSE_CONTEXT_ON_RESET
+#define GL_LOSE_CONTEXT_ON_RESET 0x8252
+#endif
 
 namespace dw4::game {
 
@@ -779,6 +786,11 @@ void GlRenderer::create_objects() {
     U(fog) U(fog_color) U(fog_range) U(skinned) U(palette) U(tex_matrix)
     U(shadow_matrix) U(shadow_tex) U(shadow_pass) U(texgen) U(pixel_center) U(normal) U(id_mode) U(id) U(lod_bias) U(depth_clamp) U(palette_tex)
 #undef U
+    const auto driver_text = [](GLenum name) {
+        const auto* text = reinterpret_cast<const char*>(glGetString(name));
+        return std::string(text ? text : "");
+    };
+    gl_strings_ = {driver_text(GL_VENDOR), driver_text(GL_RENDERER), driver_text(GL_VERSION)};
     if (gl.gles) {
         int extensions = 0;
         glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
@@ -787,8 +799,7 @@ void GlRenderer::create_objects() {
             if (const auto* name = reinterpret_cast<const char*>(gl.GetStringi(GL_EXTENSIONS, GLuint(i)));
                 name && std::string_view(name) == "GL_EXT_depth_clamp")
                 gl.native_depth_clamp = true;
-        std::cout << "renderer: " << reinterpret_cast<const char*>(glGetString(GL_VERSION)) << " on "
-                  << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << ", depth clamp "
+        std::cout << "renderer: " << clean_gl_string(gl_strings_.version) << " on " << clean_gl_string(gl_strings_.renderer) << ", depth clamp "
                   << (gl.native_depth_clamp ? "GL_EXT_depth_clamp" : "in the vertex shader") << '\n';
     }
     gl.ActiveTexture(GL_TEXTURE2);
@@ -831,6 +842,9 @@ void GlRenderer::create_objects() {
     if (caps_.anisotropic) glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &caps_.max_anisotropy);
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &caps_.max_texture_size);
     caps_.memory_info = SDL_GL_ExtensionSupported("GL_NVX_gpu_memory_info");
+    GLint strategy = 0;
+    glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy); // (an error without the extension, cleared below)
+    caps_.reset_notification = strategy == GL_LOSE_CONTEXT_ON_RESET;
     while (glGetError() != GL_NO_ERROR) {
     }
     // Test switches: DW4_TEXTURE_CPU_DECODE=1 decodes the block formats on

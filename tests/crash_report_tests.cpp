@@ -154,6 +154,9 @@ constexpr const char* kGameLog = "the game's first line\r\nthe line before the c
 // account forms lie in run()'s frame) and a waiting worker's (a request).
 constexpr const char* kStackTexts[] = {"main-form-player@example.invalid", "worker-request-password-0123456789"};
 
+// The graphics line the game sets (graphics_facts.hpp); a line break in it must not break crash.log's entry.
+constexpr const char* kGraphics = "Vendor, Card/PCIe, OpenGL 3.3.0 Driver 1.2; window 1280x960\nno";
+
 int child(const std::string& mode, const std::string& run) {
     // (No Windows error dialog should anything get past the handler.)
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -164,6 +167,7 @@ int child(const std::string& mode, const std::string& run) {
         touch(game_log, kGameLog);
     }
     install_crash_handler(test_root() / run / "crash", game_log);
+    if (mode != "call") set_crash_graphics(kGraphics); // ("call": a crash before the window is open)
     if (mode == "write" || mode == "log") {
         *reinterpret_cast<volatile int*>(g_zero) = 1;
     } else if (mode == "call") {
@@ -283,6 +287,9 @@ std::string handler_run(const std::string& mode, const std::string& run, DWORD e
     check(code == exit_code, run + ": exit code 0x" + hex.str());
     const std::string log = read_all(dir / "crash.log");
     check(count_of(log, " UTC  DW4_PC ") == 1, run + ": one entry in crash.log: " + log.substr(0, 400));
+    const std::string graphics = "\r\n  graphics: Vendor, Card/PCIe, OpenGL 3.3.0 Driver 1.2; window 1280x960 no\r\n  #00 ";
+    check(count_of(log, "graphics:") == (mode == "call" ? 0u : 1u) && (mode == "call" || log.find(graphics) != std::string::npos),
+          run + ": the graphics line in crash.log: " + log.substr(0, 400));
     check(log.find(expect) != std::string::npos, run + ": crash.log has \"" + expect + "\": " + log.substr(0, 400));
     const std::string marker = read_all(dir / "pending.txt");
     if (want == Report::CrashLogOnly) {

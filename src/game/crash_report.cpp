@@ -56,6 +56,7 @@ constexpr char kPrefix[] = "dw4_crash_";
 constexpr const char* kLogName = "crash.log";
 
 std::optional<CrashNotice> g_notice;
+char g_graphics[1024]; // set_crash_graphics' line; empty: none yet
 
 // The build in one line: "DW4_PC 0.51.1, commit none" (string literals only:
 // the Android handler writes it inside a signal handler).
@@ -172,6 +173,13 @@ void crash_stamp(long long unix_seconds, char (&out)[32]) {
 }
 
 std::optional<CrashNotice> take_crash_notice() { return std::exchange(g_notice, std::nullopt); }
+
+void set_crash_graphics(std::string_view line) {
+    // (The buffer's last byte stays 0: a crash in the middle of this still finds an end.)
+    const std::size_t size = std::min(line.size(), sizeof g_graphics - 1);
+    for (std::size_t i = 0; i < size; ++i) g_graphics[i] = static_cast<unsigned char>(line[i]) < 0x20 ? ' ' : line[i];
+    g_graphics[size] = 0;
+}
 
 // ===================================================================== Windows
 #ifdef _WIN32
@@ -430,6 +438,11 @@ __declspec(noinline) void write_report(EXCEPTION_POINTERS* ep, const char* detai
     char line[1024];
     std::snprintf(line, sizeof line, "%s  %s  %s at %s\r\n", when, build_line(), what, where);
     put(entry, line);
+    if (g_graphics[0]) {
+        put(entry, "  graphics: ");
+        put(entry, g_graphics);
+        put(entry, "\r\n");
+    }
     for (int i = 0; i < count; ++i) {
         char frame[MAX_PATH * 3 + 32];
         module_text(frames[i], frame, sizeof frame);
@@ -785,6 +798,11 @@ void write_report(int sig, siginfo_t* info, ucontext_t* uc) {
         put(out, fd >= 0 ? "  report " : "  no report file");
         put(out, fd >= 0 ? name : "");
         put(out, "\n");
+        if (g_graphics[0]) {
+            put(out, "  graphics: ");
+            put(out, g_graphics);
+            put(out, "\n");
+        }
     };
     if (path_of(kLogName, path)) {
         const int entry = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0660);
@@ -793,6 +811,11 @@ void write_report(int sig, siginfo_t* info, ucontext_t* uc) {
     }
     brief(STDERR_FILENO);
     if (fd >= 0) {
+        if (g_graphics[0]) {
+            put(fd, "graphics: ");
+            put(fd, g_graphics);
+            put(fd, "\n");
+        }
         put(fd, "pc ");
         put_place(fd, pc);
         put(fd, "\nlr ");

@@ -390,6 +390,7 @@ struct GameWindow {
     SDL_Window* window = nullptr;
     SDL_GLContext context = nullptr;
     int samples = 0;
+    int samples_asked = 0;       // (the settings' anti-aliasing level the window was opened with)
     ImFont* tag_font = nullptr;  // the overhead name tags' font (also the online screens' headings)
     ImFont* body_font = nullptr; // the online screens' text over the title
 };
@@ -496,6 +497,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
     const int msaa = test_run && !dev_window
                          ? (std::getenv("DW4_MSAA") ? std::atoi(std::getenv("DW4_MSAA")) : 0)
                          : settings.msaa;
+    w.samples_asked = msaa;
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, msaa > 1 ? 1 : 0);
     SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa > 1 ? msaa : 0);
     // Test runs ignore settings.ini: 1280x960 unless DW4_WINDOW=WxH, 4:3
@@ -1965,6 +1967,35 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!texture_pack.index().error.empty()) std::cerr << "texture pack: " << texture_pack.index().error << '\n';
             std::cout << "texture pack: " << texture_pack.replacement_count() << " textures (format " << texture_pack.index().format << ")\n";
         }
+        // The graphics line (graphics_facts.hpp): the card, its driver and the
+        // options in use, in the log now and when the F1 menu closes with
+        // other options, and in every crash.log entry.
+        std::string graphics_text;
+        auto note_graphics = [&] {
+            if (!renderer) return;
+            dw4::game::GraphicsFacts facts;
+            facts.gl = renderer->gl_strings();
+            SDL_GetWindowSizeInPixels(window, &facts.width, &facts.height);
+            facts.fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+            if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) facts.display_hz = mode->refresh_rate;
+            facts.msaa = samples;
+            facts.msaa_asked = g_game_window.samples_asked;
+            facts.vsync_asked = settings.vsync && !options.smoke_frames;
+            SDL_GL_GetSwapInterval(&facts.swap_interval);
+            facts.fps_limit = settings.fps_limit;
+            facts.smooth_motion = settings.smooth_motion;
+            facts.options = renderer->graphics();
+            facts.pack = texture_pack.replacement_count() > 0;
+            facts.pack_textures = texture_pack.replacement_count();
+            facts.reset_notification = renderer->caps().reset_notification;
+            std::string text = dw4::game::graphics_line(facts);
+            if (text == graphics_text) return;
+            graphics_text = std::move(text);
+            std::cout << "graphics (" << dw4::game::local_time_text() << "): " << graphics_text << std::endl;
+            dw4::game::set_crash_graphics(graphics_text);
+        };
+        note_graphics();
+        bool graphics_menu_open = false;
         // The game text's display language (docs/L10N.md): the language packs
         // in lang/ next to the program, settings.ini [preferences] language.
         // Presentation only (the engine takes it between two steps). Test
@@ -3472,6 +3503,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             field_typed = field_typing;
             if (online) online->session().set_chat_global(settings.chat_global);
             if (view.quit_requested) running = false;
+            if (graphics_menu_open && !show_menu) note_graphics();
+            graphics_menu_open = show_menu;
             // Back from the background (Android; the loop stood in
             // SDL_PollEvent): the game goes on where it stopped, without
             // catching up the time it stood.
@@ -4901,7 +4934,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The story's ghost figures start over too: no figure fades across the load.)
             if (renderer) {
                 // A pack the F1 menu's reload has read meanwhile (PackLoader).
-                if (auto read = pack_loader.take()) use_pack(std::move(*read));
+                if (auto read = pack_loader.take()) {
+                    use_pack(std::move(*read));
+                    note_graphics();
+                }
                 // DW4_TEXTURE_QUALITY_AT=FRAME:QUALITY[,FRAME:QUALITY...]
                 // (test runs): the texture quality changes at those frames as
                 // the F1 menu changes it, on the running stage.

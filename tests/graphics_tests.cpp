@@ -5,8 +5,10 @@
 // mip chains, the file choice per quality, the pack file loader, the
 // streaming thread (requests, deliveries, reconfiguration, documents; with
 // the game data also a real document's scan and read-ahead), the memory
-// budget's evictions and the options' names, environment and settings.ini
-// round trip. Run one part: dw4_graphics_tests PART [DATA].
+// budget's evictions, the options' names, environment and settings.ini
+// round trip, and the log's graphics line. Run one part:
+// dw4_graphics_tests PART [DATA].
+#include "../src/game/graphics_facts.hpp"
 #include "../src/game/graphics_options.hpp"
 #include "../src/game/settings.hpp"
 #include "../src/game/texture_codec.hpp"
@@ -754,6 +756,64 @@ void option_tests() {
     check(chosen.graphics.texture_quality == TextureQuality::ultra, "[graphics] stored: as it says");
 }
 
+// The log's graphics line (graphics_facts.hpp): what a report must say, and
+// what it must not (a folder, a file or a pack name).
+void facts_tests() {
+    GraphicsFacts facts;
+    facts.gl = {"NVIDIA Corporation", "NVIDIA GeForce RTX 3070/PCIe/SSE2", "3.3.0 NVIDIA 555.85"};
+    facts.width = 2560;
+    facts.height = 1440;
+    facts.fullscreen = true;
+    facts.display_hz = 143.998;
+    facts.msaa = facts.msaa_asked = 4;
+    facts.fps_limit = 110;
+    facts.smooth_motion = true;
+    facts.options = preset_graphics(true, GraphicsOptions{});
+    facts.options.texture_memory_mb = 4096;
+    facts.pack = true;
+    facts.pack_textures = 1697;
+    facts.reset_notification = true;
+    const std::string full = graphics_line(facts);
+    check(full == "NVIDIA Corporation, NVIDIA GeForce RTX 3070/PCIe/SSE2, OpenGL 3.3.0 NVIDIA 555.85; window 2560x1440, full screen, 144 Hz; "
+                  "anti-aliasing 4x (asked 4x); vsync off (asked off), limit 110, smooth motion on; Modernized: textures ultra, filter "
+                  "anisotropic16, LOD bias 0.00, sharpening off, shadows " + std::string(shadow_quality_name(facts.options.shadow_quality)) +
+                  "; texture memory 4096 MiB; texture pack: 1697 textures; reset notification on",
+          "the whole line: " + full);
+    // Another choice, another line (the game prints it again then).
+    GraphicsFacts other = facts;
+    other.swap_interval = 1;
+    other.vsync_asked = true;
+    other.msaa = 0;
+    other.msaa_asked = 8;
+    other.fps_limit = 0;
+    other.display_hz = 59.94;
+    other.fullscreen = false;
+    other.options.lod_bias = -0.5f;
+    const std::string changed = graphics_line(other);
+    check(changed.find("window 2560x1440, 59.94 Hz;") != std::string::npos && changed.find("anti-aliasing off (asked 8x)") != std::string::npos &&
+              changed.find("vsync on (asked on), no limit") != std::string::npos && changed.find("; Custom: ") != std::string::npos &&
+              changed.find("LOD bias -0.50") != std::string::npos,
+          "another choice: " + changed);
+    other.options = preset_graphics(false, other.options);
+    check(graphics_line(other).find("; Original: textures original, filter bilinear") != std::string::npos, "the Original preset is named");
+    // Strings the driver does not give, or gives with control characters.
+    const std::string none = graphics_line(GraphicsFacts{});
+    check(none.rfind("unknown, unknown, OpenGL unknown; window 0x0, unknown Hz; anti-aliasing off (asked off)", 0) == 0 &&
+              none.find("; no texture pack; reset notification off") != std::string::npos,
+          "null strings: " + none);
+    check(clean_gl_string(std::string_view("a\nb\0c", 5)) == "a b c" && clean_gl_string("  \n") == "unknown" &&
+              clean_gl_string(std::string(4000, 'x')).size() == 120,
+          "a driver string is one bounded line");
+    // OpenGL ES names itself in its version string.
+    facts.gl = {"Qualcomm", "Adreno (TM) 740", "OpenGL ES 3.2 V@0676.0"};
+    check(graphics_line(facts).rfind("Qualcomm, Adreno (TM) 740, OpenGL ES 3.2 V@0676.0; window", 0) == 0, "OpenGL ES: its own version string");
+    // No path: neither separator of a Windows path nor a drive; the pack is a number only.
+    for (const std::string& line : {full, changed, none})
+        check(line.find('\\') == std::string::npos && line.find(":/") == std::string::npos && line.find('\n') == std::string::npos, "no path in the line");
+    const std::string time = local_time_text();
+    check(time.size() == 19 && time[4] == '-' && time[10] == ' ' && time[13] == ':', "the local time: " + time);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -762,7 +822,7 @@ int main(int argc, char** argv) {
     const std::map<std::string, std::function<void()>> parts{
         {"manifest", manifest_tests}, {"dds", dds_tests},       {"codec", codec_tests},    {"mips", mip_tests},
         {"choice", choice_tests},     {"loader", loader_tests}, {"stream", [&] { stream_tests(data); }},
-        {"budget", budget_tests},     {"options", option_tests}};
+        {"budget", budget_tests},     {"options", option_tests}, {"facts", facts_tests}};
     try {
         if (part == "all") {
             for (const auto& [name, run] : parts) run();
