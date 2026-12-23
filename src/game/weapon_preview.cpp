@@ -940,7 +940,9 @@ WeaponPreview::Shown WeaponPreview::stand_in(const std::vector<Body>& bodies, fl
     // lean where that costs size, and tilted within its flat side: a hook or
     // a ring beside a handle turns in less room then. (There is hardly more
     // to win: the turn is as wide as the smallest circle around the weapon
-    // seen from above, and other axes make that one 1 % smaller at best.)
+    // seen from above. A search over all axes in steps of two degrees made
+    // the ten weapons the narrow panel brings here at most 5 % larger, eight
+    // of them less than 3 %.)
     if (bodies.size() == 1 && best.layout.height < 0.6f * height) {
         const auto& body = bodies.front();
         const Mat4 stand = best.stands.front().stand;
