@@ -2239,6 +2239,28 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         go_back_asked_ = false;
         return;
     }
+    if (mode_ == Mode::transition && decision_ && (decision_->decision == w::Decision::join || decision_->decision == w::Decision::co_arrive)) {
+        // The target moved on while the own engine still loads its stage: the
+        // relay answers at once, no matter how far this load is, and never
+        // again (dropped here, the member waited in "Joining..." for good). A
+        // target that went on in the same stage group has its next visit's
+        // number in this answer already.
+        if ((ok.inst != inst_ && !(previous_inst_ && ok.inst == *previous_inst_)) || ok.visit < visit_) return;
+        trace("target moved on during the load inst=%u visit=%u decision=%u", inst_, visit_, unsigned(ok.decision));
+        // (What came for the join so far is the old visit's.)
+        stashed_state_.reset();
+        assembler_.reset();
+        ticks_.clear();
+        events_.clear();
+        if (ok.decision == w::Decision::co_arrive || ok.decision == w::Decision::join) {
+            // Taken now: the new visit's state may come before the load ends.
+            decision_ = ok;
+            take_decision(ok);
+        } else {
+            stashed_ok_ = ok; // begin_visit takes it, once the fallback exists
+        }
+        return;
+    }
     if (!engine_.supports_barriers() && mode_ == Mode::solo && ok.inst == inst_ && ok.visit + 1 == visit_) {
         // The answer to a stage load reported afterwards (an engine without
         // the membership API): the visit goes on under the server's id.
@@ -2339,6 +2361,7 @@ void Session::begin_visit(double now) {
     switch (decision) {
     case w::Decision::new_instance:
     case w::Decision::dissolve:
+        loading_.clear(); // (a failed join's "Joining..." stayed on the screen until the next barrier)
         if (!hub_ && inst_ != 0) {
             // The leader uploads the load snapshot, every member sends the
             // canonical hash (6.8).
@@ -2367,8 +2390,12 @@ void Session::begin_visit(double now) {
         ready_sent_ = false;
         mode_ = Mode::waiting_state;
         loading_ = "Joining...";
-        // The state may have come during the transition steps.
-        if (stashed_state_) {
+        // The join's end or its state may have come during the transition steps.
+        if (stashed_ok_) {
+            const w::BarrierOk ok = std::move(*stashed_ok_);
+            stashed_ok_.reset();
+            on_barrier_ok(ok, now);
+        } else if (stashed_state_) {
             auto state = std::move(*stashed_state_);
             stashed_state_.reset();
             on_state(std::move(state), now);
@@ -2526,8 +2553,20 @@ void Session::on_state(w::StateData state, double now) {
     ready_sent_ = false;
     staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot)) {
-        // Damaged state: back to the own stage, with the rules it loaded with
-        // (unregistered: no upload, nobody replays it).
+        if (resyncing_) {
+            // A damaged resync: this member's own engine still runs (restore
+            // drops it only for bytes it can read), so it plays on alone from
+            // there in its own slot. fallback_ is no way back: since RESYNC it
+            // is the shared visit's load, where slot 0 is another member's.
+            log("the state of the resync could not be loaded");
+            engine_.set_replay(false); // (a rebuild from a checkpoint that failed before)
+            engine_.set_split_identity(slot_);
+            loading_.clear();
+            go_alone();
+            return;
+        }
+        // Damaged state of a join or a co-arrival: back to the own stage, with
+        // the rules it loaded with (unregistered: no upload, nobody replays it).
         notice("The group's state could not be loaded; you play this stage on your own.");
         if (!fallback_.empty() && engine_.restore(fallback_)) {
             engine_replaced_ = true;

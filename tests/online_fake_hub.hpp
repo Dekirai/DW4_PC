@@ -1195,6 +1195,7 @@ public:
             m.inst = target->id;
             m.slot = slot;
             m.observing = target->id;
+            m.resyncing = false; // (a new place ends a resync, as at the relay)
             m.observe_slot = slot;
             m.carry = b.carry;
             m.parked.reset();
@@ -1592,6 +1593,20 @@ public:
                 for (const auto obs : observers) {
                     auto& om = members[obs];
                     if (it->second.slots.contains(om.observe_slot) && it->second.slots.at(om.observe_slot) == obs) continue; // a member already
+                    if (b.stage == it->second.stage) {
+                        // Into the same stage again: a co-arrival of the new visit (decide, below, with the base).
+                        // (The relay's answer names the reused stage group, whose visit counts on already.)
+                        w::Barrier follow;
+                        follow.inst = b.inst;
+                        follow.visit = b.visit + 1;
+                        follow.stage = b.stage;
+                        follow.carry = om.carry;
+                        om.parked = follow;
+                        om.parked_at = now + kFieldSeconds; // (the base parked first)
+                        om.observing = 0;
+                        it->second.observers.erase(obs);
+                        continue;
+                    }
                     auto& own = new_instance(it->second.stage, 1);
                     own.slots[0] = obs;
                     w::BarrierOk ok;

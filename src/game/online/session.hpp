@@ -944,6 +944,7 @@ private:
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
     std::optional<wire::StateData> stashed_state_;
+    std::optional<wire::BarrierOk> stashed_ok_; // the join ended (NEW) during the own load step
     wire::ChunkAssembler assembler_;
     std::uint32_t state_first_ = 0, state_last_ = 0;
     std::map<std::uint32_t, std::uint64_t> replay_fingerprints_;
