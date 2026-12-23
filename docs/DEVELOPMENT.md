@@ -742,7 +742,8 @@ to every picture anew, so a change acts at once. Test runs:
   this member's window closes, not only the list, so nothing loads twice
   between a socket and its list; what the worker finishes after that is thrown
   away. `GlRenderer::forget_document` drops the textures.
-- At most one package is built (or one idle motion measured) per picture. A
+- At most one package is built, or a third of one idle motion measured, per
+  picture: a form's first weapon of a kind comes three pictures later. A
   package that cannot be read, built or drawn is reported once on stderr and
   not tried again until the window closes: its row keeps the frame and the name.
 - Texture packs: `note_stage` hands the preview's documents to the streamer with

@@ -892,7 +892,7 @@ void caption(Rig& s) {
         check(near(text_of(*row).tallest, text_of(*panel.name).tallest, 0.05f),
               "the name is " + std::to_string(text_of(*panel.name).tallest) + " high, the row " + std::to_string(text_of(*row).tallest));
         const auto &a = row->state.color, &b = panel.name->state.color;
-        check(near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z), "the name has its row's colour, +" + std::to_string(values[line]));
+        check(near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z) && near(a.w, b.w), "the name has its row's colour, +" + std::to_string(values[line]));
         colours.emplace(b.x, b.y, b.z);
         for (int i = 0; i < 16; ++i) s.step(i < 2 ? b::down : 0);
     }

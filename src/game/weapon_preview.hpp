@@ -211,7 +211,7 @@ private:
     std::unique_ptr<Loader> loader_;
     std::map<std::string, std::unique_ptr<Package>, std::less<>> packages_;
     std::uint64_t pass_{};
-    bool worked_{};       // this picture has built or measured a package
+    const char* worked_{}; // what this picture has built or measured: one thing, null nothing
     std::string at_work_; // the package whose nodes are in use (what a failure names)
     std::size_t failures_{}, built_{};
     bool broken_{};       // something else failed: no panel until the window closes

@@ -56,6 +56,7 @@ constexpr float kPad = 6.0f;        // around the model and the name
 constexpr float kNarrowPad = 3.0f;  // around the model in a narrow panel, where the width decides the size
 constexpr float kLineHeight = 19.0f; // the lists' rows
 constexpr float kTextSize = 100.0f;  // and their text: units per unit of the font MINIMUM
+constexpr float kTextAlpha = 0.8f;   // which lets the window through
 
 Mat4 turn_x(float angle) {
     Mat4 m;
@@ -373,7 +374,8 @@ struct WeaponPreview::Shown {
 struct WeaponPreview::Idle {
     std::string clip;
     // Moment by moment through the whole clip: the bones. What the form's
-    // own body reaches in any of them (its outermost points).
+    // own body reaches in any of them (its outermost points). Complete once it
+    // has kIdleMoments, a part of them in each picture.
     std::vector<std::vector<Mat4>> bones;
     std::vector<Vec3f> points;
     Mat4 actor; // the drawn actor's place, which the bones stand on
@@ -453,7 +455,7 @@ bool is_form(std::string_view name) { return name.starts_with("p_"); }
 
 // Moments a weapon's own motion and a form's idle motion are measured at, and
 // what is added for the way between two of them.
-constexpr int kMotionMoments = 48, kIdleMoments = 24;
+constexpr int kMotionMoments = 48, kIdleMoments = 24, kIdlePart = 8;
 constexpr float kBetweenMoments = 1.02f;
 
 struct Flat {
@@ -822,7 +824,7 @@ WeaponPreview::Package* WeaponPreview::package(const std::string& name) {
     p.used = pass_;
     if (p.built) return &p;
     if (worked_) return nullptr;
-    worked_ = true;
+    worked_ = is_form(name) ? "form built" : "weapon built";
     ++built_;
     p.built = p.failed = true;
     if (!p.loaded.document) { // (the worker has said why)
@@ -1087,23 +1089,24 @@ int bone_of(const engine::Skeleton& skeleton, std::string_view joint) {
 } // namespace
 
 // The idle motion behind a weapon's label, once measured over its whole
-// length; null while this picture has built something else already.
+// length; null while it is not (this picture has built something else
+// already, or the next one measures the rest).
 const WeaponPreview::Idle* WeaponPreview::idle(Package& form, const std::string& label) {
-    if (const auto found = form.idles.find(label); found != form.idles.end()) return &found->second;
+    auto& idle = form.idles[label];
+    if (idle.bones.size() == kIdleMoments) return &idle;
     if (worked_) return nullptr;
-    worked_ = true;
-    ++built_;
+    worked_ = "motion measured";
     auto& motions = *form.loaded.database;
-    Idle idle;
     idle.clip = form.loaded.idle.at(label);
     const auto* clip = motions.clip(idle.clip);
     if (!clip) throw std::runtime_error("its idle motion cannot be read");
-    std::vector<Vec3f> points;
+    auto& points = idle.points;
     std::vector<DrawItem> items;
-    for (int moment = 0; moment < kIdleMoments; ++moment) {
+    for (int left = kIdlePart; left > 0 && idle.bones.size() < kIdleMoments; --left) {
+        const auto moment = double(idle.bones.size());
         engine::ActorPose pose;
         items.clear();
-        const auto time = std::int64_t(double(clip->duration) * moment / kIdleMoments);
+        const auto time = std::int64_t(double(clip->duration) * moment / double(kIdleMoments));
         draw_figure(form.root, *form.cache, motions, idle.clip, time, pose, idle.actor, items);
         for (const auto& item : items) {
             const auto& g = *item.geometry;
@@ -1128,9 +1131,11 @@ const WeaponPreview::Idle* WeaponPreview::idle(Package& form, const std::string&
         }
         idle.bones.push_back(std::move(pose.bone_world));
     }
+    if (idle.bones.size() < kIdleMoments) return nullptr;
     if (points.empty()) throw std::runtime_error("it has no shape");
-    idle.points = outermost(points);
-    return &form.idles.emplace(label, std::move(idle)).first->second;
+    points = outermost(points);
+    ++built_;
+    return &idle;
 }
 
 bool WeaponPreview::held_items(const engine::Engine& engine, const engine::ItemDevice& device, int player, Package& weapon, const PanelAreas& areas,
@@ -1340,7 +1345,7 @@ bool WeaponPreview::caption(const engine::Engine& engine, const DrawItem& style,
     s.texture_matrix.reset();
     s.texcoord_source = 0;
     s.vertex_blend = false;
-    s.color = {colour.x, colour.y, colour.z, 1};
+    s.color = {colour.x, colour.y, colour.z, kTextAlpha};
     return true;
 }
 
@@ -1393,7 +1398,7 @@ const std::vector<DrawItem>& WeaponPreview::add_panel(const engine::Engine& engi
     }
     in_use_ = true;
     if (broken_) return in;
-    worked_ = false;
+    worked_ = nullptr;
     ++pass_;
     take_loaded(engine);
     if (row && row->settled) {
@@ -1487,7 +1492,7 @@ const std::vector<DrawItem>& WeaponPreview::add_panel(const engine::Engine& engi
     list_.insert(list_.end(), in.begin(), in.begin() + std::ptrdiff_t(place_at));
     list_.insert(list_.end(), std::make_move_iterator(panel.begin()), std::make_move_iterator(panel.end()));
     list_.insert(list_.end(), in.begin() + std::ptrdiff_t(place_at), in.end());
-    if (trace_) trace(engine, opens ? "opens" : !kept_ ? "closes" : worked_ ? at_work_.starts_with("p_") ? "form built" : "weapon built" : other ? "other weapon" : "stands", spent());
+    if (trace_) trace(engine, opens ? "opens" : !kept_ ? "closes" : worked_ ? worked_ : other ? "other weapon" : "stands", spent());
     return list_;
 }
 
