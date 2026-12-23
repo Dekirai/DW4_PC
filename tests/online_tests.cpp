@@ -150,6 +150,8 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
     p.weapons = {"w_common01", "", ""};
     p.hp = 77;
     p.max_hp = 120;
+    p.stats.real_max_hp = p.max_hp; // (as every player without a cap has them, and as an older state is read)
+    p.stats.real_max_mp = p.max_mp;
     p.stats.level = level;
     p.stats.ready = true;
     p.bits = 4321;

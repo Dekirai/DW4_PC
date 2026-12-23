@@ -22,7 +22,8 @@ raises its patch version, as 0.2.7 did with game 0.51.1.
 The snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`) follows
 the snapshot format. It was 44 from 0.2.0 through 0.2.5 and 45 from 0.2.6 through
 0.2.7. Release 0.2.8 used snapshot 46. Scheduled bonuses in 0.2.9 require snapshot 47. Snapshot 48 of
-0.3.0 has the event rates and the byte for the X-Data shop's old prices (`classic_xdata`).
+0.3.0 has the event rates, the byte for the X-Data shop's old prices (`classic_xdata`), the level sync's order and
+the players' caps.
 The online tick state's version
 is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9 and 48004 for 0.3.0.

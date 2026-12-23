@@ -6776,7 +6776,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     chat_overlay.preview(preview, body_font, settings, steady_seconds());
 #endif
                 // Achievement notices, top right.
-                while (!toasts.empty() && std::chrono::steady_clock::now() > toasts.front().until) toasts.pop_front();
+                // (Each by its own time: a short one does not wait for a long one before it.)
+                std::erase_if(toasts, [now = std::chrono::steady_clock::now()](const Toast& toast) { return now > toast.until; });
                 if (!toasts.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
                     ImGui::SetNextWindowPos(ImVec2(display.x - dw4::game::ui_px(12), notice_y), ImGuiCond_Always, ImVec2(1, 0));

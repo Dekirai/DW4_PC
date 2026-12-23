@@ -3,9 +3,19 @@ Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
 The game's own version is 0.55.0. This update is required for online play (protocol 59): older versions get
 "Update required". A LAN game needs 0.3.0 on every device (LAN version 50).
 
+* Level sync: online, a guest far above the host's level now fights at the host's level plus 10%. With a host
+  of level 30 that is level 33. You are never lowered below level 28 on Hard or level 60 on Very Hard. Nobody
+  is raised, and the host keeps their full strength. LAN and local co-op have no such rule.
+* Only your strength in the fight changes, and only while you are a guest. Your own level, items and skills
+  stay as they are, and EXP counts for you as always. How good finds are and how many Bits a pickup gives follow
+  the level player 1 plays at. A defeat costs only what it costs at the level you play at. The HUD and the name
+  tags show both levels.
+* For every guest, +values, Mods, X-Data boosts and better Cores and Boards count only up to about the host's
+  level. The game tells you when one of yours counts less. One hit of a lowered guest takes at most 60% of an
+  enemy's full HP.
 * Server events can now give coloured weapons, Cores and Boards on Normal, Hard and Very Hard, each colour with
-  its own chance. In most events the better colours need player 1's level: green from 30, yellow from 100,
-  orange from 500, purple from 999. An event never makes a find worse.
+  its own chance. In most events the better colours depend on the level player 1 plays at: green from 30,
+  yellow from 100, orange from 500, purple from 999. An event never makes a find worse.
 * Events can also add Mods to weapons and Cores, raise X-Data pickups and quest rewards, and give more EXP for
   every further player in the same stage, up to 1000% in all.
 * During an event the bosses of the story, the dungeons and the fields can drop an extra coloured weapon for
@@ -44,9 +54,23 @@ The game's own version is 0.55.0. This update is required for online play (proto
   input. It is only a sign for the others: nobody is removed for being away.
 * The minimap no longer covers a boss's HP bar in 4:3. It goes away during talks and scenes, and it stays on
   when you are defeated while a partner fights on.
+* When Windows resets the graphics driver, the game makes its graphics again and goes on where you were. If
+  that does not work, it saves your settings, achievements and online character and closes with a message. This
+  does not prevent such a reset, and some drivers close the game before it can do any of this.
+* If that happens while you wait in the LAN lobby, the game does the same there, so the session can go on.
+* After two starts in a row that did not end normally, the game offers to start with safer graphics. Enter or
+  Esc starts it as before. The game log and the crash log now name your graphics card, its driver and your
+  graphics settings, which helps with bug reports.
+* With the frame limit off, the game holds at 360 pictures per second or twice your display's rate, whichever
+  is more. A minimised window no longer draws the scene.
+* Fixed: one of Blossomon's roots was drawn in the wrong place.
 * Rewards from Discord and from quests are announced in one plain sentence with the amounts.
 * If the connection drops while your online character is being saved and a reward arrives right after, the game
   recognises its own save and goes on. It no longer reports a save from another PC.
+* Fixed: when a join failed during a server event, the next player who wanted to join that stage could end up
+  alone in a stage of their own.
+* Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
+  stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
 * Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
   is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or
   update by hand once.
