@@ -243,7 +243,8 @@ if(BUILD_TESTING)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
   # The ghost figures of the hub stages (docs/SEAMLESS.md 12): placement,
   # draw list order, camera fade; with the game data also a form's figure.
-  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
+  add_executable(dw4_map_markers_tests tests/map_markers_tests.cpp src/game/map_markers.cpp src/game/map_floor.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_map_markers_tests PRIVATE src/game)
   target_link_libraries(dw4_map_markers_tests PRIVATE dw4_engine)
   add_test(NAME map_markers COMMAND dw4_map_markers_tests "${DW4_TEST_DATA}")

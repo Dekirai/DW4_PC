@@ -111,7 +111,7 @@ MapFloor build_map_floor(std::span<const engine::CollisionTriangle> triangles, c
 }
 
 MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
-                 const std::optional<HudBox>& keep_clear) {
+                 const std::optional<HudPart>& keep_clear) {
     const float unit = std::min(width, height);
     const float margin = std::round(unit * 0.022f);
     const float side = std::round(unit * 0.0032f * std::clamp(size, 60, 160));

@@ -82,7 +82,7 @@ bool map_scene(engine::Engine& engine) {
     return false;
 }
 
-std::optional<HudBox> boss_bar(const engine::Engine& engine) {
+std::optional<HudPart> boss_bar(const engine::Engine& engine) {
     const auto* models = engine.get<engine::ModelCtrlManager>();
     if (!models) return {};
     const auto* actions = engine.get<engine::ActionManager>();
@@ -93,7 +93,7 @@ std::optional<HudBox> boss_bar(const engine::Engine& engine) {
         // Its scripts place the middle, X right and Y up from the picture's
         // centre (V<0,205,0>). The bar with its lines is 460 x 10 there.
         const float x = 320.0f + model->node->matrix(3, 0), y = 240.0f - model->node->matrix(3, 1);
-        if (finite(x, y)) return HudBox{x - 231.0f, y - 6.0f, x + 231.0f, y + 6.0f};
+        if (finite(x, y)) return HudPart{x - 231.0f, y - 6.0f, x + 231.0f, y + 6.0f};
     }
     return {};
 }

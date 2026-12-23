@@ -1,6 +1,7 @@
 // The global map observes a local picture. In particular switching the
 // viewer or reading the marker list must not affect a replay or a peer.
 #include "map_markers.hpp"
+#include "map_placement.hpp"
 #include "online/presence.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -29,6 +30,21 @@ int checks{};
 void check(bool condition, const char* message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
+}
+
+// The minimap as GlobalMap::draw asks for it, in a viewport of width x height.
+struct Picture {
+    std::optional<MapView> view;
+    bool built = false; // the floor was asked for
+};
+Picture picture(Engine& engine, MapMarkers& map, std::vector<MapMarker>& markers, float width, float height, int own_slot = 0) {
+    static const MapFloor floor{-300, 20, 2, 800, 400, {}};
+    Picture out;
+    out.view = map_placement(engine, own_slot, {}, MapOptions{}, width, height, map, markers, [&] {
+        out.built = true;
+        return &floor;
+    });
+    return out;
 }
 
 // Two players on one screen.
@@ -163,20 +179,36 @@ void stages(const std::filesystem::path& data) {
 
     enter("stagbs06");
     check(count(MapKind::Boss) == 1, "Daemon's final form, no boss markers for its scenery");
+    bool hidden = true; // no picture of the scene had the map
+    const auto watch = [&] {
+        if (!map_scene(engine)) return;
+        scene = true;
+        const auto shot = picture(engine, map, markers, 1024, 768);
+        hidden &= !shot.view && !shot.built;
+    };
     // The bar comes 430 steps after the start (first.lua), the picture is the
     // players' again once the entry camera is through.
     auto bar = boss_bar(engine);
     for (int i = 0; i < 1500 && (!bar || map_scene(engine)); ++i) {
-        scene |= map_scene(engine);
+        watch();
         step();
         bar = boss_bar(engine);
     }
-    check(scene, "the map leaves the boss' entry scene alone");
+    check(scene && hidden, "the map leaves the boss' entry scene alone");
     check(!map_scene(engine) && bar, "the fight shows the boss bar");
     check(bar->top < 35 && bar->bottom > 35 && bar->left < 91 && bar->right > 549, "the bar at the top of the picture");
+    // 1024 x 768 is 1.6 times the HUD's 640 x 480. The corner's margin is 17
+    // there, 24 in 1920 x 1080, where the bar ends left of the map.
+    auto narrow = picture(engine, map, markers, 1024, 768).view;
+    check(narrow && narrow->top > bar->bottom * 1.6f && narrow->top < bar->bottom * 1.6f + 20 && narrow->left < bar->right * 1.6f,
+          "in 4:3 the map stands right below the boss bar");
+    const auto wide = picture(engine, map, markers, 1920, 1080).view;
+    check(wide && wide->top == 24, "in 16:9 the map keeps its corner beside the bar");
     world.send("MODELCTRL", "i_bosshp06", 0, "SQ_CLOSE");
     step();
     check(!boss_bar(engine), "a closed bar no longer moves the map");
+    narrow = picture(engine, map, markers, 1024, 768).view;
+    check(narrow && narrow->top == 17, "the map is back in its corner after the fight");
 }
 
 // Talks, scenes and a defeat on a dungeon floor, on one screen and online.
@@ -198,18 +230,28 @@ void scenes(const std::filesystem::path& data) {
     // The map recorder's talk (hit_n_recorderdng.lua) takes both layers out,
     // Apocalymon's death scene (hit_f_apocaly.lua) WN00 alone, both without
     // locking the pad.
+    const auto shown = [&](int own_slot = 0) {
+        const auto shot = picture(engine, map, markers, 1024, 768, own_slot);
+        check(shot.view.has_value() == shot.built, "the floor is built for a picture with a map only");
+        return shot.built;
+    };
+    check(shown(), "a map while the players walk");
     for (const char* layer : {"WN00", "WN01"}) {
         world.send("LAYERCTL", {}, -1, "SWITCH", {layer, "CLR"});
-        check(map_scene(engine) && engine.pad_input_enabled(), "a talk hides the map without a pad lock");
+        check(map_scene(engine) && engine.pad_input_enabled() && !shown(), "a talk hides the map without a pad lock");
         world.send("LAYERCTL", {}, -1, "SWITCH", {layer, "SET"});
-        check(!map_scene(engine), "the map comes back with the HUD");
+        check(!map_scene(engine) && shown(), "the map comes back with the HUD");
     }
+    engine.set_pad_input_enabled(false);
+    check(!map_scene(engine) && !shown(), "no map while the pad is locked");
+    engine.set_pad_input_enabled(true);
+    check(shown(), "the map comes back with the pad");
     world.send("CAMERA", {}, -1, "SETDEMOCAMERA", {"entry"});
     world.step(3);
-    check(map_scene(engine), "a demo camera has the picture");
+    check(map_scene(engine) && !shown(), "a demo camera has the picture");
     world.send("CAMERA", {}, -1, "SETBOXCAMERA");
     world.step(3);
-    check(!map_scene(engine), "the players' camera is back");
+    check(!map_scene(engine) && shown(), "the players' camera is back");
 
     OnlineRules rules;
     rules.enabled = true;
@@ -222,9 +264,9 @@ void scenes(const std::filesystem::path& data) {
         for (const char* layer : {"WN01", "WN00"}) world.send("LAYERCTL", {}, -1, "SWITCH", {layer, mode});
     };
     own_talk("CLR");
-    check(!map_scene(engine), "another member's own talk leaves this picture alone");
+    check(!map_scene(engine) && shown(), "another member's own talk leaves this picture alone");
     engine.set_view_slot(1);
-    check(map_scene(engine), "the own talk hides the map online");
+    check(map_scene(engine) && !shown(1), "the own talk hides the map online");
     own_talk("SET");
     check(!map_scene(engine), "the map comes back after the own talk");
     engine.set_view_slot(0);
@@ -249,6 +291,8 @@ void scenes(const std::filesystem::path& data) {
         check(partner && place && place->x == partner->node->matrix(3, 0) && place->z == partner->node->matrix(3, 2) &&
                   !count(MapKind::Own) && count(MapKind::Team) == 1 && count(MapKind::Item) >= 1,
               message);
+        const auto view = picture(engine, map, markers, 1024, 768).view;
+        check(view && view->x == place->x && view->z == place->z, "the picture's map stands over the partner");
     };
     defeat(0);
     check(engine.picture_slot() == 1 && !map_scene(engine), "the picture is the partner's");
@@ -259,7 +303,7 @@ void scenes(const std::filesystem::path& data) {
     check(place && markers.back().kind == MapKind::Own && markers.back().slot == 1 && !count(MapKind::Team),
           "the partner's own map has no marker of the defeated player");
     defeat(1);
-    check(!map.collect(engine, 0, {}, markers) && markers.empty(), "no map over the game over");
+    check(!map.collect(engine, 0, {}, markers) && markers.empty() && !shown(), "no map over the game over");
 }
 } // namespace
 

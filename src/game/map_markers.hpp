@@ -31,7 +31,7 @@ struct MapPlace {
 
 // A part of the game's own HUD in the 640 x 480 coordinates of its 4:3
 // picture, origin at the upper left.
-struct HudBox {
+struct HudPart {
     float left, top, right, bottom;
 };
 
@@ -42,7 +42,7 @@ struct HudBox {
 bool map_scene(engine::Engine& engine);
 
 // The boss HP bar while it shows.
-std::optional<HudBox> boss_bar(const engine::Engine& engine);
+std::optional<HudPart> boss_bar(const engine::Engine& engine);
 
 // Host presentation only. The stage cache holds no pointers into the engine,
 // so it can also survive a rewind or the replacement of the engine.

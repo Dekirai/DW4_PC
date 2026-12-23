@@ -70,7 +70,7 @@ void views() {
 // stage: 640 x 480 coordinates). The map gives way only where they meet.
 void boss_bar_clear() {
     const MapFloor floor{-300, 20, 2, 800, 400, {}};
-    const HudBox bar{89, 29, 551, 41};
+    const HudPart bar{89, 29, 551, 41};
     const auto plain = map_view(1024, 768, 40, 85, floor, 100, 100, false);
     const auto moved = map_view(1024, 768, 40, 85, floor, 100, 100, false, bar);
     check(plain.top == 17 && moved.top == 83 && moved.left == plain.left && moved.side == plain.side && moved.scale == plain.scale,
@@ -87,7 +87,7 @@ void boss_bar_clear() {
     check(reaching.left == 1343 && reaching.top == 117, "a large map that reaches the bar goes below it");
     const auto apart = map_view(720, 1280, 40, 85, floor, 100, 100, false, bar);
     check(apart.top == 16, "nothing to clear above the picture");
-    const auto aside = map_view(1024, 768, 40, 85, floor, 100, 100, false, HudBox{10, 29, 300, 41});
+    const auto aside = map_view(1024, 768, 40, 85, floor, 100, 100, false, HudPart{10, 29, 300, 41});
     check(aside.top == plain.top, "a HUD part on the left moves nothing");
 }
 

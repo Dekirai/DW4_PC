@@ -32,6 +32,6 @@ struct MapView {
 // The map stands in the upper right corner, or right below keep_clear where
 // it would cover that part of the HUD.
 MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
-                 const std::optional<HudBox>& keep_clear = {});
+                 const std::optional<HudPart>& keep_clear = {});
 
 } // namespace dw4::game
