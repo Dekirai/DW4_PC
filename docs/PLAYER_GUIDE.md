@@ -127,7 +127,7 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 72 achievements |
+| **Achievements** | The 117 [achievements](#achievements) |
 | **Debug** | Stage loader, player state, notes, script log |
 
 Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
@@ -829,20 +829,45 @@ the loading zone table and every stage's enemy pool.
 
 ## Achievements
 
-The F1 menu's Achievements tab lists 72 achievements in eleven groups (story,
-bosses, challenges, levels, forms, techniques, collection, quests, combat,
-time, together) with the date of each unlock and the progress of the counted
-ones; a notice shows at the top right when one unlocks (*Unlock notices*).
-They are kept in `saves/profile.dat` next to the program (a `.bak` of the
-previous file stays) and belong to this PC. Online play also counts for your
-online account (see [Online play](#online-play)). Rules:
+There are 117 achievements in twelve groups (story, bosses, challenges,
+levels, forms, techniques, collection, equipment, quests, combat, time,
+together). The F1 menu's Achievements tab and the controller menu's
+Achievements page list them with the date of each unlock and the progress of
+the counted ones; a notice shows at the top right when one unlocks (*Unlock
+notices*). When more than three unlock at the same moment, one notice names
+their number, for example after an update that added some your counters already
+reach. They are kept in `saves/profile.dat` next to the program (a `.bak` of
+the previous file stays) and belong to this PC. Online play also counts for
+your online account (see [Online play](#online-play)).
+
+- **Online account.** Twelve entries at the end of their groups say *Online
+  account*: daily and weekly quests, friends, trades, following your party,
+  bosses in someone else's game or in a group of four, and server events. Only
+  the server can count those, so they unlock on your account and not here, and
+  the totals above the list leave them out. All other 105 can be unlocked on
+  this PC.
+- **Hidden.** Two entries show neither their name nor their goal until you
+  have them (the website keeps five late ones of the story secret too).
+- **Equipment.** Signature weapons, coloured weapons, weapon fusion and loot
+  boxes. "Own" means the Device Folder and the bank together, at the same
+  time.
+- **Full Circle** asks for all 13 bosses (the nine of the dungeons and
+  Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
+  returning to the title. Those of the quest dungeons do not count. The game
+  itself keeps such a round, too, and rewards it. Stay in one game for that:
+  joining someone else's online game takes over that game's round in place of
+  yours.
+
+Rules:
 
 - Nothing unlocks or counts while a cheat (god mode, infinite MP, one-hit
   defeats) or a rebalancing value other than 100% has been on in the running
   stage, after a save state was loaded in the running stage, while a save
   state replays, and in test runs. Fast loading does not matter.
 - A run with the randomizer (item drops, enemies or loading zones) unlocks
-  into its own list (shown beside the date).
+  into its own list (shown beside the date). Signature weapons do not unlock
+  anything in such a run.
+- Every defeated boss counts, the story bosses again each time you beat them.
 - The run achievements (a story clear never defeated, under 8 / 4 hours, only
   rookie forms, Very Hard alone) need a new character tracked since level 1
   that never played with a closed gate (cheats, rebalancing, a loaded state).
@@ -1185,8 +1210,9 @@ after the next reset.
 
 Leave the world and choose **Online → Player trade** to open the website.
 Both players must be friends. Each side can offer one unequipped item
-from the Device Folder, wallet Bits, or both. Move bank items into the
-folder first. You can cancel until both players have confirmed the same
+from the Device Folder, wallet Bits, or both. Signature weapons, start weapons
+and unidentified weapons cannot be traded, as in the game itself. Move bank
+items into the folder first. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
 The server transfers both offers together and keeps their history. A game
@@ -1540,7 +1566,14 @@ online play lags (F1 > Online has "Copy path" and "Open folder" for it).
 Online, achievements also count for the online account (only your own player;
 the story challenges only on your own story, at home or as a host; cheats,
 rebalancing and save states never, randomizer runs as their own category),
-shown on the server's website with their rarity.
+shown on the server's website with their rarity. Logged in there, the
+Achievements page also shows how far your counters are, and your profile the
+five goals you are nearest to.
+
+When an update adds achievements you had already earned online, the server
+adds them the next time you play. The game then shows one line, for example
+"12 online achievements added for what you already did.", and your profile lists
+them. They count for the achievement points like any other.
 
 ### Requirements and messages
 

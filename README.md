@@ -75,7 +75,7 @@ together with PCs ([Android](#android-ayn-thor) below).
   section 8).
 - **Optional extras:** a randomizer (enemies, item drops, dungeon entrances;
   online a setting of the instance's host), rebalancing and cheats (not in the
-  online world), 72 achievements, Discord Rich Presence, name tags, texture
+  online world), 117 achievements, Discord Rich Presence, name tags, texture
   packs and content mods.
 
 ## What you need
