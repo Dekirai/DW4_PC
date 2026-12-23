@@ -136,7 +136,8 @@ struct Character {
     CharacterRecord record{};
     std::int64_t play_seconds = 0;
     bool flagged = false;
-    int reward_base = 0; // earliest retained revision followed only by Discord credits, 0 if none
+    int reward_base = 0; // earliest retained revision followed only by reward credits, 0 if none
+    std::string reward_base_digest; // record_digest of the save a game wrote as reward_base, "" if none did or the server does not say
 };
 
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as

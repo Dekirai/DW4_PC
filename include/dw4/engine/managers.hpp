@@ -121,6 +121,8 @@ public:
     // picture only, Engine::scoped_picture_hidden).
     const Node* group(std::string_view name) const;
     std::vector<const Node*> groups() const;
+    // Whether the layer switch shows that group (true without such a layer).
+    bool shown(std::string_view name) const;
 
 private:
     void order(Engine& engine, Ram& ram);

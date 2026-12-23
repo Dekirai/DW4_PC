@@ -68,6 +68,10 @@ public:
     // Connections that reached READY so far.
     std::uint64_t connections() const;
 
+    // The wait before the next attempt after `failures` (1..) failures in a
+    // row: retry_interval, doubled for each further one up to the cap.
+    static std::chrono::milliseconds retry_wait(const Options& options, int failures);
+
     struct Shared; // the worker's state, owned together with the worker thread
 
 private:

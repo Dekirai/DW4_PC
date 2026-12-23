@@ -184,6 +184,13 @@ in the upper right of the play area. Turn on **Fit whole area** to see
 the full floor. Resize the map or adjust opacity in either mode.
 You can zoom while following the player.
 
+The map makes room for the game's own picture. It goes away during talks,
+scenes and open windows and comes back with your HUD. Where it would cover
+a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+defeat it follows the partner you are watching, or on a shared screen a
+player who is still standing. Your capsule shows among the items. With
+nobody left there is no map.
+
 Use **Markers** to show party members, other online players in the area,
 enemies, bosses, NPCs, save points, items, boxes, interactive objects,
 exits and enemy spawners independently. The last layer starts hidden.
@@ -1272,9 +1279,10 @@ after the next reset.
 
 Leave the world and choose **Online → Player trade** to open the website.
 Both players must be friends. Each side can offer one unequipped item
-from the Device Folder, wallet Bits, or both. Signature weapons, start weapons
-and unidentified weapons cannot be traded, as in the game itself. Move bank
-items into the folder first. You can cancel until both players have confirmed the same
+from the Device Folder, wallet Bits, or both. Move bank items into the
+folder first. Weapons that the game does not let you give away (start
+weapons, weapons for one Digimon only and the unidentified weapon) can't be
+traded here either. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
 The server transfers both offers together and keeps their history. A game
@@ -1563,14 +1571,20 @@ server's audit log.
 and boss fights. The four-player limit still applies. Travel can wait up to
 two minutes for a load or a safe moment to join. In the field the final step
 uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves.
+their latest validated position. Only the admin moves. While you host
+other players, `/tp` works only inside your own instance: anywhere else it is
+refused, because your instance would end for them. Inside it your loading
+screen waits until the player can be joined. If that takes too long or the
+player leaves, you come back next to another of your guests. Only when nobody
+can be joined for another half a minute do you end up in the lobby, and the
+instance ends.
 
 Boosts an admin sets on the server's website count for the prices of the
 [X-Data shop](#the-x-data-shop-raising-values) like bought ones: after 500
 given Strength boosts the player's next point costs 101 X-Data.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
+what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
 its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
 and hyphens do not count).

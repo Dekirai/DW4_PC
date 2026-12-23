@@ -15,7 +15,8 @@
       the signing files outside the repository, the pinned tools (NDK, CMake, build tools, compile SDK, JDK 17,
       Gradle 8.9, Visual Studio, Python, Git Bash, adb), the versions (the release number from the server, the
       game's VERSION from CMakeLists.txt, the protocols from the sources, the versionCode from docs/ANDROID.md's
-      formula) and the server's protocol.
+      formula), the server's protocol and the last published release's manifest.json (in dist\release or by
+      -PreviousManifest), which the server's Play values are made from.
    2. Windows: a test build build\Release-<release>\tests (Release with tests, DW4_ONLINE_DEV=OFF,
       DW4_ONLINE_REQUIRE_PINS=ON, the commit compiled in) for ctest and the Python tests; then the release zip
       DW4_PC-<release>-windows-x64.zip by scripts\package_windows.ps1 (the release layout of CMakeLists.txt's install
@@ -45,11 +46,11 @@
   password is asked.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousManifest <the last release's manifest.json>
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50 -Device <serial>
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Device <serial>
   (<serial>: the device's line in 'adb devices'; only on the device owner's word)
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -TestSign -Build 1 -UpdateTest
@@ -91,15 +92,13 @@ param(
     [switch]$UpdateTest,
     # The device for -UpdateTest (default: the det gate's emulator).
     [string]$UpdateSerial = '',
-    # The previous release's manifest.json (default: the newest one in dist\release below this version; a release
-    # that was never published, 0.2.2's signed draft, is skipped there and refused here).
+    # The last published release's manifest.json (default: the newest one in this checkout's dist\release below this
+    # version; a release that was never published, 0.2.2's signed draft, is skipped there and refused here). Without
+    # one the preflight fails: the run would not know which games the server still admits. (A -TestSign run needs none.)
     [string]$PreviousManifest = '',
-    # The previous release's online protocol when there is no previous manifest (the first published release by this
-    # script, 0.2.3: 50 for 0.2.1).
-    [int]$PreviousProtocol = 0,
     # Play:MinimumClientVersion for the server (default: the game's version when the server no longer admits the previous release's protocol, else the
     # previous release's value).
-    [string]$MinimumClientVersion = '',
+    [ValidatePattern('^(\d+\.\d+\.\d+)?$')][string]$MinimumClientVersion = '',
     # No server package (its DW4Online-<release>.zip exists already, e.g. for a -Build rebuild of the client).
     [switch]$SkipServer,
     # Compare the zip's file list with this zip or folder (read only); default: the previous release's zip.
@@ -588,9 +587,14 @@ $neverPublished = @('0.2.2')
 $skippedDrafts = @()
 $previousProblem = ''
 if ($PreviousManifest) {
-    $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
-    if ($neverPublished -contains [string]$previous.version) {
-        $previousProblem = "-PreviousManifest names release $($previous.version), which was never published: name the last published release's manifest, or none and -PreviousProtocol"
+    if (-not (Test-Path -LiteralPath $PreviousManifest -PathType Leaf)) { $previousProblem = "-PreviousManifest: there is no file $PreviousManifest" }
+    else {
+        $previous = Get-Content -Raw -LiteralPath $PreviousManifest | ConvertFrom-Json
+        if ($neverPublished -contains [string]$previous.version) {
+            $previousProblem = "-PreviousManifest names release $($previous.version), which was never published: name the last published release's manifest"
+        } elseif ([bool]$previous.test_signed -and -not $TestSign) {
+            $previousProblem = "-PreviousManifest names a TEST run of $($previous.version): name the last published release's manifest"
+        }
     }
 } elseif (Test-Path -LiteralPath $releaseBase) {
     # (Manifests name the release number in "version" since format dw4pc-release/2; the game's in "game_version".)
@@ -605,10 +609,22 @@ if ($PreviousManifest) {
     $newest = @($candidates | Sort-Object Version -Descending | Select-Object -First 1)
     if ($newest.Count -gt 0) { $previous = $newest[0].Manifest; $PreviousManifest = $newest[0].File }
 }
-$previousProtocolValue = if ($previous) { [int]$previous.protocol.online } elseif ($PreviousProtocol -gt 0) { $PreviousProtocol } else { 0 }
+# A release needs the last published one's manifest: the server's Play:MinimumClientVersion comes from it. Without it (a
+# release branch's worktree has no dist\release of its own) or with an older one the run would lock out games this server
+# still admits, or call a protocol change none. The committed notes say which release that is.
+if (-not $previousProblem -and -not $TestSign) {
+    $lastPublished = Get-LastPublishedRelease (Join-Path $repoRoot 'docs\changelog') $release
+    $wanted = if ($lastPublished) { "release $lastPublished, the last published one by docs\changelog" } else { 'the last published release' }
+    if (-not $previous) { $previousProblem = "a release needs the manifest.json of $wanted`: name it with -PreviousManifest or copy it to dist\release\$(if ($lastPublished) { $lastPublished } else { '<release>' })\" }
+    elseif ($lastPublished -and [version][string]$previous.version -lt [version]$lastPublished) {
+        $previousProblem = "that is not $wanted`: name its manifest.json with -PreviousManifest (a release that was never published says so in its notes' second line, 'NEVER RELEASED: ...')"
+    }
+}
+$previousProtocolValue = if ($previous) { [int]$previous.protocol.online } else { 0 }
 $protocolChanged = ($previousProtocolValue -ne $protocol)
 if (-not $MinimumClientVersion) {
-    # (The previous release's clients stay admitted while the server still admits their protocol.)
+    # (The previous release's clients stay admitted while the server still admits their protocol. No previous release: a TEST
+    # run, or a failed preflight.)
     if (-not $previous -or $previousProtocolValue -lt $minimumProtocol) { $MinimumClientVersion = $version }
     else { $MinimumClientVersion = [string]$previous.server.'Play:MinimumClientVersion' }
 }
@@ -617,7 +633,7 @@ if (-not $MinimumClientVersion) {
 # real run would then refuse to rebuild.
 $serverPackage = (-not $SkipServer -and -not $TestSign)
 $serverZipInDist = Join-Path $repoRoot "dist\DW4Online-$serverVersion.zip"
-$previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } elseif ($PreviousProtocol -gt 0) { "none by this script; previous protocol $PreviousProtocol (-PreviousProtocol)" } else { 'none (the first release by this script; -PreviousProtocol names the last one''s protocol, 50 for 0.2.1)' }
+$previousText = if ($previous) { "$($previous.version) build $($previous.android.versionCode % 100), protocol $($previous.protocol.online), commit $($previous.commit) ($PreviousManifest)" } else { 'none' }
 if ($skippedDrafts.Count -gt 0) { $previousText += "; skipped in dist\release: $(($skippedDrafts | Sort-Object -Unique) -join ', ') (never published)" }
 $serverProblem = ''
 if ($serverPackage) {
@@ -1127,7 +1143,7 @@ try {
         "  (An older dw4_game.exe in that folder is a version before 0.2.1: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")
-    if ($serverInfo) { $footer += "* Server (the server operator's package, not a download for players): DW4Online-$serverVersion.zip (SHA-256 $($serverInfo.sha256)): the server and these clients go together" }
+    if ($serverInfo) { $footer += Get-ServerPackageLine "DW4Online-$serverVersion.zip" $serverInfo.sha256 $version $MinimumClientVersion $protocol $minimumProtocol $previousProtocolValue }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$release.txt"
     Write-TextFile (Join-Path $staging $changelogName) ((($header + ($notes -split "`r?`n") + $footer) -join "`r`n") + "`r`n")
