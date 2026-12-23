@@ -259,13 +259,17 @@ std::optional<RoomView> parse_room_view(const HttpResponse& response) {
     return view;
 }
 
-std::string check_user_name(const std::string& user) {
-    if (!name_shape(user)) return "User names are 3 to 20 characters: letters, digits, '_' and '-'.";
+const std::set<std::string>& reserved_user_names() {
     static const std::set<std::string> reserved{"admin", "administrator", "root",     "system", "moderator", "mod",
                                                 "support", "staff",       "server",   "dw4",    "dw4online", "dw4_pc",
                                                 "official", "null",       "undefined", "anonymous", "guest", "host"};
+    return reserved;
+}
+
+std::string check_user_name(const std::string& user) {
+    if (!name_shape(user)) return "User names are 3 to 20 characters: letters, digits, '_' and '-'.";
     const auto name = lower(user);
-    if (reserved.contains(name) || name.rfind("deleted_", 0) == 0) return "This user name is reserved.";
+    if (reserved_user_names().contains(name) || name.rfind("deleted_", 0) == 0) return "This user name is reserved.";
     return {};
 }
 

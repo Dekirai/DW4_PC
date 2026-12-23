@@ -1,6 +1,7 @@
 // DW4R2 on the wire: the 6-byte quantized pads, every message's layout
-// round trip, golden bytes shared with the relay's C# tests (one layout:
-// server/DW4Online/tests/DW4Online.Tests/WireGoldenTests.cs), the handshake
+// round trip, golden bytes shared with the relay (golden("NAME", bytes): one
+// file, data/online/wire.json, holds both sides' encoders and decoders; see
+// wire_contract.hpp and the server's WireGoldenTests), the handshake
 // lines, framing with partial reads and the 1 MiB limit, chunked state
 // transfers; the +-0.1 % pacing of sealed instances; the local leave combo;
 // the input latency statistics, the link quality and the rotated online log
@@ -13,14 +14,23 @@
 #include "online/wire.hpp"
 #include "online/prompt_wire.hpp"
 
+#include "online/lobby_api.hpp"
+#include "online/room_settings.hpp"
+#include "online_run.hpp"
+#include "wire_contract.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <random>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -32,6 +42,14 @@ int checks{};
 void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
+}
+using wire_contract::hex;
+using wire_contract::unhex;
+wire_contract::File contract;
+// The message's bytes are data/online/wire.json's vector of this name, which the relay's encoder writes too.
+std::vector<std::uint8_t> golden(const std::string& name, const std::vector<std::uint8_t>& bytes) {
+    ++checks;
+    return contract.golden(name, bytes);
 }
 template <class F> bool throws(F&& f) {
     try {
@@ -94,30 +112,14 @@ w::TickBody tick_with_events() {
     return t;
 }
 
-std::string hex(const std::vector<std::uint8_t>& bytes) {
-    std::string out;
-    for (const auto b : bytes) {
-        out += "0123456789abcdef"[b >> 4];
-        out += "0123456789abcdef"[b & 15];
-    }
-    return out;
-}
-
-// An event that uses every field of the rates, and its 24 bytes.
+// An event that uses every field of the rates.
 constexpr dw4::engine::BonusRates kFestival{.exp = 200, .bits = 150, .drop = 300, .xdata = 200, .color = {2000, 600, 100, 10}, .mods = 2000,
                                             .mods_min = 2, .party = 50, .boss = 3, .flags = 7};
-constexpr std::string_view kFestivalBytes = "c80096002c01c800d007580264000a000000d00702320307";
 
-// Round I1a (protocol 49, docs/SEAMLESS.md 19.18; the layouts and golden
-// bytes of DW4_PC-wt/i1a-contract.md, held by the relay's
-// WireGoldenTests.World_messages_equal_the_clients too).
-// Round I1b: the arrival prompt (prompt_wire.hpp). The relay's PromptTests.Prompt_messages_have_the_agreed_bytes holds the same bytes.
+// Round I1b: the arrival prompt (prompt_wire.hpp).
 void prompt_messages() {
-    check(hex(w::encode(w::Plan{7, w::PlanPurpose::gate, "stag0201", 0, 5, 1})) == "0700" "01" "08" "7374616730323031" "00" "0500000000000000" "01",
-          "golden PLAN");
-    check(hex(w::encode(w::PromptChoice{3, 0, 0, w::ChoiceKind::join, 9, w::Visibility::public_, 0, 0xFF})) ==
-              "0300" "00000000" "00000000" "01" "09000000" "00" "00" "ff",
-          "golden CHOICE");
+    golden("PLAN", w::encode(w::Plan{7, w::PlanPurpose::gate, "stag0201", 0, 5, 1}));
+    golden("CHOICE", w::encode(w::PromptChoice{3, 0, 0, w::ChoiceKind::join, 9, w::Visibility::public_, 0, 0xFF}));
     w::Options o;
     o.plan = 3;
     o.stage = "stag0201";
@@ -140,10 +142,7 @@ void prompt_messages() {
     row.members.push_back({"kim", 23, 4});
     o.rows.push_back(row);
     const auto bytes = w::encode(o);
-    check(hex(bytes) == "0300" "00000000" "00000000" "08" "7374616730323031" "00" "01" "00" "2600" "00" "00" "01"
-                        "09000000" "05000000" "03" "6b696d" "02" "01" "08" "646e673230356231" "02" "00" "02" "00" "00"
-                        "0f" "436861707465722034" "2c2048617264" "00" "01" "01" "00" "ff" "2900" "01" "03" "6b696d" "1700" "04" "00",
-          "golden OPTIONS " + hex(bytes));
+    golden("OPTIONS", bytes);
     const auto back = w::decode_options(bytes);
     check(back.rows.size() == 1 && back.rows[0] == row && back.preselected == 0 && back.visibility == w::Visibility::friends && back.rtt == 38,
           "OPTIONS round trip");
@@ -177,16 +176,14 @@ void prompt_messages() {
 }
 
 // Round 026's JT2 (protocol 55, the join design 1.4): JOIN's spawn byte, the
-// OPTIONS row's travel byte, CHOICE 4 travel. The relay's
-// WireGoldenTests.Join_spawn_is_on_the_wire and
-// PromptTests.Travel_bytes_are_on_the_wire hold the same bytes.
+// OPTIONS row's travel byte, CHOICE 4 travel.
 void travel_messages() {
     // JOIN: slot | entrance point | spawn | carry; the walk-in's spawn is 0xFF.
     w::TickBody walk_in;
     walk_in.events.push_back(w::Event{w::EventKind::join, 1, 3, {7}});
     w::Writer ww;
     w::write_tick(ww, walk_in);
-    check(hex(ww.out) == "00" "01" "01" "0400" "01" "03" "ff" "07", "golden tick record with a walk-in JOIN " + hex(ww.out));
+    golden("TICK JOIN walk-in", ww.out);
     w::Reader wr{ww.out};
     const auto walk_back = w::read_tick(wr);
     check(walk_back == walk_in && walk_back.events[0].spawn == w::kSpawnEntrance && walk_back.events[0].carry == std::vector<std::uint8_t>{7},
@@ -196,7 +193,7 @@ void travel_messages() {
         admin.events[0].equip_any = true;
         w::Writer writer;
         w::write_tick(writer, admin);
-        check(hex(writer.out) == "00010104008103ff07", "relay-approved JOIN sets only bit 7 of the slot");
+        golden("TICK JOIN any equipment", writer.out);
         w::Reader reader{writer.out};
         check(w::read_tick(reader) == admin, "JOIN seat, spawn and carry survive an equipment grant");
     }
@@ -252,10 +249,7 @@ void travel_messages() {
     row.travel = w::TravelState::busy;
     o.rows.push_back(row);
     const auto bytes = w::encode(o);
-    check(hex(bytes) == "0000" "04000000" "05000000" "08" "7374616730323031" "00" "00" "00" "0000" "00" "00" "01"
-                        "09000000" "05000000" "03" "6b696d" "00" "00" "08" "646e673230356231" "01" "00" "00" "00" "00"
-                        "00" "00" "00" "00" "07" "ff" "0000" "00" "03",
-          "golden OPTIONS with travel " + hex(bytes));
+    golden("OPTIONS with travel", bytes);
     check(w::decode_options(bytes).rows[0] == row, "OPTIONS travel round trip");
     for (int k = 0; k <= 6; ++k) {
         auto t = bytes;
@@ -276,53 +270,37 @@ void travel_messages() {
 
     // CHOICE 4: travel to the row's host (the layout of every CHOICE).
     const w::PromptChoice travel{0, 4, 5, w::ChoiceKind::travel, 9, w::Visibility::public_, 0, 0xFF};
-    check(hex(w::encode(travel)) == "0000" "04000000" "05000000" "04" "09000000" "00" "00" "ff", "golden CHOICE travel");
+    golden("CHOICE travel", w::encode(travel));
     const auto choice = w::decode_choice(w::encode(travel));
     check(choice.choice == w::ChoiceKind::travel && choice.wid == 9 && choice.inst == 4 && choice.visit == 5, "CHOICE travel round trip");
 }
 
-std::vector<std::uint8_t> unhex(std::string_view text) {
-    std::vector<std::uint8_t> out;
-    for (std::size_t i = 0; i + 1 < text.size(); i += 2) out.push_back(std::uint8_t(std::stoi(std::string(text.substr(i, 2)), nullptr, 16)));
-    return out;
-}
-
-// Release 0.2.6's chat (protocol 55): CHAT_SEND, CHAT and CHAT_RESULT. The
-// bytes are the relay's WireGoldenTests.Chat_messages_have_the_pinned_layout
-// (the server lane's ChatMessages.cs), case for case.
+// Release 0.2.6's chat (protocol 55): CHAT_SEND, CHAT and CHAT_RESULT.
 void chat_messages() {
     using S = w::ChatSendChannel;
     using C = w::ChatChannel;
     using R = w::ChatResultCode;
     // CHAT_SEND: req, channel, target (whisper only), text as u16 length + UTF-8 ("ä" is c3 a4).
-    check(hex(w::encode(w::ChatSend{0x0A0B0C0D, S::whisper, "kim", "hi \xC3\xA4"})) == "0d0c0b0a" "03" "036b696d" "0500" "686920c3a4",
-          "golden CHAT_SEND whisper");
-    check(hex(w::encode(w::ChatSend{7, S::say, "", "Hello"})) == "07000000" "00" "00" "0500" "48656c6c6f", "golden CHAT_SEND say");
-    check(w::decode_chat_send(unhex("09000000" "05" "00" "0500" "2f68656c70")) == w::ChatSend{9, S::command, "", "/help"}, "CHAT_SEND /help decodes");
+    golden("CHAT_SEND whisper", w::encode(w::ChatSend{0x0A0B0C0D, S::whisper, "kim", "hi \xC3\xA4"}));
+    golden("CHAT_SEND say", w::encode(w::ChatSend{7, S::say, "", "Hello"}));
+    const w::ChatSend help{9, S::command, "", "/help"};
+    check(w::decode_chat_send(golden("CHAT_SEND command", w::encode(help))) == help, "CHAT_SEND /help decodes");
     // CHAT: channel, flags, sender member, sender name, other name, text.
-    check(hex(w::encode(w::Chat{C::room, w::Chat::staff | w::Chat::friend_, 9, "lee", "", "Hi"})) == "01" "03" "09000000" "036c6565" "00" "0200" "4869",
-          "golden CHAT room");
-    check(hex(w::encode(w::Chat{C::whisper_to, w::Chat::own, 5, "kim", "lee", "\xC3\x9F"})) ==
-              "05" "08" "05000000" "036b696d" "036c6565" "0200" "c39f",
-          "golden CHAT whisper echo");
-    check(hex(w::encode(w::Chat{C::notice, 0, 0, "", "", "Off"})) == "07" "00" "00000000" "00" "00" "0300" "4f6666", "golden CHAT notice");
+    golden("CHAT room", w::encode(w::Chat{C::room, w::Chat::staff | w::Chat::friend_, 9, "lee", "", "Hi"}));
+    golden("CHAT whisper echo", w::encode(w::Chat{C::whisper_to, w::Chat::own, 5, "kim", "lee", "\xC3\x9F"}));
+    golden("CHAT notice", w::encode(w::Chat{C::notice, 0, 0, "", "", "Off"}));
     const w::Chat whisper{C::whisper_from, w::Chat::friend_, 5, "kim", "", "Gr\xC3\xBC\xC3\x9F" "e"};
     check(w::decode_chat(w::encode(whisper)) == whisper, "CHAT round trip");
     // CHAT_RESULT: req, result, seconds, name.
-    check(hex(w::encode(w::ChatResult{0x0A0B0C0D, R::not_available, 0, "kim"})) == "0d0c0b0a" "05" "00000000" "036b696d",
-          "golden CHAT_RESULT not available");
-    check(hex(w::encode(w::ChatResult{7, R::muted, 2520, ""})) == "07000000" "01" "d8090000" "00", "golden CHAT_RESULT muted");
-    check(w::decode_chat_result(unhex("07000000" "00" "00000000" "00")) == w::ChatResult{7, R::done, 0, ""}, "CHAT_RESULT done decodes");
-    // Malformed: an unknown channel, a target outside a whisper, a broken UTF-8 sequence, a text over 800 bytes, trailing bytes.
+    golden("CHAT_RESULT not available", w::encode(w::ChatResult{0x0A0B0C0D, R::not_available, 0, "kim"}));
+    golden("CHAT_RESULT muted", w::encode(w::ChatResult{7, R::muted, 2520, ""}));
+    const w::ChatResult done{7, R::done, 0, ""};
+    check(w::decode_chat_result(golden("CHAT_RESULT done", w::encode(done))) == done, "CHAT_RESULT done decodes");
     // Addendum G (the Global channel): CHAT_SEND channel 6, CHAT channel 9.
-    check(hex(w::encode(w::ChatSend{0x0A0B0C0D, S::global, "", "Hi all"})) == "0d0c0b0a" "06" "00" "0600" "486920616c6c", "golden CHAT_SEND global");
-    check(w::decode_chat_send(unhex("07000000" "06" "00" "0200" "4869")) == w::ChatSend{7, S::global, "", "Hi"}, "CHAT_SEND global decodes");
-    check(hex(w::encode(w::Chat{C::global, w::Chat::friend_, 9, "lee", "", "Hi"})) == "09" "02" "09000000" "036c6565" "00" "0200" "4869",
-          "golden CHAT global");
-    check(throws([] { (void)w::decode_chat_send(unhex("07000000" "06" "036b696d" "0100" "41")); }), "a global line with a target is refused");
-    check(throws([] { (void)w::decode_chat_send(unhex("07000000" "07" "00" "0000")); }), "CHAT_SEND channel 7 is refused");
-    check(throws([] { (void)w::decode_chat_send(unhex("07000000" "00" "036b696d" "0100" "41")); }), "a target outside a whisper is refused");
-    check(throws([] { (void)w::decode_chat_send(unhex("07000000" "00" "00" "0100" "c3")); }), "a broken UTF-8 sequence is refused");
+    const w::ChatSend to_all{0x0A0B0C0D, S::global, "", "Hi all"};
+    check(w::decode_chat_send(golden("CHAT_SEND global", w::encode(to_all))) == to_all, "CHAT_SEND global decodes");
+    golden("CHAT global", w::encode(w::Chat{C::global, w::Chat::friend_, 9, "lee", "", "Hi"}));
+    // (Malformed ones: refused_payloads().)
     {
         w::Writer long_text;
         long_text.u32(7);
@@ -337,9 +315,7 @@ void chat_messages() {
         ok.pop_back();
         check(w::decode_chat_send(ok).text.size() == 800, "a text of 800 bytes passes");
     }
-    check(throws([] { (void)w::decode_chat_send(unhex("07000000" "00" "00" "0100" "41" "00")); }), "trailing bytes are refused");
     check(w::decode_chat(unhex("09" "00" "00000000" "00" "00" "0000")).channel == C::global, "CHAT channel 9 is Global");
-    check(throws([] { (void)w::decode_chat(unhex("0a" "00" "00000000" "00" "00" "0000")); }), "CHAT channel 10 is refused");
     // The client's own checks before writing; the names are printable ASCII.
     check(throws([] { (void)w::encode(w::ChatSend{7, S::say, "kim", "hi"}); }), "a target outside a whisper is never written");
     check(throws([] { (void)w::encode(w::ChatSend{7, S::whisper, std::string(21, 'k'), "hi"}); }), "a target over 20 is never written");
@@ -355,27 +331,18 @@ void chat_messages() {
           "CHAT_SEND 0x1F, CHAT 0x9D, CHAT_RESULT 0x9E");
 }
 
-// Release 0.2.6's small party (protocol 55): PARTY_OP and PARTY_STATE. The
-// bytes are the server's (WireGoldenTests.Party_messages_have_the_pinned_layout),
-// taken as they are, the refused forms too.
+// Release 0.2.6's small party (protocol 55): PARTY_OP and PARTY_STATE.
 void party_messages() {
     using K = w::PartyOpKind;
     // PARTY_OP: op, argument (member id, invite id or 0), name (invite by name only).
-    check(hex(w::encode(w::PartyOp{K::invite, 0, "kim"})) == "01" "00000000" "036b696d", "golden PARTY_OP invite by name");
-    check(hex(w::encode(w::PartyOp{K::invite, 9, ""})) == "01" "09000000" "00", "golden PARTY_OP invite from the card");
-    check(hex(w::encode(w::PartyOp{K::accept, 0x0102, ""})) == "02" "02010000" "00", "golden PARTY_OP accept");
-    check(hex(w::encode(w::PartyOp{K::decline, 0x0102, ""})) == "03" "02010000" "00", "golden PARTY_OP decline");
-    check(hex(w::encode(w::PartyOp{K::leave, 0, ""})) == "04" "00000000" "00", "golden PARTY_OP leave");
-    check(hex(w::encode(w::PartyOp{K::promote, 5, ""})) == "05" "05000000" "00", "golden PARTY_OP promote");
-    check(hex(w::encode(w::PartyOp{K::remove, 5, ""})) == "06" "05000000" "00", "golden PARTY_OP remove");
-    check(w::decode_party_op(unhex("01" "00000000" "036b696d")) == w::PartyOp{K::invite, 0, "kim"}, "PARTY_OP decodes");
-    for (const char* bad : {"00" "00000000" "00", "07" "00000000" "00", "08" "01000000" "00", "08" "00000000" "00",
-                            "0d" "01000000" "00", "07" "07000000" "036b696d", "09" "00000000" "00", "0a" "02010000" "036b696d",
-                            "0b" "01000000" "00", "0b" "00000000" "036b696d", "0c" "00000000" "00", "01" "09000000" "036b696d", "01" "00000000" "00",
-                            "04" "01000000" "00", "04" "00000000" "036b696d", "02" "00000000" "00", "05" "05000000" "036b696d",
-                            "06" "00000000" "00", "04" "00000000" "00" "00"})
-        check(throws([&] { (void)w::decode_party_op(unhex(bad)); }), std::string("PARTY_OP refused: ") + bad);
-    check(throws([] { (void)w::decode_party_op(unhex("01" "00000000" "15" + std::string(42, '6'))); }), "PARTY_OP: a name over 20 is refused");
+    check(w::decode_party_op(golden("PARTY_OP invite by name", w::encode(w::PartyOp{K::invite, 0, "kim"}))) == w::PartyOp{K::invite, 0, "kim"},
+          "PARTY_OP decodes");
+    golden("PARTY_OP invite from the card", w::encode(w::PartyOp{K::invite, 9, ""}));
+    golden("PARTY_OP accept", w::encode(w::PartyOp{K::accept, 0x0102, ""}));
+    golden("PARTY_OP decline", w::encode(w::PartyOp{K::decline, 0x0102, ""}));
+    golden("PARTY_OP leave", w::encode(w::PartyOp{K::leave, 0, ""}));
+    golden("PARTY_OP promote", w::encode(w::PartyOp{K::promote, 5, ""}));
+    golden("PARTY_OP remove", w::encode(w::PartyOp{K::remove, 5, ""}));
     // The client never writes a form the relay refuses.
     check(throws([] { (void)w::encode(w::PartyOp{K::invite, 9, "kim"}); }) && throws([] { (void)w::encode(w::PartyOp{K::accept, 0, ""}); }) &&
               throws([] { (void)w::encode(w::PartyOp{K::leave, 1, ""}); }) && throws([] { (void)w::encode(w::PartyOp{K(8), 1, ""}); }) &&
@@ -384,59 +351,43 @@ void party_messages() {
     // PARTY_STATE: party, count, rows (member, name, stage, wid, level, hp, hp max, flags), the open invite.
     using R = w::PartyRow;
     const w::PartyState two{3, {{5, "kim", "stag0101", 7, 12, 300, 450, R::leader | R::connected | R::you}, {9, "lee", "", 0, 0, 0, 0, 0}}, 0, 0, "", 0, 0};
-    const std::string two_hex = "03000000" "02"
-                                "05000000" "036b696d" "08" "7374616730313031" "07000000" "0c00" "2c01" "c201" "07"
-                                "09000000" "036c6565" "00" "00000000" "0000" "0000" "0000" "00"
-                                "00000000" "00000000" "00" "00" "00";
-    check(hex(w::encode(two)) == two_hex, "golden PARTY_STATE of two");
-    check(w::decode_party_state(unhex(two_hex)) == two, "PARTY_STATE of two decodes");
+    check(w::decode_party_state(golden("PARTY_STATE of two", w::encode(two))) == two, "PARTY_STATE of two decodes");
     const w::PartyState invite{0, {}, 11, 5, "kim", 2, 60};
-    check(hex(w::encode(invite)) == "00000000" "00" "0b000000" "05000000" "036b696d" "02" "3c", "golden PARTY_STATE with an invite");
+    golden("PARTY_STATE with an invite", w::encode(invite));
     check(w::decode_party_state(w::encode(invite)) == invite, "PARTY_STATE with an invite decodes");
-    check(hex(w::encode(w::PartyState{})) == "00000000" "00" "00000000" "00000000" "00" "00" "00", "golden empty PARTY_STATE");
-    for (const char* bad : {"00000000" "01" "09000000" "036c6565" "00" "00000000" "0000" "0000" "0000" "00" "00000000" "00000000" "00" "00" "00",
-                            "03000000" "00" "00000000" "00000000" "00" "00" "00", "03000000" "05" "00000000",
-                            "03000000" "01" "09000000" "036c6565" "00" "00000000" "0000" "0000" "0000" "08" "00000000" "00000000" "00" "00" "00",
-                            "00000000" "00" "00000000" "00000000" "00" "00" "3c", "00000000" "00" "00000000" "00000000" "00" "00" "00" "00"})
-        check(throws([&] { (void)w::decode_party_state(unhex(bad)); }), std::string("PARTY_STATE refused: ") + bad);
+    golden("PARTY_STATE empty", w::encode(w::PartyState{}));
     check(std::uint8_t(w::Type::party_op) == 0x1D && std::uint8_t(w::Type::party_state) == 0x9A &&
               std::string(w::type_name(w::Type::party_state)) == "PARTY_STATE",
           "PARTY_OP 0x1D, PARTY_STATE 0x9A");
 }
 
 // Protocol 58's party follow: PARTY_OP 7 and 9-12, FOLLOW 0xA0 and
-// BARRIER_WAIT's flag 2. The bytes are the contract with the relay
-// (FollowTests.cs), taken as they are.
+// BARRIER_WAIT's flag 2.
 void follow_messages() {
     using K = w::PartyOpKind;
     using O = w::FollowOp;
-    check(hex(w::encode(w::PartyOp{K::follow_yes, 7, ""})) == "07" "07000000" "00", "golden PARTY_OP follow_yes");
-    check(hex(w::encode(w::PartyOp{K::follow_no, 7, ""})) == "09" "07000000" "00", "golden PARTY_OP follow_no");
-    check(hex(w::encode(w::PartyOp{K::follow_join, 258, ""})) == "0a" "02010000" "00", "golden PARTY_OP follow_join a member");
-    check(hex(w::encode(w::PartyOp{K::follow_join, 0, "kim"})) == "0a" "00000000" "036b696d", "golden PARTY_OP follow_join a name");
-    check(hex(w::encode(w::PartyOp{K::follow_join, 0, ""})) == "0a" "00000000" "00", "golden PARTY_OP follow_join the leader");
-    check(hex(w::encode(w::PartyOp{K::follow_cancel, 0, ""})) == "0b" "00000000" "00", "golden PARTY_OP follow_cancel");
-    check(hex(w::encode(w::PartyOp{K::follow_moved, 9, ""})) == "0c" "09000000" "00", "golden PARTY_OP follow_moved");
+    golden("PARTY_OP follow_yes", w::encode(w::PartyOp{K::follow_yes, 7, ""}));
+    golden("PARTY_OP follow_no", w::encode(w::PartyOp{K::follow_no, 7, ""}));
+    golden("PARTY_OP follow_join a member", w::encode(w::PartyOp{K::follow_join, 258, ""}));
+    golden("PARTY_OP follow_join a name", w::encode(w::PartyOp{K::follow_join, 0, "kim"}));
+    golden("PARTY_OP follow_join the leader", w::encode(w::PartyOp{K::follow_join, 0, ""}));
+    golden("PARTY_OP follow_cancel", w::encode(w::PartyOp{K::follow_cancel, 0, ""}));
+    golden("PARTY_OP follow_moved", w::encode(w::PartyOp{K::follow_moved, 9, ""}));
     for (const auto& op : {w::PartyOp{K::follow_yes, 7, ""}, w::PartyOp{K::follow_join, 258, ""}, w::PartyOp{K::follow_join, 0, "kim"},
                            w::PartyOp{K::follow_join, 0, ""}, w::PartyOp{K::follow_cancel, 0, ""}, w::PartyOp{K::follow_moved, 9, ""}})
         check(w::decode_party_op(w::encode(op)) == op, "the follow ops decode");
-    const w::Follow offer{O::offer, 7, 258, 0, 0, 0, w::FollowReason::none, 20, "kim", "stag0201"};
-    const std::string offer_hex = "01" "07000000" "02010000" "00000000" "00000000" "00" "00" "1400" "036b696d" "08" "7374616730323031";
-    check(hex(w::encode(offer)) == offer_hex && w::decode_follow(unhex(offer_hex)) == offer, "golden FOLLOW OFFER");
-    const w::Follow depart{O::depart, 9, 0, 16, 3, 0, w::FollowReason::none, 0, "", ""};
-    const std::string depart_hex = "05" "09000000" "00000000" "10000000" "03000000" "00" "00" "0000" "00" "00";
-    check(hex(w::encode(depart)) == depart_hex && w::decode_follow(unhex(depart_hex)) == depart, "golden FOLLOW DEPART");
-    const w::Follow knock{O::knock, 0, 258, 16, 3, 1, w::FollowReason::none, 0, "kim", ""};
-    const std::string knock_hex = "06" "00000000" "02010000" "10000000" "03000000" "01" "00" "0000" "036b696d" "00";
-    check(hex(w::encode(knock)) == knock_hex && w::decode_follow(unhex(knock_hex)) == knock, "golden FOLLOW KNOCK");
-    // A later relay's op, state and reason decode (the session drops or generalizes them); a cut or long frame does not.
+    const auto both = [](const std::string& name, const w::Follow& m) {
+        check(w::decode_follow(golden(name, w::encode(m))) == m, name + " decodes");
+    };
+    both("FOLLOW offer", {O::offer, 7, 258, 0, 0, 0, w::FollowReason::none, 20, "kim", "stag0201"});
+    both("FOLLOW offer closed", {O::offer_closed, 7, 0, 0, 0, 0, w::FollowReason::not_out, 0, "", ""});
+    both("FOLLOW status", {O::status, 9, 258, 0, 0, std::uint8_t(w::FollowState::menu), w::FollowReason::none, 120, "kim", "stag0201"});
+    both("FOLLOW end", {O::end, 9, 258, 0, 0, 0, w::FollowReason::full, 0, "kim", ""});
+    both("FOLLOW depart", {O::depart, 9, 0, 16, 3, 0, w::FollowReason::none, 0, "", ""});
+    both("FOLLOW knock", {O::knock, 0, 258, 16, 3, 1, w::FollowReason::none, 0, "kim", ""});
+    // A later relay's op, state and reason decode (the session drops or generalizes them).
     const auto later = w::decode_follow(unhex("63" "07000000" "02010000" "00000000" "00000000" "2a" "63" "1400" "036b696d" "00"));
     check(std::uint8_t(later.op) == 99 && later.state == 42 && std::uint8_t(later.reason) == 99, "an unknown FOLLOW op decodes");
-    check(throws([&] { (void)w::decode_follow(unhex(depart_hex + "00")); }) &&
-              throws([&] { (void)w::decode_follow(unhex(depart_hex.substr(0, depart_hex.size() - 2))); }) &&
-              throws([] { (void)w::decode_follow(unhex("01" "07000000" "02010000" "00000000" "00000000" "00" "00" "1400" "00" "11" +
-                                                       std::string(34, '6'))); }),
-          "FOLLOW: a long, a short frame and a stage over 16 are refused");
     check(std::uint8_t(w::Type::follow) == 0xA0 && std::string(w::type_name(w::Type::follow)) == "FOLLOW", "FOLLOW 0xA0");
     const auto wait = w::decode_barrier_wait(w::encode(w::BarrierWait{5, w::WaitReason::not_joinable, 30, {"kim"}, w::BarrierWait::target_menu}));
     check(wait.flags == 2 && wait.names.size() == 1, "BARRIER_WAIT's flag 2: the target's START menu");
@@ -447,10 +398,10 @@ void world_messages() {
     {
         w::Writer wr;
         w::write_settings(wr, settings);
-        check(hex(wr.out) == "0101000192100000010102", "golden settings");
+        golden("settings", wr.out);
         w::Writer d;
         w::write_settings(d, w::Settings{});
-        check(hex(d.out) == "0000010100000000000000", "golden default settings");
+        golden("settings default", d.out);
         w::Reader r{wr.out};
         check(w::read_settings(r) == settings, "settings round trip");
         auto bad = wr.out;
@@ -468,9 +419,7 @@ void world_messages() {
         s.delta.counters = {{7, 4, 2, 1}};
         s.owner = 5;
         s.box = 1;
-        check(hex(w::encode(s)) == "07000000" "02000000" "0c000000" "03" "0200" "1300" "8801" "01" "01" "01" "07" "04000000" "02000000" "01000000"
-                                   "05000000" "01",
-              "golden STORY");
+        golden("STORY", w::encode(s));
         const auto back = w::decode_story(w::encode(s));
         check(back.owner == 5 && back.box == 1 && back.delta == s.delta, "STORY round trip with the owner key");
     }
@@ -479,7 +428,7 @@ void world_messages() {
         a.refused = {{dw4::engine::StoryRefused::Kind::flag, 23, dw4::engine::StoryRefusal::not_story}, {dw4::engine::StoryRefused::Kind::phase, 5, dw4::engine::StoryRefusal::phase_jump}};
         a.owner = 5;
         a.box = 1;
-        check(hex(w::encode(a)) == "0d000000" "00000000" "01" "0200" "01" "1700" "07" "00" "0500" "04" "05000000" "01", "golden STORY_ACK");
+        golden("STORY_ACK", w::encode(a));
         check(w::decode_story_ack(w::encode(a)).owner == 5, "STORY_ACK round trip");
         check(std::uint8_t(dw4::engine::StoryRefusal::owner) == 12, "refusal owner is 12");
     }
@@ -496,10 +445,7 @@ void world_messages() {
         ok.slot_map = {-1, -1, -1, -1};
         ok.mode = w::Mode::sealed;
         ok.delay = 3;
-        check(hex(w::encode(ok)) == "07000000" "03000000" "04" "08000000" "01000000" "08" "7374616730313031" "02" "01" "ffffffff" "02" "03" "00"
-                                    "00000000" "00000000" "00" "00"
-                                    "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
-              "golden BARRIER_OK (home world part)");
+        golden("BARRIER_OK co-arrival", w::encode(ok));
         ok.wid = 7;
         ok.host = 5;
         ok.visibility = w::Visibility::private_;
@@ -511,16 +457,12 @@ void world_messages() {
         ok.story_mode = w::StoryMode::replace;
         ok.redirect_stage = "stagml11";
         ok.redirect_point = 3;
-        const auto bytes = hex(w::encode(ok));
-        const std::string tail = "07000000" "05000000" "02" "04" "0101000192100000010102" "0807060504030201" "05000000" "01" "01" "08" "737461676d6c3131" "03";
-        check(bytes.size() > tail.size() && bytes.substr(bytes.size() - tail.size()) == tail, "golden BARRIER_OK world part");
         ok.co_arrivals = {{1, 0x01020304u, {}}};
-        const auto back = w::decode_barrier_ok(w::encode(ok));
+        const auto back = w::decode_barrier_ok(golden("BARRIER_OK guest", w::encode(ok)));
         check(back.wid == 7 && back.host == 5 && back.visibility == w::Visibility::private_ && back.arrival == w::Arrival::guest_new &&
                   back.settings == settings && back.settings_hash == ok.settings_hash && back.owner == 5 && back.story_mode == w::StoryMode::replace &&
                   back.redirect_stage == "stagml11" && back.redirect_point == 3 && back.co_arrivals == ok.co_arrivals,
               "BARRIER_OK world round trip");
-        check(hex(w::encode(ok)).find("01" "04030201" "00000000") != std::string::npos, "golden co-arrival row with a u32 member");
         ok.equip_any = 0b1010;
         const auto granted = w::decode_barrier_ok(w::encode(ok));
         check(granted.equip_any == 0b1010 && granted.own_slot == ok.own_slot, "BARRIER_OK keeps seat and equipment mask separate");
@@ -532,25 +474,18 @@ void world_messages() {
         info.visibility = w::Visibility::friends;
         info.settings = settings;
         info.area = "dry_land";
-        // (Release 0.2.6, protocol 55: each row ends in its slot in the receiver's stage group, 0xFF none; the same bytes are in
-        // WireGoldenTests.cs.)
+        // (Release 0.2.6, protocol 55: each row ends in its slot in the receiver's stage group, 0xFF none.)
         info.members = {{5, "stag0201", 23, 9}, {9, "dng204b1", 12, 17, 2}};
         info.taken = 2;
         info.role = w::Role::guest;
         check(info.members[0].slot == w::InstanceMember::no_slot, "an INSTANCE_INFO row names no slot by default");
-        check(hex(w::encode(info)) == "07000000" "05000000" "01" "0101000192100000010102" "08" "6472795f6c616e64" "00" "02" "05000000" "08"
-                                      "7374616730323031" "1700" "09" "ff" "09000000" "08" "646e673230346231" "0c00" "11" "02" "02" "00" "00"
-                                      "0000" "01",
-              "golden INSTANCE_INFO");
+        golden("INSTANCE_INFO", w::encode(info));
         const auto back = w::decode_instance_info(w::encode(info));
         check(back.members == info.members && back.area == "dry_land" && back.role == w::Role::guest && back.taken == 2, "INSTANCE_INFO round trip");
-        // (Release 0.3.0, protocol 59, the AFK mark: row flag 32 away; the layout stays. The same bytes are in WireGoldenTests.cs.)
+        // (Release 0.3.0, protocol 59, the AFK mark: row flag 32 away; the layout stays.)
         auto away = info;
         away.members[1].flags |= w::InstanceMember::away;
-        check(hex(w::encode(away)) == "07000000" "05000000" "01" "0101000192100000010102" "08" "6472795f6c616e64" "00" "02" "05000000" "08"
-                                      "7374616730323031" "1700" "09" "ff" "09000000" "08" "646e673230346231" "0c00" "31" "02" "02" "00" "00"
-                                      "0000" "01",
-              "golden INSTANCE_INFO away");
+        golden("INSTANCE_INFO away", w::encode(away));
         check(w::decode_instance_info(w::encode(away)).members == away.members, "INSTANCE_INFO away round trip");
         auto bad = info;
         bad.members[1].slot = 4;
@@ -561,32 +496,30 @@ void world_messages() {
             refused = true;
         }
         check(refused, "an INSTANCE_INFO row's slot beyond the four and not 0xFF is refused");
-        check(hex(w::encode(w::InstanceInfo{})) == "00000000" "00000000" "00" "0000010100000000000000" "00" "00" "00" "00" "00" "00" "0000" "00",
-              "golden INSTANCE_INFO home");
+        golden("INSTANCE_INFO home", w::encode(w::InstanceInfo{}));
     }
-    check(hex(w::encode(w::WorldNotice{w::NoticeKind::ended, 5, "kim", 1, ""})) == "08" "05000000" "03" "6b696d" "01000000" "00", "golden WORLD_NOTICE");
-    check(hex(w::encode(w::MemberInfo{9, "lee", 12, 9})) == "09000000" "03" "6c6565" "0c00" "09", "golden MEMBER_INFO");
-    check(hex(w::encode(w::InstanceOp{w::InstanceOpKind::visibility, 2})) == "01" "02000000", "golden INSTANCE_OP");
+    golden("WORLD_NOTICE", w::encode(w::WorldNotice{w::NoticeKind::ended, 5, "kim", 1, ""}));
+    golden("WORLD_NOTICE server restart", w::encode(w::WorldNotice{w::NoticeKind::restart_in, 0, "", 60, ""}));
+    golden("MEMBER_INFO", w::encode(w::MemberInfo{9, "lee", 12, 9}));
+    golden("INSTANCE_OP", w::encode(w::InstanceOp{w::InstanceOpKind::visibility, 2}));
     check(throws([&] { (void)w::encode(w::InstanceOp{w::InstanceOpKind::visibility, 3}); }), "a visibility above 2 is refused");
-    // Round I1b, moderation (i1b-contract.md 16:25; the relay's WireGoldenTests hold the same bytes): INSTANCE_OP remove,
+    // Round I1b, moderation: INSTANCE_OP remove,
     // REPORT and its answer WORLD_NOTICE 14.
-    check(hex(w::encode(w::InstanceOp{w::InstanceOpKind::remove, 9})) == "02" "09000000", "golden INSTANCE_OP remove");
-    check(hex(w::encode(w::Report{9, w::ReportReason::cheating, 7})) == "09000000" "02" "07000000", "golden REPORT");
+    golden("INSTANCE_OP remove", w::encode(w::InstanceOp{w::InstanceOpKind::remove, 9}));
+    golden("REPORT", w::encode(w::Report{9, w::ReportReason::cheating, 7}));
     {
         const auto back = w::decode_report(w::encode(w::Report{9, w::ReportReason::other, 0}));
         check(back.member == 9 && back.reason == w::ReportReason::other && back.wid == 0, "REPORT round trip");
         // (Protocol 55: reason 5 offensive chat, the chat design 4.1.)
         check(w::decode_report(w::encode(w::Report{9, w::ReportReason::chat, 0})).reason == w::ReportReason::chat, "REPORT reason 5 chat");
-        check(hex(w::encode(w::Report{9, w::ReportReason::chat, 0})) == "09000000" "05" "00000000", "golden REPORT chat");
+        golden("REPORT chat", w::encode(w::Report{9, w::ReportReason::chat, 0}));
         check(throws([&] { (void)w::encode(w::Report{9, w::ReportReason(6), 0}); }), "a report reason above 5 is refused");
         check(throws([&] { (void)w::decode_report(std::vector<std::uint8_t>{9, 0, 0, 0, 6, 0, 0, 0, 0}); }), "report reason 6 is refused");
         check(throws([&] { (void)w::decode_report(std::vector<std::uint8_t>{9, 0, 0, 0, 0, 0, 0, 0, 0}); }), "report reason 0 is refused");
     }
-    check(hex(w::encode(w::WorldNotice{w::NoticeKind::report, 9, "lee", std::uint32_t(w::ReportResult::limit), ""})) ==
-              "0e" "09000000" "03" "6c6565" "01000000" "00",
-          "golden WORLD_NOTICE report");
-    check(hex(w::encode(w::JoinReq{7, 2, 1, 3, w::JoinKind::home})) == "07000000" "02000000" "01" "03" "02", "golden JOIN_REQ home");
-    check(hex(w::encode(w::JoinReq{7, 2, 1, 3})) == "07000000" "02000000" "01" "03" "01", "golden JOIN_REQ join");
+    golden("WORLD_NOTICE report", w::encode(w::WorldNotice{w::NoticeKind::report, 9, "lee", std::uint32_t(w::ReportResult::limit), ""}));
+    golden("JOIN_REQ home", w::encode(w::JoinReq{7, 2, 1, 3, w::JoinKind::home}));
+    golden("JOIN_REQ join", w::encode(w::JoinReq{7, 2, 1, 3}));
     {
         w::JoinReq go{7, 2, 1, 3, w::JoinKind::go, "dng204b1", 0};
         const auto back = w::decode_join_req(w::encode(go));
@@ -600,7 +533,7 @@ void world_messages() {
         t.events = {home};
         w::Writer tw;
         w::write_tick(tw, t);
-        check(hex(tw.out) == "00" "01" "06" "0200" "05" "02", "golden tick record with HOME");
+        golden("TICK HOME", tw.out);
         w::Reader r{tw.out};
         const auto back = w::read_tick(r);
         check(back.events.size() == 1 && back.events[0].kind == w::EventKind::home && back.events[0].mask == 5 && back.events[0].reason == 2,
@@ -615,18 +548,16 @@ void world_messages() {
         const auto gb = w::read_tick(gr);
         check(gb.events.size() == 1 && gb.events[0].stage == "dng204b1" && gb.events[0].slot == 2, "GO round trip");
     }
-    check(hex(w::encode(w::Intent{7, 2, w::IntentKind::leave, 0})) == "07000000" "02000000" "03" "00000000", "golden INTENT leave");
+    golden("INTENT leave", w::encode(w::Intent{7, 2, w::IntentKind::leave, 0}));
     check(w::decode_intent(w::encode(w::Intent{7, 2, w::IntentKind::leave, 0})).kind == w::IntentKind::leave, "INTENT leave round trip");
     {
-        w::Presence p{9, "stagml11", 1, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6};
+        w::Presence p{9, "stagml11", 0, 1, 2, 3, 0, 4, 5, 6, 7, 8, 9};
         p.relation = 8;
-        const auto bytes = hex(w::encode(p, true));
-        check(bytes.rfind("09000000" "08" "08" "737461676d6c3131", 0) == 0, "golden PRESENCE out (u32 member, relation)");
-        check(w::decode_presence(w::encode(p, true), true) == p, "PRESENCE out round trip");
+        check(w::decode_presence(golden("PRESENCE out", w::encode(p, true)), true) == p, "PRESENCE out round trip");
         p.version = w::kPresenceVersion;
-        check(w::decode_presence2(w::encode_presence2(p, true), true) == p, "PRESENCE2 out round trip");
+        check(w::decode_presence2(golden("PRESENCE2 out", w::encode_presence2(p, true)), true) == p, "PRESENCE2 out round trip");
     }
-    check(hex(w::encode(w::Resume{1, 2, 3, 4, "stag0101"})) == "01000000" "02000000" "03" "04000000" "08" "7374616730313031", "golden RESUME");
+    golden("RESUME", w::encode(w::Resume{1, 2, 3, 4, "stag0101"}));
     check(w::decode_resume(w::encode(w::Resume{1, 2, 3, 4, "stag0101"})).stage == "stag0101", "RESUME round trip");
     check(std::uint8_t(w::Type::instance_op) == 0x1B && std::uint8_t(w::Type::instance_info) == 0x95 && std::uint8_t(w::Type::world_notice) == 0x96 &&
               std::uint8_t(w::Type::member_info) == 0x97,
@@ -634,14 +565,11 @@ void world_messages() {
     check(std::uint8_t(w::CloseReason::account) == 9, "CLOSE account is 9");
 }
 
-// Round I1b's go along (docs/SEAMLESS.md 19.18, 19.30; DW4_PC-wt/i1b-contract.md
-// "go 2026-11-07 16:15"; the relay's WireGoldenTests.Go_along_messages_equal_the_clients
-// holds the same bytes).
+// Round I1b's go along (docs/SEAMLESS.md 19.18, 19.30).
 void go_messages() {
     check(std::uint8_t(w::Type::offer) == 0x9B, "OFFER is 0x9B");
     // HEADING with the exit port's asked mask appended.
-    check(hex(w::encode(w::Heading{7, "stag0201", 0, 0x10ull, 0b0100})) == "07000000" "08" "7374616730323031" "00" "1000000000000000" "04",
-          "golden HEADING with asked");
+    golden("HEADING with asked", w::encode(w::Heading{7, "stag0201", 0, 0x10ull, 0b0100}));
     check(w::decode_heading(w::encode(w::Heading{7, "stag0201", 0, 0x10ull, 0b0100})).asked == 0b0100, "HEADING asked round trip");
     check(throws([&] { (void)w::decode_heading(w::encode(w::Heading{7, "stag0201", 0, 0x10ull, 0})) /* fine */; }) == false, "HEADING asked 0");
     {
@@ -652,22 +580,20 @@ void go_messages() {
         check(throws([&] { (void)w::decode_heading(bad); }), "HEADING without asked is refused (protocol 49)");
     }
     // STATE flag 16, no living member.
-    check(hex(w::encode(w::State{7, 3, 61, w::state_flag::no_living | w::state_flag::membership_safe, 5, w::NotJoinable::scene})) ==
-              "07000000" "03000000" "3d000000" "12" "0500000000000000" "02",
-          "golden STATE with no living member");
+    golden("STATE with no living member", w::encode(w::State{7, 3, 61, w::state_flag::no_living | w::state_flag::membership_safe, 5, w::NotJoinable::scene}));
     check(w::decode_state(w::encode(w::State{7, 3, 61, 16, 5, w::NotJoinable::none})).flags == 16, "STATE flag 16 decodes");
     // INTENT 4 go along (the offer id) and its withdraw (0).
-    check(hex(w::encode(w::Intent{7, 2, w::IntentKind::go_along, 3})) == "07000000" "02000000" "04" "03000000", "golden INTENT go along");
-    check(hex(w::encode(w::Intent{7, 2, w::IntentKind::go_along, 0})) == "07000000" "02000000" "04" "00000000", "golden INTENT withdraw");
+    golden("INTENT go along", w::encode(w::Intent{7, 2, w::IntentKind::go_along, 3}));
+    golden("INTENT withdraw", w::encode(w::Intent{7, 2, w::IntentKind::go_along, 0}));
     // JOIN_REQ kind go with stage and point.
     {
         w::JoinReq req{7, 2, 1, 3, w::JoinKind::go, "dng204b1", 0};
-        check(hex(w::encode(req)) == "07000000" "02000000" "01" "03" "03" "08" "646e673230346231" "00", "golden JOIN_REQ go");
+        golden("JOIN_REQ go", w::encode(req));
         const auto back = w::decode_join_req(w::encode(req));
         check(back.kind == w::JoinKind::go && back.stage == "dng204b1" && back.point == 0 && back.slot == 1, "JOIN_REQ go round trip");
     }
     // Round I1b's scenario hooks: the TEST event (slot | hook | argument) and
-    // INTENT kind test (WireGoldenTests.cs holds the same bytes).
+    // INTENT kind test.
     {
         w::TickBody t;
         w::Event test;
@@ -678,17 +604,16 @@ void go_messages() {
         t.events.push_back(test);
         w::Writer tw;
         w::write_tick(tw, t);
-        check(hex(tw.out) == "00" "01" "f0" "0600" "02" "02" "58020000", "golden tick record with TEST " + hex(tw.out));
+        golden("TICK TEST", tw.out);
         w::Reader tr{tw.out};
         check(w::read_tick(tr) == t, "TEST round trip");
-        check(hex(w::encode(w::Intent{7, 2, w::IntentKind::test, 2 | (600 << 8)})) == "07000000" "02000000" "7f" "02580200", "golden INTENT test");
+        golden("INTENT test", w::encode(w::Intent{7, 2, w::IntentKind::test, 2 | (600 << 8)}));
         check(w::decode_intent(w::encode(w::Intent{7, 2, w::IntentKind::test, 1})).kind == w::IntentKind::test, "INTENT test decodes");
     }
     {
         w::TickBody t;
         w::Event e;
         e.kind = w::EventKind::bonus;
-        // The relay's BonusRelayTests hold the same bytes, case for case.
         const auto bytes = [&](const dw4::engine::BonusRates& rates) {
             e.bonus = rates;
             t.events = {e};
@@ -698,13 +623,12 @@ void go_messages() {
             check(w::read_tick(tr) == t, "BONUS round trip");
             return tw.out;
         };
-        const auto golden = bytes(kFestival);
-        check(hex(golden) == "0001091800" + std::string(kFestivalBytes), "BONUS tick matches the relay " + hex(golden));
-        check(hex(bytes({.color = {1250}, .flags = 5})) == "0001091800" "6400640064006400e2040000000000000000000000000005", "a blue chance as in protocol 58");
-        check(hex(bytes({})) == "0001091800" "6400640064006400" "00000000000000000000000000000000", "BONUS reset");
+        const auto festival = golden("TICK BONUS", bytes(kFestival));
+        golden("TICK BONUS one colour", bytes({.color = {1250}, .flags = 5}));
+        golden("TICK BONUS reset", bytes({}));
         // Each field in turn out of its range, or without what belongs to it.
         const auto refused = [&](std::size_t at, std::initializer_list<std::uint8_t> value) {
-            auto broken = golden;
+            auto broken = festival;
             std::copy(value.begin(), value.end(), broken.begin() + std::ptrdiff_t(5 + at));
             return throws([&] { w::Reader bad{broken}; (void)w::read_tick(bad); });
         };
@@ -717,7 +641,7 @@ void go_messages() {
         check(refused(23, {8}) && refused(23, {4}) && refused(23, {0}), "a colour needs weapons or armour, and no unknown flag");
         // 57 and 58 had 8 bytes; one byte less or more is another version too.
         for (const std::size_t length : {8, 23, 25}) {
-            auto other = golden;
+            auto other = festival;
             other.resize(5 + length);
             other[3] = std::uint8_t(length);
             check(throws([&] { w::Reader bad{other}; (void)w::read_tick(bad); }), "BONUS of another length is refused");
@@ -737,8 +661,7 @@ void go_messages() {
         t.events.push_back(staff);
         w::Writer tw;
         w::write_tick(tw, t);
-        check(hex(tw.out) == "00" "01" "08" "1600" "04030201" "02" "01" "00000000" "0a000000" "e8030000" "ffffffff",
-              "golden tick record with STAFF " + hex(tw.out));
+        golden("TICK STAFF", tw.out);
         w::Reader tr{tw.out};
         check(w::read_tick(tr) == t, "STAFF round trip");
         auto shorter = tw.out;
@@ -757,13 +680,11 @@ void go_messages() {
               }),
               "a STAFF event for slot 4 is refused");
     }
-    // GM4: STAFF_OP (inst | visit | the STAFF event's 22 bytes), STAFF_DONE (op id | result | where | value) and JOIN_REQ kind 4,
-    // the bytes of the server's StaffDeliveryTests.The_STAFF_event_STAFF_OP_and_STAFF_DONE_have_the_engines_bytes and
-    // StaffSoloTests.
+    // GM4: STAFF_OP (inst | visit | the STAFF event's 22 bytes), STAFF_DONE (op id | result | where | value) and JOIN_REQ kind 4.
     {
         const w::StaffOpMsg op{7, 2, 0x01020304, 2, 1, {0, 10, 1000, -1}};
         const auto bytes = w::encode(op);
-        check(hex(bytes) == "07000000" "02000000" "04030201" "02" "01" "00000000" "0a000000" "e8030000" "ffffffff", "golden STAFF_OP " + hex(bytes));
+        golden("STAFF_OP", bytes);
         check(w::decode_staff_op(bytes) == op, "STAFF_OP round trip");
         check(throws([&] { (void)w::decode_staff_op(std::span(bytes).first(29)); }), "a STAFF_OP of 29 bytes is refused");
         auto longer = bytes;
@@ -774,14 +695,14 @@ void go_messages() {
         check(throws([&] { (void)w::decode_staff_op(high); }), "a STAFF_OP for slot 4 is refused");
         const w::StaffDoneMsg done{5, 1, 2, 0x1234};
         const auto done_bytes = w::encode(done);
-        check(hex(done_bytes) == "05000000" "01" "02" "34120000", "golden STAFF_DONE " + hex(done_bytes));
+        golden("STAFF_DONE", done_bytes);
         check(w::decode_staff_done(done_bytes) == done, "STAFF_DONE round trip");
         check(done_bytes.size() == 10, "STAFF_DONE is 10 bytes");
         check(throws([&] { (void)w::decode_staff_done(std::span(done_bytes).first(9)); }), "a STAFF_DONE of 9 bytes is refused");
         auto done_longer = done_bytes;
         done_longer.push_back(0);
         check(throws([&] { (void)w::decode_staff_done(done_longer); }), "a STAFF_DONE of 11 bytes is refused");
-        check(hex(w::encode(w::JoinReq{1, 2, 1, 3, w::JoinKind::staff})) == "01000000" "02000000" "01" "03" "04", "golden JOIN_REQ staff");
+        golden("JOIN_REQ staff", w::encode(w::JoinReq{1, 2, 1, 3, w::JoinKind::staff}));
         check(w::decode_join_req(w::encode(w::JoinReq{1, 2, 1, 3, w::JoinKind::staff})).kind == w::JoinKind::staff, "JOIN_REQ staff decodes");
         auto kind5 = w::encode(w::JoinReq{1, 2, 1, 3, w::JoinKind::staff});
         kind5.back() = 5;
@@ -798,17 +719,17 @@ void go_messages() {
         t.events.push_back(go);
         w::Writer tw;
         w::write_tick(tw, t);
-        check(hex(tw.out) == "00" "01" "07" "0b00" "01" "02" "08" "646e673230346231", "golden tick record with GO " + hex(tw.out));
+        golden("TICK GO", tw.out);
         w::Reader tr{tw.out};
         check(w::read_tick(tr) == t, "GO round trip");
     }
     // OFFER: open with the notice (two entrants), the close.
     {
         w::Offer open{3, w::OfferOp::open, w::Offer::notice | w::Offer::late, {5, 9}, "dng204b1", 20, w::OfferClose::none};
-        check(hex(w::encode(open)) == "0300" "01" "03" "02" "05000000" "09000000" "08" "646e673230346231" "14" "00", "golden OFFER open");
+        golden("OFFER open", w::encode(open));
         check(w::decode_offer(w::encode(open)) == open, "OFFER round trip");
         w::Offer closed{3, w::OfferOp::closed, 0, {5}, "dng204b2", 20, w::OfferClose::left};
-        check(hex(w::encode(closed)) == "0300" "03" "00" "01" "05000000" "08" "646e673230346232" "14" "01", "golden OFFER closed");
+        golden("OFFER closed", w::encode(closed));
         auto bytes = w::encode(closed);
         bytes[0] = 0;
         bytes[1] = 0;
@@ -825,7 +746,7 @@ void go_messages() {
     // WORLD_NOTICE go refused (kind 13) with its reason.
     {
         w::WorldNotice n{w::NoticeKind::go_refused, 5, "kim", std::uint32_t(w::GoRefused::closed), "dng204b1"};
-        check(hex(w::encode(n)) == "0d" "05000000" "03" "6b696d" "01000000" "08" "646e673230346231", "golden WORLD_NOTICE go refused");
+        golden("WORLD_NOTICE go refused", w::encode(n));
     }
 }
 
@@ -978,6 +899,17 @@ void messages() {
     auto ok2 = w::decode_barrier_ok(w::encode(ok));
     {
         auto active = ok;
+        const auto festival = [] { // (the rates' 24 bytes, as in a BONUS event)
+            w::TickBody tick;
+            w::Event e;
+            e.kind = w::EventKind::bonus;
+            e.bonus = kFestival;
+            tick.events = {e};
+            w::Writer out;
+            w::write_tick(out, tick);
+            return std::vector<std::uint8_t>(out.out.begin() + 5, out.out.end());
+        }();
+        check(festival.size() == 24, "the rates are 24 bytes");
         check(ok2.bonus == dw4::engine::BonusRates{}, "no trailer resets event rates");
         for (auto decision : {w::Decision::new_instance, w::Decision::co_arrive}) {
             active.decision = decision;
@@ -985,7 +917,7 @@ void messages() {
             const auto neutral_size = w::encode(active).size();
             active.bonus = kFestival;
             auto body = w::encode(active);
-            check(body.size() == neutral_size + 24 && hex(body).ends_with(kFestivalBytes) &&
+            check(body.size() == neutral_size + 24 && hex(body).ends_with(hex(festival)) &&
                       w::decode_barrier_ok(body).bonus == active.bonus, "fresh instance reads active event");
             body.push_back(0);
             check(throws([&] { (void)w::decode_barrier_ok(body); }), "an event trailer of 25 bytes is refused");
@@ -1043,17 +975,15 @@ void messages() {
     go_messages();
     auto ping = w::decode_ping(w::encode(w::Ping{9, 1000, -2, 3}));
     check(ping.margin_ms == -2 && ping.delay == 3, "PING");
-    // NETSTAT (round 62): golden bytes shared with WireGoldenTests.cs.
-    check(hex(w::encode(w::NetStat{24, 6, 3, -2, 1000, 5, 7, w::NetStat::in_stream})) == "1800" "0600" "03" "feff" "e8030000" "05000000" "07000000" "01",
-          "golden NETSTAT");
+    // NETSTAT (round 62).
+    golden("NETSTAT", w::encode(w::NetStat{24, 6, 3, -2, 1000, 5, 7, w::NetStat::in_stream}));
     const auto netstat = w::decode_netstat(w::encode(w::NetStat{24, 6, 3, -2, 1000, 5, 7, 1}));
     check(netstat.rtt_ms == 24 && netstat.spread_ms == 6 && netstat.delay == 3 && netstat.margin_ms == -2 && netstat.sealed == 1000 &&
               netstat.filled == 5 && netstat.late == 7 && netstat.flags == 1,
           "NETSTAT round trip");
     check(std::uint8_t(w::Type::netstat) == 0x8F && std::string(w::type_name(w::Type::netstat)) == "NETSTAT", "NETSTAT type");
-    // Round J (SEAMLESS.md 6.13.7): STATEHASH's golden bytes are WireGoldenTests.cs's too.
-    check(hex(w::encode(w::StateHash{3, 4, 1200, 0x0123456789ABCDEFull, 17, 1})) == "03000000" "04000000" "b0040000" "efcdab8967452301" "11000000" "01",
-          "golden STATEHASH");
+    // Round J (SEAMLESS.md 6.13.7).
+    golden("STATEHASH", w::encode(w::StateHash{3, 4, 1200, 0x0123456789ABCDEFull, 17, 1}));
     {
         const auto sh = w::decode_statehash(w::encode(w::StateHash{3, 4, 1200, 5, 17, 1}));
         check(sh.tick == 1200 && sh.hash == 5 && sh.load_end == 17 && sh.flags == 1, "STATEHASH round trip");
@@ -1071,9 +1001,9 @@ void messages() {
         check(bad.reason == w::CheckpointBadReason::topology && bad.section == "journal", "CHECKPOINT_BAD round trip");
         const auto ask = w::decode_checkpoint_ask(w::encode(w::CheckpointAsk{1, 2, 0, 1}));
         check(ask.inst == 1 && ask.visit == 2 && ask.flags == 1, "CHECKPOINT_ASK round trip");
-        // SNAPSHOT_ASK (protocol 50, round I1b's integration, W7e): the relay's bytes (SnapshotAskTests).
+        // SNAPSHOT_ASK (protocol 50, round I1b's integration, W7e).
         check(std::uint8_t(w::Type::snapshot_ask) == 0x9C && std::string(w::type_name(w::Type::snapshot_ask)) == "SNAPSHOT_ASK", "SNAPSHOT_ASK is 0x9C");
-        check(hex(w::encode(w::SnapshotAsk{7, 3})) == "07000000" "03000000", "golden SNAPSHOT_ASK");
+        golden("SNAPSHOT_ASK", w::encode(w::SnapshotAsk{7, 3}));
         check(w::decode_snapshot_ask(w::encode(w::SnapshotAsk{7, 3})) == (w::SnapshotAsk{7, 3}), "SNAPSHOT_ASK round trip");
         w::Ready ready{1, 2, 3, 4, 5, {6}};
         check(w::decode_ready(w::encode(ready)).flags == 0 && w::encode(ready).size() == 29, "READY without flags as before");
@@ -1099,9 +1029,9 @@ void messages() {
         check(!w::decode_state_body(w::encode_state_body(sd)).checkpoint, "STATE_DATA without one");
     }
     {
-        // The type registry (SEAMLESS.md 6.3; WireGoldenTests.Message_types_are_unique_and_registered): the numbers
-        // type_name knows are exactly these. A number given twice does not compile (type_name's switch); a new type
-        // fails this until it is entered here and in WireGoldenTests.cs (round 62 review: round 60's PRESENCE2 on 0x8F).
+        // The type registry (SEAMLESS.md 6.3): the numbers type_name knows are exactly these, and wire.json's "types" are
+        // the relay's too (contract_tables). A number given twice does not compile (type_name's switch); a new type fails
+        // this until it is entered here (round 62 review: round 60's PRESENCE2 on 0x8F).
         std::string known;
         for (int b = 0; b < 256; ++b)
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
@@ -1125,53 +1055,25 @@ void messages() {
     check(w::decode_inst_visit(w::encode(w::InstVisit{4, 5})).visit == 5, "RESYNC");
     const auto reassign = w::decode_reassign(w::encode(w::Reassign{4, 5, 9, 1200, w::Mode::solo, 1}));
     check(reassign.inst == 4 && reassign.new_inst == 9 && reassign.from_tick == 1200 && reassign.mode == w::Mode::solo && reassign.flags == 1, "REASSIGN");
-    // Golden bytes: the relay's C# encoder writes the same (WireGoldenTests.cs).
-    check(hex(tw.out) == "0b0500400aec00000800b64a03fd000000003b00" "01070002050101020304" "02010001" "0306000302b3ffffff" "04040040e20100"
-                         "0502000004",
-          "golden tick record " + hex(tw.out));
-    check(hex(w::encode(w::Input{7, 2, 99, {{0x8000, 1, 2, 3, 4}}})) == "070000000200000063000000010080010203" "04", "golden INPUT");
-    check(hex(w::encode(w::Heading{7, "stag0102", 3, 0xABCDull})) == "0700000008737461673031303203cdab000000000000" "00", "golden HEADING");
-    // (Protocol 49: the token, the plan id and the own settings appended; the
-    // relay's WireGoldenTests.World_messages_equal_the_clients holds the same.)
-    check(hex(w::encode(w::Barrier{7, 2, 500, "dng101b1", 1, 3, 3, 0x1122334455667788ull, {9, 9}})) ==
-              "0700000002000000f401000008646e67313031623101030388776655443322110200000009" "09" "00000000" "0000" "0000010100000000000000",
-          "golden BARRIER");
-    check(hex(w::encode(w::State{7, 3, 61, 5, 5, w::NotJoinable::boss})) == "07000000030000003d00000005050000000000000005", "golden STATE");
-    check(hex(w::encode(w::Welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, 0})) ==
-              "03000000" "29000000" "01000000" "00" "00" "00" "ffffffff" "00" "1e00" "00" "00000000" "01",
-          "golden WELCOME");
+    golden("TICK", tw.out);
+    golden("INPUT", w::encode(w::Input{7, 2, 99, {{0x8000, 1, 2, 3, 4}}}));
+    golden("HEADING", w::encode(w::Heading{7, "stag0102", 3, 0xABCDull}));
+    // (Protocol 49: the token, the plan id and the own settings appended.)
+    golden("BARRIER", w::encode(w::Barrier{7, 2, 500, "dng101b1", 1, 3, 3, 0x1122334455667788ull, {9, 9}}));
+    golden("STATE", w::encode(w::State{7, 3, 61, 5, 5, w::NotJoinable::boss}));
+    golden("WELCOME", w::encode(w::Welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, 0}));
     {
-        // (HubCoreTests / WireGoldenTests "PRESENCE2" on the relay's side.)
         w::Presence g{0, "stagml11", 9, 1.5f, -2.0f, 3.0f, 0.25f, 4, 99, 500, 600, 70, 80};
         g.clip = "runD";
         g.flags = w::Presence::loop | w::Presence::busy;
         g.warp = 7;
         g.sent_ms = 0x01020304u;
         g.weapon = "w_a1";
-        check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
-                                                    "f401" "5802" "4600" "5000" "0472756e44" "03" "07" "04030201" "04775f6131",
-              "golden PRESENCE2 " + hex(w::encode_presence2(g, false)));
+        golden("PRESENCE2", w::encode_presence2(g, false));
         // (Release 0.3.0, protocol 59: flag 4 away; the layout stays.)
         g.flags = w::Presence::away;
-        check(hex(w::encode_presence2(g, false)) == "01" "08737461676d6c3131" "09000000" "0000c03f" "000000c0" "00004040" "0000803e" "04" "6300"
-                                                    "f401" "5802" "4600" "5000" "0472756e44" "04" "07" "04030201" "04775f6131",
-              "golden PRESENCE2 away " + hex(w::encode_presence2(g, false)));
+        golden("PRESENCE2 away", w::encode_presence2(g, false));
     }
-    w::BarrierOk golden;
-    golden.inst = 7;
-    golden.visit = 3;
-    golden.decision = w::Decision::co_arrive;
-    golden.new_inst = 8;
-    golden.new_visit = 1;
-    golden.stage = "stag0101";
-    golden.point = 2;
-    golden.own_slot = 1;
-    golden.slot_map = {-1, -1, -1, -1};
-    golden.mode = w::Mode::sealed;
-    golden.delay = 3;
-    check(hex(w::encode(golden)) == "0700000003000000" "04" "0800000001000000" "087374616730313031" "02" "01" "ffffffff" "02" "03" "00"
-                                    "0000000000000000" "00" "00" "00000000" "00000000" "00" "00" "0000010100000000000000" "0000000000000000" "00000000" "01" "00" "00" "00",
-          "golden BARRIER_OK " + hex(w::encode(golden)));
     w::StateData small;
     small.purpose = w::StatePurpose::co_arrival;
     small.slot = 1;
@@ -1179,16 +1081,14 @@ void messages() {
     small.forks = {{800, 2, w::SplitKind::exit, 1}};
     small.first = 0;
     small.ticks = {w::TickBody{}};
-    check(hex(w::encode_state_body(small)) == "02010002000000aabb0120030000020001000000000100000000" "00",
-          "golden STATE_DATA blob " + hex(w::encode_state_body(small)));
-    // STORY / STORY_ACK (SEAMLESS.md 8.3; the same bytes in WireGoldenTests.cs).
+    golden("STATE_DATA body", w::encode_state_body(small));
+    // STORY / STORY_ACK (SEAMLESS.md 8.3).
     w::Story story{7, 2, 12, {}};
     story.delta.phase = 3;
     story.delta.flags = {19, 392};
     story.delta.folder = {1};
     story.delta.counters = {{7, 4, 2, 1}};
-    check(hex(w::encode(story)) == "07000000" "02000000" "0c000000" "03" "0200" "1300" "8801" "01" "01" "01" "07" "04000000" "02000000" "01000000" "00000000" "01",
-          "golden STORY " + hex(w::encode(story)));
+    golden("STORY without an owner", w::encode(story));
     const auto story_back = w::decode_story(w::encode(story));
     check(story_back.inst == 7 && story_back.visit == 2 && story_back.revision == 12 && story_back.delta == story.delta, "STORY round trip");
     w::StoryAck ack;
@@ -1196,7 +1096,7 @@ void messages() {
     ack.flags = w::StoryAck::answer;
     ack.refused = {{dw4::engine::StoryRefused::Kind::flag, 23, dw4::engine::StoryRefusal::not_story},
                    {dw4::engine::StoryRefused::Kind::phase, 5, dw4::engine::StoryRefusal::phase_jump}};
-    check(hex(w::encode(ack)) == "0d000000" "00000000" "01" "0200" "01" "1700" "07" "00" "0500" "04" "00000000" "01", "golden STORY_ACK " + hex(w::encode(ack)));
+    golden("STORY_ACK without an owner", w::encode(ack));
     dw4::engine::RoomStory room_story;
     room_story.flags[3] = 1;
     room_story.counters[1] = 500;
@@ -1406,8 +1306,6 @@ void leave_combo() {
     for (int i = 0; i < 180; ++i) fired += combo.update(all);
     check(fired == 2, "again after a release");
 }
-} // namespace
-
 void net_stats() {
     // A pad sampled at step 10 for tick 13 runs at step 13 (three ticks of input delay, 50 ms); its picture follows.
     NetStats stats;
@@ -1506,10 +1404,177 @@ void online_log() {
     std::filesystem::remove_all(folder, ignored);
 }
 
-int main() {
+// The rest of the message types, one vector each: the game sends or reads
+// every type of the registry but ROOM and ROSTER (the rooms' own, which it skips).
+void other_messages() {
+    const auto t = tick_with_events();
+    golden("LOG", w::encode(w::Log{7, 2, 100, {{1, 0, 0, 0, 0}, {2, 0, 0, 0, 0}}}));
+    golden("BARRIER_CHOICE", w::encode(w::BarrierChoice{7, w::Choice::alone}));
+    golden("SPLIT", w::encode(w::Split{7, 2, 800, 0b10, w::SplitKind::in_stage}));
+    golden("SNAPSHOT", w::encode(w::Chunk{7, 3, 5, 2, {1, 2, 3}}));
+    golden("SNAPHASH", w::encode(w::SnapHash{7, 3, 0xdeadbeefcafef00dull}));
+    w::Ready ready{7, 3, 120, 42, 4100, {5, 6}};
+    golden("READY", w::encode(ready));
+    ready.flags = w::Ready::from_checkpoint;
+    golden("READY from a checkpoint", w::encode(ready));
+    golden("JOIN_AT", w::encode(w::JoinAt{7, 3, 333}));
+    golden("NETFP", w::encode(w::NetFp{7, 3, 60, 77}));
+    golden("CHECKPOINT", w::encode(w::Checkpoint{3, 4, 1200, 9, 17, 10, 4, {1, 2, 3}}));
+    golden("CHECKPOINT_BAD", w::encode(w::CheckpointBad{1, 2, 3, w::CheckpointBadReason::topology, "journal"}));
+    golden("CHECKPOINT_ASK", w::encode(w::CheckpointAsk{1, 2, 0, w::CheckpointAsk::periodic}));
+    golden("PRESENCE", w::encode(w::Presence{0, "stagml11", 9, 1.5f, -2.0f, 3.0f, 0.25f, 4, 99, 500, 600, 70, 80}, false));
+    golden("RATE", w::encode(std::uint32_t(4321)));
+    golden("PONG", w::encode(w::Pong{5, 123}));
+    golden("BYE", w::encode(w::Bye{1}));
+    golden("SEALED", w::encode(w::Ticks{7, 3, 10, {t, w::TickBody{}}}));
+    golden("LIVE", w::encode(w::Ticks{7, 3, 11, {w::TickBody{}}}));
+    golden("BARRIER_WAIT", w::encode(w::BarrierWait{7, w::WaitReason::boss_lock, 12, {"kim", "lee"}, w::BarrierWait::choice_needed}));
+    golden("STATE_DATA", w::encode(w::Chunk{7, 3, 9, 4, {1, 2, 3, 4}}));
+    golden("RESYNC", w::encode(w::InstVisit{4, 5}));
+    golden("PING", w::encode(w::Ping{9, 1000, -2, 3}));
+    golden("CLOSE", w::encode(w::Close{w::CloseReason::kicked, "bye"}));
+    golden("REASSIGN", w::encode(w::Reassign{4, 5, 9, 1200, w::Mode::solo, 1}));
+    w::StateData body; // (codec 2)
+    body.purpose = w::StatePurpose::join;
+    body.slot = 1;
+    body.snapshot = {0xAA, 0xBB};
+    body.load_ticks = {w::TickBody{}, t};
+    body.checkpoint_tick = body.first = 650;
+    body.checkpoint_hash = 0xBEEF;
+    body.checkpoint_flags = 1;
+    body.checkpoint = std::vector<std::uint8_t>{0, 1, 2};
+    body.ticks = {w::TickBody{}};
+    golden("STATE_DATA body with a checkpoint", w::encode_state_body(body));
+    // The welcome's flags, as the relay's WelcomeMsg counts them.
+    golden("WELCOME back", w::encode(w::Welcome{3, 41, 2, 1, w::Mode::sealed, "dng101b1", 1200, 4, 30,
+                                                std::uint8_t(w::Welcome::resumable | w::Welcome::presence_v2 | w::Welcome::checkpoints | w::Welcome::world |
+                                                             w::Welcome::seat_held | w::Welcome::staff | w::Welcome::equip_any),
+                                                7, 2}));
+}
+
+// What wire.json's "refused" lists: payloads neither decoder may take.
+void refused_payloads() {
+    using Payload = std::vector<std::uint8_t>;
+    const std::map<std::string, std::function<void(const Payload&)>> decoders{
+        {"CHAT", [](const Payload& p) { (void)w::decode_chat(p); }},
+        {"CHAT_SEND", [](const Payload& p) { (void)w::decode_chat_send(p); }},
+        {"CHOICE", [](const Payload& p) { (void)w::decode_choice(p); }},
+        {"FOLLOW", [](const Payload& p) { (void)w::decode_follow(p); }},
+        {"HEADING", [](const Payload& p) { (void)w::decode_heading(p); }},
+        {"INSTANCE_OP", [](const Payload& p) { (void)w::decode_instance_op(p); }},
+        {"JOIN_REQ", [](const Payload& p) { (void)w::decode_join_req(p); }},
+        {"OFFER", [](const Payload& p) { (void)w::decode_offer(p); }},
+        {"PARTY_OP", [](const Payload& p) { (void)w::decode_party_op(p); }},
+        {"PARTY_STATE", [](const Payload& p) { (void)w::decode_party_state(p); }},
+        {"PLAN", [](const Payload& p) { (void)w::decode_plan(p); }},
+        {"REPORT", [](const Payload& p) { (void)w::decode_report(p); }},
+        {"SNAPSHOT_ASK", [](const Payload& p) { (void)w::decode_snapshot_ask(p); }},
+        {"STAFF_DONE", [](const Payload& p) { (void)w::decode_staff_done(p); }},
+        {"STAFF_OP", [](const Payload& p) { (void)w::decode_staff_op(p); }},
+        {"STATE", [](const Payload& p) { (void)w::decode_state(p); }},
+        {"TICK", [](const Payload& p) {
+             w::Reader r{p};
+             (void)w::read_tick(r);
+             if (!r.done()) throw w::WireError("bytes after the tick record");
+         }},
+    };
+    for (const auto& [type, cases] : contract.refused()) {
+        const auto decode = decoders.find(type);
+        check(decode != decoders.end(), "wire.json's refused " + type + ": no decoder here");
+        for (const auto& [why, bytes] : cases)
+            check(throws([&] { decode->second(unhex(bytes)); }), "wire.json's refused " + type + " \"" + why + "\" is taken: " + bytes);
+    }
+    for (const auto& [type, decode] : decoders) check(contract.refused().contains(type), "wire.json has no refused " + type);
+}
+
+// The numbers and names both sides have a table of.
+void contract_tables() {
+    contract.protocol(dw4::game::kOnlineProtocol);
+    check(contract.minimum() > 0 && contract.minimum() <= contract.protocol(), "wire.json: the lowest protocol the relay admits is not above the protocol");
+    std::map<std::string, std::string> types;
+    for (int b = 0; b < 256; ++b) {
+        const std::string name = w::type_name(w::Type(b));
+        if (name == "?") continue;
+        types[std::string("0x") + "0123456789ABCDEF"[b >> 4] + "0123456789ABCDEF"[b & 15]] = name;
+        const auto& used = contract.used();
+        const auto at = used.lower_bound(name);
+        check(name == "ROOM" || name == "ROSTER" || (at != used.end() && (*at == name || at->starts_with(name + " "))), "no vector of a " + name);
+    }
+    contract.types(types);
+    contract.limits({
+        {"carryBytes", w::kMaxCarry},
+        {"chatCommandChars", w::kChatCommandChars},
+        {"chatLineChars", w::kChatLineChars},
+        {"chatNameChars", w::kChatNameChars},
+        {"chatNoticeChars", w::kChatNoticeChars},
+        {"chatTextBytes", w::kChatMaxTextBytes},
+        {"chunkBytes", w::kStateChunk},
+        {"frameBytes", w::kMaxFrame},
+        {"goExpiryTicks", dw4::engine::kGoExpiryTicks},
+        {"inputPads", w::kMaxInputPads},
+        {"logPads", w::kMaxLogPads},
+        {"optionRows", w::Options::kMaxRows},
+        {"partyMembers", w::kPartyMaxMembers},
+        {"partyStageChars", w::kPartyStageChars},
+        {"presenceClipChars", w::kMaxClip},
+        {"presenceVersion", w::kPresenceVersion},
+        {"presenceWeaponChars", w::kMaxWeapon},
+        {"readyCheckTicks", w::kReadyCheckTicks},
+        {"staffEventBytes", w::kStaffEventBytes},
+        {"stageNameChars", w::kMaxStage},
+        {"storyLines", w::kMaxStoryLines},
+    });
+    contract.reserved_names(api::reserved_user_names());
+    RoomSettings chosen;
+    chosen.difficulty = 1;
+    chosen.camera_mode = 1;
+    chosen.light_mode = 0;
+    chosen.rand_seed = 4242;
+    chosen.rand_enemies = 1;
+    chosen.rand_zones = 2;
+    chosen.rand_drops = true;
+    const auto entry = [](const RoomSettings& s) { // (protocol 44 and data 123 are the vector's, not today's)
+        char text[19];
+        std::snprintf(text, sizeof text, "0x%016llx", static_cast<unsigned long long>(settings_hash(s, 44, 123)));
+        return std::pair<std::string, std::string>(settings_hash_text(s, 44, 123), text);
+    };
+    contract.settings_hash({{"chosen", entry(chosen)}, {"default", entry(RoomSettings{})}});
+}
+
+// (No comparison of the text's line ends here: the ctest "contract" is about the file's bytes.)
+std::string read_text(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error("cannot read " + path.string());
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+} // namespace
+
+// dw4_online_wire_tests [WIRE.JSON]: the checks; --write [WIRE.JSON]: the file anew from the game's code (its "minimum" and
+// "refused" stay, a new vector gets the name its golden() has here). Afterwards the manifest: tests/contract_check.cmake.
+int main(int argc, char** argv) {
     try {
+        std::vector<std::string> args(argv + 1, argv + argc);
+        const bool write = !args.empty() && args[0] == "--write";
+        if (write) args.erase(args.begin());
+        if (args.size() > 1) throw std::runtime_error("usage: dw4_online_wire_tests [--write] [data/online/wire.json]");
+        const std::filesystem::path file = args.empty() ? std::filesystem::path(DW4_SOURCE_DIR) / "data/online/wire.json" : std::filesystem::path(args.back());
+        contract.load(read_text(file), write);
         pads();
         messages();
+        other_messages();
+        refused_payloads();
+        contract_tables();
+        contract.finish();
+        if (write) {
+            std::ofstream out(file, std::ios::binary);
+            out << contract.render();
+            if (!out.flush()) throw std::runtime_error("cannot write " + file.string());
+            std::cout << "wrote " << file.string() << ": " << contract.used().size() << " vectors\n";
+            return 0;
+        }
         handshake_and_frames();
         pacing();
         leave_combo();

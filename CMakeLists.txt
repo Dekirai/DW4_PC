@@ -346,6 +346,8 @@ if(BUILD_TESTING)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # (online_wire: the numbers and golden bytes of data/online/wire.json, which the server's tests read too.)
+  target_compile_definitions(dw4_online_wire_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   # The online chat's client rules (release 0.2.6): the character list against the relay's file, the parser and labels,
   # Tab, the log ring, the system lines' texts.
   add_executable(dw4_chat_tests tests/chat_tests.cpp)
