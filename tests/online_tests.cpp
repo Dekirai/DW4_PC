@@ -1226,6 +1226,86 @@ void world_paths_without_data() {
     }
 }
 
+// A failed join (6.6): the client's own load ran with the JOIN's answer, and
+// the BARRIER_OK that ends the join names the rules of its own stage group.
+// GameEngineLink::restore puts them into the snapshot, so the running engine,
+// the snapshot it uploads and an engine that starts from the upload agree, and
+// the upload is the one of a load whose BARRIER_OK had named them at once.
+void restore_with_rules() {
+    namespace w = dw4::game::online::wire;
+    namespace o = dw4::game::online;
+    const std::array<PadSample, 4> pads{};
+    std::optional<Engine> holder;
+    o::EngineHooks hooks;
+    hooks.engine = [&]() -> Engine& { return *holder; };
+    hooks.fresh_engine = [&] {
+        holder.reset();
+        holder.emplace(dw4::MountedResources{});
+    };
+    o::GameEngineLink link(hooks, {});
+    // The own load of a member in slot 0, as set_barrier's solo NEW makes it.
+    const auto load = [&](const o::VisitRules& rules) {
+        hooks.fresh_engine();
+        holder->get<GameSystem>()->players[0] = sample_player("p_agumon", 5);
+        link.start_online(0, 1);
+        holder->request_stage("stagxx01");
+        w::BarrierOk ok;
+        ok.decision = w::Decision::new_instance;
+        ok.slot_map = {0, -1, -1, -1};
+        ok.mode = w::Mode::solo;
+        ok.wid = 7;
+        ok.equip_any = rules.equip_any;
+        ok.bonus = rules.bonus;
+        link.set_barrier(ok);
+        for (int i = 0; i < 40 && holder->barrier_set(); ++i) holder->step(pads);
+        check(!holder->barrier_set() && holder->stage_snapshot(), "failed join: the own load ran");
+        return link.snapshot_bytes(false);
+    };
+    const auto has = [&](const std::vector<std::uint8_t>& bytes, const o::VisitRules& rules) {
+        const auto online = decode_snapshot(bytes).online;
+        return online.bonus == rules.bonus && online.equip_any == rules.equip_any;
+    };
+    const auto runs = [&](const o::VisitRules& rules) {
+        return holder->online().bonus == rules.bonus && holder->online().equip_any == rules.equip_any;
+    };
+    const o::VisitRules none, event{0, kFestival}, granted{1, {}}, both{1, kFestival};
+    for (const auto& [before, after] : {std::pair{none, event}, std::pair{none, granted}, std::pair{none, both}, std::pair{both, none}}) {
+        const auto direct = load(after);
+        const auto fallback = load(before);
+        check(has(fallback, before) && has(direct, after), "failed join: a load holds the rules of its BARRIER_OK");
+        check(link.restore(fallback) && runs(before) && link.snapshot_bytes(false) == fallback, "a restore without rules keeps the snapshot's own");
+        check(link.restore(fallback, &after), "failed join: the fallback restores");
+        link.start_online(0, 1);
+        const auto upload = link.snapshot_bytes(false);
+        check(runs(after), "failed join: the engine runs with the rules of the BARRIER_OK");
+        check(has(upload, after), "failed join: the uploaded snapshot holds them");
+        check(upload == direct, "failed join: the upload equals the snapshot of a load that had them at once");
+        std::vector<std::uint64_t> first;
+        for (int i = 0; i < 30; ++i) {
+            holder->step(pads);
+            first.push_back(holder->net_fingerprint());
+        }
+        // The next member: a fresh engine from the upload, the same steps.
+        check(link.restore(upload) && runs(after), "failed join: a joiner restores the upload");
+        bool equal = true;
+        for (const auto fingerprint : first) {
+            holder->step(pads);
+            equal = equal && holder->net_fingerprint() == fingerprint;
+        }
+        check(equal, "failed join: the joiner's fingerprints equal the first member's");
+    }
+    // Checked by the engine as at every other way in.
+    const auto fallback = load(none);
+    const o::VisitRules absent{0b0110, {}};
+    check(link.restore(fallback, &absent) && runs(none) && has(link.snapshot_bytes(false), none), "no grant for an absent slot");
+    for (const auto& rates : kInvalidRates) {
+        const o::VisitRules invalid{1, rates};
+        check(link.restore(fallback, &invalid) && runs(granted) && has(link.snapshot_bytes(false), granted), "invalid event rates count as none");
+    }
+    check(!link.restore(std::span(fallback).first(fallback.size() / 2), &event), "damaged bytes stay damaged with rules");
+    holder->set_online(OnlineRules{});
+}
+
 // 5.3 (the round 63 review): inside a member's own scene the instance-wide
 // control commands reach that member alone - stag0302's Gekomon demo
 // (demo00.lua) sends PLAYER -1 SQ_WAIT and MODELCTRL -1 ONCTRL, which in the
@@ -4549,6 +4629,7 @@ int main(int argc, char** argv) {
         return_mat_of_a_guest();
         story_at_the_barrier();
         world_paths_without_data();
+        restore_with_rules();
         title_application_at_every_game_start();
         leaving_redirect();
         scoped_commands();

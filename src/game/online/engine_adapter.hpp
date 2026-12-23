@@ -79,7 +79,7 @@ public:
     std::optional<engine::DepartureChoice> pending_departure_choice() const override;
 
     void replay_step(const std::array<PadSample, 4>& pads) override;
-    bool restore(std::span<const std::uint8_t> snapshot) override;
+    bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) override;
     void set_replay(bool on) override;
     void start_online(int own_slot, std::uint8_t present) override;
     void set_equip_any(int slot, bool enabled) override;
