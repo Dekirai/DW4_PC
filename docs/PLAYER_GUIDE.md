@@ -1484,7 +1484,7 @@ uses the player's position in that simulation tick. In the lobby it uses
 their latest validated position. Only the admin moves.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game (op 2).", then "One-hit is on in GM_Sora's game." once the game has it;
+what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
 without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
 its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
 and hyphens do not count).
