@@ -1481,7 +1481,13 @@ server's audit log.
 and boss fights. The four-player limit still applies. Travel can wait up to
 two minutes for a load or a safe moment to join. In the field the final step
 uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves.
+their latest validated position. Only the admin moves. While you host
+other players, `/tp` works only inside your own instance: anywhere else it is
+refused, because your instance would end for them. Inside it your loading
+screen waits until the player can be joined. If that takes too long or the
+player leaves, you come back next to another of your guests. Only when nobody
+can be joined for another half a minute do you end up in the lobby, and the
+instance ends.
 
 The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
 what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
