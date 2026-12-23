@@ -149,6 +149,8 @@ expect value display.screen2_mode Automatic
 pad down
 expect focus display.screen2_overlay
 pad down
+expect focus display.minimap
+pad down
 expect focus display.advanced
 pad right
 expect page display/advanced
