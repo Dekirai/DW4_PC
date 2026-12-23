@@ -400,7 +400,9 @@ std::span<const AchievementCounter> achievement_online_counters() { return kCoun
 std::string achievement_catalogue_json() {
     std::string out = "{\n  \"format\": \"dw4-achievements/1\",\n";
     out += "  \"source\": \"src/game/achievements.cpp (dw4_achievements_tests --export)\",\n";
-    out += "  \"achievements\": [\n";
+    out += "  \"signatureForms\": [";
+    for (std::size_t i = 0; i < std::size(kSignatureForms); ++i) out += (i ? ", " : "") + std::to_string(kSignatureForms[i]);
+    out += "],\n  \"achievements\": [\n";
     for (std::size_t i = 0; i < std::size(kAchievements); ++i) {
         const auto& def = kAchievements[i];
         const auto& online = kOnline[i];

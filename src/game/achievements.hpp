@@ -86,7 +86,8 @@ std::span<const AchievementCounter> achievement_online_counters();
 
 // The signature weapons: weapon records 250-265, one for each of the 16 forms
 // (the only form whose SOUBI bit the record has). The records behind them are
-// the start weapons and the unidentified weapon.
+// the start weapons and the unidentified weapon. (The server has the same
+// table: data/online/achievements.json carries it as "signatureForms".)
 inline constexpr int kSignatureFirst = 250, kSignatureCount = 16;
 inline constexpr std::array<std::uint8_t, kSignatureCount> kSignatureForms{0, 1, 2, 3, 15, 5, 4, 12, 7, 14, 6, 10, 8, 13, 11, 9};
 // The form a weapon record belongs to, -1 for every other weapon.
