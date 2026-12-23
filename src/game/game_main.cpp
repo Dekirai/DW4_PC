@@ -4540,7 +4540,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 for (auto& notice : session.take_notices()) {
                     std::cout << "online: " << notice << '\n';
-                    toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(5)});
+                    toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::online::notice_seconds(notice))});
                 }
                 // Play's title drive (19.5.1): its end, and the lobby's welcome
                 // ("Welcome back, Kim. 14 players online, 2 friends.") once GET
@@ -6191,11 +6191,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The line under the own status window (19.5.4, presentation
                 // only, it takes no game button): the instance's visibility;
                 // View opens the F1 menu on the Online tab's Instance page.
+                // Above it the level sync's sentence, also under the window of a
+                // guest who is alone on a floor (the original's shared one).
                 instance_line_shown = false;
                 if (online && online->session().in_instance() && !show_menu) {
                     const auto* windows = engine.get<dw4::engine::SubWindowManager>();
-                    if (windows && windows->own_window_open(online->session().own_slot())) {
-                        const auto& session = online->session();
+                    const auto& session = online->session();
+                    const bool own_window = windows && windows->own_window_open(session.own_slot());
+                    std::string level_line;
+                    if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && (own_window || (windows && windows->shared_window_open())))
+                        level_line = dw4::game::level_sync_line(engine.get<dw4::engine::DatabaseManager>(), sys->players[std::size_t(std::clamp(session.own_slot(), 0, 3))]);
+                    if (own_window || !level_line.empty()) {
                         static const char* kVisibility[] = {"Public", "Friends", "Private"};
                         int vis = 0;
                         if (const auto& info = session.instance(); info && info->wid == session.wid()) vis = std::clamp(int(info->visibility), 0, 2);
@@ -6207,9 +6213,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::Begin("##instance_line", nullptr,
                                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-                        dw4::game::prompt_text(line);
+                        if (!level_line.empty()) ImGui::TextUnformatted(level_line.c_str());
+                        if (own_window) dw4::game::prompt_text(line);
                         ImGui::End();
-                        instance_line_shown = true;
+                        instance_line_shown = own_window;
                     }
                 }
                 // The host's exit prompt into a hub stage and his gate disk
@@ -6321,12 +6328,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (playing)
                         text += "  Delay " + std::to_string(session.delay()) + " (" +
                                 std::to_string(int(session.delay() * dw4::engine::kFieldSeconds * 1000.0 + 0.5)) + " ms)";
-                    // (Lower left, or upper left while the HUD shows the Next LV
-                    // lines: the first panel's stands there; under a state notice
+                    // (Lower left, or upper left while the HUD shows the Next LV or
+                    // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
                     // name's column of the 4:3 picture unless the bar beside it
                     // holds the box.)
-                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled)) {
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine))) {
                         const float box_x = dw4::game::ui_px(12);
                         const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;

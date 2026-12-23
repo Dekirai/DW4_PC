@@ -3085,6 +3085,8 @@ void level_cap_texts() {
         world.run(1);
         told = b.session->take_notices();
         check(told == std::vector<std::string>{guest + lowered} && logged(b, lowered) == 1, "level texts: the lowered arrival, in the chat log too:" + all(told));
+        check(notice_seconds(guest + lowered) == 10 && notice_seconds(lowered) == 9 && notice_seconds("lee joined.") == 5,
+              "level texts: a long sentence stays longer");
         // The next stage of the same instance says nothing new; the way home names the own level.
         arrived(world);
         b.input = press_in({{"stag0101", b.session->tick() + 30}}, fake::kExitButton);

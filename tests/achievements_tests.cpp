@@ -205,6 +205,12 @@ void level_sync() {
     step.players[0].level = 11; // (the item caps for every guest: a cap, but not lowered)
     tracker.observe(step, down, AchievementGate::open, false, 3);
     check(tracker.profile().stat("defeats") == 2 && tracker.profile().characters.at(0x1234).defeats == 1, "at the cap a fall is his own");
+    // Underdog and the best level go by the own level, not by the cap.
+    const PortEvent apocalymon[] = {boss("apocaly")};
+    AchievementTracker strong;
+    check(!has(strong.observe(guest_step(482, 482, 11, 10), apocalymon, AchievementGate::open, false, 1), "lowlevel_apocalymon") &&
+              strong.profile().stat("best_level") == 300,
+          "level 300 lowered to 11 is no underdog");
 }
 
 void story_runs() {

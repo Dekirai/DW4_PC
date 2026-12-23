@@ -43,6 +43,12 @@ ItemDevice played_board(const DatabaseManager& db, const ItemDevice& board, int 
 // table's own.
 int played_chip(const DatabaseManager& db, int record, std::string_view column, int grade);
 
+// Whether something this slot wears or bought counts less under its cap
+// (Stats::level_cap, grade_cap) than at home: the weapon, Core or Board, an
+// active Mod or a boost. For the text of a guest who is not lowered but whose
+// items are capped (GuestLevel::gear_for_all); without a cap false.
+bool items_count_less(const DatabaseManager& db, const GameSystem::PlayerSlot& player);
+
 // HP or MP carried over to another maximum: 0 stays 0, full stays full, else
 // the nearest whole number, at least `least` (HP 1, MP 0) and at most
 // new_max. Nearest has no direction, so going down and up again neither heals

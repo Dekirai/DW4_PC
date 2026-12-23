@@ -52,10 +52,16 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace dw4::game::online {
+
+// How long the game shows a session notice (take_notices): 5 seconds, a long
+// sentence up to 10, about eight characters a second. (The level sync's
+// arrival sentence comes when the player gets control and is the longest one.)
+constexpr int notice_seconds(std::string_view text) { return std::clamp(int((text.size() + 7) / 8), 5, 10); }
 
 // Round I1b (19.24): development builds answer the arrival prompt without a
 // person (DW4_ONLINE_AUTOCHOICE): first = the first choosable row by 19.7.3's
@@ -321,7 +327,7 @@ public:
     // Call once per picture.
     double present_accumulator(double host_accumulator);
     bool take_engine_replaced();
-    std::vector<std::string> take_notices();
+    std::vector<std::string> take_notices(); // (each shown for notice_seconds)
     // Release 0.2.6 (GM4b): the ids of the own slot's staff ops the engine
     // applied that are data ops (1-5, 7, 8, 13-17), live and replayed steps
     // alike (a replay repeats an id: CharacterSync keeps each once), oldest

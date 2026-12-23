@@ -14,7 +14,9 @@
 //  - skill, techniques: rank, damage, training and the technique events;
 //  - share: HP and MP over a change of the cap, a defeated player;
 //  - no one-hits, crates, power down, magic, defeat: the fight;
-//  - everyone: the item caps for a guest at or below the cap.
+//  - everyone: the item caps for a guest at or below the cap, and whether
+//    something of theirs counts less (the status window's sentence).
+// A second argument runs only the part with that name.
 // The second calculation starts from the engine's own before the level sync,
 // so a cap of 0 also proves that nothing changed for everybody else.
 #include "dw4/engine/engine.hpp"
@@ -45,7 +47,7 @@ namespace {
 using namespace dw4::engine;
 using dw4::PadSample;
 using Slot = GameSystem::PlayerSlot;
-int checks{};
+int checks{}, failures{};
 void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
@@ -964,7 +966,7 @@ void mods(Rig& rig) {
 void shop(Rig& rig) {
     auto& t = *rig.tables;
     const auto& db = *rig.engine->get<DatabaseManager>();
-    check(t.rows("shopChip", "00") == 30, "stagml12 has the Mod shop's stock");
+    check(t.rows("shopChip", "00") == 30, "stagml12 has the Mod shop's stock, " + str(t.rows("shopChip", "00")) + " lines");
     static constexpr int row_ends[] = {9,  16, 21,  26,  31,  36,  41,  46,  51,  60,  67,  72,  77,  82, 87,
                                        92, 97, 102, 107, 112, 117, 127, 137, 147, 157, 167, 177, 187, 197};
     std::vector<int> changes, before;
@@ -1490,6 +1492,7 @@ void defeat(Rig& rig) {
 // The item caps for every guest: no edge between a guest at the cap and one a
 // level above it, and nothing taken from one with ordinary items.
 void everyone(Rig& rig) {
+    const auto& db = *rig.engine->get<DatabaseManager>();
     Build b;
     b.level = 11;
     b.weapon = 175;
@@ -1505,7 +1508,34 @@ void everyone(Rig& rig) {
             rig.play(b);
             rig.cap(11, 10);
             check(rig.p().stats.tsuyosa == played, "at and one above the cap: strength " + str(rig.p().stats.tsuyosa));
+            check(items_count_less(db, rig.p()), "found items count less");
         }
+    }
+    // Each of them alone is noticed, and none without a cap.
+    {
+        Build plain;
+        plain.level = 10;
+        plain.weapon = 175;
+        plain.core = 0;
+        plain.board = 24;
+        auto less = [&](const Build& build, int cap = 11, int grade = 10) {
+            rig.play(build);
+            rig.cap(cap, grade);
+            return items_count_less(db, rig.p());
+        };
+        check(!less(plain), "a level's own items count in full");
+        auto one = [&](auto change) {
+            Build build = plain;
+            change(build);
+            check(!less(build, 0, 0), "no cap: nothing counts less, " + named(build));
+            return less(build);
+        };
+        check(one([](Build& x) { x.weapon_plus = 13; }) && !one([](Build& x) { x.weapon_plus = 12; }), "the weapon's +N up to one above the cap");
+        check(one([](Build& x) { x.core_plus = 13; }) && one([](Build& x) { x.board_plus = 13; }), "+N of Core and Board");
+        check(one([](Build& x) { x.weapon = 199; }) && one([](Build& x) { x.core = 1; }) && one([](Build& x) { x.board = 25; }), "a higher grade");
+        check(one([](Build& x) { x.boosts[2] = 12; }) && !one([](Build& x) { x.boosts[2] = 11; }), "a boost above the cap");
+        check(one([](Build& x) { x.weapon_mods = {59}; }) && !one([](Build& x) { x.weapon_mods = {45}; }), "a trained Mod, not the shop's first one");
+        check(!one([](Build& x) { x.weapon_mods = {59}, x.rank = 0; }), "a Mod in a closed slot counts nowhere");
     }
     std::mt19937 rng(12);
     for (int i = 0; i < 200; ++i) {
@@ -1550,6 +1580,7 @@ void everyone(Rig& rig) {
         rig.cap(cap, grade);
         const auto wrong = difference(fight_values(rig.p()), fight_values(own));
         check(wrong.empty(), "an ordinary guest keeps his values, " + named(b) + capped(cap, grade) + ": " + wrong);
+        check(!items_count_less(db, rig.p()), "nothing of an ordinary guest counts less, " + named(b) + capped(cap, grade));
         if (i % 50 == 49) rig.rest();
     }
     rig.rest();
@@ -1570,23 +1601,35 @@ int main(int argc, char** argv) {
             std::cout << "no game data: the rest is skipped\n";
         } else {
             using Part = std::pair<const char*, void (*)(Rig&)>;
-            {
+            const std::string only = argc > 2 ? argv[2] : "";
+            // (Every part runs, also behind a failed one: they start from the stage's own player.)
+            auto run = [&](const Part& part, Rig& rig) {
+                if (!only.empty() && only != part.first) return;
+                std::cout << part.first << std::endl;
+                try {
+                    part.second(rig);
+                } catch (const std::exception& e) {
+                    ++failures;
+                    std::cerr << "FAIL: " << part.first << ": " << e.what() << std::endl;
+                    rig.rest();
+                }
+            };
+            if (only != "shop") {
                 auto rig = start(data, "dng101b1");
-                for (const auto& [name, part] :
+                for (const auto& part :
                      {Part{"cells", reference}, Part{"forms", forms}, Part{"values", values}, Part{"stronger", stronger}, Part{"items", items}, Part{"mods", mods},
                       Part{"skill", fight_skill}, Part{"techniques", technique_events}, Part{"share", share_in_the_slot},
                       Part{"no one-hits", no_one_hits}, Part{"crates", crates}, Part{"power down", power_down}, Part{"magic", magic},
-                      Part{"defeat", defeat}, Part{"everyone", everyone}}) {
-                    std::cout << name << std::endl;
-                    part(rig);
-                }
+                      Part{"defeat", defeat}, Part{"everyone", everyone}})
+                    run(part, rig);
             }
-            std::cout << "shop" << std::endl;
-            auto rig = start(data, "stagml12");
-            shop(rig);
+            if (only.empty() || only == "shop") {
+                auto rig = start(data, "stagml12");
+                run({"shop", shop}, rig);
+            }
         }
-        std::cout << checks << " checks passed\n";
-        return 0;
+        std::cout << checks << " checks, " << failures << " parts failed\n";
+        return failures ? 1 : 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";
         return 1;

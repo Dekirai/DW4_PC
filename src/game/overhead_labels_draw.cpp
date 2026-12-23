@@ -52,7 +52,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
     const float hp_height = std::max(3.0f, 6.0f * scale), mp_height = std::max(2.0f, 4.0f * scale);
     const float stripe = std::max(3.0f, 4.0f * scale); // the player colour's mark before the name
     auto texts = [&](const OverheadLabel& label, char (&level)[24]) {
-        std::snprintf(level, sizeof level, "  Lv %d", label.level);
+        std::snprintf(level, sizeof level, "  %s", level_label(label.level, label.own_level).c_str());
         return std::make_pair(font->CalcTextSizeA(text_size, 1e9f, 0.0f, label.name.c_str()), font->CalcTextSizeA(small_size, 1e9f, 0.0f, level));
     };
     // The box: the name line over the two bars (the numbers beside them

@@ -662,13 +662,15 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // this picture presents, right after each panel's level digits; never the
     // simulation's list. Off (or nothing to add): the list as it is.
     // (The font check runs every picture, also with the line off: the F1
-    // row's lock; it costs nothing while the font stays.)
+    // row's lock; it costs nothing while the font stays.) A player the level
+    // sync lowers has a line in every mode: the own level.
     if (view.settings.minimap.enabled && engine.presenting())
         frame_items = &view.minimap.replace_floor(engine, *frame_items);
     auto& hud_items = picture.hud_items;
     hud_items.clear();
     (void)view.next_level.missing(engine);
-    if (next_level_shown(view.next_level_mode(), engine.online().enabled) && view.next_level.add(engine, *frame_items, hud_items))
+    if (const bool next_lines = next_level_shown(view.next_level_mode(), engine.online().enabled);
+        (next_lines || any_player_lowered(engine)) && view.next_level.add(engine, *frame_items, hud_items, next_lines))
         frame_items = &hud_items;
     renderer->set_shadow(frame_shadow);
     int width = 0, height = 0;

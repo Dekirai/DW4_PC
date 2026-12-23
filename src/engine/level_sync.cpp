@@ -112,4 +112,28 @@ int played_chip(const DatabaseManager& db, int record, std::string_view column, 
     return sold < 0 ? own : std::min(own, db.number("abChip", sold, column).value_or(own));
 }
 
+bool items_count_less(const DatabaseManager& db, const GameSystem::PlayerSlot& player) {
+    const int cap = player.stats.level_cap, grade = player.stats.grade_cap;
+    if (cap <= 0) return false;
+    if (std::any_of(player.upcnt.begin(), player.upcnt.end(), [&](int boost) { return boost > cap; })) return true;
+    const auto less = [](const ItemDevice& own, const ItemDevice& played) { return played.record != own.record || played.value < own.value; };
+    const auto* weapon = player.device(player.power_socket[0]);
+    if (weapon && less(*weapon, played_weapon(db, *weapon, cap))) return true;
+    if (const auto* core = player.device(player.main_slot[0]); core && less(*core, played_core(db, *core, cap, grade))) return true;
+    if (const auto* board = player.device(player.sub_slot[0]); board && less(*board, played_board(db, *board, cap, grade))) return true;
+    // The Mods as recalc_player counts them: the weapon's active ones (its
+    // rank) and the Core's.
+    const auto mod_less = [&](int index) {
+        static constexpr std::string_view columns[] = {"TSUYOSA", "KASHIKOSA", "SEISHIN", "SUBAYASA", "RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK",
+                                                       "CHIMEIRITSU", "CHOHATURITSU", "HPDRAIN", "MPDRAIN"};
+        const auto* mod = player.device(index);
+        return mod && mod->type >= 3 && std::any_of(std::begin(columns), std::end(columns), [&](std::string_view column) {
+            return played_chip(db, mod->record, column, grade) < db.number("abChip", mod->record, column).value_or(0);
+        });
+    };
+    const std::size_t rank = weapon && weapon->rank >= 1 && weapon->rank <= 5 ? std::size_t(weapon->rank) : 0;
+    const auto active = player.power_pocket.begin() + std::ptrdiff_t(std::min(player.power_pocket.size(), rank));
+    return std::any_of(player.power_pocket.begin(), active, mod_less) || std::any_of(player.main_pocket.begin(), player.main_pocket.end(), mod_less);
+}
+
 } // namespace dw4::engine
