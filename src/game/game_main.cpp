@@ -6657,7 +6657,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::printf("[%llu] load pass %.2f ms (%s)\n", (unsigned long long)engine.frame(), ms, engine.loader_state().c_str());
                     load_timing.total_ms += ms;
                     load_timing.longest_ms = std::max(load_timing.longest_ms, ms);
-                    if (!engine.loading()) load_timing.started = engine.frame();
+                    // (The step the load ended in, not the pass's last: a busy machine takes several steps in a pass,
+                    // and a joiner comes in long after it.)
+                    if (!engine.loading()) load_timing.started = engine.load_end_frame() ? engine.load_end_frame() : engine.frame();
                 }
                 if (load_timing.started && !load_timing.control && engine.pad_input_enabled())
                     if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
