@@ -722,8 +722,10 @@ void open_device_folder(Rig& rig) {
     // Mistake caught: the window's first pages (no list) already answer.
     rig.went({"n"}, "START and its menus");
     rig.press(b::a, 90); // Device Folder
-    // Mistake caught: the list names a row before its names are written.
+    // Mistakes caught: the list names a row before its names are written; an
+    // empty frame ("settled without a weapon") before the first weapon.
     rig.went({"ns", "nus"}, "the list opens");
+    rig.named_only({rig.p(rig.pad).devices[0]}, "the list opens");
 }
 
 void folder(Rig& rig, const Picks& k) {
@@ -1012,8 +1014,9 @@ void sockets(Rig& rig, const Picks& k) {
     rig.press(b::a, 60); // Equipment
     rig.went({"n"}, "START and its menus");
     rig.press(b::a, 90); // Weapon Slot
-    // Mistake caught: the panel opens on "not settled", a frame before a weapon.
+    // Mistake caught: an empty frame before the weapon.
     rig.went({"ns", "nus"}, "the page opens");
+    rig.named_only({p.devices[0]}, "the page opens");
     rig.expect(Place::sockets, sockets_of(rig), 0, "opened");
     rig.mark();
     rig.to_socket(1);
@@ -1303,6 +1306,7 @@ void sell(Rig& rig, const Picks& k) {
     rig.press(b::a, 60); // Sell
     rig.press(b::a, 90); // Devices
     rig.expect_line(Place::prices, folder(), 0, 0, "opened");
+    rig.named_only({p.devices[0]}, "opened"); // (no empty frame before it)
     // `at` sold: the message, the question, yes; the cursor by the original's rule.
     const auto sale = [&](int page, int line, const std::string& what) {
         const auto gone = std::optional(p.devices[std::size_t(12 * page + line)]);
@@ -1376,6 +1380,7 @@ void buy(Rig& rig, const Picks& k, const char* program, int stock_of, const std:
     };
     open();
     rig.expect_line(Place::prices, shelf(), 0, 0, "opened");
+    rig.named_only({stock[0]}, "opened"); // (no empty frame before it)
     rig.mark();
     for (int line = 1; line < 5; ++line) {
         rig.press(b::down, 20);
@@ -1493,6 +1498,7 @@ void fusion(Rig& rig, const Picks& k) {
     rig.press(b::a, 90); // Upgrade a Weapon.
     check(groups().size() == 2, rig.where() + "a group of five and a group of one");
     rig.expect_line(Place::prices, groups(), 0, 0, "the group of five");
+    rig.named_only({groups()[0]}, "the group of five"); // (no empty frame before it)
     rig.press(b::down, 20);
     rig.expect_line(Place::prices, groups(), 0, 1, "the group of one");
     rig.press(b::up, 20);
@@ -1607,8 +1613,8 @@ void loot(Rig& rig, const Picks& k) {
         shown(std::string(one.what) + ": another one?");
         rig.press(b::a, 90); // No: the first page
         rig.expect_none(std::string(one.what) + ": the first page again");
-        if (is) rig.went({"nsn"}, one.what);
-        else rig.went({"n"}, one.what);
+        rig.went({is ? "nsn" : "n"}, one.what);
+        if (is) rig.named_only({want.item}, one.what); // (no empty frame before it)
         rig.close_all();
     }
 }
