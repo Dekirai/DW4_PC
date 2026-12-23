@@ -389,8 +389,10 @@ if ($worldProtocolText -notmatch 'public const int MinimumVersion = (\d+);') { S
 $minimumProtocol = [int]$Matches[1]
 Add-Check 'protocols' ($serverProtocol -eq $protocol) "online $protocol (kOnlineProtocol), LAN $lanProtocol; the server's world relay speaks $serverProtocol (DW4Online $serverVersion)$(if ($serverProtocol -ne $protocol) { ': the release''s client and server must speak the same protocol' })"
 # The release number follows the server (docs/RELEASE.md): DW4Online's version names the release and its packages.
+# (The game itself knows the number from CMakeLists.txt's DW4_PC_RELEASE: its update check compares it with the newest tag.)
 $release = [string]$serverVersion
-Add-Check 'release number' ($release -match '^\d+\.\d+\.\d+$') "$release (server\DW4Online\Directory.Build.props); the game's own version stays $version"
+$gameRelease = if ($cmakeText -match '(?m)^set\(DW4_PC_RELEASE "([^"]+)"\)') { $Matches[1] } else { 'none' }
+Add-Check 'release number' ($release -match '^\d+\.\d+\.\d+$' -and $gameRelease -eq $release) "$release (server\DW4Online\Directory.Build.props)$(if ($gameRelease -ne $release) { ": DW4_PC_RELEASE in CMakeLists.txt says $gameRelease, raise both" }); the game's own version stays $version"
 
 # Pins: two, base64 SHA-256, not tracked by git.
 if (-not $PinsFile) { $PinsFile = Find-InTrees 'local\online_pins.txt' }

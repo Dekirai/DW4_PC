@@ -383,6 +383,16 @@ class ReleaseNotesTest(unittest.TestCase):
                 marked.append(name[:-4])
         self.assertEqual(sorted(marked), sorted(rows))
 
+    def test_the_release_number_is_the_same_in_both_places(self):
+        # The game's update check reads DW4_PC_RELEASE, the packages take the server's version: a version step raises both.
+        # (A server-only release has a fourth part of its own.)
+        with open(os.path.join(ROOT, 'CMakeLists.txt'), encoding='utf-8') as f:
+            game = re.search(r'^set\(DW4_PC_RELEASE "([0-9]+\.[0-9]+\.[0-9]+)"\)', f.read(), re.M)
+        self.assertIsNotNone(game)
+        with open(os.path.join(ROOT, 'server', 'DW4Online', 'Directory.Build.props'), encoding='utf-8') as f:
+            server = re.search(r'<Version>([0-9.]+)</Version>', f.read())
+        self.assertEqual(game.group(1), '.'.join(server.group(1).split('.')[:3]))
+
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')
         drafts = [name for name in os.listdir(folder) if name.endswith('.txt')] if os.path.isdir(folder) else []
