@@ -6191,9 +6191,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The line under the own status window (19.5.4, presentation
                 // only, it takes no game button): the instance's visibility;
                 // View opens the F1 menu on the Online tab's Instance page.
-                // Above it the level sync's sentence, also under the window of a
+                // Above it the level sync's line, also under the window of a
                 // guest who is alone on a floor (the original's shared one).
+                // Both stand below the menu's help strip, where a page of the
+                // menu shows nothing: over the strip they covered button hints
+                // and, with large menus, an item's description.
                 instance_line_shown = false;
+                ImVec2 foot_box(-1.0f, -1.0f); // (the box's upper left corner this frame; -1: none shown)
                 if (online && online->session().in_instance() && !show_menu) {
                     const auto* windows = engine.get<dw4::engine::SubWindowManager>();
                     const auto& session = online->session();
@@ -6208,14 +6212,34 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         const std::string line = session.is_host() ? std::string("Instance: ") + kVisibility[vis] + "   {MENU} change"
                                                                    : "Instance: " + session.member_name(session.host()) + "'s (" + kVisibility[vis] + ")";
                         const ImVec2 display = ImGui::GetIO().DisplaySize;
-                        ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - dw4::game::ui_px(64)), ImGuiCond_Always, ImVec2(0.5f, 1));
+                        const auto& style = ImGui::GetStyle();
+                        const std::string joined = level_line.empty() ? line : own_window ? level_line + "   " + line : level_line;
+                        const float line_h = dw4::game::prompt_text_height();
+                        dw4::game::TextSize two; // (none: there is one line only)
+                        if (own_window && !level_line.empty())
+                            two = {std::max(ImGui::CalcTextSize(level_line.c_str()).x, dw4::game::prompt_text_width(line)),
+                                   ImGui::GetTextLineHeight() + style.ItemSpacing.y + line_h};
+                        const auto fit = dw4::game::fit_menu_foot(dw4::game::menu_foot(display.x, display.y), style.WindowPadding.x, two,
+                                                                  {dw4::game::prompt_text_width(joined), line_h});
+                        ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, fit.top), ImGuiCond_Always, ImVec2(0.5f, 0));
                         ImGui::SetNextWindowBgAlpha(0.6f);
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(style.WindowPadding.x, fit.pad_y));
+                        // (A box may be lower than the style's smallest window.)
+                        ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
                         ImGui::Begin("##instance_line", nullptr,
                                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-                        if (!level_line.empty()) ImGui::TextUnformatted(level_line.c_str());
-                        if (own_window) dw4::game::prompt_text(line);
+                        if (fit.two_lines) {
+                            ImGui::TextUnformatted(level_line.c_str());
+                            dw4::game::prompt_text(line);
+                        } else {
+                            ImGui::PushFont(nullptr, style.FontSizeBase * fit.font);
+                            dw4::game::prompt_text(joined);
+                            ImGui::PopFont();
+                        }
+                        foot_box = ImGui::GetWindowPos();
                         ImGui::End();
+                        ImGui::PopStyleVar(2);
                         instance_line_shown = own_window;
                     }
                 }
@@ -6300,7 +6324,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const auto lines = dw4::game::online_notices(engine, give_up_held, kGiveUpFrames, notice_members ? &*notice_members : nullptr);
                     !lines.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
-                    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y - dw4::game::ui_px(24)), ImGuiCond_Always, ImVec2(0.5f, 1));
+                    // (Above the status window's lines while those stand at the lower edge.)
+                    const float notices_foot = foot_box.y >= 0.0f ? foot_box.y - dw4::game::ui_px(4) : display.y - dw4::game::ui_px(24);
+                    ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, notices_foot), ImGuiCond_Always, ImVec2(0.5f, 1));
                     ImGui::SetNextWindowBgAlpha(0.6f);
                     ImGui::Begin("##online", nullptr,
                                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
@@ -6332,10 +6358,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
                     // name's column of the 4:3 picture unless the bar beside it
-                    // holds the box.)
-                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine))) {
-                        const float box_x = dw4::game::ui_px(12);
-                        const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
+                    // holds the box. Up there too while the status window's
+                    // lines reach into the lower left corner: large menus.)
+                    const float box_x = dw4::game::ui_px(12);
+                    const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine)) ||
+                        (foot_box.x >= 0.0f && foot_box.x < box_x + box_w)) {
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
                         ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
                                                 ImGuiCond_Always, ImVec2(0, 0));

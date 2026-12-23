@@ -1,5 +1,7 @@
 #include "hud_next_level.hpp"
 
+#include "online/level_sync_text.hpp"
+
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/math.hpp"
 
@@ -29,11 +31,31 @@ bool any_player_lowered(const engine::Engine& engine) {
 
 std::string level_sync_line(const engine::DatabaseManager* db, const engine::GameSystem::PlayerSlot& player) {
     const auto& stats = player.stats;
-    if (stats.lowered())
-        return "You play at level " + std::to_string(stats.level_cap) + " here: values and technique ranks are lowered. Your own level: " +
-               std::to_string(stats.level) + ".";
-    if (db && engine::items_count_less(*db, player)) return "Your items count up to level " + std::to_string(stats.level_cap) + " here.";
+    if (stats.lowered()) return plays_at_text(stats.level_cap) + " (own level " + std::to_string(stats.level) + ")";
+    if (db && engine::items_count_less(*db, player)) return items_cap_text(stats.grade_cap, true);
     return {};
+}
+
+MenuFoot menu_foot(float window_w, float window_h) {
+    const float picture_w = std::min(window_w, window_h * 4.0f / 3.0f), picture_h = picture_w * 3.0f / 4.0f;
+    MenuFoot foot;
+    foot.top = (window_h - picture_h) * 0.5f + picture_h * kHelpStripEnd;
+    foot.height = window_h - foot.top;
+    foot.width = picture_w;
+    return foot;
+}
+
+MenuFootFit fit_menu_foot(const MenuFoot& foot, float pad, TextSize two, TextSize one) {
+    const float least = pad * 0.25f;
+    MenuFootFit fit;
+    fit.two_lines = two.w > 0 && two.h + 2 * least <= foot.height && two.w + 2 * pad <= foot.width;
+    TextSize text = fit.two_lines ? two : one;
+    if (!fit.two_lines && one.w > 0 && one.h > 0)
+        fit.font = std::clamp(std::min((foot.width - 2 * pad) / one.w, (foot.height - 2 * least) / one.h), 0.1f, 1.0f);
+    text.h *= fit.font;
+    fit.pad_y = std::clamp((foot.height - text.h) * 0.5f, least, pad);
+    fit.top = foot.top + std::clamp((foot.height - text.h) * 0.5f - fit.pad_y, 0.0f, pad);
+    return fit;
 }
 
 std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,

@@ -77,6 +77,7 @@ public:
     PresenceFacts presence(int slot) const override;
     engine::GuestLevel guest_level() const override;
     LevelFacts level_facts(int slot) const override;
+    int items_capped_at(int slot) const override;
     engine::StoryValues story_values() const override;
     std::optional<engine::DepartureChoice> pending_departure_choice() const override;
 

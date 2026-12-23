@@ -244,6 +244,8 @@ float prompt_text_width(std::string_view text) {
     return width;
 }
 
+float prompt_text_height() { return pictures() ? std::max(icon_size(), ImGui::GetTextLineHeight()) : ImGui::GetTextLineHeight(); }
+
 std::string prompt_plain(std::string_view text) {
     std::string out;
     for (const auto& part : segments(text, false)) out += part.icon ? std::string(plain_name(*part.icon)) : std::string(part.text);

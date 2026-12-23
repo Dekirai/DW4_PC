@@ -46,12 +46,37 @@ std::string hud_level_line(const engine::GameSystem::Stats& stats, bool next_lin
 // Whether the level sync lowers a player of this engine: their Own LV line
 // shows also where the option hides the Next LV lines.
 bool any_player_lowered(const engine::Engine& engine);
-// The sentence under the own status window (the window has no room for it, but
-// its values and technique names are those of the level played at): "You play
-// at level 33 here: values and technique ranks are lowered. Your own level:
-// 300."; "Your items count up to level 33 here." for a guest who is not lowered
-// while something they wear or bought counts less; else empty.
+// The line under the own status window (the window has no room for it, but its
+// level, values and technique names are those of the level played at): "You play
+// at level 33 here (own level 300)"; "Strong items and X-Data boosts count only
+// up to about level 30 here." for a guest who is not lowered while something
+// they wear or bought counts less; else empty. The arrival text has the same
+// words (level_sync_text.hpp).
 std::string level_sync_line(const engine::DatabaseManager* db, const engine::GameSystem::PlayerSlot& player);
+
+// Where that line and the instance's stand: the free band between the START
+// menu's help strip (the button hints of a page; its lower edge is 453 of 480
+// down the 4:3 picture) and the window's lower edge. Window units (ImGui's),
+// the picture as net_indicator_top_y has it.
+inline constexpr float kHelpStripEnd = 453.0f / 480.0f;
+struct MenuFoot {
+    float top{}, height{};
+    float width{}; // the 4:3 picture's, centred
+};
+MenuFoot menu_foot(float window_w, float window_h);
+struct TextSize {
+    float w{}, h{};
+};
+// Whether the two lines (`two`; width 0: there is only one) fit into the band
+// one above the other, else both stand in one line (`one`), with the font made
+// smaller where even that is too wide or too high. `pad`: the box's border,
+// above and below the text down to a quarter of it.
+struct MenuFootFit {
+    bool two_lines{};
+    float font = 1.0f; // of the menus' size
+    float top{}, pad_y{};
+};
+MenuFootFit fit_menu_foot(const MenuFoot& foot, float pad, TextSize two, TextSize one);
 // Every character a line can hold ("Next LV: ", "Own LV: ", the digits, "-").
 inline constexpr std::u16string_view kNextLevelGlyphs = u"Next LV: 0123456789-Own";
 

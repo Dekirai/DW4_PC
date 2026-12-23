@@ -2,6 +2,7 @@
 
 #include "dw4/engine/online.hpp"
 
+#include "level_sync_text.hpp"
 #include "pad_wire.hpp"
 #include "machine_words.hpp"
 
@@ -1288,7 +1289,7 @@ void Session::level_texts() {
     if (!level_arrival_ && !above && !released) return;
     const auto facts = engine_.presence(slot_);
     if (!facts.in_stage || facts.defeated || facts.hidden || facts.figure_hidden) return; // (defeated: also before the player's entry)
-    const std::string plays = "You play at level " + std::to_string(level.played()) + " here.";
+    const std::string plays = plays_at_text(level.played()) + ".";
     // (Into the chat log too, as WORLD_NOTICE's toasts.)
     const auto tell = [&](const std::string& text) {
         notice(text);
@@ -1296,6 +1297,8 @@ void Session::level_texts() {
     };
     if (level_arrival_) {
         if (level.lowered()) tell(*level_arrival_ + plays + " Your own level " + std::to_string(level.own) + " and your items stay yours.");
+        else if (const int items = engine_.items_capped_at(slot_); items > 0)
+            tell(*level_arrival_ + "Your level and items stay yours, but " + items_cap_text(items, false));
         else if (!level_arrival_->empty()) notice(*level_arrival_ + "Your level, items and Digimon stay yours.");
         level_arrival_.reset();
     } else if (above) {
