@@ -988,7 +988,11 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // a second one refuses the save like any 422).
     // A stale recovery does not go again
     // without the ids that account for it. Preserve that save in backups on refusal.
-    if (response.status == 422 && code == "staff_op_unknown" && !(recovering_ && entry_ && entry_->revision > revision_)) {
+    // The same on this game's own merged save, at the same revision: the server merges against the record this game sent
+    // (the digest both name) and needs the ids to account for these changes.
+    const bool on_own_merge = entry_ && !base_digest_.empty() && entry_->game_save == revision_ && entry_->game_save_digest == base_digest_ &&
+                              record_digest(entry_->record) != base_digest_;
+    if (response.status == 422 && code == "staff_op_unknown" && !(recovering_ && entry_ && (entry_->revision > revision_ || on_own_merge))) {
         if (const auto ids = api::problem_ids(response); !ids.empty()) {
             refused_ops_.insert(ids.begin(), ids.end());
             const auto refused = [&](std::uint32_t id) { return refused_ops_.contains(id); };

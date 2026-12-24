@@ -100,6 +100,10 @@
 // 422 `staff_op_unknown` lists the named ids the server refuses
 // (`ids`): exactly those are dropped, from this save, the list and every
 // later upload of this room session, and the same save goes again, once.
+// Not the pending save of the last session when the server would merge it
+// (rewards above its revision, or its revision is this game's own merged
+// save): the merge needs the ids to account for these changes, so that save
+// goes into backups/ and the server's character is played.
 #include "http.hpp"
 
 #include "dw4/card_store.hpp"

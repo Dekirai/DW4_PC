@@ -1636,6 +1636,60 @@ void own_lost_write_in_a_merged_save() {
     }
 }
 
+// The pending save goes up on this game's own merged save and names an op the server does not know as sent (it stopped before it noted
+// that). The merge needs the id to account for the op's change, so the save does not go again without it: it is kept aside.
+void unknown_op_above_a_merged_save() {
+    const auto start = make_record(62, 10), sent = make_record(62, 11), newer = make_record(62, 12), merged = make_record(62, 20);
+    const auto own = record_digest(sent), next = record_digest(newer);
+    const auto refused = answer(422, R"({"code":"staff_op_unknown","ids":[80]})");
+    const auto play = [&](const char* name, const dw4::game::online::CardCacheState& state, const HttpResponse& entry, bool again) {
+        const OnlineCard card(fresh_folder(name));
+        stage_c::edit_file(card, card_with_record(nullptr, newer, 0, true, 0));
+        card.set_state(state);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(entry, error), std::string(name) + ": enter");
+        const auto held = character_api::parse_character(entry)->record;
+        stage_c::Script wait{http, {{"PUT", refused}}, {}};
+        if (again) {
+            wait.answers.emplace_back("PUT", answer(200, "{\"revision\":6}"));
+            wait.answers.emplace_back("GET", answer(200, character_json(6, newer, 170)));
+        }
+        check(sync.settle(std::ref(wait), error), std::string(name) + ": settled");
+        check(header(wait.asked[0], "If-Match") == "\"5\"" && body_record(wait.asked[0]) == newer && body_staff_ops(wait.asked[0]) == Ids{80},
+              std::string(name) + ": the save goes up with its id");
+        if (again) {
+            check(wait.asked.size() == 3 && body_record(wait.asked[1]) == newer && body_staff_ops(wait.asked[1]).empty() &&
+                      !std::filesystem::exists(card.backups()), std::string(name) + ": nothing to merge, it goes again without the id");
+        } else {
+            check(wait.asked.size() == 1 && http.sent.empty(), std::string(name) + ": it does not go again");
+            bool kept = false;
+            for (const auto& entry_file : std::filesystem::directory_iterator(card.backups()))
+                if (const auto bytes = dw4::save::read_whole_file(entry_file.path()); bytes && record_of_box(*bytes, 0) == newer) kept = true;
+            check(kept && !sync.take_notices().empty(), std::string(name) + ": kept in backups/, and the player is told");
+            check(sync.revision() == 5 && !card.state().pending && card.state().base_digest == record_digest(held) &&
+                      record_of_box(*card.read(), 0) == held, std::string(name) + ": the server's character is played");
+            // The next save starts from that record, so nothing of the merge is missing in it.
+            sync.auto_save(make_record(62, 21), CharacterSync::Why::stage_change);
+            const auto put = http.take().second;
+            check(header(put, "If-Match") == "\"5\"" && base_digest(put) == record_digest(held) && body_staff_ops(put).empty(),
+                  std::string(name) + ": the next save is based on it");
+        }
+        std::filesystem::remove_all(card.folder());
+    };
+    const auto on_merge = answer(200, character_json(5, merged, 160, 0, {}, 5, own));
+    const dw4::game::online::CardCacheState answered{5, 150, true, 0, 62, {}, next, {80}, own};
+    play("unknown_op_answered", answered, on_merge, false);
+    play("unknown_op_lost", {3, 150, true, 0, 62, own, next, {80}, record_digest(start)}, on_merge, false);
+    // Where the server writes the save as it is, it goes again without the id, as before: the revision is the save as this game sent it,
+    // the server stored it changed without a merge, a 0.3.0 server, a 0.3.0 state.
+    play("unknown_op_plain", answered, answer(200, character_json(5, sent, 160, 0, {}, 5, own)), true);
+    play("unknown_op_clamped", answered, answer(200, character_json(5, merged, 160, 0, {}, 5, record_digest(merged))), true);
+    play("unknown_op_old_server", answered, answer(200, character_json(5, merged, 160)), true);
+    play("unknown_op_old_state", {5, 150, true, 0, 62, {}, next, {80}}, on_merge, true);
+}
+
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
@@ -1785,6 +1839,7 @@ int main() {
         own_lost_write_below_a_reward();
         held_record_is_named();
         own_lost_write_in_a_merged_save();
+        unknown_op_above_a_merged_save();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;
