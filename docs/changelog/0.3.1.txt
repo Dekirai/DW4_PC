@@ -1,12 +1,14 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.1
 
-This update is for the game only: the server stays as it is. Online and on LAN you can play with friends who
-still have 0.3.0. Everything new here can be switched off in F1.
+Online protocol 59 and LAN version 50, as in 0.3.0: this update is optional, and the server needs no update for it.
+Online and on LAN you can play with friends who still have 0.3.0. Everything new here is on at first, and each part
+can be switched off in F1.
 
-* Fast travel in the lobby: tap D-pad Down to open a list of the keepers, shops, gates and quest givers of all
-  three areas, and you are there. In local co-op everybody travels along.
-* Online, the list has one more page, Players: it brings you to party members and friends in the lobby. Fast
-  travel is not available in LAN games.
+* Fast travel in the lobby: tap D-pad Down for a list of the keepers, shops, gates and quest givers of all three
+  areas. Choose one and you are there. Places your story has not opened yet are not listed. In local co-op
+  everybody travels along. It is not available in LAN games.
+* Online, the list has one more page, Players: it brings you to friends in your area of the lobby and to party
+  members in all three.
 * See your weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its
   name. In the Device Folder, at the Weapon Slot and its list (also in the Digi-Lab), in the bank, when you sell,
   in the weapon shop and the junk shop, at the Appraisal Keeper, for a weapon upgrade and for what a loot box
