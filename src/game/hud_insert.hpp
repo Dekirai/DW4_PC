@@ -24,10 +24,13 @@ class Engine;
 
 namespace dw4::game {
 
-// One item to insert right after the draw item of `anchor`.
+// One item to insert right after the draw item of `anchor`. A part that must
+// stand while its part of the HUD is hidden names a place of the list itself
+// instead (`anchor` null): before the item with that index, its size: at the end.
 struct HudInsert {
     const engine::Node* anchor{};
     engine::DrawItem item;
+    std::ptrdiff_t at = -1;
 };
 
 // What a part reads: the engine after its step, the list this picture
@@ -51,15 +54,25 @@ inline const engine::DrawItem* drawn_item(const std::vector<engine::DrawItem>& i
 }
 
 // `in` with each insert placed directly after the first item drawn from its
-// anchor node, in the inserts' order; an insert whose anchor is not in `in`
-// is left out. `out` is replaced. Returns the number placed.
+// anchor node (or at its place of the list), in the inserts' order; an insert
+// whose anchor or place is not in `in` is left out. `out` is replaced. Returns
+// the number placed.
 inline std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in, const std::vector<HudInsert>& inserts,
                                         std::vector<engine::DrawItem>& out) {
     out.clear();
     out.reserve(in.size() + inserts.size());
     std::vector<bool> placed(inserts.size(), false);
     std::size_t count = 0;
-    for (const auto& item : in) {
+    const auto place_at = [&](std::size_t index) {
+        for (std::size_t i = 0; i < inserts.size(); ++i) {
+            if (inserts[i].anchor || inserts[i].at != std::ptrdiff_t(index)) continue;
+            out.push_back(inserts[i].item);
+            ++count;
+        }
+    };
+    for (std::size_t index = 0; index < in.size(); ++index) {
+        const auto& item = in[index];
+        place_at(index);
         out.push_back(item);
         if (!item.node) continue;
         for (std::size_t i = 0; i < inserts.size(); ++i) {
@@ -69,6 +82,7 @@ inline std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in,
             ++count;
         }
     }
+    place_at(in.size());
     return count;
 }
 
