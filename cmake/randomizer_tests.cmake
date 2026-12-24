@@ -12,3 +12,8 @@ endif()
 add_executable(dw4_randomizer_loot_tests tests/randomizer_loot_tests.cpp src/engine/randomizer_loot.cpp)
 target_link_libraries(dw4_randomizer_loot_tests PRIVATE dw4_engine)
 add_test(NAME randomizer_loot COMMAND dw4_randomizer_loot_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/randomizer_rules2.txt" "${DW4_TEST_DATA}")
+
+# The options as numbers and the table of their names and texts, which the website reads as a file.
+add_executable(dw4_randomizer_table_tests tests/randomizer_table_tests.cpp src/game/randomizer_table.cpp)
+target_include_directories(dw4_randomizer_table_tests PRIVATE src/game include)
+add_test(NAME randomizer_table COMMAND dw4_randomizer_table_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/randomizer/options.json")
