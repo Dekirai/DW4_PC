@@ -437,6 +437,10 @@ if(BUILD_TESTING)
   target_include_directories(dw4_hud_results_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
   add_test(NAME hud_results COMMAND dw4_hud_results_tests)
+  # What they read of the engine and the online session after a step (src/game/run_step.cpp), against the fake hub.
+  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_link_libraries(dw4_run_step_tests PRIVATE dw4_online)
+  add_test(NAME run_step COMMAND dw4_run_step_tests)
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
