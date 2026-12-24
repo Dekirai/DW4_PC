@@ -401,9 +401,13 @@ void step_once(Engine& engine, const Case& c, Run& r) {
         safe[std::size_t(s)] = engine.staff_safe(s, true);
     }
     engine.step(pads);
+    const auto now = engine.frame();
+    // (Between the step and its traversal, as the session takes it: SEAMLESS.md 6.13.2.)
+    if (r.host && engine.load_end_frame() && now > engine.load_end_frame() && r.raw.size() < c.rebuilds.size() && now >= c.rebuilds[r.raw.size()] &&
+        engine.state_safe())
+        r.raw[now] = engine.save_tick_state();
     if (!engine.held()) engine.traverse_scene();
     (void)engine.take_staff_results();
-    const auto now = engine.frame();
     r.fingerprints[now] = engine.net_fingerprint();
     const bool same_visit = stage == engine.stage_name() && !engine.pending_stage() && engine.load_end_frame() != 0 && engine.load_end_frame() < now;
     auto& track = r.track[now];
@@ -461,9 +465,6 @@ void step_once(Engine& engine, const Case& c, Run& r) {
         r.hashes[now] = engine.tick_state_hash();
         if (now % 90 == 0) r.states[now] = engine.save_tick_state(TickForm::canonical);
     }
-    if (r.host && engine.load_end_frame() && now > engine.load_end_frame() && r.raw.size() < c.rebuilds.size() && now >= c.rebuilds[r.raw.size()] &&
-        engine.state_safe())
-        r.raw[now] = engine.save_tick_state();
     if (!r.load_end) r.load_end = engine.load_end_frame();
 }
 
@@ -537,6 +538,7 @@ Run rebuilt_run(const std::filesystem::path& data, const Case& c, const Run& hos
         throw std::runtime_error(c.name + ": the tick state of " + std::to_string(at) + " in " + e.section() + ": " + e.what());
     }
     check(engine.frame() == at && engine.save_tick_state() == bytes, c.name + ": the rebuilt engine is at " + std::to_string(at));
+    if (!engine.held()) engine.traverse_scene();
     r.start = at;
     const auto slots = engine.get<GameSystem>()->players;
     const auto& then = host.track.at(at);

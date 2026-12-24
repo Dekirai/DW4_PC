@@ -81,6 +81,7 @@ public:
     engine::StoryValues story_values() const override;
     std::optional<engine::DepartureChoice> pending_departure_choice() const override;
 
+    void traverse_scene() override;
     void replay_step(const std::array<PadSample, 4>& pads) override;
     bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) override;
     void set_replay(bool on) override;

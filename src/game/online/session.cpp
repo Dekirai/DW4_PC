@@ -3213,6 +3213,12 @@ void Session::checkpoint_tick(double now) {
     }
     if (!due && !checkpoint_asked_) return;
     if (!engine_.state_safe()) return;
+    // A membership event of an earlier tick that still waits for its step
+    // (6.5: a scene runs, which is state-safe) is this session's, not the
+    // engine's, and a rebuild gets only the events from T on: it would miss
+    // the JOIN or LEAVE for good. The upload waits until it applied; the
+    // hashes, equal on every member, do not.
+    const bool event_waits = std::any_of(events_.begin(), events_.end(), [&](const auto& e) { return e.tick < tick_; });
     if (due && solo) {
         send(w::Type::statehash, w::encode(w::StateHash{inst_, visit_, tick_, 0, *load_end_, w::StateHash::load_end_only}));
         trace("statehash inst=%u visit=%u tick=%u k=%u load end only (solo)", inst_, visit_, tick_, *load_end_);
@@ -3252,12 +3258,12 @@ void Session::checkpoint_tick(double now) {
         trace("statehash inst=%u visit=%u tick=%u hash=%016llx k=%u ms=%.2f", inst_, visit_, tick_, static_cast<unsigned long long>(hash),
               *load_end_, (clock_seconds() - t0) * 1000.0);
         next_statehash_ = (tick_ / config_.checkpoint_period + 1) * config_.checkpoint_period;
-        if (periodic_asked_) {
+        if (periodic_asked_ && !event_waits) {
             periodic_asked_ = false;
             checkpoint_asked_ = true;
         }
     }
-    if (checkpoint_asked_) upload_checkpoint();
+    if (checkpoint_asked_ && !event_waits) upload_checkpoint();
 }
 
 void Session::upload_checkpoint() {
@@ -3307,10 +3313,11 @@ void Session::upload_checkpoint() {
           (clock_seconds() - t0) * 1000.0, check_fp_ticks_.back());
 }
 
-// A join from a checkpoint (6.13.2 steps 1-5): the visit's load snapshot,
+// A join from a checkpoint (6.13.2 steps 1-6): the visit's load snapshot,
 // its load ticks [0, K) (the load end must come exactly at K), the tick
-// state of T, its hash; then the ticks from T as a catch-up. false: the
-// rebuild failed and CHECKPOINT_BAD went out (the classic state follows).
+// state of T, its hash, the traversal its last step still lacks; then the
+// ticks from T as a catch-up. false: the rebuild failed and CHECKPOINT_BAD
+// went out (the classic state follows).
 bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     const double t0 = clock_seconds();
     auto bad = [&](w::CheckpointBadReason reason, const std::string& section) {
@@ -3370,6 +3377,13 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
             return bad(section == "header" ? w::CheckpointBadReason::version : w::CheckpointBadReason::topology, error);
         }
         if (engine_.tick_state_hash() != state.checkpoint_hash) return bad(w::CheckpointBadReason::hash, "hash");
+        // The donor took the state in after_step, before that step's
+        // traversal (simulation, 4.2). Made up here, after the hash and
+        // before the first tick. Left to the host's next picture it was lost
+        // when the ticks from T were here already and the catch-up ran in
+        // this pass: a goblin's attack began one step late, and the rebuilt
+        // joiner parted from its partners 60 ticks after T (scenario M1).
+        engine_.traverse_scene();
     } catch (const std::exception& error) {
         return bad(w::CheckpointBadReason::topology, std::string("throws: ") + error.what());
     }

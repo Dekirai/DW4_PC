@@ -4661,6 +4661,83 @@ void checkpoint_join_ready_at_check_tick() {
     check(world.hub.netfp_mismatches == 0, "no mismatch");
 }
 
+// SEAMLESS.md 6.13.2: a tick state is taken between a step and its traversal,
+// so a joiner makes it up before it replays the ticks from T. It was left to
+// the host's next picture, and a joiner that read its state and those ticks
+// in one pass (its load held it up) replayed them before any picture: a motion
+// that began in that step ran one step late, and the joiner parted from its
+// partners when it ended (scenario M1).
+void checkpoint_join_in_one_pass() {
+    for (const bool stalled : {false, true}) {
+        const std::string name = stalled ? "state and ticks in one pass: " : "state and ticks as they come: ";
+        World world;
+        world.hub.checkpoints = world.hub.checkpoint_joins = true;
+        auto& a = world.add("kim", 1);
+        a.engine.tick_states = true;
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A reaches stag0101 solo");
+        world.run(3);
+        auto& b = world.add("lee", 2);
+        b.engine.tick_states = true;
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        const auto sent = [&] {
+            return std::any_of(world.hub.log_lines.begin(), world.hub.log_lines.end(),
+                               [](const std::string& line) { return line.starts_with("checkpoint state for lee"); });
+        };
+        // (Pass by pass: B stands still from the state's way out on, a quarter of a second.)
+        double stall = 0;
+        const double end = world.now + 20;
+        while (world.now < end && b.session->mode() != Mode::sealed) {
+            world.now += World::kPass;
+            world.hub.tick(world.now);
+            a.frame(world.now, World::kPass);
+            if (stalled && sent() && stall < 0.25) stall += World::kPass;
+            else b.frame(world.now, World::kPass);
+        }
+        check(b.session->mode() == Mode::sealed && b.engine.tick_state_applies == 1, name + "B joins from the checkpoint");
+        world.run(3);
+        check(a.engine.lost_traversals == 0 && b.engine.lost_traversals == 0,
+              name + "every step has its traversal (" + std::to_string(b.engine.lost_traversals) + " lost)");
+        check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared >= 2 && b.engine.restores == 1,
+              name + "no mismatch, no second state (" + std::to_string(world.hub.netfp_mismatches) + ", " + std::to_string(b.engine.restores) + ")");
+    }
+}
+
+// The same place, the other thing the engine's state does not hold: a
+// membership event that waits for a step the instance allows it (6.5; a scene
+// runs) is the session's. A joiner gets the events from T on, so a state taken
+// while one of an earlier tick still waits would lose it: no upload until then.
+void checkpoint_waits_for_a_held_event() {
+    World world;
+    world.hub.checkpoints = world.hub.checkpoint_joins = true;
+    world.hub.co_arrival_hold = 3.0;
+    world.hub.suggested_delay = 6;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    for (auto* c : {&a, &b}) c->engine.tick_states = true;
+    co_arrive(world, a, b);
+    world.run(3);
+    auto& inst = world.hub.instances[a.session->inst()];
+    const auto from = inst.next_seal + 8;
+    // (A's prompt, without a time limit, stands for the scene.)
+    a.input = [from](const fake::Client& c) -> std::uint32_t {
+        return c.session->tick() == from ? fake::kPromptButton : c.session->tick() == from + 90 ? fake::kAnswerButton : 0u;
+    };
+    w::Event intent{w::EventKind::intent};
+    intent.intent_kind = std::uint8_t(w::IntentKind::go_without);
+    inst.events[from + 20].push_back(intent);
+    check(world.run_until(3, [&] { return a.session->tick() > from + 30 && b.session->tick() > from + 30; }), "held event: the scene runs");
+    check(a.engine.intents == 0 && b.engine.intents == 0 && a.engine.state_safe(), "held event: the event waits, the tick is state-safe");
+    const auto uploads = world.hub.uploads.size();
+    world.hub.ask_checkpoint("kim", world.now);
+    world.run(0.3);
+    check(a.engine.intents == 0 && world.hub.uploads.size() == uploads, "held event: no checkpoint while it waits");
+    check(world.run_until(3, [&] { return world.hub.uploads.size() > uploads; }), "held event: the checkpoint follows");
+    check(a.engine.intents == 1 && b.engine.intents == 1 && world.hub.uploads.back().second > from + 90, "held event: after the event");
+    world.run(1);
+    check(world.hub.netfp_mismatches == 0, "held event: equal net fingerprints");
+}
+
 void delay_table(bool print) {
     struct Row {
         double one_way, jitter;
@@ -5252,6 +5329,9 @@ int main(int argc, char** argv) {
         checkpoint_check_tick();
         std::cout << "checkpoint join: READY at the check tick\n";
         checkpoint_join_ready_at_check_tick();
+        std::cout << "checkpoint join: the state and its ticks in one pass, a held event\n";
+        checkpoint_join_in_one_pass();
+        checkpoint_waits_for_a_held_event();
         std::cout << "smooth motion in a group (release 0.2.7)\n";
         present_phase_sealed();
         std::cout << "pacing, lag\n";

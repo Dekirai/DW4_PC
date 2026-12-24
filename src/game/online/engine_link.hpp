@@ -269,6 +269,12 @@ public:
         (void)bytes;
         return "unsupported";
     }
+    // The scene traversal every step has after it, by the host's picture or
+    // between two steps of one pass: it is simulation (4.2). A tick state is
+    // taken in after_step, before the traversal of the last step, so an engine
+    // rebuilt from one makes it up before its next step (6.13.2 step 6). The
+    // default: an engine whose steps need none.
+    virtual void traverse_scene() {}
 };
 
 // Hub and UI stages (2): stagML02, stagML11-14 and every stagIS*. Solo

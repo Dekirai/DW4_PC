@@ -310,12 +310,17 @@ engine::StoryValues GameEngineLink::story_values() const {
     return v;
 }
 
+// (As the host's loop: a held field has no traversal.)
+void GameEngineLink::traverse_scene() {
+    if (auto& engine = e(); !engine.held()) engine.traverse_scene();
+}
+
 void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
     auto& engine = e();
     engine.step(pads);
     // The picture's traversal (it advances simulation clocks) and the music
     // position (the sound rendered and dropped), as a save state replay.
-    if (!engine.held()) engine.traverse_scene();
+    traverse_scene();
     advance_music(engine, replay_samples_);
 }
 
@@ -341,7 +346,7 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
     // The restored load step's picture traversal (it advances simulation
     // clocks), as the members' live load step had it and as every replayed
     // step has it (replay_step; a save state's load_step_drawn).
-    if (!engine.held()) engine.traverse_scene();
+    traverse_scene();
     start_online(own_slot_, 0);
     return true;
 }

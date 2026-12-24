@@ -12,9 +12,13 @@
 //    every net fingerprint must equal the straight run's (a field the
 //    serializer misses keeps the wrong pads' value and shows); a trial whose
 //    window made a node lazily or changed the topology is skipped and counted;
-//  - the rebuild (6.13.2 steps 1-5): a fresh engine restores the visit's
+//  - the rebuild (6.13.2 steps 1-6): a fresh engine restores the visit's
 //    load snapshot, replays the visit's ticks up to the load end, applies the
-//    state of T and runs on with the true pads, equal to the straight run.
+//    state of T, makes up T's traversal and runs on with the true pads, equal
+//    to the straight run. Its states are taken as the session takes them,
+//    after the step and before its traversal, two of them in steps that
+//    started a motion; without that traversal such a rebuild goes another way
+//    (the counter-proof, stag0101).
 // Arguments after the data: a stage, players, steps, trial spacing (one
 // scenario instead of the set), for development; then the own window's
 // frame, a dump range (its state-safe straight states kept and their
@@ -27,6 +31,7 @@
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/tick_state.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
@@ -375,19 +380,52 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// A shown model started a motion in this step: until the traversal evaluates
+// it, every update of the combiner starts it anew (MotionState::fresh).
+bool motion_started(const Engine& engine) {
+    std::vector<const Ram*> rams;
+    engine.get<ActionManager>()->tick_rams(rams);
+    return std::any_of(rams.begin(), rams.end(), [](const Ram* ram) {
+        const auto& action = static_cast<const ActionManager::ActionRam&>(*ram);
+        return action.action_active && action.visible && action.motion.fresh;
+    });
+}
+
+// A state for the rebuild, taken between T's step and its traversal.
+struct Kept {
+    std::uint64_t at{};
+    std::vector<std::uint8_t> bytes;
+    bool motion{}; // motion_started
+};
+
 // The in-place trials on one engine that follows the straight run's pads.
-void run_trials(const std::filesystem::path& data, const Scenario& sc, const Straight& straight, Trials& t,
-                std::vector<std::pair<std::uint64_t, std::vector<std::uint8_t>>>& kept) {
+void run_trials(const std::filesystem::path& data, const Scenario& sc, const Straight& straight, Trials& t, std::vector<Kept>& kept) {
     std::unique_ptr<Engine> holder;
     Engine& engine = start(holder, data, sc);
     std::mt19937 rng(0x5EED);
     std::uint64_t next_trial = 0;
     bool rebuild_from_taken = false;
     int reported = 0;
+    int motions = 0;
+    std::uint64_t next_motion = straight.load_end + 200;
     while (engine.frame() < straight.fingerprints.rbegin()->first) {
         if (straight.joined && engine.frame() == straight.joined) engine.online_join_player(sc.players, joiner_carry(), 0);
-        host_step(engine, sc.pads(engine.frame()));
+        // (host_step, with the session's place for a state: Session::after_step.)
+        const auto true_pads = sc.pads(engine.frame());
+        event_play(engine);
+        engine.step(true_pads);
         const auto frame = engine.frame();
+        std::vector<std::uint8_t> live;
+        if (straight.load_end && frame >= straight.load_end && engine.state_safe()) {
+            const bool motion = motions < 2 && frame >= next_motion && motion_started(engine);
+            if (motion || frame >= next_trial) live = engine.save_tick_state();
+            if (motion) {
+                kept.push_back({frame, live, true});
+                ++motions;
+                next_motion = frame + 500;
+            }
+        }
+        if (!engine.held()) engine.traverse_scene();
         if (!straight.fingerprints.contains(frame)) break;
         if (straight.fingerprints.at(frame) != engine.net_fingerprint()) {
             soft(false, sc.stage + ": the trial engine left the straight run at frame " + std::to_string(frame));
@@ -424,7 +462,8 @@ void run_trials(const std::filesystem::path& data, const Scenario& sc, const Str
         // member's window, its copies come back through the journal).
         // (DW4_TICKSTATE_REBUILDS=all, diagnosis: every state, each rebuild for kRebuildHashSteps steps.)
         const bool extra = sc.rebuild_from && sc.program(frame) >= sc.rebuild_from && !std::exchange(rebuild_from_taken, true);
-        if (t.saved == 1 || (t.saved % 12 == 0 && kept.size() < 6) || extra || (dense_rebuilds() && kept.size() < 80)) kept.push_back({frame, bytes});
+        if (t.saved == 1 || (t.saved % 12 == 0 && kept.size() < 6 + std::size_t(motions)) || extra || (dense_rebuilds() && kept.size() < 80))
+            kept.push_back({frame, std::move(live)});
         // Idempotence: applied into itself, it saves the same bytes.
         t0 = std::chrono::steady_clock::now();
         try {
@@ -506,12 +545,16 @@ void run_trials(const std::filesystem::path& data, const Scenario& sc, const Str
     engine.set_online(OnlineRules{});
 }
 
-// 6.13.2 steps 1-5: a fresh engine from the visit's load snapshot, its load
-// ticks, the state of T applied, then the true pads.
+// 6.13.2 steps 1-6: a fresh engine from the visit's load snapshot, its load
+// ticks, the state of T applied, T's traversal, then the true pads. Without
+// the traversal (`settle` false, the counter-proof) a difference is no
+// failure. True: equal to the straight run to the end.
 constexpr int kRebuildReplaySteps = 20;  // the joiner's catch-up from T (replay mode)
 constexpr int kRebuildHashSteps = 1200; // its STATEHASH compared over two periods
-void run_rebuild(const std::filesystem::path& data, const Scenario& sc, const Straight& straight, std::uint64_t at,
-                 const std::vector<std::uint8_t>& bytes, Trials& t) {
+bool run_rebuild(const std::filesystem::path& data, const Scenario& sc, const Straight& straight, const Kept& state, Trials& t,
+                 bool settle = true) {
+    const auto at = state.at;
+    const auto& bytes = state.bytes;
     Engine engine(data);
     engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
     engine.restore(decode_snapshot(straight.snapshot));
@@ -528,11 +571,12 @@ void run_rebuild(const std::filesystem::path& data, const Scenario& sc, const St
     } catch (const TickStateError& e) {
         soft(false, sc.stage + ": rebuild apply of " + std::to_string(at) + ": " + e.what());
         engine.set_online(OnlineRules{});
-        return;
+        return false;
     }
     soft(engine.frame() == at, sc.stage + ": the rebuilt engine is at T");
     const auto again = engine.save_tick_state();
     soft(again == bytes, sc.stage + ": the rebuild saves T's bytes (" + (again == bytes ? std::string() : first_differing_section(bytes, again)) + ")");
+    if (settle && !engine.held()) engine.traverse_scene();
     // As a joiner: its first steps from T are a catch-up in replay mode, then
     // it plays live; its STATEHASH reports from its join on are compared with
     // the members' (6.13.4). Since protocol 48 it joins about 25 ticks after T,
@@ -548,14 +592,19 @@ void run_rebuild(const std::filesystem::path& data, const Scenario& sc, const St
         ++steps;
         if (!straight.fingerprints.contains(engine.frame())) break;
         if (straight.fingerprints.at(engine.frame()) != engine.net_fingerprint()) {
-            soft(false, sc.stage + ": the rebuild of " + std::to_string(at) + " differs from frame " + std::to_string(engine.frame()));
+            soft(!settle, sc.stage + ": the rebuild of " + std::to_string(at) + " differs from frame " + std::to_string(engine.frame()));
+            if (!settle)
+                std::cout << "  rebuild of " << at << " without its traversal: another net fingerprint " << steps << " steps after T\n";
             engine.set_online(OnlineRules{});
-            return;
+            return false;
         }
         if (const auto h = straight.state_hashes.find(engine.frame());
             !hash_failed && steps <= kRebuildHashSteps && h != straight.state_hashes.end() && engine.state_safe()) {
             ++hashes;
-            if (engine.tick_state_hash() != h->second) {
+            if (engine.tick_state_hash() != h->second && !settle) {
+                hash_failed = true;
+                std::cout << "  rebuild of " << at << " without its traversal: another STATEHASH " << steps << " steps after T\n";
+            } else if (engine.tick_state_hash() != h->second) {
                 hash_failed = true;
                 std::string where;
                 if (const auto kept = straight.states.find(engine.frame()); kept != straight.states.end()) {
@@ -576,9 +625,13 @@ void run_rebuild(const std::filesystem::path& data, const Scenario& sc, const St
             }
         }
     }
-    ++t.rebuilds;
-    std::cout << "  rebuild of " << at << ": equal for " << steps << " steps, " << hashes << " STATEHASH compared\n";
+    if (settle) {
+        ++t.rebuilds;
+        std::cout << "  rebuild of " << at << (state.motion ? " (a motion started)" : "") << ": equal for " << steps << " steps, " << hashes
+                  << " STATEHASH compared\n";
+    }
     engine.set_online(OnlineRules{});
+    return !hash_failed;
 }
 
 // A classic joiner (the catch-up of today, 6.6): the visit's load snapshot
@@ -766,10 +819,16 @@ void run(const std::filesystem::path& data, Scenario sc, bool set) {
     const auto straight = run_straight(data, sc);
     check(straight.load_end != 0, sc.stage + ": the visit reached its load end");
     Trials t;
-    std::vector<std::pair<std::uint64_t, std::vector<std::uint8_t>>> kept;
+    std::vector<Kept> kept;
     if (sc.dump_to) std::cout << "  kept " << straight.states.size() << " straight states for diagnosis" << std::endl;
     run_trials(data, sc, straight, t, kept);
-    for (const auto& [at, bytes] : kept) run_rebuild(data, sc, straight, at, bytes, t);
+    for (const auto& state : kept) run_rebuild(data, sc, straight, state, t);
+    if (set && sc.stage == "stag0101" && sc.event == BonusRates{}) {
+        int lost = 0;
+        for (const auto& state : kept)
+            if (state.motion && !run_rebuild(data, sc, straight, state, t, false)) ++lost;
+        soft(lost > 0, sc.stage + ": without the traversal of T a rebuild goes another way");
+    }
     run_classic(data, sc, straight);
     std::cout << sc.stage << " x" << sc.players << (sc.event != BonusRates{} ? ", an event" : "") << ": load end " << straight.load_end << ", " << t.saved << " states (" << t.idempotent
               << " idempotent), " << t.trials << " trials (" << t.passed << " equal, " << t.skipped << " with a node made), " << t.rebuilds
@@ -780,6 +839,8 @@ void run(const std::filesystem::path& data, Scenario sc, bool set) {
     soft(t.saved > 0, sc.stage + ": states were taken");
     if (!set) return;
     soft(t.saved >= 40, sc.stage + ": most of the run is state-safe (" + std::to_string(t.saved) + " states)");
+    soft(std::count_if(kept.begin(), kept.end(), [](const Kept& state) { return state.motion; }) == 2,
+         sc.stage + ": two rebuilds from a step that started a motion");
     if (sc.menu_at) soft(t.unsafe.contains("window program"), sc.stage + ": the member's own window was open");
 }
 

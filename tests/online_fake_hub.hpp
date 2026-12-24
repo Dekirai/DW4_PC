@@ -260,29 +260,46 @@ public:
     int tick_state_hashes = 0;
     bool state_safe() const override { return tick_states && !pending_; }
     bool load_ended() const override { return tick_states && !pending_ && frame_ >= 10; }
+    // (With what holds a membership event: a state-safe tick is not always a membership-safe one, e.g. in a scene.)
     std::vector<std::uint8_t> save_tick_state(bool canonical) override {
         (void)canonical;
         if (tick_state_throws) throw std::runtime_error("tick state: a node outside the scene cache");
-        return serialize();
+        auto bytes = serialize();
+        bytes.push_back(std::uint8_t(std::int8_t(prompt_owner_)));
+        bytes.push_back(leaving_);
+        return bytes;
     }
     std::uint64_t tick_state_hash() override {
         if (tick_state_throws) throw std::runtime_error("tick state: a node outside the scene cache");
         ++tick_state_hashes;
         return mix(state_, frame_);
     }
+    // The traversal after a step is simulation (Engine::traverse_scene): a step that starts without the last one's goes
+    // another way, as a motion that starts one step late. A tick state is taken between a step and its traversal.
+    bool traversed_ = true;
+    int lost_traversals = 0;
+    void traverse_scene() override { traversed_ = true; }
     int tick_state_applies = 0;
     std::string apply_tick_state(std::span<const std::uint8_t> bytes) override {
-        if (!tick_states) return "unsupported";
+        if (!tick_states || bytes.size() < 2) return "unsupported";
+        const auto held = bytes.last(2);
         try {
-            deserialize(bytes);
+            deserialize(bytes.first(bytes.size() - 2));
         } catch (const w::WireError&) {
             return "header";
         }
+        prompt_owner_ = std::int8_t(held[0]);
+        leaving_ = held[1];
+        traversed_ = false;
         ++tick_state_applies;
         return "";
     }
 
     void step(const std::array<dw4::PadSample, 4>& pads) {
+        if (!std::exchange(traversed_, false)) {
+            ++lost_traversals;
+            state_ = mix(state_, 0xE000);
+        }
         ++frame_;
         if (test_busy > 0) --test_busy;
         apply_staff();
@@ -417,6 +434,7 @@ public:
         ++replayed;
         ++audio_steps; // the music position
         step(pads);
+        traverse_scene();
     }
     bool restore(std::span<const std::uint8_t> bytes, const VisitRules* rules = nullptr) override {
         try {
@@ -429,6 +447,7 @@ public:
             bonus_ = rules->bonus;
             guest_level_ = rules->guest_level;
         }
+        traversed_ = true; // (GameEngineLink::restore makes the load step's)
         pending_.reset();
         barrier_.reset();
         split_.reset();
@@ -678,6 +697,7 @@ struct Client {
         for (int i = 0; i < n; ++i) {
             if (!session->step_ready()) break;
             dw4::PadSample local{true, {0.25f, 0}, {}, input ? input(*this) : 0u};
+            if (i > 0) engine.traverse_scene();
             const auto pads = session->before_step(local, now);
             engine.step(pads);
             session->after_step(now);
@@ -685,6 +705,7 @@ struct Client {
         }
         present = session->present_accumulator(accumulator);
         session->poll(now);
+        engine.traverse_scene(); // (the pass's picture)
     }
 };
 
