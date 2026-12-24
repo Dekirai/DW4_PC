@@ -1,15 +1,14 @@
 # Player guide
 
 Everything about playing Digimon World 4 PC in detail. For a quick start
-(download, first start, the most common questions) see the
-[README](../README.md).
+(download and first start) see the [README](../README.md).
 
 The release's program is `DW4_PC.exe`. A build made from the source code
 calls the same program `dw4_game.exe`; the command lines below use
 `DW4_PC.exe`.
 
 **Android.** Since release 0.2.3 the same game runs on the AYN Thor as an APK
-(installing and updating it: the README's *Android* section). Its files
+([installing and updating it](#android-ayn-thor)). Its files
 (`settings.ini`, `saves/`, `lang/`, `mods/` and the imported disc copy
 `data/dw4.iso`) are in `Android/data/org.dw4pc.game/files`. The *Back* button
 or the touch menu button opens the F1 menu, which on Android is a console
@@ -21,11 +20,12 @@ a memory card or a USB stick), then the boxes go as on the PC.
 Online play, LAN games and the cloud backup work as on the PC, together with
 PCs. An Android test build from before 0.2.3 (signed with a debug key) cannot
 be updated to the release: its owner moves to the release APK once, with a
-backup of the app's folder and an uninstall (the README's *Android* section,
-"Once, if you had a test build"); every later release installs over it.
+backup of the app's folder and an uninstall ("Once, if you had a test build"
+in [Android](#android-ayn-thor)); every later release installs over it.
 
 ## Contents
 
+- [Installing and updating](#installing-and-updating)
 - [Game data](#game-data)
 - [Files next to the program](#files-next-to-the-program)
 - [The F1 menu](#the-f1-menu)
@@ -45,8 +45,87 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [LAN and direct play](#lan-and-direct-play)
 - [Content mods](#content-mods)
 - [Texture packs](#texture-packs)
+- [Troubleshooting](#troubleshooting)
 - [Command line](#command-line)
 - [settings.ini reference](#settingsini-reference)
+
+## Installing and updating
+
+The [README](../README.md#install-and-play) says how to install the game on
+Windows. The game needs no other program: no Visual C++ runtime and no .NET.
+
+**Updates on Windows.** From 0.2.9 the installed game checks the project's
+latest release at startup and downloads a newer one in the background. Quit
+normally to install it, and start the game again to use it. The previous files
+are kept under `.dw4-update/previous-<version>`. If that folder is already
+there, the next update leaves it as it is and uses `previous-<version>-2`,
+`-3` and so on. The game never deletes these folders; you can, once you need
+nothing from them. To switch this off or to check again, open
+**F1 → Settings → Updates**.
+
+0.2.9 and 0.2.10 cannot update while a `previous-` folder with their own
+number is there: they announce the same update at every start. Move that
+folder out of `.dw4-update`, or update by hand once.
+
+**By hand.** Extract the new zip into the same folder and replace the files.
+Whoever is on 0.2.8 or earlier does this once. Your `settings.ini`, `saves\`,
+`mods\` and `data\` (the languages imported from your PS2 disc among it) are
+not in the zip and stay. The zip's `lang\de\game.tsv` (the German fan
+translation) replaces a `game.tsv` of your own there: copy yours elsewhere
+first. When the online server needs a newer version, the game says *Update
+required*.
+
+**Uninstalling.** Back up `saves\`, then delete the folder.
+
+### Android (AYN Thor)
+
+The APK is made for the AYN Thor (Android 13 or newer, 64-bit ARM, OpenGL ES
+3.0). Other Android devices may work but are not supported.
+
+1. Under *Assets* of the release, download
+   `DW4_PC-<version>-android-arm64.apk` onto the Thor (or copy it there from
+   a PC) and open it; Android asks once to allow installing apps from that
+   source (the browser or the file manager). Or from a PC with USB debugging:
+   `adb install DW4_PC-<version>-android-arm64.apk`.
+2. Start *DW4_PC*. The first start asks for the disc image (`.iso`, `.gcm` or
+   `.rvz`; an extracted folder cannot be picked on Android) and copies it into
+   the app's own folder (about 1.4 GB: keep that much free); the image you
+   picked can be deleted afterwards. Saves and `settings.ini` live in
+   `Android/data/org.dw4pc.game/files` of the device's storage.
+3. Play with the Thor's controller; the *Back* button (or a tap on the menu
+   button right of the picture, or in the top right corner) opens the F1 menu.
+
+**Updates.** From 0.2.9 the app checks for updates on startup. Android asks you
+to approve the installation at the title screen. On the first update, allow
+this app to install packages when Android asks. The switch and **Check now**
+are under **General → Updates**.
+
+To update by hand, install the newer APK over the installed one (open it, or
+`adb install -r`). Android keeps the app's data: the disc copy, the saves and
+the settings stay. Never uninstall to update: uninstalling deletes the app's
+folder with the disc copy and the saves.
+
+**Once, if you had a test build** of the Android version (an APK from before
+0.2.3: those were signed with a debug key, so Android refuses to install the
+release over them, and uninstalling deletes the app's folder):
+
+1. Copy the app's folder to a PC: `adb pull
+   /sdcard/Android/data/org.dw4pc.game/files`. That keeps everything: both
+   save slots and the save states (`saves/`), the offline achievements
+   (`saves/profile.dat`; an old `saves/overflow.dat` of the removed Data
+   Overflow mode comes along unused), `settings.ini` and `mods/`. F1 > Saves >
+   *Cloud backup* keeps **slot A only**: without a PC it saves that much, and
+   the rest is lost.
+2. Keep a disc image on the Thor for the new first start (your original
+   image, or the pulled `data/dw4.iso`, copied to `Download/`).
+3. Uninstall the test build and answer *no* when Android asks whether to
+   keep the app's data.
+4. Install the release APK and start it once (it imports the disc again).
+5. Put the files back
+   ([RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
+   section 4; not `lang/de/game.tsv`: 0.2.3 brings the German translation),
+   or download slot A from the cloud backup. Then log in to the online
+   account again: the remembered login does not survive the uninstall.
 
 ## Game data
 
@@ -200,7 +279,7 @@ and its cursor. This leaves your recorder progress untouched.
 **F1 → Settings → Updates** (console menu **General → Updates**) controls
 the automatic check on startup. Windows applies a verified update when you
 quit normally. On Android, return to the title screen to confirm installation.
-See the README for manual updates.
+For updates by hand see [Installing and updating](#installing-and-updating).
 
 ## Display and graphics
 
@@ -1889,6 +1968,40 @@ older packs still match.
 Textures dumped or packs made from the game are game-derived: keep them on
 your machine and do not share them. Tools that build a whole pack from your
 own copy are described in [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#texture-pack-tools).
+
+## Troubleshooting
+
+**"This disc is ..., not Digimon World 4 USA" or "not a GameCube disc image".**
+Only the USA disc (`GDJEB2`, revision 0) works. See [Game data](#game-data) for
+the formats the game reads and how Dolphin converts the others.
+
+**"This is not a GameCube disc image the runtime can read" after you moved or
+deleted your disc image.** The game remembers the path from the first start.
+Correct `path=` under `[data]` in `settings.ini` next to the program, or delete
+that line: the game then asks for the game data again. The same happens after
+moving an extracted folder. With an `.rvz` the game uses the converted
+`data\<name>.iso`, so do not delete that file.
+
+**"Windows protected your PC", or an antivirus program blocks DW4_PC.exe.** The
+program is not code-signed, so Windows does not know it yet. Choose *More
+info* > *Run anyway*. Download the game only from the
+[Releases page](https://github.com/Dekirai/DW4_PC/releases); if your antivirus
+program still quarantines that file,
+[report it](../README.md#reporting-problems).
+
+**The game does not start: an error box about OpenGL or the window.** The game
+needs OpenGL 3.3: install the current driver for your graphics card.
+
+**A controller does nothing.** F1 > *Controls* lists the controllers the game
+sees and says what is wrong. The steps for each controller are in
+[Controllers and button pictures](#controllers-and-button-pictures).
+
+**Online: "does not answer", "maintenance", "Update required", "cannot play
+online".** See [Requirements and messages](#requirements-and-messages).
+
+**How to reset all settings.** Close the game and delete `settings.ini` next to
+the program. The next start uses the defaults and asks for the game data again;
+your saves stay.
 
 ## Command line
 

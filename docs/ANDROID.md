@@ -89,8 +89,8 @@ first published release with the APK: `DW4_PC-0.2.3-android-arm64.apk`, the
 game 0.48.0, versionCode 480000, arm64-v8a, online protocol 52 and LAN
 protocol 45, signed with the same release key as the 0.2.2 draft. The
 owner's Thor, which has debug test builds, changes to it once with a backup
-and an uninstall (RELEASE.md section 4, README's *Android* section: "Once, if
-you had a test build"); every later release installs over it as an update.
+and an uninstall (RELEASE.md section 4, PLAYER_GUIDE's *Android* section:
+"Once, if you had a test build"); every later release installs over it as an update.
 
 **Release 0.2.4** (round int-024: the own
 windows' sounds online, docs/ROUND_FIX_OWS_NOTES.md) is the first update of
