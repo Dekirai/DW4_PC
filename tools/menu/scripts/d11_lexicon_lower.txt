@@ -1,0 +1,37 @@
+# D11: the Digimon Lexicon on the lower screen's Menu panel (DW4_MENU_LOWER=1, 1240x1080 at 231 %,
+# DW4_MENU_PAGE=lexicon, input/lexicon_profile.txt): the narrow list and entry, by the pad and by touch.
+wait 3
+expect open
+expect page lexicon
+waitms 500
+shot d11_00_list
+pad down
+pad a
+expect page lexicon/kind.02
+# (The first place does not show beside the figure: the figure takes the cursor.)
+expect focus lexicon.card
+waitms 1500
+shot d11_01_entry
+pad down
+expect focus lexicon.place.3
+pad r1
+expect page lexicon/kind.03
+expect focus lexicon.card
+key end
+expect focus lexicon.step
+waitms 300
+shot d11_02_end
+pad b
+expect page lexicon
+expect focus lexicon.kind.03
+key home
+pad x
+waitms 300
+expect focus lexicon.kind.01
+expect value lexicon.kind.06 Kokatorimon
+shot d11_03_name
+# ---- by touch: a row, Back
+tap 350 180
+expect page lexicon/kind.01
+tap 60 66
+expect page lexicon

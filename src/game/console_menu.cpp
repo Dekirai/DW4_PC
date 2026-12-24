@@ -1,6 +1,7 @@
 #include "console_internal.hpp"
 #include "chat_draw.hpp"
 
+#include "f1_lexicon.hpp"
 #include "host_view.hpp"
 #include "pad_family.hpp"
 
@@ -85,7 +86,8 @@ NavRow Row::nav() const {
     NavRow r;
     r.id = id;
     r.kind = kind;
-    r.focusable = kind != RowKind::section && kind != RowKind::progress && (kind != RowKind::info || !more.empty());
+    r.focusable = kind != RowKind::section && kind != RowKind::progress && (kind != RowKind::info || !more.empty()) &&
+                  (kind != RowKind::portrait || focus_portrait);
     r.cells = int(cells.size());
     r.second = kind == RowKind::binding || bool(second_run);
     r.own_back = bool(on_back);
@@ -111,6 +113,7 @@ const ImU32 kValue = rgba(0.55f, 0.80f, 1.0f);
 const ImU32 kDim = rgba(0.60f, 0.64f, 0.71f);
 const ImU32 kWarn = rgba(1.0f, 0.75f, 0.4f);
 const ImU32 kError = rgba(1.0f, 0.45f, 0.40f);
+const ImU32 kCrown = rgba(0.96f, 0.80f, 0.36f);
 const ImU32 kOk = rgba(0.49f, 0.85f, 0.57f);
 const ImU32 kHair = rgba(1, 1, 1, 0.25f);
 const ImU32 kButton = rgba(0.12f, 0.14f, 0.18f);
@@ -302,12 +305,15 @@ Row* find_row(State& st, const std::string& id) {
 
 void rebuild(State& st, HostView& view) {
     st.nav.set_categories(category_roots(st));
+    st.page.step = nullptr;
     build_page(st, view, st.page);
     if (!st.page.valid) {
         st.nav.page_invalid();
         menu_log("menu: page " + st.nav.path() + " (the page went)");
+        st.page.step = nullptr;
         build_page(st, view, st.page);
     }
+    st.nav.page_steps = bool(st.page.step);
     st.nav_rows.clear();
     for (const auto& r : st.page.rows) st.nav_rows.push_back(r.nav());
 }
@@ -491,7 +497,7 @@ void activate(State& st, HostView& view, Row& row) {
     case RowKind::entry: run_confirmed(st, row, row.confirm, row.run); break;
     case RowKind::link:
         if (!row.target.empty()) {
-            st.nav.open_page(row.target);
+            st.nav.open_page(row.target, row.from_top);
             st.buttons.latch();
             log_page(st);
         }
@@ -532,7 +538,8 @@ void activate(State& st, HostView& view, Row& row) {
         }
         break;
     case RowKind::section:
-    case RowKind::progress: break;
+    case RowKind::progress:
+    case RowKind::portrait: break;
     }
     (void)view;
 }
@@ -679,6 +686,7 @@ void ConsoleMenu::opened(HostView& view, const std::string& tab, const std::stri
     else if (tab == "Online") target = "online";
     else if (tab == "Cheats") target = "cheats";
     else if (tab == "Achievements") target = "achievements";
+    else if (tab == "Lexicon") target = "lexicon";
     else if (tab == "Debug") target = st.developer ? "developer" : "general";
     std::string row;
     if (section == "Graphics") target = "graphics";
@@ -912,6 +920,9 @@ void ConsoleMenu::update(HostView& view, const ConsoleInput& input) {
             log_page(st);
             st.reveal = true;
             break;
+        case Cmd::page_step:
+            if (const auto step = st.page.step) step(c.dir);
+            break;
         case Cmd::row_back:
             if (row && row->on_back) row->on_back();
             break;
@@ -970,7 +981,13 @@ struct RowGeom {
     bool value_below = false;  // the value zone on a line of its own
     float value_w = 0;         // the value zone's width
     float label_h = 0, desc_h = 0, extra_h = 0, locked_h = 0, badge_h = 0, value_h = 0;
+    float indent = 0;          // the picture's room before the label
+    bool note_below = false;   // the label's note on a line of its own
+    float note_h = 0;          // ... its height
 };
+
+// A note that stands on a line of its own, without the dash that joins it to the words before it.
+std::string note_alone(const std::string& note) { return note.rfind(" - ", 0) == 0 ? note.substr(3) : note; }
 
 bool has_value_zone(const Row& r) {
     return r.kind == RowKind::toggle || r.kind == RowKind::choice || r.kind == RowKind::stepper || text_row(r.kind) || r.kind == RowKind::cells ||
@@ -980,13 +997,66 @@ bool has_value_zone(const Row& r) {
 // The room a row's page draws in itself (Row::side), never more than two thirds.
 float side_width(const Ink& ink, const Row& r, float inner) { return r.side ? std::min(ink.u(r.side_width + 8), inner * 0.66f) : 0.0f; }
 
+// The Lexicon's entry (a portrait row, px from the row's upper left corner).
+// A wide list has the figure at the left and everything else beside it; a
+// narrower one (the lower screen) puts the values below both; an upright
+// phone's stands above all of it. Where the row takes the focus the figure
+// keeps clear of its frame.
+struct PortraitGeom {
+    float fx = 0, fy = 0, fw = 0, fh = 0; // the figure
+    float tx = 0, ty = 0, tw = 0;         // the name, the type, the text
+    float vx = 0, vy = 0, vw = 0;         // the rule and the values below it
+    float name_h = 0, type_h = 0, text_h = 0;
+    float h = 0;
+};
+constexpr float kFactHeight = 26.0f;
+bool fact_wraps(const Ink& ink, const LexiconFact& fact, float w) {
+    return ink.size(16, fact.label).x + ink.u(12) + ink.size(16, fact.value).x > w;
+}
+PortraitGeom portrait(const Ink& ink, const Row& r, float w) {
+    PortraitGeom g;
+    const float right = w - ink.u(6 + 14), gap = ink.u(16), top = ink.u(r.focus_portrait ? 9 : 2);
+    const bool wide = w >= ink.u(480), slim = w < ink.u(300);
+    g.fw = wide ? ink.u(195) : slim ? std::min(right, ink.u(150)) : 0.36f * w;
+    g.fh = g.fw * 217.0f / 195.0f;
+    g.fx = slim ? (right - g.fw) * 0.5f : r.focus_portrait ? ink.u(14) : 0;
+    g.fy = top;
+    g.tx = slim ? ink.u(14) : g.fx + g.fw + gap;
+    g.ty = slim ? g.fy + g.fh + ink.u(8) : top;
+    g.tw = std::max(right - g.tx, ink.u(60));
+    g.name_h = ink.size(22, r.label, g.tw).y;
+    g.type_h = r.value.empty() ? 0 : ink.u(3) + ink.size(16, r.value, g.tw).y;
+    g.text_h = r.desc.empty() ? 0 : ink.u(5) + ink.size(16, r.desc, g.tw).y;
+    const float text_end = g.ty + g.name_h + g.type_h + g.text_h;
+    g.vx = wide ? g.tx : ink.u(14);
+    g.vw = std::max(right - g.vx, ink.u(60));
+    g.vy = (wide || slim ? text_end : std::max(text_end, g.fy + g.fh)) + ink.u(10);
+    float end = g.vy + ink.u(4);
+    for (const auto& fact : r.facts) end += ink.u(kFactHeight) + (fact_wraps(ink, fact, g.vw) ? ink.u(20) : 0);
+    g.h = std::max(end, g.fy + g.fh) + ink.u(7);
+    return g;
+}
+
 RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
     RowGeom g;
     const float pad = ink.u(14);
     const float inner = w - pad * 2 - ink.u(6);
     switch (r.kind) {
     case RowKind::section: g.h = ink.u(30); return g;
+    case RowKind::portrait: g.h = portrait(ink, r, w).h; return g;
     case RowKind::info: {
+        if (!r.button.empty()) {
+            // (The button as high as the row: a finger's 48 u.)
+            g.value_w = ink.size(15, r.button).x + ink.u(24);
+            g.label_w = inner - g.value_w - ink.u(12);
+            g.label_h = ink.size(16, r.label, g.label_w).y;
+            if (!r.note.empty()) {
+                g.note_below = ink.size(16, r.label + r.note).x > g.label_w;
+                if (g.note_below) g.note_h = ink.u(2) + ink.size(16, note_alone(r.note), g.label_w).y;
+            }
+            g.h = std::max(ink.u(48), g.label_h + g.note_h + ink.u(12));
+            return g;
+        }
         if (!r.more.empty()) {
             g.label_w = inner - ink.u(70);
             g.label_h = ink.size(19, r.label, g.label_w).y;
@@ -1028,24 +1098,33 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             g.value_w = inner;
         }
     } else {
-        g.label_w = inner - (r.kind == RowKind::link ? ink.u(28) : 0) - side_width(ink, r, inner);
+        if (!r.tile.empty()) g.indent = ink.u(50 + 12);
+        const bool block = r.right_value && r.progress < 0 && !r.right.empty(); // (a value at the right instead of a chevron)
+        g.label_w = inner - g.indent - (r.kind == RowKind::link && !block ? ink.u(28) : 0) - side_width(ink, r, inner);
+        if (block)
+            g.label_w -= std::min(std::max(ink.size(r.unit.empty() ? 15 : 19, r.right).x, ink.size(13, r.unit).x) + ink.u(12), inner * 0.55f);
         // (An entry's right side: the bar's 110 u, or its words where they are
-        // wider: "750,000 / 1,000,000"; never more than half of the row.)
-        if (r.kind == RowKind::entry && (!r.right.empty() || r.progress >= 0))
-            g.label_w -= std::clamp(ink.size(r.progress >= 0 ? 13 : 15, r.right).x + ink.u(10), ink.u(120), std::max(ink.u(120), inner * 0.5f));
+        // wider: "750,000 / 1,000,000"; never more than half of the row.
+        // A kind nobody met: the two words alone, for an upright phone.)
+        if (r.kind == RowKind::entry && !block && (!r.right.empty() || r.progress >= 0))
+            g.label_w -= std::clamp(ink.size(r.progress >= 0 ? 13 : 15, r.right).x + ink.u(10), r.unknown ? 0.0f : ink.u(120), std::max(ink.u(120), inner * 0.5f));
     }
     g.label_h = r.chat_text.empty() ? ink.size(19, r.label, g.label_w).y
                                     : ChatInk{ink.font, ink.u(19)}.block(r.chat_text, g.label_w);
+    if (!r.note.empty()) {
+        g.note_below = ink.size(19, r.label).x + ink.u(12) + ink.size(15, r.note).x > g.label_w;
+        if (g.note_below) g.note_h = ink.u(3) + ink.size(15, r.note, g.label_w).y;
+    }
     if (!r.desc.empty()) g.desc_h = ink.u(3) + ink.size(15, r.desc, g.label_w).y;
     for (const auto& line : r.extra) g.extra_h += ink.u(3) + ink.size(15, line.text, g.label_w).y;
     if (!r.locked.empty()) g.locked_h = ink.u(3) + ink.size(15, r.locked, g.label_w).y;
     if (!r.badge.empty()) g.badge_h = ink.u(6 + 20);
-    float content = g.label_h + g.desc_h + g.extra_h + g.locked_h + g.badge_h;
+    float content = g.label_h + g.note_h + g.desc_h + g.extra_h + g.locked_h + g.badge_h;
     if (g.value_below) {
         g.value_h = r.kind == RowKind::toggle ? ink.u(30) : ink.u(48);
         content += ink.u(8) + g.value_h;
     }
-    g.h = std::max(ink.u(52), content + ink.u(20));
+    g.h = std::max(ink.u(r.tile.empty() ? 52.0f : 58.0f), content + ink.u(r.tile.empty() ? 20.0f : 14.0f));
     return g;
 }
 
@@ -1293,7 +1372,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         const float sx0 = a0.x, sx1 = a0.x + sw;
         ink.dl->AddRectFilled(ImVec2(sx0, by0), ImVec2(sx1, by1), kSidebar, U(8));
         tp.hits.push_back({Hit::sidebar_area, sx0, by0, sx1, by1});
-        const float eh = std::clamp((by1 - by0) / float(std::max<std::size_t>(roots.size(), 1)), U(40), U(52));
+        const float eh = std::clamp((by1 - by0) / float(std::max<std::size_t>(roots.size(), 1)), U(39), U(52));
         const float total = eh * float(roots.size());
         // (Its drag scrolls in the touch part below; what the finger moved
         // as it let go, here: the gesture's u to px.) The chosen category in
@@ -1348,6 +1427,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
     layout.valid = true;
     layout.view = view_h / ink.scale;
     layout.content = content / ink.scale;
+    layout.width = lw / ink.scale;
     layout.rows.clear();
     {
         float y = 0;
@@ -1389,6 +1469,10 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             } else {
                 scroll = target;
             }
+        } else {
+            // (It shows where the list stands now, perhaps another page's or
+            // order's: a way still going there is over.)
+            st.ease_start = -1;
         }
     } else if (st.reveal && st.nav.focus < 0) {
         st.reveal = false;
@@ -1430,7 +1514,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         const bool locked = !r.locked.empty();
         const float alpha = locked ? 0.45f : r.dimmed ? 0.75f : 1.0f;
         // Background, focus, press.
-        if (r.kind != RowKind::section && r.kind != RowKind::info && r.kind != RowKind::progress)
+        if (r.kind != RowKind::section && r.kind != RowKind::info && r.kind != RowKind::progress && r.kind != RowKind::portrait)
             ink.dl->AddLine(ImVec2(x0 + pad, y1 - 0.5f), ImVec2(x1 - pad, y1 - 0.5f), rgba(1, 1, 1, 0.06f));
         if (r.highlight) ink.dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), rgba(1.0f, 0.85f, 0.35f, 0.08f), U(6));
         if (focused) {
@@ -1455,7 +1539,55 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             else ink.dl->AddLine(ImVec2(tx + ts.x + U(10), y1 - U(8) - ts.y * 0.5f), ImVec2(x1 - pad, y1 - U(8) - ts.y * 0.5f), kHair, 1.0f);
             continue;
         }
+        case RowKind::portrait: {
+            const PortraitGeom p = portrait(ink, r, lw);
+            LexiconFigure figure;
+            figure.x0 = x0 + p.fx, figure.y0 = y0 + p.fy;
+            figure.x1 = figure.x0 + p.fw, figure.y1 = figure.y0 + p.fh;
+            figure.rounding = U(6), figure.letter_size = U(72), figure.letter = r.tile, figure.frame = true;
+            if (r.picture) figure.picture = r.picture(int(p.fw), int(p.fh));
+            draw_lexicon_figure(*ink.dl, ink.font, figure);
+            float ty = y0 + p.ty;
+            ink.text(22, x0 + p.tx, ty, kText, r.label, p.tw);
+            ty += p.name_h;
+            if (!r.value.empty()) ink.text(16, x0 + p.tx, ty + U(3), kValue, r.value, p.tw);
+            ty += p.type_h;
+            if (!r.desc.empty()) ink.text(16, x0 + p.tx, ty + U(5), kDim, r.desc, p.tw);
+            const float vx0 = x0 + p.vx, vx1 = vx0 + p.vw;
+            float vy = y0 + p.vy;
+            ink.dl->AddLine(ImVec2(vx0, vy), ImVec2(vx1, vy), rgba(1, 1, 1, 0.12f), 1.0f);
+            vy += U(4);
+            for (const auto& fact : r.facts) {
+                const ImU32 col = fact.look == LexiconFact::Look::count ? kValue : fact.look == LexiconFact::Look::crown ? kCrown : kText;
+                const float line = U(kFactHeight);
+                ink.text(16, vx0, vy + (line - ink.size(16, fact.label).y) * 0.5f, kDim, fact.label);
+                if (fact_wraps(ink, fact, p.vw)) vy += U(20);
+                const std::string value = fit_text(ink, 16, fact.value, p.vw);
+                const ImVec2 vs = ink.size(16, value);
+                ink.text(16, vx1 - vs.x, vy + (line - vs.y) * 0.5f, col, value);
+                vy += line;
+            }
+            if (r.focus_portrait) tp.hits.push_back({Hit::row, x0, std::max(y0, by0), x1, std::min(y1, by1), int(i)});
+            continue;
+        }
         case RowKind::info: {
+            if (!r.button.empty()) {
+                const float ty = y0 + (g.h - g.label_h - g.note_h) * 0.5f;
+                ink.text(16, tx, ty, tone_colour(r.tone), r.label, g.label_w);
+                if (!r.note.empty()) {
+                    if (g.note_below) ink.text(16, tx, ty + g.label_h + U(2), kDim, note_alone(r.note), g.label_w);
+                    else ink.text(16, tx + ink.size(16, r.label).x, ty, kDim, r.note);
+                }
+                const float bx1 = x1 - pad, bx0 = bx1 - g.value_w, bcy = (y0 + y1) * 0.5f;
+                ink.dl->AddRectFilled(ImVec2(bx0, bcy - U(14)), ImVec2(bx1, bcy + U(14)), kButton, U(14));
+                if (tp.has_press && tp.pressed.index == int(i) && tp.pressed.kind == Hit::row_button && tp.active && tp.active->pressed_shown(now))
+                    ink.dl->AddRectFilled(ImVec2(bx0, bcy - U(14)), ImVec2(bx1, bcy + U(14)), kPressed, U(14));
+                const ImVec2 ws = ink.size(15, r.button);
+                ink.text(15, bx0 + U(12), bcy - ws.y * 0.5f, kValue, r.button);
+                if (const float hit0 = std::max(y0, by0), hit1 = std::min(y1, by1); hit1 > hit0)
+                    tp.hits.push_back({Hit::row_button, bx0 - U(6), hit0, x1, hit1, int(i)});
+                continue;
+            }
             if (!r.more.empty()) {
                 const ImVec2 ls = ink.size(19, r.label, g.label_w);
                 ink.text(19, tx, y0 + U(10), kText, r.label, g.label_w);
@@ -1522,36 +1654,57 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         default: break;
         }
         // Label, description, coloured lines, the lock's reason, the badge.
-        const ImU32 label_col = faded(r.destructive ? kError : kText, alpha);
-        float cy = y0 + U(10);
+        const ImU32 label_col = faded(r.destructive ? kError : r.unknown ? kDim : kText, alpha);
+        const float block_top = y0 + (g.h - (g.label_h + g.note_h + g.desc_h + g.extra_h + g.locked_h + g.badge_h)) * 0.5f;
+        float cy = r.tile.empty() && !r.right_value ? y0 + U(10) : block_top;
+        const float lx = tx + g.indent;
+        if (!r.tile.empty()) {
+            LexiconFigure tile;
+            tile.x0 = tx, tile.y0 = (y0 + y1) * 0.5f - U(25);
+            tile.x1 = tile.x0 + U(50), tile.y1 = tile.y0 + U(50);
+            tile.rounding = U(6), tile.letter_size = U(25), tile.letter = r.tile;
+            tile.known = !r.unknown, tile.alpha = alpha;
+            if (r.picture) tile.picture = r.picture(int(U(50)), int(U(50)));
+            draw_lexicon_figure(*ink.dl, ink.font, tile);
+        }
         if (!g.value_below && has_value_zone(r)) {
             const float block = g.label_h + g.desc_h + g.extra_h + g.locked_h + g.badge_h;
             cy = y0 + std::max(U(10), (g.h - block) * 0.5f);
         }
-        if (r.chat_text.empty()) ink.text(19, tx, cy, label_col, r.label, g.label_w);
-        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {tx, cy}, label_col);
+        if (r.chat_text.empty()) ink.text(19, lx, cy, label_col, r.label, g.label_w);
+        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {lx, cy}, label_col);
         float ly = cy + g.label_h;
+        if (!r.note.empty()) {
+            if (g.note_below) {
+                ink.text(15, lx, ly + U(3), faded(kDim, alpha), r.note, g.label_w);
+                ly += g.note_h;
+            } else {
+                // (On the label's own baseline.)
+                const ImVec2 ls = ink.size(19, r.label), ns = ink.size(15, r.note);
+                ink.text(15, lx + ls.x + U(12), cy + (ls.y - ns.y) * 0.75f, faded(kDim, alpha), r.note);
+            }
+        }
         if (!r.desc.empty()) {
             ly += U(3);
-            ink.text(15, tx, ly, faded(kDim, alpha), r.desc, g.label_w);
+            ink.text(15, lx, ly, faded(kDim, alpha), r.desc, g.label_w);
             ly += g.desc_h - U(3);
         }
         for (const auto& line : r.extra) {
             ly += U(3);
-            ink.text(15, tx, ly, faded(tone_colour(line.tone), alpha), line.text, g.label_w);
+            ink.text(15, lx, ly, faded(tone_colour(line.tone), alpha), line.text, g.label_w);
             ly += ink.size(15, line.text, g.label_w).y;
         }
         if (locked) {
             ly += U(3);
             const bool blinking = st.blink_row == r.id && now < st.blink_until && std::fmod(now * 6.0, 1.0) < 0.5;
-            ink.text(15, tx, ly, blinking ? kText : kWarn, r.locked, g.label_w);
+            ink.text(15, lx, ly, blinking ? kText : kWarn, r.locked, g.label_w);
             ly += g.locked_h - U(3);
         }
         if (!r.badge.empty()) {
             ly += U(6);
             const ImVec2 bs = ink.size(13, r.badge);
-            ink.dl->AddRect(ImVec2(tx, ly), ImVec2(tx + bs.x + U(16), ly + U(20)), faded(kDim, alpha), U(10), 0, U(1));
-            ink.text(13, tx + U(8), ly + (U(20) - bs.y) * 0.5f, faded(kDim, alpha), r.badge);
+            ink.dl->AddRect(ImVec2(lx, ly), ImVec2(lx + bs.x + U(16), ly + U(20)), faded(kDim, alpha), U(10), 0, U(1));
+            ink.text(13, lx + U(8), ly + (U(20) - bs.y) * 0.5f, faded(kDim, alpha), r.badge);
         }
         // The value zone / the link's chevron / the entry's right side.
         if (has_value_zone(r)) {
@@ -1567,6 +1720,19 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 vy1 = y1;
             }
             draw_value(st, view, ink, r, vx0, vy0, vx1, vy1, focused, int(i), tp, alpha, by0, by1);
+        } else if (r.right_value && r.progress < 0 && !r.right.empty()) {
+            // (The Lexicon's number with its small word, or a place's difficulties.)
+            const float room = (x1 - pad) - (lx + g.label_w) - U(4);
+            const std::string value = fit_text(ink, r.unit.empty() ? 15 : 19, r.right, room);
+            const ImVec2 rs = ink.size(r.unit.empty() ? 15 : 19, value);
+            if (r.unit.empty()) {
+                ink.text(15, x1 - pad - rs.x, (y0 + y1 - rs.y) * 0.5f, faded(kValue, alpha), value);
+            } else {
+                const ImVec2 us = ink.size(13, r.unit);
+                const float vy = (y0 + y1 - rs.y - us.y - U(3)) * 0.5f;
+                ink.text(19, x1 - pad - rs.x, vy, faded(kValue, alpha), value);
+                ink.text(13, x1 - pad - us.x, vy + rs.y + U(3), faded(kDim, alpha), r.unit);
+            }
         } else if (r.kind == RowKind::link) {
             ink.chevron(x1 - pad - U(8), (y0 + y1) * 0.5f, U(18), true, faded(kText, alpha), U(2.5f));
             draw_side(x1 - pad - U(28));
@@ -1581,7 +1747,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 }
             } else if (!r.right.empty()) {
                 const ImVec2 rs = ink.size(15, r.right);
-                ink.text(15, x1 - pad - rs.x, y0 + U(12), tone_colour(r.right_tone), r.right);
+                ink.text(15, x1 - pad - rs.x, r.tile.empty() ? y0 + U(12) : (y0 + y1 - rs.y) * 0.5f, tone_colour(r.right_tone), r.right);
             }
         }
         tp.hits.push_back({Hit::row, x0, std::max(y0, by0), x1, std::min(y1, by1), int(i)});
@@ -1654,7 +1820,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             }
             if (row->on_back) left.back() = {faces(ConsoleGlyph::back), row->back_hint.empty() ? std::string("Close") : row->back_hint};
             // (CH4: Write's X, the quick phrases.)
-            if (row->second_run) left.insert(left.end() - 1, {faces(ConsoleGlyph::del), "Quick phrases"});
+            if (row->second_run) left.insert(left.end() - 1, {faces(ConsoleGlyph::del), row->second_hint});
+            if (row->no_ok) left.erase(left.begin());
             // (Graphics and Display on the top screen: Y held shows the game.)
             const std::string& root = st.nav.stack().empty() ? std::string() : st.nav.stack().front();
             if (place == ConsolePlace::top && (root == "graphics" || root == "display") && value_row(row->kind))
@@ -1664,7 +1831,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         if (modal == ModalKind::none) {
             auto both = faces(ConsoleGlyph::prev);
             for (const auto& f : faces(ConsoleGlyph::next)) both.push_back(f);
-            right.push_back({both, "Category"});
+            right.push_back({both, st.page.step && st.nav.area == Area::list ? "Previous / next" : "Category"});
         }
         if (modal != ModalKind::capture) right.push_back({faces(ConsoleGlyph::close), "Close"});
         const float hy = a1.y - hint_h, hcy = hy + hint_h * 0.5f, glyph = U(26), gap = U(16);
@@ -2038,7 +2205,16 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                     st.nav.area = Area::list;
                     break;
                 case Hit::back:
+                    // (After Next and Previous another row of the list than the tapped one.)
+                    if (st.page.step) st.reveal = true;
                     if (st.nav.pop_page()) log_page(st);
+                    break;
+                case Hit::row_button:
+                    if (row && row->button_run) {
+                        // (A copy: the page is built again before the next one.)
+                        const auto run = row->button_run;
+                        run();
+                    }
                     break;
                 case Hit::close: request_close(st, "Close"); break;
                 case Hit::picker_entry:

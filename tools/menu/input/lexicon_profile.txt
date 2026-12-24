@@ -1,0 +1,24 @@
+DW4PROFILE 1
+stat lex.kills.01 412
+stat lex.crowned.01 3
+stat lex.first.01 1798113600
+stat lex.at.01.n 22
+stat lex.at.01.h 2
+stat lex.at.01.v 512
+stat lex.kills.02 268
+stat lex.first.02 1798113600
+stat lex.at.02.n 104
+stat lex.kills.03 96
+stat lex.crowned.03 1
+stat lex.first.03 1798113600
+stat lex.at.03.n 68
+stat lex.kills.04 143
+stat lex.first.04 1798113600
+stat lex.at.04.n 32
+stat lex.kills.06 57
+stat lex.first.06 1798113600
+stat lex.at.06.n 16
+stat lex.kills.10 88
+stat lex.first.10 1798113600
+stat lex.at.10.n 8192
+end

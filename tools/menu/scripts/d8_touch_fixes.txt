@@ -8,11 +8,11 @@ expect page general
 pad down
 wait 2
 shot d8_00_pad_mode
-# Achievements' entry at the 231 % layout (the sidebar: 62..419 u, 8 entries of 44.6 u)
-tap 100 352
+# Achievements' entry at the 231 % layout (the sidebar: 62..419 u, 9 entries of 39.7 u)
+tap 100 320
 expect page achievements
 shot d8_01_first_tap
-tap 100 129
+tap 100 122
 expect page general
 shot d8_02_general_touch
 # ---- the value zone stays put: Language's right arrow (780 u, 123 u) to Deutsch, then its left arrow (270 u) back

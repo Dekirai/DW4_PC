@@ -116,9 +116,17 @@ void NavCore::show_page_memo() {
     scroll = m.scroll;
 }
 
-void NavCore::open_page(const std::string& id) {
+void NavCore::open_page(const std::string& id, bool fresh) {
     remember();
     stack_.push_back(id);
+    if (fresh) memo_.erase(path());
+    show_page_memo();
+}
+
+void NavCore::replace_page(const std::string& id) {
+    if (stack_.size() <= 1) return;
+    stack_.back() = id;
+    memo_.erase(path());
     show_page_memo();
 }
 
@@ -312,7 +320,9 @@ std::vector<Command> NavCore::step(Buttons& b, double now, const std::vector<Nav
         return out;
     }
     if (b.fresh(Button::l1) || b.fresh(Button::r1)) {
-        category_step(b.fresh(Button::l1) ? -1 : 1);
+        const int dir = b.fresh(Button::l1) ? -1 : 1;
+        if (page_steps) out.push_back({Cmd::page_step, dir});
+        else category_step(dir);
         area = Area::list;
         b.latch();
         return out;

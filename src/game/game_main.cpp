@@ -57,6 +57,8 @@
 #include "lexicon.hpp"
 #include "lexicon_sight.hpp"
 #include "lexicon_texts.hpp"
+#include "lexicon_view.hpp"
+#include "map_markers.hpp"
 #include "run_step.hpp"
 #include "run_tracker.hpp"
 #include "online/cpu_gate.hpp"
@@ -2532,6 +2534,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconCounter lexicon_counter;
         dw4::game::LexiconSight lexicon_sight;
         dw4::game::LexiconTexts lexicon_texts;
+        dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
         if (counts_on && dw4::game::lexicon_start(achievements.profile(), unix_now())) achievements.touch();
         // (The kinds' pictures: a folder beside the saves that may be deleted at any time.)
@@ -2737,6 +2740,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (options.smoke_frames)
                 for (const auto& change : changes) std::printf("[%d] lexicon %s %lld\n", frame, change.key.c_str(), (long long)change.value);
             for (const int kind : found) view.lexicon_pictures.met(kind);
+            // The notice at a first meeting: one at a time, never in a boss
+            // fight, off with the unlock notices.
+            lexicon_notices.met(found, step.stage, step.stage_serial);
+            if (const int kind = lexicon_notices.step(view.hud_clock(engine), step.stage, step.stage_serial, events,
+                                                      lexicon_notices.waiting() && dw4::game::boss_bar(engine).has_value(),
+                                                      settings.achievement_popups || options.smoke_frames)) {
+                const std::string name = dw4::game::lexicon_kind(kind)->name;
+                if (options.smoke_frames) std::printf("[%d] toast Lexicon: %s\n", frame, name.c_str());
+                toasts.push_back({"Lexicon", name, std::chrono::steady_clock::now() + std::chrono::seconds(4)});
+            }
             const bool state_loaded = state_loaded_stage && *state_loaded_stage == step.stage_serial;
             const auto result = run_tracker.observe(dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded), events);
             if (result) view.results.offer(*result, view.hud_clock(engine));

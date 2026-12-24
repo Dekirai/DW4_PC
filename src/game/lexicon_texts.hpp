@@ -9,16 +9,36 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
-namespace dw4::engine {
+namespace dw4 {
+class MountedResources;
+namespace engine {
 class Engine;
 }
+namespace i18n {
+class GameTextCatalog;
+}
+} // namespace dw4
 
 namespace dw4::game {
 
 struct LexiconText { // UTF-8, line breaks as "\n"
     std::string type, attack, description;
 };
+
+// The card as the disc has it (English, the game's own characters).
+struct LexiconCard {
+    std::u16string type, attack, description;
+};
+// Reads the kind's stage pack. nullopt: the kind has no card. Throws for an
+// unreadable file.
+std::optional<LexiconCard> read_lexicon_card(const MountedResources& resources, int kind);
+// In the display language (null: English) and in characters the menus' fonts
+// have: the game keeps '/' and ';' in cells of its own, and a translation may
+// use typographic quotes and dashes.
+LexiconText lexicon_text(const LexiconCard& card, const i18n::GameTextCatalog* catalog, int kind);
+std::string lexicon_plain(std::u16string_view text); // one text of it
 
 class LexiconTexts {
 public:

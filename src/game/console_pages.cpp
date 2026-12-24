@@ -2418,7 +2418,7 @@ std::string page_title(const std::string& root, const std::string& id) {
 } // namespace
 
 std::vector<std::string> category_roots(const State& st) {
-    std::vector<std::string> roots = {"saves", "general", "display", "graphics", "controls", "cheats", "achievements", "online"};
+    std::vector<std::string> roots = {"saves", "general", "display", "graphics", "controls", "cheats", "achievements", "lexicon", "online"};
     if (st.developer) roots.push_back("developer");
     return roots;
 }
@@ -2431,6 +2431,7 @@ const char* category_title(const std::string& root) {
     if (root == "controls") return "Controls";
     if (root == "cheats") return "Cheats";
     if (root == "achievements") return "Achievements";
+    if (root == "lexicon") return "Lexicon";
     if (root == "online") return "Online";
     if (root == "developer") return "Developer";
     return "";

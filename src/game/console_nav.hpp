@@ -34,6 +34,7 @@ enum class RowKind : std::uint8_t {
     binding,  // a controller binding's three slots (A: capture, X: clear)
     entry,    // a title, a text, a value on the right (an achievement, a revision, a member)
     progress, // a bar with text (not focusable)
+    portrait, // a large figure with a name, a text and values beside it (focusable only where it fills the list)
 };
 // Rows whose Left / Right change a value or a cell (the others: Left goes
 // to the sidebar).
@@ -112,6 +113,7 @@ enum class Cmd : std::uint8_t {
     row_back,     // B on a row that takes it itself
     close,        // F1 closes (`input` names the button)
     category,     // the category changed (sidebar Up / Down, L1 / R1)
+    page_step,    // L1 / R1 on a page that takes them itself (dir: -1 the previous, +1 the next)
     modal_ok,     // picker: choose `modal.focus`; confirm: answer `modal.focus`; text: done
     modal_cancel, // picker, confirm, text: cancel
     modal_move,   // the modal's focus moved
@@ -154,7 +156,12 @@ public:
     // The page path ("saves", "saves/cloud", ...): the stack joined by '/'.
     std::string path() const;
     const std::vector<std::string>& stack() const { return stack_; }
-    void open_page(const std::string& id); // a sub-page (the current row is remembered)
+    // A sub-page (the current row is remembered); `fresh`: at its top, not at
+    // the place it was left at.
+    void open_page(const std::string& id, bool fresh = false);
+    // Another sub-page in this one's place, at its top (the next entry of a
+    // list): B goes to the page both were opened from.
+    void replace_page(const std::string& id);
     bool pop_page();                       // false at a root
     // The page is gone (a player left, logged out): back to its parent.
     void page_invalid();
@@ -174,6 +181,7 @@ public:
     // sidebar, L1 / R1 or a tap: Saves' last used state slot) instead of
     // the last focused one; a reopened menu keeps its last place.
     std::map<std::string, std::string> home;
+    bool page_steps = false; // the shown page takes L1 / R1 in its list (page_step)
     float scroll = 0;        // the shown page's scroll (u)
 
     // The page's rows of this pass: the focus is found again by its id.
