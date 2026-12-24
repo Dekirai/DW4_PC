@@ -1311,8 +1311,8 @@ and returns to the title.
 
 **Pausing alone.** If you are the only player in your online instance, open
 the status window with **START** to pause the action as you would offline.
-Players joining your instance wait until you close the window. F1 and chat
-leave the game running.
+When another player joins your instance, the window closes by itself and a
+notice tells you. F1 and chat leave the game running.
 
 **Menus in a group.** In fields and dungeons with other players, START,
 NPC talks and map recorders open on your own screen. Only you hear the menu
