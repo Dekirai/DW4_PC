@@ -405,7 +405,7 @@ void sign(const std::filesystem::path& data) {
 int main(int argc, char** argv) {
     const auto data = test_data(argc, argv);
     if (data.empty()) {
-        std::cout << "comfort_observe: skipped, no game data (argument 1 or DW4_TEST_DATA)\n";
+        std::cout << "comfort_observe: no game data, skipped (argument 1 or DW4_TEST_DATA)\n";
         return finish("comfort_observe");
     }
     const std::string only = argc > 2 ? argv[2] : "";
