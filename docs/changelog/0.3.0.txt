@@ -58,9 +58,9 @@ The game's own version is 0.55.0. This update is required for online play (proto
   that does not work, it saves your settings, achievements and online character and closes with a message. This
   does not prevent such a reset, and some drivers close the game before it can do any of this.
 * If that happens while you wait in the LAN lobby, the game does the same there, so the session can go on.
-* After two runs in a row that had such a reset or did not end normally, the game offers to start with safer
-  graphics. Enter or Esc starts it as before. The game log and the crash log now name your graphics card, its
-  driver and your graphics settings, which helps with bug reports.
+* After two driver resets or unexpected ends in a row, also within one run, the next start offers safer
+  graphics. Enter or Esc starts the game as before. The game log and the crash log now name your graphics card,
+  its driver and your graphics settings, which helps with bug reports.
 * With the frame limit off, the game holds at 360 pictures per second or twice your display's rate, whichever
   is more. A minimised window no longer draws the scene.
 * Fixed: one of Blossomon's roots was drawn in the wrong place.

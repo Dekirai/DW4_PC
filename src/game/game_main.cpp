@@ -408,9 +408,9 @@ GameWindow g_game_window;
 // crash/running.txt while the game plays (crash_report.hpp; not in test runs).
 dw4::game::RunMark g_run_mark;
 
-// After two troubled runs in a row (they did not end normally, or the
-// graphics driver was reset): safer graphics for this and the next starts, if
-// the player wants them. Before the window opens: it may be what fails.
+// After two troubles in a row (a run that did not end normally, a reset of the
+// graphics driver; also both in one run): safer graphics for this and the next
+// starts, if the player wants them. Before the window opens: it may be what fails.
 void offer_safer_graphics(dw4::game::Settings& settings) {
     if (g_run_mark.trouble() < 2) return;
     g_run_mark.forget_trouble();

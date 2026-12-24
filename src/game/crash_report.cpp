@@ -645,7 +645,7 @@ LRESULT CALLBACK watch_session(HWND window, UINT message, WPARAM wparam, LPARAM 
 } // namespace
 
 // running.txt: "running" (or "reset": a normal end after a reset of the
-// driver), the troubled runs in a row with this run's resets, the graphics
+// driver), the troubles in a row with this run's resets, the graphics
 // line.
 void RunMark::begin(const std::filesystem::path& folder, bool reported) {
     std::error_code error;
