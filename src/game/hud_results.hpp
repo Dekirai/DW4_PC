@@ -50,7 +50,7 @@ struct ResultsScene {
         lobby,
     };
     Place place = Place::none;
-    bool control = false;  // every player of this machine has the control
+    bool control = false;  // every player of this machine who is not defeated can move
     bool cheer = false;    // a figure cheers (SQ_ENJOY)
     bool window = false;   // the START menu, a shop, a talk window
     bool boss_bar = false; // a boss's HP bar stands
@@ -183,7 +183,7 @@ private:
     const engine::FontImage* font_ = nullptr;
     const engine::Attribute* binding_ = nullptr;
     std::optional<engine::DrawItem> anchor_;
-    bool previewed_ = false; // DW4_RESULTS_PREVIEW: offered in this stage
+    bool previewed_ = false; // DW4_RESULTS_PREVIEW: offered since the control came
 };
 
 } // namespace dw4::game

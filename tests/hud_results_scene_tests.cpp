@@ -1,7 +1,7 @@
 // The panel with the results after a boss on the real game (hud_results.hpp).
 // With the game data (argument 1 or DW4_TEST_DATA), headless: what the panel
 // reads of the engine in a field, in the lobby, at a load, under the START
-// menu and at a final boss, whose end hides the HUD's layer; where its two
+// menu and at a final boss, also while a script hides the HUD; where its two
 // items stand in the draw list; and that a play with it has the same
 // fingerprints as the same pads without it.
 #include "comfort_rig.hpp"
@@ -49,7 +49,8 @@ struct Overlay {
     }
     ~Overlay() { rig.picture = nullptr; }
 
-    // The nodes of the HUD's layer and of the layers behind it.
+    // The nodes of the HUD's two layers (WN00: the quest clock, WN01: the
+    // players' panels, the boss's bar) and of the layers behind them.
     void layers(std::set<const Node*>& hud, std::set<const Node*>& behind) const {
         bool after = false;
         for (const auto* group : rig.engine->get<LayerManager>()->groups()) {
@@ -58,9 +59,9 @@ struct Overlay {
                 for (const auto* child : node->children) self(self, child, into);
             };
             if (after) take(take, group, behind);
-            else if (group->name == "WN00") {
+            else if (group->name == "WN00" || group->name == "WN01") {
                 take(take, group, hud);
-                after = true;
+                after = group->name == "WN01";
             }
         }
     }
@@ -119,7 +120,14 @@ void field(const std::filesystem::path& data) {
     const auto& words = overlay.inserts[1].item;
     check(shapes.geometry && words.geometry && !words.geometry->indices.empty() && words.state.texture && !shapes.state.texture, "field: both have something to draw");
     const auto quads = words.geometry->positions.size() / 4;
-    check(quads > 120, "field: the game's font has every character (" + std::to_string(quads) + " of them)");
+    check(quads > 240 && quads % 2 == 0, "field: the game's font has every character (" + std::to_string(quads / 2) + " of them and their shadows)");
+    // In the font's picture the next character begins right behind a cell: no quad reaches its edge.
+    std::set<float> edges;
+    if (const auto* font = game_font(*rig.engine))
+        for (const auto& [code, glyph] : font->glyphs) edges.insert(glyph.u1);
+    int to_edge = 0;
+    for (std::size_t q = 0; q < quads; ++q) to_edge += edges.contains(words.geometry->texcoords[q * 8 + 2]);
+    check(!edges.empty() && to_edge == 0, "field: no stroke of the next character beside one (" + std::to_string(to_edge) + " cells to their edge)");
     check(words.geometry->bounds_min.x >= shapes.geometry->bounds_min.x && words.geometry->bounds_max.x <= shapes.geometry->bounds_max.x &&
               words.geometry->bounds_min.y >= shapes.geometry->bounds_min.y && words.geometry->bounds_max.y <= shapes.geometry->bounds_max.y,
           "field: the words stay inside, also eight digits in every column");
@@ -176,9 +184,9 @@ void field(const std::filesystem::path& data) {
     check(!overlay.panel.open() && !overlay.panel.waiting(), "lobby: the next stage closes it for good");
 }
 
-// MaloMyotismon's arena: the end script takes the control, closes the bar and
-// hides the HUD's layer, the figures cheer, then the control comes back and
-// 20 steps later the HUD.
+// MaloMyotismon's arena: the end script takes the control and closes the bar,
+// the figures cheer; then the HUD goes for a while, as other bosses' scripts
+// do for a message; the control comes back with it.
 void final_boss(const std::filesystem::path& data) {
     Rig rig(data, "results_final");
     rig.engine->flags()[4] = 1;
@@ -186,23 +194,27 @@ void final_boss(const std::filesystem::path& data) {
     if (!check(rig.enter("stagbs02"), "final: in the arena")) return;
     for (int i = 0; i < 1500 && !(overlay.scene.boss_bar && overlay.scene.control); ++i) rig.step();
     if (!check(overlay.scene.boss_bar && overlay.scene.control && overlay.hud_drawn(), "final: the fight, with the boss's bar")) return;
+    rig.idle(30); // (the entry script shows the HUD again some steps later)
     std::string bar;
     for (const auto& ram : rig.engine->get<ModelCtrlManager>()->rams())
         if (ram->generated && ram->info_name.starts_with("i_bosshp")) bar = ram->info_name;
     send(rig, "MODELCTRL", std::nullopt, -1, "OFCTRL");
     send(rig, "MODELCTRL", bar, 0, "SQ_CLOSE");
-    send(rig, "LAYERCTL", std::nullopt, -1, "SWITCH", {"WN00", "CLR"});
+    send(rig, "LAYERCTL", std::nullopt, -1, "SWITCH", {"WN00", "CLR"}); // (the finals hide this one)
     overlay.panel.offer(invented(RunMoment::cheer, 1), overlay.now);
     rig.idle(120);
-    check(!overlay.scene.boss_bar && !overlay.scene.control && !overlay.hud_drawn(), "final: no bar, no control, no HUD");
+    check(!overlay.scene.boss_bar, "final: a closed bar stands no more, though its figure stays");
+    check(!overlay.scene.control && overlay.hud_drawn(), "final: no control, the players' panels stay");
     check(!overlay.panel.open() && overlay.panel.waiting(), "final: it waits for the cheer");
     send(rig, "PLAYER", std::nullopt, -1, "SQ_ENJOY");
     rig.idle(10);
-    check(overlay.scene.cheer && overlay.panel.open() && overlay.inserts.size() == 2, "final: with the cheer, though the HUD is hidden");
+    check(overlay.scene.cheer && overlay.panel.open() && overlay.inserts.size() == 2, "final: with the cheer");
+    send(rig, "LAYERCTL", std::nullopt, -1, "SWITCH", {"WN01", "CLR"});
     rig.idle(60);
+    check(!overlay.hud_drawn() && overlay.panel.open() && overlay.inserts.size() == 2, "final: also while the whole HUD is hidden");
     send(rig, "MODELCTRL", std::nullopt, -1, "ONCTRL");
     rig.idle(20);
-    send(rig, "LAYERCTL", std::nullopt, -1, "SWITCH", {"WN00", "SET"});
+    for (const char* layer : {"WN01", "WN00"}) send(rig, "LAYERCTL", std::nullopt, -1, "SWITCH", {layer, "SET"});
     rig.idle(int(kResultsSeconds * 60) - 40);
     check(overlay.panel.open() && overlay.hud_drawn(), "final: six seconds from the control on");
     rig.idle(60);
@@ -210,12 +222,62 @@ void final_boss(const std::filesystem::path& data) {
     check(overlay.unplaced == 0 && overlay.wrong_place == 0, "final: in its place in each of " + std::to_string(overlay.drawn) + " pictures");
 }
 
-// The first side quest's stages have the original's clock.
+// A talk that locks the pads, and players who are defeated: their figure is
+// gone until somebody revives it.
+void talks_and_defeats(const std::filesystem::path& data) {
+    Rig rig(data, "results_defeat", 2);
+    rig.engine->flags()[4] = 1;
+    Overlay overlay(rig);
+    if (!check(rig.enter("dng101b1"), "defeat: two players stand in the cave")) return;
+    send(rig, "STAGECTL", std::nullopt, -1, "PADINPUT", {"DISABLE"});
+    rig.idle(2);
+    check(!overlay.scene.control, "talk: no control while a keeper's talk locks the pads");
+    send(rig, "STAGECTL", std::nullopt, -1, "PADINPUT", {"ENABLE"});
+    rig.idle(2);
+    check(overlay.scene.control, "talk: it comes back after it");
+    const auto defeat = [&](int slot) {
+        const std::string name = rig.model(slot)->info_name;
+        {
+            const Messenger::PortOnly scope(rig.engine->messenger());
+            Packet hp;
+            hp.ints = {slot, 0, 0, 0};
+            rig.engine->messenger().send(*rig.engine, "GAMERAM", std::nullopt, 0, "ADDHP", hp);
+        }
+        send(rig, "PLAYER", name, slot, "SQ_DEAD");
+        for (int i = 0; i < 900 && rig.model(slot); ++i) rig.step();
+        rig.idle(30);
+        return !rig.model(slot);
+    };
+    if (!check(defeat(1), "defeat: player 2 is defeated")) return;
+    check(overlay.scene.control, "defeat: on one screen the other one's control counts");
+    overlay.slots = {LocalSlots::Mode::online, 1};
+    rig.idle(2);
+    check(overlay.scene.control, "defeat: online the defeated one's picture is the partner's, and so is the moment");
+    overlay.panel.offer(invented(RunMoment::after_message, 2), overlay.now);
+    rig.idle(90);
+    check(overlay.panel.open(), "defeat: the panel comes for a defeated player too");
+}
+
+// The first side quest's stages have the original's clock. Their first scene
+// and its message leave the figures' control flag alone.
 void quest_clock(const std::filesystem::path& data) {
     Rig rig(data, "results_quest");
     rig.engine->flags()[4] = 1;
     Overlay overlay(rig);
+    int message = 0, with_control = 0;
+    const auto picture = rig.picture;
+    rig.picture = [&] {
+        picture();
+        for (const auto& ram : rig.engine->get<ModelCtrlManager>()->rams())
+            if (ram->generated && ram->info_name == "i_messwn" && ram->seq_name == "SQ_OPEN") {
+                ++message;
+                with_control += overlay.scene.control;
+            }
+    };
     if (!check(rig.enter("dngq1b1e"), "quest: Barbarian Cave")) return;
+    for (int i = 0; i < 1500 && !overlay.scene.clock; ++i) rig.step(i % 40 < 3 ? b::a : 0u);
+    check(message > 0 && with_control == 0, "quest: nobody has the control while its first message stands (" + std::to_string(with_control) + " of " +
+                                                std::to_string(message) + " pictures)");
     for (int i = 0; i < 900 && !(overlay.scene.clock && overlay.scene.control); ++i) rig.step();
     check(overlay.scene.clock, "quest: its clock stands");
     overlay.panel.offer(invented(RunMoment::after_message, 1), overlay.now);
@@ -223,6 +285,7 @@ void quest_clock(const std::filesystem::path& data) {
     const HudFrame frame{{0, 0, 640, 480}, {0, 0, 640, 480}};
     const auto box = overlay.panel.box(frame);
     check(box && box->left > 126 && box->left < 127 && box->right > 546, "quest: the panel stands right of it");
+    check(overlay.drawn > 0 && overlay.unplaced == 0 && overlay.wrong_place == 0, "quest: over the clock's layer, under the windows");
 }
 
 } // namespace
@@ -236,6 +299,7 @@ int main(int argc, char** argv) {
     try {
         field(data);
         final_boss(data);
+        talks_and_defeats(data);
         quest_clock(data);
     } catch (const std::exception& e) {
         check(false, std::string("stopped: ") + e.what());

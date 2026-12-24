@@ -29,6 +29,9 @@ constexpr Vec4f kRowLine{0.630f, 0.620f, 0.880f, 0.26f};
 constexpr Vec4f kPlain{1.0f, 1.0f, 1.0f, 1.0f};
 constexpr Vec4f kPale{0.790f, 0.810f, 0.865f, 1.0f};
 constexpr Vec4f kGold{1.000f, 0.840f, 0.270f, 1.0f};
+constexpr Vec4f kShadow{0.0f, 0.0f, 0.0f, 0.65f};      // under each word, this far to the lower right
+constexpr float kShadowOffset = 0.7f;
+constexpr float kHalfTexel = 0.005f;                   // (the font's units: 0.01 a texel of its own picture)
 
 const Vec4f& ink_colour(ResultsInk ink) { return ink == ResultsInk::gold ? kGold : ink == ResultsInk::pale ? kPale : kPlain; }
 
@@ -126,15 +129,30 @@ engine::GeometryData texts_of(const ResultsLayout& l, const engine::FontImage& f
     const float unit = capital_height(font);
     if (capital == font.glyphs.end() || unit <= 0) return g;
     const float base = capital->second.y_offset + capital->second.height * kCapBottom;
-    for (const auto& word : l.words) {
-        const auto line = engine::layout_text(font, word.text, 0, 0.0f, word.x_scale);
+    const auto add = [&](const engine::GeometryData& line, const ResultsLayout::Word& word, float off, const Vec4f& colour) {
         const float k = word.cap / unit;
         const auto first = std::uint32_t(g.positions.size());
-        const auto origin = placed(word.left, word.foot);
+        const auto origin = placed(word.left + off, word.foot + off);
         for (const auto& p : line.positions) g.positions.push_back({origin.x + p.x * k, origin.y + (p.y - base) * k, 0});
         g.texcoords.insert(g.texcoords.end(), line.texcoords.begin(), line.texcoords.end());
-        g.colors.resize(g.positions.size(), packed(ink_colour(word.ink)));
+        g.colors.resize(g.positions.size(), packed(colour));
         for (const auto i : line.indices) g.indices.push_back(first + i);
+    };
+    for (const auto& word : l.words) {
+        auto line = engine::layout_text(font, word.text, 0, 0.0f, word.x_scale);
+        // Half a texel less at each cell's right edge: its last column is
+        // empty and the next character begins right behind it, so a smaller
+        // picture of the font would show a stroke of it.
+        for (std::size_t q = 0; q + 3 < line.positions.size(); q += 4) {
+            const float wide = line.positions[q + 1].x - line.positions[q].x;
+            const float less = std::min(kHalfTexel * word.x_scale / wide, 0.5f);
+            for (const std::size_t right : {q + 1, q + 2}) {
+                line.positions[right].x -= wide * less;
+                line.texcoords[right * 2] -= (line.texcoords[right * 2] - line.texcoords[q * 2]) * less;
+            }
+        }
+        add(line, word, kShadowOffset, kShadow);
+        add(line, word, 0, ink_colour(word.ink));
     }
     finish(g);
     return g;
@@ -171,9 +189,10 @@ engine::DrawItem hud_layer(const engine::DrawItem& digits) {
     return item;
 }
 
-// Where the HUD's layer ends in the list: before the first see-through item
-// of a layer behind it (the message windows, the fades, the text). A hidden
-// HUD, as at the finals, has the same place.
+// Where the HUD ends in the list: before the first see-through item of a layer
+// behind WN01 (the windows, the fades, the text). WN00 has the quest clock,
+// WN01 the players' panels and the boss's bar; hidden ones, as while a script
+// says something after the cheer, leave the same place.
 std::ptrdiff_t behind_the_hud(const engine::Engine& engine, const std::vector<engine::DrawItem>& items) {
     std::unordered_set<const engine::Node*> later;
     const auto take = [&later](const auto& self, const engine::Node* node) -> void {
@@ -184,7 +203,7 @@ std::ptrdiff_t behind_the_hud(const engine::Engine& engine, const std::vector<en
         bool behind = false;
         for (const auto* group : layers->groups()) {
             if (behind) take(take, group);
-            else behind = group->name == "WN00";
+            else behind = group->name == "WN01";
         }
     }
     const auto found = std::find_if(items.begin(), items.end(),
@@ -259,21 +278,37 @@ ResultsScene results_scene(const engine::Engine& engine, const LocalSlots& slots
     scene.place = engine.main_lobby() ? ResultsScene::Place::lobby : ResultsScene::Place::field;
     const auto* windows = engine.get<engine::SubWindowManager>();
     scene.window = windows && windows->shared_window_open();
-    bool own = false, held = false;
+    // Who can move: the figure's own flag (OFCTRL, ONFREEZE: an end script, a
+    // step onto an exit; no attack touches either), the pads (a keeper's
+    // talk) and the scenes that lead the figures themselves (SQ_DEMOWALK).
+    const auto free = [&](const engine::ModelCtrlManager::ModelRam& model, int slot) {
+        return model.control_enabled && !model.frozen && !model.seq_name.starts_with("SQ_DEMO") && !engine.own_scene_running(slot);
+    };
+    int figures = 0, able = 0;
     for (int slot = 0; slot < 4; ++slot) {
         if (!sys->players[std::size_t(slot)].joined) continue;
         const auto* model = models->player(slot);
         if (model && model->seq_name == "SQ_ENJOY") scene.cheer = true;
         if (!slots(slot)) continue;
-        own = true;
-        // (OFCTRL or ONFREEZE: a talk, a scene, a step onto an exit. No attack does either.)
-        if (!model || !model->control_enabled || model->frozen || engine.own_scene_running(slot)) held = true;
         if (windows && windows->own_window_open(slot)) scene.window = true;
+        if (!model) continue; // (defeated: no figure until somebody revives it)
+        ++figures;
+        able += free(*model, slot);
     }
-    scene.control = own && !held;
+    // Everybody here is defeated: the moment is that of the one they watch.
+    const int watched = engine.picture_slot();
+    if (const auto* model = figures ? nullptr : models->player(watched)) {
+        ++figures;
+        able += free(*model, watched);
+    }
+    const auto* cameras = engine.get<engine::CameraManager>();
+    scene.control = figures > 0 && able == figures && engine.pad_input_enabled() && !(cameras && cameras->demo_picture(watched));
+    const auto* actions = engine.get<engine::ActionManager>();
     for (const auto& ram : models->rams()) {
         if (!ram->generated) continue;
-        if (ram->info_name.starts_with("i_bosshp")) scene.boss_bar |= !ram->seq_name.starts_with("SQ_CLOSE"); // (it goes already)
+        // (SQ_CLOSE: it goes. Then SQ_ERAS: it stays there undrawn until the stage ends.)
+        if (ram->info_name.starts_with("i_bosshp"))
+            scene.boss_bar |= !ram->seq_name.starts_with("SQ_CLOSE") && !ram->seq_name.starts_with("SQ_ERAS") && (!actions || !ram->node || actions->drawn(ram->node));
         else if (ram->info_name == "i_timenm0" || ram->info_name == "i_questnm1") scene.clock = true;
     }
     return scene;
@@ -299,11 +334,17 @@ void HudResults::offer(const RunResult& result, double now) {
 void HudResults::update(const engine::Engine& engine, const LocalSlots& slots, double now, bool busy) {
     const auto scene = results_scene(engine, slots);
 #ifdef DW4_ONLINE_DEV
-    if (!previewed_ && !result_ && scene.place != ResultsScene::Place::none && scene.control)
-        if (const auto* invented = preview_panel()) {
+    if (const auto* invented = result_ ? nullptr : preview_panel()) {
+        // (Once the control has stayed for two seconds, and again after a scene or a talk.)
+        static double since = 0;
+        if (scene.place == ResultsScene::Place::none || !scene.control || now < since) {
+            since = now;
+            previewed_ = false;
+        } else if (!previewed_ && now - since >= 2) {
             previewed_ = true;
             offer(*invented, now);
         }
+    }
 #endif
     step(scene, now, busy);
 }
@@ -518,8 +559,8 @@ void HudResults::build(const engine::Engine& engine, const engine::FontImage& fo
 }
 
 void HudResults::collect(const HudContext& hud, std::vector<HudInsert>& inserts) {
-    // The HUD's own layer, once a stage while it is drawn: at the finals it
-    // is hidden when the panel comes.
+    // The HUD's own layer, once a stage while it is drawn: some bosses' end
+    // scripts hide it after the cheer.
     if (!anchor_)
         if (const auto* numbers = hud.engine.get<engine::NumberCtrlManager>())
             for (int slot = 0; slot < 4 && !anchor_; ++slot)
