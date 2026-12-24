@@ -350,15 +350,22 @@ Ground ground_of(const std::vector<Vec3f>& points) {
         if (p.y <= low + (high - low) * 0.15f) feet.push_back(p);
     Ground ground;
     Vec3f middle;
-    const float all = turning_body(points, Mat4{}, middle).radius;
-    ground.radius = std::clamp(turning_body(feet, Mat4{}, ground.middle).radius * 1.25f, all * 0.4f, all);
+    const float all = turning_body(points, Mat4{}, middle).radius, stand = turning_body(feet, Mat4{}, ground.middle).radius;
+    ground.radius = std::clamp(stand * 1.25f, all * 0.4f, all);
+    // (No feet: the tip of a tail or of a claw of one that flies.)
+    if (stand < all * 0.25f) {
+        ground.middle = middle;
+        ground.radius = all * 0.7f;
+    }
     ground.middle.y = low;
     return ground;
 }
+// (Its edge is soft: only the inner part asks for room.)
 void add_ground(const Ground& ground, std::vector<Vec3f>& points) {
+    const float radius = ground.radius * 0.7f;
     for (int i = 0; i < 24; ++i) {
         const float angle = 2 * std::numbers::pi_v<float> * float(i) / 24.0f;
-        points.push_back(ground.middle + Vec3f{ground.radius * std::cos(angle), 0, ground.radius * std::sin(angle)});
+        points.push_back(ground.middle + Vec3f{radius * std::cos(angle), 0, radius * std::sin(angle)});
     }
 }
 

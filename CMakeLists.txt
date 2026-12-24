@@ -440,15 +440,18 @@ if(BUILD_TESTING)
   add_test(NAME hud_results COMMAND dw4_hud_results_tests)
   # The lexicon's pictures (src/game/lexicon_pictures.cpp, gl_renderer.cpp draw_figure): with the game data and a hidden
   # window all 34 kinds, the cache folder, the turning figure, the renderer's state before and after, a lost context, the
-  # time of one picture. --pictures FOLDER writes them as files. (stb's folder is known only further below.)
+  # time of one picture; once more with an OpenGL ES 3.0 context (Android's). --pictures FOLDER writes them as files.
+  # (stb's folder is known only further below.)
   if(DW4_BUILD_APP AND NOT ANDROID)
     add_executable(dw4_lexicon_pictures_tests tests/lexicon_pictures_tests.cpp src/game/lexicon_pictures.cpp src/game/lexicon_data.cpp
       src/game/turning_figure.cpp src/game/gl_renderer.cpp src/game/gl_reset.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp
       src/game/stream_geometry.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/stat_art.cpp
-      src/game/stat_icons.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/pad_family.cpp)
+      src/game/stat_icons.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/pad_family.cpp src/game/controls.cpp
+      src/game/settings.cpp src/game/presence_data.cpp)
     target_include_directories(dw4_lexicon_pictures_tests PRIVATE src/game $<TARGET_PROPERTY:dw4_game,INCLUDE_DIRECTORIES>)
     target_link_libraries(dw4_lexicon_pictures_tests PRIVATE dw4_engine dw4_core zstd_decoder SDL3::SDL3 OpenGL::GL)
     add_test(NAME lexicon_pictures COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}")
+    add_test(NAME lexicon_pictures_gles COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}" --gles)
   endif()
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
