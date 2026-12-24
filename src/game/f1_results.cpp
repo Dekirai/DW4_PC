@@ -73,7 +73,7 @@ void draw_results_list(HostView&, F1Actions& actions) {
     ImGui::TextDisabled("Last results, since the program started.");
     for (const auto& result : all) {
         ImGui::PushID(int(result.serial));
-        const bool open = ImGui::TreeNodeEx("##run", ImGuiTreeNodeFlags_SpanAvailWidth, "%s", result.title.c_str());
+        const bool open = ImGui::TreeNodeEx("##run", f1_tree_flags() | ImGuiTreeNodeFlags_SpanAvailWidth, "%s", result.title.c_str());
         ImGui::SameLine();
         ImGui::TextDisabled("%s", results_line_text(result).c_str());
         const std::string time = results_time_text(result), start = run_start_text(result.start);

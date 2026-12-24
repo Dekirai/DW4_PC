@@ -30,9 +30,14 @@ ImU32 colour(InfoTone tone, float alpha) {
     return ImGui::ColorConvertFloat4ToU32(c);
 }
 
-// Text that ends at `right`, its line's middle at `middle`, `size` in the menu's units.
-void to_edge(const RowSide& s, const std::string& text, float right, float middle, float size, InfoTone tone) {
-    const ImVec2 wide = s.font->CalcTextSizeA(size * s.scale, FLT_MAX, 0.0f, text.c_str());
+// Text that ends at `right`, its line's middle at `middle`, `size` in the
+// menu's units; smaller where it would be wider than `room` (pixels).
+void to_edge(const RowSide& s, const std::string& text, float right, float middle, float size, InfoTone tone, float room = FLT_MAX) {
+    ImVec2 wide = s.font->CalcTextSizeA(size * s.scale, FLT_MAX, 0.0f, text.c_str());
+    if (wide.x > room) {
+        size *= room / wide.x;
+        wide = s.font->CalcTextSizeA(size * s.scale, FLT_MAX, 0.0f, text.c_str());
+    }
     s.list->AddText(s.font, size * s.scale, ImVec2(right - wide.x, middle - wide.y * 0.5f), colour(tone, s.alpha), text.c_str());
 }
 
@@ -41,7 +46,7 @@ void columns(Row& row, std::array<InfoLine, 3> cells, float size) {
     row.side_width = 3 * 92;
     row.side = [cells = std::move(cells), size](const RowSide& s) {
         const float wide = (s.right - s.left) / 3.0f, middle = (s.top + s.bottom) * 0.5f;
-        for (std::size_t i = 0; i < cells.size(); ++i) to_edge(s, cells[i].text, s.left + wide * float(i + 1), middle, size, cells[i].tone);
+        for (std::size_t i = 0; i < cells.size(); ++i) to_edge(s, cells[i].text, s.left + wide * float(i + 1), middle, size, cells[i].tone, wide - 8 * s.scale);
     };
 }
 

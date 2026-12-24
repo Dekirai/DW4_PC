@@ -309,6 +309,9 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   "(pictures only)"; run it
   beside the committed `lang/de` with all three files, `language.ini`,
   `textures.tsv` and `game.tsv`).
+- R1, the results after a boss (`tools/menu/scripts/r1_results.txt` with
+  `DW4_MENU_PAGE=achievements DW4_RESULTS_PREVIEW=four`, a development build):
+  the list, each invented result's table by the pad, and the way back.
 - I1, the GC save import (`tools/menu/scripts/i1_import.txt` with
   `DW4_MENU_IMPORT=FILE`, the synthetic save of `dw4_save_import_page_tests
   --write-sample FILE`; never the picker, which would open a window): the page
