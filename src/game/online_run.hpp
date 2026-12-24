@@ -293,7 +293,8 @@ private:
     mutable std::optional<save::StoryBytes> handed_story_; // the own story of the last character_card() (a guest's)
     std::optional<std::uint32_t> own_story_fed_;           // the session's own confirmed revision given to the character
     std::vector<std::string> notices_;
-    bool pending_before_ = false; // the last live step had a NEXTSTAGE pending
+    void save_at_barrier();       // the stage change's save, once per NEXTSTAGE
+    bool pending_before_ = false; // the last live step (or the parked session) had a NEXTSTAGE pending
     bool saved_on_leave_ = false;
     bool left_ = false;
     double test_cut_park_ = 0;    // DW4_ONLINE_TEST_CUT_AT_PARK (development builds, W7e): seconds the link stays cut

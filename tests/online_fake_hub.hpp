@@ -64,7 +64,7 @@ public:
     std::uint8_t present_ = 1;
     std::optional<std::string> pending_;
     int transition_left_ = 0;
-    int transition_steps = 3; // steps from NEXTSTAGE to the load step (a real stage load: about 750)
+    int transition_steps = 3; // steps from a decided NEXTSTAGE to the end of its load (the load's time: some tests need something to come during it)
     std::optional<w::BarrierOk> barrier_;
     std::optional<SplitInfo> split_;
     std::vector<std::uint8_t> load_snapshot_;
@@ -349,7 +349,10 @@ public:
             return;
         }
         if (pending_) {
-            if (--transition_left_ > 0) return;
+            // (Online the engine loads in the step after NEXTSTAGE: fast loading, no held field of the module reload. A step over a
+            // stage change without a decision has loaded the stage, solo, with whoever stands in the engine.)
+            if (barrier_ && --transition_left_ > 0) return;
+            if (!barrier_) ++undecided_loads;
             // The load step: the barrier's membership, the new stage, the snapshot.
             stage_ = *pending_;
             pending_.reset();
@@ -535,6 +538,16 @@ public:
     }
     std::uint64_t home_at_ = 0;
     int homes = 0;
+    // The stage change the engine stands at leads home instead (GameEngineLink::pending_home).
+    bool pending_home() override {
+        if (!pending_) return false;
+        pending_ = "stagml11";
+        redirected_point = 3;
+        ++pending_homes;
+        return true;
+    }
+    int pending_homes = 0;
+    int undecided_loads = 0; // stage loads without a BARRIER_OK (none in a session but its start's)
     // Round I1b (19.30.7): GO for a mask (the step's GOs together): the slots
     // that are present, not leaving and alive (`dead` marks the fallen) go;
     // the exit's side rule; part of the present slots: a fork, the leavers'
@@ -771,6 +784,7 @@ public:
         double last_wait = -10;
         bool lagging = false;
         bool resyncing = false;
+        bool apart = false; // its barrier is of another timeline than its stage group's
     };
     struct Instance {
         std::uint32_t id = 0, visit = 0;
@@ -789,6 +803,7 @@ public:
         std::map<std::uint32_t, std::vector<w::Event>> events; // tick -> events
         std::set<std::uint32_t> observers;
         std::optional<std::uint32_t> pending_joiner;
+        double joiner_asked_at = 0;
         std::optional<std::pair<std::uint8_t, std::uint8_t>> pending_home; // JOIN_REQ home asked of the solo leader: mask, reason
         std::optional<w::Event> pending_go;                               // round I1b: JOIN_REQ go asked of the solo leader
         std::vector<w::Event> pending_staff;                              // 0.2.6 GM: JOIN_REQ staff asked of the solo leader
@@ -826,6 +841,8 @@ public:
     std::vector<w::Plan> plans;
     std::vector<w::PromptChoice> choices;
     std::vector<std::uint16_t> barrier_plans; // the plan id of every BARRIER from a hub stage into a field
+    std::vector<std::pair<std::string, w::Barrier>> barriers; // every BARRIER that came (member name, message)
+    int barriers_apart = 0;                                   // those of another timeline (RoomHub.BarrierApart)
     std::set<std::uint32_t> prompt_held;
     // Round 026's JT4: a CHOICE recorded but not decided (the test holds the
     // barrier itself, e.g. with a boss question, and calls decide); the
@@ -877,6 +894,12 @@ public:
     }
     // A joiner's first READYs answered with its whole state again, as the relay answers a READY mismatch.
     int refuse_ready = 0, ready_refused = 0;
+    std::vector<std::pair<std::uint32_t, w::Frame>> waiting_readies;
+    bool hold_joins = false;   // a joiner's READY gets no JOIN (the relay asks a solo leader who reaches the exit first)
+    double target_left_delay = 0; // the answer to a joiner whose target left takes this long (the relay decides the target first)
+    std::map<std::uint32_t, double> joining_until; // meanwhile its own BARRIER counts for nothing (the relay: barrier_while_parked)
+    int barriers_while_joining = 0;
+    double welcome_delay = 0;  // WELCOME this much later than the OK line
     // Protocol 55 (the 0.2.6 travel): the spawn byte of the JOINs this hub
     // stamps (w::kSpawnEntrance a walk-in, 0-3 next to that slot) and the
     // tick of the last one.
@@ -1116,7 +1139,7 @@ public:
                     const std::string answer = hello ? "OK " + std::to_string(c->member) + " 1000\n" : "ERR protocol\n";
                     c->outbound.emplace_back(now + latency, std::vector<std::uint8_t>(answer.begin(), answer.end()));
                     c->hello = hello.has_value();
-                    if (c->hello) welcome(*c, now);
+                    if (c->hello) welcome(*c, now + welcome_delay);
                 }
                 if (at < data.size()) c->reader.feed(std::span(data).subspan(at));
                 while (auto f = c->reader.next()) handle(c->member, *f, now);
@@ -1132,6 +1155,16 @@ public:
             for (auto& [id, m] : members) send(id, w::Type::ping, w::encode(w::Ping{++ping_nonce, 0, 1, std::uint8_t(suggested_delay)}), now);
         }
         for (auto& [id, inst] : instances) seal(inst, now);
+        for (const auto& [id, frame] : std::exchange(waiting_readies, {})) handle(id, frame, now);
+        // A solo leader that did not answer JOIN_REQ (it still ran sealed ticks as it came) is asked again, as the relay does.
+        for (auto& [id, inst] : instances)
+            if (inst.pending_joiner && !inst.sealed && !inst.slots.empty() && now - inst.joiner_asked_at > 5) {
+                inst.joiner_asked_at = now;
+                send(inst.slots.begin()->second,
+                     w::Type::join_req,
+                     w::encode(w::JoinReq{inst.id, inst.visit, std::uint8_t(members[*inst.pending_joiner].observe_slot), std::uint8_t(suggested_delay)}),
+                     now);
+            }
         // Held barriers: BARRIER_WAIT every second, then the decision.
         for (auto& [id, m] : members)
             if (m.parked && answer_barriers && wait_hold > 0 && !is_hub_stage(m.parked->stage)) {
@@ -1213,7 +1246,9 @@ public:
 
     void decide(Member& m, double now) {
         const auto b = *m.parked;
-        auto* from = instances.contains(b.inst) ? &instances[b.inst] : nullptr;
+        // (A barrier apart is decided alone: the stage group it names is none it leaves, and may be the one it joins.)
+        const bool apart = std::exchange(m.apart, false);
+        auto* from = !apart && instances.contains(b.inst) ? &instances[b.inst] : nullptr;
         w::BarrierOk ok;
         ok.inst = b.inst;
         ok.visit = b.visit;
@@ -1255,7 +1290,7 @@ public:
         }
         if (!target)
             for (auto& [id, inst] : instances)
-                if (inst.stage == b.stage && id != b.inst && !inst.hub && !inst.slots.empty() && inst.slots.size() < 4 && !inst.snapshot.empty()) target = &inst;
+                if (inst.stage == b.stage && (id != b.inst || apart) && !inst.hub && !inst.slots.empty() && inst.slots.size() < 4 && !inst.snapshot.empty()) target = &inst;
         // Another member parked for the same stage: co-arrival (the first parked is the base).
         Member* partner = nullptr;
         for (auto& [id, other] : members)
@@ -1705,6 +1740,30 @@ public:
         }
         case w::Type::barrier: {
             const auto b = w::decode_barrier(f.payload);
+            if (const auto until = joining_until.find(id); until != joining_until.end() && now < until->second) {
+                ++barriers_while_joining;
+                break;
+            }
+            barriers.emplace_back(m.name, b);
+            // A BARRIER past every tick its sealed group sealed is of another timeline (the member's link went with the answer
+            // that made this visit, RoomHub.BarrierApart): it leaves by LEAVE, a group that waited for its hash starts without
+            // it, and its barrier is decided alone.
+            if (auto it = instances.find(b.inst); it != instances.end() && m.inst == b.inst && it->second.visit == b.visit && it->second.slots.size() >= 2 &&
+                                                  b.tick > it->second.next_seal + 120) {
+                auto& inst = it->second;
+                if (!inst.sealed) {
+                    inst.sealed = true;
+                    inst.s0 = now + 2 * latency + 2 * kFieldSeconds;
+                    inst.next_seal = 0;
+                }
+                stamp_leave(id);
+                ++barriers_apart;
+                m.apart = true;
+                m.parked = b;
+                m.parked_at = now;
+                decide(m, now);
+                break;
+            }
             m.parked = b;
             const bool from_hub = instances.contains(b.inst) && instances[b.inst].hub && !is_hub_stage(b.stage);
             if (from_hub) barrier_plans.push_back(b.plan);
@@ -1757,7 +1816,8 @@ public:
                     ok.mode = w::Mode::solo;
                     ok.notice = w::Notice::hold_expired;
                     if (shape_ok) shape_ok(obs, ok);
-                    send(obs, w::Type::barrier_ok, w::encode(ok), now);
+                    send(obs, w::Type::barrier_ok, w::encode(ok), now + target_left_delay);
+                    joining_until[obs] = now + target_left_delay;
                     om.inst = own.id;
                     om.slot = 0;
                     om.observing = 0;
@@ -1859,12 +1919,19 @@ public:
                     ++netfp_compared;
                     if (hash != r.fingerprint) ++netfp_mismatches;
                 }
+            if (hold_joins) break;
+            if (inst.sealed && inst.lead_from) {
+                // (A LEAD_FROM is sealed already: the leader is asked once it leads alone, as the relay's housekeeping does.)
+                waiting_readies.emplace_back(id, f);
+                break;
+            }
             w::Event join{w::EventKind::join, std::uint8_t(m.observe_slot), 1, r.carry};
             join.spawn = m.travel_spawn != w::kSpawnEntrance ? m.travel_spawn : join_spawn;
             if (inst.sealed) m.travel_spawn = w::kSpawnEntrance; // (solo-led: JOIN_AT stamps it)
             if (!inst.sealed) {
                 // Solo-led: the leader chooses J.
                 inst.pending_joiner = id;
+                inst.joiner_asked_at = now;
                 const auto leader = inst.slots.begin()->second;
                 send(leader, w::Type::join_req, w::encode(w::JoinReq{inst.id, inst.visit, std::uint8_t(m.observe_slot), std::uint8_t(suggested_delay)}), now);
             } else {

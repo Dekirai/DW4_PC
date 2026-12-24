@@ -194,6 +194,11 @@ public:
     // The defaults: an engine without them (test fakes) does nothing.
     virtual void home(std::uint8_t mask) { (void)mask; }
     virtual bool depart_home() { return false; }
+    // The same for an engine that stands at a stage change already (its
+    // instance went while it waited at the barrier): the pending stage and
+    // point become the lobby's, as a departure home would have set them.
+    // Before the BARRIER; false without a pending stage.
+    virtual bool pending_home() { return false; }
     // Round I1b (docs/SEAMLESS.md 19.30.7): GO for a slot mask, every GO of a
     // step together (Engine::online_go: the exit's departure to `stage` and
     // `point` taken as named, a fork of ForkKind::go for part of the present

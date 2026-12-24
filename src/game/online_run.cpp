@@ -299,6 +299,8 @@ void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
     test_cut_at_park(now); // (a cut at the barrier's answer came with this poll: its reconnect waits)
+    // A barrier a resync's replay reached: no live step ran it, and the next one loads the stage behind it.
+    if (character_ && session_->mode() == online::Mode::parked) save_at_barrier();
     while (auto done = http_->poll()) dispatch(done->first, done->second, now);
     if (character_) {
         // Round I1a's review: the own story moves on at home and as a host; its
@@ -608,10 +610,14 @@ void OnlineRun::after_live_step(double now) {
     // The barrier tick (the step that executed NEXTSTAGE, SEAMLESS.md 6.7):
     // the state the member carries into the next stage is saved, so a crash
     // loses at most the stage it happens in.
+    save_at_barrier();
+    character_->tick(now);
+}
+
+void OnlineRun::save_at_barrier() {
     const bool pending = link_.pending_stage().has_value();
     if (pending && !pending_before_) save_character(online::CharacterSync::Why::stage_change);
     pending_before_ = pending;
-    character_->tick(now);
 }
 
 void OnlineRun::port_events(const std::vector<engine::PortEvent>& events) {

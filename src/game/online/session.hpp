@@ -724,7 +724,7 @@ private:
     double last_departure_at_ = 0;                           // the gate form): *Back to the lobby*'s point next to its mat
     std::uint16_t next_plan_ = 1;
     double plan_sent_at_ = -100;        // PLAN's throttle: one a second
-    std::uint16_t departure_plan_ = 0;  // the plan id the next BARRIER from home names
+    std::uint16_t departure_plan_ = 0;  // the plan id the next BARRIER from home names (until its answer: a lost one goes again)
     bool engine_a_ = false;             // the engine's last own pad had A held (a press is its rising edge)
     std::optional<PromptView> prompt_;
     std::uint16_t prompt_plan_ = 0;     // the open gate form's plan id
@@ -838,7 +838,20 @@ private:
     std::array<PadSample, 4> pads_of(const wire::TickBody& body) const;
     void flush_log(double now, bool force);
     void begin_visit(double now);
+    void step_done(double now); // after_step's part of the simulation
     void park(double now);
+    // The engine stands at a stage change of this visit the relay has not
+    // decided (no BARRIER went, or none on this link). Online the step after
+    // NEXTSTAGE loads the stage (fast loading: no field of the module reload
+    // is held any more), so no step runs then; poll parks it (6.7, 19.15).
+    // (The session's first stage, asked for before its first step, is none.)
+    bool stage_undecided() const {
+        return steps_ > 0 && (mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::observing) && engine_.supports_barriers() &&
+               engine_.pending_stage().has_value();
+    }
+    // A reconnect's WELCOME is due (the relay's OK came): it says under which
+    // instance a BARRIER goes, so none goes before it.
+    bool welcome_due() const { return resume_after_lost_ && connected(); }
     void report_state(double now, bool force);
     void become_member(double now);
     // "You joined Kim and Lee." once INSTANCE_INFO names the stage group this
@@ -918,6 +931,8 @@ private:
     std::string line_;
     bool hello_done_ = false;
     bool resume_after_lost_ = false;
+    bool in_step_ = false;      // between before_step and after_step
+    bool lost_in_step_ = false; // a send of that step found the link closed (send)
     Mode mode_ = Mode::connecting;
     Mode mode_before_lost_ = Mode::solo;
     std::string close_reason_;
@@ -977,6 +992,7 @@ private:
     double parked_at_ = 0;
     std::uint8_t group_at_barrier_ = 1;
     std::string barrier_stage_;          // the BARRIER's target stage
+    bool observer_at_barrier_ = false;   // parked while its own JOIN had not come yet: the stage change is the target's
     std::vector<std::uint8_t> own_carry_;
     std::string loading_;
     bool boss_choice_ = false;           // the relay holds the barrier for a boss fight: A wait, B alone

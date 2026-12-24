@@ -55,7 +55,11 @@ struct World {
         while (now < end) {
             now += kPass;
             hub.tick(now);
-            for (auto& c : clients) c->frame(now, kPass);
+            for (auto& c : clients) {
+                c->frame(now, kPass);
+                // (Fast loading: a step over an undecided stage change loads the stage behind the relay's back. In no order of events.)
+                if (c->engine.undecided_loads) throw std::runtime_error(c->name + " loaded a stage the relay had not decided");
+            }
         }
     }
     template <class F> bool run_until(double limit, F&& done) {
@@ -5119,6 +5123,377 @@ void unresumed_reconnects() {
     check(failed.empty(), "a reconnect the relay does not resume:" + failed);
 }
 
+// The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
+// send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
+// engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
+// change is a stage loaded behind the relay's back: "playing apart" from a group it stood next to, or the next stage of an
+// instance that is gone, on another's story. In every case not one step runs until the relay decided, the relay gets the BARRIER
+// on the new link, and the member arrives where its group went, else goes home from the gate.
+enum class Cut { barrier_lost, in_the_send, undecided, answer_lost, walked_offline };
+enum class Return { resumed, unresumed, ended, restarted };
+
+// Pass by pass: some moments last for one only.
+template <class F> bool run_passes(World& world, double limit, F&& done) {
+    for (const double end = world.now + limit; world.now < end;) {
+        world.run(World::kPass * 0.999);
+        if (done()) return true;
+    }
+    world.describe();
+    return false;
+}
+
+std::vector<std::string> targets_of(const World& world, const std::string& name) {
+    std::vector<std::string> to;
+    for (const auto& [who, b] : world.hub.barriers)
+        if (who == name) to.push_back(b.stage);
+    return to;
+}
+
+void gate_reconnect(Cut cut, Return back, bool guest, bool alone) {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    dw4::engine::RoomStory host;
+    host.flags[19] = 1;
+    host.revision = 40;
+    world.hub.room_story.flags[20] = 1;
+    world.hub.room_story.revision = 3;
+    world.hub.shape_ok = [host](std::uint32_t member, w::BarrierOk& ok) {
+        if (ok.decision == w::Decision::dissolve || member > 2) {
+            ok.owner = member;
+            ok.story_mode = w::StoryMode::replace;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        ok.arrival = w::Arrival::none;
+        ok.story = dw4::engine::story::encode_story(host);
+        ok.story_revision = host.revision;
+        if (member == 2 && !is_hub_stage(ok.stage)) ok.story_mode = w::StoryMode::replace;
+    };
+    auto& kim = world.add("kim", 1);
+    kim.engine.who[0] = 1;
+    kim.engine.story.flags[20] = 1;
+    kim.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return kim.engine.stage() == "stag0101" && kim.session->mode() == Mode::solo; }), "the host in the field");
+    world.run(1.0);
+    fake::Client* lee = nullptr;
+    if (!alone) {
+        lee = &world.add("lee", 2);
+        lee->engine.who[0] = 2;
+        lee->input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return lee->session->mode() == Mode::sealed && kim.session->mode() == Mode::sealed; }), "the guest joined");
+        world.run(4.0); // (their barrier lies far past the next visit's first ticks)
+    }
+    fake::Client& me = guest ? *lee : kim;
+    fake::Client* other = alone ? nullptr : guest ? &kim : lee;
+    const std::uint32_t id = guest ? 2 : 1;
+    const int slot = me.session->own_slot();
+    check(me.engine.player(slot) == id && me.session->wid() == 7, "in the instance, the own character in the own slot");
+    // The leading slot's exit takes both to the gate.
+    const auto serial = me.engine.serial_;
+    const std::uint32_t at = kim.session->tick() + 40;
+    const auto pressed = [at](const fake::Client& c) { return c.engine.stage() == "stag0101" && c.session->tick() == at; };
+    kim.input = [pressed](const fake::Client& c) -> std::uint32_t { return pressed(c) ? fake::kExitButton : 0u; };
+    if (lee) lee->input = nullptr;
+    const bool both = back == Return::resumed && other; // (resumed: the relay got nobody's BARRIER)
+    world.hub.answer_barriers = false;
+    switch (cut) {
+    case Cut::walked_offline:
+        world.hub.drop(id);
+        world.run(0.1);
+        break;
+    case Cut::in_the_send: {
+        // (In the step that takes the exit: park()'s first frame finds the link closed. A sealed pad runs the delay later.)
+        const std::uint32_t exit = at + std::uint32_t(alone ? 0 : kim.session->delay());
+        const auto dying = [&world, exit](std::uint32_t member, std::function<std::uint32_t(const fake::Client&)> pad) {
+            return [&world, exit, member, pad](const fake::Client& c) -> std::uint32_t {
+                if (c.engine.stage() == "stag0101" && c.session->tick() == exit) world.hub.drop(member);
+                return pad ? pad(c) : 0u;
+            };
+        };
+        me.input = dying(id, me.input);
+        if (both) other->input = dying(3 - id, other->input);
+        break;
+    }
+    default: break;
+    }
+    const auto at_gate = [](const fake::Client& c) { return c.engine.pending_.has_value(); };
+    check(run_passes(world, 5, [&] {
+              // (Cut at the park: in the pass the member parked in, before the relay read its BARRIER.)
+              if (cut == Cut::barrier_lost) {
+                  if (at_gate(me)) world.hub.drop(id);
+                  if (both && at_gate(*other)) world.hub.drop(3 - id);
+              }
+              return at_gate(me) && (!other || at_gate(*other));
+          }),
+          "at the gate");
+    if (cut == Cut::undecided || cut == Cut::answer_lost)
+        check(run_passes(world, 2, [&] { return world.hub.members[1].parked && (!other || world.hub.members[2].parked); }), "the relay has the BARRIERs");
+    if (cut == Cut::undecided) world.hub.drop(id);
+    if (cut == Cut::answer_lost) {
+        // The relay decides (the others are the base: they upload), the answer dies with the link.
+        if (other) world.hub.members[3 - id].parked_at = 0;
+        world.hub.answer_barriers = true;
+        check(run_passes(world, 5, [&] { return !world.hub.members[id].parked; }), "decided");
+        world.hub.drop(id);
+    }
+    world.run(0.1);
+    check(me.engine.pending_ && me.engine.serial_ == serial, "it stands at the gate");
+    const auto reported = targets_of(world, me.name).size();
+    if (back != Return::resumed && cut != Cut::answer_lost) world.hub.take_out(world.hub.members[id]); // (WorldHub's Disconnect at a barrier: at once)
+    const bool known = back == Return::resumed || back == Return::unresumed;
+    if (known) world.hub.welcome_wid[id] = 7;
+    if (!known || (back == Return::unresumed && cut != Cut::answer_lost)) world.hub.wid_forgotten.insert(id);
+    world.hub.answer_barriers = true;
+    if (cut != Cut::walked_offline) {
+        // (Longer than a member alone waits for an answer. One whose link is gone when it parks does go on after those five seconds.)
+        world.run(back == Return::resumed || (alone && cut == Cut::in_the_send) ? 1.0 : 6.0);
+        check(me.engine.serial_ == serial && me.engine.pending_, "without a link nothing loads");
+        check(other == nullptr || both || other->engine.stage() == "stag0102", "the others go on without it");
+    }
+    check(me.session->wants_transport(), "it reconnects");
+    me.session->take_notices();
+    const std::uint32_t back_as = back == Return::restarted ? 5 : id;
+    if (back == Return::restarted) world.hub.members.erase(id);
+    me.session->attach(world.hub.connect(back_as, me.name), world.now, "t-" + me.name + "-2");
+    if (both) {
+        world.hub.welcome_wid[3 - id] = 7;
+        other->session->attach(world.hub.connect(3 - id, other->name), world.now, "t-" + other->name + "-2");
+    }
+    // (Text and state of the moment the condition was read in.)
+    const auto expect = [&](bool ok, const std::string& what) {
+        std::string s = std::string(" (mode ") + mode_name(me.session->mode()) + ", stage " + me.engine.stage() + ", inst " + std::to_string(me.session->inst()) +
+                        ", barriers";
+        for (const auto& t : targets_of(world, me.name)) s += " " + t;
+        check(ok, what + s + ")");
+    };
+    if (known) {
+        expect(world.run_until(12, [&] {
+                  return me.engine.stage() == "stag0102" && me.session->mode() == (other ? Mode::sealed : Mode::solo) &&
+                         (!other || other->session->mode() == Mode::sealed);
+              }),
+              "it arrives where the others are");
+        const auto to = targets_of(world, me.name);
+        expect(to.size() == reported + 1 && to.back() == "stag0102", "one BARRIER on the new link");
+        const auto told = me.session->take_notices();
+        expect(!has_notice(told, "playing apart") && !has_notice(told, "did not answer") && !has_notice(told, "removed"), "nobody plays apart");
+        world.run(3.0);
+        expect(me.session->inst() != 0 && me.session->wid() == 7 && me.session->host() == 1 && !me.session->hub(), "a registered stage group of the instance");
+        const int own = me.session->own_slot();
+        expect(me.engine.player(own) == id && me.engine.identity_ == own, "with its own character");
+        expect(value(me.engine.story.flags, 19) == 1, "on the instance's story");
+        if (other) {
+            expect(me.session->inst() == other->session->inst() && me.session->present() == other->session->present() &&
+                      std::popcount(unsigned(me.session->present())) == 2,
+                  "in one stage group");
+            const auto compared = world.hub.netfp_compared, mismatches = world.hub.netfp_mismatches;
+            world.run(3.0);
+            expect(world.hub.netfp_mismatches == mismatches && world.hub.netfp_compared >= compared + 2, "with equal fingerprints");
+        }
+        return;
+    }
+    expect(world.run_until(12, [&] { return me.engine.stage() == "stagml11" && me.session->mode() == Mode::solo && !me.session->going_home(); }),
+          "it goes home from the gate");
+    const auto to = targets_of(world, me.name);
+    expect(to.size() == reported + 1 && to.back() == "stagml11", "its BARRIER names the lobby");
+    expect(me.engine.serial_ == serial + 1 && me.engine.redirected_point == 3, "straight, no stage of the gone instance in between");
+    expect(has_notice(me.session->take_notices(), back == Return::restarted ? "The server restarted. Back on your own story." : "The instance has ended."), "it is told");
+    world.run(0.5);
+    expect(me.session->wid() == 0 && me.session->hub() && me.session->present() == 1 && me.session->own_slot() == 0 && me.engine.player(0) == id,
+          "its own character");
+    expect(me.session->holds_own_story() && value(me.engine.story.flags, 19) == 0 && value(me.engine.story.flags, 20) == 1, "on its own story");
+}
+
+void gate_reconnects() {
+    std::string failed; // (every case runs: each is its own)
+    const auto run = [&](const std::string& name, Cut cut, Return back, bool guest, bool alone) {
+        try {
+            gate_reconnect(cut, back, guest, alone);
+        } catch (const std::exception& error) {
+            failed += "\n  " + name + ": " + error.what();
+        }
+    };
+    const std::pair<const char*, Cut> cuts[] = {{"its BARRIER lost", Cut::barrier_lost},
+                                                {"the link dies as it parks", Cut::in_the_send},
+                                                {"before the answer", Cut::undecided},
+                                                {"the answer lost", Cut::answer_lost},
+                                                {"it walked there without a link", Cut::walked_offline}};
+    const std::pair<const char*, Return> returns[] = {{"resumed", Return::resumed},
+                                                      {"not resumed", Return::unresumed},
+                                                      {"the instance is gone", Return::ended},
+                                                      {"the server restarted", Return::restarted}};
+    struct Who {
+        const char* name;
+        bool guest, alone;
+    };
+    for (const auto& who : {Who{"a guest", true, false}, Who{"the host of a group", false, false}, Who{"a host alone", false, true}})
+        for (const auto& [cut_name, cut] : cuts)
+            for (const auto& [back_name, back] : returns) {
+                // (Resumed: only while the relay got no BARRIER of the stage group. Without a link only a member alone goes on playing.)
+                if (back == Return::resumed && (cut == Cut::undecided || cut == Cut::answer_lost)) continue;
+                if (cut == Cut::walked_offline && !who.alone) continue;
+                run(std::string(who.name) + ", " + cut_name + ", " + back_name, cut, back, who.guest, who.alone);
+            }
+    check(failed.empty(), "a link lost at a gate:" + failed);
+}
+
+// The same at the lobby's gate, for what only a departure from home has. The gate form's answer: a BARRIER lost with the link goes
+// again with its plan (the relay keeps the CHOICE for it; before, the relay asked a second time). A guest whose arrival was decided
+// but not heard comes back with its seat, and the relay's second answer is one inside the instance, a merge: the host's story takes
+// the place of the own one all the same (else the own one's progress went on as the host's).
+void lobby_gate_reconnect() {
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        world.hub.prompt = prompt_rows();
+        auto& a = at_gate(world, "lee", 2);
+        a.input = press_a_at(a.session->tick() + 30);
+        check(world.run_until(5, [&] { return a.session->prompt().has_value(); }), "the gate form opened");
+        const auto plan = world.hub.plans.back().plan;
+        for (int i = 0; i < 3; ++i) key(a, dw4::pad_button::down, world.now);
+        check(a.session->prompt()->new_instance(), "New instance");
+        key(a, dw4::pad_button::a, world.now);
+        check(run_passes(world, 5, [&] { return world.hub.choices.size() == 1; }), "the relay has the CHOICE");
+        world.hub.drop(2);
+        world.run(1.0);
+        check(a.engine.pending_ && world.hub.barrier_plans.empty(), "it stands at the gate, its BARRIER went with the link");
+        a.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+        check(world.run_until(5, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "it departs");
+        check(world.hub.barrier_plans == std::vector<std::uint16_t>{plan}, "its BARRIER names the answered plan");
+        check(a.engine.undecided_loads == 0 && !a.session->prompt(), "nobody asks again");
+    }
+    {
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        dw4::engine::RoomStory host;
+        host.flags[19] = 1;
+        host.revision = 40;
+        world.hub.room_story.flags[20] = 1;
+        world.hub.room_story.revision = 3;
+        world.hub.shape_ok = [&world, host, arrived = false](std::uint32_t member, w::BarrierOk& ok) mutable {
+            if (ok.decision == w::Decision::dissolve) {
+                ok.owner = member;
+                ok.story_mode = w::StoryMode::replace;
+                return;
+            }
+            ok.wid = 7;
+            ok.host = ok.owner = 9;
+            ok.box = 1;
+            ok.arrival = arrived ? w::Arrival::none : w::Arrival::guest_new;
+            ok.story_mode = arrived ? w::StoryMode::merge : w::StoryMode::replace;
+            ok.story = dw4::engine::story::encode_story(host);
+            ok.story_revision = host.revision;
+            arrived = true;
+        };
+        auto& b = world.add("lee", 2);
+        b.engine.who[0] = 2;
+        b.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
+        check(world.run_until(5, [&] { return b.engine.stage() == "stagml11" && value(b.engine.story.flags, 20) == 1; }), "at home on the own story");
+        check(run_passes(world, 10, [&] { return world.hub.barriers.size() >= 2 && !world.hub.members[2].parked; }), "decided");
+        world.hub.drop(2);
+        world.hub.welcome_wid[2] = 7;
+        world.run(1.0);
+        b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+        check(world.run_until(5, [&] { return b.engine.stage() == "stag0101" && b.session->mode() == Mode::solo; }), "it arrives");
+        world.run(0.5);
+        check(b.session->wid() == 7 && b.session->host() == 9 && !b.session->holds_own_story() && b.engine.undecided_loads == 0, "a guest in 9's instance");
+        check(value(b.engine.story.flags, 19) == 1 && value(b.engine.story.flags, 20) == 0, "the host's story in place of the own");
+        check(b.engine.host_settings.has_value(), "and the host's settings");
+        const auto frames = world.hub.story_frames.size();
+        world.run(2.0);
+        check(world.hub.story_frames.size() == frames, "nothing of the own story goes into the host's");
+    }
+    {
+        // The OK line of the reconnect came, its WELCOME not yet: a barrier reached in between waits for it (the WELCOME names the
+        // group the BARRIER goes under; one sent before it was answered under a group the session no longer had).
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        auto& a = world.add("kim", 1);
+        a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+        check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "in the field");
+        world.run(1.0);
+        world.hub.drop(1);
+        world.hub.wid_forgotten.insert(1);
+        world.hub.welcome_delay = 0.5;
+        world.run(0.2);
+        a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+        check(run_passes(world, 2, [&] { return a.session->connected(); }), "the OK came");
+        a.input = press_in({{"stag0101", a.session->tick() + 2}}, fake::kExitButton);
+        check(run_passes(world, 0.2, [&] { return a.engine.pending_.has_value(); }), "at the gate before the WELCOME");
+        const auto sent = world.hub.barriers.size();
+        world.run(0.2);
+        check(world.hub.barriers.size() == sent && a.engine.pending_, "no BARRIER, no step");
+        check(world.run_until(3, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == Mode::solo; }), "it goes on after the WELCOME");
+        world.run(0.2);
+        check(world.hub.barriers.size() == sent + 1 && a.session->inst() != 0 && a.engine.undecided_loads == 0, "with one BARRIER, registered");
+    }
+}
+
+// The target of a join walks to its next gate while the joiner's engine, a copy of the target's, still replays (the ticks the
+// relay sealed after that barrier are there too) or waits for its JOIN. The joiner's engine never loads the target's next stage: it
+// takes its own load of the joined stage as the relay answers, whatever number the target's visit has by then.
+void target_leaves_a_waiting_joiner() {
+    for (const bool replaying : {true, false})
+        for (const std::uint32_t ahead : {0u, 1u}) {
+            const std::string name = std::string("the target leaves while the joiner ") + (replaying ? "replays" : "waits for its JOIN") + ", visit + " +
+                                     std::to_string(ahead) + ": ";
+            World world;
+            world.hub.co_arrival_hold = 0.5;
+            world.hub.suggested_delay = 4;
+            world.hub.hold_joins = true;
+            world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+                if (member == 2 && ok.notice == w::Notice::hold_expired) ok.visit += ahead;
+            };
+            auto& a = world.add("kim", 1);
+            a.engine.who[0] = 1;
+            a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+            check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A in stag0101");
+            world.run(4);
+            auto& b = world.add("lee", 2);
+            b.engine.who[0] = 2;
+            b.engine.slow_replay = replaying;
+            b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+            // (The replay: the ticks are there before it starts, with its state.)
+            check(run_passes(world, 20,
+                             [&] {
+                                 return replaying ? b.session->mode() == Mode::transition && world.hub.members[2].observing != 0
+                                                  : b.session->mode() == Mode::observing;
+                             }),
+                  name + "it does");
+            const auto serial = b.engine.serial_ + (replaying ? 1 : 0); // (its own load of the stage)
+            world.hub.target_left_delay = 2;
+            if (replaying) {
+                // The leader's exit, then ticks of the visit the relay had sealed when the BARRIER came. (No more of the leader's own.)
+                world.hub.drop(1);
+                auto& inst = world.hub.instances[b.session->inst()];
+                const std::uint32_t next = inst.log.rbegin()->first + 1;
+                std::vector<w::TickBody> late(40);
+                for (auto& t : late) t.present = 1;
+                late[0].pads[0].buttons = std::uint16_t(fake::kExitButton);
+                world.hub.send_ticks(2, w::Type::live, inst, next, late, world.now);
+            } else {
+                const auto at = a.session->tick() + 20;
+                a.input = [at](const fake::Client& c) -> std::uint32_t { return c.session->tick() == at ? fake::kExitButton : 0u; };
+            }
+            check(run_passes(world, 10, [&] { return b.engine.pending_.has_value() && b.engine.serial_ >= serial; }),
+                  name + "its engine reaches the target's gate");
+            world.run(1.0);
+            check(b.engine.pending_ && b.engine.stage() == "stag0101" && b.engine.serial_ == serial && b.engine.undecided_loads == 0,
+                  name + "and stands there");
+            if (replaying) continue;
+            check(world.hub.members[2].observing == 0 && world.hub.barriers_while_joining == 1, name + "its BARRIER is none of the target's");
+            check(world.run_until(10, [&] { return b.session->mode() == Mode::solo; }), name + "it plays on its own");
+            world.run(1.0);
+            check(b.engine.stage() == "stag0101" && b.session->own_slot() == 0 && b.session->present() == 1 && b.engine.player(0) == 2 &&
+                      b.session->inst() != 0 && b.session->inst() != a.session->inst(),
+                  name + "its own character in its own load of the stage (" + mode_name(b.session->mode()) + ", " + b.engine.stage() + ", character " +
+                      std::to_string(b.engine.player(0)) + ")");
+            check(has_notice(b.session->take_notices(), "on your own"), name + "it is told");
+        }
+}
+
 // Release 0.2.6 (GM4): the GM ops' paths on the client. A hub's STAFF_OP goes
 // into the engine's staff queue and is answered after the step that applied
 // it; one that comes in a UI stage (stagIS*, the title) waits unanswered and
@@ -5468,6 +5843,10 @@ int main(int argc, char** argv) {
         restart_at_home();
         std::cout << "world: a reconnect that is not resumed: the own character, no join left behind\n";
         unresumed_reconnects();
+        std::cout << "a link lost at a gate\n";
+        gate_reconnects();
+        lobby_gate_reconnect();
+        target_leaves_a_waiting_joiner();
         std::cout << "world: HOME through JOIN_REQ home\n";
         solo_leader_home();
         std::cout << "world: remove and report (round I1b)\n";

@@ -98,6 +98,7 @@ public:
     void intent(int slot, wire::IntentKind kind, int argument) override;
     void home(std::uint8_t mask) override;
     bool depart_home() override;
+    bool pending_home() override;
     bool go(std::uint8_t mask, const std::string& stage, int point) override;
     void test_hook(int slot, wire::TestHook hook, int argument) override;
     void set_bonus_rates(engine::BonusRates rates) override;

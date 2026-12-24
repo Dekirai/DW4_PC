@@ -575,6 +575,16 @@ void GameEngineLink::home(std::uint8_t mask) { e().online_home(mask); }
 
 bool GameEngineLink::depart_home() { return e().online_depart_home(); }
 
+bool GameEngineLink::pending_home() {
+    // (As Engine::redirect_pending_stage does after a DISSOLVE's redirect: the stage and the generate point a NEXTSTAGE
+    // home would have set. The relay's own way home names the same place, RoomHub.HomeStage and HomePoint.)
+    auto& engine = e();
+    if (!engine.online().enabled || !engine.pending_stage()) return false;
+    engine.request_stage("stagml11");
+    if (auto* points = engine.get<engine::PlayerPointManager>()) points->set_point_no(3);
+    return true;
+}
+
 bool GameEngineLink::go(std::uint8_t mask, const std::string& stage, int point) { return e().online_go(mask, stage, point); }
 
 void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
