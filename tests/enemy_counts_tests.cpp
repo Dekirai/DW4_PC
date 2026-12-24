@@ -1,0 +1,247 @@
+// What is counted of the enemies, with the game data: the hits' own port
+// event (damage_dealt, engine/port_events.hpp) through the original's hit
+// scripts, and the Digimon Lexicon's look at the picture
+// (src/game/lexicon_sight.hpp). Neither changes the simulation.
+// Usage: dw4_enemy_counts_tests DATA_ROOT (skipped without).
+#include "lexicon_data.hpp"
+#include "lexicon_sight.hpp"
+#include "map_markers.hpp"
+
+#include "dw4/engine/engine.hpp"
+#include "dw4/engine/managers.hpp"
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+using namespace dw4::engine;
+using dw4::game::LexiconSight;
+using dw4::game::LocalSlots;
+using ModelRam = ModelCtrlManager::ModelRam;
+
+int checks{};
+void check(bool condition, const std::string& message) {
+    ++checks;
+    if (!condition) throw std::runtime_error(message);
+}
+
+constexpr int kGoburimon = 1; // the lexicon's number
+
+// Abyss of Grief with two players on one screen, no wave running and one Goburimon where the test puts it.
+struct World {
+    Engine engine;
+    GameSystem* sys{};
+    ModelCtrlManager* models{};
+    ModelRam* enemy{};
+    std::array<dw4::PadSample, 4> pads{};
+    std::vector<PortEvent> events;
+
+    World(const std::filesystem::path& data, bool collecting) : engine(data) {
+        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_enemy_counts_test_cards");
+        CardSetting none;
+        none.mode = CardSetting::Mode::none;
+        engine.set_card_setting(0, none);
+        engine.set_card_setting(1, none);
+        engine.cheats().fast_loading = true;
+        sys = engine.get<GameSystem>();
+        models = engine.get<ModelCtrlManager>();
+        sys->direct_start = true;
+        sys->players[0].joined = sys->players[1].joined = true;
+        sys->ninzu = 2;
+        pads[0].connected = pads[1].connected = true;
+        engine.set_port_events(collecting);
+        engine.request_stage("stag0102");
+        for (int i = 0; i < 2000 && !(engine.stage_active() && !engine.loading() && models->player(0) && models->player(1)); ++i) step();
+        step(240);
+        check(engine.stage_active() && models->player(0) && models->player(1), "two players in Abyss of Grief");
+        send("GENERATER", std::nullopt, -1, "RESET", {});
+        for (const auto& ram : models->rams())
+            if (ram->category == "ENEMY") ram->generated = false;
+        enemy = models->find("e_goburi", 0);
+        check(enemy != nullptr, "it has a Goburimon");
+    }
+    void step(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            engine.step(pads);
+            if (!engine.held()) engine.traverse_scene();
+            for (auto& event : engine.take_port_events()) events.push_back(std::move(event));
+        }
+    }
+    void send(const char* category, std::optional<std::string_view> name, int index, const char* command, Packet packet) {
+        const Messenger::PortOnly scope(engine.messenger());
+        engine.messenger().send(engine, category, name, index, command, packet);
+    }
+    void make(int hp, float beside = 60.0f) {
+        Packet packet;
+        auto at = models->player(0)->node->matrix;
+        at(3, 0) += beside;
+        packet.matrices.push_back(at);
+        packet.strings.emplace_back("SQ_ENTR");
+        packet.ints = {1, hp};
+        send("MODELCTRL", "e_goburi", 0, "GENERATE", std::move(packet));
+        check(enemy->generated && enemy->hp == hp, "a Goburimon stands there");
+    }
+    // A player's weapon meets it where it stands, for `strength`.
+    void strike(int slot, int strength) {
+        auto& stats = sys->players[std::size_t(slot)].stats;
+        stats.meichuritsu = 100000;
+        stats.tsuyosa = strength;
+        const auto* player = models->player(slot);
+        const auto& at = enemy->node->matrix;
+        Packet packet;
+        packet.ints = {10001, slot};
+        packet.vectors = {Vec3f{at(3, 0) - 50, at(3, 1) - 50, at(3, 2) - 50}, Vec3f{at(3, 0) + 50, at(3, 1) + 50, at(3, 2) + 50}};
+        packet.matrices.push_back(player->node->matrix);
+        packet.strings.emplace_back(player->info_name);
+        send("MODELCTRL", "e_goburi", 0, "CHKBULLET", std::move(packet));
+        for (auto& event : engine.take_port_events()) events.push_back(std::move(event));
+    }
+    std::vector<PortEvent> hits() {
+        std::vector<PortEvent> out;
+        for (const auto& event : events)
+            if (event.kind == PortEvent::Kind::damage_dealt) out.push_back(event);
+        events.clear();
+        return out;
+    }
+};
+
+void hits(const std::filesystem::path& data) {
+    World world(data, true);
+    auto& enemy = *world.enemy;
+    world.hits();
+    world.make(400);
+    int lost = 0, last = 0, strikes = 0;
+    std::int64_t taken = 0;
+    for (int i = 0; i < 4000 && enemy.hp > 0; ++i) {
+        if (enemy.muteki == 0.0f) {
+            const int before = enemy.hp, slot = strikes % 2;
+            world.strike(slot, 60);
+            const auto now = world.hits();
+            if (enemy.hp != before) {
+                ++strikes;
+                check(now.size() == 1, "one event for a hit");
+                const auto& e = now.front();
+                check(e.slot == slot && e.text == "e_goburi" && e.value == before - enemy.hp && e.extra >= e.value, "who hit, what it took, what was shown");
+                check(e.last == (enemy.hp == 0), "only the last one is the last");
+                if (!e.last) check(e.extra == e.value, "what is shown is what was taken while enough is left");
+                lost += before - enemy.hp;
+                last += e.last ? 1 : 0;
+                taken += e.value;
+            }
+        }
+        world.step();
+        check(world.hits().empty(), "nothing between the hits");
+    }
+    check(enemy.hp == 0 && strikes > 2 && last == 1 && lost == 400 && taken == 400, "the hits together are its HP: " + std::to_string(taken) + " in " +
+                                                                                        std::to_string(strikes));
+    // Hit again while it falls: nothing more is taken, and it does not fall twice.
+    for (int i = 0; i < 20 && enemy.generated; ++i) {
+        world.strike(0, 60);
+        world.step();
+    }
+    for (const auto& e : world.hits()) check(e.value == 0 && !e.last, "a falling one loses nothing");
+    // One that /spawn made counts for nobody.
+    for (int i = 0; i < 1200 && enemy.generated; ++i) world.step();
+    check(!enemy.generated, "it is gone");
+    world.make(400);
+    enemy.staff_spawned = 1;
+    for (int i = 0; i < 600 && enemy.hp == 400; ++i) {
+        if (enemy.muteki == 0.0f) world.strike(0, 60);
+        world.step();
+    }
+    check(enemy.hp < 400 && world.hits().empty(), "a monster of /spawn gives no event");
+}
+
+void same_game(const std::filesystem::path& data) {
+    World quiet(data, false), collecting(data, true);
+    for (World* world : {&quiet, &collecting}) {
+        world->make(400);
+        for (int i = 0; i < 600; ++i) {
+            if (i % 60 == 0 && world->enemy->hp > 0) world->strike(i / 60 % 2, 60);
+            world->step();
+        }
+    }
+    check(quiet.events.empty() && !collecting.hits().empty(), "one collects");
+    check(quiet.engine.fingerprint() == collecting.engine.fingerprint() && quiet.engine.net_fingerprint() == collecting.engine.net_fingerprint(),
+          "the same game either way");
+}
+
+void sight(const std::filesystem::path& data) {
+    World world(data, true);
+    auto& engine = world.engine;
+    auto& enemy = *world.enemy;
+    LexiconSight sight;
+    LocalSlots slots;
+    // A second of live steps of one visit, the engine standing still: the look at its end.
+    const auto look = [&](bool live = true) {
+        std::vector<int> seen;
+        for (int i = 0; i < 60; ++i) {
+            check(seen.empty(), "one look a second");
+            seen = sight.look(engine, slots, live, 1);
+        }
+        return seen;
+    };
+    const std::vector<int> found{kGoburimon}, nothing;
+    check(look() == nothing, "nobody there");
+    world.make(400);
+    world.step(2);
+    if (dw4::game::map_scene(engine)) throw std::runtime_error("no scene runs here");
+    const auto before = engine.net_fingerprint();
+    const auto exact = engine.fingerprint();
+    check(look() == found, "a Goburimon beside the player");
+    check(engine.net_fingerprint() == before && engine.fingerprint() == exact, "looking changes nothing");
+    check(look(false) == nothing, "not while a stage loads");
+    check(look() == found, "the seconds count live steps");
+    for (int i = 0; i < 30; ++i) check(sight.look(engine, slots, true, 2).empty(), "a new visit starts a new second");
+    for (int i = 0; i < 30; ++i) (void)sight.look(engine, slots, true, 1);
+
+    const auto hidden = [&](const char* why, auto change, auto back) {
+        change();
+        check(look() == nothing, why);
+        back();
+        check(look() == found, std::string(why) + ": over");
+    };
+    auto& m = enemy.node->matrix;
+    const float x = m(3, 0);
+    const auto sequence = enemy.seq_name;
+    hidden("far outside the picture", [&] { m(3, 0) = x + 5000.0f; }, [&] { m(3, 0) = x; });
+    hidden("behind the camera", [&] { m(3, 1) += 20000.0f; }, [&] { m(3, 1) -= 20000.0f; });
+    hidden("no HP", [&] { enemy.hp = 0; }, [&] { enemy.hp = 400; });
+    for (const char* gone : {"SQ_DEAD", "SQ_DDMG", "SQ_HIDE", "SQ_SILENT"}) hidden(gone, [&] { enemy.seq_name = gone; }, [&] { enemy.seq_name = sequence; });
+    hidden("not made", [&] { enemy.generated = false; }, [&] { enemy.generated = true; });
+    hidden("made by /spawn", [&] { enemy.staff_spawned = 1; }, [&] { enemy.staff_spawned = 0; });
+    hidden("no own player in it", [&] { slots = {LocalSlots::Mode::online, 3}; }, [&] { slots = {}; });
+    // A talk or a window takes the picture's own layers away.
+    const auto layer = [&](const char* how) {
+        Packet packet;
+        packet.strings = {"WN00", how};
+        world.send("LAYERCTL", std::nullopt, -1, "SWITCH", std::move(packet));
+    };
+    hidden("a window is open", [&] { layer("CLR"); }, [&] { layer("SET"); });
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc < 2 || !std::filesystem::exists(argv[1])) {
+            std::cout << "enemy_counts: skipped (no game data)\n";
+            return 0;
+        }
+        hits(argv[1]);
+        same_game(argv[1]);
+        sight(argv[1]);
+        std::cout << "enemy_counts: " << checks << " checks passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "enemy_counts: " << error.what() << '\n';
+        return 1;
+    }
+}
