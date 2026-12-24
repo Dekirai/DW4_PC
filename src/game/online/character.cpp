@@ -111,7 +111,7 @@ HttpRequest get_request(bool load) {
 }
 
 HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
-                        std::span<const std::uint32_t> staff_ops) {
+                        std::span<const std::uint32_t> staff_ops, const std::string& base_digest) {
     HttpRequest r;
     r.method = "PUT";
     r.path = "/online-character";
@@ -130,7 +130,8 @@ HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_
     std::string ops;
     for (const auto id : staff_ops) ops += (ops.empty() ? "" : ",") + std::to_string(id);
     r.body = "{\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(std::max<std::int64_t>(0, play_seconds)) +
-             ",\"context\":" + ctx + ",\"staffOps\":[" + ops + "]}";
+             ",\"context\":" + ctx + ",\"staffOps\":[" + ops + "]" +
+             (revision > 0 && !base_digest.empty() ? ",\"baseDigest\":" + json::quote(base_digest) : std::string()) + "}";
     return r;
 }
 
@@ -157,6 +158,8 @@ std::optional<Character> parse_character(const HttpResponse& response) {
     if (const auto base = (*v)["rewardBase"].i64(); base && *base > 0 && *base < c.revision)
         c.reward_base = int(*base);
     if (c.reward_base) c.reward_base_digest = (*v)["rewardBaseDigest"].str().value_or("");
+    if (const auto saved = (*v)["gameSave"].i64(); saved && *saved > 0 && *saved <= c.revision) c.game_save = int(*saved);
+    if (c.game_save) c.game_save_digest = (*v)["gameSaveDigest"].str().value_or("");
     std::copy(bytes->begin(), bytes->end(), c.record.begin());
     c.play_seconds = std::max<std::int64_t>(0, (*v)["playSeconds"].i64().value_or(0));
     c.flagged = (*v)["flagged"].flag().value_or(false);
@@ -277,13 +280,15 @@ CardCacheState OnlineCard::state() const {
         if (eq == std::string::npos) continue;
         const auto key = line.substr(0, eq);
         const auto value = line.substr(eq + 1);
+        const auto digest = [&] { return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos ? value : ""; };
         try {
             if (key == "revision") s.revision = std::max(0, std::stoi(value));
             else if (key == "play_seconds") s.play_seconds = std::max<std::int64_t>(0, std::stoll(value));
             else if (key == "pending") s.pending = value == "1";
             else if (key == "box") s.box = std::clamp(std::stoi(value), 0, int(save::kRecordsPerCopy) - 1);
             else if (key == "unique") s.unique = std::uint32_t(std::stoul(value));
-            else if (key == "sent") s.sent = value.size() == 64 && value.find_first_not_of("0123456789abcdef") == std::string::npos ? value : "";
+            else if (key == "sent") s.sent = digest();
+            else if (key == "base_digest") s.base_digest = digest();
             else if (key == "pending_digest") s.pending_digest = value;
             else if (key == "staff_op") {
                 std::uint32_t id{};
@@ -306,6 +311,7 @@ bool OnlineCard::set_state(const CardCacheState& s) const {
         << "revision=" << s.revision << "\nplay_seconds=" << s.play_seconds << "\npending=" << (s.pending ? 1 : 0) << "\nbox=" << s.box
         << "\nunique=" << s.unique << "\n";
     if (!s.sent.empty()) out << "sent=" << s.sent << "\n";
+    if (!s.base_digest.empty()) out << "base_digest=" << s.base_digest << "\n";
     if (s.pending) {
         if (!s.pending_digest.empty()) out << "pending_digest=" << s.pending_digest << "\n";
         for (auto id : s.staff_ops) out << "staff_op=" << id << "\n";
@@ -473,12 +479,14 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // it (the session ended before it went again: Android ended the app after onStop cut the PUT, the network
         // stayed away, a crash, the leave's wait ran out). The server's next revision (a create: its revision, as the
         // revisions go on after a reset) holding that very record is that write, not another PC's save.
-        // With rewards written after it the save is the revision below them, which the server names by its digest.
+        // With rewards written after it the save is the revision below them, which the server names by its digest. A 0.3.1
+        // server names the newest save by the record its game sent, whatever was merged into it and at any distance.
+        const bool own_save = !state.sent.empty() && state.revision < server->game_save && server->game_save_digest == state.sent;
         const bool own_base = server->reward_base > 0 && !state.sent.empty() && state.revision < server->reward_base &&
                               server->reward_base_digest == state.sent;
-        const bool own_write = own_base || (!server->reward_base && !state.sent.empty() &&
-                                            (state.revision == 0 || state.revision == server->revision - 1) &&
-                                            record_digest(server->record) == state.sent);
+        const bool own_record = !server->reward_base && !state.sent.empty() &&
+                                (state.revision == 0 || state.revision == server->revision - 1) && record_digest(server->record) == state.sent;
+        const bool own_write = own_save || own_base || own_record;
         const bool same_character = unsent && record_unique(*cached_record) == unique_;
         // An award can have exactly the bytes this PC sent. Only the server knows whether it
         // accepted the upload. Keep the original If-Match so the merge credits the reward once
@@ -486,17 +494,22 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // A crash between the card and state writes can leave ids for a different record.
         const bool cache_matches = same_character && (state.pending_digest.empty() ? state.staff_ops.empty()
                                                                                  : state.pending_digest == record_digest(*cached_record));
+        // (Only a record the state names for sure goes up with what the game holds for the revision below: the cache may hold
+        // the server's record with an older state, and the merge would add to it once more what it has already.)
+        const bool exact = cache_matches && !state.pending_digest.empty() && (!state.unique || state.unique == unique_);
         const bool rewards = cache_matches && (!state.unique || state.unique == unique_) && server->reward_base > 0 &&
                              (own_base || (state.revision >= server->reward_base && state.revision < server->revision));
         if (same_character && own_write && record_digest(*cached_record) == state.sent) {
             // (The cache's save is that write: nothing newer to upload.)
             trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
-        } else if (same_character && (state.revision == server->revision || (own_write && !own_base) || rewards)) {
+        } else if (same_character && (state.revision == server->revision || own_record || (own_save && exact) || rewards)) {
             // A save of the last session that never reached the server (a
             // crash or a lost connection): it goes up first (after an own
             // write whose answer was lost: on that write's revision).
             box_ = state.box;
-            if (rewards) revision_ = own_base ? server->reward_base : state.revision;
+            if (own_save && exact) revision_ = server->game_save;
+            else if (rewards) revision_ = own_base ? server->reward_base : state.revision;
+            base_digest_ = !exact ? std::string() : own_write ? state.sent : state.base_digest;
             if (cache_matches) card_named_[std::size_t(box_)] = state.staff_ops;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
@@ -525,7 +538,8 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         box_ = 0;
         foreign_boxes_.clear();
         confirmed_ = server->record;
-        card.set_state({revision_, server->play_seconds, false, 0, unique_});
+        base_digest_ = record_digest(server->record);
+        card.set_state({revision_, server->play_seconds, false, 0, unique_, {}, {}, {}, base_digest_});
         entered_ = true;
         trace("enter revision " + std::to_string(revision_) + " unique " + std::to_string(unique_) + " name " + record_name(server->record) +
               " play " + std::to_string(server->play_seconds));
@@ -533,6 +547,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
     }
     if (response.status == 404) {
         revision_ = 0;
+        base_digest_.clear();
         unique_ = 0;
         base_play_ = 0;
         if (unsent && state.revision == 0) {
@@ -732,6 +747,7 @@ void CharacterSync::store_state(bool pending, std::uint32_t unique) const {
         s.pending_digest = pending_digest_;
         s.staff_ops = card_named_[std::size_t(box_)];
     }
+    if (revision_ > 0) s.base_digest = base_digest_;
     config_.card.set_state(s);
 }
 
@@ -755,7 +771,8 @@ void CharacterSync::send(const Save& save) {
     // revision as this PC's own write.)
     unsettled_ = true;
     store_state(true, record_unique(save.record));
-    in_flight_ = config_.submit(character_api::put_request(flying_.record, revision_, play_seconds(), config_.context, flying_.staff_ops));
+    in_flight_ =
+        config_.submit(character_api::put_request(flying_.record, revision_, play_seconds(), config_.context, flying_.staff_ops, base_digest_));
     std::string ops;
     for (const auto id : flying_.staff_ops) ops += (ops.empty() ? " staff ops " : ",") + std::to_string(id);
     trace(std::string("upload (") + why_name(save.why) + ") if-match " + std::to_string(revision_) + " play " + std::to_string(play_seconds()) +
@@ -783,10 +800,12 @@ void CharacterSync::after_reload(const HttpResponse& response) {
         } else trace("the card cache could not be written: " + problem);
         box_ = 0;
         confirmed_ = server->record;
-        card.set_state({revision_, server->play_seconds, false, 0, unique_});
+        base_digest_ = record_digest(server->record);
+        card.set_state({revision_, server->play_seconds, false, 0, unique_, {}, {}, {}, base_digest_});
         trace("reloaded revision " + std::to_string(revision_));
     } else if (response.status == 404) {
         revision_ = 0;
+        base_digest_.clear();
         unique_ = 0;
         unsettled_ = false;
         own_story_.fill(0);
@@ -813,10 +832,11 @@ void CharacterSync::recovery_refused() {
         card_named_ = {};
         base_play_ = double(entry_->play_seconds);
         confirmed_ = entry_->record;
+        base_digest_ = record_digest(entry_->record);
         std::string problem;
         if (!config_.card.write(card_with_record(nullptr, entry_->record, 0, false, card_time_now()), &problem))
             trace("the card cache could not be written: " + problem); // (the memory holds that card already)
-        config_.card.set_state({revision_, entry_->play_seconds, false, 0, unique_});
+        config_.card.set_state({revision_, entry_->play_seconds, false, 0, unique_, {}, {}, {}, base_digest_});
     } else {
         base_play_ = 0;
         unique_ = 0;
@@ -856,6 +876,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     const auto& card = config_.card;
     if (const auto revision = api::parse_saved(response)) {
         revision_ = *revision;
+        base_digest_ = record_digest(flying_.record); // (what the game holds; the server may have merged a change into it)
         unique_ = record_unique(flying_.record);
         // The play time the upload reported is the character's from now on.
         base_play_ += sent_play_;

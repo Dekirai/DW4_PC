@@ -62,10 +62,13 @@ HttpResponse answer(int status, std::string body) {
     return r;
 }
 
-std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0, const std::string& base_digest = {}) {
+// `game_save`: the newest save as a 0.3.1 server names it, by the record its game sent (0: a 0.3.0 server, no such fields).
+std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0, const std::string& base_digest = {},
+                           int game_save = 0, const std::string& game_digest = {}) {
     return "{\"revision\":" + std::to_string(revision) + ",\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(play) +
            (reward_base ? ",\"rewardBase\":" + std::to_string(reward_base) : "") +
            (reward_base ? ",\"rewardBaseDigest\":" + (base_digest.empty() ? std::string("null") : "\"" + base_digest + "\"") : "") +
+           (game_save ? ",\"gameSave\":" + std::to_string(game_save) + ",\"gameSaveDigest\":\"" + game_digest + "\"" : "") +
            ",\"flagged\":false,\"summary\":{}}";
 }
 
@@ -98,6 +101,13 @@ CharacterRecord body_record(const HttpRequest& r) {
     CharacterRecord out{};
     std::copy(bytes->begin(), bytes->end(), out.begin());
     return out;
+}
+
+// What the game says it holds for the PUT's If-Match ("": not named).
+std::string base_digest(const HttpRequest& r) {
+    const auto v = json::parse(r.body);
+    check(v.has_value(), "the PUT body is JSON");
+    return (*v)["baseDigest"].str().value_or("");
 }
 
 std::filesystem::path fresh_folder(const char* name) {
@@ -134,7 +144,12 @@ void requests() {
     const auto create = character_api::put_request(record, 0, 120, ctx);
     check(create.method == "PUT" && create.path == "/online-character", "PUT /online-character");
     check(header(create, "If-None-Match") == "*" && header(create, "If-Match").empty(), "a create sends If-None-Match: *");
+    const std::string held(64, 'a');
+    check(base_digest(character_api::put_request(record, 7, 130, ctx, {}, held)) == held, "an update names what the game holds");
+    check(create.body.find("baseDigest") == std::string::npos && character_api::put_request(record, 0, 130, ctx, {}, held).body.find("baseDigest") ==
+              std::string::npos, "a create is based on nothing");
     const auto update = character_api::put_request(record, 7, 130, ctx);
+    check(update.body.find("baseDigest") == std::string::npos, "not known: not named");
     check(header(update, "If-Match") == "\"7\"", "an update sends If-Match with the revision");
     const auto v = json::parse(update.body);
     check(v && (*v)["playSeconds"].i64() == 130, "play seconds");
@@ -211,6 +226,8 @@ void cache_state() {
     check(card.set_state(s) && card.state() == s, "state round trip");
     const CardCacheState sent{12, 3600, true, 2, 4242, record_digest(make_record(4242, 3))};
     check(sent.sent.size() == 64 && card.set_state(sent) && card.state() == sent, "state round trip with the unsettled save's digest");
+    const CardCacheState held{12, 3600, false, 2, 4242, {}, {}, {}, record_digest(make_record(4242, 5))};
+    check(card.set_state(held) && card.state() == held, "state round trip with the digest of what the game holds");
     // The digest leaves the story bytes out (the server composes the account's own story into what it keeps).
     auto storied = make_record(4242, 3);
     storied[dw4::save::kStoryOffset + 5] = 1;
@@ -1467,6 +1484,158 @@ void own_lost_write_below_a_reward() {
     }
 }
 
+// 0.3.1 (M10): the game names what it holds for the revision its save goes up on, also when the save goes up at the next Play.
+void held_record_is_named() {
+    using Why = CharacterSync::Why;
+    const auto start = make_record(60, 10), first = make_record(60, 11), second = make_record(60, 12), merged = make_record(60, 20);
+    const auto hold = record_digest(first);
+    const OnlineCard card(fresh_folder("held"));
+    {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(3, start, 100)), error) && card.state().base_digest == record_digest(start), "loaded: the server's record");
+        sync.tick(0);
+        sync.auto_save(first, Why::stage_change);
+        auto [id, put] = http.take();
+        check(header(put, "If-Match") == "\"3\"" && base_digest(put) == record_digest(start), "the first save is based on what was loaded");
+        // Merged with a reward that came into the tables only (4): the game still holds its own record.
+        sync.on_response(id, answer(200, "{\"revision\":5}"));
+        check(card.state().revision == 5 && !card.state().pending && card.state().base_digest == hold, "saved: the own record");
+        sync.auto_save(second, Why::stage_change);
+        auto [id2, put2] = http.take();
+        check(header(put2, "If-Match") == "\"5\"" && base_digest(put2) == hold, "the next one on it");
+        sync.on_response(id2, answer(0, "")); // (and the game ends)
+    }
+    const auto next = answer(200, character_json(5, merged, 150, 0, {}, 5, hold));
+    const auto state = card.state();
+    const auto play_again = [&](const std::string& expected, const char* what) {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(next, error), "the next Play");
+        const auto put = http.take().second;
+        check(header(put, "If-Match") == "\"5\"" && body_record(put) == second && base_digest(put) == expected, what);
+        check(!told_saved_elsewhere(sync) && !std::filesystem::exists(card.backups()), "nothing is kept aside");
+    };
+    // The save goes up at the next Play, again and again until an answer comes, and names the same record.
+    play_again(hold, "the unsent save names what the game held");
+    check(card.state().revision == 5 && card.state().base_digest == hold && card.state().sent == record_digest(second), "still so after another end");
+    play_again(hold, "and once more");
+    // A state of 0.3.0 does not know it, and a record the state does not describe names nothing.
+    auto old = state;
+    old.base_digest.clear();
+    card.set_state(old);
+    play_again("", "a 0.3.0 state: as before");
+    auto torn = state;
+    torn.pending_digest = record_digest(make_record(60, 13));
+    card.set_state(torn);
+    play_again("", "another record than the state's: as before");
+    // Taken: the card is the merged character, which the game holds from then on.
+    card.set_state(state);
+    {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(next, error), "the next Play");
+        const auto both = make_record(60, 21);
+        stage_c::Script wait{http, {{"PUT", answer(200, "{\"revision\":6}")}, {"GET", answer(200, character_json(6, both, 160))}}, {}};
+        check(sync.settle(std::ref(wait), error) && base_digest(wait.asked[0]) == hold, "settled");
+        check(card.state().revision == 6 && card.state().base_digest == record_digest(both), "the reloaded record is held");
+        sync.auto_save(make_record(60, 22), Why::stage_change);
+        check(base_digest(http.take().second) == record_digest(both), "and named");
+    }
+    std::filesystem::remove_all(card.folder());
+}
+
+// 0.3.1 (M11): the lost save was merged, so the server's record has another digest and more revisions than one lie between. The server
+// names it by the record this game sent: no other PC's save, and the newer one goes up on it.
+void own_lost_write_in_a_merged_save() {
+    const auto base = make_record(61, 10), sent = make_record(61, 11), newer = make_record(61, 12), merged = make_record(61, 20), paid = make_record(61, 30);
+    const auto digest = record_digest(sent);
+    const auto lose = [&](const OnlineCard& card, const HttpResponse& entry, bool later) {
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(entry, error), "enter before the merge");
+        sync.tick(0);
+        sync.staff_applied(90);
+        sync.auto_save(sent, CharacterSync::Why::stage_change);
+        sync.on_response(http.take().first, answer(0, ""));
+        if (later) sync.auto_save(newer, CharacterSync::Why::leave);
+        check(card.state().pending && card.state().sent == digest, "the save is named, its answer is missing");
+    };
+    const auto start = answer(200, character_json(3, base, 100));
+    // The merged save on top (4: a reward in the tables, 5: the save), and with another reward above it.
+    const auto on_top = answer(200, character_json(5, merged, 160, 0, {}, 5, digest));
+    const auto below = answer(200, character_json(6, paid, 160, 5, record_digest(merged), 5, digest));
+    for (const auto& now : {on_top, below}) {
+        const auto record = character_api::parse_character(now)->record;
+        {
+            // Nothing newer: nothing to upload, nothing to tell, nothing kept aside.
+            const OnlineCard card(fresh_folder("merged_ownlost"));
+            lose(card, start, false);
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            std::string error;
+            check(sync.enter(now, error), "enter");
+            check(http.sent.empty() && sync.take_notices().empty() && !std::filesystem::exists(card.backups()), "the save is known again");
+            check(!card.state().pending && record_of_box(*card.read(), 0) == record && card.state().base_digest == record_digest(record),
+                  "the character with the reward is played");
+            std::filesystem::remove_all(card.folder());
+        }
+        // A newer save goes up on the lost one's revision and names the lost one as what the game holds.
+        const OnlineCard card(fresh_folder("merged_ownlost_newer"));
+        lose(card, start, true);
+        for (int play = 0; play < 2; ++play) {
+            // (The first Play's answer is lost as well: the second one finds the same state and sends the same save.)
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            std::string error;
+            check(sync.enter(now, error), "enter");
+            check(!told_saved_elsewhere(sync) && !std::filesystem::exists(card.backups()), "not another PC's save");
+            const auto& put = http.sent.front().second;
+            check(header(put, "If-Match") == "\"5\"" && body_record(put) == newer && base_digest(put) == digest && body_staff_ops(put) == Ids{90},
+                  "the newer save goes up on the lost one's revision");
+            check(card.state().revision == 5 && card.state().base_digest == digest && card.state().sent == record_digest(newer), "the state names both");
+        }
+        {
+            // That one arrived too, merged as 7: known again, nothing goes up twice.
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            std::string error;
+            check(sync.enter(answer(200, character_json(7, make_record(61, 40), 170, 0, {}, 7, record_digest(newer))), error), "enter");
+            check(http.sent.empty() && !std::filesystem::exists(card.backups()) && sync.revision() == 7, "the recovered save is known again");
+        }
+        std::filesystem::remove_all(card.folder());
+    }
+    {
+        // A new character's create, merged over by nothing, and a newer save.
+        const OnlineCard card(fresh_folder("merged_ownlost_new"));
+        lose(card, answer(404, "{\"code\":\"no_online_character\"}"), true);
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        check(sync.enter(answer(200, character_json(8, sent, 60, 0, {}, 8, digest)), error), "enter");
+        check(header(http.sent.front().second, "If-Match") == "\"8\"" && base_digest(http.sent.front().second) == digest, "on the create");
+        std::filesystem::remove_all(card.folder());
+    }
+    // Another PC's save, staff's change on top (the server names none), a 0.3.0 server, a cache that is not the state's record: kept aside.
+    for (const int now : {0, 1, 2, 3}) {
+        const OnlineCard card(fresh_folder("merged_notown"));
+        lose(card, start, true);
+        if (now == 3) stage_c::edit_file(card, card_with_record(nullptr, make_record(61, 14), 0, true, 0));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        const auto named = now == 0 ? record_digest(make_record(61, 13)) : digest;
+        check(sync.enter(now == 0 || now == 3 ? answer(200, character_json(5, merged, 160, 0, {}, 5, named)) : answer(200, character_json(6 - now, merged, 160)),
+                         error), "enter");
+        check(http.sent.empty() && told_saved_elsewhere(sync) && std::filesystem::exists(card.backups()), "kept aside as before");
+        std::filesystem::remove_all(card.folder());
+    }
+}
+
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
@@ -1614,6 +1783,8 @@ int main() {
         staff_ops_named();
         reward_recovery();
         own_lost_write_below_a_reward();
+        held_record_is_named();
+        own_lost_write_in_a_merged_save();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;

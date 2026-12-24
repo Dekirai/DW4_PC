@@ -4,7 +4,7 @@
 // stored on the server, played from a virtual memory card.
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
-//   PUT  /online-character   {record, playSeconds, context, staffOps} with If-Match: "<revision>" (update) or
+//   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest} with If-Match: "<revision>" (update) or
 //                            If-None-Match: * (create) -> revision; 409 carries currentRevision
 //   POST /online-character/reset {currentPassword} -> 204
 //
@@ -30,6 +30,22 @@
 // review: Android ended the app after onStop cut the PUT, the network stayed
 // away, a crash, the leave's wait ran out), and a newer pending save goes up
 // on it.
+//
+// What the game holds for a revision (0.3.1). A save made while a reward or a
+// staff change was only in the server's tables is merged there: the revision's
+// record then has changes this game lacks until it loads the character again.
+// So the state also names the digest of the record the game holds for its
+// revision (base_digest: the server's record after a load, the own save after
+// an accepted upload), and every update sends it as `baseDigest`. The server
+// takes the pending save of the next room entry, which comes after that
+// entry's load and maybe with a new login, as progress over the own record of
+// the merged save instead of writing it over the merge's changes. The other
+// way round the server names the newest save of a game by the record that game
+// sent (gameSave, gameSaveDigest; only rewards may have come after it): it is
+// this PC's own write although the merged record has another digest. A cache
+// whose record is not the one the state describes (a crash between the two
+// writes) never sends the digest. With an older server nothing changes: it
+// ignores the field and names no gameSave.
 //
 // The uploads (CharacterSync). A save is a 3316-byte record:
 //   - the save room: card_written for the own slot (the box the game wrote);
@@ -138,6 +154,8 @@ struct Character {
     bool flagged = false;
     int reward_base = 0; // earliest retained revision followed only by reward credits, 0 if none
     std::string reward_base_digest; // record_digest of the save a game wrote as reward_base, "" if none did or the server does not say
+    int game_save = 0;              // the newest revision a game saved when only reward credits came after it, 0 if none (or a 0.3.0 server)
+    std::string game_save_digest;   // record_digest of the record that game sent for it (a merged save's record has another one)
 };
 
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
@@ -146,8 +164,10 @@ struct Character {
 HttpRequest get_request(bool load);
 // `revision` 0 creates the character (If-None-Match: *). `staff_ops`: the GM
 // op ids the record holds ("staffOps", always sent, at most 32).
+// `base_digest`: record_digest of what the game holds for `revision`
+// ("baseDigest"; not sent when empty, nor for a new character).
 HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
-                        std::span<const std::uint32_t> staff_ops = {});
+                        std::span<const std::uint32_t> staff_ops = {}, const std::string& base_digest = {});
 HttpRequest reset_request(const std::string& current_password);
 
 // GET 200: the character; nothing for another answer or a malformed record.
@@ -178,6 +198,7 @@ struct CardCacheState {
     // The pending cache record can be newer than the unsettled upload above.
     std::string pending_digest;
     std::vector<std::uint32_t> staff_ops;
+    std::string base_digest; // record_digest of the record the game holds for `revision` ("": not known, a 0.3.0 state)
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -395,6 +416,7 @@ private:
     save::StoryBytes own_story_{};    // the account's own story bytes (round G-core)
     bool entered_ = false;
     int revision_ = 0;                // the server's revision of the online character (0: none yet)
+    std::string base_digest_;         // record_digest of what the game holds for revision_ ("": not known)
     std::uint32_t unique_ = 0;        // the online character's UNIQUE (0: none yet)
     double base_play_ = 0;            // play seconds at revision_
     double session_play_ = 0;         // play seconds of this session since entering
