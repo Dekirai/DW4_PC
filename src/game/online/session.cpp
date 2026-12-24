@@ -352,7 +352,13 @@ void Session::lose_connection(double now) {
     transport_.reset();
     late_pads_.pads.clear();
     hello_done_ = false;
-    if (mode_ == Mode::closed || mode_ == Mode::lost) return;
+    if (mode_ == Mode::closed) return;
+    if (mode_ == Mode::lost) {
+        // (Again, or the new link in the middle of its own WELCOME, which took
+        // the reconnect for done: it still has to come.)
+        resume_after_lost_ = true;
+        return;
+    }
     if (mode_ == Mode::connecting) {
         mode_ = Mode::closed;
         close_reason_ = "The relay did not answer.";
@@ -1090,7 +1096,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
             flush_log(now, true);
             return;
         }
-        const Unresumed u{m.inst, m.visit, lost_instance, restarted || (unresumed_ && unresumed_->restarted)};
+        const Unresumed u{m.inst, m.visit, m.slot, lost_instance, restarted || (unresumed_ && unresumed_->restarted)};
         if (resyncing_ && mode_ == Mode::lost && mode_before_lost_ == Mode::catching_up) {
             // A resync's replay runs: the engine stands somewhere before the
             // tick the link went at, a joiner's perhaps before its own JOIN.
@@ -1166,6 +1172,7 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
     info_stale_ = 0xF;
     inst_ = u.inst;
     visit_ = u.visit;
+    relay_slot_ = u.slot;
     mode_of_instance_ = w::Mode::hub;
     hub_ = true;
     ticks_.clear();
@@ -1256,7 +1263,12 @@ void Session::take_decision(const w::BarrierOk& ok) {
     inst_ = ok.new_inst;
     visit_ = ok.new_visit;
     slot_ = ok.own_slot;
+    relay_slot_ = -1;
     present_ = ok.present();
+    // (The others' players that still waited for a step to go do not come into
+    // the new stage: its load takes the answer's slots alone. Left here, the
+    // first safe step there removed the own player, in slot 0 by then.)
+    alone_pending_ = 0;
     mode_of_instance_ = ok.mode;
     // Round I1a: the instance this visit belongs to (0: home) and how this
     // member came into it (the toast waits for its INSTANCE_INFO).
@@ -2246,6 +2258,7 @@ void Session::park(double now) {
     refused_flags_.clear();
     refused_folder_.clear();
     refused_phase_ = 0;
+    go_overtaken();
     w::Barrier b;
     b.inst = inst_;
     b.visit = visit_;
@@ -2259,6 +2272,14 @@ void Session::park(double now) {
     b.context = engine_.session_context_hash();
     b.carry = own_carry_;
     b.own = config_.own_settings;
+    if (relay_slot_ >= 0 && relay_slot_ != slot_) {
+        // After a reconnect that was not resumed the relay has this member
+        // alone in another slot than its engine, and reads the masks by its
+        // own. (Before, a host that stood in slot 1 to 3 had nobody alive in
+        // slot 0: defeated, and the instance ended for everyone.)
+        b.present = std::uint8_t(1u << relay_slot_);
+        b.alive = std::uint8_t(((b.alive >> slot_) & 1u) << relay_slot_);
+    }
     // Round I1b: a departure from home names the gate form's plan (its CHOICE
     // went before the press; 0: no answer came, the loading-screen form).
     // DW4_ONLINE_AUTOCHOICE=new (development builds) without a plan: a
@@ -2431,6 +2452,7 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
             go_offer_ = 0;
             go_offer_stage_.clear();
         }
+        go_overtaken(); // (stamped while the BARRIER was on its way)
         go_parked_at_ = -1;
         go_back_asked_ = false;
         return;
