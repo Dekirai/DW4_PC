@@ -3,6 +3,7 @@
 wait 3
 expect open
 expect page lexicon
+# ---- the order's button, four times round
 tap 740 86
 expect log menu: Lexicon > Order: Name
 tap 740 86
@@ -11,21 +12,49 @@ tap 740 86
 expect log menu: Lexicon > Order: Not found yet
 tap 740 86
 expect log menu: Lexicon > Order: Story
+# ---- the head beside the button is no button
+tap 400 86
+expect page lexicon
+# ---- the fifth row (not met): nothing opens; the first one does
+tap 400 371
+waitms 200
+expect page lexicon
 tap 400 139
 expect page lexicon/kind.01
 waitms 1500
 shot d10_00_entry
+# ---- the figure and a place are no buttons
+tap 330 170
+tap 500 344
+waitms 200
+expect page lexicon/kind.01
+# ---- the entry's end: Next, then Previous twice (round the end)
+drag 500 380 500 120 300
+waitms 900
+expect log menu: scroll lexicon/kind.01 186
+shot d10_01_end
+tap 752 393
+expect page lexicon/kind.02
+waitms 400
+shot d10_02_next
+drag 500 380 500 120 300
+waitms 900
+tap 646 393
+expect page lexicon/kind.01
+drag 500 380 500 120 300
+waitms 900
+tap 646 393
+expect page lexicon/kind.10
+# ---- Back: the list at the row of the entry shown last
 tap 60 32
 expect page lexicon
-# ---- the fifth row (not met): nothing opens
+waitms 400
+shot d10_03_back
+# ---- a drag over the rows opens nothing, a tap afterwards does
 drag 500 380 500 200 400
-waitms 1500
-wait 3
-shot d10_01_dragged
-tap 60 339
+waitms 900
 expect page lexicon
-# ---- the entry's end: Next, then Previous
-tap 100 339
-tap 400 100
-waitms 200
-shot d10_02_after_tap
+tap 100 319
+expect page achievements
+tap 100 359
+expect page lexicon

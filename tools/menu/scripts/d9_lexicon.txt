@@ -32,20 +32,21 @@ expect page lexicon/kind.10
 pad b
 expect page lexicon
 expect focus lexicon.kind.10
-wait 30
+waitms 400
 shot d9_03_back
-# ---- X: the next order, from its top
+# ---- X: the next order, from its top, also while the list still moves to the row before
+pad down
 pad x
-expect log menu: Lexicon > Order: Name
+waitms 400
+expect log menu: scroll lexicon 0
 expect focus lexicon.kind.01
-wait 5
 shot d9_04_name
 pad x
 expect log menu: Lexicon > Order: Most defeated
 expect focus lexicon.kind.01
 pad down
 expect focus lexicon.kind.02
-wait 5
+waitms 400
 shot d9_05_most
 pad right
 expect page lexicon/kind.02
@@ -56,7 +57,7 @@ expect focus lexicon.kind.04
 key delete
 expect log menu: Lexicon > Order: Not found yet
 expect focus lexicon.kind.05
-wait 5
+waitms 400
 shot d9_06_not_found
 # ---- nobody met it: A and Right do nothing, the row says nothing
 pad a
@@ -68,7 +69,7 @@ expect log menu: Lexicon > Order: Story
 # ---- unknown rows take the cursor, the list wraps to its end
 pad up
 expect focus lexicon.kind.34
-wait 30
+waitms 400
 shot d9_07_end
 # ---- L1 / R1 in the list and in the sidebar are the categories
 pad r1
@@ -90,7 +91,7 @@ expect page lexicon/kind.01
 key end
 expect focus lexicon.step
 expect value lexicon.step Previous|Next
-wait 30
+waitms 400
 shot d9_08_entry_end
 pad right
 pad a

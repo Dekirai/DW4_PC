@@ -48,9 +48,9 @@ d)
       d6) "$0" script "$exe" "$out" d6 "$S/d6_lower.txt" DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_INPUT=touch DW4_MENU_PAGE=display ;;
       d7) INPUT=$here/input/newgame_soft_reset.txt "$0" script "$exe" "$out" d7 "$S/d7_fixes.txt" DW4_MENU_LAYOUT_LOG=1 ;;
       d8) "$0" script "$exe" "$out" d8 "$S/d8_touch_fixes.txt" DW4_MENU_LAYOUT_LOG=1 DW4_MENU_TRACE=1 DW4_MENU_PAGE=general ;;
-      d9) "$0" script "$exe" "$out" d9 "$S/d9_lexicon.txt" DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
-      d10) "$0" script "$exe" "$out" d10 "$S/d10_lexicon_touch.txt" DW4_MENU_INPUT=touch DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
-      d11) "$0" script "$exe" "$out" d11 "$S/d11_lexicon_lower.txt" DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
+      d9) "$0" script "$exe" "$out" d9 "$S/d9_lexicon.txt" DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 DW4_MENU_TRACE=1 "$lexicon" ;;
+      d10) "$0" script "$exe" "$out" d10 "$S/d10_lexicon_touch.txt" DW4_MENU_INPUT=touch DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 DW4_MENU_TRACE=1 "$lexicon" ;;
+      d11) "$0" script "$exe" "$out" d11 "$S/d11_lexicon_lower.txt" DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 DW4_MENU_TRACE=1 "$lexicon" ;;
     esac
   }
   n=0

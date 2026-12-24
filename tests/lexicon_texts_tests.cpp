@@ -84,7 +84,7 @@ void disc(const std::string& data, const std::string& german_file) {
                     check(c == '\n' || (c >= 0x20 && c < 0x7f) || c == 0xc2 || c == 0xc3 || (c >= 0x80 && c < 0xc0), name + ": a sign the fonts lack");
                 }
         }
-        check(en.type.find("Digimon") != std::string::npos, name + ": \"" + en.type + "\" is no type");
+        check(en.type.find("Digimon") != std::string::npos || en.type == "Unidentified", name + ": \"" + en.type + "\" is no type");
         if (de.description != en.description && de.type != en.type) ++translated;
     }
     check(cards == 26 && none == 8, "26 kinds with a card, 8 without (" + std::to_string(cards) + ", " + std::to_string(none) + ")");

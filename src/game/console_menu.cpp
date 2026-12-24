@@ -986,6 +986,9 @@ struct RowGeom {
     float note_h = 0;          // ... its height
 };
 
+// A note that stands on a line of its own, without the dash that joins it to the words before it.
+std::string note_alone(const std::string& note) { return note.rfind(" - ", 0) == 0 ? note.substr(3) : note; }
+
 bool has_value_zone(const Row& r) {
     return r.kind == RowKind::toggle || r.kind == RowKind::choice || r.kind == RowKind::stepper || text_row(r.kind) || r.kind == RowKind::cells ||
            r.kind == RowKind::binding;
@@ -994,7 +997,8 @@ bool has_value_zone(const Row& r) {
 // The Lexicon's entry (a portrait row, px from the row's upper left corner).
 // A wide list has the figure at the left and everything else beside it; a
 // narrower one (the lower screen) puts the values below both; an upright
-// phone's stands above all of it.
+// phone's stands above all of it. Where the row takes the focus the figure
+// keeps clear of its frame.
 struct PortraitGeom {
     float fx = 0, fy = 0, fw = 0, fh = 0; // the figure
     float tx = 0, ty = 0, tw = 0;         // the name, the type, the text
@@ -1008,11 +1012,11 @@ bool fact_wraps(const Ink& ink, const LexiconFact& fact, float w) {
 }
 PortraitGeom portrait(const Ink& ink, const Row& r, float w) {
     PortraitGeom g;
-    const float right = w - ink.u(6 + 14), gap = ink.u(16), top = ink.u(2);
+    const float right = w - ink.u(6 + 14), gap = ink.u(16), top = ink.u(r.focus_portrait ? 9 : 2);
     const bool wide = w >= ink.u(480), slim = w < ink.u(300);
     g.fw = wide ? ink.u(195) : slim ? std::min(right, ink.u(150)) : 0.36f * w;
     g.fh = g.fw * 217.0f / 195.0f;
-    g.fx = slim ? (right - g.fw) * 0.5f : 0;
+    g.fx = slim ? (right - g.fw) * 0.5f : r.focus_portrait ? ink.u(14) : 0;
     g.fy = top;
     g.tx = slim ? ink.u(14) : g.fx + g.fw + gap;
     g.ty = slim ? g.fy + g.fh + ink.u(8) : top;
@@ -1045,7 +1049,7 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             g.label_h = ink.size(16, r.label, g.label_w).y;
             if (!r.note.empty()) {
                 g.note_below = ink.size(16, r.label + r.note).x > g.label_w;
-                if (g.note_below) g.note_h = ink.u(2) + ink.size(16, r.note, g.label_w).y;
+                if (g.note_below) g.note_h = ink.u(2) + ink.size(16, note_alone(r.note), g.label_w).y;
             }
             g.h = std::max(ink.u(48), g.label_h + g.note_h + ink.u(12));
             return g;
@@ -1461,6 +1465,10 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             } else {
                 scroll = target;
             }
+        } else {
+            // (It shows where the list stands now, perhaps another page's or
+            // order's: a way still going there is over.)
+            st.ease_start = -1;
         }
     } else if (st.reveal && st.nav.focus < 0) {
         st.reveal = false;
@@ -1557,7 +1565,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 const float ty = y0 + (g.h - g.label_h - g.note_h) * 0.5f;
                 ink.text(16, tx, ty, tone_colour(r.tone), r.label, g.label_w);
                 if (!r.note.empty()) {
-                    if (g.note_below) ink.text(16, tx, ty + g.label_h + U(2), kDim, r.note, g.label_w);
+                    if (g.note_below) ink.text(16, tx, ty + g.label_h + U(2), kDim, note_alone(r.note), g.label_w);
                     else ink.text(16, tx + ink.size(16, r.label).x, ty, kDim, r.note);
                 }
                 const float bx1 = x1 - pad, bx0 = bx1 - g.value_w, bcy = (y0 + y1) * 0.5f;
