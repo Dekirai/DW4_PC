@@ -208,6 +208,28 @@ struct OnlineScriptFacts {
     bool parked = false;
 };
 
+// A scripted player that walks and does not get anywhere (its goal behind a
+// wall with no way found, a ledge the route leads along) stood there until its
+// scenario's time was over. After kStuckFrames within kStuckRange of one place
+// it walks off to one side for a moment, to the other side the next time, and
+// further each time it is held up near the same place.
+class WalkDetour {
+public:
+    static constexpr int kStuckFrames = 240;
+    static constexpr float kStuckRange = 5.0f;
+    // Called for every frame that wants to walk: the turn off the goal's
+    // direction in degrees while it takes a detour, 0 otherwise.
+    float update(float x, float z, int frame);
+    bool ended() const { return ended_; } // (this update's: the detour is over, a route is planned anew)
+
+private:
+    float at_x_ = 1e9f, at_z_ = 1e9f;     // the place it is timed at
+    float held_x_ = 1e9f, held_z_ = 1e9f; // where it was held up the last time
+    int since_ = 0, last_ = -1000, until_ = 0, tries_ = 0;
+    float turn_ = 0;
+    bool ended_ = false;
+};
+
 class OnlineScript {
 public:
     struct Output {
@@ -289,6 +311,7 @@ private:
     std::size_t route_next_ = 0;
     engine::Vec3f route_goal_{1e9f, 0, 1e9f};
     int route_frame_ = -100000;
+    WalkDetour detour_;
     int wander_index_ = 0;
     const void* loot_{}; // loot: the drop it walks to, since when; the ones it gave up
     int loot_frame_{};

@@ -148,6 +148,33 @@ void type_keys() {
     check(OnlineScript::type_frames("") == 1 + e && OnlineScript::type_key("", 1 + e).enter, "an empty line: the key and Enter");
 }
 
+// A walk that gets nowhere: a turn to one side, then to the other, further each time; a walk that moves takes none.
+void walk_detour() {
+    using dw4::game::WalkDetour;
+    WalkDetour walk;
+    int frame = 0;
+    for (; frame < 1000; ++frame) check(walk.update(float(frame) * 0.2f, 0, frame) == 0, "a player that moves walks straight on");
+    // Held up at one place, a few units to and fro.
+    const auto held = [&](float x, float z, float want, int length) {
+        int waited = 0;
+        while (walk.update(x + float(frame % 3), z, frame) == 0) check(++waited <= WalkDetour::kStuckFrames + 1, "held up for four seconds, then the turn"), ++frame;
+        check(waited >= WalkDetour::kStuckFrames - 1, "not before four seconds: " + std::to_string(waited));
+        int turned = 1;
+        for (++frame; walk.update(x, z, frame) != 0; ++frame, ++turned) check(walk.update(x, z, frame) == want, "one direction for the whole detour");
+        check(walk.ended(), "the detour's end plans the route anew");
+        check(turned == length, "the detour's length: " + std::to_string(turned));
+        ++frame;
+    };
+    held(-392, -185, 90, 45);
+    held(-392, -185, -90, 75);
+    held(-390, -180, 135, 105);
+    held(300, 0, 90, 45);
+    // A fight or a talk in between is no standstill.
+    WalkDetour busy;
+    for (int i = 0; i < 2000; ++i)
+        if (i % 200 < 100) check(busy.update(5, 5, i) == 0, "a stay with other things to do in between is none");
+}
+
 // The scripts of a folder: right in it, or one folder for each scenario with
 // its scenario.json and expected.txt.
 void folder_scripts(const std::filesystem::path& root) {
@@ -177,6 +204,7 @@ int main(int argc, char** argv) {
         parse_steps();
         unknown_names();
         type_keys();
+        walk_detour();
         for (int i = 1; i < argc; ++i) folder_scripts(argv[i]);
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
