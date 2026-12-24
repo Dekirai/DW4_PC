@@ -1812,7 +1812,10 @@ profile lists them all. They count for the achievement points like any other.
   save point before: that is when your online character is saved. *Play*
   waits during the last minute ("The server restarts in a moment. Try again
   in a few minutes."), and when the server is back the game reconnects by
-  itself.
+  itself. If the server came back with a newer online version, your session
+  ends instead with a message that an update is needed: your character is
+  kept, story progress made after the connection was lost is not. Update the
+  game and press *Play* again.
 - "Online play is not available in this build yet": a build made from the
   source code without the server's certificate pins (see
   [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#release-builds-and-the-server-pins)).

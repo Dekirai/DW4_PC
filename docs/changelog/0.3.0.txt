@@ -83,7 +83,8 @@ The game's own version is 0.55.0. This update is required for online play (proto
   your group. You now wait at the exit until the connection is back and arrive where the others are, or at home
   if the instance has ended.
 * Fixed: a game that stayed in the online world while the server was updated tried to reconnect without end. It
-  now ends with a message that it needs an update, and your character is kept.
+  now ends with a message that it needs an update. Your character is kept, story progress made after the
+  connection was lost is not.
 * Fixed: a player who joined a running stage could now and then fall out of step and had to be loaded again.
 * Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
   is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or

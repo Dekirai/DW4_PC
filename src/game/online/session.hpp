@@ -1004,6 +1004,7 @@ private:
 
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
+    std::string fallback_stage_; // the stage fallback_ was taken in (a traveller's is not the joined one)
     std::optional<wire::StateData> stashed_state_;
     std::optional<wire::BarrierOk> stashed_ok_; // the join ended (NEW) during the own load step
     wire::ChunkAssembler assembler_;

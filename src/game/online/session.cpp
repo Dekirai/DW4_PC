@@ -879,6 +879,7 @@ void Session::handle(const w::Frame& frame, double now) {
         ready_sent_ = false;
         ticks_.clear(); // the state brings every tick from 0 again
         fallback_ = engine_.snapshot_bytes(false);
+        fallback_stage_ = engine_.stage();
         own_carry_ = engine_.carry(slot_);
         mode_ = Mode::waiting_state;
         assembler_.reset();
@@ -2280,6 +2281,9 @@ void Session::report_state(double now, bool force) {
 
 // ---- barrier
 void Session::park(double now) {
+    // (Read before anything goes out: a send that finds the link closed makes
+    // this member a lost one.)
+    const Mode from = mode_;
     // The member leaves its stage: its tag and figure go at once (no
     // presence goes until the next stage's).
     depart(now);
@@ -2288,8 +2292,8 @@ void Session::park(double now) {
     serial_at_barrier_ = engine_.load_serial();
     // (A member that leads alone is its group, whoever still stands in its
     // engine: after a reconnect that was not resumed, the others' players.)
-    group_at_barrier_ = mode_ == Mode::solo ? std::uint8_t(1u << slot_) : present_;
-    observer_at_barrier_ = mode_ == Mode::observing;
+    group_at_barrier_ = from == Mode::solo ? std::uint8_t(1u << slot_) : present_;
+    observer_at_barrier_ = from == Mode::observing;
     // 19.6.10 at a gate: the instance is gone, the way home starts here. (The
     // stage it would name is one of that instance: a restarted relay takes
     // the BARRIER for a departure from home, on the story this engine holds.)
@@ -2426,13 +2430,16 @@ void Session::barrier_fallback(double now) {
 void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
     // The target left while this member waited for its own JOIN, and its engine
     // (the target's copy) stands at the target's barrier: an answer for this
-    // member alone into the joined stage is no answer to that barrier but the
-    // join's (below): its end, into the own load, or, the target having loaded
-    // the same stage again, a co-arrival of the new visit. (The relay counts
-    // the visit of a target that went on already.)
+    // member alone is no answer to that barrier but the join's (below) if it
+    // names the stage of the own load, the join's end, or the joined stage,
+    // which the target loaded again: a co-arrival of the new visit. (The two
+    // differ for a traveller: "Go to Kim" leaves by any gate and joins Kim
+    // wherever Kim plays. The relay counts the visit of a target that went on
+    // already.)
     const auto alone = [](const std::array<std::int8_t, 4>& map) { return std::count_if(map.begin(), map.end(), [](int to) { return to >= 0; }) <= 1; };
     const bool join_ended = mode_ == Mode::parked && observer_at_barrier_ && !fallback_.empty() && answer.inst == inst_ &&
-                            (answer.visit == visit_ || answer.visit == visit_ + 1) && is_same_stage(answer.stage, engine_.stage()) &&
+                            (answer.visit == visit_ || answer.visit == visit_ + 1) &&
+                            (is_same_stage(answer.stage, engine_.stage()) || is_same_stage(answer.stage, fallback_stage_)) &&
                             answer.decision != w::Decision::dissolve && alone(answer.slot_map);
     if (mode_ == Mode::parked && !join_ended) {
         if (answer.inst != inst_ || answer.visit != visit_) return;
@@ -2450,9 +2457,6 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
         }
         decision_ = ok;
         observer_at_barrier_ = false;
-        // (The others' players that waited for a step to go: the load takes
-        // only the map's slots, and slot 0 may be the own one from here.)
-        alone_pending_ = 0;
         // The visit's story owner (19.8.4: the host in an instance, this
         // member at home) and its confirmed story, which the load step merges
         // or (the return home, a guest's NEW) puts in place of the engine's.
@@ -2685,6 +2689,7 @@ void Session::begin_visit(double now) {
         // Keep the own load snapshot as the fallback; the instance's state
         // comes next.
         fallback_ = engine_.snapshot_bytes(false);
+        fallback_stage_ = engine_.stage();
         ready_sent_ = false;
         mode_ = Mode::waiting_state;
         loading_ = "Joining...";

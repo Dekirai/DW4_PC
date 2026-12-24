@@ -778,6 +778,7 @@ public:
         std::uint32_t observing = 0; // instance being caught up on
         int observe_slot = 0;
         int old_slot = 0;            // its slot in the group it arrived with (a fallback's slot map)
+        std::string arrived_to;      // the stage it arrived for (a fallback's; a traveller joins another one)
         std::vector<std::uint8_t> carry;
         std::optional<w::Barrier> parked;
         double parked_at = 0;
@@ -1377,6 +1378,7 @@ public:
             ok.mode = target->mode();
             ok.delay = std::uint8_t(suggested_delay);
             m.old_slot = m.slot;
+            m.arrived_to = b.stage;
             m.inst = target->id;
             m.slot = slot;
             m.observing = target->id;
@@ -1836,7 +1838,7 @@ public:
                         it->second.observers.erase(obs);
                         continue;
                     }
-                    auto& own = new_instance(it->second.stage, 1);
+                    auto& own = new_instance(om.arrived_to, 1); // (RoomHub.FallbackNew: the stage of its own load, not the target's)
                     own.slots[0] = obs;
                     w::BarrierOk ok;
                     ok.inst = it->second.id;
@@ -1844,7 +1846,7 @@ public:
                     ok.decision = w::Decision::new_instance;
                     ok.new_inst = own.id;
                     ok.new_visit = 1;
-                    ok.stage = it->second.stage;
+                    ok.stage = om.arrived_to;
                     ok.own_slot = 0;
                     ok.slot_map[std::size_t(om.old_slot)] = 0;
                     ok.mode = w::Mode::solo;
