@@ -845,20 +845,22 @@ own disc, and never leave it.
   (worker), build the nodes, draw, read the pixels back three pictures later
   through a buffer, write the file (worker). At most one step in a pass.
 - **The folder**: `cache/lexicon/<hash of the disc's data>-<look>/NN.png` beside
-  the saves, 192 x 192, about 40 KB each. It may be deleted at any time. A file
+  the saves, 192 x 192, about 50 KB each. It may be deleted at any time. A file
   that is cut, damaged or of another size is made again. `kLook` counts the
   look: raise it when the pictures change, and older ones are not read any
-  more. Test runs (`--smoke-test`, `--frames`) name no folder: nothing is read
+  more. Test runs (`--smoke-test`) name no folder: nothing is read
   or written.
 - **The turning figure** (`large`) is drawn anew in every picture that asks for
   it, at the size asked for (at most 1024 pixels each way), from the stage's own
   model where it stands there, else from the table's file. It is measured over
   its whole idle motion first, as the weapon preview's, so no moment of a turn
-  leaves the picture. Eight pictures without a question and it goes, with its
-  nodes, its textures and the renderer's target.
+  leaves the picture. Another kind takes over its texture; eight pictures
+  without a question and it goes, with its nodes, its textures and the
+  renderer's target.
 - **Memory**: one small picture is 200 KB on the GPU; those that are on disk go
   five seconds after the last page asked. Of the disc's packages the worker
-  holds one at most, and none once no page misses a picture.
+  holds one at most, and none once no page misses a picture; a figure's own
+  hold on its package ends on the worker too.
 - `GlRenderer::draw_figure` draws a list of items into a framebuffer of its own
   with twice the pixels each way and brings it down into a texture with smaller
   levels. The figure's textures are kept under an owner of their own, not under
@@ -871,8 +873,9 @@ own disc, and never leave it.
 - ctest `lexicon_pictures` (game data and an OpenGL 3.3 context, a hidden
   window): all 34 kinds, the folder, the turning figure at 16 moments each, the
   window's picture and the state before and after, a lost context after every
-  step, damaged files of the disc, the time of one picture. `--only NAME` runs
-  one part, `--pictures FOLDER` writes the pictures as files.
+  step, damaged files of the disc, the time of one picture. `lexicon_pictures_gles`
+  is the same with an OpenGL ES 3.0 context, Android's way through the renderer.
+  `--only NAME` runs one part, `--pictures FOLDER` writes the pictures as files.
 
 ### Online chat (PC keys, box, emotes, notice)
 

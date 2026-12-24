@@ -99,7 +99,7 @@ struct Task {
     bool large{};                     // model: for the large figure
     std::filesystem::path file;       // read, write
     std::vector<std::uint8_t> pixels; // write: RGBA, the lowest row first
-    Model old;                        // drop: a package has so many objects that its end takes milliseconds
+    Model old;                        // drop: a package takes milliseconds to end
 };
 struct Result {
     Task::What what{};

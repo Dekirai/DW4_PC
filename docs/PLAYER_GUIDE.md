@@ -97,6 +97,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\overflow.dat` (`.bak`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
+| `cache\lexicon\` | The small pictures of the Digimon Lexicon, made on this PC from your own disc (about 2 MB). Delete them whenever you like, they are made again |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
 | `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it. `running.txt` is there while the game runs (see [When the graphics driver resets](#when-the-graphics-driver-resets)) |
 | `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
