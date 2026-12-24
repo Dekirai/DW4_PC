@@ -15,6 +15,8 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace {
 using namespace dw4::game;
@@ -157,6 +159,239 @@ void readers() {
     check(first(LexiconOrder::not_found) == std::vector<int>{3, 4, 6, 7, 8}, "not found first");
 }
 
+// ---- Counting
+
+using Kind = dw4::engine::PortEvent::Kind;
+using Event = dw4::engine::PortEvent;
+constexpr std::int64_t kNow = 1'766'530'000;
+
+// One book and one counter, player 1 at this machine, on Normal.
+struct Counting {
+    LexiconCounter counter;
+    AchievementProfile book;
+    LexiconStep step;
+    std::vector<int> met; // the last step's
+
+    Counting() {
+        step.stage = "stag0101";
+        step.visit = 1;
+        step.live = true;
+        step.local = {true, false, false, false};
+        step.now_unix = kNow;
+    }
+    void enter(const char* stage) {
+        step.stage = stage;
+        ++step.visit;
+    }
+    std::vector<LexiconChange> play(std::vector<Event> events, std::vector<int> seen = {}) {
+        auto changes = counter.observe(step, events, seen);
+        met = lexicon_apply(book, changes);
+        ++step.now_unix;
+        return changes;
+    }
+    LexiconEntry at(int kind) const { return lexicon_entry(book, kind); }
+};
+Event hit(int slot, const char* model, bool crowned = false) { return {Kind::enemy_defeated, slot, 3, crowned ? 1 : 0, model}; }
+Event boss(const char* key, bool again = false) { return {Kind::boss_defeated, -1, 0, again ? 1 : 0, key}; }
+
+void defeats() {
+    Counting run;
+    // Every model of the list: the main bodies count, helpers and earlier forms never.
+    for (const auto& kind : lexicon_kinds())
+        for (const auto& model : kind.models) {
+            const auto before = run.at(kind.id);
+            run.play({hit(0, model.name), hit(0, model.name, true)});
+            const auto now = run.at(kind.id);
+            check(now.kills == before.kills + (model.counts ? 2 : 0) && now.crowned == before.crowned + (model.counts ? 1 : 0),
+                  std::string(model.name) + ": two defeats, one with a crown");
+            check(now.found() && now.fell == now.kills, std::string(model.name) + ": found with the main body's fall");
+        }
+    check(lexicon_totals(run.book).found == kLexiconKinds, "every kind can be found");
+    run.play({hit(0, "e_crate"), hit(0, ""), hit(0, "g_box01")});
+    check(lexicon_totals(run.book).kills == 2 * kLexiconKinds, "nothing else counts");
+
+    // Whose hit: a partner's opens the loot, never the own number.
+    Counting group;
+    group.play({hit(1, "e_nume"), hit(-1, "e_nume")});
+    check(group.at(2).kills == 0 && group.at(2).fell == 2, "a partner's defeats and one by nobody");
+    group.play({hit(0, "e_nume")});
+    check(group.at(2).kills == 1 && group.at(2).fell == 3, "the own one");
+    for (int i = 0; i < 20; ++i) group.play({hit(1, "e_nume")});
+    check(group.at(2).fell == kLexiconFell && group.at(2).kills == 1, "ten open the loot, no more are noted");
+    // Couch: both players' hits are this machine's.
+    group.step.local = {true, true, false, false};
+    group.play({hit(1, "e_nume"), hit(0, "e_nume")});
+    check(group.at(2).kills == 3, "two players at one machine");
+    // Online: a guest in another slot than 0 counts its own hits.
+    group.step.local = {false, false, true, false};
+    group.play({hit(0, "e_nume"), hit(2, "e_nume")});
+    check(group.at(2).kills == 4, "an online guest");
+    // Nobody of this machine plays (a member still outside): nothing.
+    group.step.local = {};
+    check(group.play({hit(0, "e_nume"), boss("blosso")}, {5}).empty(), "nobody here, nothing counts");
+}
+
+void places_met() {
+    Counting run;
+    run.enter("dng101b1"); // Humid Cave
+    run.step.difficulty = 2;
+    run.play({}, {4});
+    auto entry = run.at(4);
+    check(run.met == std::vector<int>{4} && entry.first == kNow && entry.kills == 0, "a look finds a kind");
+    check(entry.places == std::array<std::uint64_t, 3>{0, 0, std::uint64_t(1) << 5}, "its place on Very Hard");
+    check(run.play({}, {4}).empty() && run.play({}, {4, 5}).size() == 2, "once a visit, not with every look");
+    run.enter("dng101b2");
+    check(!run.play({}, {4}).empty() && run.met.empty() && run.at(4).first == kNow, "met before: the first date stays");
+    check(run.at(4).met_places() == std::uint64_t(1) << 5, "the floors of a dungeon are one place");
+    run.enter("dng102b1");
+    run.step.difficulty = 0;
+    run.play({hit(0, "e_scum")});
+    check(run.at(4).places[0] == std::uint64_t(1) << 6, "a defeat notes the place as well");
+    run.enter("stagml11");
+    run.play({}, {2});
+    check(run.at(2).found() && run.at(2).met_places() == 0, "a stage outside the list has no place");
+    // Mixed enemies: the body counts, no place.
+    run.step.mixed_enemies = true;
+    run.enter("dng204b1");
+    run.play({hit(0, "e_goburi")}, {3});
+    check(run.at(1).kills == 1 && run.at(1).met_places() == 0 && run.at(3).found() && run.at(3).met_places() == 0, "mixed enemies: no place");
+    // (A difficulty the list does not know.)
+    run.step.mixed_enemies = false;
+    run.step.difficulty = 7;
+    run.enter("dng204b1");
+    run.play({}, {13});
+    check(run.at(13).found() && run.at(13).met_places() == 0, "another difficulty: no place");
+}
+
+void wins() {
+    Counting run;
+    // A dungeon's boss: the hit, then its death script; once a visit.
+    run.enter("dng101b2");
+    run.play({hit(0, "e_blosso")});
+    check(run.at(5).kills == 1 && run.at(5).wins == 0, "the last hit alone is no win");
+    run.play({boss("blosso")});
+    run.play({boss("blosso", true)});
+    check(run.at(5).wins == 1 && run.at(5).places[0] == std::uint64_t(1) << 5, "Blossomon is won once a visit");
+    run.enter("dng101b2");
+    run.play({hit(1, "e_blosso"), boss("blosso")});
+    check(run.at(5).wins == 2 && run.at(5).kills == 1, "a partner's last hit wins too");
+    // A boss stage: the flag is set again with every hit while it falls, and stood before in this story.
+    run.enter("stagBS01");
+    run.play({hit(0, "f_apocaly"), boss("apocaly", true), boss("apocaly", true)});
+    run.play({hit(0, "f_apocaly"), boss("apocaly", true)});
+    check(run.at(9).wins == 1, "Apokarimon falls once a visit");
+    // Mecha Rogue 04 is a boss in Vine Tunnel only.
+    run.enter("dng308b3");
+    run.play({hit(0, "e_mecha4"), hit(0, "e_mecha4"), hit(0, "e_mecha4"), boss("mecha4")});
+    check(run.at(24).kills == 3 && run.at(24).wins == 1, "three Mecha Rogue 04, one fight");
+    run.enter("dng411b1");
+    run.play({hit(0, "e_mecha4")});
+    run.play({boss("mecha4")});
+    check(run.at(24).kills == 4 && run.at(24).wins == 1, "elsewhere it is an enemy");
+    // Daemon: the earlier forms are no win.
+    run.enter("stagBS06");
+    run.play({hit(0, "f_devl1"), hit(0, "f_devl22"), hit(0, "e_mecha4bs")});
+    check(run.at(34).kills == 0 && run.at(34).wins == 0, "Daemon's helpers");
+    run.play({hit(0, "f_devl3"), boss("devl3")});
+    check(run.at(34).kills == 1 && run.at(34).wins == 1, "Daemon");
+    // Arukenimon and Imperialdramon have no death script: their fall is the win, by anybody.
+    for (const auto& [stage, model, id] : {std::tuple{"stag0202", "e_arachne", 15}, std::tuple{"stag0404", "e_impdra", 33}}) {
+        run.enter(stage);
+        run.play({hit(1, model)});
+        run.play({hit(0, model)});
+        check(run.at(id).wins == 1 && run.at(id).kills == 1, std::string(model) + ": one win a visit");
+        run.enter(stage);
+        run.play({hit(-1, model)});
+        check(run.at(id).wins == 2, std::string(model) + ": the next visit's");
+    }
+    // Every boss of the list where it is one: the engine's key wins it there.
+    for (const auto& kind : lexicon_kinds())
+        for (const auto& area : area_table()) {
+            const int place = lexicon_place_of_stage(area.folder);
+            if (place < 0 || !(kind.boss_places >> place & 1)) continue;
+            Counting one;
+            one.enter(area.folder);
+            const std::string model = kind.models.front().name;
+            one.play({hit(0, model.c_str()), boss(model.substr(2).c_str())});
+            check(one.at(kind.id).wins == 1 && lexicon_totals(one.book).found == 1, std::string(kind.name) + " in " + area.folder);
+        }
+    run.play({boss("nobody"), boss("")});
+    check(lexicon_totals(run.book).found == 6, "an unknown boss is none");
+}
+
+void gates() {
+    using Gate = AchievementGate;
+    const auto all = [](Gate gate) {
+        Counting run;
+        run.enter("dng101b2");
+        run.step.gate = gate;
+        run.play({hit(0, "e_nume", true), hit(0, "e_blosso"), boss("blosso")}, {4});
+        return run;
+    };
+    for (const auto gate : {Gate::open, Gate::disabled}) { // (the lexicon has a switch of its own: achievements off do not close it)
+        const auto run = all(gate);
+        check(run.at(2).kills == 1 && run.at(2).crowned == 1 && run.at(5).wins == 1 && lexicon_totals(run.book).found == 3, "the open gate counts all");
+    }
+    for (const auto gate : {Gate::cheats, Gate::rebalancing, Gate::save_state}) {
+        const auto run = all(gate);
+        check(run.at(2).kills == 0 && run.at(2).crowned == 0 && run.at(2).fell == 0 && run.at(5).wins == 0, "cheats and save states count no defeat");
+        check(lexicon_totals(run.book).found == 3 && run.at(4).met_places() == std::uint64_t(1) << 5, "what is met is met");
+    }
+    for (const auto gate : {Gate::replay, Gate::test_run, Gate::bot}) check(all(gate).book.stats.empty(), "nothing of a replay, a test run, a bot");
+    // The gate opens in the middle of a visit: what was only met counts from now on.
+    Counting run;
+    run.step.gate = Gate::bot;
+    run.play({}, {1});
+    run.step.gate = Gate::open;
+    run.play({}, {1});
+    check(run.at(1).found(), "met again after the bot");
+    // A boss won with cheats is not won by the next hit without them.
+    run.enter("dng101b2");
+    run.step.gate = Gate::cheats;
+    run.play({boss("blosso")});
+    run.step.gate = Gate::open;
+    run.play({boss("blosso", true)});
+    check(run.at(5).wins == 0, "a cheated win is over for the visit");
+}
+
+void start_values() {
+    AchievementProfile book;
+    check(lexicon_start(book, kNow) && book.stats.contains("lex.before") && lexicon_totals(book).found == 0 && lexicon_totals(book).before == 0,
+          "a new book starts with nothing");
+    check(!lexicon_start(book, kNow) && book.stats.size() == 1, "once");
+    // An old one: the bits in the order of the dungeons' bosses (achievements.cpp).
+    const std::array<int, 9> bosses{5, 7, 14, 17, 22, 24, 26, 31, 32};
+    for (std::size_t bit = 0; bit < bosses.size(); ++bit) {
+        AchievementTracker tracker;
+        AchievementStep step;
+        step.live = true;
+        step.stage = "dng101b2";
+        step.players[0].joined = step.players[0].local = true;
+        const auto* kind = lexicon_kind(bosses[bit]);
+        const std::string key = std::string(kind->models.front().name).substr(2);
+        (void)tracker.observe(step, std::vector<Event>{boss(key.c_str())}, AchievementGate::open, false, kNow);
+        check(tracker.profile().stat("dungeon_boss_mask") == std::int64_t(1) << bit, std::string(kind->name) + " has bit " + std::to_string(bit));
+        check(lexicon_start(tracker.profile(), kNow), "its start");
+        const auto entry = lexicon_entry(tracker.profile(), kind->id);
+        check(entry.found() && entry.wins == 1 && entry.kills == 0 && lexicon_totals(tracker.profile()).found == 1, std::string(kind->name) + " is met and won");
+    }
+    book = {};
+    book.stats = {{"kills", 12'345}, {"numemon_kills", 45}, {"dungeon_boss_mask", 0b101}};
+    check(lexicon_start(book, kNow), "an old profile");
+    const auto totals = lexicon_totals(book);
+    check(totals.found == 3 && totals.kills == 45 && totals.before == 12'300, "Numemon has a number of its own, the rest stays together");
+    check(lexicon_entry(book, 2).first == kNow && lexicon_entry(book, 2).met_places() == 0, "where is not known");
+    const auto stats = book.stats;
+    check(!lexicon_start(book, kNow + 5) && book.stats == stats, "the second start changes nothing");
+    // The file of an older game: read, started, written, read by the older game's rules (it keeps every stat line), read again.
+    const auto old = AchievementProfile::parse("DW4PROFILE 1\nunlock boss_first 1700000000\nstat kills 20\nstat numemon_kills 30\nstat dungeon_boss_mask -1\nend\n");
+    check(old.has_value(), "an old file");
+    auto odd = *old;
+    check(lexicon_start(odd, kNow) && lexicon_totals(odd).before == 0 && lexicon_totals(odd).found == 10, "odd numbers of an old file do no harm");
+    const auto again = AchievementProfile::parse(odd.serialize());
+    check(again && again->stats == odd.stats && again->unlocked == old->unlocked && again->stat("kills") == 20, "a round through the file");
+}
+
 void report(const std::string& file) {
     const auto example = json::parse(file);
     check(example && (*example)["format"].str() == "dw4-lexicon-stats/1", "lexicon_stats.json");
@@ -197,6 +432,11 @@ int main(int argc, char** argv) {
         list(read_text(argv[1]));
         rules();
         readers();
+        defeats();
+        places_met();
+        wins();
+        gates();
+        start_values();
         report(read_text(argv[2]));
         std::cout << "lexicon: " << checks << " checks passed\n";
         return 0;
