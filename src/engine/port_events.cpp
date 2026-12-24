@@ -73,6 +73,8 @@ const char* port_event_name(PortEvent::Kind kind) {
     return "?";
 }
 
+bool port_enemy(std::string_view model) { return (model.starts_with("e_") || model.starts_with("f_")) && model != "f_bit"; }
+
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after) {
     if (!engine.port_events_enabled()) return;
     // A dungeon boss's death script sets its flags only on the run that ends

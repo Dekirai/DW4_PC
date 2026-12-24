@@ -155,6 +155,12 @@ void story_bosses() {
 
 // The quests' goals. Quests 2 and 5 go on after their flag is set (the opening
 // scene, every trade): they are done when the group leaves for the town.
+void enemies() {
+    for (const char* name : {"e_goburi", "e_mecha4bs", "f_apocaly", "f_devl22"}) check(port_enemy(name), std::string(name) + " is an enemy");
+    for (const char* name : {"g_cannon01", "g_darktower", "x_bltnumemisz01", "f_bit", "p_agumon", "i_rareicon", ""})
+        check(!port_enemy(name), std::string(name) + " is none");
+}
+
 void quest_goals() {
     Engine engine{dw4::MountedResources{}};
     engine.set_port_events(true);
@@ -520,6 +526,7 @@ int main() {
         off_by_default();
         flags_and_scripts();
         story_bosses();
+        enemies();
         quest_goals();
         loot_boxes();
         cards_and_cap();

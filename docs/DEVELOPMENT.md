@@ -1029,9 +1029,10 @@ the engine (`observe_counts` in `game_main.cpp`).
   step of the run on this machine (`RunRow::counted`). The time says "from the
   start" only when the first floor began with a fresh dungeon (none of the
   flags 100-299 set). The first side quest's time is the clock on its screen.
-  A monster of `/spawn`, crates and poison count for nobody.
+  A monster of `/spawn`, crates, turrets and poison count for nobody.
 
-A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`.
+A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`,
+with `DW4_TRACE_EVENTS=1` also every result.
 `dw4_run_tracker_tests` and `dw4_run_step_tests` need no game data,
 `dw4_enemy_counts_tests` hits a real enemy through the game's own scripts.
 

@@ -90,8 +90,8 @@ struct PortEvent {
         // shooter is a player). value: the HP it really lost (before minus
         // after), extra: the number shown (what the script asked for, which
         // may be more than it had left), last: this hit brought its HP from
-        // above 0 to 0, text: its model (e_nume, ...). Only models of the
-        // category ENEMY, none that /spawn made; nothing for poison, which
+        // above 0 to 0, text: its model (e_nume, ...). Only the enemies that
+        // port_enemy names, none that /spawn made; nothing for poison, which
         // has no owner. The results after a boss (src/game/run_tracker.hpp).
         damage_dealt,
     };
@@ -104,6 +104,11 @@ struct PortEvent {
 };
 
 const char* port_event_name(PortEvent::Kind kind);
+
+// Whether a model of the category ENEMY is one of the game's enemies: turrets,
+// towers, levers and walls (g_, x_) and the bits round Apokarimon are of that
+// category too, but lose a fixed 50 a hit, show no number and give no EXP.
+bool port_enemy(std::string_view model);
 
 // FLGset set flag from `before` to `after` (called for every FLGset): a
 // running boss death script's boss, a boss stage's defeat flag set (also when

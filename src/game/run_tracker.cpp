@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <utility>
 
 namespace dw4::game {
@@ -157,6 +158,14 @@ void RunTracker::finish(const RunStep& step, const Run& run, RunMoment moment) {
 
 RunResult RunTracker::keep(RunResult result) {
     result.serial = ++serial_;
+    static const bool trace = std::getenv("DW4_TRACE_EVENTS") != nullptr;
+    if (trace) {
+        std::printf("result %u: %s, %s, difficulty %d, %d players, %s%s%s\n", result.serial, result.dungeon.c_str(), result.title.c_str(), result.difficulty,
+                    result.members, run_time_text(result.milliseconds).c_str(), result.start == RunStart::from_start ? "" : ", ", run_start_text(result.start));
+        for (const auto& row : result.rows)
+            std::printf("  %s%s: damage %lld, defeated %lld, best hit %lld%s\n", row.name.c_str(), row.own ? " (own)" : "", (long long)row.damage,
+                        (long long)row.defeated, (long long)row.best_hit, row.counted ? "" : ", not counted");
+    }
     results_.push_front(result);
     if (results_.size() > kKept) results_.pop_back();
     return result;

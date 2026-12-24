@@ -89,19 +89,20 @@ struct World {
         send("MODELCTRL", "e_goburi", 0, "GENERATE", std::move(packet));
         check(enemy->generated && enemy->hp == hp, "a Goburimon stands there");
     }
-    // A player's weapon meets it where it stands, for `strength`.
-    void strike(int slot, int strength) {
+    // A player's weapon meets it (or something else) where it stands, for `strength`.
+    void strike(int slot, int strength, const ModelRam* other = nullptr) {
+        const ModelRam* target = other ? other : enemy;
         auto& stats = sys->players[std::size_t(slot)].stats;
         stats.meichuritsu = 100000;
         stats.tsuyosa = strength;
         const auto* player = models->player(slot);
-        const auto& at = enemy->node->matrix;
+        const auto& at = target->node->matrix;
         Packet packet;
         packet.ints = {10001, slot};
         packet.vectors = {Vec3f{at(3, 0) - 50, at(3, 1) - 50, at(3, 2) - 50}, Vec3f{at(3, 0) + 50, at(3, 1) + 50, at(3, 2) + 50}};
         packet.matrices.push_back(player->node->matrix);
         packet.strings.emplace_back(player->info_name);
-        send("MODELCTRL", "e_goburi", 0, "CHKBULLET", std::move(packet));
+        send("MODELCTRL", target->info_name, target->index, "CHKBULLET", std::move(packet));
         for (auto& event : engine.take_port_events()) events.push_back(std::move(event));
     }
     std::vector<PortEvent> hits() {
@@ -148,6 +149,13 @@ void hits(const std::filesystem::path& data) {
         world.step();
     }
     for (const auto& e : world.hits()) check(e.value == 0 && !e.last, "a falling one loses nothing");
+    // A structure is no enemy, also not one of the category ENEMY as the turrets are (a crate stands for them here).
+    auto* crate = world.models->find("g_woodencasez01", 0);
+    check(crate && crate->generated, "a crate stands there");
+    crate->category = "ENEMY";
+    const int whole = crate->hp;
+    world.strike(0, 60, crate);
+    check(crate->hp < whole && world.hits().empty(), "a structure gives no event");
     // One that /spawn made counts for nobody.
     for (int i = 0; i < 1200 && enemy.generated; ++i) world.step();
     check(!enemy.generated, "it is gone");
