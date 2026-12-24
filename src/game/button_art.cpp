@@ -520,7 +520,7 @@ void dpad_icon(Canvas& c, const Box& b, const Style& st, Face face) {
                     {tx - dx * k * 0.6f - px * k, ty - dy * k * 0.6f - py * k}},
                 color);
     };
-    const std::array<std::pair<float, float>, 4> dirs{{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}};
+    const std::array<std::pair<float, float>, 4> dirs{{{0.0f, -1.0f}, {0.0f, 1.0f}, {-1.0f, 0.0f}, {1.0f, 0.0f}}};
     const std::array<Face, 4> faces{Face::dpad_up, Face::dpad_down, Face::dpad_left, Face::dpad_right};
     for (std::size_t i = 0; i < 4; ++i) {
         const bool lit = face == faces[i];
