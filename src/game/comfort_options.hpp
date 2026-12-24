@@ -1,6 +1,7 @@
 #pragma once
 
-// The switches of the comfort update (0.3.1): one table for settings.ini,
+// The switches of the comfort update (0.3.1) and the results after a boss
+// (0.3.2): one table for settings.ini,
 // both F1 menus (the classic one and the console menu, which is also the
 // Thor's lower screen), the test runs' variables and the tests.
 //
@@ -15,7 +16,7 @@
 
 namespace dw4::game {
 
-// THE default of all six switches, offline and online alike.
+// THE default of every switch, offline and online alike.
 inline constexpr bool kComfortDefault = true;
 
 struct ComfortOptions {
@@ -23,6 +24,7 @@ struct ComfortOptions {
     bool weapon_window = kComfortDefault; // hud_weapon_window.hpp
     bool stat_icons = kComfortDefault;    // stat_icons.hpp
     bool item_needs = kComfortDefault;    // item_needs.hpp
+    bool results = kComfortDefault;       // hud_results.hpp
     bool team_arrows = kComfortDefault;   // team_arrows.hpp
     bool lobby_travel = kComfortDefault;  // dw4/engine/lobby_travel.hpp
 };
@@ -54,6 +56,8 @@ inline constexpr ComfortSwitch kComfortSwitches[] = {
      ComfortPage::screen},
     {&ComfortOptions::item_needs, "hud", "item_needs", "DW4_ITEM_NEEDS", "display.item_needs", "Show my value next to an item's needs", "",
      ComfortPage::screen},
+    {&ComfortOptions::results, "hud", "results", "DW4_RESULTS", "display.results", "Results after a boss",
+     "Also under Achievements > Results.", ComfortPage::screen},
     {&ComfortOptions::team_arrows, "hud", "team_arrows", "DW4_TEAM_ARROWS", "general.team_arrows", "Arrows to team mates",
      "Online: a party member outside the picture.", ComfortPage::name_tags},
     {&ComfortOptions::lobby_travel, "gameplay", "lobby_travel", "DW4_LOBBY_TRAVEL", "general.lobby_travel", "Lobby fast travel",

@@ -455,6 +455,12 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_boss_counts_tests PRIVATE dw4_engine)
   add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
   set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
+  # The same on the real game: what it reads of the engine, its place in the draw list, the same fingerprints with and without it.
+  add_executable(dw4_hud_results_scene_tests tests/hud_results_scene_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp
+    src/game/hud_panel_items.cpp src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_hud_results_scene_tests PRIVATE src/game)
+  target_link_libraries(dw4_hud_results_scene_tests PRIVATE dw4_engine)
+  add_test(NAME hud_results_scene COMMAND dw4_hud_results_scene_tests "${DW4_TEST_DATA}")
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
@@ -508,7 +514,7 @@ if(BUILD_TESTING)
   # (The server pins this build carries, for the endpoint check.)
   target_compile_definitions(dw4_online_api_tests PRIVATE "DW4_EXPECTED_PINS=\"${DW4_PINS_JOINED}\"")
   # Tests that check nothing without the game data: CTest names them as skipped, not as passed.
-  set_tests_properties(online_event pause_loadout weapon_discard weapon_fusion loot_box xdata_shop comfort_observe PROPERTIES
+  set_tests_properties(online_event pause_loadout weapon_discard weapon_fusion loot_box xdata_shop comfort_observe hud_results_scene PROPERTIES
     SKIP_REGULAR_EXPRESSION "no game data, skipped|online event tests skipped")
 endif()
 

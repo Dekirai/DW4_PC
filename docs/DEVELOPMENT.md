@@ -697,6 +697,22 @@ switch on. ctest `comfort_*` holds the rules.
   read once per press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
+**Results after a boss** (0.3.2; `run_tracker.hpp` counts, `hud_results.hpp`
+shows; `DW4_RESULTS=1`): the panel is a port HUD part like the others, but it
+must also stand while a script hides the HUD, as some bosses' ends do for a
+message after the cheer (`WN00`: the quest clock; `WN01`: the players' panels
+and the boss's bar). So it is no neighbour of the HP digits: it keeps their
+layer's placement (projection, view, depth) from the first picture of the stage
+and goes into the list where `WN01` ends (`HudInsert::at`), over the HUD and
+under every window and fade. Three parts are tested alone (ctest `hud_results`):
+when it stands (`ResultsScene`, read by `results_scene`, and
+`HudResults::step`), what stands where (`results_layout`, pixels of the 640 x
+480 picture) and the places in the list. Everything is two meshes, made once a
+result. In a build with `DW4_ONLINE_DEV`,
+`DW4_RESULTS_PREVIEW=four|one|two|joined|split|widest` shows an invented result
+in every stage once the control has come back and lists all of them in both
+menus.
+
 **Lobby fast travel** (`dw4/engine/lobby_travel.hpp`, the window
 `subwnd_travel.cpp`, the page *Players* `subwnd_travel_players.cpp` with
 `travel_players.hpp`; `DW4_LOBBY_TRAVEL=1`): the places, their story rules and

@@ -165,6 +165,12 @@ expect setting hud.item_needs false
 pad a
 expect setting hud.item_needs true
 pad down
+expect focus display.results
+pad a
+expect setting hud.results false
+pad a
+expect setting hud.results true
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30
