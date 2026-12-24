@@ -5,8 +5,8 @@ run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what play
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
 never the previous one, and a run without the last published release's manifest.json, or whose versionCode is not above
 that one's, fails; the server's Play:MinimumClientVersion from it and the changelog's line about the server package; its SHA256SUMS.txt on made-up
-packages: the players' downloads only, every line checkable beside them; and its refusal of a server-only release's
-number by the notes' second line. Runs Windows PowerShell (skipped without it).
+packages: the players' downloads only, every line checkable beside them; its refusal of a server-only release's
+number by the notes' second line; and the APK's name, which the app's own update looks for. Runs Windows PowerShell (skipped without it).
 """
 import hashlib
 import json
@@ -308,6 +308,33 @@ class ReleaseNotesTest(unittest.TestCase):
             digest, name = line.split('  ', 1)
             self.assertIn(name, assets)
             self.assertEqual(digest, digests[name])
+
+    def apk_name(self, build, test_sign=False, abis=('arm64-v8a',)):
+        """release.ps1's line "$apkName = " for release 1.2.3."""
+        lines = self.run_powershell('\n'.join([
+            "$ErrorActionPreference = 'Stop'",
+            "$line = [regex]::Match((Get-Content -Raw -LiteralPath '%s'), '(?m)^\\$apkName = .*$').Value" % RELEASE.replace("'", "''"),
+            "if (-not $line) { 'NO SNIPPET'; exit 0 }",
+            "$release = '1.2.3'; $Build = %d; $TestSign = $%s; $apkAbis = @(%s)" % (build, 'true' if test_sign else 'false',
+                                                                                 ', '.join("'%s'" % abi for abi in abis)),
+            '. ([scriptblock]::Create($line))',
+            "'APK ' + $apkName",
+            "'DONE'", '']))
+        return [line[len('APK '):] for line in lines if line.startswith('APK ')][0]
+
+    def test_the_apk_has_the_name_the_apps_update_looks_for(self):
+        # GameRelease.apkName: the one asset name an installed app takes. A rebuild (-Build N) had "-build1" in it, and every
+        # app's update would have ended in "Missing Android asset".
+        source = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'org', 'dw4pc', 'game', 'GameRelease.java')
+        with open(source, encoding='utf-8') as f:
+            wanted = re.search(r'return "([^"]*)" \+ version \+ "([^"]*)";', f.read())
+        self.assertIsNotNone(wanted)
+        name = wanted.group(1) + '1.2.3' + wanted.group(2)
+        for build in (0, 1, 7):
+            self.assertEqual(self.apk_name(build), name)
+        # (A TEST run's name says what it is.)
+        self.assertEqual(self.apk_name(1, True, ('arm64-v8a', 'x86_64')), 'DW4_PC-1.2.3-build1-android-arm64-x86_64-TESTSIGNED.apk')
+        self.assertEqual(self.apk_name(0, True), 'DW4_PC-1.2.3-android-arm64-TESTSIGNED.apk')
 
     def test_every_unpublished_release_is_marked_in_its_notes(self):
         with open(RELEASE, encoding='utf-8') as f:

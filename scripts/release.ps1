@@ -650,7 +650,7 @@ if ($skippedDrafts.Count -gt 0) { $previousText += "; skipped in dist\release: $
 $serverProblem = ''
 if ($serverPackage) {
     if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props, or -SkipServer for a rebuild of the client (-Build N)" }
-    elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
+    elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server; left by a run that reached no player: docs/RELEASE.md section 2 step 2" }
 }
 # (An installed app takes only a higher versionCode as an update: with the game's version forgotten the APK would reach nobody.)
 $gameProblem = ''
@@ -658,7 +658,7 @@ if ($previous -and -not $TestSign -and $versionCode -le [int]$previous.android.v
 $previousProblems = @(@($previousProblem, $serverProblem, $gameProblem) | Where-Object { $_ })
 Add-Check 'previous release' ($previousProblems.Count -eq 0) "$previousText$(if ($previousProblems) { ": $($previousProblems -join '; ')" })"
 if ($TestSign -and -not $SkipServer) { Add-Check 'server (TEST)' $true "a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
-if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
+if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild; left by a run that reached no player: docs/RELEASE.md section 2 step 2)" }
 if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
 
 $changelogSource = Join-Path $repoRoot "docs\changelog\$release.txt"
@@ -684,7 +684,8 @@ $buildDir = Join-Path $repoRoot "build\Release-$release"
 $logDir = Join-Path $buildDir 'logs'
 # The Windows zip's name is package_windows.ps1's (DW4_PC-<release>-windows-x64.zip, as 0.2.1's).
 $zipName = "DW4_PC-$release-windows-x64.zip"
-$apkName = "DW4_PC-$release" + $(if ($Build -gt 0) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($apkAbis -contains 'x86_64') { '-x86_64' } else { '' }) + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
+# (A rebuild's APK keeps the release's name: the app's own update looks for exactly DW4_PC-<release>-android-arm64.apk, GameRelease.java.)
+$apkName = "DW4_PC-$release" + $(if ($Build -gt 0 -and $TestSign) { "-build$Build" } else { '' }) + '-android-arm64' + $(if ($apkAbis -contains 'x86_64') { '-x86_64' } else { '' }) + $(if ($TestSign) { '-TESTSIGNED' } else { '' }) + '.apk'
 $play = [ordered]@{
     'Play:CurrentClientVersion' = $version
     'Play:MinimumClientVersion' = $MinimumClientVersion
