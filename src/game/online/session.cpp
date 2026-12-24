@@ -113,7 +113,20 @@ Session::Session(EngineLink& engine, SessionConfig config) : engine_(engine), co
 void Session::send(w::Type type, const std::vector<std::uint8_t>& payload) {
     if (!transport_ || !hello_done_) return;
     const auto frame = w::encode_frame(type, payload);
-    if (!transport_->send(frame)) lose_connection(now_);
+    if (transport_->send(frame)) return;
+    if (in_step_) {
+        // The link went in this step's own sends (an INPUT, its barrier): the
+        // engine runs the step all the same, and it counts. after_step loses
+        // the connection once it is through (before, a member lost it in the
+        // middle: the tick was run and not counted, and a barrier reached in
+        // it stood there without one).
+        transport_->close();
+        transport_.reset();
+        hello_done_ = false;
+        lost_in_step_ = true;
+        return;
+    }
+    lose_connection(now_);
 }
 
 void Session::notice(std::string text) { notices_.push_back(std::move(text)); }
@@ -352,7 +365,13 @@ void Session::lose_connection(double now) {
     transport_.reset();
     late_pads_.pads.clear();
     hello_done_ = false;
-    if (mode_ == Mode::closed || mode_ == Mode::lost) return;
+    if (mode_ == Mode::closed) return;
+    if (mode_ == Mode::lost) {
+        // (Again, or the new link in the middle of its own WELCOME, which took
+        // the reconnect for done: it still has to come.)
+        resume_after_lost_ = true;
+        return;
+    }
     if (mode_ == Mode::connecting) {
         mode_ = Mode::closed;
         close_reason_ = "The relay did not answer.";
@@ -455,6 +474,8 @@ void Session::poll(double now) {
     const double gap = last_poll_at_ >= 0 ? std::max(0.0, now - last_poll_at_) : 0.0;
     poll_gap_ = std::min(gap, 1.0);
     last_poll_at_ = now;
+    // (A step whose after_step never came.)
+    if (std::exchange(in_step_, false) && std::exchange(lost_in_step_, false)) lose_connection(now);
     // The five seconds a solo group waits at a barrier (3.4, below) are the
     // relay's silence while this client listens. A long pass of its own (a
     // stall of the whole machine, which stops a relay on it too: W4b's failed
@@ -510,14 +531,22 @@ void Session::poll(double now) {
         std::fflush(stdout);
     }
     if (mode_ == Mode::catching_up) run_catch_up(now);
+    // A member back at its gate (the link went while it stood at a barrier, or
+    // it walked there without one) or a replay that ended at one: its BARRIER
+    // goes, on this link, after the WELCOME's own frames above.
+    // (Not a joiner whose replay ended at the target's: the server answers its
+    // join, on_barrier_ok.)
+    if (stage_undecided() && !welcome_due() && (mode_ != Mode::observing || observer_at_barrier_)) park(now);
     note_mode();
     if (mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::observing) report_window(now, false);
     // A solo group parked without an answer goes on as NEW (3.4); a larger
     // group keeps waiting. A held barrier (BARRIER_WAIT: the server holds it
     // for a co-arrival, a join or a boss choice) is an answer: the five
     // seconds count from the server's last word (without this machine's own
-    // stalls, above), and a boss choice waits.
-    if (mode_ == Mode::parked && members(group_at_barrier_) == 1 && !boss_choice_ && !prompt_hold_ && now - parked_at_ > config_.barrier_timeout)
+    // stalls, above), and a boss choice waits. (Not a joiner's at its target's
+    // barrier: its engine has no player of its own to go on with, and the
+    // relay ends a join that takes too long.)
+    if (mode_ == Mode::parked && members(group_at_barrier_) == 1 && !observer_at_barrier_ && !boss_choice_ && !prompt_hold_ && now - parked_at_ > config_.barrier_timeout)
         barrier_fallback(now);
     if (prompt_ && auto_answer_at_ >= 0 && now >= auto_answer_at_) auto_answer(now);
     if (join_toast_due_ >= 0 && now >= join_toast_due_) join_toast(now);
@@ -850,6 +879,7 @@ void Session::handle(const w::Frame& frame, double now) {
         ready_sent_ = false;
         ticks_.clear(); // the state brings every tick from 0 again
         fallback_ = engine_.snapshot_bytes(false);
+        fallback_stage_ = engine_.stage();
         own_carry_ = engine_.carry(slot_);
         mode_ = Mode::waiting_state;
         assembler_.reset();
@@ -1086,55 +1116,24 @@ void Session::on_welcome(const w::Welcome& m, double now) {
             // Still in the instance: only the missing ticks come (6.10).
             send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), tick_ ? tick_ - 1 : 0, engine_.stage()}));
             if (mode_ == Mode::lost) mode_ = mode_before_lost_;
+            // Resumed at a barrier: the relay resumes nobody it has a BARRIER
+            // of, so this member's went with the link. poll sends it again.
+            if (mode_ == Mode::parked) mode_ = observer_at_barrier_ ? Mode::observing : members(group_at_barrier_) > 1 ? Mode::sealed : Mode::solo;
             last_tick_at_ = now;
             flush_log(now, true);
             return;
         }
-        // (The relay files a member that continues alone in a field of its
-        // instance at its stage, 19.15: RESUME tells it the stage.)
-        if (!lost_instance && wid_ != 0 && !is_hub_stage(engine_.stage()))
-            send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), tick_ ? tick_ - 1 : 0, engine_.stage()}));
-        if (lost_instance) {
-            instance_gone_ = true;
-            gone_notice_ = restarted ? "The server restarted. Back on your own story." : "The instance has ended.";
-            log("the relay no longer knows instance %u (%s): taking the home departure", wid_, restarted ? "server restart" : "ended");
-            const std::uint8_t others = std::uint8_t(present_ & ~(1u << slot_));
-            for (int s = 0; s < 4; ++s)
-                if (others & (1u << s)) {
-                    engine_.mark_leaving(s);
-                    slot_members_[std::size_t(s)] = kNoMember;
-                }
-            alone_pending_ = others;
-            present_ = std::uint8_t(1u << slot_);
-            info_stale_ = 0xF;
-            wid_ = 0;
-            host_ = 0;
-            inst_ = m.inst;
-            visit_ = m.visit;
-            mode_of_instance_ = w::Mode::hub;
-            hub_ = true;
-            ticks_.clear();
-            events_.clear();
-            if (mode_ == Mode::lost || mode_ == Mode::sealed || mode_ == Mode::observing) mode_ = Mode::solo;
+        const Unresumed u{m.inst, m.visit, m.slot, lost_instance, restarted || (unresumed_ && unresumed_->restarted)};
+        if (resyncing_ && mode_ == Mode::lost && mode_before_lost_ == Mode::catching_up) {
+            // A resync's replay runs: the engine stands somewhere before the
+            // tick the link went at, a joiner's perhaps before its own JOIN.
+            // The state brought every tick up to the resync: they run first.
+            trace("resync goes on unresumed inst=%u visit=%u tick=%u held=%zu", inst_, visit_, tick_, ticks_.size());
+            unresumed_ = u;
+            mode_ = Mode::catching_up;
             return;
         }
-        // Removed meanwhile: this engine plays on alone until its next
-        // barrier, where the server takes it as a lone arrival (round S4
-        // uploads its state).
-        if (wid_ != 0) notice("Reconnected. You're playing apart from " + host_name() + " until the next stage.");
-        else if (!hub_) notice("You were removed from the group; you continue on your own.");
-        inst_ = m.inst;
-        visit_ = m.visit;
-        // (The own member in its own slot: the engine keeps slot_; before,
-        // slot 0 took it, and its player's tag showed the own account name.)
-        slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
-        slot_members_[std::size_t(slot_)] = member_id_;
-        info_stale_ = 0xF;
-        mode_of_instance_ = w::Mode::hub;
-        hub_ = true;
-        ticks_.clear();
-        events_.clear();
-        if (mode_ == Mode::lost || mode_ == Mode::sealed || mode_ == Mode::observing) mode_ = Mode::solo;
+        go_on_unresumed(u, now);
         return;
     }
     if (mode_ != Mode::connecting) return;
@@ -1158,6 +1157,133 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     send(w::Type::rate, w::encode(config_.rate));
 }
 
+void Session::go_on_unresumed(const Unresumed u, double now) {
+    unresumed_.reset();
+    // The relay gave up a join or a resync that ran: this member goes on from
+    // its own load, or from its own engine, before anything below reads its
+    // slot, the present players and the stage.
+    const bool own_load = join_running();
+    const bool loading = own_load && mode_ == Mode::transition;
+    if (own_load ? !end_join_unresumed() : resyncing_ && !end_resync_unresumed()) return;
+    const bool at_gate = mode_ != Mode::transition && engine_.supports_barriers() && engine_.pending_stage().has_value();
+    // (The relay files a member that continues alone in a field of its
+    // instance at its stage, 19.15: RESUME tells it the stage. A join broken
+    // during the own load: once that stage is there, begin_visit.)
+    if (loading) resume_after_load_ = !u.lost_instance && wid_ != 0;
+    else if (!u.lost_instance && wid_ != 0 && !is_hub_stage(engine_.stage()))
+        send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), tick_ ? tick_ - 1 : 0, engine_.stage()}));
+    if (u.lost_instance) {
+        instance_gone_ = true;
+        gone_notice_ = u.restarted ? "The server restarted. Back on your own story." : "The instance has ended.";
+        log("the relay no longer knows instance %u (%s): taking the home departure", wid_, u.restarted ? "server restart" : "ended");
+        const std::uint8_t others = std::uint8_t(present_ & ~(1u << slot_));
+        for (int s = 0; s < 4; ++s)
+            if (others & (1u << s)) {
+                engine_.mark_leaving(s);
+                slot_members_[std::size_t(s)] = kNoMember;
+            }
+        alone_pending_ = std::uint8_t(alone_pending_ | others); // (go_alone's may still wait for their step)
+        present_ = std::uint8_t(1u << slot_);
+        wid_ = 0;
+        host_ = 0;
+    } else {
+        // Removed meanwhile: this engine plays on alone until its next
+        // barrier, where the server takes it as a lone arrival (round S4
+        // uploads its state). (At a gate that barrier is now: it plays
+        // nowhere apart, its BARRIER goes with this poll.)
+        if (at_gate) log("back at the gate to %s: the barrier goes again", engine_.pending_stage()->c_str());
+        else if (wid_ != 0) notice("Reconnected. You're playing apart from " + host_name() + " until the next stage.");
+        else if (!hub_) notice("You were removed from the group; you continue on your own.");
+        // (The own member in its own slot: the engine keeps slot_; before,
+        // slot 0 took it, and its player's tag showed the own account name.)
+        slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
+        slot_members_[std::size_t(slot_)] = member_id_;
+    }
+    info_stale_ = 0xF;
+    inst_ = u.inst;
+    visit_ = u.visit;
+    relay_slot_ = u.slot;
+    mode_of_instance_ = w::Mode::hub;
+    hub_ = true;
+    ticks_.clear();
+    events_.clear();
+    if (mode_ == Mode::lost || mode_ == Mode::parked || mode_ == Mode::sealed || mode_ == Mode::observing) mode_ = Mode::solo;
+    if (own_load && !loading) begin_visit(now);
+}
+
+bool Session::join_running() const {
+    if (!decision_ || resyncing_) return false; // (decision_ stays for the visit: a resync's may name the JOIN it began with)
+    if (decision_->decision != w::Decision::join && decision_->decision != w::Decision::co_arrive) return false;
+    const Mode mode = mode_ == Mode::lost ? mode_before_lost_ : mode_;
+    return mode == Mode::transition || mode == Mode::waiting_state || mode == Mode::catching_up || mode == Mode::observing ||
+           (mode == Mode::parked && observer_at_barrier_);
+}
+
+bool Session::end_join_unresumed() {
+    // The link went between the JOIN's (or the co-arrival's) answer and the
+    // own JOIN, and the relay did not keep the join: no state, no JOIN and no
+    // other answer comes. The member plays its own load of the stage, slot 0
+    // alone, as after a join that failed (before: "Joining..." for good, or a
+    // stage whose figure took no input). Nothing of it is uploaded: on_welcome
+    // makes it a hub group's (mode_of_instance_) until the next barrier.
+    trace("join ends unresumed inst=%u visit=%u tick=%u slot=%d mode=%s", inst_, visit_, tick_, slot_,
+          mode_name(mode_ == Mode::lost ? mode_before_lost_ : mode_));
+    log("the join of instance %u ended with the connection: this member plays its own load of the stage", inst_);
+    stashed_ok_.reset();
+    stashed_state_.reset();
+    assembler_.reset();
+    ticks_.clear();
+    events_.clear();
+    loading_.clear();
+    ready_sent_ = false;
+    if (mode_ != Mode::transition) {
+        // (While waiting for the state too: after a refused checkpoint the
+        // engine there is the target's load, not the own.)
+        staff_results(true); // (before the engine is replaced: a fresh one has none)
+        if (!engine_.restore(fallback_)) {
+            mode_ = Mode::closed;
+            close_reason_ = "The stage could not be restored.";
+            return false;
+        }
+        engine_replaced_ = true;
+        engine_.start_online(0, 1);
+        engine_.set_split_identity(0);
+        engine_.set_replay(false);
+        tick_ = 0;
+    }
+    // (During the load the engine has that solo NEW already, on_barrier_ok;
+    // begin_visit goes on by this decision.)
+    decision_->decision = w::Decision::new_instance;
+    slot_ = 0;
+    present_ = 1;
+    slot_members_ = {member_id_, kNoMember, kNoMember, kNoMember};
+    return true;
+}
+
+bool Session::end_resync_unresumed() {
+    // The link went during a resync the relay did not keep: the member plays
+    // on in its own slot, from its own engine or from where the replay of the
+    // ticks it had ended. fallback_ is no way back: since RESYNC it is the
+    // shared visit's load, where slot 0 may be another member's.
+    trace("resync ends unresumed inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot_);
+    resyncing_ = false;
+    resync_lead_.reset();
+    assembler_.reset();
+    loading_.clear();
+    ready_sent_ = false;
+    staff_answer_finished();
+    engine_.set_replay(false);
+    engine_.set_split_identity(slot_);
+    engine_.set_view_slot(slot_);
+    last_own_ = {}; // (the pads held before the resync are no input of now)
+    mode_ = Mode::solo;
+    if (engine_.present_mask() & (1u << slot_)) return true;
+    // (A refused checkpoint left a joiner the visit's load, without its player, and the classic state did not come.)
+    mode_ = Mode::closed;
+    close_reason_ = "The stage could not be restored.";
+    return false;
+}
+
 void Session::take_decision(const w::BarrierOk& ok) {
     trace("decision %u inst=%u visit=%u -> inst=%u visit=%u stage=%s slot=%u mode=%u delay=%u co_arrivals=%zu notice=%u", unsigned(ok.decision),
           ok.inst, ok.visit, ok.new_inst, ok.new_visit, ok.stage.c_str(), unsigned(ok.own_slot), unsigned(ok.mode), unsigned(ok.delay),
@@ -1168,7 +1294,12 @@ void Session::take_decision(const w::BarrierOk& ok) {
     inst_ = ok.new_inst;
     visit_ = ok.new_visit;
     slot_ = ok.own_slot;
+    relay_slot_ = -1;
     present_ = ok.present();
+    // (The others' players that still waited for a step to go do not come into
+    // the new stage: its load takes the answer's slots alone. Left here, the
+    // first safe step there removed the own player, in slot 0 by then.)
+    alone_pending_ = 0;
     mode_of_instance_ = ok.mode;
     // Round I1a: the instance this visit belongs to (0: home) and how this
     // member came into it (the toast waits for its INSTANCE_INFO).
@@ -1560,6 +1691,7 @@ double Session::present_accumulator(double host_accumulator) {
 bool Session::step_ready() const {
     // (The Game Start's hold, round G-core: the title waits for the room story.)
     if (story_hold_) return false;
+    if (stage_undecided()) return false;
     switch (mode_) {
     case Mode::solo:
     case Mode::transition: return true;
@@ -1825,6 +1957,7 @@ void Session::start_sealed(const w::WirePad& pad) {
 
 std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) {
     now_ = now;
+    in_step_ = true;
     const auto own = quantize_pad(local);
     std::array<PadSample, 4> pads{};
     switch (mode_) {
@@ -1920,6 +2053,12 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
 }
 
 void Session::after_step(double now) {
+    step_done(now);
+    in_step_ = false;
+    if (std::exchange(lost_in_step_, false)) lose_connection(now);
+}
+
+void Session::step_done(double now) {
     now_ = now;
     ++steps_;
     note_mode();
@@ -2063,7 +2202,7 @@ void Session::after_step(double now) {
         depart(now);
     }
     if (engine_.supports_barriers()) {
-        if (engine_.pending_stage()) park(now);
+        if (stage_undecided() && !welcome_due()) park(now);
     } else if (member && engine_.load_serial() != serial_at_barrier_) {
         // An engine without the membership API: the stage load is reported
         // afterwards, the visit goes on as a solo NEW.
@@ -2142,15 +2281,32 @@ void Session::report_state(double now, bool force) {
 
 // ---- barrier
 void Session::park(double now) {
+    // (Read before anything goes out: a send that finds the link closed makes
+    // this member a lost one.)
+    const Mode from = mode_;
     // The member leaves its stage: its tag and figure go at once (no
     // presence goes until the next stage's).
     depart(now);
     flush_log(now, true);
     barrier_tick_ = tick_ - 1;
     serial_at_barrier_ = engine_.load_serial();
-    group_at_barrier_ = present_;
-    own_carry_ = engine_.carry(slot_);
-    level_at_barrier_ = engine_.level_facts(slot_);
+    // (A member that leads alone is its group, whoever still stands in its
+    // engine: after a reconnect that was not resumed, the others' players.)
+    group_at_barrier_ = from == Mode::solo ? std::uint8_t(1u << slot_) : present_;
+    observer_at_barrier_ = from == Mode::observing;
+    // 19.6.10 at a gate: the instance is gone, the way home starts here. (The
+    // stage it would name is one of that instance: a restarted relay takes
+    // the BARRIER for a departure from home, on the story this engine holds.)
+    if (instance_gone_) {
+        const auto to = *engine_.pending_stage();
+        if ((!is_hub_stage(to) || (!holds_own_story() && is_same_stage(to, "stagml02"))) && engine_.pending_home())
+            trace("way home from the barrier inst=%u tick=%u instead of %s", inst_, tick_, to.c_str());
+    }
+    if (!observer_at_barrier_) {
+        // (An observer's engine has no player of its own yet: what it brought from its own stage stays.)
+        own_carry_ = engine_.carry(slot_);
+        level_at_barrier_ = engine_.level_facts(slot_);
+    }
     // The pending set goes first (the server merges it before it decides, so
     // BARRIER_OK brings it back in the room story); then everything refused
     // may be tried again.
@@ -2158,6 +2314,7 @@ void Session::park(double now) {
     refused_flags_.clear();
     refused_folder_.clear();
     refused_phase_ = 0;
+    go_overtaken();
     w::Barrier b;
     b.inst = inst_;
     b.visit = visit_;
@@ -2171,6 +2328,14 @@ void Session::park(double now) {
     b.context = engine_.session_context_hash();
     b.carry = own_carry_;
     b.own = config_.own_settings;
+    if (relay_slot_ >= 0 && relay_slot_ != slot_) {
+        // After a reconnect that was not resumed the relay has this member
+        // alone in another slot than its engine, and reads the masks by its
+        // own. (Before, a host that stood in slot 1 to 3 had nobody alive in
+        // slot 0: defeated, and the instance ended for everyone.)
+        b.present = std::uint8_t(1u << relay_slot_);
+        b.alive = std::uint8_t(((b.alive >> slot_) & 1u) << relay_slot_);
+    }
     // Round I1b: a departure from home names the gate form's plan (its CHOICE
     // went before the press; 0: no answer came, the loading-screen form).
     // DW4_ONLINE_AUTOCHOICE=new (development builds) without a plan: a
@@ -2178,7 +2343,9 @@ void Session::park(double now) {
     const bool from_home = is_hub_stage(engine_.stage()) && !is_hub_stage(b.stage);
     if (from_home && departure_plan_ != 0) b.plan = departure_plan_;
     else if (config_.plan_new_instance && from_home) b.plan = w::Barrier::plan_new_instance;
-    departure_plan_ = 0;
+    // (Kept until the answer: the relay keeps the CHOICE for the BARRIER that
+    // names it, also over a lost link; one it knows no more it asks again.)
+    if (!from_home) departure_plan_ = 0;
     if (!from_home) chosen_join_ = chosen_travel_ = false;
     prompt_hold_ = false;
     send(w::Type::barrier, w::encode(b));
@@ -2189,7 +2356,7 @@ void Session::park(double now) {
     delayed_.clear();
     lead_from_.reset();
     previous_inst_.reset();
-    decision_.reset();
+    if (!observer_at_barrier_) decision_.reset(); // (an observer's join still runs, join_running)
     loading_.clear();
     // (19.5.3: "Joining Rin..." while the gate's departure to a chosen row with players here loads.)
     if (from_home && chosen_join_ && chosen_here_ && !chosen_host_.empty()) loading_ = "Joining " + chosen_host_ + "...";
@@ -2260,10 +2427,36 @@ void Session::barrier_fallback(double now) {
     on_barrier_ok(ok, now);
 }
 
-void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
-    if (mode_ == Mode::parked) {
-        if (ok.inst != inst_ || ok.visit != visit_) return;
+void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
+    // The target left while this member waited for its own JOIN, and its engine
+    // (the target's copy) stands at the target's barrier: an answer for this
+    // member alone is no answer to that barrier but the join's (below) if it
+    // names the stage of the own load, the join's end, or the joined stage,
+    // which the target loaded again: a co-arrival of the new visit. (The two
+    // differ for a traveller: "Go to Kim" leaves by any gate and joins Kim
+    // wherever Kim plays. The relay counts the visit of a target that went on
+    // already.)
+    const auto alone = [](const std::array<std::int8_t, 4>& map) { return std::count_if(map.begin(), map.end(), [](int to) { return to >= 0; }) <= 1; };
+    const bool join_ended = mode_ == Mode::parked && observer_at_barrier_ && !fallback_.empty() && answer.inst == inst_ &&
+                            (answer.visit == visit_ || answer.visit == visit_ + 1) &&
+                            (is_same_stage(answer.stage, engine_.stage()) || is_same_stage(answer.stage, fallback_stage_)) &&
+                            answer.decision != w::Decision::dissolve && alone(answer.slot_map);
+    if (mode_ == Mode::parked && !join_ended) {
+        if (answer.inst != inst_ || answer.visit != visit_) return;
+        w::BarrierOk ok = answer;
+        if ((ok.decision == w::Decision::new_instance || ok.decision == w::Decision::dissolve) && ok.slot_map[std::size_t(slot_)] != ok.own_slot) {
+            // A member that came back unresumed plays on in the slot it had,
+            // while the relay has it in slot 0 of a group of its own: the
+            // answer's map names that slot. The own player comes along, not
+            // the one that stands in slot 0 here (before: a guest went on as
+            // its host's character). A stage group's answer always maps the
+            // own slot, so it is never changed.
+            trace("slot map inst=%u visit=%u: slot %d is the own one here, to %u", inst_, visit_, slot_, unsigned(ok.own_slot));
+            ok.slot_map = {-1, -1, -1, -1};
+            ok.slot_map[std::size_t(slot_)] = std::int8_t(ok.own_slot);
+        }
         decision_ = ok;
+        observer_at_barrier_ = false;
         // The visit's story owner (19.8.4: the host in an instance, this
         // member at home) and its confirmed story, which the load step merges
         // or (the return home, a guest's NEW) puts in place of the engine's.
@@ -2271,6 +2464,12 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         if (owner != visit_owner_) {
             confirmed_.reset();
             moved_on_noticed_.reset();
+            // Another's story never merges into the one this engine holds: it
+            // takes its place. (The relay names an arrival once. A member from
+            // home whose link went with that answer comes back with its seat,
+            // and the second answer is one inside the instance, a merge.)
+            // (0: no STORY named an owner yet, the engine's is the own one.)
+            if (!ok.story.empty() && visit_owner_.first != 0) ok.story_mode = w::StoryMode::replace;
         }
         visit_owner_ = owner;
         if (!ok.story.empty()) {
@@ -2309,6 +2508,7 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             engine_.set_barrier(ok);
         }
         take_decision(ok);
+        departure_plan_ = 0;
         chosen_travel_ = false; // (its notice went with this answer)
         loading_.clear();
         boss_choice_ = boss_wait_sent_ = false;
@@ -2331,10 +2531,12 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
             go_offer_ = 0;
             go_offer_stage_.clear();
         }
+        go_overtaken(); // (stamped while the BARRIER was on its way)
         go_parked_at_ = -1;
         go_back_asked_ = false;
         return;
     }
+    const w::BarrierOk& ok = answer;
     if (mode_ == Mode::transition && decision_ && (decision_->decision == w::Decision::join || decision_->decision == w::Decision::co_arrive)) {
         // The target moved on while the own engine still loads its stage: the
         // relay answers at once, no matter how far this load is, and never
@@ -2378,11 +2580,12 @@ void Session::on_barrier_ok(const w::BarrierOk& ok, double now) {
         trace("join given up inst=%u visit=%u tick=%u joined=%u", inst_, visit_, tick_, *joined_tick_);
         join_toast_due_ = -1;
     }
-    if (mode_ == Mode::waiting_state || mode_ == Mode::catching_up || mode_ == Mode::observing || given_up) {
+    if (mode_ == Mode::waiting_state || mode_ == Mode::catching_up || mode_ == Mode::observing || given_up || join_ended) {
         // The target moved on during the catch-up (6.6): a barrier into the
         // same stage makes this a co-arrival of the new visit (its state
         // follows); anything else: back to the own fallback, as NEW.
         decision_ = ok;
+        observer_at_barrier_ = false;
         take_decision(ok);
         ticks_.clear();
         events_.clear();
@@ -2477,12 +2680,16 @@ void Session::begin_visit(double now) {
         report_state(now, true);
         // (An INSTANCE_INFO of the new stage group that came during the barrier's load names its slots now.)
         name_slots();
+        // (A join that ended with the connection during this load: the relay files this member at its stage, on_welcome.)
+        if (std::exchange(resume_after_load_, false) && wid_ != 0 && !is_hub_stage(engine_.stage()))
+            send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), 0, engine_.stage()}));
         break;
     case w::Decision::join:
     case w::Decision::co_arrive:
         // Keep the own load snapshot as the fallback; the instance's state
         // comes next.
         fallback_ = engine_.snapshot_bytes(false);
+        fallback_stage_ = engine_.stage();
         ready_sent_ = false;
         mode_ = Mode::waiting_state;
         loading_ = "Joining...";
@@ -2738,6 +2945,17 @@ void Session::run_catch_up(double now) {
     std::uint32_t done = 0;
     while (mode_ == Mode::catching_up) {
         const auto it = ticks_.find(tick_);
+        if (unresumed_ && (it == ticks_.end() || (engine_.supports_barriers() && engine_.pending_stage()))) {
+            // The resync the relay gave up (on_welcome): no further tick comes.
+            // The member goes on alone, into the next stage if the replay reached the exit.
+            // (poll parks it then.)
+            go_on_unresumed(*unresumed_, now);
+            return;
+        }
+        // A joiner whose target left: the server redirects it (a co-arrival or
+        // NEW). The ticks sealed after the target's barrier are not run: the
+        // first would load the target's next stage here.
+        if (engine_.supports_barriers() && engine_.pending_stage()) break;
         if (it == ticks_.end()) {
             if (const auto later = ticks_.upper_bound(tick_); later != ticks_.end() && gap_traced_ != tick_) {
                 gap_traced_ = tick_;
@@ -2764,6 +2982,7 @@ void Session::run_catch_up(double now) {
         ++done;
         if (!load_end_ && engine_.load_ended()) load_end_ = tick_;
         if (engine_.supports_barriers() && engine_.pending_stage()) {
+            if (unresumed_) continue;
             if (resyncing_) {
                 // A resyncing member is still one of the instance: it reaches
                 // the group's barrier like the others (after_step's park).
@@ -2774,7 +2993,7 @@ void Session::run_catch_up(double now) {
                 park(now);
                 return;
             }
-            break; // a joiner: the server redirects (co-arrival or NEW)
+            break; // (a joiner: above)
         }
         if (config_.replay_budget > 0 && (done & 63) == 0 && clock_seconds() - start > config_.replay_budget) break;
     }
@@ -2797,7 +3016,7 @@ void Session::run_catch_up(double now) {
     // replayed steps; a multiple of 60 before it does not count.)
     const bool checked_far_enough = !replay_fingerprints_.empty() &&
                                     (!from_checkpoint_ || !ready_check_tick_ || replay_fingerprints_.rbegin()->first >= *ready_check_tick_);
-    if (!ready_sent_ && remaining <= 10 && (tick_ > state_first_ || from_checkpoint_) && checked_far_enough) {
+    if (!ready_sent_ && !unresumed_ && remaining <= 10 && (tick_ > state_first_ || from_checkpoint_) && checked_far_enough) {
         const auto last = std::prev(replay_fingerprints_.end());
         if (replayed_steps_ > 600 && replay_seconds_ > 0) config_.rate = std::uint32_t(std::min(1e6, rate));
         w::Ready ready{inst_, visit_, last->first, last->second, config_.rate, own_carry_};

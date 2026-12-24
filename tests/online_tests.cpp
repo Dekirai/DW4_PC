@@ -1198,6 +1198,30 @@ void world_paths_without_data() {
         engine.set_online(OnlineRules{});
     }
     {
+        // The local way home of a member that stands at a gate whose instance is gone: the pending stage and point become the lobby's,
+        // before the BARRIER, and the load goes there.
+        Engine engine{dw4::MountedResources{}};
+        o::EngineHooks hooks;
+        hooks.engine = [&]() -> Engine& { return engine; };
+        o::GameEngineLink link(hooks, {});
+        check(!link.pending_home(), "no way home outside the online world");
+        link.start_online(0, 1);
+        check(!link.pending_home() && !link.pending_stage(), "none without a pending stage");
+        engine.request_stage("stag0102");
+        engine.get<PlayerPointManager>()->set_point_no(1);
+        check(link.pending_home() && link.pending_stage() == "stagml11" && link.pending_point() == 3, "the pending stage is the lobby's, point 3");
+        w::BarrierOk home;
+        home.decision = w::Decision::dissolve;
+        home.slot_map = {0, -1, -1, -1};
+        home.stage = "stagml11";
+        home.point = 3;
+        link.set_barrier(home);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set() && engine.stage_snapshot() && engine.stage_snapshot()->stage == "stagml11" && engine.stage_snapshot()->point_no == 3,
+              "the load goes home");
+        engine.set_online(OnlineRules{});
+    }
+    {
         // A staff JOIN parks the HOME request while the destination is loading.
         Engine engine{dw4::MountedResources{}};
         o::EngineHooks hooks;
