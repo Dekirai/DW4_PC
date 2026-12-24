@@ -530,6 +530,10 @@ void turning(Rig& r) {
         r.pictures->large(1 + i % kLexiconKinds, 300, 335);
         r.pass();
     }
+    r.large(9, 300, 335);
+    check(!r.pictures->large(10, 300, 335), "never one kind's picture for another");
+    r.pass();
+    check(!r.pictures->large(10, 300, 335) && !r.pictures->large(9, 300, 335), "nor while it loads");
     check(shape_of(r.large(30, 300, 335)).share > 0.02, "the last one asked for comes");
     r.pictures->large(12, 300, 335);
     r.pass();

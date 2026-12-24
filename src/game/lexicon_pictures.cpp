@@ -92,13 +92,14 @@ struct Model {
 };
 
 struct Task {
-    enum class What { read, model, write, rest } what{};
+    enum class What { read, model, write, drop, rest } what{};
     int kind{};
     std::vector<Document> stage;      // model: looked through first
     bool stage_only{};                // ... and nowhere else
     bool large{};                     // model: for the large figure
     std::filesystem::path file;       // read, write
     std::vector<std::uint8_t> pixels; // write: RGBA, the lowest row first
+    Model old;                        // drop: a package has so many objects that its end takes milliseconds
 };
 struct Result {
     Task::What what{};
@@ -187,6 +188,7 @@ struct Worker {
                 case Task::What::read: result.done = read(task.file, result.pixels); break;
                 case Task::What::model: result.done = model(task, result.model); break;
                 case Task::What::write: result.done = write(task.file, task.pixels); break;
+                case Task::What::drop: break;
                 case Task::What::rest:
                     file.clear();
                     document.reset();
@@ -199,7 +201,7 @@ struct Worker {
             task = {}; // (its documents go on this thread)
             lock.lock();
             loads += result.what == Task::What::model && result.done;
-            if (result.what != Task::What::rest) results.push_back(std::move(result));
+            if (result.what != Task::What::rest && result.what != Task::What::drop) results.push_back(std::move(result));
         }
     }
 
@@ -470,10 +472,11 @@ struct LexiconPictures::Impl {
     } wish;
     struct {
         int kind{};
-        bool loading{}, failed{}, turning{};
+        bool loading{}, failed{};
+        bool drawn{}; // the texture shows this kind already
         std::unique_ptr<Figure> figure;
         GlRenderer::FigureTexture texture;
-        double start{};
+        double start{}; // of the turn
     } large;
     bool target{}; // the renderer keeps something for the figures
     std::uint64_t target_used{};
@@ -502,6 +505,7 @@ struct LexiconPictures::Impl {
         task.large = for_large;
         worker.want(std::move(task), for_large);
         told = true;
+        if (worked.empty()) worked = "model asked for";
     }
 
     // ---- drawing
@@ -597,16 +601,25 @@ struct LexiconPictures::Impl {
 
     // ---- letting go
 
-    void drop(GlRenderer& renderer, std::unique_ptr<Figure>& figure) {
-        if (figure && figure->cache) renderer.forget_document(figure->cache.get());
-        figure.reset();
+    void drop(Model&& model) {
+        Task task{Task::What::drop};
+        task.old = std::move(model);
+        worker.want(std::move(task));
     }
-    void drop_large(GlRenderer& renderer) {
+    void drop(GlRenderer& renderer, std::unique_ptr<Figure>& figure) {
+        if (!figure) return;
+        if (figure->cache) renderer.forget_document(figure->cache.get());
+        auto model = std::move(figure->model);
+        figure.reset();
+        drop(std::move(model));
+    }
+    // (The texture stays for the kind that follows: a driver may wait for the
+    // GPU before it deletes one that was drawn a moment ago.)
+    void drop_large(GlRenderer& renderer, int next) {
         drop(renderer, large.figure);
-        renderer.delete_figure(large.texture);
-        const bool loading = large.loading; // (what the worker still brings is thrown away)
-        large = {};
-        large.loading = loading;
+        if (!next) renderer.delete_figure(large.texture);
+        large.kind = next;
+        large.failed = large.drawn = false; // (what the worker still brings is thrown away)
     }
 
     // ---- a pass
@@ -632,7 +645,10 @@ struct LexiconPictures::Impl {
                 }
             } else if (result.large) {
                 large.loading = false;
-                if (large.kind != result.kind) continue; // (another one is open now, or none)
+                if (large.kind != result.kind) { // (another one is open now, or none)
+                    drop(std::move(result.model));
+                    continue;
+                }
                 if (result.done) large.figure = std::make_unique<Figure>(result.kind, std::move(result.model));
                 else {
                     large.failed = true;
@@ -653,13 +669,10 @@ struct LexiconPictures::Impl {
 
     void step_large(GlRenderer& renderer, const engine::Engine& engine) {
         if (!wish_open()) {
-            if (large.kind && passes > wish.asked + std::uint64_t(kLetGo)) drop_large(renderer);
+            if (large.kind && passes > wish.asked + std::uint64_t(kLetGo)) drop_large(renderer, 0);
             return;
         }
-        if (large.kind != wish.kind) {
-            drop_large(renderer);
-            large.kind = wish.kind;
-        }
+        if (large.kind != wish.kind) drop_large(renderer, wish.kind);
         if (large.failed || large.loading) return;
         if (!large.figure) {
             large.loading = true;
@@ -676,21 +689,24 @@ struct LexiconPictures::Impl {
             if (figure.moments < kIdleMoments) {
                 worked = "large figure measured";
                 figure.measure();
+                large.start = now; // (it starts to turn with its first picture)
                 return;
             }
-            if (!large.turning) large.start = now;
-            large.turning = true;
             // (Within the renderer's largest: the same shape.)
             const double fit = std::min(1.0, double(GlRenderer::kMaxFigureSide) / double(std::max(wish.width, wish.height)));
             const int width = std::max(int(std::lround(wish.width * fit)), 1), height = std::max(int(std::lround(wish.height * fit)), 1);
             if (worked.empty()) worked = "large figure drawn";
-            if (draw_turning(renderer, figure, width, height, std::max(now - large.start, 0.0))) return;
+            if (draw_turning(renderer, figure, width, height, std::max(now - large.start, 0.0))) {
+                large.drawn = true;
+                return;
+            }
             throw std::runtime_error("the driver refuses its picture");
         } catch (const std::exception& error) {
             failed(large.kind, error.what());
         }
         drop(renderer, large.figure);
         renderer.delete_figure(large.texture);
+        large.drawn = false;
         large.failed = true;
     }
 
@@ -846,7 +862,7 @@ std::optional<LexiconPicture> LexiconPictures::small(int kind) {
 std::optional<LexiconPicture> LexiconPictures::large(int kind, int width, int height) {
     if (!a_kind(kind) || width <= 0 || height <= 0 || impl_->gone) return std::nullopt;
     impl_->wish = {kind, width, height, impl_->passes};
-    if (impl_->large.kind != kind || !impl_->large.texture.id) return std::nullopt;
+    if (impl_->large.kind != kind || !impl_->large.drawn) return std::nullopt;
     return shown(impl_->large.texture);
 }
 
@@ -856,6 +872,7 @@ void LexiconPictures::context_lost(bool for_good) {
     impl_->gone = for_good;
     for (auto& picture : impl_->small) picture.texture = {}, picture.failed = false;
     impl_->large.texture = {};
+    impl_->large.drawn = false;
     impl_->large.failed = false;
     impl_->target = false;
     auto& making = impl_->making;
@@ -871,7 +888,7 @@ LexiconPictures::Work LexiconPictures::work() const {
         work.loads = impl_->worker.loads;
     }
     for (const auto& picture : impl_->small) work.small_there += picture.texture.id != 0;
-    work.large_there = impl_->large.texture.id != 0;
+    work.large_there = impl_->large.drawn;
     work.resting = !impl_->large.kind && !impl_->large.loading && impl_->making.step == Impl::Step::idle && !impl_->target && !impl_->told &&
                    impl_->met.empty();
     return work;
