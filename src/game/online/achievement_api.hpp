@@ -3,7 +3,8 @@
 // The DW4Online calls of the online achievements (docs/SEAMLESS.md 11):
 //
 //   POST /achievements/unlock  {code, context, evidence}  an event achievement
-//   POST /stats                {deltas, context}           counters, about once a minute
+//   POST /stats                {deltas, kinds, context}    counters, about once a minute; kinds: the Digimon
+//                                                           Lexicon's, by kind (data/online/lexicon_stats.json)
 //   GET  /rooms/{code}                                      the room's members and whether this account owns it
 //
 // The context is the ranked context of the report: the room, the players of
@@ -49,7 +50,8 @@ struct Evidence {
 std::string context_json(const ReportContext& context);
 HttpRequest unlock_request(const std::string& code, const ReportContext& context, const Evidence& evidence);
 // Counter deltas by the server's keys (enemies_defeated, play_seconds, ...); zero entries are left out.
-HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context);
+// `kinds`: the JSON object of that field (lexicon.hpp lexicon_report_json); empty: the field is left out.
+HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds = {});
 HttpRequest room_request(const std::string& code);
 
 struct RoomFacts {
@@ -74,6 +76,7 @@ struct ServerUnlocks {
     std::vector<std::string> codes;
     int caught_up = 0;
     std::string ruleset;
+    std::optional<int> kinds; // POST /stats: the batch's "kinds" were taken (how many); none: the server did not see the field
 };
 ServerUnlocks parse_server_unlocks(const HttpResponse& response);
 

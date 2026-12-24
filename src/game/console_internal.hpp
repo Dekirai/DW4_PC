@@ -8,6 +8,7 @@
 #include "console_menu.hpp"
 #include "console_nav.hpp"
 #include "f1_actions.hpp"
+#include "lexicon_pictures.hpp"
 #include "menu_ops.hpp"
 #include "online/chat_page.hpp"
 
@@ -15,6 +16,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -104,6 +106,10 @@ struct Row {
     // label) and for a row's own B (default: "Close").
     std::string ok_hint, back_hint;
     std::u32string chat_text; // display cells for chat rows with inline emotes
+    // A square picture before the label (the Digimon Lexicon's rows), and the
+    // word on its tile while there is none ("?"). Neither: no room is kept.
+    std::optional<LexiconPicture> picture;
+    std::string tile;
 
     NavRow nav() const;
 };

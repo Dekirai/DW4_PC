@@ -60,6 +60,7 @@ const char* port_event_name(PortEvent::Kind kind) {
     case PortEvent::Kind::weapon_fused: return "weapon_fused";
     case PortEvent::Kind::loot_opened: return "loot_opened";
     case PortEvent::Kind::weapon_switched: return "weapon_switched";
+    case PortEvent::Kind::damage_dealt: return "damage_dealt";
     }
     return "?";
 }

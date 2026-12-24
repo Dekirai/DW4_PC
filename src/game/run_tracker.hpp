@@ -1,0 +1,119 @@
+#pragma once
+
+// The results after a boss or a dungeon: who took how much HP, defeated how
+// many and hit how hard, and how long it took. RunTracker counts them from
+// the engine's observe-only events (engine/port_events.hpp) step by step; it
+// knows no engine, so it is tested alone (run_step.hpp reads the engine).
+// RunResult is all the panel (hud_results.hpp) and F1 > Achievements >
+// Results show; the Boss Rush and the weekly challenge will fill the same.
+//
+// A run belongs to a dungeon key of presence_data.hpp: all its floors, and
+// for a tower the final behind it. It starts with the first live step in a
+// stage of the key and ends with the last blow on the last boss before
+// boss_defeated, or with quest_done (quests 3 and 6); quests 2 and 5 never
+// end. Another dungeon's first floor, the title or a loaded save state end
+// it without a result. Numbers belong to a member, not to a slot.
+#include "dw4/engine/port_events.hpp"
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace dw4::game {
+
+// ---- A result
+
+struct RunRow {
+    std::string name;     // ASCII, as the member's name tag has it
+    int slot = -1;        // the HUD's player 0..3 (its colour); rows stand in this order
+    bool own = false;     // played on this machine
+    // This machine saw every step of the member's run. Without it the numbers
+    // are 0 and the row shows "-": it is never dropped and never half true.
+    bool counted = false;
+    std::int64_t damage{}, defeated{}, best_hit{};
+    bool operator==(const RunRow&) const = default;
+};
+
+enum class RunStart : std::uint8_t {
+    from_start,
+    since_joined,   // "Since you joined": this machine came later than the run
+    not_from_start, // "Not from the start": the visit was an old one
+};
+
+// When the panel may open.
+enum class RunMoment : std::uint8_t {
+    cheer,         // a dungeon's boss, a final: with the figures' cheer
+    after_message, // a quest's boss: after its message window, with the control back
+    lobby,         // the quests that end on the way out: in the lobby
+};
+
+struct RunResult {
+    std::uint32_t serial = 0; // 1, 2, ... since the program started
+    std::string dungeon;      // presence_data's key ("dng101", "zone_x", "dngq1")
+    std::string title;        // the place it ended in ("Humid Cave")
+    int difficulty = 0;       // 0..2
+    int members = 1;          // the most players at once
+    RunStart start = RunStart::from_start;
+    RunMoment moment = RunMoment::cheer;
+    std::int64_t milliseconds = 0;
+    std::vector<RunRow> rows; // 1..4
+};
+
+// The rows whose number is the best of its column (bit: the row's index),
+// all of them when several have it. 0: nothing is marked, because there is
+// only one row, a row without numbers, or nobody has any.
+struct RunBest {
+    std::uint8_t damage{}, defeated{}, best_hit{};
+};
+RunBest run_best(const RunResult& result);
+// "Since you joined", "Not from the start", "" for a whole run.
+const char* run_start_text(RunStart start);
+// "4:52.3", "1:04:52.3"; and a number with its thousands ("12,345").
+std::string run_time_text(std::int64_t milliseconds);
+std::string run_number_text(std::int64_t value);
+
+// ---- Counting
+
+struct RunMember {
+    bool present = false;
+    std::uint64_t id = 0; // who it is: online the member's id, else the slot + 1
+    std::string name;
+    bool own = false;     // plays on this machine
+    bool here = false;    // in the stage this machine simulates
+};
+
+struct RunStep {
+    std::string stage;
+    std::uint64_t visit{}; // changes with every stage load
+    // The engine's own step number: a jump inside a visit is a time nobody
+    // here counted (online, a catch-up runs without events).
+    std::uint64_t tick{};
+    bool live{};           // gameplay: no load, a picture, not a menu stage
+    int difficulty{};
+    std::array<RunMember, 4> members{};
+    bool late{};           // online: this machine came after the visit's first tick
+    bool clean{};          // the visit's flags 100..299 are as its first floor's start script leaves them
+    std::int64_t quest_seconds = -1; // the first side quest's own clock (COUNTER 0), -1: none
+    bool state_loaded{};   // a save state was loaded in this stage
+    bool silent{};         // a timed run of its own fills the panel (a later release)
+};
+
+class RunTracker {
+public:
+    // One step and its events; a result when the run ended in it.
+    std::optional<RunResult> observe(const RunStep& step, std::span<const engine::PortEvent> events);
+    // Every result since the program started, the newest first (at most kKept).
+    static constexpr std::size_t kKept = 50;
+    const std::deque<RunResult>& results() const { return results_; }
+    const RunResult* find(std::uint32_t serial) const;
+
+private:
+    std::deque<RunResult> results_;
+    std::uint32_t serial_ = 0;
+};
+
+} // namespace dw4::game

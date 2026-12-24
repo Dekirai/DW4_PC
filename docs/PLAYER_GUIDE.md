@@ -936,7 +936,7 @@ own.
   packages (`stag0202/separate/e_arachne.igb`); a stage load with the
   randomizer reads up to five such members more (no extra loading time is
   simulated). Bosses, the one-of-a-kind mid-bosses (Blossomon, Mammothmon,
-  SkullGreymon, Anomalocarimon, Tonosama Gekomon, Diaboromon, LordKnightmon),
+  SkullGreymon, Scorpiomon, ShogunGekomon, Diaboromon, LordKnightmon),
   stag0404's Imperialdramon, the boss stages (`stagBS*`), the stagGF03 fights,
   every wave a stage script starts next to a model name (intro and demo fights
   wait for that model), a family whose only waves in the stage are such fights
@@ -1017,7 +1017,7 @@ your online account (see [Online play](#online-play)).
   boxes. "Own" means the Device Folder and the bank together, at the same
   time.
 - **Full Circle** asks for all 13 bosses (the nine of the dungeons and
-  Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
+  Apokarimon, MaloMyotismon, Lucemon and Daemon) on Hard or Very Hard without
   returning to the title. Those of the quest dungeons do not count. The game
   itself keeps such a round, too, and rewards it. Stay in one game for that:
   joining someone else's online game takes over that game's round in place of

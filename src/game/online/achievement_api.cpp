@@ -39,7 +39,7 @@ HttpRequest unlock_request(const std::string& code, const ReportContext& context
     return post("/achievements/unlock", "{\"code\":" + json::quote(code) + ",\"context\":" + context_json(context) + ",\"evidence\":" + e + "}");
 }
 
-HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context) {
+HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds) {
     std::string d = "{";
     for (const auto& [key, value] : deltas) {
         if (value <= 0) continue;
@@ -47,7 +47,7 @@ HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, con
         d += json::quote(key) + ":" + std::to_string(value);
     }
     d += '}';
-    return post("/stats", "{\"deltas\":" + d + ",\"context\":" + context_json(context) + "}");
+    return post("/stats", "{\"deltas\":" + d + (kinds.empty() ? "" : ",\"kinds\":" + kinds) + ",\"context\":" + context_json(context) + "}");
 }
 
 HttpRequest room_request(const std::string& code) {
@@ -90,6 +90,7 @@ ServerUnlocks parse_server_unlocks(const HttpResponse& response) {
     }
     out.caught_up = int(std::clamp<std::int64_t>((*v)["caughtUp"].i64().value_or(0), 0, 1000));
     out.ruleset = (*v)["ruleset"].str().value_or("");
+    if (const auto kinds = (*v)["kinds"].i64(); kinds && *kinds >= 0) out.kinds = int(std::min<std::int64_t>(*kinds, 1000));
     return out;
 }
 

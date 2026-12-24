@@ -188,6 +188,7 @@ void forget_graphics(HostView& view) {
     if (view.renderer) view.renderer->forget_context();
     if (view.prompts) view.prompts->reset_context();
     view.minimap.reset_context();
+    view.lexicon_pictures.context_lost(true);
     console_glyphs().reset(); // (the console menu's pictures)
     view.picture.items_current = false;
 }
@@ -212,6 +213,7 @@ void rebuild_graphics(HostView& view) {
     if (view.renderer) view.renderer->reset_context();
     if (view.prompts) view.prompts->reset_context();
     view.minimap.reset_context();
+    view.lexicon_pictures.context_lost(false);
     view.picture.items_current = false;
 }
 
@@ -589,6 +591,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
         view.charge_bar.reset();
         view.weapon_window.reset();
         view.item_needs.reset();
+        view.results.new_stage();
         view.stat_icons.reset();
         view.arrows.reset();
         ghosts.clear(); // (a new stage: no figure fades across the load)
@@ -765,6 +768,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         view.weapon_window.collect(hud, inserts);
     } else if (view.weapon_window.open()) view.weapon_window.reset();
     if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
+    // The results after a boss (a go-along offer and a staff message come first).
+    view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
+    view.results.collect(hud, inserts);
     if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) frame_items = &hud_items;
     // (The pictures in the game's own lines: at the renderer's split of a line.)
     view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));
@@ -810,6 +816,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     auto& labels = view.labels;
     const bool minimized = window_minimized(view);
     if (minimized) renderer->end_picture(); // (what else went on, the textures read ahead, counts by pictures)
+    // The Digimon Lexicon's own pictures, before the scene is drawn over them.
+    if (!minimized) view.lexicon_pictures.pass(*renderer, engine, hud.now);
     if (engine.presenting() || (!minimized && !renderer->draw_kept_picture(width, height))) {
         if (!minimized) renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
         // (The arrows to team mates read the same labels, also with the tags

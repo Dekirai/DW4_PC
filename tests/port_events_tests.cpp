@@ -241,6 +241,7 @@ void observe_only() {
 // whether the hand changed, and like every event nothing the simulation sees.
 void weapon_switches() {
     check(std::string_view(port_event_name(PortEvent::Kind::weapon_switched)) == "weapon_switched", "the weapon switch has a name");
+    check(std::string_view(port_event_name(PortEvent::Kind::damage_dealt)) == "damage_dealt" && !PortEvent{}.last, "a hit has one too");
     Engine quiet{dw4::MountedResources{}};
     Engine collecting{dw4::MountedResources{}};
     collecting.set_port_events(true);

@@ -27,6 +27,7 @@
 // dropped; one it did not answer is tried again, and the open ones are kept
 // in <profile>.pending for the next room.
 #include "achievements.hpp"
+#include "lexicon.hpp"
 #include "online/achievement_api.hpp"
 
 #include <cstdint>
@@ -82,6 +83,12 @@ public:
     // only events are reported).
     std::vector<AchievementUnlock> observe(const AchievementStep& step, std::span<const engine::PortEvent> events, AchievementGate gate,
                                            bool randomizer, std::int64_t now_unix, double now);
+    // The Digimon Lexicon's book of this account: the step's changes, the
+    // same as this machine's own book takes (lexicon.hpp; also with none:
+    // the first call writes the start values). They go out as "kinds" of the
+    // next counter batch and count as sent once the answer names the field.
+    // Returns the kinds the account has only now met.
+    std::vector<int> count_lexicon(std::span<const LexiconChange> changes, std::int64_t now_unix);
     // Answers, the room check, the counter batch, retries. Every loop pass.
     void pass(double now);
     // Leaving the room (or the game): the last counter batch and the open
@@ -135,6 +142,7 @@ private:
     std::map<std::uint64_t, Pending> unlocks_in_flight_;
     std::optional<std::uint64_t> stats_in_flight_;
     std::map<std::string, std::int64_t> stats_sending_;
+    std::map<int, LexiconReport> kinds_sending_;
     int stats_attempts_ = 0; // unanswered batches in a row that held a boss
     std::optional<std::uint64_t> room_in_flight_;
     double next_stats_ = 0, next_room_ = 0, next_save_ = 0;

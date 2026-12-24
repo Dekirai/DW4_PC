@@ -414,10 +414,29 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_achievement_view_tests PRIVATE dw4_engine)
   add_test(NAME achievement_view COMMAND dw4_achievement_view_tests)
   # The online account's achievements (docs/SEAMLESS.md 11) against a fake request queue.
-  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
+  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp
+    src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_online_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_online_achievements_tests PRIVATE dw4_online)
   add_test(NAME online_achievements COMMAND dw4_online_achievements_tests)
+  # The Digimon Lexicon (src/game/lexicon*.cpp): the list against data/online/lexicon.json, the book's rules, the counting,
+  # the report to the server against data/online/lexicon_stats.json. --export FILE writes lexicon.json.
+  add_executable(dw4_lexicon_tests tests/lexicon_tests.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/achievements.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_tests PRIVATE dw4_online)
+  add_test(NAME lexicon COMMAND dw4_lexicon_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon_stats.json")
+  # The results after a boss: what is counted for whom (src/game/run_tracker.cpp).
+  add_executable(dw4_run_tracker_tests tests/run_tracker_tests.cpp src/game/run_tracker.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_run_tracker_tests PRIVATE src/game)
+  target_link_libraries(dw4_run_tracker_tests PRIVATE dw4_engine)
+  add_test(NAME run_tracker COMMAND dw4_run_tracker_tests)
+  # Their panel: its rows, its moments, its box (src/game/hud_results.cpp).
+  add_executable(dw4_hud_results_tests tests/hud_results_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp src/game/hud_panel_items.cpp
+    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
+  target_include_directories(dw4_hud_results_tests PRIVATE src/game)
+  target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
+  add_test(NAME hud_results COMMAND dw4_hud_results_tests)
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
@@ -606,6 +625,11 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
     src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
+  # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
+  # counting, the kinds' pictures and texts, the panel, both menus' pages.
+  target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
+    src/game/lexicon_pictures.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
+    src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;

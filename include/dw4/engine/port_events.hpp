@@ -84,12 +84,21 @@ struct PortEvent {
         // the next, -1 the previous; extra: 1 changed, 0 refused (no other
         // usable weapon). The host's weapon window (src/game/hud_weapon_window.hpp).
         weapon_switched,
+        // slot's hit took HP from an enemy (MDLaddHp of a hit script whose
+        // shooter is a player). value: the HP it really lost (before minus
+        // after), extra: the number shown (what the script asked for, which
+        // may be more than it had left), last: this hit brought its HP from
+        // above 0 to 0, text: its model (e_nume, ...). Only models of the
+        // category ENEMY, none that /spawn made; nothing for poison, which
+        // has no owner. The results after a boss (src/game/run_tracker.hpp).
+        damage_dealt,
     };
     Kind kind{};
     std::int32_t slot = -1;
     std::int32_t value{};
     std::int32_t extra{};
     std::string text;
+    bool last = false; // damage_dealt only
 };
 
 const char* port_event_name(PortEvent::Kind kind);

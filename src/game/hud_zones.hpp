@@ -42,6 +42,7 @@ enum class HudZone : std::uint8_t {
     online_lines, // the online notices, bottom centre
     chat,         // the chat box, left
     notice,       // a server notice's band across the picture
+    results,      // the results after a boss (hud_results.hpp), top centre
     count
 };
 

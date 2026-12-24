@@ -43,6 +43,7 @@
 #include "console_menu.hpp"
 #include "menu_script.hpp"
 #include "f1_actions.hpp"
+#include "f1_lexicon.hpp"
 #include "menu_choices.hpp"
 #include "menu_ops.hpp"
 #include "screen2.hpp"
@@ -53,6 +54,11 @@
 #include "online/lobby.hpp"
 #include "online/title_driver.hpp"
 #include "online_achievements.hpp"
+#include "lexicon.hpp"
+#include "lexicon_sight.hpp"
+#include "lexicon_texts.hpp"
+#include "run_step.hpp"
+#include "run_tracker.hpp"
 #include "online/cpu_gate.hpp"
 #include "dw4/engine/sim_selftest.hpp"
 #include "dw4/sim_math.hpp"
@@ -2518,6 +2524,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!profile_path.empty() && achievements.dirty() && achievements.profile().save(profile_path)) achievements.clear_dirty();
             last_profile_save = std::chrono::steady_clock::now();
         };
+        // The Digimon Lexicon (lexicon.hpp) and the results after a boss
+        // (run_tracker.hpp): they count with the achievements on or off, in a
+        // test run only with DW4_ACHIEVEMENTS=1. The lexicon's book is the
+        // same profile file.
+        const bool counts_on = !options.smoke_frames || achievements_test;
+        dw4::game::LexiconCounter lexicon_counter;
+        dw4::game::LexiconSight lexicon_sight;
+        dw4::game::LexiconTexts lexicon_texts;
+        dw4::game::RunTracker run_tracker;
+        if (counts_on && dw4::game::lexicon_start(achievements.profile(), unix_now())) achievements.touch();
+        // (The kinds' pictures: a folder beside the saves that may be deleted at any time.)
+        if (const auto program = program_dir(); !options.smoke_frames && !program.empty())
+            view.lexicon_pictures.configure(program / "cache" / "lexicon", data_hash(engine.resources()));
         struct Toast {
             std::string title, text;
             std::chrono::steady_clock::time_point until;
@@ -2689,6 +2708,38 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto& cheats = engine.cheats();
             return cheats.drop_seed != 0 || cheats.enemy_shuffle() || cheats.zone_shuffle();
         };
+        // The Digimon Lexicon and the results after a boss, after every step
+        // this machine's players play themselves (offline and on LAN every
+        // one). Read only: nothing of it reaches the engine.
+        auto observe_counts = [&](const dw4::game::AchievementStep& step, const std::vector<dw4::engine::PortEvent>& events) {
+            if (engine.replay()) return;
+            if (online) {
+                using Mode = dw4::game::online::Mode;
+                const auto mode = online->session().mode();
+                if (mode != Mode::solo && mode != Mode::sealed && mode != Mode::transition) return;
+            }
+            dw4::game::LexiconStep facts;
+            facts.stage = step.stage;
+            facts.visit = step.stage_serial;
+            facts.difficulty = step.difficulty;
+            facts.live = step.live;
+            for (std::size_t slot = 0; slot < facts.local.size(); ++slot) facts.local[slot] = step.players[slot].joined && step.players[slot].local;
+            facts.gate = last_gate;
+            facts.mixed_enemies = engine.cheats().enemy_shuffle();
+            facts.now_unix = unix_now();
+            const auto seen = lexicon_sight.look(engine, view.slots, step.live, step.stage_serial);
+            const auto changes = lexicon_counter.observe(facts, events, seen);
+            // Both books take the same; `found`: what the open one had not met.
+            auto found = dw4::game::lexicon_apply(achievements.profile(), changes);
+            if (!changes.empty()) achievements.touch();
+            if (online && online_achievements) found = online_achievements->count_lexicon(changes, facts.now_unix);
+            if (options.smoke_frames)
+                for (const auto& change : changes) std::printf("[%d] lexicon %s %lld\n", frame, change.key.c_str(), (long long)change.value);
+            for (const int kind : found) view.lexicon_pictures.met(kind);
+            const bool state_loaded = state_loaded_stage && *state_loaded_stage == step.stage_serial;
+            const auto result = run_tracker.observe(dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded), events);
+            if (result) view.results.offer(*result, view.hud_clock(engine));
+        };
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {
             auto events = engine.take_port_events();
@@ -2736,9 +2787,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // online ones either); test runs: DW4_ACHIEVEMENTS for both.
             const bool local_on = achievements_on();
             const bool online_on = online_achievements && online && !engine.replay() && (local_on || !options.smoke_frames);
-            if (!local_on && !online_on) return;
+            if (!local_on && !online_on && !counts_on) return;
             last_gate = achievement_gate();
             const auto step = achievement_step();
+            if (counts_on) observe_counts(step, events);
             const auto unlocked = local_on ? achievements.observe(step, events, last_gate, randomized(), unix_now())
                                            : decltype(achievements.observe(step, events, last_gate, randomized(), unix_now())){};
             // The online account (SEAMLESS.md 11): only the member's own live
@@ -3382,6 +3434,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 lines.push_back({dw4::game::InfoTone::warn, dw4::game::achievement_gate_text(last_gate)});
             return lines;
         };
+        f1.lexicon_book = [&]() -> const dw4::game::AchievementProfile& {
+            return online && online_achievements ? online_achievements->tracker().profile() : std::as_const(achievements).profile();
+        };
+        f1.lexicon_notes = [&] {
+            std::vector<dw4::game::InfoLine> lines;
+            if (last_gate != dw4::game::AchievementGate::open)
+                lines.push_back({dw4::game::InfoTone::warn, dw4::game::achievement_gate_text(last_gate)});
+            return lines;
+        };
+        f1.lexicon_pictures = &view.lexicon_pictures;
+        f1.lexicon_texts = [&]() -> dw4::game::LexiconTexts& { return lexicon_texts; };
+        f1.engine = [&]() -> const dw4::engine::Engine& { return engine; };
+        f1.results = &run_tracker;
         f1.play_time = [&] {
             const std::int64_t minutes = dw4::game::menu_still() ? 0 : achievements.profile().stat("play_minutes");
             char text[32];
@@ -5786,6 +5851,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // the arrows to team mates clear of every overlay.
                 dw4::game::draw_tags(view, scene);
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open());
+                view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
                 // (Not beside an online question in the middle of the screen.)
                 if (online && (online->session().prompt() || online->session().follow_prompt())) view.arrows.reset();
                 else dw4::game::draw_team_arrows(view, scene, engine);
@@ -6386,6 +6452,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                             dw4::game::kThisMachine, profile_path.empty() ? "not saved" : profile_path.string().c_str(),
                                             std::string(dw4::game::kOnlineAchievementAbout).c_str());
                         ImGui::PopTextWrapPos();
+                        dw4::game::draw_results_list(view, f1);
                         for (int category = 0; category <= int(dw4::game::AchievementCategory::multiplayer); ++category) {
                             const auto cat = dw4::game::AchievementCategory(category);
                             const auto count = dw4::game::achievement_count(profile, cat);
@@ -6425,6 +6492,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         ImGui::EndTabItem();
                     }
+                    dw4::game::draw_lexicon_tab(view, f1, tab_flags("Lexicon"));
                     if (ImGui::BeginTabItem("Debug", nullptr, tab_flags("Debug"))) {
                     ImGui::Text("Stage: %s  (%s)", engine.stage_name().c_str(), engine.loader_state().c_str());
                     ImGui::Text("Frame %llu  draws %zu  meshes %zu  textures %zu", (unsigned long long)(dw4::game::menu_still() ? 0 : engine.frame()),

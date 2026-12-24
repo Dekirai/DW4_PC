@@ -2,7 +2,7 @@
 // category and sub-page, the only place with the visibility rules. Every
 // row reads its value from Settings and F1Actions in every pass and changes
 // it through menu_ops.hpp or F1Actions: the same code as the PC's F1 menu.
-#include "console_internal.hpp"
+#include "console_builder.hpp"
 
 #include "achievement_view.hpp"
 #include "achievements.hpp"
@@ -41,94 +41,6 @@ namespace dw4::game::console {
 namespace {
 
 std::string percent(double v) { return std::to_string(int(std::lround(v))) + " %"; }
-
-struct Builder {
-    State& st;
-    HostView& view;
-    F1Actions& a;
-    Page& page;
-    int infos = 0;
-
-    Row& add(RowKind kind, const std::string& id, const std::string& label) {
-        page.rows.emplace_back();
-        Row& r = page.rows.back();
-        r.kind = kind;
-        r.id = id;
-        r.label = label;
-        // (A row's result line for a while: a saved state, a cloud answer.)
-        if (!st.note_row.empty() && st.note_row == id && st.now < st.note_until) r.extra.push_back({st.note_tone, st.note_text});
-        return r;
-    }
-    void section(const std::string& label) { add(RowKind::section, "section." + std::to_string(page.rows.size()), label); }
-    Row& info(const std::string& text, InfoTone tone = InfoTone::dim) {
-        Row& r = add(RowKind::info, "info." + std::to_string(infos++), text);
-        r.tone = tone;
-        return r;
-    }
-    void infos_of(const std::vector<InfoLine>& lines) {
-        for (const auto& line : lines) info(line.text, line.tone);
-    }
-    Row& more(const std::string& id, const std::string& label, const std::string& text) {
-        Row& r = add(RowKind::info, id, label);
-        r.more = text;
-        return r;
-    }
-    Row& toggle(const std::string& id, const std::string& label, bool on, std::function<void(bool)> set) {
-        Row& r = add(RowKind::toggle, id, label);
-        r.on = on;
-        r.toggle = std::move(set);
-        return r;
-    }
-    // A choice of labels (the current index; -1: none of them).
-    Row& choice(const std::string& id, const std::string& label, std::vector<std::string> labels, int current, std::function<void(int)> pick) {
-        Row& r = add(RowKind::choice, id, label);
-        for (std::size_t i = 0; i < labels.size(); ++i) r.options.push_back({labels[i], double(i)});
-        r.current = current;
-        r.pick = std::move(pick);
-        return r;
-    }
-    // A choice or stepper over values (a foreign current value among them).
-    Row& values(RowKind kind, const std::string& id, const std::string& label, const std::vector<double>& list, double current,
-                const std::function<std::string(double)>& name, std::function<void(double)> set) {
-        Row& r = add(kind, id, label);
-        const auto placed = menu::with_foreign(list, current);
-        for (const double v : placed.values) r.options.push_back({name(v), v});
-        r.current = int(placed.index);
-        r.pick = [values = placed.values, set = std::move(set)](int i) { set(values[std::size_t(i)]); };
-        return r;
-    }
-    Row& action(const std::string& id, const std::string& label, std::function<void()> run) {
-        Row& r = add(RowKind::action, id, label);
-        r.run = std::move(run);
-        return r;
-    }
-    Row& link(const std::string& id, const std::string& label, const std::string& target, const std::string& desc = {}) {
-        Row& r = add(RowKind::link, id, label);
-        r.target = target;
-        r.desc = desc;
-        return r;
-    }
-    ops::Target ops() { return page_ops(view); }
-};
-
-std::shared_ptr<Confirm> confirm(const std::string& title, const std::string& text, std::vector<std::string> buttons,
-                                 std::vector<std::function<void()>> actions, int focus, int danger = -1) {
-    auto c = std::make_shared<Confirm>();
-    c->title = title;
-    c->text = text;
-    c->buttons = std::move(buttons);
-    c->actions = std::move(actions);
-    c->focus = focus;
-    c->danger = danger;
-    return c;
-}
-
-void note(State& st, const std::string& row, const std::string& text, InfoTone tone, double seconds = 6.0) {
-    st.note_row = row;
-    st.note_text = text;
-    st.note_tone = tone;
-    st.note_until = st.now + seconds;
-}
 
 PadFamily binding_family(const HostView& view) {
     // (The names of the inputs: the prompts' family when it is a pad, else the first pad's.)
@@ -2491,6 +2403,8 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (const char* t = sub_title(id)) return t;
     if (id.rfind("player.", 0) == 0) return "Player " + id.substr(7);
     if (root == "achievements" && id.rfind("cat.", 0) == 0) return achievement_category_name(AchievementCategory(std::atoi(id.c_str() + 4)));
+    if (root == "achievements" && is_results_page(id)) return results_title(id);
+    if (root == "lexicon") return lexicon_title(id);
     if (root == "online" && id.rfind("card.", 0) == 0) return "Player card";
     if (root == "online" && id == "report") return "Report";
     if (root == "online" && id == "card") return "Player card";
@@ -2608,7 +2522,10 @@ void build_page(State& st, HostView& view, Page& page) {
     } else if (root == "achievements") {
         if (sub.empty()) achievements_root(b);
         else if (sub.rfind("cat.", 0) == 0) achievements_category(b, std::atoi(sub.c_str() + 4));
+        else if (sub == "results") results_page(b, sub2);
         else page.valid = false;
+    } else if (root == "lexicon") {
+        lexicon_page(b, sub);
     } else if (root == "online") {
         // (A UI test run's "card NAME": the member's card page, built now.)
         if (sub.empty() && online_card_request(b)) {

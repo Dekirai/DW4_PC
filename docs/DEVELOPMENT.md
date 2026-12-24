@@ -346,7 +346,7 @@ the fight goes on; after a defeat in a field it trains in the area before
 while short of HP disks).
 
 With real blows it strikes the stag0103 boat's towers in passing, fights
-e_mammos off its arena's wall and Apocalymon from its dais, dodging the blast
+e_mammos off its arena's wall and Apokarimon from its dais, dodging the blast
 pillars, guards against shells in flight and turret beams (also in its
 aggressive windows), fights turrets (a swing the moment the last one ends,
 inside their hit reaction), leaves structures that heal themselves (the area 3
@@ -358,7 +358,7 @@ it before (dng310f3's fading tiles) without a stop and keeps the spot a fall
 began from off its routes for a while, chases no enemy over moving platforms,
 holds waves away from pits and quicksand sinks (an enemy off the sand is
 walked to), takes no guard with a pit, quicksand or a deep drop behind it (a
-wall before the drop ends the push), fights Belphemon, dng412b4's knight (off
+wall before the drop ends the push), fights MaloMyotismon, dng412b4's knight (off
 its homing orbs, struck where its walk will carry it when the swing lands) and
 Daemon's forms by boss routines (the second form's blast rings walked off from
 its wind-up on, swings only; the last form struck from a spot outside the
@@ -1266,10 +1266,14 @@ contract's id. The server's side works on the same bytes. Not shared:
   message types, limits, reserved user names, the settings hash and the golden
   bytes of every message. ctest `online_wire` holds the game's code to it, the
   server's `WireGoldenTests` the relay's; a vector only one side knows fails.
-- `achievements.json`, `areas.json`, `chat_charset.txt`, `record_golden.json`,
-  `spawn_monsters.txt`, `staff_golden.txt`, `story_golden.json` and
-  `story_sets.json`: tables and golden vectors, each with a test on both sides
-  (`staff_golden.txt`: ctest `staff_golden`, with the game data).
+- `achievements.json`, `areas.json`, `chat_charset.txt`, `lexicon.json`,
+  `lexicon_stats.json`, `record_golden.json`, `spawn_monsters.txt`,
+  `staff_golden.txt`, `story_golden.json` and `story_sets.json`: tables and
+  golden vectors, each with a test on both sides (`staff_golden.txt`: ctest
+  `staff_golden`, with the game data). `lexicon.json` is the Digimon Lexicon's
+  list (`src/game/lexicon_data.cpp`), `lexicon_stats.json` one example of the
+  field `kinds` of `POST /stats` and what the server keeps of it (ctest
+  `lexicon`).
 
 After a change on purpose, in this order:
 
@@ -1278,6 +1282,8 @@ rem 1. The changed file: for wire.json (its "minimum" and "refused" by hand),
 build\Release\dw4_online_wire_tests.exe --write data\online\wire.json
 rem    for the achievements,
 build\Release\dw4_achievements_tests.exe --export data\online\achievements.json
+rem    for the Digimon Lexicon's list,
+build\Release\dw4_lexicon_tests.exe --export data\online\lexicon.json
 rem    for the staff tools' effects on a character (GAME: the extracted disc).
 build\Release\dw4_staff_golden_tests.exe --write GAME
 rem 2. The manifest.
