@@ -126,6 +126,18 @@ with the same release key: it installs over 0.2.6 as an update.
 **Release 0.2.8** uses game 0.52.0, versionCode 520000, arm64-v8a, online
 protocol 56 and LAN protocol 48. Update all clients and the server together.
 
+**Release 0.2.9** uses game 0.53.0, versionCode 530000, arm64-v8a, online
+protocol 57 and LAN protocol 49. Update all clients and the server together.
+
+**Release 0.2.10** uses game 0.54.0, versionCode 540000, arm64-v8a, online
+protocol 58 and LAN protocol 49. Its server still admits protocol 57: update
+the server first, 0.2.9 apps keep playing.
+
+**Release 0.3.0** uses game 0.55.0, versionCode 550000, arm64-v8a, online
+protocol 59 and LAN protocol 50. Update all clients and the server together;
+LAN needs 0.3.0 on every device. Like every release since 0.2.4 it installs
+over an earlier one as an update.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby

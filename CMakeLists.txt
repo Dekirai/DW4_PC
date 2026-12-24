@@ -391,6 +391,9 @@ if(BUILD_TESTING)
   add_test(NAME online_title COMMAND dw4_online_title_tests "${DW4_TEST_DATA}")
   # (The server pins this build carries, for the endpoint check.)
   target_compile_definitions(dw4_online_api_tests PRIVATE "DW4_EXPECTED_PINS=\"${DW4_PINS_JOINED}\"")
+  # Tests that check nothing without the game data: CTest names them as skipped, not as passed.
+  set_tests_properties(online_event pause_loadout weapon_discard weapon_fusion loot_box xdata_shop PROPERTIES
+    SKIP_REGULAR_EXPRESSION "no game data, skipped|online event tests skipped")
 endif()
 
 if(DW4_BUILD_APP)

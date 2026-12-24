@@ -16,9 +16,10 @@
       Gradle 8.9, Visual Studio, Python, Git Bash, adb), the versions (the release number from the server, the
       game's VERSION from CMakeLists.txt, the protocols from the sources, the versionCode from docs/ANDROID.md's
       formula), the server's protocol and the last published release's manifest.json (in dist\release or by
-      -PreviousManifest), which the server's Play values are made from.
+      -PreviousManifest), which the server's Play values are made from and whose versionCode the game's must exceed.
    2. Windows: a test build build\Release-<release>\tests (Release with tests, DW4_ONLINE_DEV=OFF,
-      DW4_ONLINE_REQUIRE_PINS=ON, the commit compiled in) for ctest and the Python tests; then the release zip
+      DW4_ONLINE_REQUIRE_PINS=ON, the commit compiled in) for ctest (with the game data of -TestData, else the tests
+      that need it are skipped) and the Python tests; then the release zip
       DW4_PC-<release>-windows-x64.zip by scripts\package_windows.ps1 (the release layout of CMakeLists.txt's install
       rules and its content rules, docs/DEVELOPMENT.md "Release packages") from the same commit, pins and
       third-party sources, checked again here (no game-derived file, no key, no settings or saves; the commit in
@@ -78,6 +79,9 @@ param(
     # The third-party sources (the FetchContent copies; default build\Release\_deps of this checkout, else of the
     # main worktree). Nothing in it is written.
     [string]$DepsDir = '',
+    # The extracted game data for ctest (read only; default: $env:DW4_TEST_DATA). Without it ctest skips the tests that need it
+    # and runs others only in part.
+    [string]$TestData = $env:DW4_TEST_DATA,
     # An emulator (adb serial emulator-NNNN, x86_64) for the Android det gate that runs, or is started apart from this
     # run and booted by the time the gate comes (the run waits up to -EmulatorWaitMinutes); empty: the run starts -Avd.
     [string]$Emulator = '',
@@ -414,6 +418,12 @@ $depsMissing = @()
 if ($DepsDir) { $depsMissing = @($depsNames | Where-Object { -not (Test-Path -LiteralPath (Join-Path $DepsDir $_)) }) }
 Add-Check 'third-party sources' ($DepsDir -and $depsMissing.Count -eq 0) "$DepsDir$(if ($depsMissing) { ": missing $($depsMissing -join ', ')" })"
 
+# The game data for ctest: none is allowed and said, a wrong folder would skip the tests unnoticed.
+$testDataNote = 'none (-TestData or DW4_TEST_DATA): ctest skips the tests that need the game data and runs others only in part'
+$testDataOk = (-not $TestData -or (Test-Path -LiteralPath "$TestData\files" -PathType Container))
+if ($TestData -and $testDataOk) { $TestData = (Resolve-Path -LiteralPath $TestData).ProviderPath }
+Add-Check 'test data' $testDataOk $(if (-not $TestData) { $testDataNote } elseif ($testDataOk) { $TestData } else { "$TestData`: no extracted game there (no folder 'files' in it)" })
+
 # The Android SDK and the pinned packages (android\app\build.gradle).
 $gradleText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'android\app\build.gradle')
 $ndkVersion = if ($gradleText -match "ndkVersion '([^']+)'") { $Matches[1] } else { '' }
@@ -640,7 +650,11 @@ if ($serverPackage) {
     if ($previous -and $previous.server.version -eq $serverVersion) { $serverProblem = "the server's version is still $serverVersion (the previous release's): raise it in server\DW4Online\Directory.Build.props, or -SkipServer for a rebuild of the client (-Build N)" }
     elseif (Test-Path -LiteralPath $serverZipInDist) { $serverProblem = "dist\DW4Online-$serverVersion.zip exists already (a published server release is never rebuilt): raise the server's version, or -SkipServer when that package is this release's server" }
 }
-Add-Check 'previous release' ($serverProblem -eq '' -and $previousProblem -eq '') "$previousText$(if ($previousProblem) { ": $previousProblem" } elseif ($serverProblem) { ": $serverProblem" })"
+# (An installed app takes only a higher versionCode as an update: with the game's version forgotten the APK would reach nobody.)
+$gameProblem = ''
+if ($previous -and -not $TestSign -and $versionCode -le [int]$previous.android.versionCode) { $gameProblem = "the game's versionCode $versionCode (VERSION $version, build $Build) is not above the previous release's $($previous.android.versionCode): raise VERSION in CMakeLists.txt, or -Build N for a rebuild" }
+$previousProblems = @(@($previousProblem, $serverProblem, $gameProblem) | Where-Object { $_ })
+Add-Check 'previous release' ($previousProblems.Count -eq 0) "$previousText$(if ($previousProblems) { ": $($previousProblems -join '; ')" })"
 if ($TestSign -and -not $SkipServer) { Add-Check 'server (TEST)' $true "a TEST run builds no server package (its zip would carry the live name DW4Online-$serverVersion)" }
 if (-not $TestSign -and (Test-Path -LiteralPath $outDir)) { Add-Check 'output' $false "$outDir exists (a release is never overwritten; -Build N makes a rebuild)" }
 if ($ReuseBuild -and -not $TestSign) { Add-Check 'reuse' $false '-ReuseBuild is for test runs only (a release builds from nothing)' }
@@ -791,7 +805,7 @@ try {
     # without tests, as every release zip since 0.2.1).
     $testDir = Join-Path $buildDir 'tests'
     $configure = @($vsCmake, '-S', $repoRoot, '-B', $testDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
-        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF') + $releaseDefinitions + $fetchContent
+        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF', "-DDW4_TEST_DATA=$(([string]$TestData).Replace('\', '/'))") + $releaseDefinitions + $fetchContent
     $vcvarsLine = "call $(ConvertTo-CmdArgument $vcvars) >nul 2>nul || exit /b 1"
     Assert-IdleStep 'win_configure' @($vcvarsLine, (Join-CmdLine $configure))
     $cache = Get-Content -LiteralPath (Join-Path $testDir 'CMakeCache.txt')
@@ -803,6 +817,7 @@ try {
     Assert-IdleStep 'win_ctest' @($vcvarsLine, 'set DW4_NO_ERROR_BOX=1', (Join-CmdLine @($vsCtest, '--test-dir', $testDir, '--output-on-failure')))
     $ctestSummary = (Get-Content -LiteralPath (Join-Path $logDir 'win_ctest.log') | Where-Object { $_ -match 'tests passed' } | Select-Object -Last 1)
     Write-Log "   ctest: $ctestSummary"
+    Write-Log "   game data: $(if ($TestData) { $TestData } else { $testDataNote })"
     $py = $pythonExe.Split('|')
     $pyLine = { param([string[]]$a) Join-CmdLine (@($py) + $a) }
     Assert-IdleStep 'win_python' @(
@@ -813,8 +828,7 @@ try {
         ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py', '-v')) + ' || exit /b 1'),
         ((& $pyLine @('tests\cli_tests.py', (Join-Path $testDir 'dw4_inspect.exe'))) + ' || exit /b 1'),
         ((& $pyLine @('tests\catalog_cli_tests.py', (Join-Path $testDir 'dw4_catalog.exe'))) + ' || exit /b 1'),
-        ((& $pyLine @('tools\online_test\test_run_verdicts.py')) + ' || exit /b 1'),
-        ((& $pyLine @('tools\online_test\test_level_sync.py')) + ' || exit /b 1'))
+        ((& $pyLine @('-m', 'unittest', 'discover', '-s', 'tools\online_test', '-p', 'test_*.py')) + ' || exit /b 1'))
 
     # The release zip: scripts\package_windows.ps1 (the 0.2.1 layout, its content rules: exactly the install rules'
     # files, a game.tsv only as the committed fan translation's shipped form, no PDB, no profile path, a Windows program

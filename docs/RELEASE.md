@@ -232,7 +232,15 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    goes out gets that mark and a place in the script's `$neverPublished`
    list, as 0.2.2 did: its folder may stay in `dist/release/`, it is skipped
    there and refused as `-PreviousManifest`. Only a `-TestSign` run does
-   without a manifest.
+   without a manifest. The same check fails when the game's versionCode is
+   not above that release's, since an installed app refuses such an update:
+   raise the version in `CMakeLists.txt`, or pass `-Build N` for a rebuild.
+
+   **The game data for the tests.** `-TestData <folder>` (default: the
+   environment variable `DW4_TEST_DATA`) names the extracted game for the
+   run's `ctest`, which only reads it. Without it the run goes on, `ctest`
+   names the tests that check nothing as skipped, others run only in part,
+   and the preflight and `release.log` say so. A release should have it.
 
    A checkout whose `dist/` holds the release's server package
    `DW4Online-<release>.zip` already is refused by the preflight too: run in
@@ -398,6 +406,8 @@ real run):
 - `local/online_pins.txt` (of the checkout, else of the main worktree, or
   `-PinsFile`) holds exactly two different SPKI pins and is not tracked;
 - the third-party sources (`build/Release/_deps`, `-DepsDir`) are there;
+- the game data for the tests (`-TestData`, `DW4_TEST_DATA`): the folder is an
+  extracted game, or there is none and the line says so;
 - the pinned tools: `ndkVersion`, the CMake package and `buildToolsVersion` of
   `android/app/build.gradle` installed in the SDK, `platforms;android-35`, JDK
   17, Gradle 8.9 in DW4_PC's Gradle user home (offline), Visual Studio's C++
@@ -414,9 +424,9 @@ real run):
   with `keytool` (a dry run only looks whether the keystore file is there);
 - the det gates' emulator (the AVD `-Avd`, default `dw4cux33`, or
   `-Emulator`) and `-Device`;
-- the last published release's `manifest.json` (section 2, step 2) and the
-  server package (above); the output folder must
-  not exist (a release is never overwritten);
+- the last published release's `manifest.json` (section 2, step 2), whose
+  versionCode is below this run's, and the server package (above); the output
+  folder must not exist (a release is never overwritten);
 - `docs/changelog/<release>.txt` exists and its first line is
   `Changelog (<anything>) - DW4_PC <release>` (the run writes its date there).
 
@@ -424,10 +434,10 @@ real run):
 (`Release`, `BUILD_TESTING=ON`, `DW4_ONLINE_DEV=OFF`,
 `DW4_ONLINE_REQUIRE_PINS=ON`, the pins file, `DW4_PC_COMMIT=<commit>`,
 `DW4_GHOST_PROBE=OFF`; the cache is read back), the configure must report two
-pins; `ctest`; the Python tests (`tests/test_*.py`, `tests/cli_tests.py` with
-`dw4_inspect.exe`, `tests/catalog_cli_tests.py` with `dw4_catalog.exe`,
-`tools/online_test/test_run_verdicts.py`,
-`tools/online_test/test_level_sync.py`). Then the zip:
+pins; `ctest`, with the game data when it is named; the Python tests
+(`tests/test_*.py`, `tests/cli_tests.py` with `dw4_inspect.exe`,
+`tests/catalog_cli_tests.py` with `dw4_catalog.exe`,
+`tools/online_test/test_*.py`). Then the zip:
 `scripts/package_windows.ps1 -Version <release>` with the same pins file,
 commit and third-party sources (`-BuildDirectory
 build/Release-<release>/win-package`, `-OutputDirectory` the run's staging
