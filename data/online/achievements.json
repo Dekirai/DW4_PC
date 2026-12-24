@@ -1,6 +1,7 @@
 {
   "format": "dw4-achievements/1",
   "source": "src/game/achievements.cpp (dw4_achievements_tests --export)",
+  "signatureForms": [0, 1, 2, 3, 15, 5, 4, 12, 7, 14, 6, 10, 8, 13, 11, 9],
   "achievements": [
     {"id": "story_apocalymon", "title": "Tower Toppler", "description": "Defeat Apocalymon in Apokarimon Space.", "category": "story", "kind": "event", "goal": null, "stat": null, "ownerOnly": false, "hidden": false, "onlineOnly": false},
     {"id": "story_belphemon", "title": "Sloth Slayer", "description": "Defeat Belphemon at Demon Shift.", "category": "story", "kind": "event", "goal": null, "stat": null, "ownerOnly": false, "hidden": false, "onlineOnly": false},

@@ -279,6 +279,12 @@ if(BUILD_TESTING)
   add_executable(dw4_online_staff_tests tests/online_staff_tests.cpp)
   target_link_libraries(dw4_online_staff_tests PRIVATE dw4_engine)
   add_test(NAME online_staff COMMAND dw4_online_staff_tests "${DW4_TEST_DATA}")
+  # The staff ops' golden vectors the server's applier is held to (data/online/staff_golden.txt), run in the engine again.
+  add_executable(dw4_staff_golden_tests tests/staff_golden_tests.cpp)
+  target_link_libraries(dw4_staff_golden_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_staff_golden_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  add_test(NAME staff_golden COMMAND dw4_staff_golden_tests "${DW4_TEST_DATA}")
+  set_tests_properties(staff_golden PROPERTIES SKIP_REGULAR_EXPRESSION "staff_golden: skipped")
   # The staff command /spawn (op 18): its monster list against data/online/spawn_monsters.txt and the numbers of the op;
   # with the game data the refusals, the mark, the reward, two engines side by side and every monster of every stage.
   add_executable(dw4_online_spawn_tests tests/online_spawn_tests.cpp)
@@ -368,6 +374,13 @@ if(BUILD_TESTING)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
   target_compile_definitions(dw4_online_env_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # (online_wire: the numbers and golden bytes of data/online/wire.json, which the server's tests read too.)
+  target_compile_definitions(dw4_online_wire_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  # The files of data/online shared with the server are the manifest's, and the server's checkout has the same manifest
+  # (docs/DEVELOPMENT.md "The contract with the server"; the second one is skipped without DW4_SERVER_DIR).
+  add_test(NAME contract COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/contract_check.cmake)
+  add_test(NAME contract_peer COMMAND ${CMAKE_COMMAND} -DPEER=1 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/contract_check.cmake)
+  set_tests_properties(contract_peer PROPERTIES SKIP_REGULAR_EXPRESSION "contract_peer: skipped")
   # The online chat's client rules (release 0.2.6): the character list against the relay's file, the parser and labels,
   # Tab, the log ring, the system lines' texts.
   add_executable(dw4_chat_tests tests/chat_tests.cpp)
