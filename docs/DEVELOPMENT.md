@@ -1034,7 +1034,9 @@ the engine (`observe_counts` in `game_main.cpp`).
 A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`,
 with `DW4_TRACE_EVENTS=1` also every result.
 `dw4_run_tracker_tests` and `dw4_run_step_tests` need no game data,
-`dw4_enemy_counts_tests` hits a real enemy through the game's own scripts.
+`dw4_enemy_counts_tests` hits a real enemy through the game's own scripts and
+`dw4_boss_counts_tests` every boss once (`dw4_boss_counts_tests DATA dng308b3`:
+only that stage's).
 
 ### Graphics options
 
