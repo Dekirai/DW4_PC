@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.54.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.55.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.2.10")
+set(DW4_PC_RELEASE "0.3.0")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()

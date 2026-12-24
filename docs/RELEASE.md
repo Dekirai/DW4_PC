@@ -9,14 +9,14 @@ the server's release kit: `server/DW4Online/deploy/DEPLOY.md`.
 
 **The numbers** (the owner's decision for 0.2.1 and 0.2.2, kept since): the
 release number follows the server
-(`server/DW4Online/Directory.Build.props`, currently 0.2.10). It names the folder
+(`server/DW4Online/Directory.Build.props`, currently 0.3.0). It names the folder
 `dist/release/<release>/`, the Windows zip, the APK, the server zip and the
 changelog. The game keeps its own version (CMake's `project(DW4_PC VERSION
-...)`, 0.54.0). It sets the APK's versionName and versionCode (540000), the start-up
+...)`, 0.55.0). It sets the APK's versionName and versionCode (550000), the start-up
 line of every program of the release and the version the online client sends,
 so the server's `Play:CurrentClientVersion` and `Play:MinimumClientVersion` are
-game versions (0.54.0 and 0.53.0 for 0.2.10, whose server still admits 0.2.9's
-clients: `WorldProtocol.MinimumVersion`). The game's minor version moves
+game versions (both 0.55.0 for 0.3.0, whose server admits no older game:
+`WorldProtocol.MinimumVersion`). The game's minor version moves
 with every online protocol change. A client release that keeps both protocols
 raises its patch version, as 0.2.7 did with game 0.51.1.
 The snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`) follows

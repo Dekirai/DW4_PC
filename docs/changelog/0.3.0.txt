@@ -1,4 +1,4 @@
-Changelog (dd.mm.yyyy) - DW4_PC 0.3.0
+Changelog (24.12.2026) - DW4_PC 0.3.0
 
 The game's own version is 0.55.0. This update is required for online play (protocol 59): older versions get
 "Update required". A LAN game needs 0.3.0 on every device (LAN version 50).
