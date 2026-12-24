@@ -39,8 +39,13 @@ inline bool next_level_shown(NextLevelMode mode, bool online) {
 // left corner, where the first panel's Next LV line stands in a 4:3 picture
 // (NLT1's 1280x960 shot: the box over "Next LV: 597"); while the HUD shows
 // the lines it moves to the upper left corner. `lowered`: the level sync lowers
-// a player here, whose Own LV line stands there with every mode.
-inline bool net_indicator_on_top(NextLevelMode mode, bool online, bool lowered = false) { return next_level_shown(mode, online) || (online && lowered); }
+// a player here, whose Own LV line stands there with every mode. `menu_open`:
+// the status window or a shop fills the picture. The HUD's lines are not drawn
+// then, and the upper left corner holds the window's own panels (the box
+// covered the name of the Digimon's kind), so the box stays in the lower left.
+inline bool net_indicator_on_top(NextLevelMode mode, bool online, bool lowered = false, bool menu_open = false) {
+    return !menu_open && (next_level_shown(mode, online) || (online && lowered));
+}
 
 // The upper left corner of the 4:3 picture holds the quest stages' timer and
 // quest name (dngq* first.lua: i_timenm0 at V<-290,217>, i_questnm1 at

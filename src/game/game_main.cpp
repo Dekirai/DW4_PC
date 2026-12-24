@@ -6677,11 +6677,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
                     // name's column of the 4:3 picture unless the bar beside it
-                    // holds the box. Up there too while the status window's
-                    // lines reach into the lower left corner: large menus.)
+                    // holds the box. Lower left again while a window of the game
+                    // fills the picture, unless its lines at the foot reach into
+                    // that corner: large menus.)
+                    const auto* game_windows = engine.get<dw4::engine::SubWindowManager>();
+                    const bool window_open = game_windows && (game_windows->own_window_open(session.own_slot()) || game_windows->shared_window_open());
                     const float box_x = dw4::game::ui_px(12);
                     const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
-                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine)) ||
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine), window_open) ||
                         (foot_box.x >= 0.0f && foot_box.x < box_x + box_w)) {
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
                         ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
