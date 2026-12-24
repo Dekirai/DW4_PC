@@ -1036,6 +1036,7 @@ void achievements_root(Builder& b) {
            std::string("Offline achievements stay on ") + kThisMachine +
                ". Cheats, rebalancing and a save state loaded in the running stage pause them; runs with the randomizer count separately. " +
                std::string(kOnlineAchievementAbout));
+    b.link("achievements.results", "Results", "results", "After a boss, since the program started");
     for (int category = 0; category <= int(AchievementCategory::multiplayer); ++category) {
         const auto cat = AchievementCategory(category);
         const auto count = achievement_count(profile, cat);

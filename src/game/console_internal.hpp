@@ -21,6 +21,9 @@
 #include <string>
 #include <vector>
 
+struct ImDrawList;
+struct ImFont;
+
 namespace dw4::game {
 struct HostView;
 }
@@ -51,6 +54,17 @@ struct Cell {
     std::string locked; // why it does nothing now
     std::function<void()> run;
     std::shared_ptr<Confirm> confirm;
+};
+
+// The room at a row's right edge that the row's page draws itself (a table's
+// columns; pixels, `scale` for the menu's units).
+struct RowSide {
+    ImDrawList* list;
+    ImFont* font;
+    float scale;
+    float left, top, right, bottom;
+    float label; // where the row's words begin
+    float alpha;
 };
 
 struct Row {
@@ -110,6 +124,10 @@ struct Row {
     // word on its tile while there is none ("?"). Neither: no room is kept.
     std::optional<LexiconPicture> picture;
     std::string tile;
+    // What the page draws at the right edge, over `side_width` units of it
+    // (section, info, link and entry rows; a section's line gives way to it).
+    std::function<void(const RowSide&)> side;
+    float side_width = 0;
 
     NavRow nav() const;
 };

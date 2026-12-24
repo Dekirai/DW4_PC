@@ -977,6 +977,9 @@ bool has_value_zone(const Row& r) {
            r.kind == RowKind::binding;
 }
 
+// The room a row's page draws in itself (Row::side), never more than two thirds.
+float side_width(const Ink& ink, const Row& r, float inner) { return r.side ? std::min(ink.u(r.side_width + 8), inner * 0.66f) : 0.0f; }
+
 RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
     RowGeom g;
     const float pad = ink.u(14);
@@ -991,7 +994,7 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             g.h = std::max(ink.u(52), g.label_h + g.desc_h + ink.u(20));
             return g;
         }
-        g.label_w = inner;
+        g.label_w = inner - side_width(ink, r, inner);
         g.label_h = r.chat_text.empty() ? ink.size(16, break_paths(ink, 16, r.label, inner), inner).y
                                         : ChatInk{ink.font, ink.u(16)}.block(r.chat_text, inner);
         for (const auto& line : r.extra) g.extra_h += ink.u(2) + ink.size(16, break_paths(ink, 16, line.text, inner), inner).y;
@@ -1025,7 +1028,7 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             g.value_w = inner;
         }
     } else {
-        g.label_w = inner - (r.kind == RowKind::link ? ink.u(28) : 0);
+        g.label_w = inner - (r.kind == RowKind::link ? ink.u(28) : 0) - side_width(ink, r, inner);
         // (An entry's right side: the bar's 110 u, or its words where they are
         // wider: "750,000 / 1,000,000"; never more than half of the row.)
         if (r.kind == RowKind::entry && (!r.right.empty() || r.progress >= 0))
@@ -1438,12 +1441,18 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         if (tp.has_press && tp.pressed.index == int(i) && (tp.pressed.kind == Hit::row) && tp.active && tp.active->pressed_shown(now))
             ink.dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), kPressed, U(6));
         const float tx = x0 + pad;
+        const auto draw_side = [&](float right) {
+            if (!r.side) return;
+            const float wide = side_width(ink, r, x1 - x0 - pad * 2) - U(8);
+            r.side({ink.dl, ink.font, ink.scale, right - wide, y0, right, y1, tx, alpha});
+        };
         switch (r.kind) {
         case RowKind::section: {
             const std::string text = upper(r.label);
             const ImVec2 ts = ink.size(15, text);
             ink.text(15, tx, y1 - U(8) - ts.y, kDim, text);
-            ink.dl->AddLine(ImVec2(tx + ts.x + U(10), y1 - U(8) - ts.y * 0.5f), ImVec2(x1 - pad, y1 - U(8) - ts.y * 0.5f), kHair, 1.0f);
+            if (r.side) draw_side(x1 - pad);
+            else ink.dl->AddLine(ImVec2(tx + ts.x + U(10), y1 - U(8) - ts.y * 0.5f), ImVec2(x1 - pad, y1 - U(8) - ts.y * 0.5f), kHair, 1.0f);
             continue;
         }
         case RowKind::info: {
@@ -1483,6 +1492,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                 }
                 draw_console_glyph(ink.dl, r.glyph_family, r.glyphs[k], gx, gy, U(22));
             }
+            draw_side(x1 - pad);
             continue;
         }
         case RowKind::progress: {
@@ -1559,6 +1569,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             draw_value(st, view, ink, r, vx0, vy0, vx1, vy1, focused, int(i), tp, alpha, by0, by1);
         } else if (r.kind == RowKind::link) {
             ink.chevron(x1 - pad - U(8), (y0 + y1) * 0.5f, U(18), true, faded(kText, alpha), U(2.5f));
+            draw_side(x1 - pad - U(28));
         } else if (r.kind == RowKind::entry) {
             if (r.progress >= 0) {
                 const float bx1 = x1 - pad, bx0 = bx1 - U(110), bcy = y0 + U(22);
