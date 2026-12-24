@@ -426,6 +426,17 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_lexicon_tests PRIVATE dw4_online)
   add_test(NAME lexicon COMMAND dw4_lexicon_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon_stats.json")
+  # What the menus show of it, and the notice at a first meeting. The introduction cards: with DW4_TEST_DATA all 26 of
+  # the disc in English and in German, without it only their characters and the choice of the language.
+  add_executable(dw4_lexicon_view_tests tests/lexicon_view_tests.cpp src/game/lexicon_view.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp
+    src/game/achievement_view.cpp src/game/achievements.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_view_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_view_tests PRIVATE dw4_engine)
+  add_test(NAME lexicon_view COMMAND dw4_lexicon_view_tests)
+  add_executable(dw4_lexicon_texts_tests tests/lexicon_texts_tests.cpp src/game/lexicon_texts.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_texts_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_texts_tests PRIVATE dw4_engine)
+  add_test(NAME lexicon_texts COMMAND dw4_lexicon_texts_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/lang/de/game.tsv")
   # The results after a boss: what is counted for whom (src/game/run_tracker.cpp).
   add_executable(dw4_run_tracker_tests tests/run_tracker_tests.cpp src/game/run_tracker.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_run_tracker_tests PRIVATE src/game)
@@ -628,7 +639,7 @@ if(DW4_BUILD_APP)
   # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
-    src/game/lexicon_pictures.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
+    src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
     src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
