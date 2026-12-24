@@ -34,6 +34,7 @@ enum class RowKind : std::uint8_t {
     binding,  // a controller binding's three slots (A: capture, X: clear)
     entry,    // a title, a text, a value on the right (an achievement, a revision, a member)
     progress, // a bar with text (not focusable)
+    portrait, // a large figure with a name, a text and values beside it (focusable only where it fills the list)
 };
 // Rows whose Left / Right change a value or a cell (the others: Left goes
 // to the sidebar).
