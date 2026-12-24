@@ -1,0 +1,6 @@
+# Two members in one stage, far apart and together again.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+wander 440 20 40 until present=2,apart>200 fail frames>=7200
+follow 20 until near<30 or frames>=900 fail stagechange
+follow until frames>=240 fail stagechange

@@ -1,0 +1,4 @@
+# One step of the story bot instead of its own objectives.
+campaign until stage=stagml11,control
+errand talk:n_digilfm#1 until flag:409=1 fail stagechange
+errand explore:matz02 dng101b2 until roomflag:119=1 or key:4=1 fail dead,frames>=21600

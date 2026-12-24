@@ -1,0 +1,5 @@
+# A lobby gate's mat and its menu: the second line, then the first one.
+campaign until stage=stagml11,control
+gate mate00 1 until frames>=150
+gate mate00 0 until stage=stag0401,control fail flag:409=0
+idle until frames>=60

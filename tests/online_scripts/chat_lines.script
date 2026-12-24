@@ -1,0 +1,6 @@
+# Chat lines through the session, one of them key by key; the words "until" and "fail" in a line are text.
+campaign until stage=stagml11,control
+chat hello, wait until or fail
+chat /w bob  two blanks stay
+type hi there
+idle until frames>=60

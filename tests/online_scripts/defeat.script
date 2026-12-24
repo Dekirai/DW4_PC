@@ -1,0 +1,7 @@
+# A defeated member: the disk of the L panel, and giving up.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+disk 1 until hp>=700 or frames>=600 fail dead
+die until dead fail epoch>=1700000880
+giveup until frames>=200
+idle until alive,control

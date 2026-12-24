@@ -145,7 +145,7 @@ if (pinsProperty && !pinsFile.isFile()) {
 }
 def pinCount = pinsFile.isFile() ? pinsFile.readLines('UTF-8').count { !(it ==~ /^[ \t]*#.*/) && it.trim() } : 0
 if (requirePins && pinCount == 0) {
-    throw new GradleException("dw4.requirePins: no DW4Online server pins in ${pinsFile} (server/DW4Online/deploy/DEPLOY.md 6.1)")
+    throw new GradleException("dw4.requirePins: no DW4Online server pins in ${pinsFile} (docs/DEVELOPMENT.md, Release builds and the server pins)")
 }
 logger.lifecycle("DW4Online server pins: ${pinCount} (${pinsProperty ? 'dw4.pinsFile' : 'local/online_pins.txt'}${requirePins ? ', required' : ''})" +
         (pinCount == 0 ? ': the online client refuses every server' : ''))

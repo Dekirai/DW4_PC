@@ -1,0 +1,6 @@
+# The instance's page: how many members, one removed, one reported.
+campaign until stage=stagml11,control
+idle until members>=2 fail frames>=3600
+remove bob
+report bob chat
+idle until members=1

@@ -237,6 +237,12 @@ The native source port is the active local validation scope:
 - **CTest** (run by `build.ps1`): asset-free tests of the core formats, the
   engine pieces, settings, saves, online code and tools; the tests that need
   game data take it from `DW4_TEST_DATA` and are skipped without it.
+  `online_script` loads the scripts of `tests/online_scripts`, which together
+  use every word of the online test driver (`src/game/online_script.hpp`): a
+  new action or condition needs a line there, and
+  `tests/test_online_scripts.py` names the words without one.
+  `-DDW4_ONLINE_SCENARIOS=DIR` adds a folder of scenarios (default:
+  `tools/online_test/scenarios`).
 - **Python tests** (not in CTest): `python tests/cli_tests.py
   <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`,
   `python tests/test_verify_game.py`, `python -I tests/test_ps2_pal_import.py`

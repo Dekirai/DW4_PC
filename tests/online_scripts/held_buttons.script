@@ -1,0 +1,4 @@
+# Buttons held for some frames, and a button pressed every other frame.
+campaign until stage=stagml11,control
+hold B+X+START 240 fail stagechange
+mash X until frames>=120 fail stagechange

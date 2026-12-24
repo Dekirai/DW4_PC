@@ -1,0 +1,5 @@
+# Straight to a stage, and back home.
+campaign until stage=stagml11,control
+depart dng101b1 0 until stage=dng101b1,control
+idle until slot=0,mode=playing or frames>=60
+depart dng101b1 0 until stage=stagml11,control fail epoch>=1700000500,stage=dng101b1

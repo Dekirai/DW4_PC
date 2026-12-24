@@ -16,8 +16,9 @@ supersampled) and writes:
   android/app/src/main/res/drawable/ic_launcher_monochrome.xml   No bitmaps: the app needs Android 13
                                                                  (minSdk 33), which always takes these.
   tools/icon/dw4_icon.svg                      the same "4" as SVG (to look at; not used by a build)
-  server/DW4Online/src/DW4Online.Web/Assets/img/mark.svg        the website's mark and favicon (that SVG)
-  server/DW4Online/src/DW4Online.Web/Assets/img/touch-180.png   its home-screen icon (180 px, opaque)
+and with --web DIR (the online server's repository: server/DW4Online/src/DW4Online.Web/Assets/img)
+  mark.svg        the website's mark and favicon (that SVG)
+  touch-180.png   its home-screen icon (180 px, opaque)
 
   make_icon.py [--preview FILE.png]   also a preview sheet: every size on a dark and a light ground,
                                       the Android icon under a circle and a rounded-square mask.
@@ -482,6 +483,7 @@ def preview(path, images):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--preview", type=pathlib.Path, help="also write a preview sheet (PNG)")
+    parser.add_argument("--web", type=pathlib.Path, help="also write the website's mark.svg and touch-180.png into this folder")
     args = parser.parse_args()
 
     sizes = (16, 20, 24, 32, 40, 48, 64, 128, 256)
@@ -508,14 +510,15 @@ def main():
         '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n'
         '</adaptive-icon>\n', encoding="utf-8", newline="\n")
     (ROOT / "tools/icon/dw4_icon.svg").write_text(svg_icon(), encoding="utf-8", newline="\n")
-    # The website (DW4Online): the header mark and favicon, and a 180 px home-screen icon on the site's header blue
-    # (an opaque square: iOS fills transparency with black; Android takes it too).
-    web = ROOT / "server/DW4Online/src/DW4Online.Web/Assets/img"
-    web.mkdir(parents=True, exist_ok=True)
-    (web / "mark.svg").write_text(svg_icon(), encoding="utf-8", newline="\n")
-    touch = Image.new("RGBA", (180, 180), (0x0A, 0x1E, 0x42, 255))
-    touch.alpha_composite(icon_image(148), (16, 16))
-    touch.convert("RGB").save(web / "touch-180.png", optimize=True)
+    if args.web:
+        # The website (DW4Online): the header mark and favicon, and a 180 px home-screen icon on the site's header blue
+        # (an opaque square: iOS fills transparency with black; Android takes it too).
+        if not args.web.is_dir():
+            raise SystemExit(f"--web: no folder {args.web}")
+        (args.web / "mark.svg").write_text(svg_icon(), encoding="utf-8", newline="\n")
+        touch = Image.new("RGBA", (180, 180), (0x0A, 0x1E, 0x42, 255))
+        touch.alpha_composite(icon_image(148), (16, 16))
+        touch.convert("RGB").save(args.web / "touch-180.png", optimize=True)
     if args.preview:
         preview(args.preview, images)
         print("preview", args.preview)
