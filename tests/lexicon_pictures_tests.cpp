@@ -365,7 +365,7 @@ void kept(Rig& r, const std::map<int, Image>& before) {
     check(r.small(9) == before.at(9), "one let go comes again");
     check(r.pictures->work().made == 0, "... from its file");
 
-    // Damaged in five ways: made again, the others read.
+    // Damaged in six ways: made again, the others read.
     const auto cut = [&](int kind, auto&& change) {
         const auto file = r.pictures->file(kind);
         std::ifstream in(file, std::ios::binary);
@@ -378,15 +378,16 @@ void kept(Rig& r, const std::map<int, Image>& before) {
     r.fresh(true);
     cut(1, [](auto& bytes) { bytes.resize(bytes.size() / 2); });
     cut(2, [](auto& bytes) { bytes.clear(); });
+    cut(6, [](auto& bytes) { bytes.resize(bytes.size() - 40); });
     cut(3, [](auto& bytes) { std::fill(bytes.begin() + 100, bytes.end() - 100, char(0x5a)); });
-    cut(4, [](auto& bytes) { bytes[16] = 0x7f; }); // (a picture two milliards wide)
+    cut(4, [](auto& bytes) { bytes[16] = 0x7f; }); // (a picture of two billion pixels a row)
     const std::vector<std::uint8_t> dot(4, 0);
     check(TexturePack::write_png(r.pictures->file(5), dot.data(), 1, 1, 4), "a picture of another size");
     check(r.files() == std::size_t(kLexiconKinds), "still 34 files");
     for (int kind = 1; kind <= 7; ++kind) check(r.small(kind) == before.at(kind), name_of(kind) + ": the same picture again");
-    r.until("the files", [&] { return r.pictures->work().written == 5; });
+    r.until("the files", [&] { return r.pictures->work().written == 6; });
     work = r.pictures->work();
-    check(work.made == 5 && work.read == 2 && work.failures == 0, "five made again, two read");
+    check(work.made == 6 && work.read == 1 && work.failures == 0, "six made again, one read");
     r.fresh(true);
     for (int kind = 1; kind <= 5; ++kind) check(r.small(kind) == before.at(kind), name_of(kind) + ": and kept");
     check(r.pictures->work().read == 5, "all five read");
@@ -457,24 +458,23 @@ void stage(Rig& r) {
     check(shape_of(r.small(away.front())).share > 0.08, name_of(away.front()) + ": from the disc when a page asks");
     std::cout << "  " << here.size() << " kinds met in stag0101, the longest pass " << work.longest_ms << " ms (" << work.longest_at << ")\n";
 
-    // A boss's entrance: nothing is made while its camera runs.
+    // A boss's entrance: met in it, and nothing is made while its camera runs.
     r.fresh(false);
     r.start("dng101b2");
-    r.pictures->met(5);
-    int scene = 0, after = 0;
-    std::size_t in_time = 0;
-    for (int i = 0; i < 9000 && after < 240; ++i) {
+    int scene = 0;
+    bool film = false;
+    for (int i = 0; i < 9000 && (film || !scene); ++i) {
         r.step();
         const auto* cameras = r.engine->get<CameraManager>();
-        const bool film = r.playing() && cameras && cameras->demo_picture(r.engine->picture_slot());
-        const auto before = r.pictures->work().made;
+        film = r.playing() && cameras && cameras->demo_picture(r.engine->picture_slot());
+        if (film && !scene) r.pictures->met(5);
+        scene += film;
         r.pass();
         if (i % 4 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        if (film) ++scene, in_time += r.pictures->work().made - before;
-        else if (scene && r.playing()) ++after;
+        check(!film || r.pictures->work().made == 0, "nothing is made at a boss's entrance");
     }
     std::cout << "  the boss's entrance: " << scene << " pictures\n";
-    if (scene) check(in_time == 0, "nothing is made at a boss's entrance");
+    check(scene > 100 && !film, "the entrance ran");
     r.until("the boss's picture", [&] {
         r.step();
         return r.pictures->work().made == 1;

@@ -242,9 +242,7 @@ struct Worker {
         const auto number = [&](std::size_t at) {
             return std::uint32_t(bytes[at]) << 24 | std::uint32_t(bytes[at + 1]) << 16 | std::uint32_t(bytes[at + 2]) << 8 | bytes[at + 3];
         };
-        if (bytes.size() < 45 || number(16) != std::uint32_t(kSide) || number(20) != std::uint32_t(kSide)) return false;
-        // (A file cut short may still give its first rows: its end must be there.)
-        if (std::string_view(reinterpret_cast<const char*>(bytes.data()) + bytes.size() - 8, 4) != "IEND") return false;
+        if (bytes.size() < 24 || number(16) != std::uint32_t(kSide) || number(20) != std::uint32_t(kSide)) return false;
         auto image = TexturePack::read_png(bytes);
         if (!image || image->width != kSide || image->height != kSide) return false;
         pixels = std::move(image->rgba);
