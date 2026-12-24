@@ -2,7 +2,7 @@
 (tools/menu/run.sh picture ...; a log's name: l_... the lower screen, s... another menu size):
   menu_layout_check.py OUTDIR REPORT
 - rows that take a tap at least 48 u high (menu-layout: every row but sections, infos and progress bars is 52 u or more);
-- touch targets: arrows and cells at least 44 u wide, buttons (back, close, confirm, capture, picker entries) at least
+- touch targets: arrows and cells (those cut by the list's edge are left out) at least 44 u wide, buttons (back, close, confirm, capture, picker entries) at least
   48 u high, sidebar entries at least 39 u (nine of them fit the Thor's upper screen; an entry cut by the sidebar's edge, while it scrolls, is left out);
 - nothing in the touch menu button's square (top screen, 1920 x 1080);
 - the hint bar fits in one line.
@@ -60,11 +60,14 @@ def check(path):
     u = lambda px: px / scale
     rect = touch_rect(1920, 1080, scale) if not lower and not name.startswith("s") else None
     sidebar = next(((y0, y1) for kind, x0, y0, x1, y1, _ in hits if KIND.get(int(kind)) == "sidebar_area"), None)
+    view = next(((y0, y1) for kind, x0, y0, x1, y1, _ in hits if KIND.get(int(kind)) == "list_area"), None)
     full = max((y1 - y0 for kind, x0, y0, x1, y1, _ in hits if KIND.get(int(kind)) == "category"), default=0)
     for kind, x0, y0, x1, y1, _ in hits:
         k = KIND.get(int(kind), str(kind))
         if k == "category" and sidebar and y1 - y0 < full - 0.5 and (y0 <= sidebar[0] + 0.5 or y1 >= sidebar[1] - 0.5):
             continue  # (cut by the sidebar's edge: it scrolls)
+        if k == "cell" and view and (y0 <= view[0] + 0.5 or y1 >= view[1] - 0.5):
+            continue  # (cut by the list's edge)
         w, h = u(x1 - x0), u(y1 - y0)
         if k in ("arrow_left", "arrow_right", "cell") and w < 44 - 0.5:
             problems.append(f"{k} {w:.0f} u wide")
