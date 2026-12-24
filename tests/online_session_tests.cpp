@@ -4941,6 +4941,184 @@ void slot_names() {
         check(named(b, c.session->own_slot()) == 3 && named(c, b.session->own_slot()) == 2, "names 2: B and C name each other");
     }
 }
+// A reconnect the relay does not resume (a server restart, an instance that
+// ended, a link gone for longer than the window) finds this member in slot 1
+// of a shared stage, or with a join, a co-arrival or a resync on its way. The
+// relay files it in slot 0 of a hub group of its own and answers its next
+// barrier with that slot (the fake hub's take_out), while the engine goes on
+// in the slot it had. In every case the member plays on alone with its own
+// character, its pad and no "Joining..." on the screen: at its stage and into
+// the next one while its instance lives, else home on its own story. (Before:
+// a guest was its host's character from the next stage load on; a join that
+// broke waited in "Joining..." for good or ran a stage without its player.)
+enum class Broke {
+    member, taken_out, transition, load_ends_offline, waiting_state, refused_checkpoint, catching_up, observing, co_arrival, resync_waiting, resync_catching_up
+};
+
+void unresumed_reconnect(Broke at, bool known) {
+    World world;
+    world.hub.co_arrival_hold = at == Broke::co_arrival ? 3.0 : 0.3;
+    world.hub.suggested_delay = 6;
+    dw4::engine::RoomStory host;
+    host.flags[19] = 1;
+    host.revision = 40;
+    world.hub.room_story.flags[20] = 1;
+    world.hub.room_story.revision = 3;
+    world.hub.shape_ok = [host](std::uint32_t member, w::BarrierOk& ok) {
+        if (ok.decision == w::Decision::dissolve) {
+            ok.owner = member;
+            ok.story_mode = w::StoryMode::replace;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::auto_join;
+        if (member == 1) return;
+        ok.story_mode = w::StoryMode::replace;
+        ok.story = dw4::engine::story::encode_story(host);
+        ok.story_revision = host.revision;
+    };
+    const auto in_field = [](const fake::Client& c, Mode mode) { return c.engine.stage() == "stag0101" && c.session->mode() == mode; };
+    const bool resync = at == Broke::resync_waiting || at == Broke::resync_catching_up;
+    if (at == Broke::refused_checkpoint) world.hub.checkpoints = world.hub.checkpoint_joins = true;
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.engine.tick_states = at == Broke::refused_checkpoint; // (B's engine takes none: CHECKPOINT_BAD)
+    a.input = press_in({{"stagis10", 20}, {"stagml11", at == Broke::co_arrival ? 200u : 60u}}, fake::kExitButton);
+    if (at != Broke::co_arrival) {
+        check(world.run_until(20, [&] { return in_field(a, Mode::solo); }), "A hosts");
+        world.run(at == Broke::catching_up || at == Broke::resync_catching_up ? 4.0 : 1.0); // (a long replay)
+    }
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.engine.slow_replay = at == Broke::catching_up;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", at == Broke::co_arrival ? 230u : 60u}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return b.engine.stage() == "stagml11"; }), "B at home");
+    if (at == Broke::transition) b.engine.transition_steps = 180;
+    if (at == Broke::load_ends_offline) b.engine.transition_steps = 45;
+    if (at == Broke::waiting_state) world.hub.state_delay = 60;
+    if (at == Broke::co_arrival) a.engine.transition_steps = 600; // (the base's snapshot, and so B's state, comes late)
+    if (at == Broke::observing) {
+        // (The own JOIN waits for a member ready to stand next to.)
+        world.hub.join_spawn = 0;
+        a.engine.spawn_ready_after = b.engine.spawn_ready_after = 180;
+    }
+    const auto until = [&](Mode mode) { // (pass by pass: some of these modes last for a few only)
+        for (int passes = 0; passes < 20 * 240 && b.session->mode() != mode; ++passes) world.run(World::kPass * 0.999);
+        return b.session->mode() == mode;
+    };
+    const auto broken_join = [&](Mode mode) { return until(mode) && b.session->wid() == 7; };
+    int slot = 0; // the own slot of B's engine once the reconnect is through
+    switch (at) {
+    case Broke::transition:
+    case Broke::load_ends_offline: check(broken_join(Mode::transition), "B loads its own stage for the join"); break;
+    case Broke::waiting_state: check(broken_join(Mode::waiting_state) && b.engine.player(0) == 2, "B waits for the state"); break;
+    case Broke::co_arrival: check(broken_join(Mode::waiting_state) && b.engine.player(0) == 2, "B waits for the base's state"); break;
+    case Broke::refused_checkpoint:
+        check(broken_join(Mode::waiting_state) && world.run_until(5, [&] { return b.engine.restores == 1; }) &&
+                  b.session->mode() == Mode::waiting_state && b.engine.player(0) == 1,
+              "B refused the checkpoint and waits for the classic state, the host's load in its engine");
+        break;
+    case Broke::catching_up: check(broken_join(Mode::catching_up) && b.engine.player(0) == 1, "B catches up"); break;
+    case Broke::observing: check(broken_join(Mode::observing) && b.engine.player(1) == 0, "B waits for its JOIN"); break;
+    default:
+        check(broken_join(Mode::sealed) && world.run_until(5, [&] { return a.session->present() == 0b11 && b.session->present() == 0b11; }), "B joined A");
+        world.run(1.0);
+        check(b.engine.player(0) == 1 && b.engine.player(1) == 2, "A's character in slot 0, B's own in slot 1");
+        slot = 1;
+        break;
+    }
+    check(b.session->own_slot() == 1, "the join names slot 1");
+    if (resync) {
+        if (at == Broke::resync_waiting) world.hub.state_pacing = 60;
+        b.engine.slow_replay = at == Broke::resync_catching_up;
+        world.hub.resync(2, world.now);
+        check(until(at == Broke::resync_waiting ? Mode::waiting_state : Mode::catching_up), "B's resync runs");
+        check(at == Broke::resync_waiting || b.engine.player(1) == 0, "its replay did not reach the own JOIN yet");
+    }
+    if (at == Broke::taken_out) {
+        // The relay took B out before (lag): the others' player waits for a step that lets it go, still there at the reconnect.
+        b.engine.test_busy = 180;
+        world.hub.stamp_leave(2);
+        check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }) && b.engine.player(0) == 1, "B was taken out, A's player still stands there");
+    }
+    // The link goes and comes back, and the relay resumes nothing.
+    if (known) world.hub.welcome_wid[2] = 7;
+    world.hub.wid_forgotten.insert(2);
+    world.hub.drop(2);
+    b.session->take_notices();
+    world.run(at == Broke::transition || at == Broke::taken_out ? 0.3 : 1.0);
+    check(b.session->wants_transport(), "B reconnects");
+    check((b.session->mode() == Mode::transition) == (at == Broke::transition), "the own load still runs (or ended meanwhile)");
+    b.input = nullptr;
+    world.hub.state_delay = world.hub.state_pacing = 0;
+    world.hub.resumes.clear();
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    const auto alone = [&](int own) {
+        return b.session->own_slot() == own && b.engine.identity_ == own && b.engine.player(own) == 2 && !b.engine.replay_ &&
+               b.session->overlay(world.now).loading.empty() && !b.session->closed();
+    };
+    const auto text = [&] {
+        return std::string(" (mode ") + mode_name(b.session->mode()) + ", stage " + b.engine.stage() + ", slot " + std::to_string(b.session->own_slot()) +
+               ", characters " + std::to_string(b.engine.player(0)) + " " + std::to_string(b.engine.player(1)) + ", \"" +
+               b.session->overlay(world.now).loading + "\")";
+    };
+    if (known) {
+        check(world.run_until(10, [&] { return in_field(b, Mode::solo); }), "B plays its stage alone" + text());
+        world.run(0.3);
+        check(b.session->wid() == 7 && b.session->host() == 1 && alone(slot), "with its own character in its own slot" + text());
+        check(has_notice(b.session->take_notices(), "You're playing apart from kim until the next stage."), "B is told");
+        const auto& resumes = world.hub.resumes;
+        check(!resumes.empty() && resumes.back().second.stage == "stag0101" && resumes.back().second.slot == slot, "RESUME tells the relay the stage");
+        // Its pad reaches its own player, and a script's exit goes on into the next stage.
+        world.run(1.0);
+        const auto t = b.session->tick() + 10;
+        b.input = [t](const fake::Client& c) -> std::uint32_t {
+            return c.session->tick() == t ? fake::kPromptButton : c.session->tick() == t + 60 ? fake::kAnswerButton : 0u;
+        };
+        check(world.run_until(5, [&] { return b.engine.prompt_owner_ == slot; }), "B's pad reaches its player" + text());
+        check(world.run_until(5, [&] { return b.engine.prompt_owner_ < 0; }), "and answers its prompt");
+        b.engine.go_stage_ = "stag0102";
+        b.engine.go_at_ = b.engine.frame_ + 5;
+        check(world.run_until(10, [&] { return b.engine.stage() == "stag0102" && b.session->mode() == Mode::solo; }), "B goes on into the next stage" + text());
+        world.run(0.5);
+        check(b.session->wid() == 7 && b.session->present() == 1 && !b.session->hub() && alone(0), "and is its own character there (NEW)" + text());
+        check(value(b.engine.story.flags, 19) == 1, "still on the host's story");
+        return;
+    }
+    check(world.run_until(25, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo && !b.session->going_home(); }),
+          "B takes the way home itself" + text());
+    world.run(0.3);
+    check(b.session->wid() == 0 && b.session->hub() && b.session->present() == 1 && alone(0), "and is its own character there (DISSOLVE)" + text());
+    check(b.session->holds_own_story() && value(b.engine.story.flags, 19) == 0 && value(b.engine.story.flags, 20) == 1, "on its own story");
+    check(has_notice(b.session->take_notices(), "The instance has ended."), "B is told");
+}
+
+void unresumed_reconnects() {
+    std::string failed; // (every case runs: each is its own)
+    for (const auto& [name, at] : std::initializer_list<std::pair<const char*, Broke>>{
+             {"a member in slot 1", Broke::member},
+             {"taken out of the group just before", Broke::taken_out},
+             {"a join, its own load runs", Broke::transition},
+             {"a join, its own load ends without the link", Broke::load_ends_offline},
+             {"a join that waits for the state", Broke::waiting_state},
+             {"a join after a refused checkpoint", Broke::refused_checkpoint},
+             {"a join that catches up", Broke::catching_up},
+             {"a join that waits for its JOIN", Broke::observing},
+             {"a co-arrival that waits for the state", Broke::co_arrival},
+             {"a resync that waits for the state", Broke::resync_waiting},
+             {"a resync that catches up", Broke::resync_catching_up}})
+        for (const bool known : {true, false}) {
+            try {
+                unresumed_reconnect(at, known);
+            } catch (const std::exception& error) {
+                failed += std::string("\n  ") + name + (known ? ", the instance is there: " : ", the instance is gone: ") + error.what();
+            }
+        }
+    check(failed.empty(), "a reconnect the relay does not resume:" + failed);
+}
+
 // Release 0.2.6 (GM4): the GM ops' paths on the client. A hub's STAFF_OP goes
 // into the engine's staff queue and is answered after the step that applied
 // it; one that comes in a UI stage (stagIS*, the title) waits unanswered and
@@ -5288,6 +5466,8 @@ int main(int argc, char** argv) {
         restart_story_key(9);
         restart_story_key(3);
         restart_at_home();
+        std::cout << "world: a reconnect that is not resumed: the own character, no join left behind\n";
+        unresumed_reconnects();
         std::cout << "world: HOME through JOIN_REQ home\n";
         solo_leader_home();
         std::cout << "world: remove and report (round I1b)\n";

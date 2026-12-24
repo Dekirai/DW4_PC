@@ -753,6 +753,20 @@ private:
     // goes for it (the relay may have given that key's id to this member) until
     // a BARRIER_OK names the next visit's owner (the DISSOLVE's replace).
     void forget_foreign_visit();
+    // A reconnect the relay does not resume (6.10, 19.15): the member goes on
+    // alone, home if its instance is gone. While a join or a co-arrival runs
+    // (answered, the own JOIN not applied yet) in its own load, slot 0; during
+    // a resync in its own slot of its own engine, a replay that runs ends
+    // first (`unresumed_`). false: it could not be restored, the session is
+    // closed.
+    struct Unresumed {
+        std::uint32_t inst = 0, visit = 0; // the WELCOME's
+        bool lost_instance = false, restarted = false;
+    };
+    void go_on_unresumed(Unresumed u, double now); // (by value: it ends unresumed_)
+    bool join_running() const;
+    bool end_join_unresumed();
+    bool end_resync_unresumed();
     // The client's own answer to a barrier the relay left unanswered (3.4;
     // round I1a's review: inside the world it keeps what the engine holds).
     void barrier_fallback(double now);
@@ -978,6 +992,8 @@ private:
     std::map<std::uint32_t, std::uint64_t> replay_fingerprints_;
     bool ready_sent_ = false;
     bool resyncing_ = false;            // RESYNC: the catch-up ends as a member again, without a JOIN
+    std::optional<Unresumed> unresumed_; // the relay gave the resync up while its replay runs (on_welcome)
+    bool resume_after_load_ = false;    // a join ended unresumed during the own load: RESUME names its stage once it is there
     std::optional<std::uint32_t> resync_lead_; // a LEAD_FROM the resync's replay reached (the partner left meanwhile)
     std::uint8_t alone_pending_ = 0;    // taken out of the group: the others' players to remove at a membership-safe step
     std::uint64_t replayed_steps_ = 0;

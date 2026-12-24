@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <map>
@@ -29,6 +30,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -84,6 +86,30 @@ public:
     dw4::engine::GuestLevel guest_level_;
     std::uint8_t equip_any() const { return std::uint8_t(equip_any_ & present_); }
 
+    // Whose character stands in each slot (0: the test named none): a barrier
+    // moves them by its slot map, a co-arrival's or a joiner's carry brings
+    // one, as Engine::apply_barrier and join_player move the save's players.
+    // A test names its own with who[0] = its member id before the first stage.
+    std::array<std::uint8_t, 4> who{};
+    bool slow_replay = false; // a slow machine: a catch-up takes several passes
+    std::uint8_t player(int slot) const { return present_ & (1u << slot) ? who[std::size_t(slot)] : std::uint8_t(0); }
+    static std::uint8_t carried(std::span<const std::uint8_t> carry) { return carry.size() > 3 ? carry[3] : std::uint8_t(0); }
+    void move_players(const w::BarrierOk& b) {
+        std::array<std::uint8_t, 4> moved{};
+        if (b.decision == w::Decision::dissolve) {
+            int own = identity_ >= 0 && identity_ < 4 ? identity_ : 0;
+            for (int s = 3; s >= 0; --s)
+                if (b.slot_map[std::size_t(s)] == 0) own = s;
+            moved[0] = who[std::size_t(own)];
+        } else {
+            for (int s = 0; s < 4; ++s)
+                if (const int to = b.slot_map[std::size_t(s)]; to >= 0 && to < 4) moved[std::size_t(to)] = who[std::size_t(s)];
+            for (const auto& c : b.co_arrivals) moved[c.slot & 3u] = carried(c.carry);
+        }
+        who = moved;
+        identity_ = b.decision == w::Decision::dissolve ? 0 : int(b.own_slot);
+    }
+
     std::vector<std::uint8_t> serialize() const {
         w::Writer wr;
         wr.str8(stage_);
@@ -97,6 +123,7 @@ public:
         wr.u16(guest_level_.grade);
         wr.u8(guest_level_.host);
         wr.u8(guest_level_.flags);
+        for (const auto id : who) wr.u8(id);
         return wr.out;
     }
     void deserialize(std::span<const std::uint8_t> bytes) {
@@ -112,6 +139,7 @@ public:
         for (auto* value : {&bonus_.mods_min, &bonus_.party, &bonus_.boss, &bonus_.flags}) *value = r.u8();
         for (auto* value : {&guest_level_.cap, &guest_level_.grade}) *value = r.u16();
         for (auto* value : {&guest_level_.host, &guest_level_.flags}) *value = r.u8();
+        for (auto& id : who) id = r.u8();
     }
     void write_rates(w::Writer& wr) const {
         for (const auto rate : {bonus_.exp, bonus_.bits, bonus_.drop, bonus_.xdata, bonus_.mods}) wr.u16(rate);
@@ -208,7 +236,11 @@ public:
     std::uint64_t session_context_hash() const override { return 0x1234; }
     std::uint8_t alive_mask() const override { return std::uint8_t(present_ & ~dead); }
     std::uint8_t present_mask() const override { return present_; }
-    std::vector<std::uint8_t> carry(int slot) const override { return {std::uint8_t(slot), 0xC0, 0xDE}; }
+    std::vector<std::uint8_t> carry(int slot) const override {
+        std::vector<std::uint8_t> bytes{std::uint8_t(slot), 0xC0, 0xDE};
+        if (const auto id = who[std::size_t(slot & 3)]) bytes.push_back(id);
+        return bytes;
+    }
     std::optional<SplitInfo> take_split() override { return std::exchange(split_, std::nullopt); }
     dw4::engine::StoryValues story_values() const override { return story; }
     PresenceFacts presence(int slot) const override {
@@ -341,6 +373,7 @@ public:
                     ++story_merges;
                 }
                 present_ = barrier_->present();
+                move_players(*barrier_);
                 const auto rules = VisitRules::of(*barrier_);
                 equip_any_ = rules.equip_any;
                 bonus_ = rules.bonus;
@@ -432,6 +465,7 @@ public:
     }
     void replay_step(const std::array<dw4::PadSample, 4>& pads) override {
         ++replayed;
+        if (slow_replay && replayed % 64 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5)); // (more than World's budget of a pass)
         ++audio_steps; // the music position
         step(pads);
         traverse_scene();
@@ -645,6 +679,7 @@ public:
     bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) override {
         if (carry.empty()) return false; // (a carry the engine cannot read)
         present_ |= std::uint8_t(1u << slot);
+        who[std::size_t(slot & 3)] = carried(carry);
         equip_any_ &= std::uint8_t(~(1u << slot)); // (the JOIN names the joiner's own)
         state_ = mix(mix(state_, 0x1000 + std::uint64_t(slot) + std::uint64_t(point)), carry.size());
         if (spawn != w::kSpawnEntrance) state_ = mix(state_, 0x5000 + std::uint64_t(spawn)); // (the spot next to the member)
@@ -905,7 +940,8 @@ public:
     std::map<std::uint32_t, w::PartyState> party_states;
     int join_ats = 0;
     std::map<std::uint32_t, std::uint32_t> welcome_wid;
-    std::set<std::uint32_t> wid_forgotten; // members whose next WELCOME is not resumable (the relay restarted)
+    std::set<std::uint32_t> wid_forgotten; // members whose next WELCOME is not resumable (the relay restarted, or the link was away too long)
+    std::vector<std::pair<std::string, w::Resume>> resumes; // RESUME as received (member name, message)
     void on_story(Member& m, const w::Story& s, double now) {
         ++stories;
         last_story_owner = s.owner;
@@ -989,8 +1025,39 @@ public:
         send(member, type, w::encode(w::Ticks{inst.id, inst.visit, first, std::move(ticks)}), now);
     }
 
+    // The relay takes a member that does not resume out of whatever it is in
+    // (WorldHub.Connect: RoomHub.DetachLocked, then slot 0 of a new hub
+    // instance): a sealed group with others gets its LEAVE, a join or a
+    // co-arrival that runs is given up. (Before, the member kept its slot here:
+    // the next barrier's slot map fitted its engine, which the relay's does not.)
+    void take_out(Member& m) {
+        for (auto& [id, inst] : instances) {
+            inst.observers.erase(m.id);
+            if (inst.pending_joiner == m.id) inst.pending_joiner.reset();
+        }
+        for (auto& [id, waiters] : checkpoint_waiters) std::erase(waiters, m.id);
+        std::erase_if(pending_co_arrival, [&](const auto& p) { return p.second == m.id; });
+        if (auto it = instances.find(m.inst); it != instances.end()) {
+            auto& inst = it->second;
+            if (const auto at = inst.slots.find(m.slot); at != inst.slots.end() && at->second == m.id) {
+                if (inst.sealed && inst.slots.size() >= 2) {
+                    if (!inst.leave_at.contains(m.slot)) stamp_leave(m.id);
+                } else {
+                    inst.slots.erase(at);
+                    if (inst.slots.empty()) inst.sealed = false;
+                }
+            }
+        }
+        m.parked.reset();
+        m.observing = 0;
+        m.resyncing = false;
+        m.inst = 0;
+        m.slot = 0;
+    }
+
     void welcome(Conn& c, double now) {
         auto& m = members[c.member];
+        if (wid_forgotten.contains(m.id)) take_out(m);
         // A reconnect within the window keeps the slot (RESUME follows).
         const bool resumable = m.inst != 0 && instances.contains(m.inst) && !instances[m.inst].hub && instances[m.inst].slots.contains(m.slot) &&
                                instances[m.inst].slots.at(m.slot) == m.id;
@@ -1003,7 +1070,7 @@ public:
         }
         const auto& inst = instances[m.inst];
         w::Welcome welcome{m.id, inst.id, inst.visit, std::uint8_t(m.slot), inst.mode(), inst.stage, w::kNoTick, 0, 30,
-                           std::uint8_t((resumable && !wid_forgotten.contains(m.id) ? w::Welcome::resumable : 0) | (presence_v2 ? w::Welcome::presence_v2 : 0) |
+                           std::uint8_t((resumable ? w::Welcome::resumable : 0) | (presence_v2 ? w::Welcome::presence_v2 : 0) |
                                         (checkpoints ? w::Welcome::checkpoints : 0))};
         welcome.wid = welcome_wid.contains(m.id) ? welcome_wid.at(m.id) : 0;
         send(m.id, w::Type::welcome, w::encode(welcome), now);
@@ -1941,6 +2008,7 @@ public:
         }
         case w::Type::resume: {
             const auto r = w::decode_resume(f.payload);
+            resumes.emplace_back(m.name, r);
             auto it = instances.find(r.inst);
             if (it == instances.end()) break;
             auto& inst = it->second;
