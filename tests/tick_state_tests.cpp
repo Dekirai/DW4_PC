@@ -812,6 +812,59 @@ void stage_change_restore(const std::filesystem::path& data) {
     std::cout << "old list (a 44 state, then a stage load after " << steps << " steps): " << ms_since(t1) / 1000.0 << " s\n";
 }
 
+// 0.3.0's total test (S22a): two members with their own cameras, one leaves
+// (an exit it took alone), the other plays on and changes the stage. A guest
+// that joins it there starts from the load snapshot, and its whole state equals
+// the host's: before, the host's held the step the union pass last ran at in
+// the stage before, the guest's none.
+void split_then_stage_change(const std::filesystem::path& data) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::string what = "stage change after a split: ";
+    Scenario sc{"stag0101", 2, {"p_agumon", "p_dorumon"}};
+    std::unique_ptr<Engine> holder;
+    Engine& engine = start(holder, data, sc);
+    int steps = 0;
+    while (!engine.load_end_frame() && steps++ < 3000) host_step(engine, sc.pads(engine.frame()));
+    check(engine.load_end_frame() != 0, what + "stag0101 reached its load end");
+    auto rules = engine.online();
+    rules.player_cameras = 0b11;
+    engine.set_online(rules);
+    for (int i = 0; i < 120; ++i) host_step(engine, sc.pads(engine.frame()));
+    for (steps = 0; steps < 1200 && !engine.membership_safe(); ++steps) host_step(engine, sc.pads(engine.frame()));
+    engine.online_remove_player(1);
+    for (int i = 0; i < 60; ++i) host_step(engine, sc.pads(engine.frame()));
+    check(engine.online().present == 0b01 && engine.online().player_cameras != 0, what + "one member left, still with a camera of its own");
+    const auto serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+    engine.request_stage("stag0102");
+    std::vector<std::uint8_t> snapshot, state;
+    std::vector<std::array<PadSample, 4>> visit;
+    for (steps = 0; steps < 4000 && state.empty(); ++steps) {
+        const auto pads = sc.pads(engine.frame());
+        host_step(engine, pads);
+        if (snapshot.empty()) {
+            if (const auto* s = engine.stage_snapshot(); s && s->serial != serial) snapshot = engine.snapshot_bytes(SnapshotForm::raw);
+            continue;
+        }
+        visit.push_back(pads);
+        if (engine.load_end_frame() && engine.frame() >= engine.load_end_frame() + 60 && engine.state_safe())
+            state = engine.save_tick_state(TickForm::canonical);
+    }
+    check(!snapshot.empty() && !state.empty() && engine.online().player_cameras == 0, what + "stag0102 loaded with the shared camera");
+    engine.set_online(OnlineRules{});
+    holder.reset();
+    Engine restored(data);
+    restored.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+    restored.restore(decode_snapshot(snapshot));
+    if (!restored.held()) restored.traverse_scene();
+    restored.set_split_identity(-1);
+    restored.set_replay(true);
+    for (const auto& pads : visit) host_step(restored, pads);
+    const auto mine = restored.save_tick_state(TickForm::canonical);
+    soft(mine == state, what + "the guest's state equals the host's" + (mine == state ? std::string() : ": it differs in " + first_differing_section(state, mine)));
+    restored.set_online(OnlineRules{});
+    std::cout << "stage change after a split (stag0101 -> stag0102): " << visit.size() << " steps; " << ms_since(t0) / 1000.0 << " s\n";
+}
+
 // `set`: one of the test's own scenarios, which must not lose their states unseen (program_lead).
 void run(const std::filesystem::path& data, Scenario sc, bool set) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -890,6 +943,7 @@ int main(int argc, char** argv) {
                 set.push_back({"dngq1b2e", 2, {"p_agumon", "p_dorumon"}, 3000, 61});
             }
             if (argc <= 5) stage_change_restore(data);
+            if (argc <= 5) split_then_stage_change(data);
             for (const auto& sc : set) run(data, sc, argc <= 5);
         } else {
             std::cout << "tick state scenarios skipped (no game data: DW4_TEST_DATA)\n";
