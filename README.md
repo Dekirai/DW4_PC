@@ -194,7 +194,7 @@ rebinds everything (up to three inputs per control).
 | Game button | Keyboard | Controller |
 | --- | --- | --- |
 | Walk (main stick) | W A S D | Left stick |
-| D-pad (menus, quick panel cursor) | Arrow keys | D-pad |
+| D-pad (menus, quick panel cursor, switch weapons; Down in the lobby: fast travel) | Arrow keys | D-pad |
 | C-stick (quick panel cursor) | Keypad 8 4 2 6 | Right stick |
 | A (talk, confirm) | Enter, Space, K | South (A on Nintendo controllers) |
 | B (cancel) | Backspace, L | East (B on Nintendo controllers) |

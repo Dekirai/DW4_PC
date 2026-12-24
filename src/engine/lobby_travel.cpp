@@ -440,7 +440,11 @@ void leave(Engine& engine, int slot, int choice) {
         refuse(engine, slot);
         return;
     }
+    // (Either way's records switch the pads off, but the first of them runs in
+    // the next step, and the players come after the windows in this one: START
+    // pressed right now would open the status window over the trip.)
     if (place && place->part != *part) {
+        engine.set_pad_input_enabled(false);
         engine.lobby_depart(part_stage(place->part), choice);
         return;
     }
@@ -448,12 +452,18 @@ void leave(Engine& engine, int slot, int choice) {
     bool free = false;
     if (place) {
         free = seat_at(*place, seats);
-    } else if (const auto* link = engine.travel_players(); link && std::size_t(choice - kFigure) < link->rows.size()) {
+    } else if (auto* link = engine.travel_players(); link && std::size_t(choice - kFigure) < link->rows.size()) {
         const auto& row = link->rows[std::size_t(choice - kFigure)];
         free = row.reachable && row.same_part && !shut(engine, *part, row.at.position) && seat_beside(row.at, seats);
+        // (The window that would say so is gone.)
+        if (!free) link->missed = row.name;
     }
-    if (free) jump(engine, who, seats.spots);
-    else refuse(engine, slot);
+    if (!free) {
+        refuse(engine, slot);
+        return;
+    }
+    engine.set_pad_input_enabled(false);
+    jump(engine, who, seats.spots);
 }
 
 } // namespace dw4::engine::travel

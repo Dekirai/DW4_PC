@@ -149,7 +149,12 @@ void follow_travel_question(travel::PlayersLink& link, std::optional<TravelQuest
     question.reset();
 }
 
-void TravelPlayers::update(engine::Engine& engine, online::Session* session, const std::vector<online::RemoteSample>& figures, double now) {
+std::string take_missed_line(travel::PlayersLink& link) {
+    if (link.missed.empty()) return {};
+    return std::exchange(link.missed, {}) + " is not reachable now.";
+}
+
+std::string TravelPlayers::update(engine::Engine& engine, online::Session* session, const std::vector<online::RemoteSample>& figures, double now) {
     const auto part = travel::part_of(engine.stage_name());
     // (Never outside the member's own lobby: only there the simulation is
     // private and is not replayed.)
@@ -157,7 +162,7 @@ void TravelPlayers::update(engine::Engine& engine, online::Session* session, con
         link_ = {};
         question_.reset();
         engine.set_travel_players(nullptr);
-        return;
+        return {};
     }
     const auto* windows = engine.get<engine::SubWindowManager>();
     const bool open = windows && windows->shared_window_open();
@@ -217,6 +222,7 @@ void TravelPlayers::update(engine::Engine& engine, online::Session* session, con
     const auto* request = session->follow_request();
     follow_travel_question(link_, question_, session->chat_log(), request ? std::optional(request->member) : std::nullopt, now);
     engine.set_travel_players(&link_);
+    return take_missed_line(link_);
 }
 
 } // namespace dw4::game

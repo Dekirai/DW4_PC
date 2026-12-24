@@ -100,10 +100,11 @@ void ItemNeedsHud::read_rows(const engine::DatabaseManager& db) {
     for (int type = 0; type < 3; ++type) {
         engine::ItemDevice device;
         device.type = type;
-        const char* table = engine::device_table(device);
-        const int rows = std::min(db.rows(table), kRowsPerTable);
+        // (The whole column at once: text() goes through the table again for every cell.)
+        const auto texts = db.texts(engine::device_table(device), "TXT");
+        const int rows = std::min(int(texts.size()), kRowsPerTable);
         for (int row = 0; row < rows; ++row) {
-            auto text = engine::decode_game_text(db.text(table, row, "TXT"));
+            auto text = engine::decode_game_text(texts[std::size_t(row)]);
             // (Rows that share a text ask for the same: the first will do.)
             if (!text.empty()) rows_.try_emplace(std::move(text), type * kRowsPerTable + row);
         }

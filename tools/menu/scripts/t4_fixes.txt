@@ -24,6 +24,7 @@ pad r1
 expect page general
 shot t4_02_general
 pad up
+pad up
 expect focus general.files
 pad a
 expect page general/files

@@ -396,7 +396,7 @@ stage change is over in about a third of a second of real time.
 | Original | Keyboard (default, rebindable) | Gamepad (default, rebindable) |
 | --- | --- | --- |
 | Main stick (walk, menus) | W / A / S / D | Left stick |
-| D-pad (menus, quick panel cursor, switch weapons) | Arrow keys | D-pad |
+| D-pad (menus, quick panel cursor, switch weapons; Down in the lobby: fast travel) | Arrow keys | D-pad |
 | C-stick (quick panel cursor) | Keypad 8 / 4 / 2 / 6 | Right stick |
 | A (talk, confirm, use the panel's line) | Enter, Space, K | South (Nintendo pads: the A button) |
 | B (cancel) | Backspace, L | East (Nintendo pads: the B button) |
@@ -475,9 +475,10 @@ the old default `W, Up` becomes WASD walking and arrow-key D-pad); a
 direction bound to arrow keys only keeps them for walking and leaves the D-pad
 without keys (bind them in the F1 menu; the keypad C-stick still moves the
 quick panel cursor). The controller's old inputs (default the D-pad buttons)
-become the D-pad, which no longer walks, as on the GameCube (bind D-pad
-buttons to `stick_*` to walk with them). A default key that the file uses for
-another control is left out.
+become the D-pad, which no longer walks, as on the GameCube. To walk with D-pad
+buttons bind them to `stick_*` and take them out of `dpad_*`: a button in both
+also changes the weapon, and Down opens the lobby's fast travel. A default key
+that the file uses for another control is left out.
 
 **Players.** Player 1 uses the keyboard and the first gamepad; the second to
 fourth gamepads control players 2 to 4. As on the original, holding B and X
@@ -593,7 +594,7 @@ Remove the mark before selling, breaking, discarding, giving away,
 trading or fusing one. The mark stays with the item after saving or
 changing areas.
 
-Since this release the START menu (the status window) changes the weapons
+Since 0.2.3 the START menu (the status window) changes the weapons
 in the Weapon Slot, which only the Digi-Lab in the Main Lobby could do
 before, and disks can be thrown away. It works wherever START opens the
 menu: alone, in local co-op, in LAN games and online, also in your own menu
@@ -793,8 +794,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everybody needs release 0.3.0, online and on LAN (LAN
-version 50). Players on 0.2.10 or earlier need to update before joining.
+**Playing together.** Everybody needs release 0.3.0 or 0.3.1, online and on LAN
+(LAN version 50); the two play together. Players on 0.2.10 or earlier need to
+update before joining.
 
 ## The X-Data shop: raising values
 
@@ -834,9 +836,9 @@ HP Max and MP Max at 99,999.
 
 Ability chips keep their own prices, and HP and MP are still full when you
 leave. In local co-op and on LAN the player who talks to the keeper chooses,
-pays and gets the points. A LAN game needs release 0.3.0 on every machine
-([LAN and direct play](#lan-and-direct-play)). A save state from an older
-release keeps the old prices for a while ([Saves](#saves)).
+pays and gets the points. A LAN game needs release 0.3.0 or 0.3.1 on every
+machine ([LAN and direct play](#lan-and-direct-play)). A save state from an
+older release keeps the old prices for a while ([Saves](#saves)).
 
 ## Saves
 
@@ -1559,6 +1561,9 @@ lie where the boss fell. After the last boss of an area they lie at the first
 chest your group opens. Lucemon leaves no chests on Very Hard, so there they
 lie beside a player. They belong to nobody in particular: anyone can pick them
 up, so agree on who takes which, and keep a place free in your Device Folder.
+Like every drop they vanish after about 19 seconds, and the scene after a boss
+counts. In the quest dungeons a message follows: confirm it soon, nobody can
+move before that.
 
 Each weapon gets the event's colour for the difficulty of your group. If
 colours are bound to the level, it gets the best one up to there that the level
@@ -1965,7 +1970,10 @@ profile lists them all. They count for the achievement points like any other.
   save point before: that is when your online character is saved. *Play*
   waits during the last minute ("The server restarts in a moment. Try again
   in a few minutes."), and when the server is back the game reconnects by
-  itself.
+  itself. If the server came back with a newer online version, your session
+  ends instead with a message that an update is needed: your character is
+  kept, story progress made after the connection was lost is not. Update the
+  game and press *Play* again.
 - "Online play is not available in this build yet": a build made from the
   source code without the server's certificate pins (see
   [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#release-builds-and-the-server-pins)).
@@ -2070,9 +2078,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.3.0 plays LAN version 50, because the
+- Releases 0.3.0 and 0.3.1 play LAN version 50, because the
   [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
-  of a LAN game needs 0.3.0. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  of a LAN game needs one of the two. A game of LAN version 49 (0.2.9 and 0.2.10) or
   older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
   together (LAN version 50, the host's 49)."

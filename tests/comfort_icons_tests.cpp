@@ -102,6 +102,21 @@ void labels() {
     std::u16string later = u"A ";
     later += kWeaponGlyph;
     check(!weapon_glyph_at(later), "not in the middle of a text");
+    // The loot box's word of luck stands before the name, two spaces between them.
+    for (const std::u16string luck : {u"Great!  ", u"Super!  "}) {
+        std::u16string result = luck + weapon;
+        check(weapon_glyph_at(result) == luck.size(), "the sword behind the loot box's word of luck");
+        line.text = &result;
+        line.align = 0;
+        line.max_width = 0.5f;
+        const auto g = layout_text(font, result, 0, 0);
+        const auto swap = layout_stat_icons(g, line, StatIcon::hammer);
+        check(swap.pictures.size() == 1 && swap.shift == 0 && swap.dropped == luck.size() && near(swap.pictures[0].x0, g.positions[luck.size() * 4 + 3].x), "its picture in the sword's cell there");
+    }
+    line.text = &weapon;
+    const std::u16string sword{kWeaponGlyph};
+    for (const std::u16string& other : {u"Slot for " + sword + u" Weapon Units.", u"Great! " + sword + u"Slash", std::u16string(u"Great!  "), std::u16string(u"Super!")})
+        check(!weapon_glyph_at(other), "no other text of that kind");
     check(layout_stat_icons(GeometryData{}, line, StatIcon::gun).pictures.empty(), "no quads, no picture");
 }
 
@@ -115,6 +130,7 @@ void weapon_names() {
     names.add(u"Slash Core", StatIcon::axe);
     check(names.find(sword(u"Slash Sword")) == StatIcon::blade && names.find(sword(u"Slash")) == StatIcon::katana, "by the whole name");
     check(names.find(sword(u"Slash Sword x5")) == StatIcon::blade, "with a count behind it");
+    check(names.find(u"Super!  " + sword(u"Slash Sword  +3")) == StatIcon::blade && names.find(u"Great!  " + sword(u"Slash")) == StatIcon::katana, "behind the loot box's word of luck");
     check(!names.find(sword(u"Slashed")) && !names.find(sword(u"Unknown")) && !names.find(u"Slash Sword"), "no other word, no text without the sword");
     check(!names.find(sword(u"Twin")), "a name two types share: the disc's sword stays");
     check(!names.find(u"Slash Core"), "nothing but weapons");
@@ -181,6 +197,7 @@ void weapon_table(Rig& rig) {
         check(weapon_glyph_at(name) == std::size_t(0), "row " + std::to_string(row) + ": the disc puts its sword before the name");
         check(names.find(name) == icon, "row " + std::to_string(row) + " (" + model + "): its type's picture");
         check(names.find(name + u" x5") == icon, "row " + std::to_string(row) + ": with a count too");
+        check(names.find(u"Great!  " + name) == icon, "row " + std::to_string(row) + ": in the loot box's result too");
         check(model.starts_with("w_common") || weapon_type_icon(model, 99) == icon, "row " + std::to_string(row) + ": " + model + " is a known family");
     }
     check(unnamed <= 1 && used.size() == 8, "eight pictures for all weapons (" + std::to_string(used.size()) + ")");

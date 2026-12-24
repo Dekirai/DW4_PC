@@ -14,6 +14,7 @@
 #include "rvz.hpp"
 #include "save_store.hpp"
 #include "settings.hpp"
+#include "stat_art.hpp"
 #include "controls.hpp"
 #include "campaign.hpp"
 #include "online_script.hpp"
@@ -119,6 +120,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <iostream>
 #include <map>
@@ -2022,6 +2024,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
             throw std::runtime_error(dw4::game::kResetEnd);
         }
         if (draw) gl_renderer.emplace();
+        // The sheet of the port's own symbols (stat_art.hpp) is painted beside
+        // the start: at its first use, the first weapon change or the first
+        // window, it would hold up one picture. (Nobody waits for it but its
+        // first user and the end of the program.)
+        std::future<void> symbols;
+        if (draw) symbols = std::async(std::launch::async, [] { (void)dw4::game::stat_atlas(); });
 #ifdef DW4_GHOST_PROBE
         if (draw && std::getenv("DW4_PROBE_GHOSTS_REPORT"))
             std::printf("ghost probe: OpenGL %s on %s\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)),
@@ -5120,7 +5128,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
             }
             // The travel window's page "Players" (online only, travel_players.hpp).
-            travel_players.update(engine, online ? &online->session() : nullptr, present_remote, steady_seconds());
+            if (auto missed = travel_players.update(engine, online ? &online->session() : nullptr, present_remote, steady_seconds()); !missed.empty())
+                toasts.push_back({"Online", std::move(missed), std::chrono::steady_clock::now() + std::chrono::seconds(5)});
             // Ghost figures (SEAMLESS.md 12): in a hub stage (a solo hub
             // instance) the room members whose presence names this stage, while
             // the picture shows the stage (no load, scene or menu; a window of
@@ -5895,7 +5904,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // screen, and the panels' window would lie over its rows.)
                 const bool console_on_top = show_menu && view.console_menu && !view.menu_on_screen2;
                 if (!screen2_on_lower && !console_on_top)
-                    screen2_online_shown = dw4::game::draw_screen2_overlay(settings, settings_changed, screen2_facts, screen2_net);
+                    screen2_online_shown = dw4::game::draw_screen2_overlay(settings, settings_changed, screen2_facts, screen2_net, view.zones);
                 // The F1 menu: in the window, or on the second screen's Menu
                 // tab when it was opened there (the same tabs either way).
                 const auto draw_f1_menu = [&](bool on_screen2) {
@@ -6827,11 +6836,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
                     // name's column of the 4:3 picture unless the bar beside it
-                    // holds the box. Up there too while the status window's
-                    // lines reach into the lower left corner: large menus.)
+                    // holds the box. Lower left again while a window of the game
+                    // fills the picture, unless its lines at the foot reach into
+                    // that corner: large menus.)
+                    const auto* game_windows = engine.get<dw4::engine::SubWindowManager>();
+                    const bool window_open = game_windows && (game_windows->own_window_open(session.own_slot()) || game_windows->shared_window_open());
                     const float box_x = dw4::game::ui_px(12);
                     const float box_w = ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().WindowPadding.x * 2.0f;
-                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine)) ||
+                    if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine), window_open) ||
                         (foot_box.x >= 0.0f && foot_box.x < box_x + box_w)) {
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
                         ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
@@ -7073,8 +7085,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::cout << "menu: moved to the second screen\n";
                         break;
                     case dw4::game::Screen2Menu::Ask::close:
-                        if (show_menu) dw4::game::toggle_menu(view);
-                        std::cout << "menu: closed (the second screen)\n";
+                        // (With the pad's latch: a D-pad Down still held as the menu's cursor is
+                        // no fresh press for the lobby, where it opens the fast travel.)
+                        if (show_menu) dw4::game::toggle_menu_logged(view, "the second screen");
                         break;
                     case dw4::game::Screen2Menu::Ask::none: break;
                     }

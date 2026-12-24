@@ -724,7 +724,7 @@ private:
     double last_departure_at_ = 0;                           // the gate form): *Back to the lobby*'s point next to its mat
     std::uint16_t next_plan_ = 1;
     double plan_sent_at_ = -100;        // PLAN's throttle: one a second
-    std::uint16_t departure_plan_ = 0;  // the plan id the next BARRIER from home names
+    std::uint16_t departure_plan_ = 0;  // the plan id the next BARRIER from home names (until its answer: a lost one goes again)
     bool engine_a_ = false;             // the engine's last own pad had A held (a press is its rising edge)
     std::optional<PromptView> prompt_;
     std::uint16_t prompt_plan_ = 0;     // the open gate form's plan id
@@ -753,6 +753,21 @@ private:
     // goes for it (the relay may have given that key's id to this member) until
     // a BARRIER_OK names the next visit's owner (the DISSOLVE's replace).
     void forget_foreign_visit();
+    // A reconnect the relay does not resume (6.10, 19.15): the member goes on
+    // alone, home if its instance is gone. While a join or a co-arrival runs
+    // (answered, the own JOIN not applied yet) in its own load, slot 0; during
+    // a resync in its own slot of its own engine, a replay that runs ends
+    // first (`unresumed_`). false: it could not be restored, the session is
+    // closed.
+    struct Unresumed {
+        std::uint32_t inst = 0, visit = 0; // the WELCOME's
+        int slot = 0;                      // and its slot (relay_slot_)
+        bool lost_instance = false, restarted = false;
+    };
+    void go_on_unresumed(Unresumed u, double now); // (by value: it ends unresumed_)
+    bool join_running() const;
+    bool end_join_unresumed();
+    bool end_resync_unresumed();
     // The client's own answer to a barrier the relay left unanswered (3.4;
     // round I1a's review: inside the world it keeps what the engine holds).
     void barrier_fallback(double now);
@@ -783,6 +798,7 @@ private:
     void on_go_refused(const wire::WorldNotice& notice);
     void apply_gos(std::vector<wire::Event>& gos, bool replaying);
     void go_expired(bool replaying);
+    void go_overtaken();
     std::string go_first_name(const GoOffer* offer) const;
     GoOffer* find_go_offer(std::uint16_t id);
     // The toast of an arrival into an instance (19.5.6), once BARRIER_OK and
@@ -824,7 +840,20 @@ private:
     std::array<PadSample, 4> pads_of(const wire::TickBody& body) const;
     void flush_log(double now, bool force);
     void begin_visit(double now);
+    void step_done(double now); // after_step's part of the simulation
     void park(double now);
+    // The engine stands at a stage change of this visit the relay has not
+    // decided (no BARRIER went, or none on this link). Online the step after
+    // NEXTSTAGE loads the stage (fast loading: no field of the module reload
+    // is held any more), so no step runs then; poll parks it (6.7, 19.15).
+    // (The session's first stage, asked for before its first step, is none.)
+    bool stage_undecided() const {
+        return steps_ > 0 && (mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::observing) && engine_.supports_barriers() &&
+               engine_.pending_stage().has_value();
+    }
+    // A reconnect's WELCOME is due (the relay's OK came): it says under which
+    // instance a BARRIER goes, so none goes before it.
+    bool welcome_due() const { return resume_after_lost_ && connected(); }
     void report_state(double now, bool force);
     void become_member(double now);
     // "You joined Kim and Lee." once INSTANCE_INFO names the stage group this
@@ -904,6 +933,8 @@ private:
     std::string line_;
     bool hello_done_ = false;
     bool resume_after_lost_ = false;
+    bool in_step_ = false;      // between before_step and after_step
+    bool lost_in_step_ = false; // a send of that step found the link closed (send)
     Mode mode_ = Mode::connecting;
     Mode mode_before_lost_ = Mode::solo;
     std::string close_reason_;
@@ -922,6 +953,7 @@ private:
     wire::Mode mode_of_instance_ = wire::Mode::hub;
     int uploader_slot_ = 0;                     // the slot that uploads the visit's snapshot
     int slot_ = 0;
+    int relay_slot_ = -1; // after a reconnect that was not resumed, until the next barrier's answer: the slot the relay has this member in
     std::uint8_t present_ = 1;
     int delay_ = 2;
     std::uint32_t tick_ = 0;            // the next tick of this visit to execute
@@ -963,6 +995,7 @@ private:
     double parked_at_ = 0;
     std::uint8_t group_at_barrier_ = 1;
     std::string barrier_stage_;          // the BARRIER's target stage
+    bool observer_at_barrier_ = false;   // parked while its own JOIN had not come yet: the stage change is the target's
     std::vector<std::uint8_t> own_carry_;
     std::string loading_;
     bool boss_choice_ = false;           // the relay holds the barrier for a boss fight: A wait, B alone
@@ -971,6 +1004,7 @@ private:
 
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
+    std::string fallback_stage_; // the stage fallback_ was taken in (a traveller's is not the joined one)
     std::optional<wire::StateData> stashed_state_;
     std::optional<wire::BarrierOk> stashed_ok_; // the join ended (NEW) during the own load step
     wire::ChunkAssembler assembler_;
@@ -978,6 +1012,8 @@ private:
     std::map<std::uint32_t, std::uint64_t> replay_fingerprints_;
     bool ready_sent_ = false;
     bool resyncing_ = false;            // RESYNC: the catch-up ends as a member again, without a JOIN
+    std::optional<Unresumed> unresumed_; // the relay gave the resync up while its replay runs (on_welcome)
+    bool resume_after_load_ = false;    // a join ended unresumed during the own load: RESUME names its stage once it is there
     std::optional<std::uint32_t> resync_lead_; // a LEAD_FROM the resync's replay reached (the partner left meanwhile)
     std::uint8_t alone_pending_ = 0;    // taken out of the group: the others' players to remove at a membership-safe step
     std::uint64_t replayed_steps_ = 0;

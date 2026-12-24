@@ -71,6 +71,22 @@ The game's own version is 0.55.0. This update is required for online play (proto
   alone in a stage of their own.
 * Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
   stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
+* Fixed: if you joined a player just as they walked through an exit, you could end up in the next stage without a
+  character. You now start alone in the stage you were on your way to and can follow again.
+* Fixed: when a host came back after a longer connection loss, the instance could end for the others at the
+  next stage, as if the host had been defeated.
+* Fixed: if you left the stage yourself while "Going along..." was shown, that message stayed on the screen.
+* Fixed: after a connection loss your own character could vanish at the start of the next stage, and a second
+  loss right after the first could end the attempts to reconnect.
+* Fixed: after a longer connection loss or a server restart, a guest could be playing the host's character from
+  the next stage on, and a join that was still running could stay in "Joining..." for good. You now go on alone
+  with your own character.
+* Fixed: if the connection was lost while you stood at an exit, you could load the next stage alone, apart from
+  your group. You now wait at the exit until the connection is back and arrive where the others are, or at home
+  if the instance has ended.
+* Fixed: a game that stayed in the online world while the server was updated tried to reconnect without end. It
+  now ends with a message that it needs an update. Your character is kept, story progress made after the
+  connection was lost is not.
 * Fixed: a player who joined a running stage could now and then fall out of step and had to be loaded again.
 * Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
   is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or

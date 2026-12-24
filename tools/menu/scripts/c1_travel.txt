@@ -38,7 +38,7 @@ pad down
 pad down
 pad down
 expect focus general.open_travel
-wait 30
+waitms 500
 shot c1_00_row
 pad a
 wait 3

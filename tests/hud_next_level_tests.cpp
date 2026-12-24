@@ -160,6 +160,10 @@ void modes() {
           "online: off keeps the lower left, the default moves it");
     check(net_indicator_on_top(NextLevelMode::off, true, true) && !net_indicator_on_top(NextLevelMode::off, false, true),
           "a lowered player's Own LV line moves it with the option off too");
+    for (const auto mode : {NextLevelMode::off, NextLevelMode::online, NextLevelMode::everywhere})
+        for (const bool online : {false, true})
+            for (const bool lowered : {false, true})
+                check(!net_indicator_on_top(mode, online, lowered, true), "an open status window or shop: the box leaves the window's panels at the upper left");
     // On top, the box keeps out of the quest timer's and name's column (the
     // 4:3 picture's upper left: from 30 of 640 on, down to 96 of 480).
     check(net_indicator_top_y(1280, 960, 16, 300, 16) == 192.0f, "4:3 window: the box goes below the column (96 / 480 of 960)");

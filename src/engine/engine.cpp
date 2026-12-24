@@ -739,6 +739,12 @@ void Engine::reset_modules() {
 void Engine::begin_stage_load(const StageSnapshot* restoring) {
     load_end_frame_ = 0; // (round J: the new visit's load end comes at its end)
     journal_.clear();    // (round J: a new visit's topology journal)
+    // (The step the union pass last ran at belongs to the stage that ends. A
+    // member whose engine started from this visit's load snapshot has none,
+    // and the hash of the whole state holds it: a guest that joined after the
+    // pair had split at an exit had another one than its host from then on.)
+    union_frame_ = ~0ull;
+    union_time_ = -1;
     const std::string next = pending_stage_;
     pending_stage_.clear();
     log("stage change -> " + next);

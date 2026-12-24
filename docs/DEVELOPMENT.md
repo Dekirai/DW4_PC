@@ -684,7 +684,10 @@ switch on. ctest `comfort_*` holds the rules.
   draw time in the renderer's split of a laid-out text line, as the controller
   pictures are, so the engine's text, the disc's strings and the translations
   stay as they are. The needs line is an insert behind the description it
-  belongs to. `equipment_needs.hpp` reads the tables of
+  belongs to. The icons' sheet is painted by a worker at the program's start,
+  or it would hold up the first picture with an icon. Read whole columns
+  (`DatabaseManager::texts`) in what runs while a picture is made: `text()`
+  goes through the table for every cell. `equipment_needs.hpp` reads the tables of
   `meets_equipment_requirements` (`subwnd.cpp`), which alone decides; with
   `DW4_TEST_DATA` ctest `comfort_icons` holds the two together for every row and
   form at three levels. Both take the player's own level and skill, also from a
@@ -737,6 +740,10 @@ press by `Engine::frame()`: that number goes back with every loaded state, new
 session and console restart. `travel::would_open` tells the row whether the
 press would open the window. `tools/menu/comfort.sh BUILD OUTDIR press` counts the
 button in the pad log around a loaded state.
+
+A trip starts while the windows run, before the players of the same step. So
+`leave` itself switches the pads off: the trip's own records do it one step
+later, and START in between opened the status window over the trip.
 
 That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
 plays once with all of them and once without and compares every step's

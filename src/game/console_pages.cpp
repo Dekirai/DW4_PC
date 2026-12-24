@@ -872,7 +872,7 @@ void controls_bindings(Builder& b, int group) {
     if (family == PadFamily::gamecube && settings.gamecube_layout == GameCubeLayout::original)
         b.info("A GameCube controller plays 1:1 and does not use these bindings.", InfoTone::warn);
     b.info(std::string("Pictures: ") + family_name(family));
-    if (group == int(PadGroup::dpad)) b.info("Left / right cycles equipped weapons. Chips return to the Device Folder.");
+    if (group == int(PadGroup::dpad)) b.info("Left / right cycles equipped weapons, down opens the lobby's fast travel. Chips return to the Device Folder.");
     static const char* ids[] = {"buttons", "stick", "dpad", "cstick"};
     for (std::size_t k = 0; k < settings.pad.size(); ++k) {
         if (pad_key_group(PadKey(k)) != PadGroup(group)) continue;

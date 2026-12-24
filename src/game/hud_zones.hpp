@@ -43,6 +43,7 @@ enum class HudZone : std::uint8_t {
     chat,         // the chat box, left
     notice,       // a server notice's band across the picture
     results,      // the results after a boss (hud_results.hpp), top centre
+    panels,       // the second screen's panels as a window over the game (screen2.hpp), wherever the player put it
     count
 };
 

@@ -387,6 +387,31 @@ bool OnlineScript::holds(engine::Engine& engine, const OnlineScriptFacts& facts,
     return false;
 }
 
+float WalkDetour::update(float x, float z, int frame) {
+    ended_ = false;
+    const bool walked_on = frame - last_ <= 30; // (else: it did something else meanwhile)
+    last_ = frame;
+    if (turn_ != 0) {
+        if (walked_on && frame < until_) return turn_;
+        turn_ = 0;
+        ended_ = true;
+        at_x_ = x, at_z_ = z, since_ = frame;
+        return 0;
+    }
+    if (!walked_on || dw4::sim::hypot(x - at_x_, z - at_z_) > kStuckRange) {
+        at_x_ = x, at_z_ = z, since_ = frame;
+        return 0;
+    }
+    if (frame - since_ < kStuckFrames) return 0;
+    if (dw4::sim::hypot(x - held_x_, z - held_z_) > 40.0f) tries_ = 0;
+    held_x_ = x, held_z_ = z;
+    static constexpr float kTurns[] = {90, -90, 135, -135, 180};
+    turn_ = kTurns[tries_ % 5];
+    until_ = frame + 45 + 30 * std::min(tries_, 5);
+    ++tries_;
+    return turn_;
+}
+
 bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, float x, float z, float close, int frame,
                            Output& out, bool direct) {
     const engine::Vec3f me = position(player);
@@ -419,6 +444,13 @@ bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManage
     if (flat(goal, me) > 20.0f && route_next_ < route_.size()) {
         out.x = route_[route_next_].x;
         out.z = route_[route_next_].z;
+    }
+    const float turn = detour_.update(me.x, me.z, frame);
+    if (detour_.ended()) route_frame_ = -100000; // (the next frame plans from here)
+    if (const float dx = out.x - me.x, dz = out.z - me.z, d = dw4::sim::hypot(dx, dz); turn != 0 && d > 0.0f) {
+        const float angle = turn * 0.0174533f, s = dw4::sim::sin(angle), c = dw4::sim::cos(angle);
+        out.x = me.x + (dx * c - dz * s) / d * 30.0f;
+        out.z = me.z + (dx * s + dz * c) / d * 30.0f;
     }
     return false;
 }

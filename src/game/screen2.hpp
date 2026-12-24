@@ -19,6 +19,7 @@
 // Presentation only: the panels read the engine's GameSystem after a step
 // (as the overhead name tags do), the lobby and the session's facts; nothing
 // here reaches the simulation, a save state or a fingerprint.
+#include "hud_zones.hpp"
 #include "online_ui.hpp"
 #include "settings.hpp"
 
@@ -106,8 +107,9 @@ bool screen2_chat_shown();
 // The lower screen went (none, switched off): its Chat tab no longer shows.
 void screen2_lower_gone();
 // The overlay form: a window over the game while [screen2] overlay is on
-// (its close button turns it off). Returns whether the Online panel showed.
-bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online);
+// (its close button turns it off). Reports its box to `zones`. Returns
+// whether the Online panel showed.
+bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online, HudZones& zones);
 // F1 > Settings > "Second screen": [screen2] mode (Android), the overlay,
 // and what the device reports.
 // `scroll_to`: DW4_MENU_SECTION's section; "Screen2" scrolls the Settings tab

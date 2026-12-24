@@ -365,6 +365,21 @@ void Session::go_expired(bool replaying) {
     if (connected()) send(w::Type::intent, w::encode(w::Intent{inst_, visit_, w::IntentKind::go_along, w::kGoEndedArgument}));
 }
 
+// Another stage change came before the stamped GO's step (the own exit
+// prompt's Yes, the group's exit): it takes this member elsewhere and the GO
+// does nothing. The request ends here and at the relay, which hears it before
+// the BARRIER. (Before, neither side ended it: "Going along..." stayed, without
+// a Cancel and without another go along, until the member was home.)
+void Session::go_overtaken() {
+    if (go_state_ != GoState::stamped) return;
+    trace("go overtaken inst=%u visit=%u tick=%u offer=%u", inst_, visit_, tick_, unsigned(go_offer_));
+    log("go along: another exit came before the GO (offer %u)", unsigned(go_offer_));
+    go_state_ = GoState::none;
+    go_offer_ = 0;
+    go_offer_stage_.clear();
+    if (connected()) send(w::Type::intent, w::encode(w::Intent{inst_, visit_, w::IntentKind::go_along, w::kGoEndedArgument}));
+}
+
 bool Session::test_hook_request(w::TestHook hook, int value) {
 #ifdef DW4_ONLINE_DEV
     if (mode_ != Mode::sealed || !connected()) return false;
