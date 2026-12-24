@@ -2185,6 +2185,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
                     st.nav.area = Area::list;
                     break;
                 case Hit::back:
+                    // (After Next and Previous another row of the list than the tapped one.)
+                    if (st.page.step) st.reveal = true;
                     if (st.nav.pop_page()) log_page(st);
                     break;
                 case Hit::row_button:
