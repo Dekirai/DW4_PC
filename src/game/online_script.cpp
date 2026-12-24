@@ -412,8 +412,18 @@ float WalkDetour::update(float x, float z, int frame) {
     return turn_;
 }
 
+bool walk_meets_exit(std::span<const engine::MatCtrlManager::MatBox> mats, float x0, float z0, float x1, float z1) {
+    constexpr float kMargin = 8.0f;
+    for (int i = 0; i <= 8; ++i) {
+        const float x = x0 + (x1 - x0) * float(i) / 8, z = z0 + (z1 - z0) * float(i) / 8;
+        for (const auto& mat : mats)
+            if (x > mat.min.x - kMargin && x < mat.max.x + kMargin && z > mat.min.z - kMargin && z < mat.max.z + kMargin) return true;
+    }
+    return false;
+}
+
 bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, float x, float z, float close, int frame,
-                           Output& out, bool direct) {
+                           Output& out, bool direct, bool detours) {
     const engine::Vec3f me = position(player);
     const engine::Vec3f goal{x, me.y, z};
     if (flat(me, goal) <= close) return true;
@@ -445,12 +455,14 @@ bool OnlineScript::walk_to(engine::Engine& engine, const engine::ModelCtrlManage
         out.x = route_[route_next_].x;
         out.z = route_[route_next_].z;
     }
+    if (!detours) return false;
     const float turn = detour_.update(me.x, me.z, frame);
     if (detour_.ended()) route_frame_ = -100000; // (the next frame plans from here)
     if (const float dx = out.x - me.x, dz = out.z - me.z, d = dw4::sim::hypot(dx, dz); turn != 0 && d > 0.0f) {
         const float angle = turn * 0.0174533f, s = dw4::sim::sin(angle), c = dw4::sim::cos(angle);
-        out.x = me.x + (dx * c - dz * s) / d * 30.0f;
-        out.z = me.z + (dx * s + dz * c) / d * 30.0f;
+        const float to_x = me.x + (dx * c - dz * s) / d * 30.0f, to_z = me.z + (dx * s + dz * c) / d * 30.0f;
+        const auto* mats = engine.get<engine::MatCtrlManager>();
+        if (!mats || !walk_meets_exit(mats->mat_boxes(), me.x, me.z, to_x, to_z)) out.x = to_x, out.z = to_z;
     }
     return false;
 }
@@ -948,10 +960,13 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
             return out;
         }
         if (wander && control) {
-            // Eight points round the centre, one after the other.
+            // Eight points round the centre, one after the other. (wander takes
+            // no detours: a script chooses the place, and a point out of reach
+            // is passed over below. W7j's two walked round one and onto the
+            // exit beside it.)
             const float angle = float(wander_index_ % 8) * 0.785398f;
             const float tx = cx + r * dw4::sim::sin(angle), tz = cz + r * dw4::sim::cos(angle);
-            if (walk_to(engine, *me, tx, tz, 6.0f, frame, out) || step_frames_ % 900 == 899) ++wander_index_;
+            if (walk_to(engine, *me, tx, tz, 6.0f, frame, out, false, step.action == "loot") || step_frames_ % 900 == 899) ++wander_index_;
         } else if (control && r > 0) {
             walk_to(engine, *me, cx, cz, 6.0f, frame, out);
         }

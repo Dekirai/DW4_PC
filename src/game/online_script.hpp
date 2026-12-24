@@ -175,6 +175,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -229,6 +230,10 @@ private:
     float turn_ = 0;
     bool ended_ = false;
 };
+
+// The straight way between two places comes near an exit's mat. A detour never
+// takes such a way: the exit's prompt or the next stage is none of its step's.
+bool walk_meets_exit(std::span<const engine::MatCtrlManager::MatBox> mats, float x0, float z0, float x1, float z1);
 
 class OnlineScript {
 public:
@@ -294,7 +299,7 @@ private:
     // `direct`: straight at (x, z) without a planned route (the route action's
     // waypoints are known walkable).
     bool walk_to(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, float x, float z, float close, int frame,
-                 Output& out, bool direct = false);
+                 Output& out, bool direct = false, bool detours = true);
     void trace_prompt(engine::Engine& engine, const OnlineScriptFacts& facts);
 
     std::vector<Step> steps_;
