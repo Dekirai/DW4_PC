@@ -74,6 +74,14 @@ never gets an unidentified weapon. Nothing of it enters the tick state, a
 snapshot or the wire; `[hud] weapon_preview` is a local setting only
 (DEVELOPMENT.md, "3D weapon preview").
 
+The Digimon Lexicon's pictures (`lexicon_pictures.hpp`, 0.3.2) are presentation
+too: `present_scene` calls their `pass` before the scene is drawn, which reads
+the engine's loaded files and nothing else of it, builds a kind's nodes in a
+scene cache of its own and lets the renderer draw them into a texture
+(`GlRenderer::draw_figure`), never into the window. What the preview and the
+pictures share (the room a turn takes, the camera, the lights) is
+`turning_figure.hpp` (DEVELOPMENT.md, "The lexicon's pictures").
+
 The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
 (`Engine::step`'s `travel`, given by the host and kept in the step log, so save

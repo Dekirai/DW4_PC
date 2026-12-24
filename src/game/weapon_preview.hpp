@@ -20,6 +20,7 @@
 // The frame is the picture's own: the window's title box stretched to the
 // panel (its corners keep their size). The name is laid out here in the lists'
 // font and size.
+#include "turning_figure.hpp"
 #include "weapon_preview_look.hpp"
 
 #include "dw4/engine/actor.hpp"
@@ -77,36 +78,6 @@ engine::GeometryData stretch_window(const engine::GeometryData& window, const Pa
 // quad). It shrinks to the area's width when it has to, never grows.
 engine::GeometryData wrap_line(const engine::GeometryData& line, const std::vector<bool>& is_space, const PanelRect& area, float line_height,
                                int max_lines);
-
-// A turning body: its largest distance from its own upright axis and half its
-// height; the circles that reach furthest in its turn (radius, height above
-// its middle; none: a cylinder's two), which alone decide what the turn covers
-// on the screen; and its largest distance slice by slice from its foot to its
-// top, for two bodies that pass each other (all 0: taken from the circles).
-struct TurningBody {
-    float radius{}, half_height{};
-    std::array<float, 16> slices{};
-    std::vector<std::array<float, 2>> rim{};
-    float radius_at(float height) const; // -half_height..half_height
-};
-// Where one or two bodies stand in a room so that no turn leaves it or meets
-// the other one: a pair side by side, one a step higher (two hammers' heads
-// pass each other's handles) or one above the other, whatever shows them
-// larger. `at` are their middles in model units around the camera's middle,
-// `scale` room units per model unit, `lean` the tilt of a single slender one
-// (radians, only when it `may_lean`), `distance` the camera's (model units),
-// `shift` what puts the picture of the whole turn into the room's middle and
-// `width` x `height` that picture's size (room units).
-struct PreviewLayout {
-    float scale{}, lean{}, distance{};
-    std::array<engine::Vec3f, 2> at{};
-    float shift_x{}, shift_y{}, width{}, height{};
-};
-PreviewLayout layout_bodies(const std::vector<TurningBody>& bodies, float room_width, float room_height, bool may_lean = true);
-
-// The preview's window camera looks down on the model by this angle.
-inline constexpr float kPreviewPitch = 0.16f;
-inline constexpr float kPreviewTurn = 0.85f; // radians per second
 
 class WeaponPreview {
 public:
