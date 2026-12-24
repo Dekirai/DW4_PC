@@ -38,6 +38,7 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
+- [Results after a boss](#results-after-a-boss)
 - [Achievements](#achievements)
 - [Name tags](#name-tags)
 - [Discord Rich Presence](#discord-rich-presence)
@@ -258,6 +259,9 @@ settings.ini):
   ([Playing with a stronger friend](#the-world)) sees their own level or skill
   there, not the lowered one: that is what the item asks for. Nothing about the
   items or their rules changes (`[hud] item_needs`, on by default).
+- *Results after a boss*: the panel with everybody's numbers after a dungeon
+  ([Results after a boss](#results-after-a-boss); `[hud] results`, on by
+  default).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off, which still
   holds at 360 or twice the display's rate, whichever is more; the game
   always updates 60 times a second).
@@ -991,6 +995,38 @@ the loading zone table and every stage's enemy pool.
 - Randomized games are not the original game, so they count as their own
   category wherever that matters (achievements unlock into their own list
   with any of the three parts on).
+
+## Results after a boss
+
+After a dungeon's boss a panel stands for a few seconds at the top, where the
+boss's HP bar was: the place, the difficulty, how long it took, and a row for
+each player in the order and the colours of the HUD.
+
+- *Damage*: the HP your hits really took from enemies, in the whole dungeon.
+  Damage by poison is not counted.
+- *Defeated*: the enemies whose last hit was yours.
+- *Best hit*: the biggest number that flew up.
+
+The best number of each column is gold. There is no ranking, and alone nothing
+is gold. The time runs only inside the dungeon: loading, the lobby and the way
+there do not count. In Barbarian Cave it is the original's own clock.
+
+- **When.** With the figures' cheer, or as soon as you can move again. In the
+  quest dungeons with a boss it waits until the message and the scene are over;
+  Forbidden Shrine and Dungeon of Doom show it in the lobby. Undead Yard and
+  Trader Hall have no end of this kind and no panel.
+- **How long.** Six seconds after you can move again. The game goes on below
+  it, and an attack does not close it. The START menu, a talk, the next stage
+  or a new boss closes it at once, and so does a click or tap on it, or B while
+  nobody can move yet. A server notice or an offer to go along comes first.
+- **Joined later.** *Since you joined* stands in the difficulty's place. A dash
+  stands where this game did not see a player's whole run, for example after
+  you joined or while your group was on two floors. Nothing is gold then.
+- **Again.** *F1 > Achievements > Results* keeps every table until you close
+  the game.
+- **Off.** *Results after a boss* (F1 > Settings, on Android F1 > Display;
+  `[hud] results`). It is only this device's picture and changes nothing in the
+  game.
 
 ## Achievements
 
@@ -2118,7 +2154,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |
