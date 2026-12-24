@@ -1,0 +1,12 @@
+# The weapon window on a keeper's sign (tools/menu/comfort.sh): --stage stagml13, two players, --loading fast. The lobby's
+# fast travel puts both on the Weapon Shop's sign.
+900 DPAD_DOWN 3
+1050 A 3
+#   on the sign: a switch of each player, no weapon window (the sign stands in its place)
+1400 DPAD_RIGHT 3 1
+1500 DPAD_LEFT 3 2
+#   off the sign, the same again: the window
+1700 STICK:0,-127 60 1
+1700 STICK:0,-127 60 2
+1900 DPAD_RIGHT 3 1
+2000 DPAD_LEFT 3 2

@@ -1,10 +1,11 @@
 #!/bin/bash
 # The comfort update's pictures and the lobby fast travel in the game (docs/DEVELOPMENT.md, "The comfort update"), hidden
 # and silent:
-#   comfort.sh BUILD OUTDIR [field|lobby|travel|press]
-# BUILD: a build folder with dw4_game; DW4_DATA (required): the game data. field and lobby play their pads twice, the
+#   comfort.sh BUILD OUTDIR [field|lobby|sign|travel|press]
+# BUILD: a build folder with dw4_game; DW4_DATA (required): the game data. field, lobby and sign play their pads twice, the
 # comfort switches off and on, and compare the fingerprint lines of every 10th step: they must be the same (the pictures
-# only look). travel plays with the switch twice (the same lines, and the three parts one after the other) and once
+# only look). sign: two players switch their weapons on a keeper's sign and beside it; on the sign the picture is the same
+# with and without the weapon window, for it stays away there. travel plays with the switch twice (the same lines, and the three parts one after the other) and once
 # without it (it stays in the Terminal Area). press: F1's row "Open fast travel" and a loaded state, its button counted
 # in the pad log (scripts/c1_travel.txt). The story stands in its phase 4 (flag 4; 501 and 502: the lobby's first scenes
 # are over). Every run has its own fresh card folder, low priority and no error boxes.
@@ -13,7 +14,7 @@
 # DW4_LANGUAGE=de, DW4_PLAYERS=4). Exit 0 when every check passed, else 3.
 here=$(cd "$(dirname "$0")" && pwd)
 [ -n "$DW4_DATA" ] || { echo "comfort.sh: set DW4_DATA to the game data" >&2; exit 2; }
-[ $# -ge 2 ] || { echo "usage: comfort.sh BUILD OUTDIR [field|lobby|travel|press]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: comfort.sh BUILD OUTDIR [field|lobby|sign|travel|press]" >&2; exit 2; }
 win() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 build=$(cd "$1" && pwd) out=$(mkdir -p "$2" && cd "$2" && pwd) only=$3
 exe=$build/dw4_game; [ -x "$exe.exe" ] && exe=$exe.exe
@@ -56,6 +57,20 @@ if [ -z "$only" ] || [ "$only" = lobby ]; then
   play lobby_off comfort_lobby stagml13 4700 $shots
   play lobby_on comfort_lobby stagml13 4700 $shots $hud
   same lobby_off lobby_on
+fi
+if [ -z "$only" ] || [ "$only" = sign ]; then
+  shots=1390,1430,1530,1690,1780,1930,2030
+  play sign_off comfort_sign stagml13 2100 $shots DW4_PLAYERS=2 DW4_LOBBY_TRAVEL=1
+  play sign_on comfort_sign stagml13 2100 $shots DW4_PLAYERS=2 DW4_LOBBY_TRAVEL=1 $hud
+  same sign_off sign_on
+  told=$(grep -a -c "event weapon_switched" "$out/sign_on.log")
+  [ "$told" -eq 4 ] || bad "sign_on: $told switches instead of 4"
+  for shot in 1430 1530; do
+    cmp -s "$out/sign_off/shot_$shot.bmp" "$out/sign_on/shot_$shot.bmp" || bad "sign_on: something stands over the sign in frame $shot"
+  done
+  for shot in 1930 2030; do
+    cmp -s "$out/sign_off/shot_$shot.bmp" "$out/sign_on/shot_$shot.bmp" && bad "sign_on: no weapon window beside the sign in frame $shot"
+  done
 fi
 if [ -z "$only" ] || [ "$only" = travel ]; then
   shots=1000,1100,2000,2200,2700,3000,3800,4000

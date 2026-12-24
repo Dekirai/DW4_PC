@@ -268,7 +268,7 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_comfort_icons_tests PRIVATE dw4_engine)
   add_test(NAME comfort_icons COMMAND dw4_comfort_icons_tests "${DW4_TEST_DATA}")
   add_executable(dw4_comfort_weapons_tests tests/comfort_weapons_tests.cpp src/game/hud_weapon_window.cpp src/game/hud_panel_items.cpp
-    src/game/stat_art.cpp src/game/game_font.cpp)
+    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
   target_include_directories(dw4_comfort_weapons_tests PRIVATE src/game)
   target_link_libraries(dw4_comfort_weapons_tests PRIVATE dw4_engine)
   add_test(NAME comfort_weapons COMMAND dw4_comfort_weapons_tests)

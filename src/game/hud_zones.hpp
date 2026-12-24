@@ -78,7 +78,8 @@ HudBox viewport_box(int x, int y, int width, int height, int window_height, floa
 
 // How much of the picture's height the players' panels take from below, with
 // a counter over each panel (the second side quest: up to layer y -96), and
-// with a quick panel or the weapon window open (both reach panel y +98).
+// with a quick panel, the weapon window or a keeper's sign open (they reach
+// panel y +98, the sign a little less).
 inline constexpr float kPanelZone = 0.28f, kCounterPanelZone = 0.31f, kOpenPanelZone = 0.38f;
 
 // A boss's HP bar that stands at x, y of the 2D layers: 480 wide and 24 high,
@@ -86,6 +87,11 @@ inline constexpr float kPanelZone = 0.28f, kCounterPanelZone = 0.31f, kOpenPanel
 // which stands at 40, 205.)
 inline constexpr float kBossBarX = 0, kBossBarY = 205;
 HudBox boss_bar_box(const HudFrame& frame, float x = kBossBarX, float y = kBossBarY);
+
+// Whether a keeper's sign stands over this slot's panel ("This is the Weapon
+// Shop."): with two or more players each has such a box, in the place of the
+// quick panels. (A lone player's sign is the strip beside the panel.)
+bool sign_box_stands(const engine::Engine& engine, int slot);
 
 // The game's own HUD: the panels, the quest plates and a boss's HP bar,
 // read from the engine after its step. `weapon_window`: the port's weapon

@@ -420,8 +420,10 @@ attacks get with that weapon: it comes from your weapon mods, and a weapon with
 fewer pockets can lose it. Darkened weapons cannot be used by your Digimon at
 the moment. If no other weapon is ready, the window says so. The game does not
 wait for the window. In couch co-op every player has a window of their own;
-online and on LAN you see only yours. *Weapon window when switching* (F1 >
-Settings, on Android F1 > Display; `[hud] weapon_window`) turns it off.
+online and on LAN you see only yours. It stays away while a keeper's sign
+("This is the Weapon Shop.") stands over your panel. *Weapon window when
+switching* (F1 > Settings, on Android F1 > Display; `[hud] weapon_window`) turns
+it off.
 
 **Fast travel in the lobby.** In the Terminal Area, the Central Area and the
 Shop Area, tap **D-pad Down** (default keyboard **Down Arrow**) while standing

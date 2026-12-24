@@ -1,6 +1,7 @@
 #include "hud_weapon_window.hpp"
 
 #include "hud_next_level.hpp" // the capitals' box in the font's cells
+#include "hud_zones.hpp"      // sign_box_stands
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/equipment_needs.hpp"
@@ -196,6 +197,8 @@ bool weapon_window_blocked(const engine::Engine& engine, int slot) {
     if (const auto* windows = engine.get<engine::SubWindowManager>(); windows && (windows->shared_window_open() || windows->own_window_open(slot)))
         return true;
     if (engine.own_scene_running(slot)) return true;
+    // (The sign's text would stand in the cells.)
+    if (sign_box_stands(engine, slot)) return true;
     // A talk and every scene that holds the player take its control or freeze
     // it (OFCTRL, ONFREEZE): what closes a quick panel, too.
     const auto* models = engine.get<engine::ModelCtrlManager>();

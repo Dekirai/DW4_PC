@@ -90,8 +90,9 @@ float weapon_window_alpha(double now, double opened, double until);
 void weapon_window_shapes(const engine::DrawItem& anchor, const std::array<WeaponCell, 3>& cells, bool refused, float alpha,
                           const WeaponWindowLook& look, std::vector<engine::DrawItem>& out);
 // Whether a slot's window must go now: no player there or a defeated one, a
-// quick panel, a window (the status, a shop), a talk or another scene that
-// holds the player, a stage change.
+// quick panel, a window (the status, a shop), a keeper's sign over the panel
+// (sign_box_stands), a talk or another scene that holds the player, a stage
+// change.
 bool weapon_window_blocked(const engine::Engine& engine, int slot);
 
 class WeaponWindowHud {
@@ -99,7 +100,7 @@ public:
     // One port event of a step (any kind). `now`: seconds of a steady clock.
     void observe(const engine::PortEvent& event, const LocalSlots& slots, double now);
     // Once a pass, before collect: the time runs out, and it closes at once
-    // with a quick panel, a window, a talk, a stage change or a defeat.
+    // with a quick panel, a window, a sign, a talk, a stage change or a defeat.
     void update(const engine::Engine& engine, const LocalSlots& slots, double now);
     // The open windows' items, appended to `inserts` (anchor: the panel's HP digits).
     void collect(const HudContext& hud, std::vector<HudInsert>& inserts);

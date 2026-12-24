@@ -64,6 +64,23 @@ HudBox viewport_box(int x, int y, int width, int height, int window_height, floa
 
 HudBox boss_bar_box(const HudFrame& frame, float x, float y) { return frame.layer_box(x - 244, y - 14, x + 244, y + 14); }
 
+namespace {
+// i_stpnl06 0..3 is the sign box over that slot's panel, 4 a lone player's
+// strip. It is there all the time in the lobby: SQ_WAIT before the first
+// sign and SQ_END after the last one show nothing, and in SQ_CLOSE its text
+// is gone already.
+bool sign_box(const engine::ModelCtrlManager::ModelRam& ram) {
+    return ram.generated && ram.index >= 0 && ram.index <= 3 && ram.info_name == "i_stpnl06" && (ram.seq_name == "SQ_OPEN" || ram.seq_name == "SQ_WAIT01");
+}
+} // namespace
+
+bool sign_box_stands(const engine::Engine& engine, int slot) {
+    const auto* models = engine.get<engine::ModelCtrlManager>();
+    if (!models) return false;
+    const auto& rams = models->rams();
+    return std::any_of(rams.begin(), rams.end(), [&](const auto& ram) { return ram->index == slot && sign_box(*ram); });
+}
+
 void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window) {
     const auto* models = engine.get<engine::ModelCtrlManager>();
     bool panel = weapon_window, counters = false, quest = false;
@@ -73,6 +90,7 @@ void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudF
             if (const auto* player = models->player(slot); player && player->panel_open) panel = true;
         for (const auto& ram : models->rams()) {
             if (!ram->generated) continue;
+            if (sign_box(*ram)) panel = true;
             const std::string_view name = ram->info_name;
             if (name.starts_with("i_bosshp"))
                 zones.report(HudZone::boss, ram->node ? boss_bar_box(frame, ram->node->matrix(3, 0), ram->node->matrix(3, 1)) : boss_bar_box(frame));

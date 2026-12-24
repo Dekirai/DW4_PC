@@ -6,8 +6,8 @@
 // fingerprint and the state at the end are the same.
 // On the way: what the charge bar and the weapon window say about the play
 // (a real charge, accepted and refused presses, an attack, a quick panel, a
-// window, another machine's player). Argument 2 names one section (field,
-// refused, lobby).
+// window, a keeper's sign, another machine's player). Argument 2 names one
+// section (field, refused, lobby, sign).
 #include "comfort_rig.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "hud_charge_bar.hpp"
@@ -21,8 +21,11 @@
 #include "team_arrows.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace comfort;
@@ -309,6 +312,94 @@ void lobby(const std::filesystem::path& data) {
     same_without(rig, data, "observe_lobby_plain", "lobby");
 }
 
+// With two players each has his keeper's sign over the panel, in the weapon
+// window's place: the window stays away while it stands and comes again after it.
+void sign(const std::filesystem::path& data) {
+    if (!travel::offered()) return;
+    const auto point = [](travel::Part part, std::string_view name) {
+        for (const auto& place : travel::places())
+            if (place.part == part && std::string_view(place.name).starts_with(name)) return travel::kFirstPoint + place.id;
+        return -1;
+    };
+    const HudFrame frame{{0, 0, 1280, 720}, {160, 0, 1120, 720}};
+    const auto panels = [&](Rig& rig) {
+        HudZones zones;
+        zones.begin();
+        report_game_zones(zones, *rig.engine, frame, false);
+        const auto box = zones.box(HudZone::status);
+        return box ? box->height() / frame.wide.height() : 0.0f;
+    };
+    const auto is = [](float a, float c) { return std::fabs(a - c) < 1e-4f; };
+    {
+        Rig rig(data, "observe_sign", 2);
+        rig.keep_prints = true;
+        rig.engine->flags()[4] = rig.engine->flags()[501] = rig.engine->flags()[502] = 1;
+        Overlay overlay(rig);
+        const auto stands = [&](int slot) { return sign_box_stands(*rig.engine, slot); };
+        const auto walk = [&](float y) {
+            auto pads = rig.pads();
+            pads[0].left = pads[1].left = {0, y};
+            rig.step(pads);
+        };
+        // Presses once; how many switches the game told, and in how many pictures a window stood.
+        const auto press = [&](int slot, std::uint32_t button, int steps) {
+            std::pair<int, int> out;
+            for (int i = 0; i < steps; ++i) {
+                rig.step(i < 3 ? button : 0u, false, slot);
+                out.first += int(switches(rig).size());
+                out.second += overlay.weapon.open() || !overlay.windows.empty();
+            }
+            return out;
+        };
+        if (!check(rig.enter("stagml13", 0), "sign: the Shop Area")) return;
+        check(!stands(0) && !stands(1) && is(panels(rig), kPanelZone), "sign: none at the entrance");
+        check(press(0, b::right, 5).first == 1 && overlay.weapon.open(0), "sign: before the first one the window opens");
+        const int shop = point(travel::Part::shops, "Weapon Shop");
+        if (!check(shop > 0 && rig.enter("stagml13", shop), "sign: the Weapon Shop")) return;
+        rig.idle(90);
+        if (!check(stands(0) && stands(1) && !stands(2) && !stands(3) && !stands(4), "sign: both players have one")) return;
+        check(is(panels(rig), kOpenPanelZone), "sign: the panels reach as high as with an open window");
+        for (int slot = 0; slot < 2; ++slot) {
+            const std::string who = "sign: player " + std::to_string(slot + 1);
+            const auto before = hand_of(weapon_cells(*rig.engine, slot));
+            const auto [told, shown] = press(slot, slot ? b::left : b::right, 40);
+            check(told == 1 && hand_of(weapon_cells(*rig.engine, slot)) != before, who + " switches as always");
+            check(shown == 0 && stands(slot), who + ": no window over it (" + std::to_string(shown) + " pictures)");
+        }
+        // Off the sign: the window opens, and on the way back it goes with the sign's first picture.
+        for (int i = 0; i < 180 && (stands(0) || stands(1)); ++i) walk(-1);
+        if (!check(!stands(0) && !stands(1) && is(panels(rig), kPanelZone), "sign: both walked off")) return;
+        press(0, b::right, 5);
+        check(overlay.weapon.open(0) && !overlay.windows.empty(), "sign: after it the window opens again");
+        int with = 0;
+        for (int i = 0; i < 80 && !stands(0); ++i) {
+            walk(1);
+            with += overlay.weapon.open(0);
+        }
+        check(with > 0 && stands(0) && !overlay.weapon.open(0) && overlay.windows.empty(), "sign: back on it, the open window goes (" + std::to_string(with) + " pictures before)");
+        rig.idle(60);
+        check(overlay.unplaced == 0, "sign: every window found its panel");
+        same_without(rig, data, "observe_sign_plain", "sign");
+    }
+    // The two other parts have the same boxes.
+    for (const auto& [part, stage, name] : {std::tuple(travel::Part::terminal, "stagml11", "Call Keeper"), std::tuple(travel::Part::central, "stagml12", "Bank Keeper")}) {
+        Rig rig(data, "observe_sign", 2);
+        rig.engine->flags()[4] = rig.engine->flags()[501] = rig.engine->flags()[502] = 1;
+        const int at = point(part, name);
+        if (!check(at > 0 && rig.enter(stage, at), std::string("sign: the ") + name)) continue;
+        rig.idle(90);
+        check(sign_box_stands(*rig.engine, 0) && sign_box_stands(*rig.engine, 1), std::string("sign: the ") + name + " has one for both");
+    }
+    // A lone player's sign is the strip beside the panel: the window stays.
+    Rig rig(data, "observe_sign");
+    rig.engine->flags()[4] = rig.engine->flags()[501] = rig.engine->flags()[502] = 1;
+    Overlay overlay(rig);
+    if (!check(rig.enter("stagml13", point(travel::Part::shops, "Weapon Shop")), "sign: the Weapon Shop alone")) return;
+    rig.idle(90);
+    rig.press(b::right, 5);
+    check(!sign_box_stands(*rig.engine, 0) && is(panels(rig), kPanelZone) && overlay.weapon.open(0) && !overlay.windows.empty(), "sign: a lone player has his window there");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -322,6 +413,7 @@ int main(int argc, char** argv) {
         if (only.empty() || only == "field") field(data);
         if (only.empty() || only == "refused") refused(data);
         if (only.empty() || only == "lobby") lobby(data);
+        if (only.empty() || only == "sign") sign(data);
     } catch (const std::exception& e) {
         check(false, std::string("stopped: ") + e.what());
     }

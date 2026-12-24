@@ -684,8 +684,10 @@ switch on. ctest `comfort_*` holds the rules.
   guest whom the level sync lowers (the status window shows the lowered level).
   `DW4_TRACE_PROMPTS=1` prints the lines that got icons.
 - **Weapon window** (`hud_weapon_window.hpp`, `DW4_WEAPON_WINDOW=1`): opened by
-  the observe-only port event `weapon_switched`. The cells are read once per
-  press. `weapon_element` repeats the element rule of `recalc_player`
+  the observe-only port event `weapon_switched`. It gives way to everything that
+  takes its place over the panel (`weapon_window_blocked`): with two or more
+  players also to a keeper's sign (`i_stpnl06`, `sign_box_stands`). The cells are
+  read once per press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
 **Lobby fast travel** (`dw4/engine/lobby_travel.hpp`, the window
@@ -716,8 +718,9 @@ button in the pad log around a loaded state.
 That the pictures only look: ctest `comfort_observe` (with `DW4_TEST_DATA`)
 plays once with all of them and once without and compares every step's
 fingerprint, `tools/menu/comfort.sh BUILD OUTDIR` does the same with the game
-itself in a dungeon and in the lobby's windows and keeps pictures of both, and
-the online scenario CF1 has them on one machine only.
+itself in a dungeon, in the lobby's windows and with two players on a keeper's
+sign, and keeps pictures of both, and the online scenario CF1 has them on one
+machine only.
 
 ### 3D weapon preview (0.3.1)
 
