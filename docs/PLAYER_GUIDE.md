@@ -321,11 +321,14 @@ leaves the room and closes with a message. In single player, what you did
 since your last save is lost.
 
 Some drivers close the program before it can do any of this. The next start
-then says "The last run did not end normally." After two such runs the game
-asks whether to start with safer graphics: a window, VSync, 60 pictures per
-second, no anti-aliasing, no smooth motion and the Original graphics. Nothing
-else changes, and you can set each of them back in F1. Enter or Esc starts the
-game as before. (Ending the game in the Task Manager counts as such a run too.)
+then says "The last run did not end normally."
+
+The game counts these resets and such ends together. After two in a row, also
+within one run, the next start asks whether to start with safer graphics: a
+window, VSync, 60 pictures per second, no anti-aliasing, no smooth motion and
+the Original graphics. Nothing else changes, and you can set each of them back
+in F1. Enter or Esc starts the game as before. A run without either starts the
+count again. (Ending the game in the Task Manager counts as such an end too.)
 
 The game cannot tell why a driver was reset: the driver's version, heat, an
 overclocked or failing card, or another program can be the reason. When it
@@ -1342,9 +1345,9 @@ local co-op have no such rule.
   techniques, items and X-Data boosts are not touched and are what is saved.
   EXP, skill gains, quests and achievements count for your own level as always,
   and what you pick up is yours. HP and MP keep their share: 60% stays 60%.
-- **How good finds are and how many Bits a pickup gives** follows the level
-  player 1 plays at. Alone on a floor you are player 1, so there it is your
-  lowered level.
+- **How good finds are and how many Bits a pickup gives** follow the level that
+  player 1 of the stage plays at, for everybody there. Alone on a floor you are
+  player 1, so there it is your lowered level.
 - **Where you see it.** The arrival text names the level you play at ("You play
   at level 33 here. Your own level 300 and your items stay yours."). The HUD
   shows that level and "Own LV: 300" under it, name tags show "Lv 33 (300)", and
@@ -1392,8 +1395,8 @@ and returns to the title.
 
 **Pausing alone.** If you are the only player in your online instance, open
 the status window with **START** to pause the action as you would offline.
-Players joining your instance wait until you close the window. F1 and chat
-leave the game running.
+When another player joins your instance, the window closes by itself and a
+notice tells you. F1 and chat leave the game running.
 
 **Menus in a group.** In fields and dungeons with other players, START,
 NPC talks and map recorders open on your own screen. Only you hear the menu

@@ -1,0 +1,5 @@
+# Onto a mat and off it again.
+campaign until stage=stagml11,control
+mat matb01 no until flag:505=1
+idle until onme:matb01
+goto 20 40 6 until offme:matb01 fail stagechange

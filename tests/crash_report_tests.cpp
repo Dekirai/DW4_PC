@@ -138,7 +138,7 @@ void foreign_names(const std::filesystem::path& dir) {
 
 #ifdef _WIN32
 // The mark of a run (RunMark): left behind, a normal end, a second game of
-// the same folder, the count of troubled runs and its new start.
+// the same folder, the count of troubles and its new start.
 void run_marks(const std::filesystem::path& dir) {
     const auto file = dir / "running.txt";
     {
@@ -200,6 +200,22 @@ void run_marks(const std::filesystem::path& dir) {
         check(!mark.left() && mark.trouble() == 2, "two runs with a reset");
     }
     check(!std::filesystem::exists(file), "a quiet run ends the row");
+    // Two resets in one run (the second one soon after ends the game): the
+    // next start already asks.
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        mark.graphics("Card");
+        mark.note_reset();
+        mark.note_reset();
+    }
+    check(read_all(file) == "reset\n2\nCard\n", "each reset of a run counts: " + read_all(file));
+    {
+        RunMark mark;
+        mark.begin(dir, false);
+        check(!mark.left() && mark.trouble() == 2, "two resets in one run are two");
+    }
+    check(!std::filesystem::exists(file), "a quiet run ends this row, too");
     // A reset the game went on after, and later in the same run the driver
     // ended it: a noted reset and a run without an end.
     touch(file, "running\n1\nCard\n");

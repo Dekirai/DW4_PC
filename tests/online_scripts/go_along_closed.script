@@ -1,0 +1,4 @@
+# An offer shut on this side, and a request for one that has closed.
+campaign until stage=stagml11,control
+closeoffer until frames>=60
+goalong closed until go=none,frames>=120 fail frames>=900,stagechange

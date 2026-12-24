@@ -1,0 +1,8 @@
+# Following the party's leader into another stage.
+campaign until stage=stagml11,control
+idle until follow=offer fail frames>=1800
+party follow
+idle until follow=none or stage=stag0101,control
+party join bob
+idle until follow=waiting or follow=joining
+party cancelfollow

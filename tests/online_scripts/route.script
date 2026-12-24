@@ -1,0 +1,6 @@
+# Way points one after the other, then a place with its own reach.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+route 447,2 442,-3 432,-12 425,-15 416,-19 403,-20
+goto -188 -70 3 until frames>=240 fail stagechange
+goto -25 -45

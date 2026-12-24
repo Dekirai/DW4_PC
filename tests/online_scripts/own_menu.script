@@ -1,0 +1,6 @@
+# The own status window in a field: open, its pages, shut.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+menu until menu=1,menus=1
+browse until frames>=420 fail stagechange,menu=0
+menu close until menu=0 fail stagechange,frames>=1800

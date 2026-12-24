@@ -1,0 +1,7 @@
+# F1's Loading row and presets, on every difficulty.
+campaign until stage=stagml11,control
+f1 loading fast
+f1 preset modernized
+idle until difficulty<=2
+f1 loading original
+f1 preset original

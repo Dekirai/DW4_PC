@@ -1,7 +1,8 @@
 // The online test driver's script language (src/game/online_script.hpp): steps,
 // "until" groups joined by "or", "fail" conditions, log lines, unknown names;
-// and every scenario script of tools/online_test loads (its actions and
-// conditions are known to the driver).
+// and that every script of the folders given as arguments loads (its actions
+// and conditions are known to the driver): tests/online_scripts, the folder
+// of the online server's test scenarios.
 #include "online_script.hpp"
 
 #include <filesystem>
@@ -147,31 +148,36 @@ void type_keys() {
     check(OnlineScript::type_frames("") == 1 + e && OnlineScript::type_key("", 1 + e).enter, "an empty line: the key and Enter");
 }
 
-void scenario_scripts() {
-    const std::filesystem::path root = std::filesystem::path(DW4_SOURCE_DIR) / "tools" / "online_test" / "scenarios";
+// The scripts of a folder: right in it, or one folder for each scenario with
+// its scenario.json and expected.txt.
+void folder_scripts(const std::filesystem::path& root) {
     int scripts = 0;
-    for (const auto& dir : std::filesystem::directory_iterator(root)) {
-        if (!dir.is_directory()) continue;
-        check(std::filesystem::exists(dir.path() / "scenario.json"), dir.path().string() + " has a scenario.json");
-        check(std::filesystem::exists(dir.path() / "expected.txt"), dir.path().string() + " has an expected.txt");
-        for (const auto& file : std::filesystem::directory_iterator(dir.path())) {
-            if (file.path().extension() != ".script") continue;
-            OnlineScript script;
-            std::string error;
-            check(script.load(file.path(), error), "scenario script " + file.path().string() + ": " + error);
-            ++scripts;
-        }
+    const auto load = [&](const std::filesystem::path& file) {
+        if (file.extension() != ".script") return;
+        OnlineScript script;
+        std::string error;
+        const bool loaded = script.load(file, error);  // (before the text below is put together)
+        check(loaded, "script " + file.string() + ": " + error);
+        ++scripts;
+    };
+    for (const auto& entry : std::filesystem::directory_iterator(root)) {
+        load(entry.path());
+        if (!entry.is_directory()) continue;
+        check(std::filesystem::exists(entry.path() / "scenario.json"), entry.path().string() + " has a scenario.json");
+        check(std::filesystem::exists(entry.path() / "expected.txt"), entry.path().string() + " has an expected.txt");
+        for (const auto& file : std::filesystem::directory_iterator(entry.path())) load(file.path());
     }
-    check(scripts >= 20, "the scenario scripts were found (" + std::to_string(scripts) + ")");
+    check(scripts >= 20, "the scripts of " + root.string() + " were found (" + std::to_string(scripts) + ")");
+    std::cout << scripts << " scripts of " << root.string() << '\n';
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         parse_steps();
         unknown_names();
         type_keys();
-        scenario_scripts();
+        for (int i = 1; i < argc; ++i) folder_scripts(argv[i]);
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
         return 1;

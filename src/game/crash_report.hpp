@@ -78,8 +78,8 @@ void test_crash_at(int frame);
 // while the game runs and removed at its normal end. A run that was killed,
 // or that went with the graphics driver (it ends the program without an
 // exception, so the handler above writes no report), leaves it, and the next
-// start says so. It also counts the troubled runs in a row: those left ones
-// and those the driver was reset in (gl_reset.hpp).
+// start says so. It also counts the troubles in a row: each run left like that
+// and each reset of the driver (gl_reset.hpp), so one run can bring two.
 class RunMark {
 public:
     RunMark() = default;
@@ -93,7 +93,7 @@ public:
     // The graphics line of a last run that did not end normally (maybe
     // empty); nullopt when it did.
     const std::optional<std::string>& left() const { return left_; }
-    // The troubled runs in a row before this one; forget_trouble starts the count again.
+    // The troubles in a row before this run; forget_trouble starts the count again.
     int trouble() const { return trouble_; }
     void forget_trouble();
     void graphics(std::string_view line); // this run's graphics line

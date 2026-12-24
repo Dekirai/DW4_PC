@@ -1,0 +1,6 @@
+# The shared window of a hub stage: START opens it, B shuts it.
+campaign until stage=stagml11,control
+press START
+idle until window=1 fail frames>=600
+press B
+idle until window=0

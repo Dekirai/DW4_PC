@@ -71,11 +71,7 @@ void settings() {
         block.fast = 0;
         check(from_wire(block) == s, "a block that says otherwise is the same settings");
     }
-    check(settings_hash_text(s, 44, 123) == "DW4R2-settings/1;protocol=44;data=123;difficulty=1;camera=1;light=0;rand=4242,1,1,2;fast=1",
-          "settings hash text (the relay's RoomSettings.Canonical)");
-    // Golden values shared with the server's RoomSettings tests (one hash on both sides).
-    check(settings_hash(s, 44, 123) == 0x54c0f0b064c906baull, "settings hash");
-    check(settings_hash(RoomSettings{}, 44, 123) == 0x3832f080ddfb92e7ull, "default settings hash (light mode 1 as the server's default)");
+    // (The hash's golden text and values, one on both sides: data/online/wire.json's "settingsHash", online_wire.)
     RoomSettings off = s;
     off.rand_enemies = off.rand_zones = 0;
     off.rand_drops = false; // a seed without modes is no randomizer

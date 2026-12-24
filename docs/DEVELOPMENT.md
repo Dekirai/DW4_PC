@@ -18,6 +18,7 @@ test-run switches and the online server. Players find their guide in
 - [Feature notes and test switches](#feature-notes-and-test-switches)
 - [Online development](#online-development)
 - [Online server (DW4Online)](#online-server-dw4online)
+- [The contract with the server](#the-contract-with-the-server)
 - [Release builds and the server pins](#release-builds-and-the-server-pins)
 - [Release packages](#release-packages)
 - [Further documentation](#further-documentation)
@@ -237,6 +238,12 @@ The native source port is the active local validation scope:
 - **CTest** (run by `build.ps1`): asset-free tests of the core formats, the
   engine pieces, settings, saves, online code and tools; the tests that need
   game data take it from `DW4_TEST_DATA` and are skipped without it.
+  `online_script` loads the scripts of `tests/online_scripts`, which together
+  use every word of the online test driver (`src/game/online_script.hpp`): a
+  new action or condition needs a line there, and
+  `tests/test_online_scripts.py` names the words without one.
+  `-DDW4_ONLINE_SCENARIOS=DIR` adds a folder of scenarios (default:
+  `tools/online_test/scenarios`).
 - **Python tests** (not in CTest): `python tests/cli_tests.py
   <dw4_inspect.exe>`, `python tests/catalog_cli_tests.py <dw4_catalog.exe>`,
   `python tests/test_verify_game.py`, `python -I tests/test_ps2_pal_import.py`
@@ -1247,6 +1254,45 @@ kit for a Windows server (Windows service, TLS, backups, updates) and the API
 are described in [server/DW4Online/README.md](../server/DW4Online/README.md)
 and [server/DW4Online/deploy/DEPLOY.md](../server/DW4Online/deploy/DEPLOY.md).
 
+## The contract with the server
+
+What the game and its server must agree on is in `data/online`, and the game
+has the originals. `data/online/contract.sha256` is the manifest: every shared
+file with its SHA-256; the first 12 digits of its own SHA-256 are the
+contract's id. The server's side works on the same bytes. Not shared:
+`session_values.txt` (the game's own) and `stage_graph.json` (the server's own).
+
+- `wire.json`: `kOnlineProtocol` and the lowest protocol the relay admits, the
+  message types, limits, reserved user names, the settings hash and the golden
+  bytes of every message. ctest `online_wire` holds the game's code to it, the
+  server's `WireGoldenTests` the relay's; a vector only one side knows fails.
+- `achievements.json`, `areas.json`, `chat_charset.txt`, `record_golden.json`,
+  `spawn_monsters.txt`, `staff_golden.txt`, `story_golden.json` and
+  `story_sets.json`: tables and golden vectors, each with a test on both sides
+  (`staff_golden.txt`: ctest `staff_golden`, with the game data).
+
+After a change on purpose, in this order:
+
+```bat
+rem 1. The changed file: for wire.json (its "minimum" and "refused" by hand),
+build\Release\dw4_online_wire_tests.exe --write data\online\wire.json
+rem    for the achievements,
+build\Release\dw4_achievements_tests.exe --export data\online\achievements.json
+rem    for the staff tools' effects on a character (GAME: the extracted disc).
+build\Release\dw4_staff_golden_tests.exe --write GAME
+rem 2. The manifest.
+cmake -DWRITE=1 -P tests/contract_check.cmake
+rem 3. The server's side, until its tests are green again.
+```
+
+ctest `contract` is red while a file is not the one the manifest names.
+`contract_peer` compares the manifest with the server's checkout that
+`DW4_SERVER_DIR` names and is skipped without it; with `DW4_CONTRACT_STRICT=1`
+(a release) a missing or different one is an error. The server's `ContractTests`
+do the same the other way round with `DW4_GAME_DIR`. The files have LF line ends
+in every checkout (`.gitattributes`). After a merge conflict in `wire.json` or
+the manifest take either side and write both anew.
+
 ## Release builds and the server pins
 
 Player builds connect only to the project's server and take its certificate
@@ -1278,9 +1324,9 @@ make no PDB; a build with one (RelWithDebInfo) names the PDB's absolute path.
 
 The game's release zip is `DW4_PC-<version>-windows-x64.zip`; the release
 number follows the server's (`server/DW4Online/Directory.Build.props`: 0.2.1,
-the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7, 0.2.8, 0.2.9, 0.2.10), the game's own version
+the unpublished 0.2.2, 0.2.3, 0.2.4, 0.2.5, 0.2.6, 0.2.7, 0.2.8, 0.2.9, 0.2.10, 0.3.0), the game's own version
 stays the CMake project version (0.46.0, 0.47.0, 0.48.0, 0.49.0, 0.50.0, 0.51.0,
-0.51.1, 0.52.0, 0.53.0, 0.54.0).
+0.51.1, 0.52.0, 0.53.0, 0.54.0, 0.55.0).
 `cmake --install` produces exactly its layout:
 
 | Path | From |

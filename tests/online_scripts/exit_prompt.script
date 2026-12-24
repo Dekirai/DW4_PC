@@ -1,0 +1,6 @@
+# The exit prompt: refused once, then answered when both members stand on the mat.
+campaign until stage=stagml11,control
+explore mate00 yes until stage=stag0101,control
+mat matz00 no until answered>=1 or prompt=0,frames>=600
+idle until asking=-1
+mat matz00 yes 2 until onmat:matz00>=2,asked or stage=stag0202 fail epoch>=1700001100

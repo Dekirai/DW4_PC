@@ -3,8 +3,8 @@
 docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"; the release run writes the day of the
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
-never the previous one, and a run without the last published release's manifest.json fails; the server's
-Play:MinimumClientVersion from it and the changelog's line about the server package; its SHA256SUMS.txt on made-up
+never the previous one, and a run without the last published release's manifest.json, or whose versionCode is not above
+that one's, fails; the server's Play:MinimumClientVersion from it and the changelog's line about the server package; its SHA256SUMS.txt on made-up
 packages: the players' downloads only, every line checkable beside them; and its refusal of a server-only release's
 number by the notes' second line. Runs Windows PowerShell (skipped without it).
 """
@@ -113,12 +113,13 @@ class ReleaseNotesTest(unittest.TestCase):
         return lines
 
     def pick_previous(self, manifests, release, notes=(), previous_manifest=None, test_sign=False, protocol=99, minimum_protocol=99,
-                      test_signed=False):
+                      test_signed=False, version_code=90090900):
         """release.ps1's lines from "$previous = $null" to its "previous release" check on a made-up checkout: a
         dist/release with these (version, online protocol, Play:MinimumClientVersion) manifests (none: no such folder) and
-        docs/changelog with these (release, second line) notes. The run is the game 9.9.9's with this online protocol and
-        a server that admits minimum_protocol. Returns the previous release's version or 'none', the protocol taken as the
-        previous one, the skipped drafts, the failed checks and Play:MinimumClientVersion."""
+        docs/changelog with these (release, second line) notes. The run is the game 9.9.9's with this versionCode (the
+        manifests' is 480000), this online protocol and a server that admits minimum_protocol. Returns the previous
+        release's version or 'none', the protocol taken as the previous one, the skipped drafts, the failed checks and
+        Play:MinimumClientVersion."""
         repo = tempfile.mkdtemp(prefix='repo', dir=self.folder)
         base = os.path.join(repo, 'dist', 'release')
         for version, online, minimum_client in manifests:
@@ -142,7 +143,7 @@ class ReleaseNotesTest(unittest.TestCase):
             "$end = $text.IndexOf([char]10, $text.IndexOf(\"Add-Check 'previous release'\"))",
             "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
             "$repoRoot = '%s'; $releaseBase = '%s'" % (repo.replace("'", "''"), base.replace("'", "''")),
-            "$release = '%s'; $serverVersion = $release; $version = '9.9.9'; $Build = 0" % release,
+            "$release = '%s'; $serverVersion = $release; $version = '9.9.9'; $versionCode = %d; $Build = 0" % (release, version_code),
             "$TestSign = $%s; $SkipServer = $false; $MinimumClientVersion = ''" % ('true' if test_sign else 'false'),
             "$protocol = %d; $minimumProtocol = %d; $PreviousManifest = '%s'" % (protocol, minimum_protocol, chosen.replace("'", "''")),
             '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
@@ -215,6 +216,18 @@ class ReleaseNotesTest(unittest.TestCase):
         for minimum_protocol, wanted in ((57, '0.53.0'), (58, '9.9.9')):
             result = self.pick_previous(previous, '0.2.10', notes, protocol=58, minimum_protocol=minimum_protocol)
             self.assertEqual((result[3], result[4]), ([], wanted))
+
+    def test_the_game_version_must_be_above_the_previous_release(self):
+        # An installed app refuses an APK whose versionCode is not higher: a forgotten VERSION stops the run, a -Build does not.
+        previous, notes = [('0.2.9', 57, '0.53.0')], [('0.2.9', '')]
+        for code, problems in ((480000, 1), (470000, 1), (480001, 0), (490000, 0)):
+            failed = self.pick_previous(previous, '0.2.10', notes, version_code=code)[3]
+            self.assertEqual(len(failed), problems, failed)
+            if problems:
+                self.assertIn('raise VERSION in CMakeLists.txt', failed[0])
+        # (A TEST run builds from any state.)
+        result = self.pick_previous(previous, '0.2.10', notes, version_code=480000, test_sign=True, test_signed=True)
+        self.assertEqual((result[0], result[3]), ('0.2.9', []))
 
     def test_the_last_published_release_by_the_committed_notes(self):
         # 0.2.2 was never published (and 0.2.1 has no notes), 0.2.6.1 was a server-only release, 0.2.10 comes after 0.2.9.
@@ -382,6 +395,16 @@ class ReleaseNotesTest(unittest.TestCase):
             if name.endswith('.txt') and len(lines) > 1 and lines[1].startswith('SERVER ONLY: '):
                 marked.append(name[:-4])
         self.assertEqual(sorted(marked), sorted(rows))
+
+    def test_the_release_number_is_the_same_in_both_places(self):
+        # The game's update check reads DW4_PC_RELEASE, the packages take the server's version: a version step raises both.
+        # (A server-only release has a fourth part of its own.)
+        with open(os.path.join(ROOT, 'CMakeLists.txt'), encoding='utf-8') as f:
+            game = re.search(r'^set\(DW4_PC_RELEASE "([0-9]+\.[0-9]+\.[0-9]+)"\)', f.read(), re.M)
+        self.assertIsNotNone(game)
+        with open(os.path.join(ROOT, 'server', 'DW4Online', 'Directory.Build.props'), encoding='utf-8') as f:
+            server = re.search(r'<Version>([0-9.]+)</Version>', f.read())
+        self.assertEqual(game.group(1), '.'.join(server.group(1).split('.')[:3]))
 
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')

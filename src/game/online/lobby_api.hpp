@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -134,6 +135,8 @@ std::optional<RoomView> parse_room_view(const HttpResponse& response);
 // not the user name; room names 1-32; room passwords empty or 4-64. Empty
 // text: fine.
 std::string check_user_name(const std::string& user);
+// The names nobody can register, as the server has them (data/online/wire.json).
+const std::set<std::string>& reserved_user_names();
 std::string check_password(const std::string& password, const std::string& user);
 std::string check_room_name(const std::string& name);
 std::string check_room_password(const std::string& password);

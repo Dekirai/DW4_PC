@@ -10,8 +10,10 @@
 # __FILE__ changes; no code does.
 #
 # The prefixes: the project's source and binary folders, FETCHCONTENT_BASE_DIR
-# when set, and the parent folder of every FETCHCONTENT_SOURCE_DIR_<NAME> (a
-# dependency's sources taken from elsewhere keep their folder's name).
+# (its default at a new build folder's first configure, which has no cache entry
+# yet: else the second one would change every compile line), and the parent
+# folder of every FETCHCONTENT_SOURCE_DIR_<NAME> (a dependency's sources taken
+# from elsewhere keep their folder's name).
 # MSVC: /d1trimfile:<prefix>/ (cuts the prefix; case and slash insensitive;
 # the first matching one applies, so the longest goes first; the trailing
 # forward slash keeps a quoted path from ending in \"). GCC / Clang:
@@ -21,6 +23,8 @@ function(dw4_trim_build_paths)
   set(prefixes "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}")
   if(DEFINED CACHE{FETCHCONTENT_BASE_DIR} AND NOT "$CACHE{FETCHCONTENT_BASE_DIR}" STREQUAL "")
     list(APPEND prefixes "$CACHE{FETCHCONTENT_BASE_DIR}")
+  else()
+    list(APPEND prefixes "${CMAKE_BINARY_DIR}/_deps")
   endif()
   get_cmake_property(cached CACHE_VARIABLES)
   foreach(var IN LISTS cached)

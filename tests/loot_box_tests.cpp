@@ -766,7 +766,7 @@ void dump(Rig& rig) {
 int main(int argc, char** argv) {
     try {
         const char* env = std::getenv("DW4_TEST_DATA");
-        const std::filesystem::path data = argc > 1 ? argv[1] : env ? env : "";
+        const std::filesystem::path data = argc > 1 && argv[1][0] ? argv[1] : env ? env : "";
         if (data.empty() || !std::filesystem::exists(data)) {
             std::cout << "loot_box: no game data, skipped\n";
             return 0;
