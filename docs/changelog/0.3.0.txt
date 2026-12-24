@@ -71,6 +71,7 @@ The game's own version is 0.55.0. This update is required for online play (proto
   alone in a stage of their own.
 * Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
   stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
+* Fixed: a player who joined a running stage could now and then fall out of step and had to be loaded again.
 * Windows updates no longer get stuck when a backup folder of an earlier update is still there. The old folder
   is kept. If updates have been failing for you in 0.2.9 or 0.2.10, move that folder out of .dw4-update or
   update by hand once.
