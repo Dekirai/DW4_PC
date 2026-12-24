@@ -3,9 +3,9 @@
 wait 3
 expect open
 expect page display
-tap 120 235.6
+tap 120 200.8
 expect page graphics
-tap 120 186
+tap 120 161.2
 expect page display
 tap 400 171.9
 expect setting window.widescreen true

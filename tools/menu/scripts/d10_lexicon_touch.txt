@@ -1,0 +1,31 @@
+# D10: the Digimon Lexicon by touch on the top screen (231 %, DW4_MENU_INPUT=touch, DW4_MENU_PAGE=lexicon,
+# input/lexicon_profile.txt): the order's button, a row, a kind nobody met, Previous / Next, Back.
+wait 3
+expect open
+expect page lexicon
+tap 740 86
+expect log menu: Lexicon > Order: Name
+tap 740 86
+expect log menu: Lexicon > Order: Most defeated
+tap 740 86
+expect log menu: Lexicon > Order: Not found yet
+tap 740 86
+expect log menu: Lexicon > Order: Story
+tap 400 139
+expect page lexicon/kind.01
+waitms 1500
+shot d10_00_entry
+tap 60 32
+expect page lexicon
+# ---- the fifth row (not met): nothing opens
+drag 500 380 500 200 400
+waitms 1500
+wait 3
+shot d10_01_dragged
+tap 60 339
+expect page lexicon
+# ---- the entry's end: Next, then Previous
+tap 100 339
+tap 400 100
+waitms 200
+shot d10_02_after_tap

@@ -1,0 +1,102 @@
+# D9: the Digimon Lexicon by the pad and the keyboard (DW4_MENU_PAGE=lexicon, the made-up profile
+# input/lexicon_profile.txt: six kinds met): the list and its four orders, a kind nobody met stays shut, an entry
+# with the card in the display language, the way through the entries, back to the row of the one shown last.
+expect log + pad Odin Controller thor
+wait 3
+expect open
+expect page lexicon
+expect focus lexicon.kind.01
+expect value lexicon.kind.01 Goburimon
+expect value lexicon.kind.05 ???
+expect value lexicon.kind.34 ???
+wait 60
+shot d9_00_list
+pad a
+expect page lexicon/kind.01
+expect focus lexicon.place.1
+waitms 1500
+shot d9_01_entry
+pad r1
+expect page lexicon/kind.02
+expect focus lexicon.place.3
+waitms 1500
+shot d9_02_next
+pad l1
+pad l1
+expect page lexicon/kind.10
+expect value lexicon.card Tyrannomon
+key pagedown
+expect page lexicon/kind.01
+key pageup
+expect page lexicon/kind.10
+pad b
+expect page lexicon
+expect focus lexicon.kind.10
+wait 30
+shot d9_03_back
+# ---- X: the next order, from its top
+pad x
+expect log menu: Lexicon > Order: Name
+expect focus lexicon.kind.01
+wait 5
+shot d9_04_name
+pad x
+expect log menu: Lexicon > Order: Most defeated
+expect focus lexicon.kind.01
+pad down
+expect focus lexicon.kind.02
+wait 5
+shot d9_05_most
+pad right
+expect page lexicon/kind.02
+pad r1
+expect page lexicon/kind.04
+pad b
+expect focus lexicon.kind.04
+key delete
+expect log menu: Lexicon > Order: Not found yet
+expect focus lexicon.kind.05
+wait 5
+shot d9_06_not_found
+# ---- nobody met it: A and Right do nothing, the row says nothing
+pad a
+pad right
+expect page lexicon
+expect focus lexicon.kind.05
+pad x
+expect log menu: Lexicon > Order: Story
+# ---- unknown rows take the cursor, the list wraps to its end
+pad up
+expect focus lexicon.kind.34
+wait 30
+shot d9_07_end
+# ---- L1 / R1 in the list and in the sidebar are the categories
+pad r1
+expect page online
+pad l1
+expect page lexicon
+pad left
+pad l1
+expect page achievements
+pad r1
+expect page lexicon
+key right
+expect focus lexicon.kind.34
+key home
+expect focus lexicon.kind.01
+key enter
+expect page lexicon/kind.01
+# ---- the last row: the finger's previous and next, by the pad too
+key end
+expect focus lexicon.step
+expect value lexicon.step Previous|Next
+wait 30
+shot d9_08_entry_end
+pad right
+pad a
+expect page lexicon/kind.02
+pad b
+pad b
+pad b
+expect log menu: closed (the menu's B)
+expect closed

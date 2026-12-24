@@ -19,10 +19,13 @@ the PC the console menu shows only in a test run with
 | `src/game/console_nav.hpp/.cpp` | Navigation without ImGui or SDL: focus areas, page stack and memory, button edges / repeat / latch, modals, touch gestures, the capture's clock |
 | `src/game/console_menu.hpp/.cpp` | `ConsoleMenu`: update (once per pass), draw (top screen or the lower screen's panel), modals, touch |
 | `src/game/console_pages.cpp` | One function per category and sub-page; the only place with visibility rules |
+| `src/game/console_builder.hpp` | What the page files share: the builder a page function adds its rows with |
+| `src/game/console_lexicon.cpp` | The Lexicon's pages ("The Lexicon" below); `src/game/f1_lexicon.cpp` is the PC's tab with the same content |
+| `src/game/lexicon_view.hpp/.cpp`, `lexicon_texts.hpp/.cpp` | What both menus say of the Digimon Lexicon, its order, the notices' queue (no ImGui, no engine); the introduction cards from the player's disc |
 | `src/game/lan_page.hpp/.cpp` | The LAN page's model (both menus): the form, the address and port rules, the locks, the question before a running game ends, the requests game_main carries out, each phase's lines ("The LAN page" below) |
 | `src/game/console_glyphs.hpp/.cpp` | The hint bar's button pictures (`console_face`), their own texture cache (`draw_prompt`), `back_toggles_menu` |
 | `src/game/menu_script.hpp/.cpp`, `menu_script_parse.cpp` | The menu script and its virtual SDL gamepad |
-| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp`, `lan_page_tests.cpp` | Unit tests |
+| `tests/menu_ops_tests.cpp`, `console_nav_tests.cpp`, `console_glyph_tests.cpp`, `lan_page_tests.cpp`, `lexicon_view_tests.cpp`, `lexicon_texts_tests.cpp` | Unit tests |
 | `tools/menu/` | The PC checks: `run.sh` (one menu script, the D scripts, a picture), `scripts/` (the menu scripts), `input/` (their stage input), `menu_layout_check.py` (C) |
 
 ## Activation
@@ -40,8 +43,8 @@ pass) and the keys `host_event` buffers (`HostView::console_keys`).
 
 ## Categories
 
-Saves, General, Display, Graphics, Controls, Cheats, Achievements, Online,
-and Developer (only with `DW4_MENU_DEVELOPER=1`). Left out on Android: the
+Saves, General, Display, Graphics, Controls, Cheats, Achievements, Lexicon,
+Online, and Developer (only with `DW4_MENU_DEVELOPER=1`). Left out on Android: the
 PC's window functions (fullscreen, window size), Discord, the keyboard
 bindings, Wii U Pro support, the GameCube adapter, Dump textures, Open
 folder, the F5 / F9 texts, and *Import a GameCube
@@ -58,7 +61,54 @@ menu* shows the PC's F1 menu for one opening.
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), Default controller layout (confirm) |
 | Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
 | Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, one link per category (entries with the date or the progress; hidden ones without their name, those only the online account can unlock dimmed at the end) |
+| Lexicon | The kinds of enemies met: the list with its order, an entry per kind ("The Lexicon" below) |
 | Online | Network indicator; *Ask to follow the party leader* (0.2.10); offline *LAN game ›* (its page, "The LAN page" below); while a LAN game waits or runs (from the page or `--host` / `--join`) the LAN page itself (*Cancel*, *Leave the LAN game* with its question); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
+
+## The Lexicon
+
+Release 0.3.2: the Digimon Lexicon (`lexicon.hpp` has the book and its
+rules) as a category of its own, on the top screen, the lower screen and as
+the PC's F1 tab *Lexicon*. Both menus show `lexicon_view.hpp`'s words.
+
+- **The list** (`lexicon`): "6 of 34 found - 1,064 defeated" with the button
+  *Order: Story* at the right end; X is the button on every row. The four
+  orders (Story, Name, Most defeated, Not found yet) go round, each starts at
+  its top, both menus keep one order while the program runs. A row a kind:
+  the picture, the name, the first place met "and 3 more places", the
+  defeats, a boss's wins. A kind nobody met says "???", its area and "Not
+  found"; it takes the cursor, so the list is as long as it will ever be, and
+  nothing opens there. The gate's reason stands under the head while nothing
+  counts; "N earlier defeats were not counted by kind." at the end.
+- **An entry** (`lexicon/kind.NN`): the turning figure, the name, the type,
+  the description and the attack of the original's introduction card, the
+  defeats, those with a crown (once there was one), a boss's wins, the first
+  meeting; then the places met with their difficulties, and how many are
+  still unknown, never which. Mecha Rogue 04 and 05 are a boss in one place
+  and an ordinary enemy elsewhere: they show both numbers. Eight kinds have
+  no card on the disc and show none.
+- **L1 / R1 in an entry** are the previous and the next found one in the
+  list's order, round its ends (`Page::step`, `NavCore::page_steps`); the
+  sidebar keeps them as the category. B goes back to the list, on the row of
+  the entry shown last. For a finger the entry ends with *Previous* and
+  *Next*.
+- **The card** comes from the player's own disc (`<stage>/separate/
+  usa_pack.igb`), read once a kind on a worker when an entry opens, in the
+  display language through the same catalog as the story's text
+  (`GameTextCatalog::resolve`), as one paragraph: the game breaks its lines
+  for a narrow box.
+- **The pictures** are asked for only while a row shows and only for kinds
+  that were met (`Row::picture`); until one is there the tile shows the
+  name's first letter, for a kind nobody met "?".
+- **The notice** at a first meeting ("Lexicon", "Goburimon", 4 seconds) comes
+  with the other notices, one at a time, off with *Unlock notices*, and never
+  in a boss fight: what was met then waits until the boss fell or another
+  stage loads (`LexiconNotices`).
+
+The layout of an entry follows the list's width: from 480 units everything
+stands beside the figure; narrower (the lower screen) the values go below
+both; under 300 units (an upright phone) the figure stands above all. Where
+the first place would not show below the figure the figure takes the cursor
+first, else the page would open scrolled down.
 
 ## The Online page
 
@@ -179,9 +229,9 @@ and carries out the page's requests (one place for both menus).
 | Right | to the list | value + / cell +; a link opens | - | button right | - | bound |
 | A | to the list | the row's action | choose | answer (250 ms after it opened, after a release) | Done | bound |
 | B | close F1 | up a page; at a root: the sidebar | cancel | cancel | cancel | bound |
-| X | - | a binding's slot cleared | - | - | - | bound |
+| X | - | a binding's slot cleared; the Lexicon's next order | - | - | - | bound |
 | Y held | - | the top screen shows the game instead of the menu (a look at a Graphics / Display change; "{Y} Look" on their value rows) | - | - | - | bound |
-| L1 / R1 | category (wraps) | category (its root, its remembered row) | - | - | - | bound |
+| L1 / R1 | category (wraps) | category (its root, its remembered row); in a Lexicon entry the previous / next one | - | - | - | bound |
 | L2 / R2 | - | a page of rows (menu_buttons=layout) | a page | - | - | bound |
 | Start | close F1 | close F1 | choose | - | Done | bound |
 | Back key | close F1 | close F1 | close F1 | close F1 | the keyboard first, then F1 | the capture only |
@@ -195,7 +245,8 @@ system's key repeat is no press (held arrows repeat as the D-pad does).
 
 The sidebar scrolls to the chosen category (changed by a button, the menu
 opened, a new menu size), with a scroll bar when its entries do not fit (a
-large menu size, a ninth category).
+large menu size, a tenth category). Its entries are 39 to 52 units high: nine
+of them fit the AYN Thor's upper screen (357 units).
 
 Touch: the hint bar keeps its room in touch mode too (its right side
 dimmed), so nothing moves when a tap follows a button; a tap counts when the
@@ -263,6 +314,8 @@ Nothing typed is logged.
 | `DW4_MENU_TRACE=1` | `menu: focus ...`, `menu: scroll <page> <u>` (where the list settled), `menu: touch down` / `up ...`, `menu: game pad after close: ...` |
 | `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar |
 | `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test`; the run must draw (`--screenshot FILE`: a smoke run without it draws nothing and never builds the menu, on Android too); `waitlog MS TEXT` waits for a log line (the LAN page's) |
+| `DW4_PROFILE=FILE` | the made-up profile whose Lexicon the pages show (`tools/menu/input/lexicon_profile.txt`, `lexicon_profile_late.txt`; only read as long as `DW4_ACHIEVEMENTS` is not set) |
+| `DW4_MENU_SECTION=kind.NN` | the PC F1 *Lexicon* tab's entry of that kind (with `DW4_MENU_TAB=Lexicon`) |
 | `DW4_MENU_SECTION=LAN` | the PC F1 Online tab's *LAN game* header open and in view (with `DW4_MENU_TAB=Online`) |
 
 Log lines: `menu: <Category> > <Row> = <Value>`, `menu: <Category> > <Row>:
@@ -308,7 +361,10 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   German pack (with its game.tsv from 0.2.2, published first with 0.2.3: no
   "(pictures only)"; run it
   beside the committed `lang/de` with all three files, `language.ini`,
-  `textures.tsv` and `game.tsv`).
+  `textures.tsv` and `game.tsv`); d9 the Lexicon by the pad and the keyboard
+  (the four orders, a kind nobody met stays shut, an entry, L1 / R1, the way
+  back); d10 the same by touch (the order's button, a row, *Previous* and
+  *Next*); d11 the Lexicon on the lower screen.
 - I1, the GC save import (`tools/menu/scripts/i1_import.txt` with
   `DW4_MENU_IMPORT=FILE`, the synthetic save of `dw4_save_import_page_tests
   --write-sample FILE`; never the picker, which would open a window): the page

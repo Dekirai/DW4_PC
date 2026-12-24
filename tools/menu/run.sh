@@ -1,7 +1,7 @@
 #!/bin/bash
 # The console F1 menu's checks on the PC, hidden (docs/CONSOLE_MENU.md, "Checks"):
 #   run.sh script EXE OUTDIR NAME SCRIPT [ENV=VALUE...]  one menu script run: OUTDIR/NAME.log, its shots in OUTDIR/NAME/
-#   run.sh d EXE OUTDIR [d1 ... d8]                       the D scripts (scripts/), three at a time
+#   run.sh d EXE OUTDIR [d1 ... d11]                      the D scripts (scripts/), three at a time
 #   run.sh picture EXE OUTDIR NAME FRAME [ENV=VALUE...]   one picture at FRAME (C): OUTDIR/NAME.bmp + NAME.log
 # DW4_DATA (required): the game data, the ISO or an extracted folder. Every run: the console style with Android's
 # rules at the Thor's size (231 %, 1920x1080, the Thor's prompts), F1 open, its own fresh card folder, the new game
@@ -37,6 +37,7 @@ picture)
 d)
   exe=$1 out=$2; shift 2
   S=$here/scripts
+  lexicon="DW4_PROFILE=$(win "$here/input/lexicon_profile.txt")" # (a made-up one, only read)
   one() {
     case $1 in
       d1) "$0" script "$exe" "$out" d1 "$S/d1_nav.txt" ;;
@@ -47,10 +48,13 @@ d)
       d6) "$0" script "$exe" "$out" d6 "$S/d6_lower.txt" DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_INPUT=touch DW4_MENU_PAGE=display ;;
       d7) INPUT=$here/input/newgame_soft_reset.txt "$0" script "$exe" "$out" d7 "$S/d7_fixes.txt" DW4_MENU_LAYOUT_LOG=1 ;;
       d8) "$0" script "$exe" "$out" d8 "$S/d8_touch_fixes.txt" DW4_MENU_LAYOUT_LOG=1 DW4_MENU_TRACE=1 DW4_MENU_PAGE=general ;;
+      d9) "$0" script "$exe" "$out" d9 "$S/d9_lexicon.txt" DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
+      d10) "$0" script "$exe" "$out" d10 "$S/d10_lexicon_touch.txt" DW4_MENU_INPUT=touch DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
+      d11) "$0" script "$exe" "$out" d11 "$S/d11_lexicon_lower.txt" DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_PAGE=lexicon DW4_MENU_LAYOUT_LOG=1 "$lexicon" ;;
     esac
   }
   n=0
-  for name in ${*:-d1 d2 d3 d4 d5 d6 d7 d8}; do
+  for name in ${*:-d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11}; do
     one "$name" &
     n=$((n + 1)); [ $((n % 3)) -eq 0 ] && wait
   done

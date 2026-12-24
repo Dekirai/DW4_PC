@@ -1,0 +1,11 @@
+# D11: the Digimon Lexicon on the lower screen's Menu panel (DW4_MENU_LOWER=1, 1240x1080 at 231 %,
+# DW4_MENU_PAGE=lexicon, input/lexicon_profile.txt): the narrow list and entry, by touch and by the pad.
+wait 3
+expect open
+expect page lexicon
+waitms 500
+shot d11_00_list
+pad down
+pad a
+waitms 1500
+shot d11_01_entry

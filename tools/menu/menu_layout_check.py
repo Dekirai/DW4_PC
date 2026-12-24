@@ -3,7 +3,7 @@
   menu_layout_check.py OUTDIR REPORT
 - rows that take a tap at least 48 u high (menu-layout: every row but sections, infos and progress bars is 52 u or more);
 - touch targets: arrows and cells at least 44 u wide, buttons (back, close, confirm, capture, picker entries) at least
-  48 u high, sidebar entries at least 40 u (an entry cut by the sidebar's edge, while it scrolls, is left out);
+  48 u high, sidebar entries at least 39 u (nine of them fit the Thor's upper screen; an entry cut by the sidebar's edge, while it scrolls, is left out);
 - nothing in the touch menu button's square (top screen, 1920 x 1080);
 - the hint bar fits in one line.
 """
@@ -13,7 +13,7 @@ import sys
 
 KIND = {0: "row", 1: "arrow_left", 2: "arrow_right", 3: "cell", 4: "category", 5: "back", 6: "close", 7: "picker_entry",
         8: "picker_outside", 9: "confirm_button", 10: "capture_cancel", 11: "capture_clear", 12: "text_done", 13: "text_cancel", 14: "card",
-        15: "list_area", 16: "sidebar_area"}
+        15: "key", 16: "list_area", 17: "sidebar_area", 18: "row_button"}
 
 
 def touch_rect(width, height, scale):
@@ -68,11 +68,11 @@ def check(path):
         w, h = u(x1 - x0), u(y1 - y0)
         if k in ("arrow_left", "arrow_right", "cell") and w < 44 - 0.5:
             problems.append(f"{k} {w:.0f} u wide")
-        if k in ("back", "close", "confirm_button", "capture_cancel", "capture_clear") and h < 48 - 0.5:
+        if k in ("back", "close", "confirm_button", "capture_cancel", "capture_clear", "row_button") and h < 48 - 0.5:
             problems.append(f"{k} {h:.0f} u high")
         if k == "cell" and h < 48 - 0.5 and h > 20:
             problems.append(f"cell {h:.0f} u high")
-        if k == "category" and 20 < h < 40 - 0.5:
+        if k == "category" and 20 < h < 39 - 0.5:
             problems.append(f"category {h:.0f} u high")
         if rect and k not in ("picker_outside", "card", "row", "list_area", "sidebar_area") and not (x1 <= rect[0] or x0 >= rect[2] or y1 <= rect[1] or y0 >= rect[3]):
             problems.append(f"{k} in the touch button's square ({x0:.0f},{y0:.0f})-({x1:.0f},{y1:.0f})")

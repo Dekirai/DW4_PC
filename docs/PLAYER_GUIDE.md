@@ -39,6 +39,7 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Achievements](#achievements)
+- [Digimon Lexicon](#digimon-lexicon)
 - [Name tags](#name-tags)
 - [Discord Rich Presence](#discord-rich-presence)
 - [Online play](#online-play)
@@ -93,7 +94,7 @@ The game is portable: everything it writes is next to the program.
 | `saves\savedata.dat`, `savedata_b.dat` | The memory cards in slots A and B (`.bak`: the previous version) |
 | `saves\backups\` | Copies of the save made before an import or a cloud download |
 | `saves\states\` | Save states (`state<N>.dw4state`) |
-| `saves\profile.dat` | Achievements |
+| `saves\profile.dat` | Achievements and the Digimon Lexicon |
 | `saves\overflow.dat` (`.bak`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
@@ -129,6 +130,7 @@ online session).
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
 | **Achievements** | The 117 [achievements](#achievements) |
+| **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
 Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
@@ -1039,6 +1041,37 @@ Rules:
   Speed counts the in-game time without stage loads.
 - In local co-op every player of this PC counts; online only this machine's
   player (story achievements count for everyone in the session).
+
+## Digimon Lexicon
+
+The Lexicon fills itself while you play: every kind of enemy you meet gets an
+entry, 34 in all, bosses among them. The F1 menu has it as the tab *Lexicon*,
+the controller menu as a category of its own.
+
+- **The list** shows how many you have found and how many you have defeated.
+  *Order* (X on a controller) sorts it by the story, by name, by your defeats,
+  or shows first what you have not found yet. A kind you never met stays
+  "???" and only says in which area it lives.
+- **An entry** shows the figure, turning, and the original's own words for it:
+  its type, its attack and the description from the card the game shows at a
+  first meeting, in your game language. A few kinds have no such card in the
+  original, so their page has none. Below are your numbers: how many you
+  defeated, how many of those wore a crown, for a boss how often you won, and
+  the day you first met it.
+- **Places.** You see where you have met it and on which difficulty, and how
+  many places are still missing, but not which.
+- On a controller L1 and R1 in an entry go to the previous and the next one
+  you have found.
+- A small notice names a new kind when you meet it, never during a boss
+  fight. It goes with *Unlock notices* in the settings.
+
+What counts: your own defeats, and for a boss every win you were there for.
+Cheats, a save state loaded in the running stage and rebalancing pause it as
+they do the achievements; switching the achievements off does not. Defeats
+from before this version are not lost, but nobody wrote down their kind, so
+they stand as one number at the end of the list. In a run that mixes the
+enemies up (the randomizer) no places are noted. Online your account keeps a
+Lexicon of its own, on every device you play on.
 
 ## Name tags
 
