@@ -6,6 +6,9 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace {
 using namespace dw4::game;
@@ -55,10 +58,487 @@ void texts() {
           "the head of a run that is not whole");
 }
 
-void counting() {
+// ---- Counting
+
+using Kind = dw4::engine::PortEvent::Kind;
+using Event = dw4::engine::PortEvent;
+
+Event hit(int slot, int took, int shown, const char* model = "e_goburi", bool last = false) { return {Kind::damage_dealt, slot, took, shown, model, last}; }
+Event boss(const char* key, bool again = false) { return {Kind::boss_defeated, -1, 0, again ? 1 : 0, key}; }
+Event quest(int number) { return {Kind::quest_done, -1, number, 0, {}}; }
+
+RunMember member(std::uint64_t id, const char* name, bool own = false, bool here = true) {
+    RunMember m;
+    m.present = true;
+    m.id = id;
+    m.name = name;
+    m.own = own;
+    m.here = here;
+    return m;
+}
+
+// The game as the tracker sees it: one player alone on Normal.
+struct Game {
     RunTracker tracker;
     RunStep step;
-    check(!tracker.observe(step, {}) && tracker.results().empty() && !tracker.find(1), "nothing happened yet");
+    std::vector<RunResult> results;
+
+    Game() {
+        step.live = true;
+        step.clean = true;
+        step.members[0] = member(1, "Kim", true);
+    }
+    // A stage loads (some steps without a picture) and plays its first live step.
+    void enter(const char* stage, bool clean = true) {
+        step.stage = stage;
+        ++step.visit;
+        step.clean = clean;
+        step.live = false;
+        for (int i = 0; i < 40; ++i) one({});
+        step.live = true;
+        one({});
+    }
+    void one(std::vector<Event> events) {
+        ++step.tick;
+        if (auto result = tracker.observe(step, events)) results.push_back(*result);
+    }
+    void play(int steps) {
+        for (int i = 0; i < steps; ++i) one({});
+    }
+    // The only result until now; it is taken.
+    RunResult take(const std::string& what) {
+        check(results.size() == 1, what + ": one result, there are " + std::to_string(results.size()));
+        auto result = results.front();
+        results.clear();
+        check(!result.rows.empty() && tracker.find(result.serial) && tracker.results().front().serial == result.serial, what + ": kept");
+        return result;
+    }
+    void none(const std::string& what) { check(results.empty(), what + ": no result"); }
+};
+std::int64_t time_of(std::int64_t steps) { return steps * 1001 / 60; }
+
+void one_dungeon() {
+    RunTracker empty;
+    check(!empty.observe(RunStep{}, {}) && empty.results().empty() && !empty.find(1), "nothing happened yet");
+
+    Game game;
+    game.enter("dng101b1");
+    game.play(599);
+    game.one({hit(0, 30, 30), hit(0, 12, 45, "e_goburi", true)});
+    game.enter("dng101b2", false);
+    game.one({hit(0, 80, 80, "e_blosso")});
+    game.one({hit(0, 20, 99, "e_blosso", true), hit(0, 0, 99, "e_blosso")}); // (the second one meets a boss that falls)
+    game.play(60);
+    game.one({hit(0, 5, 5, "e_nume", true)}); // after the boss: no more part of the run
+    game.play(60);
+    game.none("before the death script");
+    game.one({boss("blosso")});
+    const auto result = game.take("Humid Cave");
+    check(result.serial == 1 && result.dungeon == "dng101" && result.title == "Humid Cave" && result.difficulty == 0 && result.members == 1, "whose run");
+    check(result.start == RunStart::from_start && result.moment == RunMoment::cheer, "a whole run, shown with the cheer");
+    check(result.milliseconds == time_of(601 + 3), "live steps until the last blow, no loading: " + std::to_string(result.milliseconds));
+    const auto& only = result.rows.at(0);
+    check(result.rows.size() == 1 && only.name == "Kim" && only.slot == 0 && only.own && only.counted, "one row");
+    check(only.damage == 142 && only.defeated == 2 && only.best_hit == 99, "damage is what was taken, the best hit what was shown");
+    game.one({boss("blosso", true)});
+    game.none("the flag set once more");
+    game.play(600);
+    game.enter("dng101b1", false);
+    game.enter("dng101b2", false);
+    game.play(100);
+    game.none("walking back through a dungeon that is over");
+
+    // Again: the way through the town with fresh flags is a new visit.
+    game.enter("stagML11");
+    game.play(300);
+    game.step.difficulty = 2;
+    game.enter("dng101b1");
+    game.play(9);
+    game.enter("dng101b2", false);
+    game.one({hit(0, 100, 100, "e_blosso", true), boss("blosso")});
+    const auto again = game.take("again");
+    check(again.serial == 2 && again.start == RunStart::from_start && again.milliseconds == time_of(12) && again.difficulty == 2 &&
+              again.rows.at(0).damage == 100,
+          "a new run counts from nothing");
+}
+
+void starts() {
+    const auto finish = [](Game& game) {
+        game.one({hit(0, 1, 1, "e_mammos", true), boss("mammos")});
+        return game.take("Cliff Dungeon");
+    };
+    { // Its flags stand: an old visit goes on.
+        Game game;
+        game.enter("dng102b1", false);
+        check(finish(game).start == RunStart::not_from_start, "started in the middle");
+    }
+    { // A later floor first.
+        Game game;
+        game.enter("dng102b2");
+        check(finish(game).start == RunStart::not_from_start, "a later floor is no start");
+    }
+    { // A joiner on the first floor of an old visit, and of a fresh one.
+        for (const bool clean : {false, true}) {
+            Game game;
+            game.step.late = true;
+            game.enter("dng102b1", clean);
+            check(finish(game).start == RunStart::since_joined, "a joiner on the first floor");
+        }
+    }
+    { // A save state: another visit; the run before it is gone.
+        Game game;
+        game.enter("dng102b1");
+        game.one({hit(0, 500, 500)});
+        game.step.state_loaded = true;
+        game.enter("dng102b1");
+        auto result = finish(game);
+        check(result.start == RunStart::not_from_start && result.rows.at(0).damage == 1, "a loaded state is no start, and nothing of before counts");
+        // Loaded in the field, the next dungeon is entered as ever.
+        game.enter("stag0104");
+        game.step.state_loaded = false;
+        game.enter("dng102b1");
+        check(finish(game).start == RunStart::from_start, "a dungeon entered after a state");
+        // ... and a run the state leaves behind does not go on.
+        game.enter("stag0104");
+        game.enter("dng102b1");
+        game.one({hit(0, 500, 500)});
+        game.enter("stag0104");
+        game.step.state_loaded = true;
+        game.enter("stag0104");
+        game.step.state_loaded = false;
+        game.enter("dng102b1", false);
+        result = finish(game);
+        check(result.start == RunStart::not_from_start && result.rows.at(0).damage == 1, "a state loaded in the field ends the run");
+    }
+}
+
+void visits() {
+    Game game;
+    // The town in between (disks bought, or everyone was down): the same visit, its time stands still.
+    game.enter("dng205b1");
+    game.one({hit(0, 40, 40)});
+    game.play(98);
+    game.enter("stagML11", false);
+    game.play(5000);
+    game.enter("stag0204", false);
+    game.one({hit(0, 9999, 9999), boss("skulgrey")}); // (a boss of the field ends no dungeon)
+    game.enter("dng205b1", false);
+    game.play(99);
+    game.enter("dng205b2", false);
+    game.enter("dng205b3", false);
+    game.one({hit(0, 60, 60, "e_anomalo", true), boss("anomalo")});
+    auto result = game.take("Ancient Ruins");
+    check(result.start == RunStart::from_start && result.milliseconds == time_of(203) && result.rows.at(0).damage == 100, "interrupted: one run");
+
+    // Another dungeon ends it, the title too.
+    game.enter("dng101b1");
+    game.one({hit(0, 700, 700)});
+    game.enter("dng102b1");
+    game.enter("dng101b1", false);
+    game.enter("dng101b2", false);
+    game.one({hit(0, 7, 7, "e_blosso", true), boss("blosso")});
+    result = game.take("Humid Cave");
+    check(result.start == RunStart::not_from_start && result.rows.at(0).damage == 7, "another dungeon was entered");
+    game.enter("dng101b1");
+    game.one({hit(0, 700, 700)});
+    game.enter("stagIS20");
+    game.enter("dng101b1", false);
+    game.one({hit(0, 7, 7, "e_blosso", true), boss("blosso")});
+    check(game.take("after the title").rows.at(0).damage == 7, "the title ends a run");
+
+    // A tower and its final are one run, and so are the three stages of Zone X.
+    game.enter("dng103f1");
+    game.one({hit(0, 10, 10)});
+    game.enter("dng103f2", false);
+    game.enter("stagBS01", false);
+    game.one({hit(0, 90, 90, "f_apocaly", true), boss("apocaly")});
+    result = game.take("Dome Base");
+    check(result.dungeon == "dng103" && result.title == "Apokarimon Space" && result.start == RunStart::from_start && result.rows.at(0).damage == 100 &&
+              result.moment == RunMoment::cheer,
+          "a tower into its final");
+    game.enter("stagBS04");
+    game.one({hit(0, 10, 10, "f_devl1", true)});
+    game.enter("stagBS05");
+    game.one({hit(0, 10, 10, "f_devl22", true)});
+    game.enter("stagBS06");
+    game.play(9);
+    game.one({hit(0, 10, 10, "f_devl3", true)});
+    game.play(50);
+    game.one({boss("devl3")});
+    result = game.take("Zone X");
+    check(result.dungeon == "zone_x" && result.start == RunStart::from_start && result.rows.at(0).damage == 30 && result.rows.at(0).defeated == 3 &&
+              result.milliseconds == time_of(2 + 2 + 11),
+          "Daemon in three stages");
+
+    // Three bosses in one stage: the last one's last blow.
+    game.enter("dng308b1");
+    game.enter("dng308b3", false);
+    for (int i = 0; i < 3; ++i) {
+        game.play(9);
+        game.one({hit(0, 50, 50, "e_mecha4", true)});
+    }
+    game.play(100);
+    game.one({boss("mecha4")});
+    result = game.take("Vine Tunnel");
+    check(result.milliseconds == time_of(1 + 1 + 30) && result.rows.at(0).defeated == 3, "three Mecha Rogue 04");
+    // No blow of a player's (a script, poison): it ends where the engine says so.
+    game.enter("dng309b1");
+    game.play(10);
+    game.one({hit(0, 5, 5, "e_nume", true)});
+    game.play(10);
+    game.one({boss("diabolo")});
+    check(game.take("Vein").milliseconds == time_of(23), "without a last blow");
+    // Numbers above 32 bits.
+    game.enter("dng411b1");
+    for (int i = 0; i < 5; ++i) game.one({hit(0, 1'000'000'000, 1'000'000'000)});
+    game.one({boss("mecha5")});
+    check(game.take("Mecha Nest").rows.at(0).damage == 5'000'000'000, "large numbers");
+    // A timed run of its own fills the panel itself.
+    game.enter("dng412b1");
+    game.step.silent = true;
+    game.one({hit(0, 5, 5, "e_ldknight", true), boss("ldknight")});
+    game.none("silent");
+    game.step.silent = false;
+}
+
+void quests() {
+    Game game;
+    const struct {
+        const char* first;
+        const char* last;
+        const char* key;
+        int number;
+        const char* title;
+    } fights[] = {{"dngq4b1h", "dngq4b2h", "anomalo", 4, "Captive Dungeon"}, {"dngq7b1e", "dngq7b2e", "tonogeko", 7, "Item Road"},
+                  {"dngq8b1e", "dngq8b3v", "ldknight", 8, "Cursed Dungeon"}};
+    for (const auto& fight : fights) {
+        game.enter("stagML11");
+        game.enter(fight.first);
+        game.enter(fight.last, false);
+        game.one({hit(0, 5, 5, ("e_" + std::string(fight.key)).c_str(), true)});
+        game.play(100);
+        game.one({boss(fight.key), quest(fight.number)});
+        const auto result = game.take(fight.title);
+        check(result.title == fight.title && result.start == RunStart::from_start && result.moment == RunMoment::after_message, "after the message window");
+    }
+    // Quest 1 has the original's own clock, which stands a second after the event.
+    game.enter("stagML11");
+    game.enter("dngq1b1e");
+    game.play(500);
+    game.enter("dngq1b2e", false);
+    game.step.quest_seconds = 290;
+    game.one({hit(0, 5, 5, "e_mammos", true)});
+    game.play(96);
+    game.step.quest_seconds = 292;
+    game.one({boss("mammos"), quest(1)});
+    game.play(30);
+    game.none("the clock runs on");
+    game.step.quest_seconds = 293;
+    game.play(120);
+    auto result = game.take("Barbarian Cave");
+    check(result.milliseconds == 293'000 && result.moment == RunMoment::after_message && result.rows.at(0).defeated == 1, "the clock on the screen");
+    // ... also when the stage changes meanwhile.
+    game.enter("stagML11");
+    game.enter("dngq1b1e");
+    game.step.quest_seconds = 7;
+    game.one({boss("mammos")});
+    game.enter("stagML11");
+    check(game.take("Barbarian Cave, left").milliseconds == 7'000, "not lost");
+    game.step.quest_seconds = -1;
+    // Quests 3 and 6 end on the way out.
+    for (const auto& [stage, number, title] : {std::tuple{"dngq3b1e", 3, "Forbidden Shrine"}, std::tuple{"dngq6b01", 6, "Dungeon of Doom"}}) {
+        game.enter("stagML11");
+        game.enter(stage);
+        game.play(58);
+        game.one({hit(0, 5, 5, "e_nume", true), quest(number)});
+        game.enter("stagML11");
+        result = game.take(title);
+        check(result.title == title && result.moment == RunMoment::lobby && result.milliseconds == time_of(60) && result.start == RunStart::from_start, title);
+    }
+    // The town's quest dungeon again, its flags fresh: a new run, though the last one never ended.
+    game.enter("dngq6b01");
+    game.play(500);
+    game.enter("stagML11");
+    game.enter("dngq6b01");
+    game.play(8);
+    game.one({quest(6)});
+    check(game.take("again").milliseconds == time_of(10), "taken again");
+    // Quests 2 and 5 have no end that counts.
+    for (const auto& [stage, number] : {std::pair{"dngq2b1e", 2}, std::pair{"dngq5b1v", 5}}) {
+        game.enter(stage);
+        game.one({hit(0, 5, 5, "e_nume", true)});
+        game.one({quest(number)});
+        game.enter("stagML11");
+        game.none("a quest without an end");
+    }
+}
+
+void whose_row() {
+    const auto group = [](Game& game) {
+        game.step.members = {member(11, "Kim", true), member(12, "Lee"), member(13, "Sam"), member(14, "Rin")};
+    };
+    { // Four from the first step to the last.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        game.one({hit(0, 1, 1), hit(1, 20, 20), hit(2, 300, 300), hit(3, 4000, 4000)});
+        game.enter("dng101b2", false);
+        game.one({hit(2, 5, 7, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("four");
+        check(result.rows.size() == 4 && result.members == 4 && result.rows[0].own && !result.rows[1].own, "four rows in the HUD's order");
+        check(result.rows[1].name == "Lee" && result.rows[1].damage == 20 && result.rows[2].damage == 305 && result.rows[3].damage == 4000 &&
+                  result.rows[2].defeated == 1,
+              "each their own");
+        check(run_best(result).damage == 8 && run_best(result).defeated == 4, "all counted, so the best are marked");
+    }
+    { // Split over two floors and together again: the own row, a dash for the others who were away.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        game.one({hit(0, 1, 1), hit(1, 20, 20), hit(2, 300, 300)});
+        game.step.members[1].here = false;
+        game.play(5);
+        game.step.members[1].here = true;
+        game.enter("dng101b2", false);
+        game.one({hit(1, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("split");
+        check(result.rows.size() == 4 && result.rows[0].counted && result.rows[0].damage == 1 && !result.rows[1].counted && result.rows[1].damage == 0 &&
+                  result.rows[1].defeated == 0 && result.rows[1].best_hit == 0 && result.rows[2].counted,
+              "who was elsewhere has a dash, never half a number");
+        check(!run_best(result).damage, "nothing is marked beside a dash");
+    }
+    { // Still on another floor when the boss falls: named, with a dash.
+        Game game;
+        group(game);
+        game.step.members[2].here = false;
+        game.enter("dng101b1");
+        game.one({hit(2, 9, 9)}); // (another floor's hits are never seen; no slot of this stage)
+        game.one({boss("blosso")});
+        const auto result = game.take("elsewhere");
+        check(result.rows.size() == 4 && !result.rows[2].counted && result.rows[2].name == "Sam" && result.members == 4, "whoever fights is named");
+    }
+    { // Who left has no row; who came later has a dash; the slot's next owner takes nothing over.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        game.one({hit(1, 20, 20), hit(3, 40, 40)});
+        game.step.members[1] = {};
+        game.step.members[3] = {};
+        game.play(5);
+        game.step.members[3] = member(15, "Uma");
+        game.play(5);
+        game.one({hit(3, 4, 4)});
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("changes");
+        check(result.rows.size() == 3 && result.rows[1].name == "Sam" && result.rows[1].counted && result.rows[2].name == "Uma" && result.rows[2].slot == 3 &&
+                  !result.rows[2].counted && result.members == 4,
+              "numbers belong to a member, the size is the most at once");
+    }
+    { // The same one back again: some of it was not seen.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        const auto lee = game.step.members[1];
+        game.step.members[1] = {};
+        game.play(5);
+        game.step.members[1] = lee;
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("back");
+        check(result.rows.size() == 4 && !result.rows[1].counted && result.rows[1].name == "Lee", "back again: one row, a dash");
+    }
+    { // A joiner: all of them from the own first step on.
+        Game game;
+        group(game);
+        game.step.late = true;
+        game.enter("dng101b1", false);
+        game.one({hit(1, 20, 20)});
+        game.step.late = false;
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("joined");
+        check(result.start == RunStart::since_joined && result.rows[1].counted && result.rows[1].damage == 20, "since this machine joined, all were seen");
+    }
+    { // Late on the second floor: the others began there alone.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        game.step.late = true;
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("late floor");
+        check(result.start == RunStart::from_start && result.rows[0].counted && !result.rows[1].counted, "late on a later floor");
+    }
+    { // A catch-up: ticks without events. The time is true, the own row too, the others' are not.
+        Game game;
+        group(game);
+        game.enter("dng101b1");
+        game.one({hit(0, 10, 10), hit(1, 20, 20)});
+        game.step.tick += 100;
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("catch-up");
+        check(result.milliseconds == time_of(103) && result.rows[0].counted && result.rows[0].damage == 15 && !result.rows[1].counted, "a catch-up");
+    }
+    { // Names and ids that come a little later than the member, and the own new id after the server started again.
+        Game game;
+        group(game);
+        game.step.members[1] = member(0, "Player 2");
+        game.enter("dng101b1");
+        game.one({hit(1, 20, 20)});
+        game.step.members[1] = member(12, "Lee");
+        game.step.members[0].id = 77;
+        game.one({hit(1, 20, 20), hit(0, 3, 3)});
+        game.step.members[1] = member(0, "");
+        game.one({hit(1, 2, 2)});
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("names");
+        check(result.rows.size() == 4 && result.rows[1].name == "Lee" && result.rows[1].counted && result.rows[1].damage == 42, "named later, one row");
+        check(result.rows[0].own && result.rows[0].damage == 8, "the own row under a new id");
+    }
+    { // One screen: a second player joins in the middle; both are this machine's.
+        Game game;
+        game.enter("dng101b1");
+        game.one({hit(0, 10, 10)});
+        game.step.members[1] = member(2, "Lee", true);
+        game.one({hit(1, 7, 7)});
+        game.one({hit(1, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("couch");
+        check(result.rows.size() == 2 && result.rows[1].counted && result.rows[1].damage == 12 && result.rows[1].own && result.members == 2, "a couch player");
+    }
+    { // The own old visit, then a friend's dungeon of the same name: another story, another run.
+        Game game;
+        game.step.story = 11;
+        game.enter("dng101b1");
+        game.one({hit(0, 700, 700)});
+        game.enter("stagML11");
+        group(game);
+        game.step.story = 12;
+        game.enter("dng101b1", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        auto result = game.take("a friend's");
+        check(result.start == RunStart::not_from_start && result.rows[0].damage == 5, "nothing of the own visit");
+        // The own instance falls apart between two floors: the run goes on.
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        game.one({hit(0, 100, 100)});
+        game.step.story = 11;
+        game.step.members[1] = game.step.members[2] = game.step.members[3] = {};
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        result = game.take("apart");
+        check(result.start == RunStart::from_start && result.rows.size() == 1 && result.rows[0].damage == 105 && result.members == 4, "alone to the end");
+    }
+}
+
+void kept() {
+    Game game;
+    for (std::size_t i = 0; i < RunTracker::kKept + 5; ++i) {
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        game.one({hit(0, int(i) + 1, 1), boss("blosso")});
+    }
+    const auto& all = game.tracker.results();
+    check(all.size() == RunTracker::kKept && game.results.size() == RunTracker::kKept + 5, "fifty are kept");
+    check(all.front().serial == RunTracker::kKept + 5 && all.back().serial == 6 && !game.tracker.find(5) && game.tracker.find(6), "the newest first");
 }
 
 } // namespace
@@ -67,7 +547,12 @@ int main() {
     try {
         marks();
         texts();
-        counting();
+        one_dungeon();
+        starts();
+        visits();
+        quests();
+        whose_row();
+        kept();
         std::cout << "run_tracker: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

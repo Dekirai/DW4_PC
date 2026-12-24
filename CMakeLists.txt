@@ -433,7 +433,7 @@ if(BUILD_TESTING)
   add_test(NAME run_tracker COMMAND dw4_run_tracker_tests)
   # Their panel: its rows, its moments, its box (src/game/hud_results.cpp).
   add_executable(dw4_hud_results_tests tests/hud_results_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp src/game/hud_panel_items.cpp
-    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
+    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_hud_results_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
   add_test(NAME hud_results COMMAND dw4_hud_results_tests)
