@@ -34,6 +34,20 @@ bool in_picture(const engine::Mat4& view_projection, float widen, float x, float
     return w > 1e-4f && std::abs(row(0) * widen) <= w && std::abs(row(1)) <= w && row(2) <= w;
 }
 
+// Its feet, or the middle of one of its body boxes (Apokarimon's hang 50
+// above its feet; the root matrix moves a box as in ModelCtrlManager's hits).
+bool shown_in(const Model& model, const engine::Mat4& view_projection, float widen) {
+    const auto& m = model.node->matrix;
+    if (in_picture(view_projection, widen, m(3, 0), m(3, 1), m(3, 2))) return true;
+    if (!model.hit) return false;
+    return std::any_of(model.hit->boxes.begin(), model.hit->boxes.end(), [&](const auto& box) {
+        const auto& [lo, hi] = box;
+        const float x = (lo.x + hi.x) * 0.5f, y = (lo.y + hi.y) * 0.5f, z = (lo.z + hi.z) * 0.5f;
+        const auto world = [&](int j) { return x * m(0, j) + y * m(1, j) + z * m(2, j) + m(3, j); };
+        return in_picture(view_projection, widen, world(0), world(1), world(2));
+    });
+}
+
 } // namespace
 
 std::vector<int> LexiconSight::look(engine::Engine& engine, const LocalSlots& slots, bool live, std::uint64_t visit) {
@@ -59,11 +73,7 @@ std::vector<int> LexiconSight::look(engine::Engine& engine, const LocalSlots& sl
         if (!stands(*model, actions)) continue;
         const auto* kind = lexicon_kind_of_model(model->info_name);
         if (!kind || std::find(seen.begin(), seen.end(), kind->id) != seen.end()) continue;
-        // (Its feet or its body: 40 is about a player's height.)
-        const auto& m = model->node->matrix;
-        if (in_picture(view_projection, engine.picture_widen, m(3, 0), m(3, 1), m(3, 2)) ||
-            in_picture(view_projection, engine.picture_widen, m(3, 0), m(3, 1) + 40.0f, m(3, 2)))
-            seen.push_back(kind->id);
+        if (shown_in(*model, view_projection, engine.picture_widen)) seen.push_back(kind->id);
     }
     return seen;
 }

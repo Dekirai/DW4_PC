@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -78,7 +79,7 @@ struct World {
         const Messenger::PortOnly scope(engine.messenger());
         engine.messenger().send(engine, category, name, index, command, packet);
     }
-    void make(int hp, float beside = 60.0f) {
+    void make(int hp, float beside = 20.0f) {
         Packet packet;
         auto at = models->player(0)->node->matrix;
         at(3, 0) += beside;
@@ -160,17 +161,24 @@ void hits(const std::filesystem::path& data) {
 }
 
 void same_game(const std::filesystem::path& data) {
-    World quiet(data, false), collecting(data, true);
-    for (World* world : {&quiet, &collecting}) {
-        world->make(400);
+    // One after the other: the fights' random numbers are the process's, and every new engine starts them again.
+    struct End {
+        std::uint64_t exact, net;
+        std::size_t hits, events;
+    };
+    const auto play = [&](bool collecting) {
+        World world(data, collecting);
+        world.make(400);
         for (int i = 0; i < 600; ++i) {
-            if (i % 60 == 0 && world->enemy->hp > 0) world->strike(i / 60 % 2, 60);
-            world->step();
+            if (i % 60 == 0 && world.enemy->hp > 0) world.strike(i / 60 % 2, 60);
+            world.step();
         }
-    }
-    check(quiet.events.empty() && !collecting.hits().empty(), "one collects");
-    check(quiet.engine.fingerprint() == collecting.engine.fingerprint() && quiet.engine.net_fingerprint() == collecting.engine.net_fingerprint(),
-          "the same game either way");
+        const std::size_t events = world.events.size();
+        return End{world.engine.fingerprint(), world.engine.net_fingerprint(), world.hits().size(), events};
+    };
+    const auto quiet = play(false), collecting = play(true);
+    check(quiet.events == 0 && collecting.hits > 5, "one collects: " + std::to_string(collecting.hits));
+    check(quiet.exact == collecting.exact && quiet.net == collecting.net, "the same game either way");
 }
 
 void sight(const std::filesystem::path& data) {
@@ -189,10 +197,12 @@ void sight(const std::filesystem::path& data) {
         return seen;
     };
     const std::vector<int> found{kGoburimon}, nothing;
+    // The stage's opening scene first.
+    for (int i = 0; i < 3000 && dw4::game::map_scene(engine); ++i) world.step();
+    check(!dw4::game::map_scene(engine), "the opening scene ends");
     check(look() == nothing, "nobody there");
     world.make(400);
     world.step(2);
-    if (dw4::game::map_scene(engine)) throw std::runtime_error("no scene runs here");
     const auto before = engine.net_fingerprint();
     const auto exact = engine.fingerprint();
     check(look() == found, "a Goburimon beside the player");
@@ -200,7 +210,7 @@ void sight(const std::filesystem::path& data) {
     check(look(false) == nothing, "not while a stage loads");
     check(look() == found, "the seconds count live steps");
     for (int i = 0; i < 30; ++i) check(sight.look(engine, slots, true, 2).empty(), "a new visit starts a new second");
-    for (int i = 0; i < 30; ++i) (void)sight.look(engine, slots, true, 1);
+    check(look() == found, "back again: a second of its own");
 
     const auto hidden = [&](const char* why, auto change, auto back) {
         change();
@@ -211,6 +221,19 @@ void sight(const std::filesystem::path& data) {
     auto& m = enemy.node->matrix;
     const float x = m(3, 0);
     const auto sequence = enemy.seq_name;
+    hidden("just outside the picture", [&] { m(3, 0) = x + 60.0f; }, [&] { m(3, 0) = x; });
+    // Its feet below the picture, its body in it: it is in the picture.
+    const float feet = m(3, 1);
+    check(enemy.hit && !enemy.hit->boxes.empty(), "it has a body");
+    float lowest = feet;
+    while (look() == found) m(3, 1) = lowest -= 1.0f;
+    const auto keep = enemy.hit;
+    enemy.hit = nullptr;
+    float feet_only = feet;
+    for (m(3, 1) = feet; look() == found;) m(3, 1) = feet_only -= 1.0f;
+    enemy.hit = keep;
+    m(3, 1) = feet;
+    check(lowest < feet_only - 3.0f && look() == found, "its body counts, not only its feet");
     hidden("far outside the picture", [&] { m(3, 0) = x + 5000.0f; }, [&] { m(3, 0) = x; });
     hidden("behind the camera", [&] { m(3, 1) += 20000.0f; }, [&] { m(3, 1) -= 20000.0f; });
     hidden("no HP", [&] { enemy.hp = 0; }, [&] { enemy.hp = 400; });
