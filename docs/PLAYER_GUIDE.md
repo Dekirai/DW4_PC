@@ -517,7 +517,7 @@ Remove the mark before selling, breaking, discarding, giving away,
 trading or fusing one. The mark stays with the item after saving or
 changing areas.
 
-Since this release the START menu (the status window) changes the weapons
+Since 0.2.3 the START menu (the status window) changes the weapons
 in the Weapon Slot, which only the Digi-Lab in the Main Lobby could do
 before, and disks can be thrown away. It works wherever START opens the
 menu: alone, in local co-op, in LAN games and online, also in your own menu
