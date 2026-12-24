@@ -5494,6 +5494,58 @@ void target_leaves_a_waiting_joiner() {
         }
 }
 
+// The same with a target that loads the joined stage again: the joiner's engine stands at that barrier, and the relay's answer makes
+// it a co-arrival of the new visit (it names the reused stage group, whose visit counts on already), or, given up, ends its join.
+void target_loads_the_stage_again() {
+    for (const bool given_up : {false, true}) {
+        const std::string name = std::string("the target loads the stage again, the joiner ") + (given_up ? "goes on alone: " : "follows: ");
+        World world;
+        world.hub.co_arrival_hold = 0.5;
+        world.hub.suggested_delay = 4;
+        world.hub.hold_joins = true;
+        world.hub.target_left_delay = 2;
+        if (given_up)
+            world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+                if (member != 2 || ok.decision != w::Decision::co_arrive) return;
+                ok.decision = w::Decision::new_instance;
+                ok.mode = w::Mode::solo;
+                ok.notice = w::Notice::hold_expired;
+                ok.new_inst = 900;
+                ok.new_visit = 1;
+                ok.own_slot = 0;
+                ok.slot_map = {-1, 0, -1, -1};
+                ok.co_arrivals.clear();
+            };
+        auto& a = world.add("kim", 1);
+        a.engine.who[0] = 1;
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A in stag0101");
+        world.run(4);
+        auto& b = world.add("lee", 2);
+        b.engine.who[0] = 2;
+        b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(run_passes(world, 20, [&] { return b.session->mode() == Mode::observing; }), name + "B waits for its JOIN");
+        const auto serial = b.engine.serial_;
+        a.engine.route = b.engine.route = {"stagis10", "stagml11", "stag0101", "stag0101"};
+        const auto at = a.session->tick() + 20;
+        const auto inst = a.session->inst();
+        a.input = [at, inst](const fake::Client& c) -> std::uint32_t { return c.session->inst() == inst && c.session->tick() == at ? fake::kExitButton : 0u; };
+        check(run_passes(world, 10, [&] { return b.engine.pending_.has_value(); }), name + "its engine reaches the target's gate");
+        world.run(1.0);
+        check(b.session->mode() == Mode::parked && b.engine.serial_ == serial, name + "and stands there");
+        if (given_up) {
+            check(world.run_until(10, [&] { return b.session->mode() == Mode::solo; }), name + "it plays on its own");
+            check(b.session->inst() == 900 && b.session->own_slot() == 0 && b.session->present() == 1 && b.engine.player(0) == 2, name + "its own character");
+            continue;
+        }
+        check(world.run_until(10, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), name + "both sealed");
+        world.run(1.0);
+        check(b.session->inst() == a.session->inst() && b.session->own_slot() == 1 && b.engine.player(1) == 2 && b.engine.player(0) == 1,
+              name + "each character in its slot of the new visit");
+        check(world.hub.netfp_mismatches == 0, name + "equal fingerprints");
+    }
+}
+
 // Release 0.2.6 (GM4): the GM ops' paths on the client. A hub's STAFF_OP goes
 // into the engine's staff queue and is answered after the step that applied
 // it; one that comes in a UI stage (stagIS*, the title) waits unanswered and
@@ -5847,6 +5899,7 @@ int main(int argc, char** argv) {
         gate_reconnects();
         lobby_gate_reconnect();
         target_leaves_a_waiting_joiner();
+        target_loads_the_stage_again();
         std::cout << "world: HOME through JOIN_REQ home\n";
         solo_leader_home();
         std::cout << "world: remove and report (round I1b)\n";

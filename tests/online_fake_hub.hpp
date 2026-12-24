@@ -1328,7 +1328,7 @@ public:
             late.parked.reset();
             pending_co_arrival[inst.id] = late.id;
             send(base.id, w::Type::barrier_ok, w::encode(with_story(base_ok, base.id)), now);
-            send(late.id, w::Type::barrier_ok, w::encode(with_story(late_ok, late.id)), now);
+            send(late.id, w::Type::barrier_ok, w::encode(with_story(late_ok, late.id)), now + (joining_until.contains(late.id) ? target_left_delay : 0));
             log_lines.push_back("co-arrival " + base.name + " + " + late.name + " in " + b.stage);
             leave_instance_if_empty(from);
             leave_instance_if_empty(late_from);
@@ -1798,6 +1798,7 @@ public:
                         follow.carry = om.carry;
                         om.parked = follow;
                         om.parked_at = now + kFieldSeconds; // (the base parked first)
+                        joining_until[obs] = now + target_left_delay;
                         om.observing = 0;
                         it->second.observers.erase(obs);
                         continue;

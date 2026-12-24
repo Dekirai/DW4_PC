@@ -2404,12 +2404,15 @@ void Session::barrier_fallback(double now) {
 
 void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
     // The target left while this member waited for its own JOIN, and its engine
-    // (the target's copy) stands at the target's barrier: an answer into
-    // another stage is no answer to that barrier but the join's end, into the
-    // own load of the joined stage (below; the relay counts the visit of a
-    // target that went on already).
-    const bool join_ended = mode_ == Mode::parked && observer_at_barrier_ && answer.decision == w::Decision::new_instance && !fallback_.empty() &&
-                            answer.inst == inst_ && (answer.visit == visit_ || answer.visit == visit_ + 1) && !is_same_stage(answer.stage, barrier_stage_);
+    // (the target's copy) stands at the target's barrier: an answer for this
+    // member alone into the joined stage is no answer to that barrier but the
+    // join's (below): its end, into the own load, or, the target having loaded
+    // the same stage again, a co-arrival of the new visit. (The relay counts
+    // the visit of a target that went on already.)
+    const auto alone = [](const std::array<std::int8_t, 4>& map) { return std::count_if(map.begin(), map.end(), [](int to) { return to >= 0; }) <= 1; };
+    const bool join_ended = mode_ == Mode::parked && observer_at_barrier_ && !fallback_.empty() && answer.inst == inst_ &&
+                            (answer.visit == visit_ || answer.visit == visit_ + 1) && is_same_stage(answer.stage, engine_.stage()) &&
+                            answer.decision != w::Decision::dissolve && alone(answer.slot_map);
     if (mode_ == Mode::parked && !join_ended) {
         if (answer.inst != inst_ || answer.visit != visit_) return;
         w::BarrierOk ok = answer;
