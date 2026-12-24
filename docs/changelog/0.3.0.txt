@@ -71,6 +71,11 @@ The game's own version is 0.55.0. This update is required for online play (proto
   alone in a stage of their own.
 * Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
   stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
+* Fixed: when a host came back after a longer connection loss, the instance could end for the others at the
+  next stage, as if the host had been defeated.
+* Fixed: if you left the stage yourself while "Going along..." was shown, that message stayed on the screen.
+* Fixed: after a connection loss your own character could vanish at the start of the next stage, and a second
+  loss right after the first could end the attempts to reconnect.
 * Fixed: after a longer connection loss or a server restart, a guest could be playing the host's character from
   the next stage on, and a join that was still running could stay in "Joining..." for good. You now go on alone
   with your own character.

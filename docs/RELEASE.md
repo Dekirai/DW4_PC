@@ -108,8 +108,9 @@ notes (`ChangelogCatalog` reads x.y.z and x.y.z.n). `release.ps1` keeps x.y.z fo
    the release number as its file version and the commit in its product version.
 3. Publish by hand: DEPLOY.md section 8 with the release's section. No `manifest.json`, no `SHA256SUMS.txt`, no APK
    or Windows zip: the players' newest packages stay those of the last client release, and so does the GitHub release
-   they download from (a server-only release adds no assets; the tag `v<release>` on the commit the zip was built from
-   and a release text from its notes are the owner's choice).
+   they download from. **No GitHub release for a server-only release**: the games look for updates at the newest one
+   there alone and need a client release's packages in it, else every game's update check ends in an error. The tag
+   `v<release>` on the commit the zip was built from does no harm; it is the owner's choice.
 4. The day: no run writes it into the notes (for a client release `release.ps1` does). When the zip is live, its day
    replaces `dd.mm.yyyy` in the notes' first line, in a docs commit on `main` (the zip is not rebuilt for it: the notes
    are not in it); a release text from the notes takes that line.
@@ -245,6 +246,16 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    A checkout whose `dist/` holds the release's server package
    `DW4Online-<release>.zip` already is refused by the preflight too: run in
    the release branch's worktree.
+
+   **A run that failed, or whose packages reached no player,** may be
+   repeated under the same number: move `dist/release/<release>` and
+   `dist/DW4Online-<release>.zip` out of `dist/` (not to another place in it:
+   a second manifest of the release there could be taken for the previous
+   one later), then run again without `-Build` and without `-SkipServer`. If
+   the server was installed from the first run already and `server/` has
+   changed since, install the new package too. `-Build N` is for packages
+   players already have. No game offers such a rebuild by itself: the update
+   checks compare the release number alone.
 
    The dry run prints the values and every check and builds
    nothing (it asks for no password and never opens the key). The real run
@@ -658,7 +669,7 @@ may name both.
 | `-TestSign` | Sign with the debug key, outputs marked TEST (section 4) |
 | `-Keystore`, `-KeyAlias`, `-KeystorePasswordEnv` | The release key (default `%USERPROFILE%\.dw4-signing\dw4pc-release.p12` or `$env:DW4_RELEASE_KEYSTORE`, alias `dw4pc`, the password asked for) |
 | `-ShowCertificate` | Print the keystore's certificate line for `android/release_certificate.txt` |
-| `-Build N` | The versionCode's BUILD (a rebuild of the same game version: the folder `<release>-b<N>`, the APK `...-build<N>-...`; with `-SkipServer` when the release's server package exists already) |
+| `-Build N` | The versionCode's BUILD (a rebuild of the same game version: the folder `<release>-b<N>`; the APK keeps the release's name, which the app's update looks for, and only a `-TestSign` run's says `...-build<N>-...`; publish from that folder, not from `<release>`; with `-SkipServer` when the release's server package exists already) |
 | `-PinsFile`, `-DepsDir` | Another pins file or third-party source folder |
 | `-Avd`, `-EmulatorPort`, `-Emulator`, `-EmulatorWaitMinutes` | The emulator of the det gate (default: the run starts AVD `dw4cux33` on port 5580; `-Emulator` names one started apart from the run) |
 | `-Device` | A real device's det gate (the Thor: only on the owner's word) |

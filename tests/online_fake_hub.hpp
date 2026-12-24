@@ -934,12 +934,18 @@ public:
     // Round I1a: every BARRIER_OK passes shape_ok (a test makes it a world
     // decision: wid, host, arrival, owner, story mode, settings, redirect).
     std::function<void(std::uint32_t member, w::BarrierOk&)> shape_ok;
-    w::BarrierOk with_story(w::BarrierOk ok, std::uint32_t member) const {
+    w::BarrierOk with_story(w::BarrierOk ok, std::uint32_t member) {
         ok.story_revision = room_story.revision;
         ok.story = dw4::engine::story::encode_story(room_story);
         if (shape_ok) shape_ok(member, ok);
+        if (ok.wid != 0) world_host = ok.host;
         return ok;
     }
+    // The instance's host as the answers name it, and how often its barrier
+    // had nobody of its stage group alive (decide): its defeat, for the relay
+    // the end of the instance.
+    std::uint32_t world_host = 0;
+    int hosts_defeated = 0;
     void broadcast_story(double now) {
         w::StoryAck ack{room_story.revision, dw4::engine::story::encode_story(room_story), 0, {}};
         for (auto& [id, _] : members) send(id, w::Type::story_ack, w::encode(ack), now);
@@ -1276,6 +1282,32 @@ public:
             log_lines.push_back("dissolve " + m.name + " " + b.stage);
             leave_instance_if_empty(from);
             return;
+        }
+        // The host's barrier into a field with nobody of its stage group alive (RoomHub.Decide): the BARRIER's alive mask, read by
+        // the slots the relay has the members in, whatever slot their engines play them in. Its defeat: home.
+        if (m.id == world_host) {
+            const bool seated = from && from->slots.contains(m.slot) && from->slots.at(m.slot) == m.id;
+            if ((b.alive & (seated ? from->present() : std::uint8_t(1u << m.slot))) == 0) {
+                ++hosts_defeated;
+                auto& hub = new_instance("stagml11", 1);
+                hub.hub = true;
+                hub.slots[0] = m.id;
+                ok.decision = w::Decision::dissolve;
+                ok.new_inst = hub.id;
+                ok.new_visit = 1;
+                ok.own_slot = 0;
+                ok.slot_map[std::size_t(m.slot)] = 0;
+                ok.mode = w::Mode::hub;
+                ok.redirect_stage = "stagml11";
+                ok.redirect_point = 3;
+                m.inst = hub.id;
+                m.slot = 0;
+                m.parked.reset();
+                send(m.id, w::Type::barrier_ok, w::encode(with_story(ok, m.id)), now);
+                log_lines.push_back("host defeated " + m.name);
+                leave_instance_if_empty(from);
+                return;
+            }
         }
         // Joinable instance of the target stage? (JT4: a travel's instance wherever it plays.)
         Instance* target = nullptr;
@@ -1767,6 +1799,7 @@ public:
             m.parked = b;
             const bool from_hub = instances.contains(b.inst) && instances[b.inst].hub && !is_hub_stage(b.stage);
             if (from_hub) barrier_plans.push_back(b.plan);
+            log_lines.push_back("barrier " + m.name + " " + b.stage);
             if (from_hub && prompt && b.plan == 0 && answer_barriers) {
                 // The loading-screen form: held without a time limit, OPTIONS with it.
                 m.parked_at = now;
@@ -2090,7 +2123,10 @@ public:
         case w::Type::intent: {
             const auto in = w::decode_intent(f.payload);
             if (in.kind == w::IntentKind::leave) ++leave_intents;
-            if (in.kind == w::IntentKind::go_along) go_intents.emplace_back(m.name, in);
+            if (in.kind == w::IntentKind::go_along) {
+                go_intents.emplace_back(m.name, in);
+                log_lines.push_back("go intent " + m.name + " " + std::to_string(in.argument));
+            }
             break;
         }
         case w::Type::instance_op: instance_ops.emplace_back(id, w::decode_instance_op(f.payload)); break;

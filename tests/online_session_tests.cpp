@@ -4249,6 +4249,61 @@ fake::Client& lone_in_instance(World& world, std::uint32_t host) {
     return b;
 }
 
+// Another exit before the stamped GO's step: the member's own prompt held the
+// GO, and its Yes takes it elsewhere. The request ends on both sides, and the
+// relay hears it before the BARRIER (its own floor would be taken for the GO's
+// arrival). Also when the stamp came while the BARRIER was on its way. (Before:
+// "Going along..." stayed until the member was home, and no other offer could
+// be taken.)
+void go_overtaken_session() {
+    for (const bool crossed : {false, true}) {
+        const std::string which = crossed ? "GO overtaken, stamped meanwhile: " : "GO overtaken: ";
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 4;
+        auto& b = lone_in_instance(world, 9);
+        b.input = nullptr;
+        const auto offer = [&](std::uint16_t id, w::OfferOp op, std::uint8_t flags) {
+            world.hub.send(2, w::Type::offer, w::encode(w::Offer{id, op, flags, {9}, "dng101b1", 20, w::OfferClose::none}), world.now);
+            world.run(0.3);
+        };
+        offer(3, w::OfferOp::open, 0);
+        check(b.session->go_along(3), which + "asked");
+        offer(3, w::OfferOp::changed, w::Offer::waiting);
+        if (!crossed) {
+            b.engine.test_busy = 200; // (the prompt)
+            offer(3, w::OfferOp::changed, w::Offer::stamped);
+            world.hub.ask_go(2, "dng101b1", 0, world.now);
+            world.run(1.0);
+            check(b.session->go_state() == GoState::stamped && b.session->go_line() == "Going along..." && b.engine.go_calls.empty(), which + "the GO waits");
+        }
+        world.hub.answer_barriers = false;
+        b.engine.go_stage_ = "stag0102";
+        b.engine.go_at_ = b.engine.frame_ + 5;
+        check(world.run_until(5, [&] { return b.session->mode() == Mode::parked; }), which + "the own exit");
+        world.run(0.2);
+        const auto line = [&](const std::string& text) {
+            const auto& lines = world.hub.log_lines;
+            return std::find(lines.begin(), lines.end(), text) - lines.begin();
+        };
+        const auto lines = std::ptrdiff_t(world.hub.log_lines.size());
+        if (crossed) {
+            offer(3, w::OfferOp::changed, w::Offer::stamped);
+            check(b.session->go_state() == GoState::stamped, which + "the stamp comes at the barrier");
+        } else {
+            check(b.session->go_state() == GoState::none && b.session->go_line().empty(), which + "the request ends");
+            check(line("go intent lee -1") < line("barrier lee stag0102") && line("barrier lee stag0102") < lines, which + "the relay hears it before the BARRIER");
+        }
+        world.hub.answer_barriers = true;
+        check(world.run_until(10, [&] { return b.engine.stage() == "stag0102" && b.session->mode() == Mode::solo; }), which + "the next stage");
+        world.run(6.0); // (longer than the GO would have waited)
+        check(b.session->go_state() == GoState::none && b.session->go_line().empty() && b.engine.go_calls.empty(), which + "nothing is left of it");
+        check(std::count(world.hub.log_lines.begin(), world.hub.log_lines.end(), "go intent lee -1") == 1, which + "told once");
+        offer(4, w::OfferOp::open, 0);
+        check(b.session->go_along(4), which + "another offer can be taken");
+    }
+}
+
 // Round I1b's review (2026-11-12), the client's part: the host's question on
 // the held GO screen, a Cancel that crossed the stamp, the client's own
 // report of a GO that ended without a departure (-1), the membership events
@@ -4945,6 +5000,203 @@ void slot_names() {
         check(named(b, c.session->own_slot()) == 3 && named(c, b.session->own_slot()) == 2, "names 2: B and C name each other");
     }
 }
+
+// The script of the stage takes a member's engine on to another stage.
+void script_exit(fake::Client& c, const std::string& stage) {
+    c.engine.go_stage_ = stage;
+    c.engine.go_at_ = c.engine.frame_ + 5;
+}
+
+// A host that stood in slot 1 of a guest's stage group comes back not resumed:
+// the relay has it alone in slot 0, its engine plays it in slot 1. The relay
+// reads the next BARRIER's masks by its own slots and takes a host with nobody
+// alive in them for defeated, which ends the instance for everyone. (Before:
+// whenever the figure in slot 0 had gone or fallen meanwhile. And a host that
+// fell itself was not seen as defeated while that figure stood.)
+enum class Slot0 { stands, fell, left, taken_out, stands_host_fell };
+
+void unresumed_host_in_slot_1(Slot0 slot0) {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        if (ok.decision == w::Decision::dissolve) {
+            ok.owner = member;
+            ok.story_mode = w::StoryMode::replace;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = ok.owner = 2;
+        ok.box = 1;
+        ok.arrival = w::Arrival::none;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the guest is there first");
+    world.run(1.0);
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->mode() == Mode::sealed; }), "the host joins");
+    world.run(1.0);
+    check(b.session->is_host() && b.session->own_slot() == 1 && b.engine.player(0) == 1 && b.engine.player(1) == 2, "the host in slot 1");
+    a.input = b.input = nullptr;
+    if (slot0 == Slot0::left || slot0 == Slot0::taken_out) {
+        world.hub.stamp_leave(slot0 == Slot0::left ? 1 : 2);
+        check(world.run_until(5, [&] { return b.session->mode() == Mode::solo && b.engine.present_ == 0b10; }), "the host alone in slot 1");
+    }
+    world.hub.welcome_wid[2] = 7;
+    world.hub.wid_forgotten.insert(2);
+    world.hub.drop(2);
+    world.run(1.0);
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return b.session->connected() && b.session->mode() == Mode::solo; }), "back, not resumed");
+    world.run(0.5);
+    check(b.session->own_slot() == 1 && b.session->wid() == 7 && world.hub.members[2].slot == 0, "slot 1 here, slot 0 at the relay");
+    if (slot0 == Slot0::fell) b.engine.dead = 0b01;
+    if (slot0 == Slot0::stands_host_fell) b.engine.dead = 0b10;
+    script_exit(b, "stag0102");
+    check(world.run_until(10, [&] { return b.engine.stage() != "stag0101" && b.session->mode() == Mode::solo; }), "the next stage");
+    world.run(0.5);
+    check(b.session->own_slot() == 0 && b.engine.player(0) == 2 && b.engine.present_ == 1, "as its own character");
+    if (slot0 == Slot0::stands_host_fell)
+        check(world.hub.hosts_defeated == 1 && b.engine.stage() == "stagml11" && b.session->wid() == 0, "a host that fell is defeated, whoever stands beside it");
+    else
+        check(world.hub.hosts_defeated == 0 && b.engine.stage() == "stag0102" && b.session->wid() == 7, "nobody was defeated: the instance goes on");
+}
+
+// A member in slot 1 that was taken out of its group (lag) comes to the next
+// stage change before any step could let the others' players go (a scene, the
+// exit's fade): with its link, after a reconnect that was not resumed, and
+// with its instance gone. The next stage has its own player in slot 0, and it
+// stays. (Before: the first safe step there removed "the other" of slot 0.)
+void others_wait_until_the_next_stage(bool link, bool gone) {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    bool ended = false;
+    world.hub.shape_ok = [&ended](std::uint32_t member, w::BarrierOk& ok) {
+        if (member == 2 && ended && ok.decision != w::Decision::dissolve) {
+            ok.decision = w::Decision::dissolve;
+            ok.mode = w::Mode::hub;
+            ok.redirect_stage = "stagml11";
+            ok.redirect_point = 3;
+        }
+        if (ok.decision == w::Decision::dissolve) {
+            ok.owner = member;
+            ok.story_mode = w::StoryMode::replace;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        ok.arrival = w::Arrival::none;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
+    world.run(1.0);
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->mode() == Mode::sealed; }), "the guest joined");
+    world.run(1.0);
+    a.input = b.input = nullptr;
+    b.engine.test_busy = 1 << 20;
+    world.hub.stamp_leave(2);
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }) && b.engine.present_ == 0b11 && b.engine.player(1) == 2,
+          "taken out, the host's player still stands there");
+    if (!link) {
+        if (!gone) world.hub.welcome_wid[2] = 7;
+        world.hub.wid_forgotten.insert(2);
+        world.hub.drop(2);
+        world.run(0.5);
+        ended = gone;
+        b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+        check(world.run_until(5, [&] { return b.session->connected(); }), "back, not resumed");
+        world.run(0.5);
+        check(b.engine.present_ == 0b11, "no step let it go");
+    }
+    script_exit(b, "stag0102");
+    check(world.run_until(10, [&] { return b.engine.stage() != "stag0101" && b.session->mode() == Mode::solo; }), "the next stage");
+    check(b.engine.stage() == (gone ? "stagml11" : "stag0102") && b.session->own_slot() == 0 && b.engine.player(0) == 2, "its own character in slot 0");
+    b.engine.test_busy = 0;
+    world.run(1.0);
+    check(b.engine.present_ == 1 && b.engine.player(0) == 2, "which stays at the first step that lets players go");
+}
+
+// The new link breaks in the middle of its own WELCOME (the first frame after
+// it finds it closed): the client still reconnects. (Before: it took the
+// reconnect for done and stayed without a link until the player went offline.)
+class ShortLink final : public Transport {
+public:
+    ShortLink(std::unique_ptr<Transport> inner, int sends) : inner_(std::move(inner)), sends_(sends) {}
+    bool send(std::span<const std::uint8_t> bytes) override { return sends_-- > 0 && inner_->send(bytes); }
+    bool receive(std::vector<std::uint8_t>& into) override { return inner_->receive(into); }
+    void close() override { inner_->close(); }
+
+private:
+    std::unique_ptr<Transport> inner_;
+    int sends_;
+};
+
+void link_breaks_in_the_welcome(bool resumed) {
+    World world;
+    world.hub.co_arrival_hold = 3.0;
+    world.hub.suggested_delay = 6;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        if (ok.decision == w::Decision::dissolve) {
+            ok.owner = member;
+            return;
+        }
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        ok.arrival = w::Arrival::none;
+    };
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    co_arrive(world, a, b);
+    world.run(1.0);
+    world.hub.welcome_wid[2] = 7;
+    world.hub.drop(2);
+    world.run(0.5);
+    if (!resumed) world.hub.wid_forgotten.insert(2);
+    check(b.session->mode() == Mode::lost && b.session->wants_transport(), "the link is gone");
+    b.session->attach(std::make_unique<ShortLink>(world.hub.connect(2, "lee"), 1), world.now, "t-lee-2"); // (HELLO alone gets through)
+    check(world.run_until(3, [&] { return !b.session->connected() && b.session->mode() != Mode::lost; }), "its WELCOME came, the answer to it did not go");
+    check(!b.session->closed() && b.session->wants_transport(), "it reconnects");
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-3");
+    check(world.run_until(5, [&] { return b.session->connected() && b.session->mode() == (resumed ? Mode::sealed : Mode::solo); }), "and is back");
+    world.run(1.0);
+    check(b.session->connected() && !b.session->wants_transport() && b.session->wid() == 7, "for good");
+}
+
+void after_an_unresumed_reconnect() {
+    std::string failed; // (every case runs: each is its own)
+    const auto run = [&](const std::string& name, auto&& test) {
+        try {
+            test();
+        } catch (const std::exception& error) {
+            failed += "\n  " + name + ": " + error.what();
+        }
+    };
+    for (const auto& [name, slot0] : std::initializer_list<std::pair<const char*, Slot0>>{{"the guest's figure stands in slot 0", Slot0::stands},
+                                                                                         {"the guest's figure fell", Slot0::fell},
+                                                                                         {"the guest left before", Slot0::left},
+                                                                                         {"the host was taken out before", Slot0::taken_out},
+                                                                                         {"the host fell itself", Slot0::stands_host_fell}})
+        run(std::string("a host in slot 1, ") + name, [&] { unresumed_host_in_slot_1(slot0); });
+    run("no step let the others go, the link stayed", [] { others_wait_until_the_next_stage(true, false); });
+    run("no step let the others go, not resumed", [] { others_wait_until_the_next_stage(false, false); });
+    run("no step let the others go, the instance is gone", [] { others_wait_until_the_next_stage(false, true); });
+    run("the link breaks in its WELCOME, resumed", [] { link_breaks_in_the_welcome(true); });
+    run("the link breaks in its WELCOME, not resumed", [] { link_breaks_in_the_welcome(false); });
+    check(failed.empty(), "after a reconnect the relay does not resume:" + failed);
+}
+
 // A reconnect the relay does not resume (a server restart, an instance that
 // ended, a link gone for longer than the window) finds this member in slot 1
 // of a shared stage, or with a join, a co-arrival or a resync on its way. The
@@ -5893,6 +6145,8 @@ int main(int argc, char** argv) {
         restart_story_key(9);
         restart_story_key(3);
         restart_at_home();
+        std::cout << "world: after a reconnect that is not resumed: the masks, the others' players, the next link\n";
+        after_an_unresumed_reconnect();
         std::cout << "world: a reconnect that is not resumed: the own character, no join left behind\n";
         unresumed_reconnects();
         std::cout << "a link lost at a gate\n";
@@ -5929,6 +6183,7 @@ int main(int argc, char** argv) {
         leave_and_end_in_world();
         std::cout << "world: go along\n";
         go_along_session();
+        go_overtaken_session();
         std::cout << "world: go along, the review's cases\n";
         go_along_review();
         std::cout << "world: the toasts, round I1b's integration review\n";

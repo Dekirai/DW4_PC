@@ -761,6 +761,7 @@ private:
     // closed.
     struct Unresumed {
         std::uint32_t inst = 0, visit = 0; // the WELCOME's
+        int slot = 0;                      // and its slot (relay_slot_)
         bool lost_instance = false, restarted = false;
     };
     void go_on_unresumed(Unresumed u, double now); // (by value: it ends unresumed_)
@@ -797,6 +798,7 @@ private:
     void on_go_refused(const wire::WorldNotice& notice);
     void apply_gos(std::vector<wire::Event>& gos, bool replaying);
     void go_expired(bool replaying);
+    void go_overtaken();
     std::string go_first_name(const GoOffer* offer) const;
     GoOffer* find_go_offer(std::uint16_t id);
     // The toast of an arrival into an instance (19.5.6), once BARRIER_OK and
@@ -951,6 +953,7 @@ private:
     wire::Mode mode_of_instance_ = wire::Mode::hub;
     int uploader_slot_ = 0;                     // the slot that uploads the visit's snapshot
     int slot_ = 0;
+    int relay_slot_ = -1; // after a reconnect that was not resumed, until the next barrier's answer: the slot the relay has this member in
     std::uint8_t present_ = 1;
     int delay_ = 2;
     std::uint32_t tick_ = 0;            // the next tick of this visit to execute
