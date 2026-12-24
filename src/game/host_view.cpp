@@ -217,6 +217,31 @@ void rebuild_graphics(HostView& view) {
     view.picture.items_current = false;
 }
 
+// The results after a boss (hud_results.hpp): a click or a tap on the panel
+// closes it, {B} of any pad or key of this machine as well while nobody has
+// the control (HudResults::cancel). The game sees the button all the same.
+static void results_event(HostView& view, const SDL_Event& event) {
+    if (!view.results.open() || !ImGui::GetCurrentContext()) return;
+    const auto& settings = view.settings;
+    const bool menu_takes = ImGui::GetIO().WantCaptureMouse;
+    const auto box = view.zones.box(HudZone::results);
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT && !menu_takes) {
+        (void)view.results.tap(event.button.x, event.button.y, box);
+    } else if (event.type == SDL_EVENT_FINGER_DOWN && !menu_takes) {
+        const ImVec2 size = ImGui::GetIO().DisplaySize;
+        (void)view.results.tap(event.tfinger.x * size.x, event.tfinger.y * size.y, box);
+    } else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !view.show_menu) {
+        SDL_Gamepad* pad = pad_by_id(view.gamepads, event.gbutton.which);
+        const PadInput input{PadInput::Kind::button,
+                             binding_button(int(event.gbutton.button), pad ? view.family_of(pad) : PadFamily::generic, settings.nintendo_layout)};
+        const auto& bound = settings.pad[std::size_t(PadKey::b)];
+        if (std::find(bound.begin(), bound.end(), input) != bound.end()) view.results.cancel();
+    } else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && !view.show_menu && !ImGui::GetIO().WantTextInput) {
+        const auto& bound = settings.keys[std::size_t(PadKey::b)];
+        if (std::find(bound.begin(), bound.end(), event.key.scancode) != bound.end()) view.results.cancel();
+    }
+}
+
 bool host_event(HostView& view, const SDL_Event& event) {
     auto& settings = view.settings;
     auto& capture = view.capture;
@@ -374,6 +399,7 @@ bool host_event(HostView& view, const SDL_Event& event) {
         !(ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput))
         view.console_keys.push_back(event.key.key);
     if (view.draw) ImGui_ImplSDL3_ProcessEvent(&event);
+    results_event(view, event);
     if (event.type == SDL_EVENT_QUIT) view.quit_requested = true;
     if (event.type == SDL_EVENT_WINDOW_RESIZED && !view.test_run && !(SDL_GetWindowFlags(view.window) & SDL_WINDOW_FULLSCREEN)) {
         settings.width = event.window.data1;
@@ -769,8 +795,10 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     } else if (view.weapon_window.open()) view.weapon_window.reset();
     if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
     // The results after a boss (a go-along offer and a staff message come first).
-    view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
-    view.results.collect(hud, inserts);
+    if (view.comfort(&ComfortOptions::results)) {
+        view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
+        view.results.collect(hud, inserts);
+    } else if (view.results.open() || view.results.waiting()) view.results.reset();
     if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) frame_items = &hud_items;
     // (The pictures in the game's own lines: at the renderer's split of a line.)
     view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));

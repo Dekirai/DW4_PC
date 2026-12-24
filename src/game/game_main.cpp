@@ -2542,6 +2542,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::chrono::steady_clock::time_point until;
         };
         std::deque<Toast> toasts;
+        float toasts_below = 0; // (the results after a boss they went below, while one stands)
         dw4::engine::BonusRates last_bonus;
         // Release 0.2.6: the online chat's keys, box and notice (chat_overlay.hpp; presentation only).
         dw4::game::ChatOverlay chat_overlay;
@@ -6918,16 +6919,34 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // Achievement notices, top right.
                 // (Each by its own time: a short one does not wait for a long one before it.)
                 std::erase_if(toasts, [now = std::chrono::steady_clock::now()](const Toast& toast) { return now > toast.until; });
+                if (toasts.empty()) toasts_below = 0;
                 if (!toasts.empty()) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
-                    ImGui::SetNextWindowPos(ImVec2(display.x - dw4::game::ui_px(12), notice_y), ImGuiCond_Always, ImVec2(1, 0));
+                    // Long notices (a save path) wrap instead of running off
+                    // the window's left edge.
+                    const float wrap = std::min(display.x - dw4::game::ui_px(40.0f), std::max(dw4::game::ui_px(360.0f), display.x * 0.4f));
+                    // Below the results after a boss where the two boxes would
+                    // overlap, and it stays there until the last one is gone.
+                    float toast_y = std::max(toasts_below, notice_y);
+                    if (const auto results = view.zones.box(dw4::game::HudZone::results)) {
+                        const ImVec2 pad = ImGui::GetStyle().WindowPadding;
+                        ImVec2 size(0, -ImGui::GetStyle().ItemSpacing.y);
+                        for (const auto& toast : toasts)
+                            for (const auto& [text, wide] : {std::pair(&toast.title, 0.0f), std::pair(&toast.text, wrap - pad.x)}) {
+                                const ImVec2 line = ImGui::CalcTextSize(text->c_str(), nullptr, false, wide);
+                                size = ImVec2(std::max(size.x, line.x), size.y + line.y + ImGui::GetStyle().ItemSpacing.y);
+                            }
+                        const float right = display.x - dw4::game::ui_px(12);
+                        const float top = dw4::game::clear_of_results({right - size.x - 2 * pad.x, toast_y, right, toast_y + size.y + 2 * pad.y}, results,
+                                                                      dw4::game::ui_px(6));
+                        if (top > toast_y) toasts_below = toast_y = top;
+                    }
+                    ImGui::SetNextWindowPos(ImVec2(display.x - dw4::game::ui_px(12), toast_y), ImGuiCond_Always, ImVec2(1, 0));
                     ImGui::SetNextWindowBgAlpha(0.75f);
                     ImGui::Begin("##achievements", nullptr,
                                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
-                    // Long notices (a save path) wrap instead of running off
-                    // the window's left edge.
-                    ImGui::PushTextWrapPos(std::min(display.x - dw4::game::ui_px(40.0f), std::max(dw4::game::ui_px(360.0f), display.x * 0.4f)));
+                    ImGui::PushTextWrapPos(wrap);
                     for (const auto& toast : toasts) {
                         ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1), "%s", toast.title.c_str());
                         // ("Press {START} ...": the controller's picture.)
