@@ -1015,7 +1015,7 @@ bool fact_wraps(const Ink& ink, const LexiconFact& fact, float w) {
 }
 PortraitGeom portrait(const Ink& ink, const Row& r, float w) {
     PortraitGeom g;
-    const float right = w - ink.u(6 + 14), gap = ink.u(16), top = ink.u(r.focus_portrait ? 9 : 2);
+    const float right = w - ink.u(6 + 14), gap = ink.u(16), top = ink.u(r.focus_portrait ? 9.0f : 2.0f);
     const bool wide = w >= ink.u(480), slim = w < ink.u(300);
     g.fw = wide ? ink.u(195) : slim ? std::min(right, ink.u(150)) : 0.36f * w;
     g.fh = g.fw * 217.0f / 195.0f;
@@ -1102,12 +1102,12 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
         const bool block = r.right_value && r.progress < 0 && !r.right.empty(); // (a value at the right instead of a chevron)
         g.label_w = inner - g.indent - (r.kind == RowKind::link && !block ? ink.u(28) : 0) - side_width(ink, r, inner);
         if (block)
-            g.label_w -= std::min(std::max(ink.size(r.unit.empty() ? 15 : 19, r.right).x, ink.size(13, r.unit).x) + ink.u(12), inner * 0.55f);
+            g.label_w -= std::min(std::max(ink.size(r.unit.empty() ? 15.0f : 19.0f, r.right).x, ink.size(13, r.unit).x) + ink.u(12), inner * 0.55f);
         // (An entry's right side: the bar's 110 u, or its words where they are
         // wider: "750,000 / 1,000,000"; never more than half of the row.
         // A kind nobody met: the two words alone, for an upright phone.)
         if (r.kind == RowKind::entry && !block && (!r.right.empty() || r.progress >= 0))
-            g.label_w -= std::clamp(ink.size(r.progress >= 0 ? 13 : 15, r.right).x + ink.u(10), r.unknown ? 0.0f : ink.u(120), std::max(ink.u(120), inner * 0.5f));
+            g.label_w -= std::clamp(ink.size(r.progress >= 0 ? 13.0f : 15.0f, r.right).x + ink.u(10), r.unknown ? 0.0f : ink.u(120), std::max(ink.u(120), inner * 0.5f));
     }
     g.label_h = r.chat_text.empty() ? ink.size(19, r.label, g.label_w).y
                                     : ChatInk{ink.font, ink.u(19)}.block(r.chat_text, g.label_w);
@@ -1723,8 +1723,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         } else if (r.right_value && r.progress < 0 && !r.right.empty()) {
             // (The Lexicon's number with its small word, or a place's difficulties.)
             const float room = (x1 - pad) - (lx + g.label_w) - U(4);
-            const std::string value = fit_text(ink, r.unit.empty() ? 15 : 19, r.right, room);
-            const ImVec2 rs = ink.size(r.unit.empty() ? 15 : 19, value);
+            const std::string value = fit_text(ink, r.unit.empty() ? 15.0f : 19.0f, r.right, room);
+            const ImVec2 rs = ink.size(r.unit.empty() ? 15.0f : 19.0f, value);
             if (r.unit.empty()) {
                 ink.text(15, x1 - pad - rs.x, (y0 + y1 - rs.y) * 0.5f, faded(kValue, alpha), value);
             } else {
