@@ -392,13 +392,12 @@ struct Figure {
         if (items.empty()) throw std::runtime_error("it has no shape");
         return items;
     }
-    // A part of the measuring; true once it is whole.
-    bool measure() {
-        if (moments == kIdleMoments) return true;
+    // A part of the measuring; it is whole after kIdleMoments.
+    void measure() {
         const auto* clip = model.database->clip(model.clip);
         for (int left = kIdlePart; left > 0 && moments < kIdleMoments; --left, ++moments)
             add_reach(skin, pose(std::int64_t(double(clip->duration) * moments / double(kIdleMoments))), points);
-        if (moments < kIdleMoments) return false;
+        if (moments < kIdleMoments) return;
         points = outermost(points);
         if (points.empty()) throw std::runtime_error("it has no shape");
         ground = ground_of(points);
@@ -407,7 +406,6 @@ struct Figure {
         widen(body, kBetweenMoments);
         skin.clear();
         points.clear();
-        return true;
     }
 };
 
@@ -672,7 +670,8 @@ struct LexiconPictures::Impl {
             }
             if (figure.moments < kIdleMoments) {
                 worked = "large figure measured";
-                if (!figure.measure()) return;
+                figure.measure();
+                return;
             }
             if (!large.turning) large.start = now;
             large.turning = true;
