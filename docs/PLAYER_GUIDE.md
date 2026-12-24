@@ -1405,6 +1405,9 @@ lie where the boss fell. After the last boss of an area they lie at the first
 chest your group opens. Lucemon leaves no chests on Very Hard, so there they
 lie beside a player. They belong to nobody in particular: anyone can pick them
 up, so agree on who takes which, and keep a place free in your Device Folder.
+Like every drop they vanish after about 19 seconds, and the scene after a boss
+counts. In the quest dungeons a message follows: confirm it soon, nobody can
+move before that.
 
 Each weapon gets the event's colour for the difficulty of your group. If
 colours are bound to the level, it gets the best one up to there that the level
