@@ -13,10 +13,16 @@
 // Presentation only: the engine is read, the renderer stands exactly as
 // before afterwards. A kind nobody met has no picture and no shape, and
 // nothing is loaded for it: the pages show a tile with "?".
+//
+// Both are whole pictures without a clear pixel: the figure with its shadow on
+// the ground before a dark blue backdrop. The pages round the corners and draw
+// the thin line around them.
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace dw4::engine {
 class Engine;
@@ -34,8 +40,21 @@ struct LexiconPicture {
     int width = 0, height = 0; // pixels
 };
 
+// What a kind is drawn as, everywhere the same, and the smallest file of the
+// disc that has it. (Daemon as he is met first.)
+struct LexiconModelSource {
+    const char* model; // "e_nume"
+    const char* file;  // a stage's package ("stag0001"), or a file of its own ("stag0202/separate/e_arachne.igb")
+};
+const LexiconModelSource* lexicon_model_source(int kind); // null: no such kind
+
 class LexiconPictures {
 public:
+    static constexpr int kSmallSide = 192;        // pixels, drawn with twice as many
+    static constexpr double kBetweenMet = 1.0;    // seconds between two pictures of kinds just met
+    static constexpr double kKeepSeconds = 5.0;   // a small one that is on disk stays this long unasked
+    static constexpr int kLetGo = 8;              // pictures the large one stays unasked
+
     LexiconPictures();
     ~LexiconPictures();
     LexiconPictures(const LexiconPictures&) = delete;
@@ -49,16 +68,35 @@ public:
     void met(int kind);
     // Once a picture, before the scene is drawn (host_view.cpp present_scene):
     // what is due is made, at most one thing. `seconds`: the HUD's clock.
+    // Nothing in it ends the game: a kind whose model cannot be read or drawn
+    // is noted once and has no picture.
     void pass(GlRenderer& renderer, const engine::Engine& engine, double seconds);
     // The pages ask in every picture in which they show it, only for kinds
     // the book has found. Nothing yet: the tile stands, it is on its way.
     std::optional<LexiconPicture> small(int kind);
-    // The turning figure, `width` x `height` pixels large. Not asked for: it
+    // The turning figure, `width` x `height` pixels large (a larger side than
+    // GlRenderer::kMaxFigureSide: the same shape within it). Not asked for: it
     // is let go after a few pictures.
     std::optional<LexiconPicture> large(int kind, int width, int height);
     // The OpenGL context is another one (rebuild_graphics), or gone for good
     // (forget_graphics: no OpenGL call any more).
     void context_lost(bool for_good);
+
+    // What has been done so far (tests).
+    struct Work {
+        std::size_t made{};     // small pictures drawn
+        std::size_t read{};     // ... that came from the cache folder
+        std::size_t written{};  // ... that went there
+        std::size_t loads{};    // models a worker has got ready
+        std::size_t failures{}; // kinds and files that could not be read, drawn or written
+        double longest_ms{};    // the longest pass, on this thread
+        std::string longest_at; // what it did
+        std::size_t small_there{}; // small pictures in memory now
+        bool large_there{}, resting{}; // resting: no figure, no file and no target is held
+    };
+    Work work() const;
+    // Where a kind's small picture is kept ("": nowhere).
+    std::filesystem::path file(int kind) const;
 
 private:
     struct Impl;
