@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <iterator>
 
 namespace dw4::game {
 namespace {
@@ -103,16 +104,74 @@ std::vector<int> lexicon_apply(AchievementProfile& book, std::span<const Lexicon
     return met;
 }
 
-// (Lane "count": the dungeon bosses' mask, the Numemon counter, lex.before.)
-bool lexicon_start(AchievementProfile&, std::int64_t) { return false; }
+bool lexicon_start(AchievementProfile& book, std::int64_t now_unix) {
+    if (book.stats.contains(std::string(kLexiconBefore))) return false;
+    const auto met = [&](int kind) { book.record(lexicon_key(LexiconStat::first, kind), std::max<std::int64_t>(1, now_unix)); };
+    // (The mask's bits: kDungeonBosses of achievements.cpp; ctest lexicon asks the tracker.)
+    constexpr const char* kMask[] = {"blosso", "mammos", "skulgrey", "anomalo", "tonogeko", "mecha4", "diabolo", "mecha5", "ldknight"};
+    const auto mask = std::uint64_t(book.stat("dungeon_boss_mask"));
+    for (std::size_t bit = 0; bit < std::size(kMask); ++bit) {
+        const auto* kind = lexicon_kind_of_boss(kMask[bit]);
+        if (!kind || !(mask >> bit & 1)) continue;
+        met(kind->id);
+        book.record(lexicon_key(LexiconStat::wins, kind->id), 1);
+    }
+    const std::int64_t kills = std::max<std::int64_t>(0, book.stat("kills"));
+    const std::int64_t numemon = std::max<std::int64_t>(0, book.stat("numemon_kills"));
+    if (const auto* kind = lexicon_kind_of_model("e_nume"); kind && numemon) {
+        met(kind->id);
+        book.record(lexicon_key(LexiconStat::kills, kind->id), numemon);
+    }
+    book.record(kLexiconBefore, std::max<std::int64_t>(0, kills - numemon));
+    return true;
+}
 
-// (Lane "count".)
-std::vector<LexiconChange> LexiconCounter::observe(const LexiconStep& step, std::span<const engine::PortEvent>, std::span<const int>) {
+std::vector<LexiconChange> LexiconCounter::observe(const LexiconStep& step, std::span<const engine::PortEvent> events, std::span<const int> seen) {
+    using Kind = engine::PortEvent::Kind;
+    using Gate = AchievementGate;
     if (step.visit != visit_) {
         visit_ = step.visit;
-        won_.clear();
+        told_ = won_ = 0;
     }
-    return {};
+    std::vector<LexiconChange> changes;
+    if (std::find(step.local.begin(), step.local.end(), true) == step.local.end()) return changes;
+    if (step.gate == Gate::replay || step.gate == Gate::test_run || step.gate == Gate::bot) return changes;
+    const bool open = step.gate == Gate::open || step.gate == Gate::disabled;
+    const int place = lexicon_place_of_stage(step.stage);
+    const auto add = [&](LexiconStat stat, int kind, std::int64_t value) { changes.push_back({lexicon_key(stat, kind), value}); };
+    const auto meet = [&](int kind) {
+        if (!lexicon_kind(kind) || told_ >> kind & 1) return;
+        told_ |= std::uint64_t(1) << kind;
+        add(LexiconStat::first, kind, step.now_unix);
+        // (Mixed enemies: the body the player saw counts, but it does not live here.)
+        if (place >= 0 && !step.mixed_enemies && step.difficulty >= 0 && std::size_t(step.difficulty) < kPlaceStats.size())
+            add(kPlaceStats[std::size_t(step.difficulty)], kind, std::int64_t(1) << place);
+    };
+    const auto win = [&](const LexiconKind& kind) {
+        if (place < 0 || !(kind.boss_places >> place & 1) || won_ >> kind.id & 1) return;
+        won_ |= std::uint64_t(1) << kind.id;
+        meet(kind.id);
+        if (open) add(LexiconStat::wins, kind.id, 1);
+    };
+    for (const int kind : seen) meet(kind);
+    for (const auto& event : events) {
+        if (event.kind == Kind::boss_defeated) {
+            if (const auto* kind = lexicon_kind_of_boss(event.text); kind && !kind->win_at_defeat) win(*kind);
+            continue;
+        }
+        if (event.kind != Kind::enemy_defeated) continue;
+        bool counts = false;
+        const auto* kind = lexicon_kind_of_model(event.text, &counts);
+        if (!kind || !counts) continue;
+        if (event.slot >= 0 && event.slot < 4 && step.local[std::size_t(event.slot)]) {
+            meet(kind->id);
+            if (open) add(LexiconStat::kills, kind->id, 1);
+            if (open && event.extra != 0) add(LexiconStat::crowned, kind->id, 1);
+        }
+        if (open) add(LexiconStat::fell, kind->id, 1);
+        if (kind->win_at_defeat) win(*kind);
+    }
+    return changes;
 }
 
 std::map<int, LexiconReport> lexicon_report(const AchievementProfile& book) {

@@ -32,6 +32,14 @@ bool starts_with_folded(std::string_view text, std::string_view prefix) {
 // boss fought again in the same story sets its flag again.
 constexpr std::pair<std::int32_t, const char*> kBossFlags[] = {{67, "apocaly"}, {68, "belvam"}, {69, "luce"}, {70, "devl3"}};
 
+// The goal flags of the two quests that go on after them: "defeat as many as
+// you can" has its flag from the opening scene (dngq2b1e first.lua) and loses
+// it when everyone is down (end_g_000bcaps.lua); the trades set theirs with
+// each one (dngq5b1* itemchange*.lua). With the flag on, the town gives the
+// reward (treasure02.lua, treasure05.lua), so these quests are done when the
+// group sets out for it.
+constexpr std::int32_t kQuest2Flag = 385, kQuest5Flag = 388;
+
 // The stages whose scripts set those flags without a fight: the title's
 // gameStart.lua restores them from the chosen difficulty's copies, and the
 // developers' stage has switches for them.
@@ -65,6 +73,8 @@ const char* port_event_name(PortEvent::Kind kind) {
     return "?";
 }
 
+bool port_enemy(std::string_view model) { return (model.starts_with("e_") || model.starts_with("f_")) && model != "f_bit"; }
+
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after) {
     if (!engine.port_events_enabled()) return;
     // A dungeon boss's death script sets its flags only on the run that ends
@@ -83,18 +93,29 @@ void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after)
     if (before != 0 || after == 0) return;
     // Quest goals: the lobby's questNN.lua clears 384..389 when quest 1..6
     // is taken (and sets 376..381 for it); the quest dungeon sets its own
-    // flag when the goal is reached (dngq1b2e ded_e_mammos 384, dngq2b1e
-    // first.lua 385, dngq3b1e matz01 386, dngq4b2e/h/v ded_e_anomalo 387,
-    // dngq5b1* itemchange*.lua 388, dngq6b01 matz15/16 389). The lobby's
-    // treasureNN.lua sets them too, so only the dungeons count. Quests 7
-    // and 8 have one flag per difficulty (dngq7b2e ded_e_tonogeko 447 / 449
-    // / 451, dngq8b3e/h/v ded_e_ldknight 448 / 450 / 452).
-    if (flag >= 384 && flag <= 389 && starts_with_folded(engine.stage_name(), "dngq"))
+    // flag when the goal is reached (dngq1b2e ded_e_mammos 384, dngq3b1e
+    // matz01 386, dngq4b2e/h/v ded_e_anomalo 387, dngq6b01 matz15/16 389).
+    // The lobby's treasureNN.lua sets them too, so only the dungeons count.
+    // Quests 2 and 5 set theirs long before they end (port_stage_left).
+    // Quests 7 and 8 have one flag per difficulty (dngq7b2e ded_e_tonogeko
+    // 447 / 449 / 451, dngq8b3e/h/v ded_e_ldknight 448 / 450 / 452).
+    if (flag >= 384 && flag <= 389 && flag != kQuest2Flag && flag != kQuest5Flag && starts_with_folded(engine.stage_name(), "dngq"))
         engine.port_event({PortEvent::Kind::quest_done, -1, flag - 383, difficulty(engine), {}});
     if (flag >= 447 && flag <= 452) {
         const int quest = (flag - 447) % 2 == 0 ? 7 : 8;
         engine.port_event({PortEvent::Kind::quest_done, -1, quest, (flag - 447) / 2, {}});
     }
+}
+
+void port_stage_left(Engine& engine, std::string_view target) {
+    // (Not presenting: a request waits already, the group left before.)
+    if (!engine.port_events_enabled() || !engine.presenting() || !starts_with_folded(target, "stagml")) return;
+    const auto done = [&](std::int32_t flag, int quest, std::string_view dungeon) {
+        if (engine.flag_on(flag) && starts_with_folded(engine.stage_name(), dungeon))
+            engine.port_event({PortEvent::Kind::quest_done, -1, quest, difficulty(engine), {}});
+    };
+    done(kQuest2Flag, 2, "dngq2");
+    done(kQuest5Flag, 5, "dngq5");
 }
 
 bool port_script_started(Engine& engine, std::string_view name) {

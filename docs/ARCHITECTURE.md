@@ -23,8 +23,9 @@ does for them is the observe-only event list (`engine/port_events.hpp`,
 `Engine::set_port_events` / `take_port_events`): a few hooks in the game
 logic (boss death scripts and defeat flags, quest goals and story flags in
 `FLGset`, level ups, technique changes in `RECALCPLAYER`, the Digi-Lab's
-form change, cards, player defeats, critical hits, enemy defeats) append an
-event while a host collects them. Collecting is off on a new engine (so a
+form change, cards, player defeats, critical hits, the HP a player's hit
+took from an enemy, enemy defeats) append an event while a host collects
+them. Collecting is off on a new engine (so a
 save state's replay reports nothing), nothing in the engine reads the list,
 and it is neither in `fingerprint()` nor in a `StageSnapshot`: the
 determinism reference (`DW4_TRACE_FINGERPRINT`) and the audio dump are the

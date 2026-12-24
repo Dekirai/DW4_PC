@@ -433,10 +433,28 @@ if(BUILD_TESTING)
   add_test(NAME run_tracker COMMAND dw4_run_tracker_tests)
   # Their panel: its rows, its moments, its box (src/game/hud_results.cpp).
   add_executable(dw4_hud_results_tests tests/hud_results_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp src/game/hud_panel_items.cpp
-    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
+    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_hud_results_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
   add_test(NAME hud_results COMMAND dw4_hud_results_tests)
+  # What they read of the engine and the online session after a step (src/game/run_step.cpp), against the fake hub.
+  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_link_libraries(dw4_run_step_tests PRIVATE dw4_online)
+  add_test(NAME run_step COMMAND dw4_run_step_tests)
+  # The hits' own port event and the lexicon's look at the picture in a real stage (game data).
+  add_executable(dw4_enemy_counts_tests tests/enemy_counts_tests.cpp src/game/lexicon_sight.cpp src/game/lexicon_data.cpp src/game/map_markers.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_enemy_counts_tests PRIVATE src/game)
+  target_link_libraries(dw4_enemy_counts_tests PRIVATE dw4_engine)
+  add_test(NAME enemy_counts COMMAND dw4_enemy_counts_tests "${DW4_TEST_DATA}")
+  set_tests_properties(enemy_counts PROPERTIES SKIP_REGULAR_EXPRESSION "enemy_counts: skipped")
+  # Every boss once through its own scripts: what the lexicon and the results count of it (game data).
+  add_executable(dw4_boss_counts_tests tests/boss_counts_tests.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/achievements.cpp
+    src/game/run_tracker.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_boss_counts_tests PRIVATE src/game)
+  target_link_libraries(dw4_boss_counts_tests PRIVATE dw4_engine)
+  add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
+  set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)

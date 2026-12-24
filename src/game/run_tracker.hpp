@@ -11,16 +11,25 @@
 // for a tower the final behind it. It starts with the first live step in a
 // stage of the key and ends with the last blow on the last boss before
 // boss_defeated, or with quest_done (quests 3 and 6); quests 2 and 5 never
-// end. Another dungeon's first floor, the title or a loaded save state end
-// it without a result. Numbers belong to a member, not to a slot.
+// end. A way through the town or the field interrupts it, as it does the
+// original's own visit (the opened doors stay open): its time stands still
+// there. Another dungeon, the title or a loaded save state end it without a
+// result. Numbers belong to a member, not to a slot.
+//
+// The own row is always right: what this machine's players do, it simulates.
+// (A catch-up runs without events, but only over ticks the own player did
+// not play: a lost link, an own join.) Another member's row is right only if
+// that member was in every step of the run here.
 #include "dw4/engine/port_events.hpp"
 
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dw4::game {
@@ -80,7 +89,7 @@ std::string run_number_text(std::int64_t value);
 
 struct RunMember {
     bool present = false;
-    std::uint64_t id = 0; // who it is: online the member's id, else the slot + 1
+    std::uint64_t id = 0; // who it is: online the member's id, else the slot + 1; 0: not named yet (its slot tells it)
     std::string name;
     bool own = false;     // plays on this machine
     bool here = false;    // in the stage this machine simulates
@@ -95,6 +104,7 @@ struct RunStep {
     bool live{};           // gameplay: no load, a picture, not a menu stage
     int difficulty{};
     std::array<RunMember, 4> members{};
+    std::uint64_t story{}; // whose story the stage belongs to (online: its owner's key; offline 0)
     bool late{};           // online: this machine came after the visit's first tick
     bool clean{};          // the visit's flags 100..299 are as its first floor's start script leaves them
     std::int64_t quest_seconds = -1; // the first side quest's own clock (COUNTER 0), -1: none
@@ -112,6 +122,39 @@ public:
     const RunResult* find(std::uint32_t serial) const;
 
 private:
+    struct Total {
+        std::uint64_t id{};
+        std::string name;
+        int slot{};
+        bool own{};
+        bool whole{}; // every step of it was seen here (the own one's always)
+        bool there{}; // in the last step
+        std::int64_t damage{}, defeated{}, best_hit{};
+    };
+    struct Run {
+        std::string dungeon;
+        RunStart start{};
+        std::uint64_t story{}, first_visit{};
+        std::int64_t steps{};
+        int members{};
+        std::vector<Total> totals;
+    };
+    void begin(const RunStep& step, std::string_view dungeon, bool fresh);
+    void roster(const RunStep& step, bool first, bool missed);
+    void hit(const RunStep& step, const engine::PortEvent& event);
+    void finish(const RunStep& step, const Run& run, RunMoment moment);
+    RunResult keep(RunResult result);
+
+    std::optional<Run> run_;
+    std::map<std::string, Run> blows_; // this visit's: the run as the last blow on an enemy ("blosso") left it
+    std::uint64_t visit_{}, tick_{};
+    bool counted_ = false; // a live step of this visit was seen
+    bool over_ = false;    // this visit had its result
+    std::string inside_;   // the dungeon of the last live step, "" in the town and the field
+    // The first side quest's own clock runs on until its end script stops it,
+    // a second after the event: the result waits, so that both clocks agree.
+    std::optional<RunResult> waiting_;
+    int waited_{};
     std::deque<RunResult> results_;
     std::uint32_t serial_ = 0;
 };

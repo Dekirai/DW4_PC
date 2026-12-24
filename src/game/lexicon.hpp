@@ -76,7 +76,8 @@ struct LexiconChange {
 // has only now found, in the changes' order (the notice, the small picture).
 std::vector<int> lexicon_apply(AchievementProfile& book, std::span<const LexiconChange> changes);
 // The values a book starts with, once (lex.before): the nine dungeon bosses
-// of "dungeon_boss_mask" met and won, "numemon_kills". True when it wrote.
+// of "dungeon_boss_mask" met and won, the "numemon_kills" as Numemon's, and
+// the rest of "kills" as the earlier defeats nobody split. True when it wrote.
 bool lexicon_start(AchievementProfile& book, std::int64_t now_unix);
 
 struct LexiconStep {
@@ -86,7 +87,8 @@ struct LexiconStep {
     bool live{};                  // gameplay: no load, a picture, not a menu stage
     std::array<bool, 4> local{};  // the slots that play on this machine and have joined
     // What closes the counting: "found" needs no gate but goes with replays,
-    // test runs and bots; defeats and wins need the open one.
+    // test runs and bots; defeats and wins need the open one. (`disabled`,
+    // the achievements' own switch, closes nothing here.)
     AchievementGate gate = AchievementGate::open;
     bool mixed_enemies{};         // the randomizer's enemy shuffle: no place is noted
     std::int64_t now_unix{};
@@ -95,12 +97,17 @@ struct LexiconStep {
 class LexiconCounter {
 public:
     // One step: its events and the kinds the look found (lexicon_sight.hpp;
-    // empty between two looks).
+    // empty between two looks). A defeat of the main body counts for the
+    // player of this machine that hit last ("Defeated by you"); its fall and
+    // a boss's win count with any own player in the stage. A boss wins where
+    // it is one (LexiconKind::boss_places), at its boss_defeated or, without
+    // one (win_at_defeat), at its enemy_defeated.
     std::vector<LexiconChange> observe(const LexiconStep& step, std::span<const engine::PortEvent> events, std::span<const int> seen);
 
 private:
     std::uint64_t visit_{};
-    std::vector<int> won_; // this visit's wins: one that is hit again while it falls is no second one
+    std::uint64_t told_{}; // this visit's kinds whose meeting and place were told (bit: the kind's id)
+    std::uint64_t won_{};  // this visit's wins: one that is hit again while it falls is no second one
 };
 
 // ---- The account's book on the server (docs/SEAMLESS.md 11)

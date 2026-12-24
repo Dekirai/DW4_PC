@@ -999,8 +999,44 @@ The four story bosses set their story flag again at every defeat, so
 which is no second finish); the title restores the same flags without a defeat.
 The tracker counts a boss once per stage visit.
 
+Side quests 2 and 5 are done when their player goes back to the lobby through
+the goal (`port_stage_left`): the story flags behind them are set earlier, in
+quest 2's opening scene and at every trade of quest 5.
+
 Test runs: `DW4_ACHIEVEMENTS=1` (with `DW4_PROFILE=<file>` to keep the
 profile) and `DW4_TRACE_EVENTS=1` (every event as it happens).
+
+### Counting for the Digimon Lexicon and the results after a boss
+
+Both read the same events after a step of the own game and change nothing in
+the engine (`observe_counts` in `game_main.cpp`).
+
+- **The lexicon** (`src/game/lexicon.*`, keys in `lexicon.hpp`): a kind is met
+  when one of it stands in the picture (`lexicon_sight.*` looks once a second
+  of live steps, not during a scene or a talk), falls or is won against. A
+  defeat counts for the player whose hit was the last, a win for everybody who
+  was there. A kind's places are marked per difficulty, not in a shuffled run.
+  With cheats, or after a loaded save state, meetings and places still count,
+  defeats and wins do not; a bot, a scripted walk and a replay count nothing.
+  Switching the achievements off does not switch the lexicon off.
+  `lexicon_start` takes over what an older profile knows (the dungeon bosses,
+  Numemon, the number of earlier defeats); the profile's lines stay readable
+  for older versions.
+- **The results** (`src/game/run_tracker.*`, facts by `run_step.*`): a run
+  goes from the first floor of a dungeon to the last blow on its boss, a tower
+  together with the final behind it, and stands still in the lobby and in the
+  field. The own row always counts; another member's only if they were in every
+  step of the run on this machine (`RunRow::counted`). The time says "from the
+  start" only when the first floor began with a fresh dungeon (none of the
+  flags 100-299 set). The first side quest's time is the clock on its screen.
+  A monster of `/spawn`, crates, turrets and poison count for nobody.
+
+A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`,
+with `DW4_TRACE_EVENTS=1` also every result.
+`dw4_run_tracker_tests` and `dw4_run_step_tests` need no game data,
+`dw4_enemy_counts_tests` hits a real enemy through the game's own scripts and
+`dw4_boss_counts_tests` every boss once (`dw4_boss_counts_tests DATA dng308b3`:
+only that stage's).
 
 ### Graphics options
 

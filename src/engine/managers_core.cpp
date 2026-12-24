@@ -1177,6 +1177,7 @@ bool StageCtlManager::command(Engine& engine, Ram&, std::string_view command, Pa
                         points->set_point_no(remap->point);
                     }
                 }
+            port_stage_left(engine, target); // observe-only (port_events.hpp)
             engine.request_stage(target);
         }
         return true;
