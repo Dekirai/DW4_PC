@@ -175,6 +175,20 @@ void walk_detour() {
         if (i % 200 < 100) check(busy.update(5, 5, i) == 0, "a stay with other things to do in between is none");
 }
 
+// A detour leaves out the ways that come near an exit.
+void detour_and_exits() {
+    std::vector<dw4::engine::MatCtrlManager::MatBox> mats(2);
+    mats[0].name = "matz01", mats[0].min = {375, 50, 125}, mats[0].max = {390, 60, 145};
+    mats[1].name = "matz02", mats[1].min = {-10, 0, -10}, mats[1].max = {10, 0, 10};
+    using dw4::game::walk_meets_exit;
+    check(walk_meets_exit(mats, 345, 135, 375, 135), "straight onto the exit");
+    check(walk_meets_exit(mats, 340, 118, 400, 118), "past its edge");
+    check(!walk_meets_exit(mats, 345, 135, 315, 135), "away from it");
+    check(!walk_meets_exit(mats, 340, 100, 400, 100), "past it with room");
+    check(walk_meets_exit(mats, -30, 0, 30, 0), "over a whole mat");
+    check(!walk_meets_exit({}, 0, 0, 1, 1), "a stage without exits");
+}
+
 // The scripts of a folder: right in it, or one folder for each scenario with
 // its scenario.json and expected.txt.
 void folder_scripts(const std::filesystem::path& root) {
@@ -205,6 +219,7 @@ int main(int argc, char** argv) {
         unknown_names();
         type_keys();
         walk_detour();
+        detour_and_exits();
         for (int i = 1; i < argc; ++i) folder_scripts(argv[i]);
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';
