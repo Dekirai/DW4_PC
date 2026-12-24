@@ -175,6 +175,11 @@ void page() {
     check(std::count(text.begin(), text.end(), '\n') <= 2, "a long one in the window's three lines");
     engine.set_travel_players(nullptr);
     check(!subwnd::travel_players_page(engine), "the list taken away: no page");
+
+    // A trip that failed after the window was closed: one line, once.
+    check(take_missed_line(link).empty(), "nothing missed: no line");
+    link.missed = "kim";
+    check(take_missed_line(link) == "kim is not reachable now." && link.missed.empty() && take_missed_line(link).empty(), "a missed figure is told once");
 }
 
 } // namespace

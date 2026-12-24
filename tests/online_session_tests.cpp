@@ -3668,6 +3668,28 @@ void follow_session() {
     run(0.2);
     check(!s.follow_prompt() && last_op() == w::PartyOp{K::follow_no, offer_id, ""} && chat_count(s, stayed) == 3, "follow: the popup switched off");
     s.set_follow_popup(true);
+    // The D-pad is the popup's cursor: a direction still held when A or B answers never reaches the lobby either (there
+    // Left and Right change the weapon, Down opens the fast travel); pressed again it does.
+    for (const auto held : {dw4::pad_button::right, dw4::pad_button::left, kDown, kUp}) {
+        const std::string what = "follow: direction " + std::to_string(held);
+        offer();
+        run(0.8);
+        pad = held;
+        run(0.1);
+        pad = held | kA;
+        run(0.1);
+        check(!s.follow_prompt(), what + ": A answers while it is held");
+        pad = held;
+        run(0.3);
+        check(b.engine.gate_previous == 0, what + ": held on, the lobby sees no button");
+        pad = 0;
+        run(0.1);
+        pad = held;
+        run(0.1);
+        check(b.engine.gate_previous == held, what + ": a new press is the lobby's");
+        pad = 0;
+        run(0.1);
+    }
     s.take_notices();
 
     // *Join* on the Party page and its greys.

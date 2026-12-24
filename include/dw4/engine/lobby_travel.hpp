@@ -121,6 +121,7 @@ struct PlayersLink {
     std::optional<std::uint32_t> asked;  // the page: a member of another part (the host sends the /goto command and clears it)
     bool waiting = false;                // the host: asked, no answer yet
     std::string answer;                  // the host: the server's own sentence, shown in the window; empty for none
+    std::string missed;                  // the engine: a figure that could not be reached any more once the window was closed (the host says so and clears it)
 };
 
 } // namespace travel

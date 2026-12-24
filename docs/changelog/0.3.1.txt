@@ -1,8 +1,8 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.1
 
-Online protocol 59 and LAN version 50, as in 0.3.0: this update is optional, and the server needs no update for it.
-Online and on LAN you can play with friends who still have 0.3.0. Everything new here is on at first, and each part
-can be switched off in F1.
+The game's own version is 0.55.1. Online protocol 59 and LAN version 50, as in 0.3.0: this update is optional, and the
+server needs no update for it. Online and on LAN you can play with friends who still have 0.3.0. Everything new here is
+on at first, and each part can be switched off (Settings in F1, General and Display in the controller menu).
 
 * Fast travel in the lobby: tap D-pad Down for a list of the keepers, shops, gates and quest givers of all three
   areas. Choose one and you are there. Places your story has not opened yet are not listed. In local co-op
@@ -13,13 +13,16 @@ can be switched off in F1.
   name. In the Device Folder, at the Weapon Slot and its list (also in the Digi-Lab), in the bank, when you sell,
   in the weapon shop and the junk shop, at the Appraisal Keeper, for a weapon upgrade and for what a loot box
   held.
-* F1 > Display > Weapon preview (Display in the controller menu): Weapon shows it alone, In hand shows your
+* Weapon preview (Settings in F1, Display in the controller menu): Weapon shows it alone, In hand shows your
   Digimon with it, Off shows no panel. It is only your own picture; other players see nothing of it.
 * An unidentified weapon stays a secret until it is appraised.
 * A charge bar beside your portrait shows how far a held attack is charged.
-* After you switch weapons, a small window shows your weapons and their Mod pockets for a moment.
+* After you switch weapons, a small window shows your three weapons with their elements for a moment, and how many
+  Mod pockets the one in your hand opens.
 * New icons in the status window, the shops and the keepers' windows: one for each stat, for BITS and for the
   type of a weapon.
 * Your own value now stands next to an item's requirement, in orange when it is too low.
 * Online, arrows at the edge of the picture point to team mates outside of it.
 * New in F1 > Settings (General in the controller menu): Open fast travel does the same as the button.
+* A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
+  0.3.1. All other save states of 0.3.1 also load in 0.3.0, and those of 0.3.0 load here.

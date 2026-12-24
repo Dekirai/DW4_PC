@@ -181,7 +181,7 @@ struct Screen {
 // The overlays of one picture, as hud_zones.hpp knows them.
 struct Shown {
     bool open_panel = false, quest = false, boss = false, messages = false, touch = false, state = false, group = false, chat = false;
-    bool counters = false, notice = false;
+    bool counters = false, notice = false, panels = false;
     float boss_x = kBossBarX; // (the first side quest's bar stands at 40)
     int map = 100;            // 0 off
 };
@@ -208,6 +208,8 @@ std::vector<HudBox> taken_by(const Screen& screen, const Shown& shown) {
     if (shown.group) zones.report(HudZone::group, {middle - 0.2f * w, p.top + 0.03f * h, middle + 0.2f * w, p.top + 0.14f * h});
     if (shown.chat) zones.report(HudZone::chat, {p.left + 0.01f * w, p.top + 0.36f * h, p.left + 0.33f * w, p.top + 0.62f * h});
     if (shown.notice) zones.report(HudZone::notice, {p.left, p.top + 0.26f * h, p.right, p.top + 0.38f * h});
+    // (The second screen's window at its first place, upper right.)
+    if (shown.panels) zones.report(HudZone::panels, {p.right - 12 - std::min(330.0f, 0.5f * w), p.top + 56, p.right - 12, p.top + 56 + std::min(360.0f, 0.6f * h)});
     return zones.boxes();
 }
 
@@ -235,7 +237,7 @@ void places() {
             s.map = map;
             s.open_panel = bits & 1, s.quest = bits & 2, s.boss = bits & 4, s.messages = bits & 8;
             s.touch = bits & 16, s.state = bits & 32, s.group = bits & 64, s.chat = bits & 128;
-            s.counters = bits % 3 == 0, s.notice = bits % 5 == 0, s.boss_x = bits % 7 < 3 ? 40.0f : kBossBarX;
+            s.counters = bits % 3 == 0, s.notice = bits % 5 == 0, s.panels = bits % 11 < 4, s.boss_x = bits % 7 < 3 ? 40.0f : kBossBarX;
             all.push_back(s);
         }
     std::vector<TeamMark> marks(3);

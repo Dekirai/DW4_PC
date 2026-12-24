@@ -14,7 +14,8 @@
 //    cursor;
 //  - window: the window by pad, inside the part and into the two
 //    others, in all three directions; not remapped by the zone shuffle; a
-//    first spot that is taken;
+//    first spot that is taken; START in the step in which the window goes;
+//    the page Players to a figure, and to one that went meanwhile;
 //  - signs: after a jump from keeper to keeper the sign (arrow, panel, text)
 //    is the one an arrival there shows;
 //  - states: the steps of a travel replayed bit by bit, with the
@@ -526,6 +527,73 @@ bool go(Rig& rig, const std::string& what, const travel::Place* place) {
     return check(travel::part_of(rig.engine->stage_name()) == place->part, what + ": in its part");
 }
 
+// START in every second step while the window closes, once on the even and once
+// on the odd ones of the same trip, so also in the very step in which it starts:
+// the windows run before the players there. No status window may open over it.
+void start_presses(const std::filesystem::path& data) {
+    for (const int joined : {1, 2})
+        for (const auto& [part, name] : {std::pair{Part::central, "Bank Keeper"}, std::pair{Part::shops, "Weapon Shop"}}) {
+            const std::string what = "START of player " + std::to_string(joined) + " as the window goes, to the " + name;
+            const auto* place = place_named(part, name);
+            int hits = 0;
+            for (int odd = 0; odd < 2; ++odd) {
+                Rig rig(data, "travel_start", joined);
+                tell(rig, {"", 4, kSide, true});
+                if (!check(place && rig.enter("stagml12", 0) && choose(rig, *place), what + ": the window opened and lists it")) return;
+                bool opened = false;
+                for (int i = 0, trip = 0; i < 240 && trip < 10; ++i) {
+                    const bool before = rig.engine->demo().running() != 0, pressed = i % 2 == odd;
+                    rig.step(pressed ? b::start : 0u, false, joined - 1);
+                    if (!rig.engine->demo().running()) continue;
+                    hits += pressed && !before;
+                    opened = opened || rig.window();
+                    ++trip;
+                }
+                check(!opened, what + ": no window over the trip");
+                if (!check(rig.settle(), what + ": control is back")) return;
+                check(travel::part_of(rig.engine->stage_name()) == part && stands_on(rig, place->spots[0], 0, 6.5f), what + ": at the place");
+            }
+            check(hits == 1, what + ": one of the two pressed it in the trip's first step (" + std::to_string(hits) + ")");
+        }
+}
+
+// The page Players on a figure of this part (the host's list, as online).
+void figure_trips(const std::filesystem::path& data) {
+    Rig rig(data, "travel_figure");
+    tell(rig, {"", 4, kSide, true});
+    const auto *bank = place_named(Part::central, "Bank Keeper"), *cards = place_named(Part::central, "Card Keeper");
+    if (!check(bank && cards && rig.enter("stagml12", 0), "page Players: the Central Area")) return;
+    travel::PlayersLink link;
+    travel::PlayerRow kim;
+    kim.member = 5;
+    kim.name = "kim";
+    kim.reachable = kim.same_part = true;
+    kim.at = bank->spots[0];
+    link.rows = {kim};
+    rig.engine->set_travel_players(&link);
+    const auto pick = [&] {
+        rig.press(b::down, 60, true);
+        for (int page = int(Part::central); page < int(travel::kParts); ++page) rig.press(b::right, 30);
+        rig.press(b::a, 0);
+        return rig.window();
+    };
+    if (!check(pick(), "page Players: the window closes")) return;
+    int closing = 0;
+    for (; rig.window() && closing < 240; ++closing) rig.step();
+    if (!check(closing > 10 && closing < 240 && rig.settle(), "page Players: the window goes, control is back (" + std::to_string(closing) + ")")) return;
+    check(flat(kim.at.position, rig.position()) < 20 && link.missed.empty(), "page Players: beside the figure, nothing missed");
+    // They leave in the window's last steps: nobody moves, and the host gets the name for its line.
+    link.rows[0].at = cards->spots[0];
+    const auto before = rig.position();
+    if (!check(pick(), "page Players: once more")) return;
+    rig.idle(closing - 5);
+    check(rig.window() && link.answer.empty(), "page Players: the choice is made, the window not gone yet");
+    link.rows[0].reachable = false;
+    check(rig.settle() && flat(before, rig.position()) < 0.5f, "page Players: a figure that went: the player stays, with control");
+    check(link.missed == "kim", "page Players: and it is said who it was (" + link.missed + ")");
+    rig.engine->set_travel_players(nullptr);
+}
+
 void window(const std::filesystem::path& data) {
     if (!travel::offered()) return;
     Rig rig(data, "travel_window");
@@ -592,6 +660,9 @@ void window(const std::filesystem::path& data) {
     tell(shuffled, {"", 4, kSide, true});
     if (check(shuffled.enter("stagml12", 0), "zone shuffle: the Central Area") && go(shuffled, "zone shuffle: to the Weapon Shop", place_named(Part::shops, "Weapon Shop")))
         go(shuffled, "zone shuffle: to the Call Keeper", place_named(Part::terminal, "Call Keeper"));
+
+    start_presses(data);
+    figure_trips(data);
 }
 
 // What the keepers' signs show now: each player's arrow (number 4 is a lone

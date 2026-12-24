@@ -99,9 +99,10 @@ std::array<PadSample, 4> Session::before_step(const PadSample& local, double now
 PadSample Session::gate_filter(const PadSample& local, double now) {
     PadSample out = local;
     if (follow_prompt_ || follow_release_) {
-        // (Protocol 58: the follow popup's buttons never reach the lobby, nor the press that answered it. Down is one of
-        // them since 0.3.1: the popup's cursor, and in the lobby the fast travel's button.)
-        if (!follow_prompt_ && !(local.buttons & (pad_button::a | pad_button::b | pad_button::start | pad_button::down))) follow_release_ = false;
+        // (Protocol 58: the follow popup's buttons never reach the lobby, nor the press that answered it. The D-pad is one
+        // of them since 0.3.1: the popup's cursor, and in the lobby the fast travel's button and the weapon change.)
+        constexpr auto kCursor = pad_button::up | pad_button::down | pad_button::left | pad_button::right;
+        if (!follow_prompt_ && !(local.buttons & (pad_button::a | pad_button::b | pad_button::start | kCursor))) follow_release_ = false;
         else {
             engine_a_ = false;
             return neutral(local);

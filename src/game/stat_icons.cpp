@@ -65,7 +65,10 @@ std::optional<StatIcon> stat_label_icon(std::u16string_view text) {
 }
 
 std::optional<std::size_t> weapon_glyph_at(std::u16string_view text) {
-    const std::size_t at = !text.empty() && i18n::is_equip_marker(text.front()) ? 1 : 0;
+    std::size_t at = !text.empty() && i18n::is_equip_marker(text.front()) ? 1 : 0;
+    // (The loot box's result says how lucky the box was before the name.)
+    for (const std::u16string_view luck : {u"Great!  ", u"Super!  "})
+        if (text.starts_with(luck)) at = luck.size();
     if (text.size() <= at || text[at] != kWeaponGlyph) return std::nullopt;
     return at;
 }
@@ -105,13 +108,14 @@ StatIconLayout layout_stat_icons(const engine::GeometryData& g, const engine::Te
 
 bool WeaponNames::read(const engine::DatabaseManager& db) {
     icons_.clear();
-    const int rows = db.rows("weapon");
-    for (int row = 0; row < rows; ++row) {
-        const std::string model = db.text("weapon", row, "MODEL");
-        const int skill = db.number("weapon", row, "SKILL").value_or(-1);
+    // (Whole columns: text() goes through the table again for every cell, and
+    // this runs in the picture that shows the stage's first weapon name.)
+    const auto models = db.texts("weapon", "MODEL"), names = db.texts("weapon", "NAME");
+    for (std::size_t row = 0; row < std::min(models.size(), names.size()); ++row) {
+        const int skill = db.number("weapon", int(row), "SKILL").value_or(-1);
         // (An unidentified weapon has no model and no skill: it keeps the disc's sword.)
-        if (!model.starts_with("w_") || skill < 0) continue;
-        add(engine::decode_game_text(db.text("weapon", row, "NAME")), weapon_type_icon(model, skill));
+        if (!models[row].starts_with("w_") || skill < 0) continue;
+        add(engine::decode_game_text(names[row]), weapon_type_icon(models[row], skill));
     }
     return !icons_.empty();
 }

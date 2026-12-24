@@ -391,7 +391,7 @@ bool draw_screen2_screen(Settings& settings, bool& settings_changed, const Scree
 bool screen2_chat_shown() { return g_chat_shown[0] || g_chat_shown[1]; }
 void screen2_lower_gone() { g_chat_shown[0] = false; }
 
-bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online) {
+bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Screen2Status& status, const Screen2Online& online, HudZones& zones) {
     g_chat_shown[1] = false;
     if (!settings.screen2_overlay) return false;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -406,6 +406,9 @@ bool draw_screen2_overlay(Settings& settings, bool& settings_changed, const Scre
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus |
                          ImGuiWindowFlags_NoSavedSettings))
         online_shown = draw_screen2_panels(settings, settings_changed, Screen2Place::overlay, status, online, nullptr);
+    // (Collapsed it is its title bar alone, and that is its size then.)
+    const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    zones.report(HudZone::panels, {at.x, at.y, at.x + size.x, at.y + size.y});
     ImGui::End();
     if (!open) {
         settings.screen2_overlay = false;

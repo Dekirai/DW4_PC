@@ -89,12 +89,18 @@ bool travel_answer_line(const online::chat::Line& line);
 void follow_travel_question(engine::travel::PlayersLink& link, std::optional<TravelQuestion>& question, const online::chat::Log& log,
                             std::optional<std::uint32_t> following, double now);
 
+// The line for a trip to a figure that failed once the window was closed (the
+// member left, opened a window, or no ground beside it is free); empty for
+// none. Takes it out of the link.
+std::string take_missed_line(engine::travel::PlayersLink& link);
+
 class TravelPlayers {
 public:
     // Once a pass, after the session's samples (`session` null offline and on
     // LAN: no page). Hands the engine the list, sends what the page asked
     // for and takes the server's sentence out of the chat's system lines.
-    void update(engine::Engine& engine, online::Session* session, const std::vector<online::RemoteSample>& figures, double now);
+    // Returns the notice to show now (take_missed_line), empty for none.
+    std::string update(engine::Engine& engine, online::Session* session, const std::vector<online::RemoteSample>& figures, double now);
 
 private:
     engine::travel::PlayersLink link_;

@@ -42,6 +42,7 @@ enum class HudZone : std::uint8_t {
     online_lines, // the online notices, bottom centre
     chat,         // the chat box, left
     notice,       // a server notice's band across the picture
+    panels,       // the second screen's panels as a window over the game (screen2.hpp), wherever the player put it
     count
 };
 
