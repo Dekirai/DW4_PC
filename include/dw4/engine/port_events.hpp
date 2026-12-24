@@ -43,6 +43,8 @@ struct PortEvent {
         // card's RARE value, 0 for a script's card).
         card,
         // A quest's goal was reached: value 1..8, extra: the difficulty.
+        // Quests 2 and 5 have none that ends them: they are done when the
+        // group sets out for the town (port_stage_left).
         quest_done,
         // slot was defeated (its bit capsule is left behind).
         player_defeated,
@@ -108,6 +110,9 @@ const char* port_event_name(PortEvent::Kind kind);
 // it was set already), and on a change the story flag event and, on a rising
 // edge, the quests' goals.
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after);
+// NEXTSTAGE names the next stage (called before the request, so the engine
+// still stands in the old one): the end of quests 2 and 5.
+void port_stage_left(Engine& engine, std::string_view target);
 // A script starts (Engine::run_script): true for a dungeon boss's death
 // script, which port_script_finished must close when the run ends.
 bool port_script_started(Engine& engine, std::string_view name);

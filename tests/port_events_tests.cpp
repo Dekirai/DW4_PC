@@ -16,6 +16,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -150,6 +151,93 @@ void story_bosses() {
         }
     }
     check(!engine.flags().count(67) && !engine.flags().count(70), "the reports write no flag");
+}
+
+// The quests' goals. Quests 2 and 5 go on after their flag is set (the opening
+// scene, every trade): they are done when the group leaves for the town.
+void quest_goals() {
+    Engine engine{dw4::MountedResources{}};
+    engine.set_port_events(true);
+    const auto set = [&](std::int32_t flag, int value) { // as FLGset
+        auto& now = engine.flags()[flag];
+        const int before = now;
+        now = std::uint8_t(value);
+        port_flag_changed(engine, flag, before, value);
+    };
+    const auto leave = [&](const char* stage) { // as the exits' NEXTSTAGE
+        Ram ram;
+        Packet packet;
+        packet.strings.emplace_back(stage);
+        check(engine.get<StageCtlManager>()->command(engine, ram, "NEXTSTAGE", packet), "NEXTSTAGE is taken");
+    };
+    const auto done = [&] { // the quests' numbers, and their difficulty
+        std::vector<std::pair<int, int>> out;
+        for (const auto& e : engine.take_port_events())
+            if (e.kind == PortEvent::Kind::quest_done) out.emplace_back(e.value, e.extra);
+        return out;
+    };
+    using Done = std::vector<std::pair<int, int>>;
+    const auto start = [&](const char* stage, int difficulty) {
+        enter(engine, "stag0101");
+        enter(engine, stage);
+        engine.step({}); // (the load step itself shows no picture yet)
+        check(engine.presenting(), std::string(stage) + " has a picture");
+        engine.get<GameSystem>()->difficulty = difficulty;
+    };
+    // The quests with a goal that ends them: at the goal, never at the way out.
+    struct {
+        const char* stage;
+        int flag, quest;
+    } const goals[] = {{"dngq1b2e", 384, 1}, {"dngq3b1e", 386, 3}, {"dngq4b2h", 387, 4}, {"dngq6b01", 389, 6}};
+    for (const auto& goal : goals) {
+        start(goal.stage, 1);
+        set(goal.flag, 1);
+        check(done() == Done{{goal.quest, 1}}, std::string(goal.stage) + ": done at its goal");
+        set(goal.flag, 1);
+        leave("stagML11");
+        check(done().empty(), std::string(goal.stage) + ": once");
+        set(goal.flag, 0);
+    }
+    // Quest 2: the flag is on from the opening scene.
+    start("dngq2b1e", 2);
+    set(385, 1);
+    check(done().empty(), "quest 2 is not done in its opening scene");
+    leave("dngq2b2e");
+    check(done().empty(), "nor on the way to its second floor");
+    start("dngq2b2e", 2);
+    leave("stagML11");
+    check(done() == Done{{2, 2}}, "quest 2 is done on the way back to the town");
+    leave("stagML11");
+    check(done().empty(), "a departure counts once");
+    start("dngq2b1e", 0);
+    set(385, 0); // (everyone down: end_g_000bcaps.lua takes the flag back)
+    leave("stagML11");
+    check(done().empty(), "quest 2 is lost when everyone is down");
+    // Quest 5: the flag comes with every trade.
+    start("dngq5b1v", 2);
+    leave("stagML11");
+    check(done().empty(), "quest 5 without a trade");
+    start("dngq5b1v", 2);
+    set(388, 1);
+    set(388, 0);
+    set(388, 1);
+    check(done().empty(), "a trade does not end quest 5");
+    leave("STAGml11");
+    check(done() == Done{{5, 2}}, "quest 5 is done on the way back to the town");
+    // The flags stand until the town's reward: other stages end nothing with them.
+    set(385, 1);
+    start("dng101b1", 0);
+    leave("stagML11");
+    check(done().empty(), "another dungeon's way back is no quest");
+    start("dngq5b1e", 0);
+    leave("stagIS20");
+    check(done().empty(), "nor is the way to the title");
+    // Not collecting: nothing waits for later.
+    engine.set_port_events(false);
+    enter(engine, "dngq5b1e");
+    leave("stagML11");
+    engine.set_port_events(true);
+    check(done().empty(), "nothing while not collecting");
 }
 
 // A loot box tells its number and the word shown, only when it was opened.
@@ -432,6 +520,7 @@ int main() {
         off_by_default();
         flags_and_scripts();
         story_bosses();
+        quest_goals();
         loot_boxes();
         cards_and_cap();
         observe_only();
