@@ -1,0 +1,27 @@
+{
+  "format": "dw4-lexicon-stats/1",
+  "about": "The field \"kinds\" of POST /stats, one example for both sides (ctest lexicon, the server's tests). book: the account's lexicon in the game's profile; sent: what an earlier answer had confirmed; kinds: what the game sends then beside \"deltas\"; answer: the member of the server's answer that confirms it; stored: a new account's rows in player_stats after it, with totals that are high enough.",
+  "book": {
+    "lex.kills.01": 5, "lex.at.01.n": 2, "lex.first.01": 1766520000,
+    "lex.kills.02": 12, "lex.crowned.02": 1, "lex.fell.02": 10, "lex.at.02.n": 3, "lex.first.02": 1766530000,
+    "lex.wins.05": 1, "lex.at.05.n": 32, "lex.first.05": 1766531000,
+    "lex.at.10.h": 24576, "lex.at.34.v": 34359738368, "lex.first.10": 1766532000, "lex.first.34": 1766533000
+  },
+  "sent": {
+    "lex.kills.01": 5, "lex.at.01.n": 2, "lex.first.01": 1766520000,
+    "lex.kills.02": 9, "lex.at.02.n": 1
+  },
+  "kinds": {
+    "02": {"kills": 3, "crowned": 1, "n": 3, "first": 1766530000},
+    "05": {"wins": 1, "n": 32, "first": 1766531000},
+    "10": {"h": 24576, "first": 1766532000},
+    "34": {"v": 34359738368, "first": 1766533000}
+  },
+  "answer": {"kinds": 4},
+  "stored": {
+    "lex.kills.02": 3, "lex.crowned.02": 1, "lex.at.02.n": 3, "lex.first.02": 1766530000,
+    "lex.wins.05": 1, "lex.at.05.n": 32, "lex.first.05": 1766531000,
+    "lex.at.10.h": 24576, "lex.first.10": 1766532000,
+    "lex.at.34.v": 34359738368, "lex.first.34": 1766533000
+  }
+}
