@@ -62,7 +62,7 @@ HttpResponse answer(int status, std::string body) {
     return r;
 }
 
-// `game_save`: the newest save as a 0.3.1 server names it, by the record its game sent (0: a 0.3.0 server, no such fields).
+// `game_save`: the newest save as a 0.3.1.1 server names it, by the record its game sent (0: a 0.3.1 server, no such fields).
 std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0, const std::string& base_digest = {},
                            int game_save = 0, const std::string& game_digest = {}) {
     return "{\"revision\":" + std::to_string(revision) + ",\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(play) +
@@ -217,6 +217,11 @@ void card_layout() {
     auto damaged = both;
     damaged[dw4::save::kGciEntrySize + 0x2000 + 100] ^= 0xFF;
     check(record_of_box(damaged, 2) == b, "the second copy");
+    auto local = *records;
+    local[0].extra = dw4::save::ExtraForm{false, 9, 111};
+    const auto file = dw4::save::write_file({}, local);
+    std::copy(file.begin(), file.end(), gci.begin() + dw4::save::kGciEntrySize);
+    check(!record_of_box(gci, 0), "Offline form progress cannot be sent as an online character, even in a normal form");
 }
 
 void cache_state() {
@@ -246,6 +251,140 @@ CharacterSync make_sync(const OnlineCard& card, FakeHttp& http, bool guest = fal
     config.context.protocol = 44;
     config.submit = [&http](HttpRequest r) { return http.submit(std::move(r)); };
     return CharacterSync(config);
+}
+
+void extra_form_saves() {
+    namespace save = dw4::save;
+    using Why = CharacterSync::Why;
+    auto active = save::decode(make_record(42, 1).bytes);
+    active.digimon = "p_agumon";
+    active.base_isuse[0] = 1;
+    active.base_level[0] = 1;
+    active.level = 2;
+    active.hp = 91;
+    active.mp = 17;
+    active.max_mp = 40;
+    active.extra = save::ExtraForm{true, 2, 341};
+    active.extra->skill.fill(1);
+    active.extra->upcnt[3] = 7;
+    const CharacterRecord local{save::encode(active), active.extra};
+    const auto box = save::encode_box(active);
+    const auto tail = base64_encode(std::span(box).subspan(save::kRecordSize, 100));
+    active.level = 1;
+    const CharacterRecord base{save::encode(active)};
+    const auto get = [&](int rev, bool unlocked, const std::string& extra) {
+        std::string body = character_json(rev, base, 0);
+        body.pop_back();
+        body += unlocked ? ",\"kuzuhamonUnlocked\":true" : ",\"kuzuhamonUnlocked\":false";
+        if (!extra.empty()) body += ",\"extraForm\":\"" + extra + "\"";
+        return answer(200, body + "}");
+    };
+    const auto initial = character_api::parse_character(get(2, true, ""));
+    check(initial && initial->record.extra && !initial->record.extra->active && initial->record.extra->level == 1 &&
+              initial->record.extra->skill[8] == 1 && initial->record.bytes == base.bytes,
+          "a new server grant starts at level one and keeps the original character");
+    check(!character_api::parse_character(get(2, true, "AAAA")), "the tail must contain exactly 100 bytes");
+    auto invalid = box;
+    invalid[save::kRecordSize + 11] ^= 1;
+    check(!character_api::parse_character(get(2, true, base64_encode(std::span(invalid).subspan(save::kRecordSize, 100)))),
+          "the extra row belongs to this character's UNIQUE");
+    const auto locked = character_api::parse_character(get(2, false, tail));
+    check(locked && locked->record == base, "a tail without a server grant confers no form");
+    check(record_digest(base) == record_digest(local), "the reward digest uses the unmodified retail form's level");
+    auto other = make_record(42, 17);
+    auto inactive = other;
+    inactive.extra = local.extra;
+    inactive.extra->active = false;
+    const auto request_inactive = character_api::put_request(inactive, 3, 0, {});
+    check(body_record(request_inactive) == other && request_inactive.body.find("\"extraForm\"") != std::string::npos,
+          "switching back to another species preserves its own level and the inactive row");
+    check(character_api::put_request(other, 3, 0, {}).body.find("\"extraForm\"") == std::string::npos,
+          "the original request layout is unchanged without a grant");
+
+    const OnlineCard card(fresh_folder("extra_form"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    check(sync.enter(get(2, true, tail), error) && sync.kuzuhamon_unlocked(), "enter with a server grant");
+    const auto loaded = card.read();
+    check(loaded && record_of_box(*loaded, 0, true) == local && !record_of_box(*loaded, 0),
+          "the card restores the active level, original row, HP, MP and extra stats");
+    sync.auto_save(local, Why::stage_change);
+    check(http.sent.empty(), "an identical extra form save is skipped");
+
+    auto updated = local;
+    updated.extra->exp += 5;
+    check(card.write(card_with_record(&*loaded, updated, 3, true, 0)), "save into the last card box");
+    sync.card_written(3);
+    auto [id, request] = http.take();
+    const auto data = json::parse(request.body);
+    const auto sent = data ? (*data)["extraForm"].str().value_or("") : "";
+    check(body_record(request) == base && sent != tail && base64_decode(sent).value().size() == 100,
+          "PUT normalizes only the base LEVEL and sends the new tail separately");
+    const auto remote = character_api::parse_character(get(3, true, sent));
+    check(remote && remote->record == updated, "form-only progress survives GET after PUT");
+    check(card.state().sent == record_digest(base) && card.state().sent_extra.size() == 64 &&
+              record_of_box(*card.read(), 3, true) == updated, "both parts of the unsettled save are tracked");
+    sync.on_response(id, answer(500, "{}"));
+    sync.leaving();
+    sync.tick(1);
+    auto [retry_id, retry] = http.take();
+    check(retry.body == request.body && retry_id != id, "the same extra row goes up after a lost answer");
+
+    // The PUT reached the server. Its answer did not reach the game before
+    // the next change, which differs only in the extra form's EXP.
+    auto newer = updated;
+    ++newer.extra->exp;
+    sync.auto_save(newer, Why::leave);
+    auto reconnect = make_sync(card, http);
+    check(reconnect.enter(get(3, true, sent), error), "recover after a lost answer");
+    auto [pending_id, pending] = http.take();
+    const auto pending_data = json::parse(pending.body);
+    const auto pending_extra = pending_data ? (*pending_data)["extraForm"].str().value_or("") : "";
+    const auto recovered = character_api::parse_character(get(4, true, pending_extra));
+    check(header(pending, "If-Match") == "\"3\"" && body_record(pending) == base && recovered && recovered->record == newer,
+          "the later extra-only progress is uploaded on the confirmed revision");
+    check(reconnect.on_response(pending_id, answer(500, "{}")), "the newer progress stays pending");
+
+    auto revoked = make_sync(card, http);
+    check(revoked.enter(answer(200, character_json(3, base, 0)), error) && !revoked.kuzuhamon_unlocked(),
+          "a missing grant revokes the extra form");
+    revoked.auto_save(newer, Why::leave);
+    check(http.sent.empty() && record_of_box(*card.read(), 0, true) == base && !card.state().pending,
+          "a private cache and a stale active record cannot regain the form");
+    std::filesystem::remove_all(card.folder());
+
+    // The lost save stands in the server's character with a reward in it: the server names it by its original record, and the
+    // extra form is the one that went up. With another extra form it is not this game's save.
+    active.bits += 500;
+    const CharacterRecord rewarded{save::encode(active)};
+    for (const bool same : {true, false}) {
+        const OnlineCard merged_card(fresh_folder("extra_form_merged"));
+        FakeHttp web;
+        auto before = make_sync(merged_card, web);
+        check(before.enter(get(2, true, tail), error), "enter before the lost save");
+        before.auto_save(updated, Why::stage_change);
+        check(base_digest(web.take().second) == record_digest(base), "the update names the original record the game holds");
+        before.auto_save(newer, Why::leave);
+        std::string body = character_json(4, rewarded, 0, 0, {}, 4, record_digest(base));
+        body.pop_back();
+        body += ",\"kuzuhamonUnlocked\":true,\"extraForm\":\"" + (same ? sent : tail) + "\"}";
+        auto after = make_sync(merged_card, web);
+        check(after.enter(answer(200, body), error), "enter after the lost save");
+        if (!same) {
+            check(web.sent.empty() && std::filesystem::exists(merged_card.backups()) &&
+                      record_of_box(*merged_card.read(), 0, true)->bytes != updated.bytes,
+                  "another extra form: another game's save, this one is kept aside");
+        } else {
+            const auto put = web.take().second;
+            const auto put_data = json::parse(put.body);
+            const auto up = character_api::parse_character(get(5, true, put_data ? (*put_data)["extraForm"].str().value_or("") : ""));
+            check(header(put, "If-Match") == "\"4\"" && base_digest(put) == record_digest(base) && up && up->record == newer &&
+                      !std::filesystem::exists(merged_card.backups()),
+                  "the newer extra form goes up on the lost save's revision");
+        }
+        std::filesystem::remove_all(merged_card.folder());
+    }
 }
 
 void new_character() {
@@ -1484,7 +1623,7 @@ void own_lost_write_below_a_reward() {
     }
 }
 
-// 0.3.1 (M10): the game names what it holds for the revision its save goes up on, also when the save goes up at the next Play.
+// 0.3.2 (M10): the game names what it holds for the revision its save goes up on, also when the save goes up at the next Play.
 void held_record_is_named() {
     using Why = CharacterSync::Why;
     const auto start = make_record(60, 10), first = make_record(60, 11), second = make_record(60, 12), merged = make_record(60, 20);
@@ -1522,11 +1661,11 @@ void held_record_is_named() {
     play_again(hold, "the unsent save names what the game held");
     check(card.state().revision == 5 && card.state().base_digest == hold && card.state().sent == record_digest(second), "still so after another end");
     play_again(hold, "and once more");
-    // A state of 0.3.0 does not know it, and a record the state does not describe names nothing.
+    // A state of 0.3.1 does not know it, and a record the state does not describe names nothing.
     auto old = state;
     old.base_digest.clear();
     card.set_state(old);
-    play_again("", "a 0.3.0 state: as before");
+    play_again("", "a 0.3.1 state: as before");
     auto torn = state;
     torn.pending_digest = record_digest(make_record(60, 13));
     card.set_state(torn);
@@ -1548,7 +1687,7 @@ void held_record_is_named() {
     std::filesystem::remove_all(card.folder());
 }
 
-// 0.3.1 (M11): the lost save was merged, so the server's record has another digest and more revisions than one lie between. The server
+// 0.3.2 (M11): the lost save was merged, so the server's record has another digest and more revisions than one lie between. The server
 // names it by the record this game sent: no other PC's save, and the newer one goes up on it.
 void own_lost_write_in_a_merged_save() {
     const auto base = make_record(61, 10), sent = make_record(61, 11), newer = make_record(61, 12), merged = make_record(61, 20), paid = make_record(61, 30);
@@ -1620,7 +1759,7 @@ void own_lost_write_in_a_merged_save() {
         check(header(http.sent.front().second, "If-Match") == "\"8\"" && base_digest(http.sent.front().second) == digest, "on the create");
         std::filesystem::remove_all(card.folder());
     }
-    // Another PC's save, staff's change on top (the server names none), a 0.3.0 server, a cache that is not the state's record: kept aside.
+    // Another PC's save, staff's change on top (the server names none), a 0.3.1 server, a cache that is not the state's record: kept aside.
     for (const int now : {0, 1, 2, 3}) {
         const OnlineCard card(fresh_folder("merged_notown"));
         lose(card, start, true);
@@ -1636,8 +1775,8 @@ void own_lost_write_in_a_merged_save() {
     }
 }
 
-// The pending save goes up on this game's own merged save and names an op the server does not know as sent (it stopped before it noted
-// that). The merge needs the id to account for the op's change, so the save does not go again without it: it is kept aside.
+// The pending save goes up on this game's own merged save and names an op the server refuses: it does not go again without the id, it
+// is kept aside.
 void unknown_op_above_a_merged_save() {
     const auto start = make_record(62, 10), sent = make_record(62, 11), newer = make_record(62, 12), merged = make_record(62, 20);
     const auto own = record_digest(sent), next = record_digest(newer);
@@ -1683,7 +1822,7 @@ void unknown_op_above_a_merged_save() {
     play("unknown_op_answered", answered, on_merge, false);
     play("unknown_op_lost", {3, 150, true, 0, 62, own, next, {80}, record_digest(start)}, on_merge, false);
     // Where the server writes the save as it is, it goes again without the id, as before: the revision is the save as this game sent it,
-    // the server stored it changed without a merge, a 0.3.0 server, a 0.3.0 state.
+    // the server stored it changed without a merge, a 0.3.1 server, a 0.3.1 state.
     play("unknown_op_plain", answered, answer(200, character_json(5, sent, 160, 0, {}, 5, own)), true);
     play("unknown_op_clamped", answered, answer(200, character_json(5, merged, 160, 0, {}, 5, record_digest(merged))), true);
     play("unknown_op_old_server", answered, answer(200, character_json(5, merged, 160)), true);
@@ -1810,6 +1949,7 @@ int main() {
         requests();
         card_layout();
         cache_state();
+        extra_form_saves();
         new_character();
         save_room_and_conflict();
         retries_and_recovery();

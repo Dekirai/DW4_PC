@@ -3,6 +3,7 @@
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -262,13 +263,24 @@ void ModelCtrlManager::add_info(Engine& engine, const ObjectView& info) {
 }
 
 bool ModelCtrlManager::has_sequence(std::string_view model, std::string_view sequence) const {
+    return find_sequence(model, sequence) != nullptr;
+}
+
+bool ModelCtrlManager::enters_with(std::string_view model, std::string_view sequence) const {
+    const auto* found = find_sequence(model, sequence);
+    return found && std::any_of(found->commands.begin(), found->commands.end(), [](const ObjectView& command) {
+        return command.type() == "beModelCtrlACTION" || command.type() == "beModelCtrlJUMP";
+    });
+}
+
+const ModelCtrlManager::Sequence* ModelCtrlManager::find_sequence(std::string_view model, std::string_view sequence) const {
     for (const auto& ram : rams_) {
         if (ram->info_name != model || !ram->sequences) continue;
         for (const auto& s : *ram->sequences)
-            if (s.name == sequence) return true;
-        return false;
+            if (s.name == sequence) return &s;
+        return nullptr;
     }
-    return false;
+    return nullptr;
 }
 
 ModelCtrlManager::ModelRam* ModelCtrlManager::add_copy(Engine& engine, const ModelRam& original, const std::string& name,
@@ -807,6 +819,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ram.turn_rate_x = 0.0f;
         ram.turn_rate_y = ram.is_player ? 7.0f : 0.0f;
         ram.aim_height = 0.0f;
+        if (ram.node) ram.node->portrait_species = -1;
         ram.labels.clear();
         ram.ride.reset();
         ram.capsule_on = false;
@@ -1484,7 +1497,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
                 messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
             }
         }
-        // Lobby fast travel (0.3.1), only in a step the host allowed it for:
+        // Lobby fast travel (0.3.2), only in a step the host allowed it for:
         // every other step, and so every field and LAN step, stays as it was.
         if (engine.travel_allowed() && trigger == travel::kButton && pad.buttons.held == trigger &&
             (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && engine.main_lobby() && travel::press(engine, ram.index)) {
@@ -2620,12 +2633,13 @@ bool ModelCtrlManager::capsule_command(Engine& engine, ModelRam& ram, std::strin
                                     "GENERATE", generate);
         }
         auto& chip = sys->bit_chips[std::size_t(slot)];
-        const int exp = player.digimon == chip.digimon ? chip.exp * percent / 100 : 0;
+        const bool same_form = playable_forms::capsule_key(player) == chip.digimon;
+        const int exp = same_form ? chip.exp * percent / 100 : 0;
         engine.log("player " + std::to_string(ram.index) + (alive ? "" : " raised,") + " bits +" + std::to_string(chip.bits) +
                    ", EXP +" + std::to_string(exp));
         player.bits = std::clamp(player.bits + chip.bits, 0, 9999999);
         chip.bits = 0;
-        if (player.digimon == chip.digimon) {
+        if (same_form) {
             player.stats.exp += exp;
             chip.exp = 0;
         }

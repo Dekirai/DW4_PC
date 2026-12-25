@@ -175,6 +175,53 @@ void prompt_messages() {
     check(w::choosable(w::RowState::loading) && !w::choosable(w::RowState::story_not_here) && !w::choosable(w::RowState::full), "choosable states");
 }
 
+// The relay stamps the grants. No opaque carry, snapshot or checkpoint byte
+// participates in these fields. The existing zero-mask vectors stay intact.
+void form_permissions() {
+    w::Welcome welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, w::Welcome::kuzuhamon};
+    const auto hello = unhex("03000000 29000000 01000000 00 00 00 ffffffff 00 1e00 80 00000000 01");
+    check(w::encode(welcome) == hello && w::decode_welcome(hello).flags == w::Welcome::kuzuhamon,
+          "WELCOME can grant a form independently of equipment and staff");
+
+    w::TickBody join;
+    join.events.push_back(w::Event{w::EventKind::join, 1, 3, {7}});
+    join.events[0].kuzuhamon = true;
+    for (const bool equip : {false, true}) {
+        join.events[0].equip_any = equip;
+        const auto expected = unhex(equip ? "00 01 01 0400 c1 03 ff 07" : "00 01 01 0400 41 03 ff 07");
+        w::Writer writer;
+        w::write_tick(writer, join);
+        w::Reader reader{expected};
+        check(writer.out == expected && w::read_tick(reader) == join, "JOIN seat and both grants have independent bits");
+    }
+    const auto bad_join = unhex("00 01 01 0400 c4 03 ff 07");
+    check(throws([&] { w::Reader reader{bad_join}; (void)w::read_tick(reader); }), "JOIN still rejects slot 4 under both grants");
+
+    w::StateData state;
+    state.purpose = w::StatePurpose::join;
+    state.slot = 3;
+    state.kuzuhamon = 5;
+    state.snapshot = {0xaa, 0xbb};
+    auto expected = unhex("01 53 00 02000000 aabb 00 00000000 00000000");
+    auto decoded = w::decode_state_body(expected);
+    check(w::encode_state_body(state) == expected && decoded.kuzuhamon == 5 && decoded.slot == 3 &&
+          decoded.checkpoint_kuzuhamon == 0, "STATE_DATA carries the grant at visit start on a full replay");
+    state.checkpoint_tick = state.first = 650;
+    state.checkpoint_hash = 0xbeef;
+    state.checkpoint_flags = 1;
+    state.checkpoint_kuzuhamon = 9;
+    state.checkpoint = std::vector<std::uint8_t>{0, 1, 2};
+    expected = unhex("01 53 02 02000000 aabb 00 00000000 8a020000 efbe000000000000 91 03000000 000102 8a020000 00000000");
+    decoded = w::decode_state_body(expected);
+    check(w::encode_state_body(state) == expected && decoded.slot == 3 && decoded.kuzuhamon == 5 &&
+          decoded.checkpoint_kuzuhamon == 9 && decoded.checkpoint_flags == 1 && decoded.checkpoint == state.checkpoint,
+          "STATE_DATA distinguishes visit and checkpoint grants and preserves the agreed flag");
+    expected[1] = 0x54;
+    check(throws([&] { (void)w::decode_state_body(expected); }), "STATE_DATA rejects a fifth seat even with a grant mask");
+    state.kuzuhamon = 16;
+    check(throws([&] { (void)w::encode_state_body(state); }), "grant masks are bounded to four players");
+}
+
 // Round 026's JT2 (protocol 55, the join design 1.4): JOIN's spawn byte, the
 // OPTIONS row's travel byte, CHOICE 4 travel.
 void travel_messages() {
@@ -445,7 +492,19 @@ void world_messages() {
         ok.slot_map = {-1, -1, -1, -1};
         ok.mode = w::Mode::sealed;
         ok.delay = 3;
-        golden("BARRIER_OK co-arrival", w::encode(ok));
+        auto expected = golden("BARRIER_OK co-arrival", w::encode(ok));
+        {
+            auto granted = ok;
+            granted.equip_any = 0b1010;
+            granted.kuzuhamon = 0b0101;
+            expected.at(27) = 0xa1; // own slot 1 and equipment mask 10
+            expected.at(32) = 0x52; // sealed mode and form mask 5
+            const auto back = w::decode_barrier_ok(expected);
+            check(w::encode(granted) == expected && back.mode == ok.mode && back.own_slot == 1 &&
+                  back.equip_any == 10 && back.kuzuhamon == 5, "BARRIER_OK preserves both masks, seat and mode");
+            expected.at(32) = 0x53;
+            check(throws([&] { (void)w::decode_barrier_ok(expected); }), "BARRIER_OK still rejects unknown modes");
+        }
         ok.wid = 7;
         ok.host = 5;
         ok.visibility = w::Visibility::private_;
@@ -1640,6 +1699,7 @@ int main(int argc, char** argv) {
         contract.load(read_text(file), write);
         pads();
         messages();
+        form_permissions();
         other_messages();
         refused_payloads();
         contract_tables();

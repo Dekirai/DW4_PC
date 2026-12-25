@@ -10,7 +10,7 @@
 // New instance: CHOICE goes, then the held press in the next pad, and the
 // departure's BARRIER names the plan. B: a B press goes to the game (the
 // original cancel closes the menu; the player stands at the gate). No
-// OPTIONS within World:PlanWaitMs: the press goes out anyway and the barrier
+// OPTIONS within plan_wait: the press goes out anyway and the barrier
 // is decided as a loading-screen arrival. The connection lost while it holds:
 // the press is dropped, the menu closed by B, "Connection lost. Try the gate
 // again in a moment.".
@@ -100,7 +100,7 @@ PadSample Session::gate_filter(const PadSample& local, double now) {
     PadSample out = local;
     if (follow_prompt_ || follow_release_) {
         // (Protocol 58: the follow popup's buttons never reach the lobby, nor the press that answered it. The D-pad is one
-        // of them since 0.3.1: the popup's cursor, and in the lobby the fast travel's button and the weapon change.)
+        // of them since 0.3.2: the popup's cursor, and in the lobby the fast travel's button and the weapon change.)
         constexpr auto kCursor = pad_button::up | pad_button::down | pad_button::left | pad_button::right;
         if (!follow_prompt_ && !(local.buttons & (pad_button::a | pad_button::b | pad_button::start | kCursor))) follow_release_ = false;
         else {
@@ -177,7 +177,7 @@ PadSample Session::gate_filter(const PadSample& local, double now) {
 void Session::send_plan(double now) {
     if (now - plan_sent_at_ < 1.0 || !transport_) return;
     plan_sent_at_ = now;
-    gate_since_ = now; // (World:PlanWaitMs counts from the PLAN, not from a press the throttle held back)
+    gate_since_ = now; // (the wait counts from the PLAN, not from a press the throttle held back)
     gate_plan_ = next_plan_;
     next_plan_ = std::uint16_t(next_plan_ >= 0xFFFE ? 1 : next_plan_ + 1);
     w::Plan plan;

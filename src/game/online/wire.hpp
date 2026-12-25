@@ -28,6 +28,8 @@
 //   order | events
 // and an event is u8 type | u16 payload length | payload:
 //   JOIN 1      u8 slot | u8 entrance point | u8 spawn | carry (the rest);
+//               seat bits 7 and 6 are independent relay permissions for
+//               equipment and Kuzuhamon, respectively
 //               spawn (protocol 55, the 0.2.6 travel): 0xFF the entrance
 //               point (walk-in, co-arrival, every join before), 0-3 next to
 //               that slot's player; other values are refused
@@ -258,7 +260,7 @@ private:
 // ---- enumerations
 enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BARRIER_OK, REASSIGN
 // test (0xF0): round I1b's scenario hooks (slot u8 | hook u8 | argument i32),
-// stamped only by a relay with World:TestHooks / World:TestGoHook on; only
+// stamped only by a test relay; only
 // development builds apply it (TestHook), every other build skips it like an
 // unknown event (the scenarios run development builds only).
 // 8 (protocol 55, release 0.2.6, SEAMLESS.md 6.3 "Round 026"): STAFF, a staff
@@ -274,8 +276,7 @@ enum class EventKind : std::uint8_t {
 inline constexpr std::size_t kStaffEventBytes = 22;
 inline constexpr std::size_t kGuestLevelBytes = 6;
 // test (0x7F, development builds): ask the relay for a TEST event in the own
-// stage group (argument = hook | value << 8; a relay without World:TestHooks
-// ignores it).
+// stage group (argument = hook | value << 8; only a test relay answers it).
 enum class IntentKind : std::uint8_t { go_without = 1, give_up = 2, leave = 3, go_along = 4, test = 0x7F };
 // INTENT 4 go along's argument (round I1b): the offer id; 0 the player's
 // Cancel; kGoEndedArgument the client's report that its stamped GO ended
@@ -366,6 +367,7 @@ struct Event {
     bool equip_any = false; // protocol 56: bit 7 of the JOIN seat byte, from the relay
     engine::BonusRates bonus{};
     engine::GuestLevel guest_level{}; // LEVEL_CAP
+    bool kuzuhamon = false; // bit 6 of the JOIN seat byte, from the relay
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -596,7 +598,7 @@ struct Bye {           // u8 reason
 // u32 last tick (kNoTick: none) | u8 delay | u16 max catch-up seconds |
 // u8 flags (1 resumable: the member still holds that slot; send RESUME;
 // 2 presence_v2: the hub takes PRESENCE2, round 60; 4 checkpoints; 8 world;
-// 16 seat held; 32 staff) | u32 wid (the instance the relay has the member
+// 16 seat held; 32 staff; 64 any equipment; 128 Kuzuhamon) | u32 wid (the instance the relay has the member
 // in, 0: none) | u8 box (the bound box).
 struct Welcome {
     std::uint32_t member{};
@@ -611,7 +613,7 @@ struct Welcome {
     static constexpr std::uint8_t resumable = 1;
     static constexpr std::uint8_t presence_v2 = 2;
     static constexpr std::uint8_t checkpoints = 4; // round J: the hub takes STATEHASH / CHECKPOINT / CHECKPOINT_BAD
-    static constexpr std::uint8_t world = 8, seat_held = 16, staff = 32, equip_any = 64;
+    static constexpr std::uint8_t world = 8, seat_held = 16, staff = 32, equip_any = 64, kuzuhamon = 128;
     std::uint32_t wid{};
     std::uint8_t box = 1;
 };
@@ -678,6 +680,7 @@ struct BarrierOk {
     std::uint8_t equip_any{}; // protocol 56: admitted slots in the upper nibble of own_slot
     engine::BonusRates bonus{};
     engine::GuestLevel guest_level{};
+    std::uint8_t kuzuhamon{}; // admitted slots in the upper nibble of mode
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;
@@ -718,6 +721,9 @@ struct StateData {
     std::optional<std::vector<std::uint8_t>> checkpoint;
     std::uint32_t first{};
     std::vector<TickBody> ticks;
+    // Both masks are from the relay, independent of the donated state bytes.
+    std::uint8_t kuzuhamon{};            // upper nibble of slot, at visit start
+    std::uint8_t checkpoint_kuzuhamon{}; // upper nibble of checkpoint_flags, at checkpoint_tick
 };
 // ---- protocol 49 (round I1a, 19.18)
 // INSTANCE_INFO: u32 wid (0: the member is home; the rest empty) | u32 host |

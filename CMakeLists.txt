@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.55.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.56.2 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.0")
+set(DW4_PC_RELEASE "0.3.3")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -51,7 +51,7 @@ endif()
 add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/igb_view.cpp src/engine/scene_graph.cpp
   src/engine/engine.cpp src/engine/lua_host.cpp src/engine/managers_core.cpp src/engine/model_ctrl.cpp
   src/engine/actor.cpp src/engine/collision.cpp src/engine/ui.cpp src/engine/text_l10n.cpp src/engine/title.cpp src/engine/load_intf.cpp
-  src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/randomizer.cpp src/engine/combat.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
+  src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/enemy_watch.cpp src/engine/randomizer.cpp src/engine/combat.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
   src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp src/engine/weapon_fusion.cpp src/engine/loot_box.cpp
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
@@ -68,7 +68,7 @@ target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_le
 # The import of the official PAL PlayStation 2 text from the player's own
 # disc (docs/L10N_PS2.md 8; the game's Shift-JIS table is the engine's).
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
-# The comfort update (0.3.1): the lobby fast travel with its window, and what
+# The comfort update (0.3.2): the lobby fast travel with its window, and what
 # an item asks of a player (read only, for the picture).
 target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
   src/engine/equipment_needs.cpp)
@@ -115,8 +115,8 @@ target_sources(dw4_online PRIVATE src/game/online/character.cpp src/game/online/
 # The SPKI pins of the DW4Online server's certificate (docs/SEAMLESS.md 10,
 # docs/DEVELOPMENT.md "Release builds and the server pins"), a build step: never a key in the
 # repository. DW4_ONLINE_PINS="<in use>,<spare>" or, when it is empty, the
-# pins in DW4_ONLINE_PINS_FILE (default local/online_pins.txt, gitignored;
-# deploy/print-pins.ps1 -Out writes it: one pin per line, # comments). A pin
+# pins in DW4_ONLINE_PINS_FILE (default local/online_pins.txt, gitignored:
+# one pin per line, # comments). A pin
 # is the base64 SHA-256 of the certificate's SubjectPublicKeyInfo (44
 # characters). Without pins the client refuses the server (fail closed);
 # DW4_ONLINE_REQUIRE_PINS=ON makes that a configure error (release packages).
@@ -205,6 +205,9 @@ if(BUILD_TESTING)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_core)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
   endforeach()
+  add_executable(dw4_extra_form_tests tests/extra_form_tests.cpp)
+  target_link_libraries(dw4_extra_form_tests PRIVATE dw4_engine)
+  add_test(NAME extra_form COMMAND dw4_extra_form_tests "${DW4_TEST_DATA}")
   add_executable(dw4_scene_tests tests/scene_tests.cpp)
   target_link_libraries(dw4_scene_tests PRIVATE dw4_engine)
   add_test(NAME scene COMMAND dw4_scene_tests)
@@ -230,7 +233,7 @@ if(BUILD_TESTING)
   # Randomizer: seeds, pools, the loading zone table, the save bond (sidecar) and spoiler.
   add_executable(dw4_randomizer_tests tests/randomizer_tests.cpp src/game/randomizer_save.cpp)
   target_link_libraries(dw4_randomizer_tests PRIVATE dw4_engine)
-  add_test(NAME randomizer COMMAND dw4_randomizer_tests)
+  add_test(NAME randomizer COMMAND dw4_randomizer_tests "${DW4_TEST_DATA}")
   add_executable(dw4_interpolation_tests tests/interpolation_tests.cpp src/game/interpolation.cpp)
   target_link_libraries(dw4_interpolation_tests PRIVATE dw4_engine)
   add_test(NAME interpolation COMMAND dw4_interpolation_tests)
@@ -242,7 +245,7 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_port_events_tests PRIVATE dw4_engine)
   add_test(NAME port_events COMMAND dw4_port_events_tests)
   add_executable(dw4_presence_tests tests/presence_tests.cpp src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp)
-  target_include_directories(dw4_presence_tests PRIVATE src/game)
+  target_include_directories(dw4_presence_tests PRIVATE src/game include)
   add_test(NAME presence COMMAND dw4_presence_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/areas.json")
   add_executable(dw4_labels_tests tests/labels_tests.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_labels_tests PRIVATE src/game)
@@ -255,7 +258,7 @@ if(BUILD_TESTING)
   target_include_directories(dw4_hud_next_level_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_next_level_tests PRIVATE dw4_engine)
   add_test(NAME hud_next_level COMMAND dw4_hud_next_level_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
-  # The comfort update (0.3.1), one program per part, each without a window.
+  # The comfort update (0.3.2), one program per part, each without a window.
   # With DW4_TEST_DATA the icons' needs are held against the simulation's own
   # rule, and "observe" plays with and without all of the parts (the same
   # fingerprints).
@@ -397,14 +400,10 @@ if(BUILD_TESTING)
   # scenario scripts themselves live with the online server's tests: with their folder in DW4_ONLINE_SCENARIOS the test
   # loads every one of them too.
   set(DW4_ONLINE_SCENARIOS "" CACHE PATH "Folder of the online test scenarios, loaded by the ctest online_script too (empty: none)")
-  set(dw4_online_scenarios ${DW4_ONLINE_SCENARIOS})
-  if(NOT dw4_online_scenarios AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/online_test/scenarios")
-    set(dw4_online_scenarios "${CMAKE_CURRENT_SOURCE_DIR}/tools/online_test/scenarios")
-  endif()
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
   target_link_libraries(dw4_online_script_tests PRIVATE dw4_engine)
-  add_test(NAME online_script COMMAND dw4_online_script_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/online_scripts" ${dw4_online_scenarios})
+  add_test(NAME online_script COMMAND dw4_online_script_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/online_scripts" ${DW4_ONLINE_SCENARIOS})
   add_executable(dw4_achievements_tests tests/achievements_tests.cpp src/game/achievements.cpp)
   target_include_directories(dw4_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_achievements_tests PRIVATE dw4_engine)
@@ -603,6 +602,8 @@ if(DW4_BUILD_APP)
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
+  target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp)
+  include(cmake/kuzuhamon.cmake)
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)
     target_sources(dw4_game PRIVATE src/game/windows_update.cpp)
@@ -671,12 +672,12 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/console_nav.cpp src/game/console_menu.cpp src/game/console_pages.cpp src/game/console_glyphs.cpp)
   # The menu script and its virtual pad (test runs: PC, emulator, AYN Thor).
   target_sources(dw4_game PRIVATE src/game/menu_script.cpp src/game/menu_script_parse.cpp)
-  # The comfort update (0.3.1): the HUD's own parts, the pictures in the
+  # The comfort update (0.3.2): the HUD's own parts, the pictures in the
   # game's lines, the arrows to team mates, the travel window's players.
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
     src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
-  # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
+  # The Digimon Lexicon and the results after a boss (0.3.3): the list, the
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
     src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
@@ -712,6 +713,10 @@ if(DW4_BUILD_APP)
     add_test(NAME web_export COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:dw4_game> "-DDATA=${DW4_TEST_DATA}"
       -DWORK=${CMAKE_CURRENT_BINARY_DIR}/web_export_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_export_check.cmake)
     set_tests_properties(web_export PROPERTIES SKIP_REGULAR_EXPRESSION "web_export: skipped" ENVIRONMENT "DW4_NO_ERROR_BOX=1")
+    # A build without DW4_ONLINE_DEV takes no scripted pad into an online game (the options of the game exe, no data).
+    add_test(NAME scripted_pads COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:dw4_game> -DDEV=${DW4_ONLINE_DEV}
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripted_pads_check.cmake)
+    set_tests_properties(scripted_pads PROPERTIES ENVIRONMENT "DW4_NO_ERROR_BOX=1")
     # Keyboard / controller bindings -> GameCube pad input, settings.ini migration (SDL, no device or window).
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
@@ -736,14 +741,14 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
     target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
     add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
-    # The comfort update's shared pieces (0.3.1): the overlays' boxes, our own
+    # The comfort update's shared pieces (0.3.2): the overlays' boxes, our own
     # pictures, the HUD's one insert list, the travel's host rules.
     add_executable(dw4_comfort_shared_tests tests/comfort_shared_tests.cpp src/game/hud_zones.cpp src/game/stat_art.cpp
       src/game/hud_panel_items.cpp)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
-    # The lobby fast travel (0.3.1): its numbers; with DW4_TEST_DATA every
+    # The lobby fast travel (0.3.2): its numbers; with DW4_TEST_DATA every
     # place in every story state, the arrivals, the button and the window by
     # pad, save states and couch co-op (one test per section: "places" and
     # "arrive" load many stages).
@@ -820,6 +825,11 @@ if(DW4_BUILD_APP)
     # CMPR images, the exported names read back as replacements; with
     # DW4_TEST_DATA the original documents through the engine's bindings and
     # the hashes the renderer dumped on the dng101b1 route.
+    add_executable(dw4_form_view_tests tests/form_view_tests.cpp src/game/extra_form_view.cpp src/game/form_portrait.cpp
+      src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+    target_include_directories(dw4_form_view_tests PRIVATE ${stb_src_SOURCE_DIR})
+    target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine dw4_form_data)
+    add_test(NAME form_view COMMAND dw4_form_view_tests "${DW4_TEST_DATA}")
     add_executable(dw4_texpack_tests tests/texpack_tests.cpp tools/dw4_texpack/texpack_export.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp)
     target_include_directories(dw4_texpack_tests PRIVATE ${stb_src_SOURCE_DIR})
     target_link_libraries(dw4_texpack_tests PRIVATE dw4_engine)

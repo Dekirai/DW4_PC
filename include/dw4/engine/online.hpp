@@ -300,6 +300,9 @@ struct OnlineRules {
     // Protocol 56. One bit per admitted admin. The relay supplies this on entry,
     // outside the opaque character carry and any persistent character data.
     std::uint8_t equip_any = 0;
+    // Independent form permissions for present slots, supplied by the relay.
+    // Character progression and carried data never grant this permission.
+    std::uint8_t kuzuhamon = 0;
     BonusRates bonus;
     // Protocol 59: the level sync's order (Engine::set_guest_level). An order
     // can wait: Stats::level_cap says which one a slot plays with.

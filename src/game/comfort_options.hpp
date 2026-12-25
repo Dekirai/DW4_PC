@@ -1,7 +1,7 @@
 #pragma once
 
-// The switches of the comfort update (0.3.1) and the results after a boss
-// (0.3.2): one table for settings.ini,
+// The switches of the comfort update (0.3.2) and the results after a boss
+// (0.3.3): one table for settings.ini,
 // both F1 menus (the classic one and the console menu, which is also the
 // Thor's lower screen), the test runs' variables and the tests.
 //

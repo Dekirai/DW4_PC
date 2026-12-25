@@ -1,4 +1,4 @@
-// The lobby fast travel (0.3.1, dw4/engine/lobby_travel.hpp). Without game
+// The lobby fast travel (0.3.2, dw4/engine/lobby_travel.hpp). Without game
 // data: the numbers that stand in state files and on the wire. With it
 // (argument 1 or DW4_TEST_DATA), headless and without cards:
 //  - rules: which places are offered in which story state, against the
@@ -731,7 +731,7 @@ void states(const std::filesystem::path& data) {
     if (!check(rig.enter("stagml12", 0), "states: the Central Area")) return;
     const auto permission = [](const std::vector<Rig::Step>& log) { return std::any_of(log.begin(), log.end(), [](const auto& s) { return s.travel; }); };
     const auto version = [&](Rig& r) { return dw4::game::state_file_version(permission(r.log), r.engine->stage_snapshot()->point_no); };
-    check(version(rig) == 2, "states: before any travel 0.3.0 reads the file");
+    check(version(rig) == 2, "states: before any travel 0.3.1 reads the file");
     // A state in the open window, and one after a jump inside the part.
     rig.press(b::down, 60, true);
     check(rig.window(), "states: the window is open");
@@ -749,7 +749,7 @@ void states(const std::filesystem::path& data) {
     }
     rig.press(b::b, 90);
     if (!go(rig, "states: to the Bank Keeper", place_named(Part::central, "Bank Keeper"))) return;
-    check(version(rig) == 3, "states: a travel press in the log, 0.3.0 refuses the file");
+    check(version(rig) == 3, "states: a travel press in the log, 0.3.1 refuses the file");
     {
         const auto snapshot = *rig.engine->stage_snapshot();
         const auto log = rig.log;
@@ -771,7 +771,7 @@ void states(const std::filesystem::path& data) {
     // After an arrival in another part: the new stage's log holds no travel press, its snapshot the point.
     if (!go(rig, "states: to the Weapon Shop", place_named(Part::shops, "Weapon Shop"))) return;
     check(!permission(rig.log) && rig.engine->stage_snapshot()->point_no >= travel::kFirstPoint && version(rig) == 3,
-          "states: made after an arrival, 0.3.0 refuses it by the point");
+          "states: made after an arrival, 0.3.1 refuses it by the point");
     {
         const auto snapshot = decode_snapshot(rig.engine->snapshot_bytes(SnapshotForm::raw));
         const auto log = rig.log;
@@ -785,7 +785,7 @@ void states(const std::filesystem::path& data) {
     rig.engine->get<PlayerPointManager>()->set_point_no(0);
     rig.engine->request_stage("stagml12");
     rig.step();
-    if (check(rig.settle(), "states: a stage change as on foot")) check(version(rig) == 2, "states: from then on a file 0.3.0 reads");
+    if (check(rig.settle(), "states: a stage change as on foot")) check(version(rig) == 2, "states: from then on a file 0.3.1 reads");
 }
 
 void couch(const std::filesystem::path& data) {

@@ -1,6 +1,6 @@
 #pragma once
 
-// The headless engine the comfort update's tests (0.3.1) run on the game
+// The headless engine the comfort update's tests (0.3.2) run on the game
 // data: one engine without cards, a window or sound, fresh level 1 players,
 // each step as the host makes it (the step, then the scene's traversal), and
 // the step log a save state would keep, so that a test can replay it.

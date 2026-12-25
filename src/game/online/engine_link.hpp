@@ -78,7 +78,8 @@ struct VisitRules {
     std::uint8_t equip_any{};   // a bit per slot of the new visit
     engine::BonusRates bonus{}; // the event's rates
     engine::GuestLevel guest_level{}; // the level sync's order
-    static VisitRules of(const wire::BarrierOk& ok) { return {ok.equip_any, ok.bonus, ok.guest_level}; }
+    std::uint8_t kuzuhamon{};
+    static VisitRules of(const wire::BarrierOk& ok) { return {ok.equip_any, ok.bonus, ok.guest_level, ok.kuzuhamon}; }
 };
 
 class EngineLink {
@@ -153,12 +154,15 @@ public:
     // snapshot before the engine takes it, so the load, the running engine and
     // snapshot_bytes, the upload, agree; set on the engine after the restore
     // they would be missing in the upload.
-    virtual bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) = 0;
+    // Otherwise the relay's visit-start mask must match the donor's bytes.
+    virtual bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr,
+                         std::uint8_t authorized_kuzuhamon = 0) = 0;
     virtual void set_replay(bool on) = 0;
     // The online rules for a member in `slot` (session start, after every
     // restore): rules on, console reset off, cheats from the room.
     virtual void start_online(int own_slot, std::uint8_t present) = 0;
     virtual void set_equip_any(int, bool) {}
+    virtual void set_kuzuhamon(int, bool) {}
     virtual void set_split_identity(int slot) = 0; // -1: an observer keeps the side that keeps the instance id
     virtual void set_fork_sides(std::span<const wire::Fork> forks) = 0;
     // join_redirect is local: only the fallback NEW made here from an
@@ -168,7 +172,7 @@ public:
     // network): the join is dropped, alike on every member (the same bytes).
     // `spawn`: the JOIN's spawn (engine::kJoinSpawnEntrance, or 0-3 for a
     // 0.2.6 travel: next to that slot's player).
-    virtual bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn) = 0;
+    virtual bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn, bool kuzuhamon = false) = 0;
     // A travel JOIN `waited` ticks after its tick still waits for a member
     // ready to stand next to (engine::kJoinSpawnWaitTicks at most). The
     // default: an engine without it (test fakes) never waits.
@@ -270,8 +274,8 @@ public:
     virtual std::vector<std::uint8_t> save_tick_state(bool canonical) { (void)canonical; return {}; }
     virtual std::uint64_t tick_state_hash() { return 0; }
     // "" applied; else the section that failed ("header", "topology", ...).
-    virtual std::string apply_tick_state(std::span<const std::uint8_t> bytes) {
-        (void)bytes;
+    virtual std::string apply_tick_state(std::span<const std::uint8_t> bytes, std::uint8_t authorized_kuzuhamon = 0) {
+        (void)bytes, (void)authorized_kuzuhamon;
         return "unsupported";
     }
     // The scene traversal every step has after it, by the host's picture or

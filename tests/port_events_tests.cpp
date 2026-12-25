@@ -331,7 +331,7 @@ void observe_only() {
     check(std::string(port_event_name(PortEvent::Kind::quest_done)) == "quest_done", "event names");
 }
 
-// The weapon window's trigger (0.3.1): a press told with its direction and
+// The weapon window's trigger (0.3.2): a press told with its direction and
 // whether the hand changed, and like every event nothing the simulation sees.
 void weapon_switches() {
     check(std::string_view(port_event_name(PortEvent::Kind::weapon_switched)) == "weapon_switched", "the weapon switch has a name");

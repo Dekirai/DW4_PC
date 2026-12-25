@@ -1,15 +1,14 @@
 # Player guide
 
 Everything about playing Digimon World 4 PC in detail. For a quick start
-(download, first start, the most common questions) see the
-[README](../README.md).
+(download and first start) see the [README](../README.md).
 
 The release's program is `DW4_PC.exe`. A build made from the source code
 calls the same program `dw4_game.exe`; the command lines below use
 `DW4_PC.exe`.
 
 **Android.** Since release 0.2.3 the same game runs on the AYN Thor as an APK
-(installing and updating it: the README's *Android* section). Its files
+([installing and updating it](#android-ayn-thor)). Its files
 (`settings.ini`, `saves/`, `lang/`, `mods/` and the imported disc copy
 `data/dw4.iso`) are in `Android/data/org.dw4pc.game/files`. The *Back* button
 or the touch menu button opens the F1 menu, which on Android is a console
@@ -21,11 +20,12 @@ a memory card or a USB stick), then the boxes go as on the PC.
 Online play, LAN games and the cloud backup work as on the PC, together with
 PCs. An Android test build from before 0.2.3 (signed with a debug key) cannot
 be updated to the release: its owner moves to the release APK once, with a
-backup of the app's folder and an uninstall (the README's *Android* section,
-"Once, if you had a test build"); every later release installs over it.
+backup of the app's folder and an uninstall ("Once, if you had a test build"
+in [Android](#android-ayn-thor)); every later release installs over it.
 
 ## Contents
 
+- [Installing and updating](#installing-and-updating)
 - [Game data](#game-data)
 - [Files next to the program](#files-next-to-the-program)
 - [The F1 menu](#the-f1-menu)
@@ -47,8 +47,87 @@ backup of the app's folder and an uninstall (the README's *Android* section,
 - [LAN and direct play](#lan-and-direct-play)
 - [Content mods](#content-mods)
 - [Texture packs](#texture-packs)
+- [Troubleshooting](#troubleshooting)
 - [Command line](#command-line)
 - [settings.ini reference](#settingsini-reference)
+
+## Installing and updating
+
+The [README](../README.md#install-and-play) says how to install the game on
+Windows. The game needs no other program: no Visual C++ runtime and no .NET.
+
+**Updates on Windows.** From 0.2.9 the installed game checks the project's
+latest release at startup and downloads a newer one in the background. Quit
+normally to install it, and start the game again to use it. The previous files
+are kept under `.dw4-update/previous-<version>`. If that folder is already
+there, the next update leaves it as it is and uses `previous-<version>-2`,
+`-3` and so on. The game never deletes these folders; you can, once you need
+nothing from them. To switch this off or to check again, open
+**F1 → Settings → Updates**.
+
+0.2.9 and 0.2.10 cannot update while a `previous-` folder with their own
+number is there: they announce the same update at every start. Move that
+folder out of `.dw4-update`, or update by hand once.
+
+**By hand.** Extract the new zip into the same folder and replace the files.
+Whoever is on 0.2.8 or earlier does this once. Your `settings.ini`, `saves\`,
+`mods\` and `data\` (the languages imported from your PS2 disc among it) are
+not in the zip and stay. The zip's `lang\de\game.tsv` (the German fan
+translation) replaces a `game.tsv` of your own there: copy yours elsewhere
+first. When the online server needs a newer version, the game says *Update
+required*.
+
+**Uninstalling.** Back up `saves\`, then delete the folder.
+
+### Android (AYN Thor)
+
+The APK is made for the AYN Thor (Android 13 or newer, 64-bit ARM, OpenGL ES
+3.0). Other Android devices may work but are not supported.
+
+1. Under *Assets* of the release, download
+   `DW4_PC-<version>-android-arm64.apk` onto the Thor (or copy it there from
+   a PC) and open it; Android asks once to allow installing apps from that
+   source (the browser or the file manager). Or from a PC with USB debugging:
+   `adb install DW4_PC-<version>-android-arm64.apk`.
+2. Start *DW4_PC*. The first start asks for the disc image (`.iso`, `.gcm` or
+   `.rvz`; an extracted folder cannot be picked on Android) and copies it into
+   the app's own folder (about 1.4 GB: keep that much free); the image you
+   picked can be deleted afterwards. Saves and `settings.ini` live in
+   `Android/data/org.dw4pc.game/files` of the device's storage.
+3. Play with the Thor's controller; the *Back* button (or a tap on the menu
+   button right of the picture, or in the top right corner) opens the F1 menu.
+
+**Updates.** From 0.2.9 the app checks for updates on startup. Android asks you
+to approve the installation at the title screen. On the first update, allow
+this app to install packages when Android asks. The switch and **Check now**
+are under **General → Updates**.
+
+To update by hand, install the newer APK over the installed one (open it, or
+`adb install -r`). Android keeps the app's data: the disc copy, the saves and
+the settings stay. Never uninstall to update: uninstalling deletes the app's
+folder with the disc copy and the saves.
+
+**Once, if you had a test build** of the Android version (an APK from before
+0.2.3: those were signed with a debug key, so Android refuses to install the
+release over them, and uninstalling deletes the app's folder):
+
+1. Copy the app's folder to a PC: `adb pull
+   /sdcard/Android/data/org.dw4pc.game/files`. That keeps everything: both
+   save slots and the save states (`saves/`), the offline achievements
+   (`saves/profile.dat`; an old `saves/overflow.dat` of the removed Data
+   Overflow mode comes along unused), `settings.ini` and `mods/`. F1 > Saves >
+   *Cloud backup* keeps **slot A only**: without a PC it saves that much, and
+   the rest is lost.
+2. Keep a disc image on the Thor for the new first start (your original
+   image, or the pulled `data/dw4.iso`, copied to `Download/`).
+3. Uninstall the test build and answer *no* when Android asks whether to
+   keep the app's data.
+4. Install the release APK and start it once (it imports the disc again).
+5. Put the files back
+   ([RELEASE.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/RELEASE.md)
+   section 4; not `lang/de/game.tsv`: 0.2.3 brings the German translation),
+   or download slot A from the cloud backup. Then log in to the online
+   account again: the remembered login does not survive the uninstall.
 
 ## Game data
 
@@ -204,7 +283,7 @@ and its cursor. This leaves your recorder progress untouched.
 **F1 → Settings → Updates** (console menu **General → Updates**) controls
 the automatic check on startup. Windows applies a verified update when you
 quit normally. On Android, return to the title screen to confirm installation.
-See the README for manual updates.
+For updates by hand see [Installing and updating](#installing-and-updating).
 
 ## Display and graphics
 
@@ -794,9 +873,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everybody needs release 0.3.0 or 0.3.1, online and on LAN
-(LAN version 50); the two play together. Players on 0.2.10 or earlier need to
-update before joining.
+**Playing together.** Online everybody needs release 0.3.1, 0.3.2 or 0.3.3; the
+three play together. On LAN 0.3.0 works too (LAN version 50). Players on an
+earlier release need to update before joining.
 
 ## The X-Data shop: raising values
 
@@ -836,7 +915,7 @@ HP Max and MP Max at 99,999.
 
 Ability chips keep their own prices, and HP and MP are still full when you
 leave. In local co-op and on LAN the player who talks to the keeper chooses,
-pays and gets the points. A LAN game needs release 0.3.0 or 0.3.1 on every
+pays and gets the points. A LAN game needs release 0.3.0 or later on every
 machine ([LAN and direct play](#lan-and-direct-play)). A save state from an
 older release keeps the old prices for a while ([Saves](#saves)).
 
@@ -894,8 +973,8 @@ math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended. A state made in a part of the lobby
 where you pressed D-pad Down (also in a window), or into which you came by
-[fast travel](#controls), needs 0.3.1 or later. Every other state of 0.3.1 also
-loads in 0.3.0.
+[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2 and
+0.3.3 also loads in 0.3.0 and 0.3.1.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
@@ -1395,8 +1474,8 @@ opens a player card: **Report** with a reason (griefing, cheating, name,
 other; "Report sent. Thank you.", a daily limit per player) for everyone, and
 for the host (and a moderator playing) **Remove** ("Remove Kim from your
 instance? They can't rejoin it for a while."): the removed player goes home on
-their own story and the instance is hidden from them for a while. Moderators work
-off the reports on the server's website (*Admin > Reports*).
+their own story and the instance is hidden from them for a while. Moderators
+read the reports.
 
 **The instance's story is its host's.** A guest plays the host's story (its
 chapter, quests and opened ways) with their own Digimon, items and Bits,
@@ -1803,112 +1882,13 @@ of your online card and the server's character loads; the game tells you.
 "A moderator ended this instance." means staff closed the instance you were
 in; you go home.
 
-**For moderators and admins.** `/help` in the chat lists the commands your
-role may use; an unknown command and one your role may not use answer the
-same "Unknown command. Type /help.". Every staff command is written to the
-server's audit log.
+**Monsters from an admin** (from release 0.3.0). An admin can bring ordinary
+monsters into the stage you play in. They fight like the stage's own and give
+EXP and skill points, but no items, Bits or X-Data, and they count for no
+achievement, quest or board.
 
-| Command | Role | What it does |
-| --- | --- | --- |
-| `/who name`, `/players`, `/info` | moderator | where a player is, who is online, the server's version and load |
-| `/remove name (reason)` | moderator | takes a player out of their instance to the lobby (removing the host ends the instance) |
-| `/kick name (minutes) (reason)` | moderator | closes a player's world connection and bars re-entry for a while |
-| `/ban name hours\|perm reason` | moderator | bans an account |
-| `/mute`, `/unmute`, `/warn` | moderator | the chat rules (a moderator's mute lasts at most 7 days by default, never for ever) |
-| `/gmlog (n)` | moderator | your last commands and what became of them |
-| `/giveitem`, `/setbits`, `/setxdata`, `/setlevel`, `/givecard`, `/unlockform` | admin | change a player's character: on the server at once, in the running game too while the player is in the world, else at the next *Play* |
-| `/heal (name)`, `/tp name`, `/dropitem item (count)` | admin | restore HP and MP, teleport to a player's position across stages, or drop an item in front of you |
-| `/spawn monster (count)`, `/spawn list`, `/spawn clear` | admin | brings up to 5 monsters of the current stage in front of you, names the monsters this stage has, takes the spawned ones away again |
-| `/onehit`, `/god` | admin | your blows defeat at once / your HP stay full, only while you are alone in your instance (anyone joining turns them off) |
-
-`/tp name` follows the player into their instance, including private groups
-and boss fights. The four-player limit still applies. Travel can wait up to
-two minutes for a load or a safe moment to join. In the field the final step
-uses the player's position in that simulation tick. In the lobby it uses
-their latest validated position. Only the admin moves. While you host
-other players, `/tp` works only inside your own instance: anywhere else it is
-refused, because your instance would end for them. Inside it your loading
-screen waits until the player can be joined. If that takes too long or the
-player leaves, you come back next to another of your guests. Only when nobody
-can be joined for another half a minute do you end up in the lobby, and the
-instance ends.
-
-Boosts an admin sets on the server's website count for the prices of the
-[X-Data shop](#the-x-data-shop-raising-values) like bought ones: after 500
-given Strength boosts the player's next point costs 101 X-Data.
-
-The answers name a partner form as the website does ("Kim's Veemon: level 14 -> 20, ..."), and `/onehit` and `/god` say
-what they switched ("One-hit on sent to GM_Sora's game.", then "One-hit is on in GM_Sora's game." once the game has it;
-without *on* or *off* the command switches and the second line says which). A form is typed by that name as well, besides
-its number 0-15 and its model name: `/setlevel Kim 20 Veemon`, `/unlockform Kim Imperialdramon Paladin Mode` (case, spaces
-and hyphens do not count).
-
-**`/spawn`** (from release 0.3.0) works in fields and dungeons, alone or in a
-group. Everybody in your stage sees the monsters and can fight them, and they
-hit as hard as the stage's own.
-
-- `/spawn list` names the monsters you can call where you are. A stage only
-  has its own kinds. Bosses and crowned enemies are never among them.
-- `/spawn goburimon 3` brings three. Without a number it is one, five are the
-  most. Each is as strong as the strongest ordinary one of its kind in the
-  stage on the current difficulty. Fewer come where there is little room in
-  front of you, when that makes ten alive, or when the stage has no more
-  models of that kind. The answer then says how many came.
-- `/spawn clear` takes away every spawned monster of the stage, whichever
-  admin called it.
-- Case, spaces and hyphens do not count in a name, and its beginning is enough
-  if it fits one monster only: `/spawn mecha rogue 5` or `/spawn tyr 2`. For a
-  small typing error the answer suggests a name.
-- They give EXP and skill points, but no items, Bits or X-Data. They count for
-  no quest, no achievement and no list of defeated enemies.
-- While ten are alive, no more can be called. Infermon copies itself, and the
-  copies are spawned monsters too, so there can be more than ten of them.
-- When a boss appears, the spawned monsters go, and none can be called until
-  it is gone. One that falls off a ledge and does not land goes after six
-  seconds.
-- When you leave, they stay with the players who are still in the stage. If
-  you are the host, going home ends the instance, as always.
-- Some stages allow none: the lobby and other places without enemies, the
-  story's boss fights, the ride on the train, quests that count defeated
-  enemies, and places where one fallen player ends the quest for everybody.
-
-The command waits a few seconds while you jump, talk, load or have a menu
-open. You can use it ten times a minute.
-
-**Ranks** (from release 0.2.6). An admin acts on every account. A moderator
-acts on player accounts only: other moderators and admins only an admin can
-remove, kick, ban, lock, mute or take off the leaderboards ("Only admins can
-act on staff accounts."). What an admin set (a lock, a ban, a chat mute, a
-leaderboard exclusion, a flagged unlock) only an admin lifts or changes ("An
-admin set this, so only an admin can change it."); a moderator lifts what a
-moderator set and the server's own automatic mutes and flags. This stays so
-when the admin's account later loses the admin role. A moderator ends an
-instance, or removes its host, only while no other staff member plays in it
-("Staff play in this instance, so only an admin can end it."); the
-moderator's own seat does not count. A moderator changes no visibility of an
-instance another staff member hosts. A kick or ban of a player who hosts an
-instance ends that instance, as the host's own leaving does.
-
-In the arrival prompt staff see every instance with its visibility (Public,
-Friends, Private) and can choose it. On the server's website (*Admin*) staff
-find the accounts, the reports, the instances (end one, remove a member) and,
-for admins, the GM page (the same commands as forms) and the character editor
-(moderators may look at it, only admins change values; its *Check* shows what
-reaches the running game at once and what waits for the next *Play*). E-mail
-addresses are shown to admins only: a moderator finds an account by its user
-name or its account id, and an account page shows a moderator the instances of
-player accounts and of the moderator's own account only. Scripts that use the
-website's admin API sign in on the website: the game's login is not accepted
-there.
-
-**Admin equipment (online only).** On the website, open *Admin > Dashboard >
-My online equipment*. Check *Ignore level and skill requirements for my
-equipment* and choose *Save equipment setting*. The next time you enter an
-area or start playing, your own characters can equip weapons regardless of
-form and skill, and boards and accessories regardless of level. Other players
-keep their usual requirements. Items must be identified and fit the slot.
-Clear the checkbox and save to restore the usual checks on the next entry.
-This setting leaves gear you already wear in place.
+Moderators and admins get their guide from the server's team; `/help` in the
+chat lists the commands your role may use.
 
 ### Connection, logs and achievements
 
@@ -1954,8 +1934,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.3.0 uses online protocol 59 and needs a server of 0.3.0. All
-  older releases, including 0.2.10 (protocol 58), get "Update required". The Android version plays online, LAN and the cloud
+- Releases 0.3.1 to 0.3.3 use online protocol 60. All older releases,
+  including 0.3.0 (protocol 59), get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
@@ -2078,9 +2058,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.3.0 and 0.3.1 play LAN version 50, because the
+- Releases 0.3.0 to 0.3.3 play LAN version 50, because the
   [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
-  of a LAN game needs one of the two. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  of a LAN game needs one of the four. A game of LAN version 49 (0.2.9 and 0.2.10) or
   older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
   together (LAN version 50, the host's 49)."
@@ -2146,6 +2126,40 @@ older packs still match.
 Textures dumped or packs made from the game are game-derived: keep them on
 your machine and do not share them. Tools that build a whole pack from your
 own copy are described in [DEVELOPMENT.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/DEVELOPMENT.md#texture-pack-tools).
+
+## Troubleshooting
+
+**"This disc is ..., not Digimon World 4 USA" or "not a GameCube disc image".**
+Only the USA disc (`GDJEB2`, revision 0) works. See [Game data](#game-data) for
+the formats the game reads and how Dolphin converts the others.
+
+**"This is not a GameCube disc image the runtime can read" after you moved or
+deleted your disc image.** The game remembers the path from the first start.
+Correct `path=` under `[data]` in `settings.ini` next to the program, or delete
+that line: the game then asks for the game data again. The same happens after
+moving an extracted folder. With an `.rvz` the game uses the converted
+`data\<name>.iso`, so do not delete that file.
+
+**"Windows protected your PC", or an antivirus program blocks DW4_PC.exe.** The
+program is not code-signed, so Windows does not know it yet. Choose *More
+info* > *Run anyway*. Download the game only from the
+[Releases page](https://github.com/Dekirai/DW4_PC/releases); if your antivirus
+program still quarantines that file,
+[report it](../README.md#reporting-problems).
+
+**The game does not start: an error box about OpenGL or the window.** The game
+needs OpenGL 3.3: install the current driver for your graphics card.
+
+**A controller does nothing.** F1 > *Controls* lists the controllers the game
+sees and says what is wrong. The steps for each controller are in
+[Controllers and button pictures](#controllers-and-button-pictures).
+
+**Online: "does not answer", "maintenance", "Update required", "cannot play
+online".** See [Requirements and messages](#requirements-and-messages).
+
+**How to reset all settings.** Close the game and delete `settings.ini` next to
+the program. The next start uses the defaults and asks for the game data again;
+your saves stay.
 
 ## Command line
 

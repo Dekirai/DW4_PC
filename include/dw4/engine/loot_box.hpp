@@ -75,9 +75,9 @@ struct LootContent {
 LootContent loot_content(const LootRoll& roll, int level);
 
 // The level a box goes by: the highest level any form of the character
-// has (base_level[0..15] and the current one), so switching forms in the
-// Digi-Lab next door changes nothing.
-int loot_level(const GameSystem::PlayerSlot& p);
+// has among the enabled forms, so switching forms in the Digi-Lab next
+// door changes nothing. Dormant offline progress never affects online draws.
+int loot_level(const GameSystem::PlayerSlot& p, bool include_extra = false);
 // The four grades (Normal, Good, Great, Super) of a category's kind at a level
 // (the odds pages show them for the character); X-Data: zeros.
 std::array<int, 4> loot_grades(LootCategory category, int kind, int level);

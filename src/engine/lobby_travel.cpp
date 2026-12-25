@@ -1,4 +1,4 @@
-// The lobby fast travel (0.3.1): the places, when they are open, the arrival
+// The lobby fast travel (0.3.2): the places, when they are open, the arrival
 // points and the two ways to a place. The window is subwnd_travel.cpp.
 //
 // The places' spots were chosen on the stages' own collision: a floor under

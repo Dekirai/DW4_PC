@@ -1,4 +1,4 @@
-// The charge bar (0.3.1, src/game/hud_charge_bar.hpp): the rule from the
+// The charge bar (0.3.2, src/game/hud_charge_bar.hpp): the rule from the
 // player's sequence, wait and action timer, the bar's rectangles beside the
 // portrait ring, and what it leaves alone. No game data; the held attack in
 // a real stage is comfort_observe_tests'.

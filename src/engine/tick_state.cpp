@@ -10,6 +10,7 @@
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/igb_document.hpp"
 #include "online_detail.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -24,11 +25,12 @@ namespace dw4::engine {
 
 void serialize(StateArchive& a, Cheats& v);           // save_state.cpp
 void serialize(StateArchive& a, OnlineRules& v);      // save_state.cpp
+void serialize_permissions(StateArchive& a, OnlineRules& v);
 void serialize(StateArchive& a, BonusRates& v);       // save_state.cpp
 void serialize(StateArchive& a, GuestLevel& v);       // save_state.cpp
 void serialize(StateArchive& a, StaffState& v);       // save_state.cpp (0.2.6)
 void serialize(StateArchive& a, PersonalSession& v);  // save_state.cpp
-void serialize_system(StateArchive& a, GameSystem& v); // save_state.cpp
+void serialize_system(StateArchive& a, GameSystem& v, bool extra); // save_state.cpp
 
 namespace {
 
@@ -456,7 +458,7 @@ std::uint64_t Engine::topology_hash() const {
     return h;
 }
 
-void Engine::tick_engine(TickArchive& a) {
+void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_kuzuhamon) {
     a.same(stage_name_, "stage");
     a.same(stage_folder_, "stage folder");
     a.io(time_);
@@ -487,9 +489,19 @@ void Engine::tick_engine(TickArchive& a) {
     a.io(union_time_);
     a.io(load_end_frame_);
     // Online.
-    a.io(online_);
-    a.io(online_.staff); // (0.2.6: the GM tools' staff state)
-    a.io(online_.equip_any); // protocol 56, snapshot 46
+    // Never install a checkpoint donor's mask until the relay's permission
+    // at this tick agrees. Local rollback uses the current permissions.
+    OnlineRules incoming;
+    auto& rules = a.reading() ? incoming : online_;
+    a.io(rules);
+    a.io(rules.staff); // (0.2.6: the GM tools' staff state)
+    serialize_permissions(a, rules);
+    if (a.reading()) {
+        const auto mask = authorized_kuzuhamon.value_or(online_.kuzuhamon);
+        if (rules.enabled != online_.enabled || rules.kuzuhamon != mask || (rules.kuzuhamon & ~rules.present))
+            throw TickStateError("engine", "unapproved extra Digimon permissions");
+        online_ = std::move(incoming);
+    }
     a.io(online_.bonus); // protocol 59, snapshot 48
     a.io(online_.guest_level); // the same; the slots' caps are in the system section
     a.io(personal_);
@@ -968,7 +980,7 @@ std::vector<std::uint8_t> Engine::save_tick_state(TickForm form) {
     section(kSystem, [&](TickArchive& a) {
         auto* sys = get<GameSystem>();
         a.io(sys->registered_);
-        serialize_system(a, *sys);
+        serialize_system(a, *sys, extra_forms_enabled());
     });
     section(kMessenger, [&](TickArchive& a) { messenger_.tick_state(a); });
     section(kDemo, [&](TickArchive& a) { demo_.tick_state(a); });
@@ -996,7 +1008,7 @@ std::vector<std::uint8_t> Engine::save_tick_state(TickForm form) {
     return out;
 }
 
-void Engine::apply_tick_state(std::span<const std::uint8_t> bytes) {
+void Engine::apply_tick_state(std::span<const std::uint8_t> bytes, std::optional<std::uint8_t> authorized_kuzuhamon) {
     const detail::MxcsrGuard mxcsr;
     const auto sections = tick_sections(bytes);
     const auto h = decode_tick_header(bytes);
@@ -1054,14 +1066,21 @@ void Engine::apply_tick_state(std::span<const std::uint8_t> bytes) {
         }
         if (!a.at_end()) throw TickStateError(s.name, "the section has trailing bytes");
     };
-    section(kEngine, [&](TickArchive& a) { tick_engine(a); });
+    section(kEngine, [&](TickArchive& a) { tick_engine(a, authorized_kuzuhamon); });
     section(kGenerator, [&](TickArchive& a) {
         if (!g_tick_state_skip_hp) fight::generator().tick_io(a); // (scenario JS's missed field)
     });
     section(kSystem, [&](TickArchive& a) {
         auto* sys = get<GameSystem>();
-        a.io(sys->registered_);
-        serialize_system(a, *sys);
+        // Validate the entire incoming player block before installing it.
+        // A malformed checkpoint must never leave a rejected form in RAM.
+        auto incoming = *sys;
+        a.io(incoming.registered_);
+        serialize_system(a, incoming, extra_forms_enabled());
+        if (!playable_forms::admissible(incoming, online_.kuzuhamon))
+            throw TickStateError("system", "unapproved extra Digimon progression");
+        *sys = std::move(incoming);
+        sync_online_forms();
     });
     section(kMessenger, [&](TickArchive& a) { messenger_.tick_state(a); });
     section(kDemo, [&](TickArchive& a) { demo_.tick_state(a); });

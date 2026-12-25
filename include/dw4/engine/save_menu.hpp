@@ -54,6 +54,9 @@ struct SaveCommon {
         int slot{};                             // +8
         std::array<save::Record, save::kRecordsPerCopy> records{};
         std::vector<int> users;                 // +16
+        // Keep every unselected box byte-exact, including offline extensions
+        // and any original card padding the player cannot see here.
+        std::vector<std::uint8_t> image;
     };
     struct Player {
         int counter{};                  // +8: frames left in the wait state

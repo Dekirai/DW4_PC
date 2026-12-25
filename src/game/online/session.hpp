@@ -112,7 +112,7 @@ struct SessionConfig {
     // Round I1b, the arrival prompt (19.7.4): the gate form holds the own
     // player's confirming press while the engine names a departure from home
     // (off: every arrival gets the loading-screen form, DW4_ONLINE_TEST_GATE_
-    // FORM=0, W11b); World:PlanWaitMs, after which a held press goes out
+    // FORM=0, W11b); the wait after which a held press goes out
     // without an answer; the development builds' automatic answer and its
     // delay (a picture of the prompt in a test run).
     bool gate_form = true;
@@ -403,6 +403,9 @@ public:
     // connection was lost (false, closed() tells), or `timeout` seconds passed
     // (false). Frames after the answer wait for the next poll.
     bool await_hello(double timeout);
+    // The character GET and every relay WELCOME must agree for the entire
+    // session. Changing forms requires a fresh character load.
+    bool check_kuzuhamon_grant(bool granted);
     std::uint32_t member_id() const { return member_id_; }
     int own_slot() const { return slot_; }
     std::uint8_t present() const { return present_; }
@@ -460,7 +463,7 @@ public:
     bool set_visibility(wire::Visibility visibility);
     // Round I1b (moderation, 19.6.6): the host (or staff playing in the
     // instance) removes a member (INSTANCE_OP 2): it goes home and cannot see
-    // or join the instance for World:RemovedBarMinutes (10). False when this
+    // or join the instance for a while. False when this
     // member may not (not the host or staff, outside an instance, the own id,
     // not connected).
     bool remove_member(std::uint32_t member);
@@ -675,8 +678,8 @@ public:
     void test_arm_answer_cut() { test_answer_cut_armed_ = true; }
     bool test_take_answer_cut() { return std::exchange(test_answer_cut_fired_, false); }
     // Development builds' scenario hooks of round I1b (the online script's
-    // testhook, goalong closed): INTENT kind test asks a relay with
-    // World:TestHooks for a TEST event in the own sealed stage group (false
+    // testhook, goalong closed): INTENT kind test asks a test relay
+    // for a TEST event in the own sealed stage group (false
     // when not sealed or not connected); go_along_raw sends INTENT 4 for an
     // offer whatever the client thinks of it (a request that crossed the
     // offer's close: the relay answers *go refused*).
@@ -1004,6 +1007,10 @@ private:
 
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
+    std::optional<bool> expected_kuzuhamon_;
+    // This member's last relay grant. The fallback is always its solo load
+    // in slot zero, even when its destination assigned a different slot.
+    bool own_kuzuhamon_ = false;
     std::string fallback_stage_; // the stage fallback_ was taken in (a traveller's is not the joined one)
     std::optional<wire::StateData> stashed_state_;
     std::optional<wire::BarrierOk> stashed_ok_; // the join ended (NEW) during the own load step

@@ -1,12 +1,12 @@
 #pragma once
 
-// Lobby fast travel (port, 0.3.1): D-pad Down in one of the lobby's three
+// Lobby fast travel (port, 0.3.2): D-pad Down in one of the lobby's three
 // parts opens a window with their places; A brings the player there.
 //
-// Unlike the rest of 0.3.1 this is simulation, driven by the pad and one
+// Unlike the rest of 0.3.2 this is simulation, driven by the pad and one
 // permission per step (Engine::step's `travel`), so a save state replays it.
 // It never runs where a step is shared: the host gives the permission only
-// in the lobby, never on LAN (members of 0.3.0 compute the same steps), an
+// in the lobby, never on LAN (members of 0.3.1 compute the same steps), an
 // online lobby is each member's own private simulation, and press() asks for
 // the three parts itself. No new state: the page and the line live in the
 // open window (never in a tick state or a snapshot), an arrival in another
@@ -72,7 +72,7 @@ struct Place {
 std::span<const Place> places();
 const Place* place_of(int point); // by arrival point, null for none
 // The feature is in this build: without a table the menus, the hint and the
-// button leave it out (release 0.3.1 can go out without it).
+// button leave it out (release 0.3.2 can go out without it).
 inline bool offered() { return !places().empty(); }
 // The places to offer of a part, in the table's order: locked ones are left
 // out (no spoiler).

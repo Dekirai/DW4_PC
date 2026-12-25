@@ -173,7 +173,8 @@ void heads() {
     node.matrix = dw4::engine::translation(10, 5, -3);
     const auto table = head_point(node, 0);
     check(near(table.x, 10) && near(table.z, -3) && near(table.y, 5 + form_label_height(0) + 1), "a form: its height, 1 above");
-    check(form_label_height(-1) == 30.0f && form_label_height(16) == 30.0f, "unknown form");
+    check(form_label_height(-1) == 30.0f && form_label_height(17) == 30.0f, "unknown form");
+    check(near(form_label_height(16), 14.f) && near(form_head_rise(16, 7.f), 1.f), "private rig follows the driver above rest");
     // A form's tag keeps its height whatever the pose does: a raised weapon
     // arm, an attack's leap, a run's bounce (round 50 followed the highest
     // joint: Agumon's tag hopped 6.2..10.0 in a run, up to 21.5 in a leap).
@@ -199,7 +200,7 @@ void heads() {
     body.bound_max.y = 900; // a cull box of a whole level
     check(near(head_point(node, -1).y, 5 + 30 + 1), "an absurd box gives way to 30 units");
     check(near(head_point(node, -1, 5.0f + 14.0f).y, 5 + 14 + 14 * 0.25f), "no form: the highest joint, a share of its height above");
-    check(near(head_point(node, 16, 5.0f + 5.6f).y, 5 + 5.6f + 1.8f), "no form: at least 1.8 above the joint");
+    check(near(head_point(node, 17, 5.0f + 5.6f).y, 5 + 5.6f + 1.8f), "no form: at least 1.8 above the joint");
     check(near(head_point(node, -1, 5.0f + 40.0f).y, 5 + 40 + 6), "no form, a tall figure: the margin stays small");
     check(near(head_point(node, -1, 5.0f + 1.0f).y, 5 + 30 + 1), "no form: a joint at the feet is no head");
 }
@@ -232,7 +233,7 @@ void measured_forms() {
     // Left out on purpose: weapons held up beside the head (Beelzemon BM's
     // gun at 25.5) and horns further out ahead (H-Kabuterimon's at 16.4).
     check(form_label_height(8) + 1.0f < 25.5f && form_label_height(5) < kMeasured[5].head_top_field, "left out: weapons, far horns");
-    check(!form_head(-1) && !form_head(16) && form_head_rise(16, 50.0f) == 0.0f, "another species: no head");
+    check(!form_head(-1) && !form_head(17) && form_head_rise(17, 50.0f) == 0.0f, "another species: no head");
     // WereGarurumon rests on its field stance (the reviewed 3.6 to 3.9 above
     // the head in every dungeon), its upright lobby stance lifts the tag.
     check(form_head(4)->height + 1.0f - kMeasured[4].head_top_field < 1.7f, "WereGarurumon's field tag at its head");
@@ -394,6 +395,7 @@ void label_follow() {
     // digivolution changes the player's form at once, the model only with
     // the next stage load), the stats' species, the player's model name.
     check(label_species("p_agumon", "p_wargrey", 6) == 0, "the drawn model's form first");
+    check(label_species("p_agumon", "p_agumon", 16) == 16, "private form uses its own height");
     check(label_species("P_WEREGARU", "", -1) == 4, "model names fold case");
     check(label_species("e_unknown", "p_wargrey", 3) == 3 && label_species("e_unknown", "p_wargrey", -1) == 6, "then the stats, then the name");
     check(label_species("e_unknown", "", -1) == -1, "none");

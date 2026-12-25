@@ -1,4 +1,5 @@
 #include "dw4/save_data.hpp"
+#include "dw4/engine/extra_forms.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -63,6 +64,36 @@ constexpr std::size_t kPowerSocket = 732, kPowerPocket = 744, kMainSlot = 764, k
 constexpr std::size_t kFlags = 792, kFlagFolder = 1816, kCounters = 1828, kBaseIsuse = 1892;
 constexpr std::size_t kBaseLevel = 1908, kBaseExp = 1972, kBaseSkill = 2036, kBaseUpcnt = 2612;
 static_assert(kBaseUpcnt + 16 * 11 * 4 == kRecordSize);
+
+// PC-only extension in the spare part of an 8 KiB box. Both redundant
+// copies cover these bytes with their usual checksum. The character ID
+// prevents a leftover extension from attaching to a different character.
+constexpr std::uint32_t kFormMagic = 0x44573446; // DW4F
+constexpr std::uint16_t kFormVersion = 1;
+constexpr std::size_t kFormLevel = 12, kFormExp = 16, kFormSkills = 20, kFormBoosts = 56;
+static_assert(kRecordSize + kFormBoosts + 11 * 4 <= kRecordStride);
+static_assert(8 + kRecordStride * kRecordsPerCopy <= kCopySize);
+
+bool read_extra(std::span<const std::uint8_t> box, std::optional<ExtraForm>& extra) {
+    if (box.size() < kRecordStride) return false;
+    Reader base(box), tail(box.subspan(kRecordSize));
+    if (tail.u32(0) != kFormMagic) return true; // original cards may have nonzero padding
+    if (!base.u8(kUsed) || tail.u16(4) != kFormVersion || tail.u8(6) != engine::extra_forms::kuzuhamon ||
+        tail.u8(7) > 1 || tail.u32(8) != base.u32(kUnique))
+        return false;
+    auto& form = extra.emplace();
+    form.active = tail.u8(7) != 0;
+    form.level = tail.i32(kFormLevel);
+    form.exp = tail.i32(kFormExp);
+    tail.ints(kFormSkills, form.skill);
+    tail.ints(kFormBoosts, form.upcnt);
+    if (form.level < 1 || form.level > 999 || form.exp < 0 || (form.active && form.level != base.i32(kLevel))) return false;
+    for (const int skill : form.skill)
+        if (skill < 0 || skill > 9999) return false;
+    for (const int boost : form.upcnt)
+        if (boost < 0 || boost > 99999) return false;
+    return true;
+}
 } // namespace
 
 std::array<std::uint8_t, kRecordSize> encode(const Record& r) {
@@ -149,6 +180,42 @@ Record decode(std::span<const std::uint8_t> bytes) {
     return r;
 }
 
+std::array<std::uint8_t, kRecordStride> encode_box(const Record& r) {
+    std::array<std::uint8_t, kRecordStride> box{};
+    const auto record = encode(r);
+    std::copy(record.begin(), record.end(), box.begin());
+    if (!r.blank && r.used && r.extra) {
+        Writer tail{std::span(box).subspan(kRecordSize)};
+        tail.u32(0, kFormMagic);
+        tail.u16(4, kFormVersion);
+        tail.u8(6, engine::extra_forms::kuzuhamon);
+        tail.u8(7, r.extra->active ? 1 : 0);
+        tail.u32(8, r.unique);
+        tail.i32(kFormLevel, r.extra->level);
+        tail.i32(kFormExp, r.extra->exp);
+        tail.ints(kFormSkills, r.extra->skill);
+        tail.ints(kFormBoosts, r.extra->upcnt);
+    }
+    return box;
+}
+
+std::optional<Record> decode_box(std::span<const std::uint8_t> bytes) {
+    if (bytes.size() < kRecordStride) return std::nullopt;
+    auto r = decode(bytes.first(kRecordSize));
+    if (!read_extra(bytes, r.extra)) return std::nullopt;
+    return r;
+}
+
+bool has_offline_forms(std::span<const std::uint8_t> gci) {
+    Reader rd(gci);
+    for (const auto offset : kCopyOffsets)
+        for (std::size_t i = 0; i < kRecordsPerCopy; ++i) {
+            const auto at = kGciEntrySize + offset + 8 + i * kRecordStride + kRecordSize;
+            if (at + 4 <= gci.size() && rd.u32(at) == kFormMagic) return true;
+        }
+    return false;
+}
+
 std::u16string name_to_card(std::string_view ascii) {
     std::u16string out;
     for (const char c : ascii) {
@@ -184,7 +251,7 @@ std::vector<std::uint8_t> write_file(std::span<const std::uint8_t> header, std::
     Writer w(copy);
     w.u32(4, kCopyVersion);
     for (std::size_t i = 0; i < std::min(records.size(), kRecordsPerCopy); ++i) {
-        const auto bytes = encode(records[i]);
+        const auto bytes = encode_box(records[i]);
         std::copy(bytes.begin(), bytes.end(), copy.begin() + std::ptrdiff_t(8 + i * kRecordStride));
     }
     w.u32(0, checksum(copy));
@@ -192,17 +259,29 @@ std::vector<std::uint8_t> write_file(std::span<const std::uint8_t> header, std::
     return file;
 }
 
-std::optional<std::vector<Record>> read_file(std::span<const std::uint8_t> file) {
+std::optional<std::size_t> checked_copy(std::span<const std::uint8_t> file, std::uint32_t version) {
     if (file.size() < kFileSize) return std::nullopt;
     for (const auto offset : kCopyOffsets) {
         const auto copy = file.subspan(offset, kCopySize);
         Reader rd(copy);
-        if (rd.u32(4) != kCopyVersion || rd.u32(0) != checksum(copy)) continue;
-        std::vector<Record> records;
-        for (std::size_t i = 0; i < kRecordsPerCopy; ++i) records.push_back(decode(copy.subspan(8 + i * kRecordStride, kRecordSize)));
-        return records;
+        if (rd.u32(4) != version || rd.u32(0) != checksum(copy)) continue;
+        bool valid = true;
+        for (std::size_t i = 0; i < kRecordsPerCopy; ++i) {
+            std::optional<ExtraForm> extra;
+            if (!read_extra(copy.subspan(8 + i * kRecordStride, kRecordStride), extra)) valid = false;
+        }
+        if (valid) return offset;
     }
     return std::nullopt;
+}
+
+std::optional<std::vector<Record>> read_file(std::span<const std::uint8_t> file) {
+    const auto offset = checked_copy(file);
+    if (!offset) return std::nullopt;
+    std::vector<Record> records;
+    for (std::size_t i = 0; i < kRecordsPerCopy; ++i)
+        records.push_back(*decode_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride)));
+    return records;
 }
 
 std::array<std::uint8_t, kGciEntrySize> encode_gci_entry(const GciEntry& e) {

@@ -37,4 +37,12 @@ std::string env_refusal(std::string_view variable) {
            " is set (it changes the game and would break the session). Unset it and start the game again.";
 }
 
+std::optional<std::string> scripted_pad_refusal([[maybe_unused]] std::string_view option) {
+#ifndef DW4_ONLINE_DEV
+    if (!option.empty())
+        return "Online play is locked while a script plays the controller (" + std::string(option) + "). Start the game without it.";
+#endif
+    return std::nullopt;
+}
+
 } // namespace dw4::game::online

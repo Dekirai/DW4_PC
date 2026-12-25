@@ -4,9 +4,11 @@
 // stored on the server, played from a virtual memory card.
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
-//   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest} with If-Match: "<revision>" (update) or
+//   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest, extraForm?} with If-Match: "<revision>" (update) or
 //                            If-None-Match: * (create) -> revision; 409 carries currentRevision
 //   POST /online-character/reset {currentPassword} -> 204
+// An explicit kuzuhamonUnlocked on GET enables a separate 100-byte DW4F
+// extraForm (base64). A card or a cached PUT cannot grant this permission.
 //
 // The virtual card (docs/SEAMLESS.md 9.2; 0.2.6, the DB design's stage C).
 // Entering a room, the client builds card A in memory (save::CardStore::memory,
@@ -31,20 +33,19 @@
 // away, a crash, the leave's wait ran out), and a newer pending save goes up
 // on it.
 //
-// What the game holds for a revision (0.3.1). A save made while a reward or a
-// staff change was only in the server's tables is merged there: the revision's
-// record then has changes this game lacks until it loads the character again.
-// So the state also names the digest of the record the game holds for its
-// revision (base_digest: the server's record after a load, the own save after
-// an accepted upload), and every update sends it as `baseDigest`. The server
-// takes the pending save of the next room entry, which comes after that
-// entry's load and maybe with a new login, as progress over the own record of
-// the merged save instead of writing it over the merge's changes. The other
-// way round the server names the newest save of a game by the record that game
-// sent (gameSave, gameSaveDigest; only rewards may have come after it): it is
-// this PC's own write although the merged record has another digest. A cache
-// whose record is not the one the state describes (a crash between the two
-// writes) never sends the digest. With an older server nothing changes: it
+// What the game holds for a revision (0.3.2). The server's record of a
+// revision can have changes this game lacks until it loads the character again
+// (a reward, a staff change). So the state also names the digest of the record
+// the game holds for its revision (base_digest: the server's record after a
+// load, the own save after an accepted upload), and every update sends it as
+// `baseDigest`: it says what the save is progress over, also for the pending
+// save of the next room entry, which comes after that entry's load and maybe
+// with a new login. The other way round the server names the newest save of a
+// game by the record that game sent (gameSave, gameSaveDigest): it is this
+// PC's own write although the server's record has another digest. Both digests
+// cover the original record alone; the extra form is compared by itself. A
+// cache whose record is not the one the state describes (a crash between the
+// two writes) never sends the digest. With an older server nothing changes: it
 // ignores the field and names no gameSave.
 //
 // The uploads (CharacterSync). A save is a 3316-byte record:
@@ -77,33 +78,24 @@
 // uploads the newest when the server still has the revision it was based on.
 // After a 409 the session's later saves go into the backup made then.
 //
-// The staff ops an upload names (0.2.6 GM4b; 026_PLAN.md 1.2, the DB notes'
-// B'): a GM data op (STAFF ops 1-5, 7, 8, 13-17) is written into the
-// character tables as a revision of its own and, while the player plays,
-// applied by his engine too; his next upload is then based on an older
-// revision, and the server merges it on that base with the ops the upload
-// names (`staffOps`). The named list holds the ids
-// of the own slot's applied data ops (the session's take_staff_applied, live
-// and replayed steps) that no accepted upload named yet, oldest first, at most
-// kStaffNamed (the server's limit per upload); each save takes the list as
-// it is at its record's step, and an accepted upload removes the ids it named.
-// Overflow (a 33rd applied data op before an upload that names the first was
-// accepted): the oldest id leaves the list (the rest
-// stands with the server project); the list only
-// grows between accepted uploads, and every stage change, save room and leave
-// uploads. Each card box remembers the list of the record written into it: a
-// character called from a box (the title's Game Start, a call in the save
-// room) plays that record, so the list becomes that box's (an op applied after
-// the box was written is not in the game any more and must not be named: the
-// merge would take it away). A crash copy remembers the ids of its own record.
-// The server needs them when merging a pending save across Discord rewards.
+// The staff ops an upload names (0.2.6 GM4b; `staffOps` of the upload): the
+// ids of the own slot's applied data ops (STAFF ops 1-5, 7, 8, 13-17; the
+// session's take_staff_applied, live and replayed steps) that no accepted
+// upload named yet, oldest first, at most kStaffNamed; each save takes the
+// list as it is at its record's step, and an accepted upload removes the ids
+// it named. Every stage change, save room and leave uploads. Each card box
+// remembers the list of the record written into it: a character called from a
+// box (the title's Game Start, a call in the save room) plays that record, so
+// the list becomes that box's (an op applied after the box was written is not
+// in the game any more and must not be named). A crash copy remembers the ids
+// of its own record, and a pending save goes up with them.
 // 422 `staff_op_unknown` lists the named ids the server refuses
 // (`ids`): exactly those are dropped, from this save, the list and every
 // later upload of this room session, and the same save goes again, once.
-// Not the pending save of the last session when the server would merge it
-// (rewards above its revision, or its revision is this game's own merged
-// save): the merge needs the ids to account for these changes, so that save
-// goes into backups/ and the server's character is played.
+// Not the pending save of the last session when the server's character holds
+// more than this game knew (rewards above its revision, or changes in this
+// game's own save): that save goes into backups/ and the server's character is
+// played.
 #include "http.hpp"
 
 #include "dw4/card_store.hpp"
@@ -128,7 +120,21 @@ namespace dw4::game::online {
 std::string base64_encode(std::span<const std::uint8_t> bytes);
 std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text);
 
-using CharacterRecord = std::array<std::uint8_t, save::kRecordSize>;
+// Keep the card's LEVEL in memory. The REST representation projects an
+// active extra form onto the original actor's LEVEL for the base record only.
+struct CharacterRecord {
+    std::array<std::uint8_t, save::kRecordSize> bytes{};
+    std::optional<save::ExtraForm> extra;
+    bool operator==(const CharacterRecord&) const = default;
+
+    // The existing byte offsets and story operations all refer to the base.
+    auto begin() { return bytes.begin(); }
+    auto end() { return bytes.end(); }
+    auto begin() const { return bytes.begin(); }
+    auto end() const { return bytes.end(); }
+    auto& operator[](std::size_t i) { return bytes[i]; }
+    const auto& operator[](std::size_t i) const { return bytes[i]; }
+};
 
 // A confirmed story as a record's story bytes (the server's
 // StoryRecord.Compose: BASE_FLAG, BASE_FLAGFOLDER, BASE_COUNTER big endian).
@@ -158,7 +164,7 @@ struct Character {
     bool flagged = false;
     int reward_base = 0; // earliest retained revision followed only by reward credits, 0 if none
     std::string reward_base_digest; // record_digest of the save a game wrote as reward_base, "" if none did or the server does not say
-    int game_save = 0;              // the newest revision a game saved when only reward credits came after it, 0 if none (or a 0.3.0 server)
+    int game_save = 0;              // the newest revision a game saved when only reward credits came after it, 0 if none (or a 0.3.1 server)
     std::string game_save_digest;   // record_digest of the record that game sent for it (a merged save's record has another one)
 };
 
@@ -202,7 +208,8 @@ struct CardCacheState {
     // The pending cache record can be newer than the unsettled upload above.
     std::string pending_digest;
     std::vector<std::uint32_t> staff_ops;
-    std::string base_digest; // record_digest of the record the game holds for `revision` ("": not known, a 0.3.0 state)
+    std::string base_digest; // record_digest of the record the game holds for `revision` ("": not known, a 0.3.1 state)
+    std::string sent_extra; // the corresponding DW4F digest, outside the server's base-record digest
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -261,8 +268,9 @@ std::filesystem::path online_card_folder(const std::filesystem::path& online_fol
 // online character).
 std::vector<std::uint8_t> card_with_record(const std::vector<std::uint8_t>* base, const CharacterRecord& record, int box, bool keep_others,
                                            std::uint32_t modified);
-// The record bytes of `box` in the first data copy that passes its check.
-std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box);
+// The record in the first valid copy. Extra progress must be requested
+// explicitly so an original-only caller cannot mistake it for Agumon.
+std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box, bool allow_extra = false);
 // A record's UNIQUE, ISUSE and the player name (ASCII) without a full decode.
 std::uint32_t record_unique(const CharacterRecord& record);
 bool record_used(const CharacterRecord& record);
@@ -315,6 +323,7 @@ public:
     // for the next Play. True at once without a recovered save.
     bool settle(const std::function<HttpResponse(std::uint64_t)>& wait, std::string& error);
     const OnlineCard& card() const { return config_.card; }
+    bool kuzuhamon_unlocked() const { return kuzuhamon_unlocked_; }
 
     // The save room wrote the card (card_written for the own slot, card A):
     // the record of `box` in the cache file goes up.
@@ -419,6 +428,7 @@ private:
     Config config_;
     save::StoryBytes own_story_{};    // the account's own story bytes (round G-core)
     bool entered_ = false;
+    bool kuzuhamon_unlocked_ = false;
     int revision_ = 0;                // the server's revision of the online character (0: none yet)
     std::string base_digest_;         // record_digest of what the game holds for revision_ ("": not known)
     std::uint32_t unique_ = 0;        // the online character's UNIQUE (0: none yet)

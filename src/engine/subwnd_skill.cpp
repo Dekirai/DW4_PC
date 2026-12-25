@@ -26,10 +26,9 @@ struct CtrlSkill : Window {
         auto* p = player_slot(engine);
         auto* db = engine.get<DatabaseManager>();
         if (!p || !db) return;
-        for (int i = 0; i < 16; ++i) {
-            const auto found = p->base_isuse.find(i);
-            if (found == p->base_isuse.end() || !found->second) continue;
-            Form form{i, p->base_level[std::size_t(i)], db->text("shinka", i, "NAME")};
+        for (int i = 0; i < extra_forms::count; ++i) {
+            if (!playable_forms::reached(engine, player, *p, i)) continue;
+            Form form{i, p->base_level[std::size_t(i)], form_name(*db, i)};
             if (i == 3) forms.insert(forms.begin(), form);
             else forms.push_back(form);
         }
@@ -67,7 +66,7 @@ struct CtrlSkill : Window {
         } else {
             const int at = 8 * page + selection;
             if (at < int(forms.size()))
-                textset(engine, "STWINFONT29", "font000", db->text("shinka", forms[std::size_t(at)].row, "EXPLANATION"));
+                textset(engine, "STWINFONT29", "font000", form_description(*db, forms[std::size_t(at)].row));
         }
     }
     // 8037E7A8 / 8037E8C8 on this page's arrows.
@@ -141,7 +140,7 @@ struct CtrlSkill : Window {
             }
             if (selection == 0) {
                 build_forms(engine);
-                pages = forms.size() <= 8 ? 1 : 2;
+                pages = form_pages(forms.size());
                 page = 0;
             }
             kind = selection;
@@ -185,10 +184,8 @@ struct CtrlSkill : Window {
                     text(engine, "STWINFONT14", kLines[i], db->text("pcTech", p->wazalist[i], "NAME"), "LEFT");
                 select.count = p->wazalist.empty() ? 1 : int(p->wazalist.size());
             } else {
-                int count = 8;
-                if (pages <= 1) {
-                    count = forms.empty() ? 2 : int(forms.size());
-                } else {
+                const int count = form_lines(forms.size(), page);
+                if (pages > 1) {
                     text(engine, "STWINFONT24", "font000", " ", "CENTER");
                     text(engine, "STWINFONT24", "font001", " ", "CENTER");
                 }
@@ -224,7 +221,7 @@ struct CtrlSkill : Window {
             if (idle.bools.empty() || idle.bools[0]) return;
             if (turn(engine, false) || turn(engine, true)) {
                 select->next_state(4);
-                select->count = page == 1 ? int(forms.size()) - 8 : 8;
+                select->count = form_lines(forms.size(), page);
                 set_step(1);
                 selection = 0;
                 fill(engine, true, false);

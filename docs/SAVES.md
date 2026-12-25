@@ -176,12 +176,12 @@ save stays the original GCI bytes):
 | `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |
 | `saves/online/<account>.token` | a remembered online login (DPAPI, this Windows user only) |
 
-A save state file is version 2, as in 0.3.0. 0.3.1 writes version 3 only for
-what 0.3.0 could not replay: its log holds a step with the lobby fast travel's
+A save state file is version 2, as in 0.3.1. 0.3.2 writes version 3 only for
+what 0.3.1 could not replay: its log holds a step with the lobby fast travel's
 permission (step flag bit 4: the switch on, a lobby stage, not LAN, D-pad Down
 held by anyone, also as the cursor of a window), or its snapshot's arrival
 point is 100 or more (the stage was entered by a travel into another area).
-0.3.0 refuses version 3, 0.3.1 reads both, and after the next ordinary stage
+0.3.1 refuses version 3, 0.3.2 reads both, and after the next ordinary stage
 change the files are version 2 again. The arrival point is 100 + the place's id
 (`lobby_travel.cpp`): the ids are part of the format and never used twice.
 
@@ -189,9 +189,9 @@ change the files are version 2 again. The arrival point is 100 + the place's id
 
 The online play ([DEVELOPMENT.md](DEVELOPMENT.md#online-server-dw4online)) keeps its save on the server
 and apart from the local one: an account's **online character** is one
-3316-byte character record (the layout below), stored with a revision and
-decoded by the server's own port of the record codec (`server/DW4Online`,
-golden vectors from `src/save_data.cpp`); it starts from zero and is never
+3316-byte character record (the layout below) with a revision. The server
+reads the same bytes as the game (golden vectors from `src/save_data.cpp`);
+the character starts from zero and is never
 read from or written to `savedata.dat`. The **cloud backup** is a private
 copy of the local save, uploaded and downloaded by the player at any time:
 the GCI bytes of `savedata.dat` (90176 bytes, or the bare 90112-byte file),
@@ -210,10 +210,9 @@ overwritten (the game says so and loads the server's character). F1 > Saves >
 Cloud backup uploads and downloads the local save outside rooms (a download
 copies the current save to `backups/` first).
 
-Round 64's design (docs/SEAMLESS.md 9.1) gives an online account the four
-boxes of a card and keeps each online character in readable tables on the
-server: the record below is composed from them when a room is entered and
-decoded into them at every accepted upload, byte for byte.
+An online account has the four boxes of a card (docs/SEAMLESS.md 9.1). A
+record always travels whole, in the layout below, on entering a room as in
+every upload.
 
 ## Importing GC saves
 

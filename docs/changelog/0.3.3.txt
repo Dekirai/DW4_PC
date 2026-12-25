@@ -1,0 +1,24 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.3.3
+
+The game's own version is 0.56.2. Online protocol 60 and LAN version 50, as in 0.3.1 and 0.3.2: this update is
+optional, and online and on LAN you can play with friends who still have one of those two.
+
+* Results after a boss: when a dungeon's boss has fallen, a panel at the top shows how long the dungeon took and, for
+  every player, the damage, the enemies defeated and the best hit. The best number of each column is gold. It goes
+  away by itself, and the game goes on below it.
+* If you joined later, the panel says so and shows a dash where this game did not see a player's whole run.
+* F1 > Achievements > Results keeps every panel until you close the game. Results after a boss (Settings in F1,
+  Display in the controller menu) switches the panel off.
+* The Digimon Lexicon: every kind of enemy you meet gets an entry, 34 in all, bosses among them. It has a page of its
+  own in F1 and in the controller menu.
+* An entry shows the enemy in 3D, slowly turning, with the description from the original's own cards in your game
+  language, where you have met it, how many you defeated, how many of those wore a crown, and for a boss how often
+  you won.
+* Kinds you have not met stay "???"; the Lexicon only tells in which area they live. A small notice names a new kind
+  when you meet it, never during a boss fight.
+* The bosses you have already defeated are in the Lexicon from the start. Your earlier defeats of other enemies stand
+  as one number at the end of the list, because nobody wrote down their kind.
+* Four achievements call their bosses by the names the original uses: Apokarimon, MaloMyotismon, Scorpiomon and
+  ShogunGekomon. What you have unlocked stays unlocked.
+* Two hidden counters of the side quests are right now: Undead Yard and Trader Hall count when you go back with the
+  goal reached, not when you enter or at every trade.

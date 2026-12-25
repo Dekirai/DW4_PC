@@ -298,6 +298,8 @@ void OnlineRun::test_cut_at_park(double now) {
 void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
+    // Block pending retries before dispatching replies or ticking the card.
+    if (session_->replaced()) replaced();
     test_cut_at_park(now); // (a cut at the barrier's answer came with this poll: its reconnect waits)
     // A barrier a resync's replay reached: no live step ran it, and the next one loads the stage behind it.
     if (character_ && session_->mode() == online::Mode::parked) save_at_barrier();
@@ -408,7 +410,11 @@ void OnlineRun::host_pass(double now, const HostFacts& f) {
 }
 
 void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response, double now) {
-    if (character_ && character_->on_response(id, response)) return;
+    if (character_ && character_->on_response(id, response)) {
+        // A 409 reload may change the grant without changing the story.
+        if (!session_->closed() && !session_->check_kuzuhamon_grant(character_->kuzuhamon_unlocked())) replaced();
+        return;
+    }
     if (id == status_request_ && status_request_ != 0) {
         status_request_ = 0;
         if (const auto status = online::api::parse_status(response)) {

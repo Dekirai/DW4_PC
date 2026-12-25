@@ -15,10 +15,10 @@
 namespace dw4::game {
 
 // Engine::step's `travel` for one live step: the switch is on, no LAN
-// session (members of 0.3.0 compute the same steps: never there), a lobby
+// session (members of 0.3.1 compute the same steps: never there), a lobby
 // stage this machine simulates alone (`members`: the players' machines in
 // it, 1 offline) and the button is down in the step's own pads. Every other
-// step passes false and is the step 0.3.0 computes.
+// step passes false and is the step 0.3.1 computes.
 inline bool travel_step(bool on, bool lan, bool lobby, int members, const std::array<PadSample, 4>& pads) {
     if (!on || lan || !lobby || members > 1) return false;
     for (const auto& pad : pads)
@@ -30,7 +30,7 @@ inline bool travel_step(bool on, bool lan, bool lobby, int members, const std::a
 // version 3 on this one.
 inline constexpr std::uint8_t kStepTravel = 4;
 inline constexpr std::uint32_t kStateFileVersion = 2, kStateFileTravel = 3; // written as usual; the newest one read
-// 0.3.0 reads up to version 2 and must refuse what it cannot replay: a step
+// 0.3.1 reads up to version 2 and must refuse what it cannot replay: a step
 // with the permission, or a stage that was entered at an arrival point only
 // the travel table knows. Every other file stays version 2.
 inline std::uint32_t state_file_version(bool travel_step_logged, std::int32_t arrival_point) {

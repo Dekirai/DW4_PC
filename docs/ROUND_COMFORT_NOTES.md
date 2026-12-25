@@ -1,6 +1,6 @@
 # Round comfort (quick wins): notes
 
-Branch `feat-comfort` from main c6360575 (game 0.49.0, online protocol 53, LAN 45). Four player-facing quick wins,
+Branch `feat-comfort` from main e1368e1a (game 0.49.0, online protocol 53, LAN 45). Four player-facing quick wins,
 each with every new option's default being the original behaviour: crash reports, a volume per sound group, the
 GameCube save import on Android, an icon of its own. No version bump, no protocol change (nothing on the wire or in
 the simulation changed). Released with 0.2.5 (docs/ROUND_INT_025_NOTES.md); the commits named below are the round's
@@ -24,7 +24,7 @@ test and the game log's test again; the volume, import, menu and save state runs
 output goes to a file the runner opens, which the fix does not touch), and so is the APK (the fix is Windows code).
 
 - **Builds** (Release, Ninja): `rel` (the release game, `DW4_ONLINE_DEV` OFF) and `dev` (`DW4_ONLINE_DEV` ON
-  with the tests), no error. **Warnings** against main c6360575 built the same way beside it: 137 / 150 lines, 31 / 33
+  with the tests), no error. **Warnings** against main e1368e1a built the same way beside it: 137 / 150 lines, 31 / 33
   distinct warnings (line numbers left out) on both sides, none new.
 - **ctest** in `dev`: 76 of 76 passed (the crash report's, the mix gains' and the import page's tests among them),
   before and after the game log's fix.
@@ -56,9 +56,9 @@ output goes to a file the runner opens, which the fix does not touch), and so is
   assets. NDK warnings: 10 distinct (each for both ABIs; deprecated `u8path`, `slCreateEngine`, a switch, a field
   initializer, a format string), all in lines main has as well. **I2 on the emulator** (AVD `dw4cux33`, headless, `-no-audio`, port 5594): docs/ANDROID.md "The comfort
   round".
-- **The package** (`scripts/package_windows.ps1 -Version 0.2.4 -NoPins` on the clean commit 2a3c6ef7, a fresh
+- **The package** (`scripts/package_windows.ps1 -Version 0.2.4 -NoPins` on the clean commit 67af82dd, a fresh
   Release build in its own folder, the shared third-party sources, no download): exit 0, "Package
-  DW4_PC-0.2.4-windows-x64 (commit 2a3c6ef7)", 17 files with the same names as the signed 0.2.4 zip (no `crash`
+  DW4_PC-0.2.4-windows-x64 (commit 67af82dd)", 17 files with the same names as the signed 0.2.4 zip (no `crash`
   folder, no icon or `.rc` file loose in it); its `DW4_PC.exe` carries one icon group with 9 images (16, 20, 24, 32,
   40, 48, 64, 128 and 256 px); the build's warnings: the 31 distinct ones of main, none new (the game log's fix
   included). The scan of the zip's programs, the APK's libraries and `rel`'s exe: version 0.49.0, no Data Overflow
@@ -95,11 +95,11 @@ output goes to a file the runner opens, which the fix does not touch), and so is
 
 ## 4. Review fixes (11.12)
 
-The review of 4ea5b1c9 had eight findings (one to fix before the release, seven minor). Each was checked against the
+The review of d6dcaeae had eight findings (one to fix before the release, seven minor). Each was checked against the
 code before its fix; none was wrong. Of the three the review had left unverified, 3 was confirmed by a small MSVC
 program (`path(L"写真.png").string()` throws "no mapping for the Unicode character" under a Western code page); 5 and
 8 follow from the UCRT's per-thread terminate handler and the main-thread-only stack guarantee, and their fixes are
-covered by the handler tests below. Commit 729f462a, the tests' fix and this section after it.
+covered by the handler tests below. Commit 996a85c3, the tests' fix and this section after it.
 
 | # | Finding | Fix | Checked by |
 | --- | --- | --- | --- |
@@ -117,9 +117,9 @@ null pointer with and without a game log, with the dump's name taken, a null cal
 overflow in the main and in a worker thread, two threads at once) and checks the exit code, `crash.log`'s one entry
 and its last line, the dump (`MDMP`), the log's copy (the same bytes), the marker and the next start's notice.
 
-**Checks** (on 729f462a, the tests' and the scripts' small changes after it):
+**Checks** (on 996a85c3, the tests' and the scripts' small changes after it):
 
-- **Builds** `rel` and `dev` from scratch: no error; warnings against main c6360575: 31 / 33 distinct on both sides,
+- **Builds** `rel` and `dev` from scratch: no error; warnings against main e1368e1a: 31 / 33 distinct on both sides,
   none new. The dev rebuild after the test's change: no warning.
 - **ctest** in `dev`: 76 of 76 (`crash_report` 119 checks after the test's own fix: the no-dump case first lost its
   taken names to the child's clean-up of old reports; they are folders with a file in them now).
@@ -147,8 +147,8 @@ caller).
 
 ## 5. Second review fixes (11.12)
 
-The review of 362ed31c had three findings in the code and the docs (one to fix before the release, two minor). Each was checked against the
-code first; none was wrong. Commit 84810411, this section after it.
+The review of 846e9862 had three findings in the code and the docs (one to fix before the release, two minor). Each was checked against the
+code first; none was wrong. Commit 17bdaacf, this section after it.
 
 | # | Finding | Checked | Fix |
 | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ code first; none was wrong. Commit 84810411, this section after it.
 | 2 | RELEASE.md's waiting note named "F1 > Settings > Sound"; the PC's section is the CollapsingHeader "Audio" (`host_view.cpp`), Android's console menu has General > Sound (`console_pages.cpp`) | right | "PC: F1 > Settings > Audio; Android: F1 > General > Sound" |
 | 3 | DEVELOPMENT.md said the offsets are read against a build of the same commit, but such a build makes no PDB either, one with a PDB links differently, and a newer compiler moves the code | right: the Release flags are `/O2 /Ob2 /DNDEBUG` and `/INCREMENTAL:NO`, no `/Zi`, no `/DEBUG` (this round's CMake cache); `/DEBUG`'s other linker defaults are the linker's documented ones | DEVELOPMENT.md and section 3 say what holds now. Keeping each release's own PDB privately stays the owner's decision (section 3), now with the reason it has to be made before the release |
 
-**Checks** (on 84810411; Release, `DW4_ONLINE_DEV` OFF, the tests on; `dw4_game` and `dw4_crash_report_tests`):
+**Checks** (on 17bdaacf; Release, `DW4_ONLINE_DEV` OFF, the tests on; `dw4_game` and `dw4_crash_report_tests`):
 
 - **Build**: no error; 137 warning lines, 31 distinct, as before, none in the crash report's files.
 - **The probe** (local, not committed): of three dumps of the same crash (`MiniDumpNormal`, with

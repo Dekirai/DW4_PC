@@ -3,7 +3,19 @@
 The MIT license in this repository covers the new DW4_PC code, except where
 an individual file or the notices below identify an upstream adaptation. It does not
 license Digimon World 4 or its game content. Users supply their own local data.
-Original executable and asset bytes are not distributed by this repository.
+The source tree contains no original game executable or model files.
+
+## Kuzuhamon Maid Mode
+
+Builds with the extra form include an adaptation of
+[Kuzuhamon Maid Mode](https://sketchfab.com/3d-models/kuzuhamon-maid-mode-86adc1b622e540e1b42e94042b4d62b7),
+listed by [DrewsDigitalDesigns](https://sketchfab.com/drewsdigitaldesigns) as a model
+from Digimon ReArise under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+DW4_PC converts the geometry and textures, adjusts the scale and animation timing,
+and adds grip joints and weapon-specific poses. The model is separate from the
+MIT-licensed code. The underlying character belongs to its respective rightsholders.
+
+## Runtime and dependencies
 
 Windows packages link the Microsoft Visual C++ runtime statically
 (`DW4_STATIC_RUNTIME`, on by default in `CMakeLists.txt`), so they ship no

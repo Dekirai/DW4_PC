@@ -1,4 +1,4 @@
-// The comfort update's shared pieces (0.3.1): the slots of this machine, the
+// The comfort update's shared pieces (0.3.2): the slots of this machine, the
 // overlays' boxes (hud_zones.hpp), our own pictures (stat_art.hpp), the draw
 // items in a panel's space (hud_panel_items.hpp), one insert list for every
 // HUD part (hud_insert.hpp) and the host's rules of the lobby fast travel
@@ -176,8 +176,8 @@ void travel_rules() {
     pads[1].buttons = pad_button::up;
     check(!travel_step(true, false, true, 1, pads), "another button");
 
-    check(state_file_version(false, 0) == 2 && state_file_version(false, 5) == 2, "a file without travel: 0.3.0 reads it");
-    check(state_file_version(true, 0) == 3, "a step with the permission: 0.3.0 refuses the file");
+    check(state_file_version(false, 0) == 2 && state_file_version(false, 5) == 2, "a file without travel: 0.3.1 reads it");
+    check(state_file_version(true, 0) == 3, "a step with the permission: 0.3.1 refuses the file");
     check(state_file_version(false, engine::travel::kFirstPoint) == 3, "made after an arrival by travel: refused too");
 
     using engine::travel::Answer;

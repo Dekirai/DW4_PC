@@ -35,4 +35,10 @@ std::optional<std::string> first_forbidden_env(const char* (*lookup)(const char*
 // The refusal text for that variable.
 std::string env_refusal(std::string_view variable);
 
+// Pads out of a script (the test bots) are for the test runs of development
+// builds: a build without DW4_ONLINE_DEV keeps such a run offline. The refusal
+// text for the option or variable that brought the script; nothing without one
+// and in a development build. (LAN play is not meant.)
+std::optional<std::string> scripted_pad_refusal(std::string_view option);
+
 } // namespace dw4::game::online

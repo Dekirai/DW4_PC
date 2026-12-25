@@ -108,7 +108,7 @@
 //                       crossed the close (the relay answers *go refused*)
 //   goback              B on a held GO barrier's loading screen once its line
 //                       offers it (*B: Back to the lobby*, round I1b)
-//   testhook defeat     (development builds, a relay with World:TestHooks) a
+//   testhook defeat     (development builds, a test relay) a
 //   testhook busy N     TEST event in the own sealed stage group: this
 //   testhook mat NAME   member's player falls / the group is neither
 //                       membership-safe nor joinable for N ticks / this

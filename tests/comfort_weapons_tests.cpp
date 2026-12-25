@@ -1,4 +1,4 @@
-// The weapon window (0.3.1, src/game/hud_weapon_window.hpp) without game
+// The weapon window (0.3.2, src/game/hud_weapon_window.hpp) without game
 // data: the order of the three cells over every filling of the sockets and
 // every switch, the elements, the time it stands, what opens and closes it,
 // and its shapes in the panel's space. The switch in a real stage is

@@ -135,7 +135,11 @@ const FormHead* form_head(int species) {
         {13.3f, 2.1f, 11.2f}, // Gallantmon CM
         {13.6f, 2.4f, 11.2f}, // Susanomon
     };
-    return species >= 0 && species < 16 ? &kHeads[species] : nullptr;
+    // The imported rig stands 14 units high while its driver still
+    // supplies Agumon's head joint. Follow the driver's rise above rest.
+    static constexpr FormHead kuzu{14.f, 8.f, 6.f};
+    if (species == engine::extra_forms::kuzuhamon) return &kuzu;
+    return species >= 0 && species < int(std::size(kHeads)) ? &kHeads[species] : nullptr;
 }
 
 float form_label_height(int species) {
@@ -153,6 +157,7 @@ engine::Vec3f remote_head(const engine::Vec3f& feet, int species) {
 }
 
 int label_species(std::string_view drawn_model, std::string_view player_model, int stats_species) {
+    if (stats_species == engine::extra_forms::kuzuhamon) return stats_species;
     if (const auto* drawn = form_by_model(drawn_model)) return drawn->species;
     if (stats_species >= 0) return stats_species;
     if (const auto* form = form_by_model(player_model)) return form->species;

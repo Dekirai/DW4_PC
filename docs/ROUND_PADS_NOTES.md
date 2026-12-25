@@ -4,7 +4,7 @@ Requested by the owner: the game recognizes which controller is in use
 (DualSense, DualShock 4, Xbox controllers from the Xbox 360 on, Switch Pro,
 Switch 2 Pro, Wii U Pro, an original GameCube controller on an adapter such
 as Mayflash's) and every button picture in the game follows it in real time.
-Branch `feat-pads`, built on main `9fcd0681`.
+Branch `feat-pads`, built on main `e1f46898`.
 
 ## 1. What is built
 
@@ -127,10 +127,10 @@ Results (11 November 2026, this PC, hidden runs):
 
 | Check | Build | Result |
 | --- | --- | --- |
-| ctest, build/Clean | 1d297291 | 64 / 64 (pad_family 1682 checks, pad_detect 133 checks) |
-| det.sh (newgame_dng101b1, 6000 frames) | 1d297291, three runs of two | 4004f056 / 396cb219 every time |
-| save state suite (st_all.sh) | 1d297291 | 17 / 17 identical after loading with a loaded state |
-| r25c (segments.sh, 5 at a time) | 1d297291 | 10 / 10 reached, 1,748,011 frames (the reference's numbers per segment) |
+| ctest, build/Clean | e47dfac7 | 64 / 64 (pad_family 1682 checks, pad_detect 133 checks) |
+| det.sh (newgame_dng101b1, 6000 frames) | e47dfac7, three runs of two | 4004f056 / 396cb219 every time |
+| save state suite (st_all.sh) | e47dfac7 | 17 / 17 identical after loading with a loaded state |
+| r25c (segments.sh, 5 at a time) | e47dfac7 | 10 / 10 reached, 1,748,011 frames (the reference's numbers per segment) |
 
 ## 7. Review fixes
 

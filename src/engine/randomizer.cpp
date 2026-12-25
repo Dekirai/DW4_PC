@@ -37,7 +37,7 @@ std::uint64_t draw(std::uint64_t seed, std::string_view name, std::uint64_t coun
 
 namespace {
 // The enemy families (model names of the 'enemy' table), their area tier and
-// the smallest stage member holding their six infos (AFS sizes of the stage
+// the smallest stage member holding their infos (AFS sizes of the stage
 // main members, round 48 survey) where the family is an ordinary enemy: no
 // quest stage (their hit scripts carry quest logic, dngQ8's e_mecha4 calls a
 // ded_ script) and no stage where it is the boss (dng308b3 / dng411b3);
@@ -297,12 +297,12 @@ std::optional<StageTarget> zone_dialog_source(std::uint64_t zone_seed, int rule,
 // Enemy pool loads (Engine): after boot.lua, the pool's families the stage
 // does not bring itself come from the smallest stage member that holds them
 // (Family::donor), registered filtered like the original's own enemy
-// packages (stag0202/separate/e_arachne.igb ...): the family's six infos, the
+// packages (stag0202/separate/e_arachne.igb ...): the family's infos, the
 // action starters aimed at it (and at its effects, transitively) with that
 // target filter, the effect models they start unless the stage has them
-// (generic x_099 / y_099 effects), the effect scene, and the scripts named
-// for the family or its effects (hit_ / LUACALL / bht_), consulted after the
-// stage's own.
+// (generic x_099 / y_099 effects), the donor's enemy scene and its effect
+// scenes, and the scripts named for the family or its effects (hit_ /
+// LUACALL / bht_), consulted after the stage's own.
 // ---------------------------------------------------------------------------
 } // namespace dw4::engine::randomizer
 
@@ -410,17 +410,26 @@ std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<con
             if (effects.contains(name)) donor_starters_.push_back({info, targets});
             continue;
         }
+        if (type == "igSceneInfo") continue; // (by its root, below)
         const bool family = std::find(families.begin(), families.end(), name) != families.end();
         if (!family && (!effects.contains(name) || known.contains({type, name}))) continue;
         donor_infos_.push_back(info);
         known.insert({type, name});
         if (!family && type == "beModelCtrlInfo") effect_models = true;
     }
-    // The effect models' nodes live in the stage's effect scene (EF01).
-    if (effect_models)
-        for (const auto& info : infos)
-            if (info.type() == "igSceneInfo" && info.str(2).empty())
-                if (const auto root = info.ref(5); root && root.str(2) == "EF01") donor_infos_.push_back(info);
+    // The scenes the models hang in, which the picture and the bone matrices
+    // need. A stage has a single one for all its enemies (root EM01) and it
+    // bears the name of one of them, so the name finds it for some families
+    // only. The effect models hang in EF02, particles in EF01. What else is in
+    // there stays out of the picture: every model lies behind a switch of its
+    // own that only its ACTIONs open.
+    for (const auto& info : infos) {
+        if (info.type() != "igSceneInfo") continue;
+        const auto root = info.ref(5);
+        if (!root) continue;
+        const std::string_view layer = root.str(2);
+        if (layer == "EM01" || (effect_models && (layer == "EF01" || layer == "EF02"))) donor_infos_.push_back(info);
+    }
     return targets;
 }
 
