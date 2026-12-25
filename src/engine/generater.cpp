@@ -239,7 +239,7 @@ void GeneraterManager::forget(GeneRam& ram, std::size_t member) {
 // generators that stay: every one a stage script starts next to an e_ / f_
 // model name (intro and demo fights wait for that model).
 void GeneraterManager::prepare_shuffle(Engine& engine) {
-    shuffle_ready_ = true;
+    shuffle_ready_ = shuffle_lists_ = true;
     pool_.clear();
     fixed_generators_.clear();
     fixed_families_.clear();
@@ -739,7 +739,15 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
     // Randomizer: whether this wave's enemies are swapped (and, one
     // family per wave, which one).
     if (engine.cheats().enemy_shuffle()) {
-        if (!shuffle_ready_) prepare_shuffle(engine);
+        if (!shuffle_ready_) {
+            prepare_shuffle(engine);
+        } else if (!shuffle_lists_) {
+            // The first wave came in with a tick state (a guest who joined over
+            // a checkpoint): the lists are missing here, the pool is the host's.
+            const auto pool = pool_;
+            prepare_shuffle(engine);
+            pool_ = pool;
+        }
         ram.shuffled = shuffle_generator(engine, ram);
         ram.wave_model.clear();
         if (ram.shuffled && engine.cheats().rand_enemies == 2) {

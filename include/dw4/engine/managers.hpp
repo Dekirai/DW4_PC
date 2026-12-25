@@ -1614,7 +1614,7 @@ public:
     void clear_stage(Engine& engine) override {
         (void)engine;
         rams_.clear();
-        shuffle_ready_ = false;
+        shuffle_ready_ = shuffle_lists_ = false;
         pool_.clear();
         own_families_.clear();
         sweep_index_ = 0;
@@ -1791,8 +1791,13 @@ private:
     bool shuffle_generator(Engine& engine, const GeneRam& ram) const;
     std::string draw_model(Engine& engine, GeneRam& ram);
     std::vector<std::unique_ptr<GeneRam>> rams_;
+    // (The first wave's, tick state.)
     bool shuffle_ready_{};
     std::vector<std::string> pool_;
+    // Not in the tick state, as the stage's data alone decides them: an engine
+    // that applies a state from after the first wave, without having run that
+    // wave itself, makes them at its next one (start_work).
+    bool shuffle_lists_{};
     std::set<std::string, std::less<>> fixed_generators_, fixed_families_;
     std::set<std::string, std::less<>> own_families_; // with RAMs the stage loaded itself
 };
