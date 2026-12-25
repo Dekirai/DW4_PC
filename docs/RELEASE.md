@@ -261,8 +261,9 @@ and `package_windows.ps1` refuses a file that names a profile folder.
    nothing (it asks for no password and never opens the key). The real run
    asks for the keystore's password at its start, in the preflight (or reads
    it from the environment variable named by `-KeystorePasswordEnv`), and
-   checks it with `keytool` before anything is built; then it takes about an
-   hour at idle priority and stops at the first failed check. The checkout
+   checks it with `keytool` before anything is built; then it takes about half
+   an hour at idle priority (0.2.10: 22 minutes) and stops at the first failed
+   check. The checkout
    needs no `android/local.properties`: the Gradle step gets the SDK the
    preflight found (`ANDROID_HOME`). The preflight's key scan looks at the
    files git tracks or would add (`git ls-files -co --exclude-standard`), so
