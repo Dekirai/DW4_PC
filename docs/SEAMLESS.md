@@ -4262,7 +4262,9 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   and tells the server its stage with a RESUME of its own; while a stage loads,
   after the load (since 0.3.2 for every load, before only for a join's: the
   engine names the stage it leaves until then). The player reads
-  "Reconnected. You're playing apart from \<host> until the next stage." The
+  "Reconnected. You're playing apart from \<host> until the next stage." The host
+  itself reads "Reconnected. You play this stage on your own; others can join
+  you at the next one." (since 0.3.2; before, it read its own name). The
   host's owner key stays, so progress still counts. Going back into the old
   stage group without a stage change is not built.
   Since 0.3.0: the server has such a member in slot 0 of a group of its own,

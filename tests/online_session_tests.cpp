@@ -5214,6 +5214,10 @@ void unresumed_host_in_slot_1(Slot0 slot0, bool at_gate = false) {
     check(world.run_until(5, [&] { return b.session->connected() && b.session->mode() == Mode::solo; }), "back, not resumed");
     world.run(0.5);
     check(b.session->own_slot() == 1 && b.session->wid() == 7 && world.hub.members[2].slot == 0, "slot 1 here, slot 0 at the relay");
+    // (It is the host: "playing apart from" would name itself.)
+    const auto told = b.session->take_notices();
+    check(has_notice(told, "Reconnected. You play this stage on your own; others can join you at the next one.") && !has_notice(told, "playing apart"),
+          "the host reads what it means for the host");
     if (slot0 == Slot0::fell) b.engine.dead = 0b01;
     if (slot0 == Slot0::stands_host_fell) b.engine.dead = 0b10;
     script_exit(b, "stag0102");

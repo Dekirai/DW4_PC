@@ -1218,6 +1218,7 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
         // uploads its state). (At a gate that barrier is now: it plays
         // nowhere apart, its BARRIER goes with this poll.)
         if (at_gate) log("back at the gate to %s: the barrier goes again", engine_.pending_stage()->c_str());
+        else if (wid_ != 0 && is_host()) notice("Reconnected. You play this stage on your own; others can join you at the next one.");
         else if (wid_ != 0) notice("Reconnected. You're playing apart from " + host_name() + " until the next stage.");
         else if (!hub_) notice("You were removed from the group; you continue on your own.");
         // (The own member in its own slot: the engine keeps slot_; before,
