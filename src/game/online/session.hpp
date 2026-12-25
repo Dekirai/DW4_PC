@@ -36,6 +36,7 @@
 #include "net_log.hpp"
 #include "net_stats.hpp"
 #include "pacing.hpp"
+#include "pad_stream.hpp"
 #include "presence.hpp"
 #include "prompt_wire.hpp"
 #include "transport.hpp"
@@ -889,13 +890,19 @@ private:
     void take_info_slots();
     static std::uint8_t membership_slots(const wire::Event& e);
     void run_catch_up(double now);
-    void send_input_ahead(const wire::WirePad& pad);
+    // One own pad for its tick on the way: alone, or with the others of a backlog run (queue_late_pad).
+    void send_pad(std::uint32_t tick, wire::WirePad pad);
+    void send_input_ahead(std::uint32_t tick, const wire::WirePad& pad);
     // A pad for a tick the relay sealed already, sampled while a backlog runs
     // at once (a resume after a long cut): such pads go together, up to 32 in
     // one INPUT, instead of one frame each (round I1a, W7d: 2,800 single
     // frames after a 45 s cut broke the relay's frame budget).
-    void queue_late_pad(const wire::WirePad& pad);
+    void queue_late_pad(std::uint32_t tick, const wire::WirePad& pad);
     void flush_late_pads();
+    // Sealed from `first` on: `pad` for the first d ticks at once (6.7), then one sample a step.
+    void start_pads(std::uint32_t first, const wire::WirePad& pad);
+    // The member plays alone from tick_: its pads under way are not sealed any more, their presses are played here.
+    void take_pads_back();
     void start_sealed(const wire::WirePad& pad);
     void notice(std::string text);
     // Room story (8.3): the pending set as STORY (at a barrier always, else
@@ -985,7 +992,7 @@ private:
     std::map<std::uint32_t, wire::TickBody> ticks_; // sealed / live ticks not executed yet
     std::deque<PendingEvent> events_;
     std::array<PadSample, 4> last_pads_{};
-    wire::WirePad last_own_{};
+    wire::WirePad last_own_{}; // the newest sample
     std::optional<std::uint32_t> lead_from_;
 
     // Solo leader: the pads applied since the last LOG, and the switch to
@@ -995,8 +1002,7 @@ private:
     double log_sent_at_ = 0;
     std::optional<std::uint32_t> join_at_;
     std::deque<wire::WirePad> delayed_;
-    std::uint32_t input_next_ = 0;      // sealed: the next tick this member sends a pad for
-    std::uint16_t skipped_buttons_ = 0; // buttons of samples skipped after a shorter delay (sent with the next pad)
+    PadStream own_pads_;                // which tick gets which sample (every press once, whatever the delay does)
     struct LatePads {
         std::uint32_t inst = 0, visit = 0, first = 0;
         std::vector<wire::WirePad> pads;

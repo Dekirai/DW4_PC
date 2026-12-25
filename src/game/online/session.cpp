@@ -778,13 +778,13 @@ void Session::handle(const w::Frame& frame, double now) {
         if (mode_ != Mode::solo || m.inst != inst_ || m.visit != visit_ || hub_ || join_at_) break;
         if (m.kind == w::JoinKind::staff) trace("join_req staff inst=%u visit=%u tick=%u", m.inst, m.visit, tick_);
         // 1 -> 2 (6.4): J = the current tick + d (the server suggests d);
-        // delayed sampling at once, the last pad repeated for the ticks
-        // before J without a sample.
+        // delayed sampling at once, the next sample repeated for the ticks
+        // before J without one of their own.
         if (m.delay >= 1) set_delay(std::min<int>(m.delay, 15), "join_req");
         const std::uint32_t j = tick_ + std::uint32_t(std::max(1, delay_));
         join_at_ = j;
-        delayed_.assign(std::size_t(j - tick_), last_own_);
-        input_next_ = j;
+        delayed_.clear();
+        own_pads_.rebase(tick_);
         send(w::Type::join_at, w::encode(w::JoinAt{inst_, visit_, j}));
         break;
     }
@@ -1064,6 +1064,7 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     if (mode_ == Mode::parked) return; // ticks sealed after B are discarded (after BARRIER_OK inst / visit are the new ones)
     // (Release 0.2.6: a membership event the newest INSTANCE_INFO did not see; the relay's next one names its slots.)
     for (const auto& e : body.events) info_stale_ = std::uint8_t(info_stale_ | membership_slots(e));
+    if ((mode_ == Mode::sealed || join_at_) && (body.present & (1u << slot_))) own_pads_.sealed(tick, body.pads[std::size_t(slot_)].buttons);
     ticks_[tick] = std::move(body);
     last_tick_at_ = now;
 }
@@ -1186,6 +1187,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     mode_of_instance_ = m.mode;
     if (m.delay >= 1) set_delay(m.delay, "welcome");
     mode_ = Mode::solo;
+    own_pads_.start(tick_); // (the pads under way when the link went are no input of now)
     hub_ = m.mode == w::Mode::hub || is_hub_stage(engine_.stage());
     log_first_ = tick_;
     send(w::Type::rate, w::encode(config_.rate));
@@ -1245,7 +1247,10 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
     hub_ = true;
     ticks_.clear();
     events_.clear();
-    if (mode_ == Mode::lost || mode_ == Mode::parked || mode_ == Mode::sealed || mode_ == Mode::observing) mode_ = Mode::solo;
+    if (mode_ == Mode::lost || mode_ == Mode::parked || mode_ == Mode::sealed || mode_ == Mode::observing) {
+        mode_ = Mode::solo;
+        own_pads_.start(tick_);
+    }
     if (own_load && !loading) begin_visit(now);
 }
 
@@ -1321,6 +1326,7 @@ bool Session::end_resync_unresumed() {
     engine_.set_split_identity(slot_);
     engine_.set_view_slot(slot_);
     last_own_ = {}; // (the pads held before the resync are no input of now)
+    own_pads_.start(tick_);
     mode_ = Mode::solo;
     if (engine_.present_mask() & (1u << slot_)) return true;
     // (A refused checkpoint left a joiner the visit's load, without its player, and the classic state did not come.)
@@ -1947,14 +1953,10 @@ bool Session::apply_events(bool replaying) {
         case w::EventKind::delay:
             if (slot == slot_ && replaying && resyncing_) set_delay(std::clamp(int(e.delay), 1, 15), "delay_replayed");
             if (slot == slot_ && !replaying && mode_ == Mode::sealed) {
-                // The member repeats or skips one sample (6.4).
-                const int d = std::clamp(int(e.delay), 1, 15);
-                // A longer delay repeats the last sample for the ticks in
-                // between; a shorter one skips sending until the sent pads
-                // run out (before_step sends up to tick + d).
-                if (d > delay_ && mode_ == Mode::sealed)
-                    for (int k = delay_; k < d; ++k) send_input_ahead(last_own_);
-                set_delay(d, "delay_event");
+                // From this step's sample on (6.4, PadStream): a longer
+                // delay sends it for the ticks in between too, a shorter one
+                // sends nothing until the pads sent run out.
+                set_delay(std::clamp(int(e.delay), 1, 15), "delay_event");
             }
             break;
         }
@@ -1968,37 +1970,54 @@ bool Session::apply_events(bool replaying) {
     return changed;
 }
 
-void Session::send_input_ahead(const w::WirePad& pad) {
-    flush_late_pads(); // (in tick order)
-    send(w::Type::input, w::encode(w::Input{inst_, visit_, input_next_, {pad}}));
-    ++input_next_;
+void Session::send_pad(std::uint32_t tick, w::WirePad pad) {
+    stats_.sampled(visit_, tick, now_, steps_, pad);
+    if (mode_ == Mode::sealed && pace_.catching_up()) {
+        // A backlog run at once (a stall of this game, a resume): the relay
+        // sealed this tick already, its late pad goes with the others of the
+        // run. What is left there of a press the group saw and let go of
+        // meanwhile would count as a second one (PadStream::late).
+        if (ticks_.contains(tick)) return queue_late_pad(tick, pad);
+        flush_late_pads();
+        own_pads_.late({&pad, 1});
+    }
+    send_input_ahead(tick, pad);
 }
 
-void Session::queue_late_pad(const w::WirePad& pad) {
+void Session::send_input_ahead(std::uint32_t tick, const w::WirePad& pad) {
+    flush_late_pads(); // (in tick order)
+    send(w::Type::input, w::encode(w::Input{inst_, visit_, tick, {pad}}));
+}
+
+void Session::queue_late_pad(std::uint32_t tick, const w::WirePad& pad) {
     auto& b = late_pads_;
-    if (!b.pads.empty() && (b.inst != inst_ || b.visit != visit_ || b.first + std::uint32_t(b.pads.size()) != input_next_)) flush_late_pads();
+    if (!b.pads.empty() && (b.inst != inst_ || b.visit != visit_ || b.first + std::uint32_t(b.pads.size()) != tick)) flush_late_pads();
     if (b.pads.empty()) {
         b.inst = inst_;
         b.visit = visit_;
-        b.first = input_next_;
+        b.first = tick;
     }
     b.pads.push_back(pad);
-    ++input_next_;
     if (b.pads.size() >= w::kMaxInputPads) flush_late_pads();
 }
 
 void Session::flush_late_pads() {
     auto& b = late_pads_;
     if (b.pads.empty()) return;
+    own_pads_.late(b.pads);
     send(w::Type::input, w::encode(w::Input{b.inst, b.visit, b.first, std::move(b.pads)}));
     b.pads.clear();
 }
 
+void Session::start_pads(std::uint32_t first, const w::WirePad& pad) {
+    own_pads_.start(first, pad);
+    if (delay_ > 0) own_pads_.sample(first, delay_ - 1, pad, [&](std::uint32_t tick, const w::WirePad& p) { send_input_ahead(tick, p); });
+}
+
+void Session::take_pads_back() { own_pads_.take_back(tick_, quantize_pad(last_pads_[std::size_t(slot_)])); }
+
 void Session::start_sealed(const w::WirePad& pad) {
-    // Pads for the first d ticks go out at once (6.7), then one per step.
-    input_next_ = tick_;
-    skipped_buttons_ = 0;
-    for (int k = 0; k < delay_; ++k) send_input_ahead(pad);
+    start_pads(tick_, pad);
     pace_.reset();
     mode_ = Mode::sealed;
     last_tick_at_ = now_;
@@ -2008,6 +2027,7 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
     now_ = now;
     in_step_ = true;
     const auto own = quantize_pad(local);
+    last_own_ = own; // (also while this member only watches or loads: its first pads are what it holds then)
     std::array<PadSample, 4> pads{};
     switch (mode_) {
     case Mode::sealed:
@@ -2016,6 +2036,7 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
             // From L the remaining member leads alone, resampling with delay 0.
             lead_from_.reset();
             mode_ = Mode::solo;
+            take_pads_back();
             log_first_ = tick_;
             log_.clear();
             return step_pads(local, now);
@@ -2028,23 +2049,7 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
         apply_events(false);
         if (mode_ == Mode::sealed) {
             if (body.present & (1u << slot_)) stats_.executed(visit_, tick_, now, steps_, body.pads[std::size_t(slot_)]);
-            if (input_next_ > tick_ + std::uint32_t(delay_)) {
-                // A shorter delay skips samples until the sent pads run out
-                // (6.4): their buttons go with the next pad sent, so a press
-                // made meanwhile is late by a tick or two, never lost.
-                skipped_buttons_ = std::uint16_t(skipped_buttons_ | own.buttons);
-            }
-            while (input_next_ <= tick_ + std::uint32_t(delay_)) {
-                w::WirePad pad = own;
-                pad.buttons = std::uint16_t(pad.buttons | skipped_buttons_);
-                skipped_buttons_ = 0;
-                stats_.sampled(visit_, input_next_, now, steps_, pad);
-                // A backlog run at once (a resume): the relay sealed this tick
-                // already; its late pad goes with the others of the run.
-                if (pace_.catching_up() && ticks_.contains(input_next_)) queue_late_pad(pad);
-                else send_input_ahead(pad);
-            }
-            last_own_ = own;
+            own_pads_.sample(tick_, delay_, own, [&](std::uint32_t tick, const w::WirePad& pad) { send_pad(tick, pad); });
         }
         pads = pads_of(body);
         break;
@@ -2072,16 +2077,23 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
         if (join_at_) {
             // Delayed sampling until J: this tick plays the sample taken d
             // ticks ago; the new sample is for tick + d (from J an INPUT).
-            pad = delayed_.empty() ? last_own_ : delayed_.front();
-            if (!delayed_.empty()) delayed_.pop_front();
-            stats_.sampled(visit_, tick_ + std::uint32_t(delay_), now, steps_, own);
-            if (tick_ + std::uint32_t(delay_) >= *join_at_) send_input_ahead(own);
-            else delayed_.push_back(own);
+            own_pads_.sample(tick_, delay_, own, [&](std::uint32_t tick, const w::WirePad& p) {
+                if (tick >= *join_at_) return send_pad(tick, p);
+                stats_.sampled(visit_, tick, now, steps_, p);
+                delayed_.push_back(p);
+            });
+            if (!delayed_.empty()) {
+                pad = delayed_.front();
+                delayed_.pop_front();
+            }
         } else {
-            stats_.sampled(visit_, tick_, now, steps_, own);
+            // (Alone every sample plays at once, behind the changes still due from a shared time.)
+            own_pads_.rebase(tick_);
+            own_pads_.sample(tick_, 0, own, [&](std::uint32_t, const w::WirePad& p) { pad = p; });
+            stats_.sampled(visit_, tick_, now, steps_, pad);
         }
+        own_pads_.sealed(tick_, pad.buttons);
         stats_.executed(visit_, tick_, now, steps_, pad, join_at_.has_value());
-        last_own_ = pad;
         pads[std::size_t(slot_)] = dequantize_pad(pad, true);
         for (int s = 0; s < 4; ++s)
             if (s != slot_) pads[std::size_t(s)] = dequantize_pad({}, false);
@@ -2187,6 +2199,7 @@ void Session::step_done(double now) {
         // clock, delay 0, LOG from here); nothing more is sealed.
         lead_from_.reset();
         mode_ = Mode::solo;
+        take_pads_back();
         ticks_.clear();
         log_first_ = tick_;
         log_.clear();
@@ -2715,6 +2728,7 @@ void Session::begin_visit(double now) {
           unsigned(mode_of_instance_));
     const auto decision = decision_ ? decision_->decision : w::Decision::new_instance;
     const w::WirePad pad = last_own_;
+    own_pads_.start(tick_, pad);
     switch (decision) {
     case w::Decision::new_instance:
     case w::Decision::dissolve:
@@ -2896,6 +2910,7 @@ void Session::staff_answer_finished() {
 }
 
 void Session::on_state(w::StateData state, double now) {
+    last_own_ = {}; // (no step sampled while the state was on its way: what was held before it is no input of now)
     // (Release 0.2.6, the name tags: the state's ticks replay membership events the newest INSTANCE_INFO may predate.)
     info_stale_ = 0xF;
     if (state.checkpoint && (state.purpose == w::StatePurpose::join || (state.purpose == w::StatePurpose::resync && resyncing_))) {
@@ -3120,6 +3135,7 @@ void Session::finish_resync(double now) {
         trace("resynced inst=%u visit=%u tick=%u slot=%d, leads alone", inst_, visit_, tick_, slot_);
         resync_lead_.reset();
         mode_ = Mode::solo;
+        own_pads_.start(tick_);
         mode_of_instance_ = wire::Mode::solo;
         ticks_.clear();
         log_.clear();
@@ -3130,9 +3146,7 @@ void Session::finish_resync(double now) {
     resync_lead_.reset();
     next_statehash_ = (tick_ / config_.checkpoint_period + 1) * config_.checkpoint_period;
     trace("resynced inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot_);
-    input_next_ = tick_;
-    skipped_buttons_ = 0;
-    for (int k = 0; k < delay_; ++k) send_input_ahead(last_own_);
+    start_pads(tick_, last_own_);
     mode_ = Mode::sealed;
     notice("Back in sync with the group.");
 }
@@ -3172,6 +3186,8 @@ void Session::go_alone() {
     join_at_.reset();
     delayed_.clear();
     previous_inst_.reset();
+    if (mode_ == Mode::sealed) take_pads_back();
+    else own_pads_.start(tick_);
     resyncing_ = false;
     mode_ = Mode::solo;
     mode_of_instance_ = wire::Mode::solo;
@@ -3192,9 +3208,7 @@ void Session::become_member(double now) {
     engine_.set_view_slot(slot_);
     trace("member inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot_);
     joined_tick_ = tick_;
-    input_next_ = tick_ + 1;
-    skipped_buttons_ = 0;
-    for (int k = 0; k < delay_; ++k) send_input_ahead(last_own_);
+    start_pads(tick_ + 1, last_own_);
     mode_ = Mode::sealed;
     last_tick_at_ = now;
     // The STATEHASH raster from here (round J's review: a classic joiner kept
