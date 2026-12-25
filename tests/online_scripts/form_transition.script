@@ -1,0 +1,5 @@
+# A returning admin keeps the selected form when leaving the lobby for Goblin Pass.
+campaign until stage=stagml11,control
+idle until form=16 fail frames>=600
+explore mate00 yes until stage=stag0101,control
+idle until form=16,level>=1 fail stagechange,frames>=600
