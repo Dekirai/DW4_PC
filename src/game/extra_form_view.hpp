@@ -21,6 +21,10 @@ public:
     bool load(std::span<const std::uint8_t> data);
     bool loaded() const { return !parts_.empty(); }
     void replace(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow);
+    // A build without the model plays the form as it is, only with its
+    // actor's figure. The line that says so, once, when the first player here
+    // is that form; empty otherwise.
+    std::string missing_model(const engine::Engine& engine);
     // Each hub figure gets its own copy of this cursor, including while an
     // old segment fades out. The view and the host engine outlive the figures.
     using GhostPlayback = std::function<void(const engine::Node*, std::string_view clip, std::string_view weapon,
@@ -59,6 +63,7 @@ private:
     engine::FormImage portrait_;
     std::map<std::string, Clip, std::less<>> clips_;
     std::size_t bones_{};
+    bool missing_told_{};
 
     void decode(std::span<const std::uint8_t> bytes);
     void animate(Player& player, const engine::Node* node, std::string_view sequence,

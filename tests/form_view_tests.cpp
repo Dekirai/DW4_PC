@@ -214,8 +214,23 @@ void actor(const std::filesystem::path& data, ExtraFormView& view) {
         return (*found->palette)[0](3, 0);
     };
     picture(false);
+    ExtraFormView none; // (a build without the model)
+    check(none.missing_model(engine).empty(), "nobody plays the extra form: nothing to say");
     sys.players[0].base_isuse[extra_forms::kuzuhamon] = 1; // previously granted private test character
     sys.load_species(engine, 0, extra_forms::kuzuhamon);
+    {
+        std::vector<DrawItem> items;
+        FrameCamera camera;
+        Vec4f clear;
+        ShadowFrame shadow;
+        engine.render(items, camera, clear, &shadow);
+        const auto* actor = engine.get<ModelCtrlManager>()->player(0)->node;
+        none.replace(engine, items, shadow);
+        check(std::any_of(items.begin(), items.end(), [&](const DrawItem& i) { return i.owner == actor && i.palette && !i.state.form_image; }),
+              "without the model she has her actor's figure");
+        check(!none.missing_model(engine).empty() && none.missing_model(engine).empty(), "and the game says so once");
+        check(view.missing_model(engine).empty(), "with the model there is nothing to say");
+    }
     check(picture(true) == 0, "motion starts at first sample");
     for (int i = 0; i < 15; ++i) step();
     check(std::abs(picture(true) - 0.25f) < 0.001f, "motion advances with simulation");

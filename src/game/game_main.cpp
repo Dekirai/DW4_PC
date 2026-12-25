@@ -1844,12 +1844,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             online.reset();
             return false;
         }
-        if (granted && !extra_forms.loaded()) {
-            error = "This character requires a game build with Kuzuhamon Maid Mode. Install it and reconnect.";
-            online->leave(0.0);
-            online.reset();
-            return false;
-        }
+        // (A build without the form's model plays her all the same, as her actor looks: ExtraFormView::missing_model.)
         online->link().set_kuzuhamon(0, granted);
         *online_card = online->character_card();
         // (A 409's reload gives a guest's own story anew: the store with it, for this
@@ -5109,6 +5104,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // The travel window's page "Players" (online only, travel_players.hpp).
             if (auto missed = travel_players.update(engine, online ? &online->session() : nullptr, present_remote, steady_seconds()); !missed.empty())
                 toasts.push_back({"Online", std::move(missed), std::chrono::steady_clock::now() + std::chrono::seconds(5)});
+            if (auto figure = extra_forms.missing_model(engine); !figure.empty()) {
+                std::cout << figure << '\n';
+                toasts.push_back({"Digimon", std::move(figure), std::chrono::steady_clock::now() + std::chrono::seconds(8)});
+            }
             // Ghost figures (SEAMLESS.md 12): in a hub stage (a solo hub
             // instance) the room members whose presence names this stage, while
             // the picture shows the stage (no load, scene or menu; a window of
