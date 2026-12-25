@@ -861,6 +861,8 @@ private:
     // A reconnect's WELCOME is due (the relay's OK came): it says under which
     // instance a BARRIER goes, so none goes before it.
     bool welcome_due() const { return resume_after_lost_ && connected(); }
+    // The BARRIER this member is parked with never went out (lose_connection).
+    bool barrier_unsent_ = false;
     void report_state(double now, bool force);
     void become_member(double now);
     // "You joined Kim and Lee." once INSTANCE_INFO names the stage group this

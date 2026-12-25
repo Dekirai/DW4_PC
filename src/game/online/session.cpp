@@ -383,7 +383,12 @@ void Session::lose_connection(double now) {
     resume_after_lost_ = true;
     ++net_.reconnects;
     log("connection to the relay lost (%s); reconnecting", mode_name(mode_));
-    if (mode_ == Mode::solo || mode_ == Mode::transition) {
+    // (So does one that stands alone at a gate and whose BARRIER never went:
+    // nothing was decided about it, and after five seconds it goes on as NEW,
+    // 3.4, poll. One whose BARRIER went waits for the new link: the relay may
+    // have placed it.)
+    if (mode_ == Mode::solo || mode_ == Mode::transition ||
+        (mode_ == Mode::parked && barrier_unsent_ && members(group_at_barrier_) == 1 && !observer_at_barrier_)) {
         notice("Connection lost, reconnecting...");
         return;
     }
@@ -2390,6 +2395,7 @@ void Session::park(double now) {
     if (!from_home) chosen_join_ = chosen_travel_ = false;
     prompt_hold_ = false;
     send(w::Type::barrier, w::encode(b));
+    barrier_unsent_ = !transport_; // (no link before, or it broke in this very send or one of the step's before it)
     trace("barrier to=%s point=%u plan=%u inst=%u visit=%u tick=%u", b.stage.c_str(), unsigned(b.point), unsigned(b.plan), b.inst, b.visit, b.tick);
     ticks_.clear(); // ticks sealed after B are discarded
     events_.clear();

@@ -4295,8 +4295,11 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   at a stage change, with its BARRIER on the way, failing in the very send or
   its answer lost, or the member walks to the gate without a connection. It
   stays there and no step runs (6.7): to play apart would be to load the next
-  stage behind the server's back. (A member alone that had no connection when
-  it parked goes on after five seconds, 3.4.)
+  stage behind the server's back. (A member alone whose BARRIER never went,
+  because it had no connection when it parked or, since 0.3.2, because the
+  connection broke in that very step, goes on after five seconds, 3.4. One
+  whose BARRIER went out waits for the new connection: the server may have
+  decided it.)
   - After the WELCOME, *resumable* or not, the client sends its BARRIER again:
     under the WELCOME's instance and visit, with the tick it stands at and the
     plan chosen at the gate, because a CHOICE counts for the BARRIER that names

@@ -5769,6 +5769,49 @@ void give_up_apart() {
           "its counters go on in the visit's line");
 }
 
+// A member alone whose link dies in the very step it parks in: its BARRIER never went, so nothing was decided about it. It goes on after
+// five seconds, as one does that walks to the gate without a link (3.4). (Before, it stood at the gate for as long as the server was away.)
+void lone_gate_without_a_link() {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = 1;
+        ok.box = 1;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host alone in the field");
+    world.run(1.0);
+    const auto at = a.session->tick() + 40;
+    a.input = [&world, at](const fake::Client& c) -> std::uint32_t {
+        if (c.engine.stage() != "stag0101" || c.session->tick() != at) return 0u;
+        world.hub.drop(1);
+        return fake::kExitButton;
+    };
+    check(run_passes(world, 5, [&] { return a.engine.pending_.has_value(); }), "at the gate");
+    a.session->take_notices();
+    const auto barriers = world.hub.barriers.size();
+    const auto serial = a.engine.serial_;
+    world.run(4.5);
+    check(a.engine.pending_ && a.engine.serial_ == serial && a.session->wants_transport(), "it waits for the link first");
+    check(world.run_until(3, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == Mode::solo; }), "then it goes on alone");
+    world.run(0.5);
+    check(a.session->wid() == 7 && a.session->host() == 1 && a.engine.player(0) == 1 && a.engine.undecided_loads == 0, "a new stage group in its instance");
+    check(world.hub.barriers.size() == barriers && has_notice(a.session->take_notices(), "you continue on your own"), "without a BARRIER, and it is told");
+    // Back, the relay hears where it is.
+    world.hub.welcome_wid[1] = 7;
+    world.hub.wid_forgotten.insert(1);
+    a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+    world.run(1.0);
+    check(a.session->connected() && a.session->mode() == Mode::solo && a.session->wid() == 7 && !world.hub.resumes.empty() &&
+              world.hub.resumes.back().second.stage == "stag0102",
+          "the new link names the stage it plays in");
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -5884,8 +5927,9 @@ void gate_reconnect(Cut cut, Return back, bool guest, bool alone) {
     if (!known || (back == Return::unresumed && cut != Cut::answer_lost)) world.hub.wid_forgotten.insert(id);
     world.hub.answer_barriers = true;
     if (cut != Cut::walked_offline) {
-        // (Longer than a member alone waits for an answer. One that lost its link before it parks does go on after those five seconds;
-        // one that loses it in the step it parks in, or later, waits for the new link: the relay may have its BARRIER.)
+        // (Longer than a member alone waits for an answer. One whose BARRIER never went, because its link was gone before or went in the
+        // very send, does go on after those five seconds, lone_gate_without_a_link; one whose BARRIER went waits for the new link: the
+        // relay may have it.)
         world.run(back == Return::resumed || (alone && cut == Cut::in_the_send) ? 1.0 : 6.0);
         check(me.engine.serial_ == serial && me.engine.pending_, "without a link nothing loads");
         check(other == nullptr || both || other->engine.stage() == "stag0102", "the others go on without it");
@@ -6564,6 +6608,8 @@ int main(int argc, char** argv) {
         own_load_rules_inside();
         std::cout << "giving up while playing apart\n";
         give_up_apart();
+        std::cout << "a member alone at a gate, its BARRIER never went\n";
+        lone_gate_without_a_link();
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();
