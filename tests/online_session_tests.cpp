@@ -5536,6 +5536,44 @@ void unresumed_reconnects() {
     check(failed.empty(), "a reconnect the relay does not resume:" + failed);
 }
 
+// STATE goes when something in it changes. One that went down with a link, or was due while there was none, never went again: the relay
+// knew what it had heard before (a boss fight it does not know of lets somebody join in the middle of it). Back in its stage group the
+// member tells its state anew.
+void state_after_a_resume(bool offline) {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = 1;
+        ok.box = 1;
+    };
+    auto& a = world.add("kim", 1);
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
+    world.run(3.0);
+    const auto told = [&] {
+        return std::any_of(world.hub.states.begin(), world.hub.states.end(), [](const auto& s) { return (s.second.flags & w::state_flag::boss_lock) != 0; });
+    };
+    world.hub.welcome_wid[1] = 7;
+    if (offline) {
+        world.hub.drop(1);
+        world.run(0.2);
+    }
+    a.engine.boss_locked = true;
+    const auto tick = a.session->tick();
+    check(run_passes(world, 1, [&] { return a.session->tick() > tick; }), "a step in the fight");
+    if (!offline) world.hub.drop(1);
+    world.run(0.3);
+    check(!told() && a.session->wants_transport(), "its STATE did not get through");
+    const auto inst = a.session->inst();
+    a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+    world.run(1.0);
+    check(a.session->connected() && a.session->mode() == Mode::solo && a.session->inst() == inst && !a.session->hub(), "back in its stage group");
+    check(told(), std::string("the relay hears of the fight (") + (offline ? "begun without a link)" : "its STATE went down with the link)"));
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -6322,6 +6360,8 @@ int main(int argc, char** argv) {
         after_an_unresumed_reconnect();
         std::cout << "world: a reconnect that is not resumed: the own character, no join left behind\n";
         unresumed_reconnects();
+        std::cout << "STATE after a reconnect\n";
+        for (const bool offline : {false, true}) state_after_a_resume(offline);
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();

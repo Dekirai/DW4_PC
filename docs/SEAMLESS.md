@@ -4253,7 +4253,10 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   and its stage.
 - **In time**, when WELCOME has the flag *resumable* and inst, visit and slot
   are the engine's: the missed ticks come as catch-up frames, the engine runs
-  them at once without pictures, and the member plays on (6.10).
+  them at once without pictures, and the member plays on (6.10). Its next step
+  sends STATE again (since 0.3.2): one goes only when something in it changes,
+  so one that went down with the old connection, or was due while there was
+  none, never came again.
 - **Too late, but the instance lives** (`wid` is still the engine's): the engine
   goes on alone as a solo stage group of the same instance, on the host's story,
   and tells the server its stage with a RESUME of its own. The player reads

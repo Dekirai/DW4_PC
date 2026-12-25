@@ -1137,6 +1137,9 @@ void Session::on_welcome(const w::Welcome& m, double now) {
             // Resumed at a barrier: the relay resumes nobody it has a BARRIER
             // of, so this member's went with the link. poll sends it again.
             if (mode_ == Mode::parked) mode_ = observer_at_barrier_ ? Mode::observing : members(group_at_barrier_) > 1 ? Mode::sealed : Mode::solo;
+            // The next step tells the state again: a STATE goes only when something in it changes, and the last one may have gone down
+            // with the old link, or was due while there was none.
+            state_flags_ = 0xFF;
             last_tick_at_ = now;
             flush_log(now, true);
             return;
