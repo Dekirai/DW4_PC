@@ -468,7 +468,7 @@ void whose_row() {
         const auto result = game.take("late floor");
         check(result.start == RunStart::from_start && result.rows[0].counted && !result.rows[1].counted, "late on a later floor");
     }
-    { // A catch-up: ticks without events. The time is true, the own row too, the others' are not.
+    { // A catch-up: ticks without events. The time is true, the own row too, the others' are not. (It stays in its visit: run_step_tests.cpp.)
         Game game;
         group(game);
         game.enter("dng101b1");

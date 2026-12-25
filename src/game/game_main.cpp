@@ -2445,13 +2445,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // never write it (the engine's port events are observe-only).
         //
         // A new engine (state load, console reboot, online start) starts the
-        // achievement tracker's stage over.
+        // achievement tracker's stage over. Online the session counts the
+        // visits: a resync's new engine goes on in the same one.
         std::uint64_t engine_generation = 0;
         // The stage (serial and generation) a save state was loaded in: no
         // achievement counts until the next stage load.
         std::optional<std::uint64_t> state_loaded_stage;
         auto stage_key = [&]() -> std::uint64_t {
-            const std::uint64_t serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+            const std::uint64_t serial = online ? online->session().visits() : engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
             return (engine_generation << 40) ^ serial;
         };
         auto own_slot = [&] { return net.active() ? net.local_slot() : online ? online->session().own_slot() : engine.view_slot(); }; // (offline: slot 0 unless a seamless co-op test run sets the view slot)
@@ -2774,12 +2775,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // this machine's players play themselves (offline and on LAN every
         // one). Read only: nothing of it reaches the engine.
         auto observe_counts = [&](const dw4::game::AchievementStep& step, const std::vector<dw4::engine::PortEvent>& events) {
-            if (engine.replay()) return;
-            if (online) {
-                using Mode = dw4::game::online::Mode;
-                const auto mode = online->session().mode();
-                if (mode != Mode::solo && mode != Mode::sealed && mode != Mode::transition) return;
-            }
+            if (engine.replay() || (online && !online->session().own_step())) return;
             dw4::game::LexiconStep facts;
             facts.stage = step.stage;
             facts.visit = step.stage_serial;
@@ -2868,12 +2864,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // The online account (SEAMLESS.md 11): only the member's own live
             // ticks ("was there"); a catch-up replays without port events.
             if (online_on) {
-                using Mode = dw4::game::online::Mode;
-                const auto mode = online->session().mode();
                 const auto& cheats = engine.cheats();
                 online_achievements->set_cheats(cheats.god || cheats.infinite_mp || cheats.one_hit,
                                                 cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100);
-                if (mode == Mode::solo || mode == Mode::sealed || mode == Mode::transition)
+                if (online->session().own_step())
                     for (const auto& unlock : online_achievements->observe(step, events, last_gate, randomized(), unix_now(), steady_seconds()))
                         if (unlock.def && options.smoke_frames)
                             std::printf("[%d] online achievement %s (%s)\n", frame, unlock.def->id,
@@ -5017,7 +5011,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const double online_now = steady_seconds();
                 // A catch-up or co-arrival restored another engine.
                 if (session.take_engine_replaced()) {
-                    ++engine_generation;
                     fed_press.clear();
                     labels.reset();
                     input_log.clear();
@@ -5579,7 +5572,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     view.zones.report(zone, {at.x, at.y, at.x + size.x, at.y + size.y});
                 };
                 if (title_driver.covering()) view.minimap.hide();
-                else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height);
+                else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height, dw4::game::results_part(view.results));
                 view.zones.report(dw4::game::HudZone::minimap, view.minimap.box());
                 // The way into the lobby fast travel, once after the update.
                 if (!settings.travel_hint_shown && !view.test_run && dw4::engine::travel::offered() && !net.active() &&
@@ -6906,8 +6899,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (dw4::game::net_indicator_on_top(view.next_level_mode(), engine.online().enabled, dw4::game::any_player_lowered(engine), window_open) ||
                         (foot_box.x >= 0.0f && foot_box.x < box_x + box_w)) {
                         const float wanted = state_bottom >= 0.0f ? state_bottom + dw4::game::ui_px(6) : notice_y;
-                        ImGui::SetNextWindowPos(ImVec2(box_x, dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted)),
-                                                ImGuiCond_Always, ImVec2(0, 0));
+                        const float box_h = ImGui::GetTextLineHeight() + ImGui::GetStyle().WindowPadding.y * 2.0f;
+                        // (Nor on the results after a boss, which reach below the quest's column with three rows or more.)
+                        const float top = dw4::game::net_indicator_top_y(display.x, display.y, box_x, box_w, wanted);
+                        const float clear = dw4::game::clear_of_results({box_x, top, box_x + box_w, top + box_h}, view.zones.box(dw4::game::HudZone::results),
+                                                                        dw4::game::ui_px(6));
+                        ImGui::SetNextWindowPos(ImVec2(box_x, clear), ImGuiCond_Always, ImVec2(0, 0));
                     } else {
                         ImGui::SetNextWindowPos(ImVec2(dw4::game::ui_px(12), display.y - dw4::game::ui_px(12)), ImGuiCond_Always, ImVec2(0, 1));
                     }
@@ -7129,7 +7126,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (menu_here && !view.console_menu) dw4::game::feed_menu_pad(view);
                         },
                         [&] { lower_online = dw4::game::draw_screen2_screen(settings, settings_changed, screen2_facts, screen2_net, screen2_menu); },
-                        settings.ui_scale, lower_menu_busy);
+                        settings.ui_scale, lower_menu_busy, view.lexicon_pictures.turning());
                     if (drawn) {
                         screen2_online_shown = screen2_online_shown || lower_online;
                         if (menu_here) online_tab_shown = show_menu && online_tab_now;

@@ -234,7 +234,7 @@ const std::deque<RunResult>* preview_results() {
                         row("Rin", 3, false, 9377, 40, 655)}});
         out.push_back({2, "dng103", "Apokarimon Space", 2, 4, RunStart::not_from_start, RunMoment::cheer, 11045700,
                        {row("Maximiliana-Rosa", 0, true, 88888888, 88888888, 88888888), row("Wolfgang-Amadeus", 1, false, 70654321, 9999, 99999),
-                        row("Bartholomew-John", 2, false, 60123456, 10240, 65535), row("Konstantina-Mary", 3, false, 50999999, 8000, 9999)}});
+                        row("Bartholomew-Johnson4", 2, false, 60123456, 10240, 65535), row("Konstantina-Mary", 3, false, 50999999, 8000, 9999)}});
         out.push_back({1, "dng201", "Cliff Dungeon", 0, 2, RunStart::from_start, RunMoment::cheer, 768900,
                        {row("Kim", 0, true, 7210, 44, 310), row("Lee", 1, true, 7210, 39, 295)}});
         return out;
@@ -467,6 +467,16 @@ std::string results_line_text(const RunResult& result) {
     return std::string(difficulty_name(result.difficulty)) + " - " + (result.rows.size() > 1 ? names : std::string("alone"));
 }
 
+std::string results_line_text(const RunResult& result, const std::function<bool(const std::string&)>& fits) {
+    std::string text = results_line_text(result);
+    if (fits(text)) return text;
+    while (!text.empty()) {
+        text.pop_back();
+        if (const std::string cut = text + "..."; fits(cut)) return cut;
+    }
+    return text;
+}
+
 std::string_view results_dash_text(const RunResult& result) {
     if (std::all_of(result.rows.begin(), result.rows.end(), [](const RunRow& row) { return row.counted; })) return {};
     const auto note = results_note_text(result);
@@ -480,6 +490,11 @@ std::array<float, 3> results_slot_colour(int slot) {
 
 float clear_of_results(const HudBox& window, const std::optional<HudBox>& results, float gap) {
     return results && window.overlaps(*results) ? results->bottom + gap : window.top;
+}
+
+std::optional<HudPart> results_part(const HudResults& results) {
+    const auto box = results.box({{0, 0, 640, 480}, {0, 0, 640, 480}});
+    return box ? std::optional(HudPart{box->left, box->top, box->right, box->bottom}) : std::nullopt;
 }
 
 ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsPanelLook& look, const ResultsTextOf& text_of) {

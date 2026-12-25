@@ -2,7 +2,9 @@
 // after a step (src/game/run_step.hpp), without game data: who plays and
 // under which name, the flags of a fresh visit, the first side quest's clock;
 // online the members by the names of their tags, those on another floor, who
-// came late. The session plays against the fake hub (online_fake_hub.hpp).
+// came late; whose steps count, and that a resync stays in its visit. The
+// session plays against the fake hub (online_fake_hub.hpp).
+#include "online_achievements.hpp"
 #include "online_fake_hub.hpp"
 #include "run_step.hpp"
 
@@ -12,14 +14,19 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 using namespace dw4::game;
 namespace on = dw4::game::online;
 namespace w = dw4::game::online::wire;
+
+using achievements_queue = on::achievements::RequestQueue;
 
 int checks{};
 void check(bool condition, const std::string& message) {
@@ -201,6 +208,106 @@ void members_online() {
     check(!kim.see(a.session.get()).members[3].present, "a slot without a member");
 }
 
+// The step that asks for the next stage: its events count (the second and the
+// fifth side quest are done in it), though the session is parked already when
+// the host looks. An observer's steps never count, its last one neither.
+void last_step_counts() {
+    using Kind = dw4::engine::PortEvent::Kind;
+    struct Queue final : achievements_queue {
+        std::uint64_t submit(on::HttpRequest) override { return ++sent; }
+        std::optional<std::pair<std::uint64_t, on::HttpResponse>> poll() override { return std::nullopt; }
+        std::uint64_t sent = 0;
+    };
+    World world;
+    world.hub.co_arrival_hold = 0.2;
+    OnlineAchievements online(std::make_unique<Queue>(), {});
+    auto& a = world.add("kim", 1);
+    int leaving = 0, parked = 0;
+    a.stepped = [&](fake::Client& c) {
+        if (c.engine.stage() != "stag0101" || !c.engine.pending_stage() || leaving) return;
+        ++leaving;
+        parked += c.session->mode() == on::Mode::parked ? 1 : 0;
+        if (!c.session->own_step()) return;
+        Machine kim;
+        kim.join(0, u"Kim", true);
+        kim.step.stage = "dngq2b1e";
+        const std::vector<dw4::engine::PortEvent> events{{Kind::quest_done, -1, 2, 0, {}}};
+        (void)online.observe(kim.step, events, AchievementGate::open, false, 1'766'000'000, world.now);
+    };
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == on::Mode::solo; }), "Kim plays alone");
+    const auto visits = a.session->visits();
+    a.input = [](const fake::Client& self) -> std::uint32_t { return self.engine.stage() == "stag0101" && self.session->tick() == 200 ? fake::kExitButton : 0u; };
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == on::Mode::solo; }), "Kim leaves for the next stage");
+    check(leaving == 1 && parked == 1, "the session is parked right after that step");
+    check(online.tracker().profile().stat("quest_mask") == 2, "the quest of the last step is the account's");
+    check(a.session->visits() == visits + 1, "the next stage is another visit");
+
+    // Lee joins: from the own load to the JOIN nothing it sees is its own play.
+    auto& b = world.add("lee", 2);
+    int seen = 0, own = 0;
+    b.stepped = [&](fake::Client& c) {
+        if (c.session->mode() != on::Mode::observing) return;
+        ++seen;
+        own += c.session->own_step() ? 1 : 0;
+    };
+    a.input = nullptr;
+    b.input = [](const fake::Client& self) -> std::uint32_t {
+        const auto& stage = self.engine.stage();
+        return (stage == "stagis10" && self.session->tick() == 20) || (stage == "stagml11" && self.session->tick() == 100) || (stage == "stag0101" && self.session->tick() == 200)
+                   ? fake::kExitButton : 0u;
+    };
+    check(world.run_until(40, [&] { return b.session->mode() == on::Mode::sealed && b.engine.stage() == a.engine.stage(); }), "Lee joined");
+    check(seen > 0 && own == 0, "an observer's steps are nobody's here (" + std::to_string(own) + " of " + std::to_string(seen) + ")");
+}
+
+// A resync brings another engine into the same visit and replays it without
+// events: the run goes on with its whole time, and the others get a dash.
+void resync_in_a_run() {
+    using Kind = dw4::engine::PortEvent::Kind;
+    World world;
+    world.hub.co_arrival_hold = 3.0;
+    world.hub.suggested_delay = 6;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    check(world.run_until(40, [&] { return a.session->mode() == on::Mode::sealed && b.session->mode() == on::Mode::sealed; }), "both in one stage");
+    Machine kim;
+    kim.join(0, u"Kim", true);
+    kim.join(1, u"Lee", false);
+    RunTracker tracker;
+    std::optional<RunResult> result;
+    std::vector<dw4::engine::PortEvent> events;
+    std::uint64_t first = 0, last = 0;
+    std::set<std::uint64_t> visits;
+    a.stepped = [&](fake::Client& c) {
+        if (!c.session->own_step() || result) return;
+        kim.step.stage_serial = c.session->visits();
+        auto step = kim.see(c.session.get());
+        step.tick = c.engine.frame_;
+        visits.insert(step.visit);
+        if (!first) first = step.tick;
+        last = step.tick;
+        result = tracker.observe(step, std::exchange(events, {}));
+    };
+    const auto hit = [](int slot, int hp, const char* model = "e_goburi", bool fell = false) {
+        dw4::engine::PortEvent e{Kind::damage_dealt, slot, hp, hp, model};
+        e.last = fell;
+        return e;
+    };
+    events = {hit(0, 10), hit(1, 20)};
+    world.run(2);
+    check(events.empty() && !result, "the run began");
+    const auto restores = a.engine.restores;
+    const auto before = last;
+    world.hub.resync(1, world.now);
+    check(world.run_until(10, [&] { return a.engine.restores > restores && a.session->mode() == on::Mode::sealed && last > before; }), "Kim is back in sync");
+    check(visits.size() == 1, "the same visit");
+    events = {hit(0, 5, "e_blosso", true), {Kind::boss_defeated, -1, 0, 0, "blosso"}};
+    check(world.run_until(2, [&] { return result.has_value(); }), "the boss fell");
+    check(result->rows.size() == 2 && result->rows[0].counted && result->rows[0].damage == 15, "the own numbers are whole");
+    check(!result->rows[1].counted && result->rows[1].damage == 0, "what Lee did meanwhile nobody saw here: a dash");
+    check(result->milliseconds == std::int64_t(last - first + 1) * 1001 / 60, "the time goes on through the resync");
+}
+
 } // namespace
 
 int main() {
@@ -208,6 +315,8 @@ int main() {
         offline();
         flags();
         members_online();
+        last_step_counts();
+        resync_in_a_run();
         std::cout << "run_step: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

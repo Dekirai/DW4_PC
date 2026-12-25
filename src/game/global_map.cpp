@@ -181,7 +181,7 @@ void GlobalMap::upload(engine::Engine& engine) {
 }
 
 void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
-                     const MapOptions& options, const Viewport& viewport, int window_height) {
+                     const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results) {
     hide();
     if (!options.enabled || viewport.width <= 0 || viewport.height <= 0 || !engine.presenting() || engine.loading()) return;
     // Viewport is bottom-up in framebuffer pixels. ImGui is top-down in
@@ -192,7 +192,7 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
                                       reader_, markers_, [&]() -> const MapFloor* {
                                           upload(engine);
                                           return built_ && texture_ && !floor_.pixels.empty() ? &floor_ : nullptr;
-                                      });
+                                      }, results);
     if (!placed) return;
     auto v = *placed;
     v.left += float(viewport.x) / dpi.x;

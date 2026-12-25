@@ -1065,11 +1065,12 @@ RowGeom measure(State& st, const Ink& ink, const Row& r, float w) {
             return g;
         }
         g.label_w = inner - side_width(ink, r, inner);
-        g.label_h = r.chat_text.empty() ? ink.size(16, break_paths(ink, 16, r.label, inner), inner).y
-                                        : ChatInk{ink.font, ink.u(16)}.block(r.chat_text, inner);
-        for (const auto& line : r.extra) g.extra_h += ink.u(2) + ink.size(16, break_paths(ink, 16, line.text, inner), inner).y;
+        // (Everything wraps beside the row's own right side, as it is drawn.)
+        g.label_h = r.chat_text.empty() ? ink.size(16, break_paths(ink, 16, r.label, g.label_w), g.label_w).y
+                                        : ChatInk{ink.font, ink.u(16)}.block(r.chat_text, g.label_w);
+        for (const auto& line : r.extra) g.extra_h += ink.u(2) + ink.size(16, break_paths(ink, 16, line.text, g.label_w), g.label_w).y;
         int lines = 0;
-        glyph_spots(ink, r, inner, &lines);
+        glyph_spots(ink, r, g.label_w, &lines);
         g.extra_h += float(lines) * ink.u(28);
         g.h = g.label_h + g.extra_h + ink.u(12);
         return g;
@@ -1339,21 +1340,25 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
     }
     {
         // (The lower screen is narrow: on a sub-page only its own title,
-        // without the chip.)
+        // without the chip; an upright window leaves the chip out as well
+        // where the page's own name has no room beside it.)
         const bool sub_page = st.nav.stack().size() > 1;
-        const bool chip_shown = place == ConsolePlace::top || !sub_page;
         float title_x1 = close_x0 - U(8);
+        const bool paused = st.actions.game_paused && st.actions.game_paused();
+        const std::string chip = paused ? "Game paused" : "Game runs";
+        const ImVec2 cs = ink.size(15, chip);
+        const float cx1 = close_x0 - U(12), cx0 = cx1 - cs.x - U(20);
+        const bool chip_shown = !sub_page || (place == ConsolePlace::top && ink.size(22, st.page.title).x <= cx0 - U(8) - title_x);
         if (chip_shown) {
-            const bool paused = st.actions.game_paused && st.actions.game_paused();
-            const std::string chip = paused ? "Game paused" : "Game runs";
-            const ImVec2 cs = ink.size(15, chip);
-            const float cx1 = close_x0 - U(12), cx0 = cx1 - cs.x - U(20);
             const float cy = (hy0 + hy1) * 0.5f;
             ink.dl->AddRectFilled(ImVec2(cx0, cy - U(13)), ImVec2(cx1, cy + U(13)), paused ? rgba(0.2f, 0.22f, 0.28f) : rgba(0.12f, 0.24f, 0.16f), U(13));
             ink.text(15, cx0 + U(10), cy - cs.y * 0.5f, paused ? kDim : kOk, chip);
             title_x1 = cx0 - U(8);
         }
-        const std::string title = fit_text(ink, 22, place == ConsolePlace::lower && sub_page ? st.page.title : page_trail(st, view), title_x1 - title_x);
+        // (Where the way to a page does not fit, the page's own name matters more than the way's beginning.)
+        std::string trail = place == ConsolePlace::lower && sub_page ? st.page.title : page_trail(st, view);
+        if (sub_page && !st.page.title.empty() && ink.size(22, trail).x > title_x1 - title_x) trail = st.page.title;
+        const std::string title = fit_text(ink, 22, trail, title_x1 - title_x);
         ink.dl->PushClipRect(ImVec2(title_x, hy0), ImVec2(std::max(title_x, title_x1), hy1), true);
         const ImVec2 ts = ink.size(22, title);
         ink.text(22, title_x, (hy0 + hy1 - ts.y) * 0.5f, kText, title);
@@ -1606,6 +1611,10 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             if (r.chat_text.empty()) ink.text(16, tx, y0 + U(6), tone_colour(r.tone), break_paths(ink, 16, r.label, g.label_w), g.label_w);
             else ChatInk{ink.font, U(16)}.block(r.chat_text, g.label_w, ink.dl, {tx, y0 + U(6)}, tone_colour(r.tone));
             float ey = y0 + U(6) + g.label_h;
+            // (Checks: what is drawn stays in its row, menu_layout_check.py.)
+            if (st.layout_log && r.chat_text.empty())
+                if (const float drawn = ink.size(16, break_paths(ink, 16, r.label, g.label_w), g.label_w).y; drawn > g.label_h + 1.0f)
+                    menu_log("menu-overflow: " + r.id + " \"" + r.label + "\" " + std::to_string(int(drawn - g.label_h + 0.5f)) + " px");
             for (const auto& line : r.extra) {
                 ey += U(2);
                 const std::string text = break_paths(ink, 16, line.text, g.label_w);
@@ -1826,7 +1835,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             const std::string& root = st.nav.stack().empty() ? std::string() : st.nav.stack().front();
             if (place == ConsolePlace::top && (root == "graphics" || root == "display") && value_row(row->kind))
                 if (auto look = faces(ConsoleGlyph::look); !look.empty()) left.push_back({std::move(look), "Look"});
-        }
+        } else if (st.nav.stack().size() > 1) left = {{faces(ConsoleGlyph::back), "Back"}}; // (a page to read: nothing on it takes the focus)
         std::vector<HintEntry> right;
         if (modal == ModalKind::none) {
             auto both = faces(ConsoleGlyph::prev);

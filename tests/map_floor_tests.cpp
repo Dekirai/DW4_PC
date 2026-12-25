@@ -91,6 +91,28 @@ void boss_bar_clear() {
     check(aside.top == plain.top, "a HUD part on the left moves nothing");
 }
 
+// The results after a boss stand where its bar was, wider and higher (453 wide, a row for each player).
+void results_clear() {
+    const MapFloor floor{-300, 20, 2, 800, 400, {}};
+    const HudPart four{93.5f, 9, 546.5f, 107}, one{93.5f, 9, 546.5f, 59};
+    const auto plain = map_view(960, 720, 40, 85, floor, 100, 100, false);
+    check(plain.left < four.right * 1.5f && plain.top < four.bottom * 1.5f, "in a 4:3 picture they would meet");
+    for (const auto& part : {four, one}) {
+        const auto moved = map_view(960, 720, 40, 85, floor, 100, 100, false, part);
+        check(moved.top >= part.bottom * 1.5f + 16 && moved.top < part.bottom * 1.5f + 18 && moved.left == plain.left && moved.side == plain.side &&
+                  moved.scale == plain.scale,
+              "the same map below the panel");
+    }
+    check(map_view(1920, 1080, 40, 85, floor, 100, 100, false, four).top == 24, "in 16:9 the map keeps its corner beside the panel");
+    const auto wide = map_view(1920, 1080, 40, 85, floor, 160, 100, false, four);
+    check(wide.top == 265, "a large map goes below it there as well");
+    for (const bool fit : {false, true}) {
+        const auto largest = map_view(1024, 768, 40, 85, floor, 160, 100, fit, four), alone = map_view(1024, 768, 40, 85, floor, 160, 100, fit);
+        check(largest.top == 189 && largest.top + largest.side <= 768 * 0.72f && largest.side > 300, "the largest map ends above the players' panels");
+        check(largest.left + largest.side == alone.left + alone.side && close(largest.scale / largest.side, alone.scale / alone.side), "smaller, the same part of the floor");
+    }
+}
+
 void raster() {
     CollisionWorld world;
     // A flat rectangle in two opposite windings, plus one switchable
@@ -148,6 +170,7 @@ int main() {
     try {
         views();
         boss_bar_clear();
+        results_clear();
         raster();
         std::cout << checks << " map floor checks passed\n";
         return 0;

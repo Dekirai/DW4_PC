@@ -375,6 +375,27 @@ void start_values() {
         const auto entry = lexicon_entry(tracker.profile(), kind->id);
         check(entry.found() && entry.wins == 1 && entry.kills == 0 && lexicon_totals(tracker.profile()).found == 1, std::string(kind->name) + " is met and won");
     }
+    // The story's last four have no bit: their achievement tells, whichever list has it.
+    for (const auto& [key, id] : {std::pair{"apocaly", 9}, {"belvam", 18}, {"luce", 27}, {"devl3", 34}})
+        for (const bool randomizer : {false, true}) {
+            AchievementTracker tracker;
+            AchievementStep step;
+            step.live = true;
+            step.stage = "stagbs01";
+            step.players[0].joined = step.players[0].local = true;
+            (void)tracker.observe(step, std::vector<Event>{boss(key)}, AchievementGate::open, randomizer, kNow - 5000);
+            check(lexicon_start(tracker.profile(), kNow), "its start");
+            const auto entry = lexicon_entry(tracker.profile(), id);
+            check(entry.found() && entry.wins == 1 && lexicon_totals(tracker.profile()).found == 1, std::string(key) + ", defeated before, is met and won");
+            check(entry.first == kNow - 5000, std::string(key) + ": on the day its achievement has");
+        }
+    // The day of a dungeon's boss: the first of the two lists', today where none is known, never a day to come.
+    book = {};
+    book.stats = {{"dungeon_boss_mask", 0b111}};
+    book.unlocked = {{"boss_blossomon", kNow - 100}, {"boss_mammothmon", kNow + 100}};
+    book.unlocked_randomizer = {{"boss_blossomon", kNow - 300}};
+    check(lexicon_start(book, kNow) && lexicon_entry(book, 5).first == kNow - 300 && lexicon_entry(book, 7).first == kNow && lexicon_entry(book, 14).first == kNow,
+          "first met: the day of the first win");
     book = {};
     book.stats = {{"kills", 12'345}, {"numemon_kills", 45}, {"dungeon_boss_mask", 0b101}};
     check(lexicon_start(book, kNow), "an old profile");
@@ -411,6 +432,18 @@ void report(const std::string& file) {
     check(next.size() == 1 && next.contains(2) && next.at(2).kills == 4 && next.at(2).places[0] == 0 && next.at(2).first == 0, "only what is new");
     lexicon_confirm(book, next);
     check(lexicon_report(book).empty() && lexicon_report_json(lexicon_report(book)).empty(), "nothing left to say");
+    // The two that are won at their defeat: one win a batch, the rest with the next ones.
+    for (const int kind : {15, 33}) {
+        AchievementProfile met;
+        met.record(lexicon_key(LexiconStat::wins, kind), 4);
+        for (int batch = 1; batch <= 4; ++batch) {
+            const auto one = lexicon_report(met);
+            check(one.size() == 1 && one.at(kind).wins == 1, "one win a batch");
+            lexicon_confirm(met, one);
+            check(met.stat("sent." + lexicon_key(LexiconStat::wins, kind)) == batch, "only that one is confirmed");
+        }
+        check(lexicon_report(met).empty(), "four wins, four batches");
+    }
     for (const auto& kind : lexicon_kinds()) { // the longest body a batch can have
         for (const auto stat : {LexiconStat::kills, LexiconStat::crowned, LexiconStat::wins, LexiconStat::fell, LexiconStat::first})
             book.record(lexicon_key(stat, kind.id), 1'999'999'999);

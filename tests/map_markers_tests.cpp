@@ -37,13 +37,14 @@ struct Picture {
     std::optional<MapView> view;
     bool built = false; // the floor was asked for
 };
-Picture picture(Engine& engine, MapMarkers& map, std::vector<MapMarker>& markers, float width, float height, int own_slot = 0) {
+Picture picture(Engine& engine, MapMarkers& map, std::vector<MapMarker>& markers, float width, float height, int own_slot = 0,
+                const std::optional<HudPart>& results = {}) {
     static const MapFloor floor{-300, 20, 2, 800, 400, {}};
     Picture out;
     out.view = map_placement(engine, own_slot, {}, MapOptions{}, width, height, map, markers, [&] {
         out.built = true;
         return &floor;
-    });
+    }, results);
     return out;
 }
 
@@ -202,6 +203,8 @@ void stages(const std::filesystem::path& data) {
     auto narrow = picture(engine, map, markers, 1024, 768).view;
     check(narrow && narrow->top > bar->bottom * 1.6f && narrow->top < bar->bottom * 1.6f + 20 && narrow->left < bar->right * 1.6f,
           "in 4:3 the map stands right below the boss bar");
+    const HudPart results{93.5f, 9, 546.5f, 107}; // (four players', hud_results.hpp)
+    check(picture(engine, map, markers, 1024, 768, 0, results).view->top == narrow->top, "a new boss's bar comes first");
     const auto wide = picture(engine, map, markers, 1920, 1080).view;
     check(wide && wide->top == 24, "in 16:9 the map keeps its corner beside the bar");
     world.send("MODELCTRL", "i_bosshp06", 0, "SQ_CLOSE");
@@ -209,6 +212,10 @@ void stages(const std::filesystem::path& data) {
     check(!boss_bar(engine), "a closed bar no longer moves the map");
     narrow = picture(engine, map, markers, 1024, 768).view;
     check(narrow && narrow->top == 17, "the map is back in its corner after the fight");
+    const auto below = picture(engine, map, markers, 1024, 768, 0, results).view;
+    check(below && below->top == 189 && below->left == narrow->left, "in 4:3 it makes room for the results after the boss");
+    const auto beside = picture(engine, map, markers, 1920, 1080, 0, results).view;
+    check(beside && beside->top == 24, "in 16:9 it stands beside them");
 }
 
 // Talks, scenes and a defeat on a dungeon floor, on one screen and online.

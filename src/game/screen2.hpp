@@ -19,6 +19,7 @@
 // Presentation only: the panels read the engine's GameSystem after a step
 // (as the overhead name tags do), the lobby and the session's facts; nothing
 // here reaches the simulation, a save state or a fingerprint.
+#include "draw_digest.hpp"
 #include "hud_zones.hpp"
 #include "online_ui.hpp"
 #include "settings.hpp"
@@ -134,8 +135,10 @@ void screen2_request(bool wanted);
 // inside it; the context has the lower screen's size, touch, clock and the
 // menus' scale for its density ([window] ui_scale, else the display's).
 // Drawn every other call unless `now` (a touch in the queue draws at once);
-// false when there is no lower screen (nothing drawn).
-bool screen2_frame(const std::function<void()>& input, const std::function<void()>& draw, int ui_scale_setting, bool now);
+// false when there is no lower screen (nothing drawn). `changing`: the
+// Lexicon's turning figure, whose new pictures the draw data does not tell.
+bool screen2_frame(const std::function<void()>& input, const std::function<void()>& draw, int ui_scale_setting, bool now,
+                   const ChangingTexture& changing);
 // SDL_EVENT_RENDER_DEVICE_RESET (a new OpenGL context): the lower screen's
 // ImGui context and surface go before the window's ImGui backend starts
 // again (the shared font texture is then made again by it); both come back

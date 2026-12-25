@@ -106,20 +106,34 @@ std::vector<int> lexicon_apply(AchievementProfile& book, std::span<const Lexicon
 
 bool lexicon_start(AchievementProfile& book, std::int64_t now_unix) {
     if (book.stats.contains(std::string(kLexiconBefore))) return false;
-    const auto met = [&](int kind) { book.record(lexicon_key(LexiconStat::first, kind), std::max<std::int64_t>(1, now_unix)); };
-    // (The mask's bits: kDungeonBosses of achievements.cpp; ctest lexicon asks the tracker.)
-    constexpr const char* kMask[] = {"blosso", "mammos", "skulgrey", "anomalo", "tonogeko", "mecha4", "diabolo", "mecha5", "ldknight"};
+    const auto met = [&](int kind, std::int64_t day) { book.record(lexicon_key(LexiconStat::first, kind), std::max<std::int64_t>(1, day)); };
+    // The dungeons' nine bosses have a mask (its bits: kDungeonBosses of
+    // achievements.cpp), the story's last four only their achievement, whose
+    // day is the first win's. (ctest lexicon asks the tracker for all of them.)
+    struct Boss {
+        const char *key, *achievement;
+        bool in_mask;
+    };
+    constexpr Boss kBosses[] = {{"blosso", "boss_blossomon", true},     {"mammos", "boss_mammothmon", true},    {"skulgrey", "boss_skullgreymon", true},
+                                {"anomalo", "boss_anomalocarimon", true}, {"tonogeko", "boss_tonosama", true},    {"mecha4", "boss_vine_tunnel", true},
+                                {"diabolo", "boss_diaboromon", true},   {"mecha5", "boss_mecha_nest", true},    {"ldknight", "story_lordknightmon", true},
+                                {"apocaly", "story_apocalymon", false}, {"belvam", "story_belphemon", false},   {"luce", "story_lucemon", false},
+                                {"devl3", "story_daemon", false}};
     const auto mask = std::uint64_t(book.stat("dungeon_boss_mask"));
-    for (std::size_t bit = 0; bit < std::size(kMask); ++bit) {
-        const auto* kind = lexicon_kind_of_boss(kMask[bit]);
-        if (!kind || !(mask >> bit & 1)) continue;
-        met(kind->id);
+    for (std::size_t i = 0; i < std::size(kBosses); ++i) {
+        std::int64_t day = 0;
+        for (const auto* list : {&book.unlocked, &book.unlocked_randomizer})
+            if (const auto found = list->find(kBosses[i].achievement); found != list->end() && found->second > 0)
+                day = day ? std::min(day, found->second) : found->second;
+        const auto* kind = lexicon_kind_of_boss(kBosses[i].key);
+        if (!kind || !(day || (kBosses[i].in_mask && mask >> i & 1))) continue;
+        met(kind->id, day ? std::min(day, now_unix) : now_unix);
         book.record(lexicon_key(LexiconStat::wins, kind->id), 1);
     }
     const std::int64_t kills = std::max<std::int64_t>(0, book.stat("kills"));
     const std::int64_t numemon = std::max<std::int64_t>(0, book.stat("numemon_kills"));
     if (const auto* kind = lexicon_kind_of_model("e_nume"); kind && numemon) {
-        met(kind->id);
+        met(kind->id, now_unix);
         book.record(lexicon_key(LexiconStat::kills, kind->id), numemon);
     }
     book.record(kLexiconBefore, std::max<std::int64_t>(0, kills - numemon));
@@ -185,6 +199,9 @@ std::map<int, LexiconReport> lexicon_report(const AchievementProfile& book) {
         report.kills = growth(LexiconStat::kills, entry.kills);
         report.crowned = growth(LexiconStat::crowned, entry.crowned);
         report.wins = growth(LexiconStat::wins, entry.wins);
+        // (These two are won once a stage visit: one win a batch, what piled
+        // up goes out with the next ones.)
+        if (kind.win_at_defeat) report.wins = std::min<std::int64_t>(report.wins, 1);
         for (std::size_t d = 0; d < 3; ++d)
             if (std::int64_t(entry.places[d]) != sent(book, lexicon_key(kPlaceStats[d], kind.id))) report.places[d] = entry.places[d];
         if (entry.first != sent(book, lexicon_key(LexiconStat::first, kind.id))) report.first = entry.first;

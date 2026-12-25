@@ -18,7 +18,8 @@
 //
 // The own row is always right: what this machine's players do, it simulates.
 // (A catch-up runs without events, but only over ticks the own player did
-// not play: a lost link, an own join.) Another member's row is right only if
+// not play: a lost link, an own join, a resync. It stays in its visit: the
+// step number jumps, and that is how it is told.) Another member's row is right only if
 // that member was in every step of the run here.
 #include "dw4/engine/port_events.hpp"
 

@@ -269,7 +269,8 @@ You can zoom while following the player.
 
 The map makes room for the game's own picture. It goes away during talks,
 scenes and open windows and comes back with your HUD. Where it would cover
-a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+a boss's HP bar or the [results after a boss](#results-after-a-boss), as in a
+4:3 picture, it moves below them. After a
 defeat it follows the partner you are watching, or on a shared screen a
 player who is still standing. Your capsule shows among the items. With
 nobody left there is no map.
@@ -1103,9 +1104,11 @@ there do not count. In Barbarian Cave it is the original's own clock.
   it, and an attack does not close it. The START menu, a talk, the next stage
   or a new boss closes it at once, and so does a click or tap on it, or B while
   nobody can move yet. A server notice or an offer to go along comes first.
-- **Joined later.** *Since you joined* stands in the difficulty's place. A dash
-  stands where this game did not see a player's whole run, for example after
-  you joined or while your group was on two floors. Nothing is gold then.
+- **Joined later.** *Since you joined* stands in the difficulty's place, and
+  everything counts from that moment. A dash stands where this game did not
+  see all of a player since then: they came after you, left for a while or were
+  on another floor, or your game lost sync with the group and had to catch up.
+  Nothing is gold while a dash stands.
 - **Again.** *F1 > Achievements > Results* keeps every table until you close
   the game.
 - **Off.** *Results after a boss* (F1 > Settings, on Android F1 > Display;
@@ -1175,7 +1178,9 @@ the controller menu as a category of its own.
   first meeting, in your game language. A few kinds have no such card in the
   original, so their page has none. Below are your numbers: how many you
   defeated, how many of those wore a crown, for a boss how often you won, and
-  the day you first met it.
+  the day you first met it. Bosses you had defeated before the Lexicon came
+  have the day of their achievement; where no day is known it is the day of
+  the update.
 - **Places.** You see where you have met it and on which difficulty, and how
   many places are still missing, but not which.
 - On a controller L1 and R1 in an entry go to the previous and the next one
@@ -1184,12 +1189,14 @@ the controller menu as a category of its own.
   fight. It goes with *Unlock notices* in the settings.
 
 What counts: your own defeats, and for a boss every win you were there for.
-Cheats, a save state loaded in the running stage and rebalancing pause it as
-they do the achievements; switching the achievements off does not. Defeats
+With cheats, a save state loaded in the running stage or rebalancing defeats
+and wins do not count, as for the achievements; a kind you meet is found all
+the same. Switching the achievements off changes nothing here. Defeats
 from before this version are not lost, but nobody wrote down their kind, so
 they stand as one number at the end of the list. In a run that mixes the
-enemies up (the randomizer) no places are noted. Online your account keeps a
-Lexicon of its own, on every device you play on.
+enemies up (the randomizer) no places are noted. Online your account has a
+Lexicon of its own: each device shows what the account met there, and the
+website has all of it together.
 
 ## Name tags
 

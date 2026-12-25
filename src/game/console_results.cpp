@@ -52,9 +52,8 @@ void columns(Row& row, std::array<InfoLine, 3> cells, float size) {
 
 void results_list(Builder& b) {
     b.section("Last results");
-    b.page.rows.back().side = [](const RowSide& s) { to_edge(s, "since the program started", s.right, (s.top + s.bottom) * 0.5f, 15, InfoTone::dim); };
     const auto& all = results_shown(b.a.results);
-    if (all.empty()) b.info(kNoResults);
+    b.info(all.empty() ? kNoResults : "Since the program started.");
     places().clear();
     for (const auto& result : all) {
         const std::string page = "run." + std::to_string(result.serial);
@@ -72,11 +71,13 @@ void results_list(Builder& b) {
 void results_table(Builder& b, const RunResult& result) {
     places()["run." + std::to_string(result.serial)] = result.title;
     const std::string start = run_start_text(result.start);
-    b.info(std::string(difficulty_name(result.difficulty)) + (start.empty() ? "" : " - " + start), InfoTone::normal);
+    // (The place first: a narrow header has no room for it.)
+    b.info(result.title, InfoTone::normal);
     b.page.rows.back().side_width = 170;
     b.page.rows.back().side = [time = "Time " + results_time_text(result)](const RowSide& s) {
         to_edge(s, time, s.right, (s.top + s.bottom) * 0.5f, 19, InfoTone::normal);
     };
+    b.info(std::string(difficulty_name(result.difficulty)) + (start.empty() ? "" : " - " + start));
     b.section(result.rows.size() == 1 ? "Player" : "Players");
     columns(b.page.rows.back(), {InfoLine{InfoTone::dim, "Damage"}, InfoLine{InfoTone::dim, "Defeated"}, InfoLine{InfoTone::dim, "Best hit"}}, 15);
     const auto best = run_best(result);

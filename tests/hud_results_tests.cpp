@@ -1,6 +1,7 @@
 // The panel with the results after a boss (src/game/hud_results.hpp): when it
 // opens and goes, what stands where, its box, and its place in the draw list.
 #include "hud_results.hpp"
+#include "next_level_mode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -401,6 +402,30 @@ void notices() {
     check(near(clear_of_results(wide, panel, 6), 166), "one that would stand on it goes below");
     check(near(clear_of_results(wide, std::nullopt, 6), 12), "without a panel none moves");
     check(near(clear_of_results({888, 166, 1268, 210}, panel, 6), 166), "below is below");
+    // The ping box in the upper left of a 960 x 720 window: below the quest's
+    // column, and below the panel of three players or more (net_indicator_top_y).
+    const auto ping = [](float bottom) {
+        const float top = net_indicator_top_y(960, 720, 12, 212, 12);
+        return clear_of_results({12, top, 224, top + 28}, HudBox{140, 13.5f, 820, bottom}, 6);
+    };
+    check(near(ping(160.5f), 166.5f) && near(ping(136.5f), 144), "the ping box keeps off the players' names");
+}
+
+// What the other overlays and the lists make of a result.
+void part_and_line() {
+    HudResults panel;
+    check(!results_part(panel), "a closed panel takes no room");
+    const auto result = result_of(RunMoment::cheer);
+    panel.offer(result, 0);
+    for (double now = 0; now < 5 && !panel.open(); now += 0.05) panel.step({Place::field, true, true}, now, false);
+    const auto part = results_part(panel);
+    check(part && near(part->left, 93.5f) && near(part->top, 9) && near(part->right, 546.5f) && near(part->bottom, 107), "the panel in the original's pixels");
+    const auto whole = results_line_text(result);
+    const auto line = [&](std::size_t most) { return results_line_text(result, [most](const std::string& text) { return text.size() <= most; }); };
+    check(line(whole.size()) == whole, "a line with room is whole");
+    for (std::size_t most = 3; most < whole.size(); ++most)
+        check(line(most).size() == most && line(most).ends_with("...") && whole.starts_with(line(most).substr(0, most - 3)), "one without is cut");
+    check(line(0).empty() && line(2).empty(), "no room, no text");
 }
 
 // ---- Its place in the draw list
@@ -448,6 +473,7 @@ int main() {
         rows_without_numbers();
         widest();
         notices();
+        part_and_line();
         insert_places();
         std::cout << "hud_results: " << checks << " checks passed\n";
         return 0;

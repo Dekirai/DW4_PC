@@ -312,7 +312,7 @@ Nothing typed is logged.
 | `DW4_MENU_LOWER=1` | the PC window stands for the lower screen's Menu panel |
 | `DW4_MENU_DEVELOPER=1` | the Developer category |
 | `DW4_MENU_TRACE=1` | `menu: focus ...`, `menu: scroll <page> <u>` (where the list settled), `menu: touch down` / `up ...`, `menu: game pad after close: ...` |
-| `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar |
+| `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar, `menu-overflow:` a text higher than its row (none may come) |
 | `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test`; the run must draw (`--screenshot FILE`: a smoke run without it draws nothing and never builds the menu, on Android too); `waitlog MS TEXT` waits for a log line (the LAN page's) |
 | `DW4_PROFILE=FILE` | the made-up profile whose Lexicon the pages show (`tools/menu/input/lexicon_profile.txt`, `lexicon_profile_late.txt`; only read as long as `DW4_ACHIEVEMENTS` is not set) |
 | `DW4_MENU_SECTION=kind.NN` | the PC F1 *Lexicon* tab's entry of that kind (with `DW4_MENU_TAB=Lexicon`) |
@@ -367,7 +367,9 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   *Next*); d11 the Lexicon on the lower screen.
 - R1, the results after a boss (`tools/menu/scripts/r1_results.txt` with
   `DW4_MENU_PAGE=achievements DW4_RESULTS_PREVIEW=four`, a development build):
-  the list, each invented result's table by the pad, and the way back.
+  the list, each invented result's table by the pad, and the way back; again
+  with `DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_LAYOUT_LOG=1`, whose log
+  `menu_layout_check.py` reads (long names wrap there).
 - I1, the GC save import (`tools/menu/scripts/i1_import.txt` with
   `DW4_MENU_IMPORT=FILE`, the synthetic save of `dw4_save_import_page_tests
   --write-sample FILE`; never the picker, which would open a window): the page

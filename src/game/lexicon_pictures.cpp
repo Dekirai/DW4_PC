@@ -477,6 +477,7 @@ struct LexiconPictures::Impl {
         std::unique_ptr<Figure> figure;
         GlRenderer::FigureTexture texture;
         double start{}; // of the turn
+        std::uint64_t pictures{}; // drawn into the texture (turning())
     } large;
     bool target{}; // the renderer keeps something for the figures
     std::uint64_t target_used{};
@@ -698,6 +699,7 @@ struct LexiconPictures::Impl {
             if (worked.empty()) worked = "large figure drawn";
             if (draw_turning(renderer, figure, width, height, std::max(now - large.start, 0.0))) {
                 large.drawn = true;
+                ++large.pictures;
                 return;
             }
             throw std::runtime_error("the driver refuses its picture");
@@ -865,6 +867,8 @@ std::optional<LexiconPicture> LexiconPictures::large(int kind, int width, int he
     if (impl_->large.kind != kind || !impl_->large.drawn) return std::nullopt;
     return shown(impl_->large.texture);
 }
+
+ChangingTexture LexiconPictures::turning() const { return {impl_->large.texture.id, impl_->large.pictures}; }
 
 void LexiconPictures::context_lost(bool for_good) {
     // (Every texture went with the context, the renderer has forgotten its

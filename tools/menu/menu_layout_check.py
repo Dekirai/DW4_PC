@@ -5,7 +5,8 @@
 - touch targets: arrows and cells (those cut by the list's edge are left out) at least 44 u wide, buttons (back, close, confirm, capture, picker entries) at least
   48 u high, sidebar entries at least 39 u (nine of them fit the Thor's upper screen; an entry cut by the sidebar's edge, while it scrolls, is left out);
 - nothing in the touch menu button's square (top screen, 1920 x 1080);
-- the hint bar fits in one line.
+- the hint bar fits in one line;
+- no text of an info row is higher than its row (menu-overflow).
 """
 import os
 import re
@@ -42,6 +43,8 @@ def check(path):
         if m:
             block.append(tuple(float(v) for v in m.groups()))
             scale = float(m.group(6))
+        elif line.startswith("menu-overflow:"):
+            problems.append("a text is higher than its row: " + line[len("menu-overflow: "):])
         elif line.startswith("menu-hint:"):
             m = re.match(r"menu-hint: (\d+) of (\d+)", line)
             if m and float(m.group(1)) > float(m.group(2)) + 1:

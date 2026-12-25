@@ -17,6 +17,8 @@
 // Both are whole pictures without a clear pixel: the figure with its shadow on
 // the ground before a dark blue backdrop. The pages round the corners and draw
 // the thin line around them.
+#include "draw_digest.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -78,6 +80,9 @@ public:
     // GlRenderer::kMaxFigureSide: the same shape within it). Not asked for: it
     // is let go after a few pictures.
     std::optional<LexiconPicture> large(int kind, int width, int height);
+    // Its texture and how many pictures it has shown: the same corners and
+    // the same id say nothing about a new one.
+    ChangingTexture turning() const;
     // The OpenGL context is another one (rebuild_graphics), or gone for good
     // (forget_graphics: no OpenGL call any more).
     void context_lost(bool for_good);

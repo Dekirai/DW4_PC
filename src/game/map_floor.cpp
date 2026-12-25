@@ -1,5 +1,7 @@
 #include "map_floor.hpp"
 
+#include "hud_zones.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -123,14 +125,23 @@ MapView map_view(float width, float height, float player_x, float player_z, cons
         const float x = (width - 640.0f * pixel) * 0.5f, y = (height - 480.0f * pixel) * 0.5f;
         const float bottom = y + keep_clear->bottom * pixel;
         if (view.left < x + keep_clear->right * pixel && view.left + side > x + keep_clear->left * pixel && view.top < bottom &&
-            view.top + side > y + keep_clear->top * pixel)
+            view.top + side > y + keep_clear->top * pixel) {
             view.top = std::ceil(bottom + margin);
+            // (A large map below the results of four players would reach the
+            // players' panels: as large as the room is.)
+            const float foot = y + 480.0f * (1.0f - kPanelZone) * pixel;
+            if (view.top + view.side > foot) {
+                view.side = std::floor(foot - view.top);
+                view.left = width - margin - view.side;
+                view.scale = view.side / span;
+            }
+        }
     }
     if (fit && floor.extent() > 0) {
         view.x = floor.x + float(floor.width) * 0.5f / floor.density;
         view.z = floor.z + float(floor.height) * 0.5f / floor.density;
         const float reach = std::max({floor.extent() * 0.5f, std::abs(view.x - player_x), std::abs(view.z - player_z)});
-        view.scale = side * 0.45f / reach;
+        view.scale = view.side * 0.45f / reach;
     }
     return view;
 }

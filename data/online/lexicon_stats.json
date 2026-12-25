@@ -1,6 +1,6 @@
 {
   "format": "dw4-lexicon-stats/1",
-  "about": "The field \"kinds\" of POST /stats, one example for both sides (ctest lexicon, the server's tests). book: the account's lexicon in the game's profile; sent: what an earlier answer had confirmed; kinds: what the game sends then beside \"deltas\"; answer: the member of the server's answer that confirms it; stored: a new account's rows in player_stats after it, with totals that are high enough.",
+  "about": "The field \"kinds\" of POST /stats, one example for both sides (ctest lexicon, the server's tests). book: the account's lexicon in the game's profile; sent: what an earlier answer had confirmed; kinds: what the game sends then beside \"deltas\"; answer: the member of the server's answer that confirms it; stored: what the server keeps of it for a new account.",
   "book": {
     "lex.kills.01": 5, "lex.at.01.n": 2, "lex.first.01": 1766520000,
     "lex.kills.02": 12, "lex.crowned.02": 1, "lex.fell.02": 10, "lex.at.02.n": 3, "lex.first.02": 1766530000,

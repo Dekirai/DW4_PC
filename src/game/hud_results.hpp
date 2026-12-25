@@ -15,6 +15,7 @@
 #include "hud_insert.hpp"
 #include "hud_zones.hpp"
 #include "local_slots.hpp"
+#include "map_markers.hpp"
 #include "run_tracker.hpp"
 
 #include <array>
@@ -119,6 +120,9 @@ std::string_view results_note_text(const RunResult& result);
 // For both menus: "Normal - Kim, Lee", "Normal - alone"; why there are rows
 // without numbers ("" for none); and the page before the first result.
 std::string results_line_text(const RunResult& result);
+// The same cut to what `fits` lets through ("Normal - Kim, Maxi..."), for a
+// line that holds the time as well.
+std::string results_line_text(const RunResult& result, const std::function<bool(const std::string&)>& fits);
 std::string_view results_dash_text(const RunResult& result);
 inline constexpr const char* kNoResults = "No results yet. They come after a dungeon's boss and stay here until the program closes.";
 // A member's colour, as the HUD's own order has it (R, G, B; 0..1).
@@ -185,5 +189,8 @@ private:
     std::optional<engine::DrawItem> anchor_;
     bool previewed_ = false; // DW4_RESULTS_PREVIEW: offered since the control came
 };
+
+// The open panel's part of the original's 640 x 480 picture (the minimap makes room for it).
+std::optional<HudPart> results_part(const HudResults& results);
 
 } // namespace dw4::game

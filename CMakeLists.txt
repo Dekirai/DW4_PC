@@ -455,7 +455,8 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_hud_results_scene_tests PRIVATE dw4_engine)
   add_test(NAME hud_results_scene COMMAND dw4_hud_results_scene_tests "${DW4_TEST_DATA}")
   # What they read of the engine and the online session after a step (src/game/run_step.cpp), against the fake hub.
-  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/run_tracker.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
+    src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp)
   target_link_libraries(dw4_run_step_tests PRIVATE dw4_online)
   add_test(NAME run_step COMMAND dw4_run_step_tests)
   # The hits' own port event and the lexicon's look at the picture in a real stage (game data).
@@ -779,6 +780,11 @@ if(DW4_BUILD_APP)
       target_link_libraries(dw4_console_glyph_tests PRIVATE setupapi winusb)
     endif()
     add_test(NAME console_glyphs COMMAND dw4_console_glyph_tests)
+    # Whether a picture of the lower screen is a new one (Android draws and swaps it only then).
+    add_executable(dw4_draw_digest_tests tests/draw_digest_tests.cpp src/game/draw_digest.cpp)
+    target_include_directories(dw4_draw_digest_tests PRIVATE src/game)
+    target_link_libraries(dw4_draw_digest_tests PRIVATE imgui)
+    add_test(NAME draw_digest COMMAND dw4_draw_digest_tests)
     # Controller families: classification, binding spaces, prompt pictures,
     # the prompts in the game's text lines (laid out by the engine's
     # layout_text), settings migration (no device), and detection through

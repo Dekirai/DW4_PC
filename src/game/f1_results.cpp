@@ -75,10 +75,12 @@ void draw_results_list(HostView&, F1Actions& actions) {
         ImGui::PushID(int(result.serial));
         const bool open = ImGui::TreeNodeEx("##run", f1_tree_flags() | ImGuiTreeNodeFlags_SpanAvailWidth, "%s", result.title.c_str());
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", results_line_text(result).c_str());
-        const std::string time = results_time_text(result), start = run_start_text(result.start);
+        // (The time keeps its place at the right edge; long names give way.)
+        const std::string time = results_time_text(result), start = run_start_text(result.start), right = start.empty() ? time : start + "  " + time;
+        const float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(right.c_str()).x - ImGui::GetStyle().ItemSpacing.x;
+        ImGui::TextDisabled("%s", results_line_text(result, [&](const std::string& text) { return ImGui::CalcTextSize(text.c_str()).x <= room; }).c_str());
         ImGui::SameLine();
-        at_right_edge(start.empty() ? time : start + "  " + time);
+        at_right_edge(right);
         if (!start.empty()) {
             ImGui::TextDisabled("%s", start.c_str());
             ImGui::SameLine(0, ImGui::CalcTextSize("  ").x);

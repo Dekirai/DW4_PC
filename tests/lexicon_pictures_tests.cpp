@@ -491,13 +491,19 @@ void turning(Rig& r) {
         const auto s = shape_of(first);
         check(s.share > 0.03 && s.colours > 40, who + "the figure is there");
         double moved = 0;
+        auto pictures = r.pictures->turning().pictures;
         for (int moment = 0; moment < 16; ++moment) {
             // (Sixteen places of the turn, and of the idle motion.)
             r.pictures->large(kind, 150, 168);
             const auto start = Clock::now();
             r.pass(7.39 / 16 + 0.11);
             drawn.push_back(ms_since(start));
-            const auto image = image_of(*r.pictures->large(kind, 150, 168));
+            const auto now = *r.pictures->large(kind, 150, 168);
+            // (The lower screen draws again only when this says there is a new one.)
+            const auto told = r.pictures->turning();
+            check(told.id == now.texture && told.pictures > pictures, who + "a new picture that nobody hears of");
+            pictures = told.pictures;
+            const auto image = image_of(now);
             const auto at = shape_of(image);
             check(std::min({at.left, at.right, at.top, at.bottom}) >= 2, who + "cut at the edge at moment " + std::to_string(moment));
             moved = std::max(moved, difference(first, image));
