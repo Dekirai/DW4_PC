@@ -391,6 +391,20 @@ void gates(const std::filesystem::path& root) {
         check(h.lobby->gate() == Gate::open && h.lobby->newer_version(), "a newer version is known");
     }
     {
+        // What locks online play for this run (the machine, a test variable, a script's pad): a login, never a session.
+        LobbyConfig c;
+        c.refusal = "Online play is locked.";
+        Harness h(root / "locked", c);
+        h.lobby->open();
+        h.pass();
+        h.lobby->login("kim", "correct horse", false);
+        h.pass();
+        check(h.lobby->logged_in() && !h.lobby->can_play(), "logged in, Play locked");
+        h.lobby->play();
+        h.pass();
+        check(h.enters == 0 && !h.lobby->take_ready() && h.lobby->error() == c.refusal, "Play answers with the reason and sends nothing");
+    }
+    {
         Harness h(root / "g4");
         h.status = R"({"maintenance":true,"motd":"Back at 18:00.","client":{}})";
         h.lobby->open();
