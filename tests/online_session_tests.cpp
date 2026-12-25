@@ -939,6 +939,7 @@ bool has_notice(std::vector<std::string> notices, const std::string& part);
 // the joiner restores its own load snapshot and plays the stage as NEW.
 void target_moves_on() {
     World world;
+    world.hub.kuzuhamon_members = {2};
     world.hub.co_arrival_hold = 0.5;
     world.hub.suggested_delay = 4;
     auto& a = world.add("kim", 1);
@@ -955,6 +956,7 @@ void target_moves_on() {
     const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
     const dw4::engine::GuestLevel level{33, 30, dw4::engine::GuestLevel::no_slot, 1};
     check(b.engine.guest_level_.none(), "a JOIN names no level cap: B's own load has none");
+    check(b.engine.kuzuhamon() == 1, "the solo fallback remaps the joining member's form grant to slot zero");
     world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
         if (member != 2) return;
         ok.bonus = rates;
@@ -973,7 +975,8 @@ void target_moves_on() {
     check(b.engine.guest_level_ == level, "and its level cap");
     world.run(2);
     fake::Engine uploaded;
-    check(uploaded.restore(world.hub.instances[b.session->inst()].snapshot), "B uploaded the fallback as its instance's snapshot");
+    check(uploaded.restore(world.hub.instances[b.session->inst()].snapshot, nullptr, 1) && uploaded.kuzuhamon() == 1,
+          "the fallback upload carries B's form under its own relay grant");
     check(uploaded.bonus_ == rates && uploaded.guest_level_ == level, "with the rates and the level cap in it");
     bool notice = false;
     for (const auto& n : b.session->take_notices()) notice |= n.find("on your own") != std::string::npos;
@@ -1430,6 +1433,7 @@ void leave_with_open_prompt() {
 // observer for good and was lag-removed).
 void resync_back_to_member() {
     World world;
+    world.hub.kuzuhamon_members = {2};
     world.hub.co_arrival_hold = 3.0;
     world.hub.suggested_delay = 6;
     auto& a = world.add("kim", 1);
@@ -1437,6 +1441,7 @@ void resync_back_to_member() {
     co_arrive(world, a, b);
     world.run(10);
     check(world.hub.netfp_mismatches == 0, "equal before");
+    check(a.engine.kuzuhamon() == 2 && b.engine.kuzuhamon() == 2, "the co-arrival grants only its own slot");
     b.engine.state_ ^= 0x55; // a desync on B's machine
     world.run(2);
     check(world.hub.netfp_mismatches > 0, "the fingerprints differ");
@@ -1444,6 +1449,7 @@ void resync_back_to_member() {
     world.hub.resync(2, world.now);
     check(world.run_until(10, [&] { return b.engine.restores > restores && b.session->mode() == Mode::sealed; }), "B caught up and is a member again");
     check(world.hub.resync_ready == 1, "B told the relay (READY)");
+    check(a.engine.kuzuhamon() == 2 && b.engine.kuzuhamon() == 2, "a resync retains the relay's visit-start grant");
     world.run(1);
     const auto mismatches = world.hub.netfp_mismatches;
     const auto compared = world.hub.netfp_compared;
@@ -3210,6 +3216,85 @@ void fallback_in_world() {
         const auto notices = b.session->take_notices();
         check(has_notice(notices, "The server did not answer; you continue on your own.") && has_notice(notices, "Back on your own story."),
               "B is told");
+    }
+}
+
+// The initial GET, a conflict reload and a restarted relay's WELCOME
+// must never leave a character playing under a different grant.
+void form_grant_changes() {
+    for (const bool granted : {false, true}) {
+        const auto requires_login = [](const Session& session) {
+            return session.closed() && session.replaced() && !session.connected() &&
+                   session.close_reason().find("Sign in again") != std::string::npos;
+        };
+        {
+            World world;
+            if (!granted) world.hub.kuzuhamon_members.insert(1);
+            auto& a = world.add("kim", 1);
+            check(a.session->check_kuzuhamon_grant(granted), "the GET precedes WELCOME");
+            check(world.run_until(2, [&] { return requires_login(*a.session); }) && a.engine.kuzuhamon() == 0,
+                  "a mismatching WELCOME closes without granting the form or uploading");
+        }
+        {
+            World world;
+            if (granted) world.hub.kuzuhamon_members.insert(1);
+            auto& a = world.add("kim", 1);
+            check(world.run_until(2, [&] { return a.session->mode() == Mode::solo; }), "WELCOME arrived");
+            check(a.session->check_kuzuhamon_grant(granted), "a matching reload keeps the game running");
+            check(!a.session->check_kuzuhamon_grant(!granted) && requires_login(*a.session),
+                  "a changed grant on a 409 reload ends this session");
+        }
+        {
+            World world;
+            if (granted) world.hub.kuzuhamon_members.insert(1);
+            auto& a = world.add("kim", 1);
+            check(a.session->check_kuzuhamon_grant(granted) &&
+                      world.run_until(2, [&] { return a.session->mode() == Mode::solo; }),
+                  "matching grants at login");
+            world.hub.drop(1);
+            check(world.run_until(2, [&] { return a.session->wants_transport(); }), "the relay disconnected");
+            if (granted) world.hub.kuzuhamon_members.clear();
+            else world.hub.kuzuhamon_members.insert(1);
+            a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+            check(world.run_until(2, [&] { return requires_login(*a.session); }) && a.engine.kuzuhamon() == int(granted),
+                  "a changed reconnect grant closes before modifying the old engine");
+        }
+    }
+}
+
+// A granted character arrives after the visit started. A third player sees
+// the resulting permissions by replaying the JOIN or restoring a checkpoint.
+void form_grants() {
+    for (const bool checkpoints : {false, true}) {
+        World world;
+        world.hub.co_arrival_hold = 0.3;
+        world.hub.suggested_delay = 6;
+        world.hub.checkpoints = checkpoints;
+        world.hub.kuzuhamon_members = {1, 2};
+        auto enter = [&](const char* name, unsigned member) -> fake::Client& {
+            auto& c = world.add(name, member);
+            c.engine.tick_states = checkpoints;
+            c.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+            return c;
+        };
+        auto& a = enter("kim", 1);
+        check(world.run_until(2, [&] { return a.session->mode() == Mode::solo; }) && a.engine.kuzuhamon() == 1,
+              "WELCOME grants the character permission in the title");
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }),
+              "the granted host enters a solo field");
+        world.run(3);
+        auto& b = enter("lee", 2);
+        check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }),
+              "the second granted member joins");
+        world.run(2);
+        check(a.engine.kuzuhamon() == 3 && b.engine.kuzuhamon() == 3, "the stamped JOIN adds the guest's permission");
+        world.hub.checkpoint_joins = checkpoints;
+        auto& c = enter("max", 3);
+        check(world.run_until(20, [&] { return c.session->mode() == Mode::sealed; }), "the ordinary third member joins");
+        world.run(3);
+        check((c.engine.tick_state_applies > 0) == checkpoints && c.engine.kuzuhamon() == 3 && b.engine.kuzuhamon() == 3 &&
+              a.engine.kuzuhamon() == 3 && c.engine.equip_any() == 0, "replay and checkpoint restore only the first two grants");
+        check(world.hub.netfp_compared > 0 && world.hub.netfp_mismatches == 0, "the three members agree after the late JOIN");
     }
 }
 
@@ -6244,6 +6329,8 @@ int main(int argc, char** argv) {
         fallback_in_world();
         std::cout << "level sync: the order's tick, its way through own loads, the texts\n";
         level_cap_event();
+        form_grant_changes();
+        form_grants();
         level_cap_alone();
         level_cap_texts();
         std::cout << "world: a kept leave, the host away, the end\n";

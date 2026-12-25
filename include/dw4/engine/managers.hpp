@@ -7,6 +7,7 @@
 #include "dw4/disc_timing.hpp"
 #include "dw4/engine/collision.hpp"
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/random.hpp"
 #include "dw4/motion.hpp"
 #include "dw4/sfp.hpp"
@@ -2654,21 +2655,21 @@ public:
         // events compare this one, so a change of the cap tells none.
         std::vector<int> real_wazalist;
         std::map<int, std::uint8_t> base_isuse; // BASE_ISUSE: species reached by this player
-        // BASE_LEVEL / BASE_EXP / BASE_SKILL / BASE_UPCNT: what each of the 16
+        // BASE_LEVEL / BASE_EXP / BASE_SKILL / BASE_UPCNT: what each of the
         // species keeps (8036DF70 stores the current species, 8036DBA8 loads
         // one on a change; 8036EB0C starts levels and skills at 1).
-        std::array<int, 16> base_level = [] {
-            std::array<int, 16> levels{};
+        std::array<int, extra_forms::count> base_level = [] {
+            std::array<int, extra_forms::count> levels{};
             levels.fill(1);
             return levels;
         }();
-        std::array<int, 16> base_exp{};
-        std::array<std::array<int, 9>, 16> base_skill = [] {
-            std::array<std::array<int, 9>, 16> skills{};
+        std::array<int, extra_forms::count> base_exp{};
+        std::array<std::array<int, 9>, extra_forms::count> base_skill = [] {
+            std::array<std::array<int, 9>, extra_forms::count> skills{};
             for (auto& row : skills) row.fill(1);
             return skills;
         }();
-        std::array<std::array<int, 11>, 16> base_upcnt{};
+        std::array<std::array<int, 11>, extra_forms::count> base_upcnt{};
         std::map<int, std::uint8_t> cards;      // CARDLIST (kept in player 1's RAM)
         // BASE_FLAG / BASE_FLAGFOLDER / BASE_COUNTER of this player's record.
         // Player 1's are the common FLAG / FLAGFOLDER / COUNTER (Engine::flags(),

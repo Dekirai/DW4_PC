@@ -403,6 +403,9 @@ public:
     // connection was lost (false, closed() tells), or `timeout` seconds passed
     // (false). Frames after the answer wait for the next poll.
     bool await_hello(double timeout);
+    // The character GET and every relay WELCOME must agree for the entire
+    // session. Changing forms requires a fresh character load.
+    bool check_kuzuhamon_grant(bool granted);
     std::uint32_t member_id() const { return member_id_; }
     int own_slot() const { return slot_; }
     std::uint8_t present() const { return present_; }
@@ -1004,6 +1007,10 @@ private:
 
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
+    std::optional<bool> expected_kuzuhamon_;
+    // This member's last relay grant. The fallback is always its solo load
+    // in slot zero, even when its destination assigned a different slot.
+    bool own_kuzuhamon_ = false;
     std::string fallback_stage_; // the stage fallback_ was taken in (a traveller's is not the joined one)
     std::optional<wire::StateData> stashed_state_;
     std::optional<wire::BarrierOk> stashed_ok_; // the join ended (NEW) during the own load step

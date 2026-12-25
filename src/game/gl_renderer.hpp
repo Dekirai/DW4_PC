@@ -415,6 +415,8 @@ private:
     unsigned sharpen_program_{}, sharpen_texture_{};
     int sharpen_width_{}, sharpen_height_{};
     unsigned white_texture_{};
+    std::unordered_map<const engine::FormImage*, unsigned> form_textures_;
+    unsigned form_texture(const engine::FormImage& image);
     const engine::ShadowFrame* shadow_{};
     unsigned movie_program_{}, movie_vao_{};
     std::array<unsigned, 3> movie_textures_{};       // a ring: the pictures' uploads (draw_movie)

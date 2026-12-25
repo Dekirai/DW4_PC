@@ -2441,7 +2441,7 @@ struct BoxWindow : Window {
     // The first page: the price, the box's number, the level it goes by, what is in it.
     void summary(Engine& engine, const GameSystem::PlayerSlot& p) {
         const auto& o = kLootOdds;
-        const int level = loot_level(p);
+        const int level = loot_level(p, engine.extra_forms_enabled(player));
         std::array<std::pair<std::string, std::string>, 12> rows{};
         rows[0] = {"Price", grouped(kLootBoxPrice)};
         rows[1] = {"Box No.", grouped(long(p.boxes_opened) + 1)};
@@ -2461,7 +2461,7 @@ struct BoxWindow : Window {
     // The odds pages: what is in it, how good it is, and the grades for this character.
     void odds(Engine& engine, const GameSystem::PlayerSlot& p, bool first) {
         const auto& o = kLootOdds;
-        const int level = loot_level(p);
+        const int level = loot_level(p, engine.extra_forms_enabled(player));
         std::array<std::pair<std::string, std::string>, 12> rows{};
         std::string title;
         auto grade_rows = [&](std::size_t at, const std::string& name, LootCategory c, int kind, bool merge_good) {
@@ -2909,7 +2909,7 @@ struct ShopSelect02 : Select {
             for (std::size_t i = 0; sys && db && i < players.size() && i < 4; ++i) {
                 const auto& p = sys->players[std::size_t(std::clamp(players[i], 0, 3))];
                 if (!p.name.empty()) text(engine, "TALKFONT01", talk[i], p.name, "LEFT");
-                text(engine, "TALKFONT04", talk[i], db->text("shinka", p.stats.species, "NAME"), "LEFT");
+                text(engine, "TALKFONT04", talk[i], form_name(*db, p.stats.species), "LEFT");
             }
             count = int(players.size());
         } else if (mode >= 1 && mode <= 4) {
@@ -2973,10 +2973,9 @@ struct ShopEvolve : Window {
         auto* db = engine.get<DatabaseManager>();
         if (!sys || !db) return;
         const auto& p = sys->players[std::size_t(std::clamp(player, 0, 3))];
-        for (int i = 0; i < 16; ++i) {
-            const auto found = p.base_isuse.find(i);
-            if (found == p.base_isuse.end() || !found->second) continue;
-            Form form{i, p.base_level[std::size_t(i)], db->text("shinka", i, "NAME"), {}};
+        for (int i = 0; i < extra_forms::count; ++i) {
+            if (!playable_forms::reached(engine, player, p, i)) continue;
+            Form form{i, p.base_level[std::size_t(i)], form_name(*db, i), {}};
             const auto stats = sys->form_stats(engine, player, i);
             for (std::size_t k = 0; k < 7; ++k) form.values[k] = stats[k];
             for (std::size_t k = 0; k < 9; ++k) form.values[7 + k] = p.base_skill[std::size_t(i)][k];
@@ -2984,11 +2983,7 @@ struct ShopEvolve : Window {
             else forms.push_back(form);
         }
     }
-    int page_count() const {
-        const int size = int(forms.size());
-        if (!size) return 2;
-        return page == 1 ? size - 8 : std::min(size, 8);
-    }
+    int page_count() const { return form_lines(forms.size(), page); }
     const Form* form(int at) const { return at >= 0 && at < int(forms.size()) ? &forms[std::size_t(at)] : nullptr; }
     // 8039C4DC
     void fill(Engine& engine, bool names, bool description) {
@@ -3012,7 +3007,7 @@ struct ShopEvolve : Window {
             if (const auto* f = form(8 * page + selection)) {
                 for (std::size_t k = 0; k < 16; ++k) textset(engine, "STWINFONT22", kFormLines[k][1], std::to_string(f->values[k]));
                 if (auto* db = engine.get<DatabaseManager>())
-                    textset(engine, "STWINFONT29", "font000", db->text("shinka", f->species, "EXPLANATION"));
+                    textset(engine, "STWINFONT29", "font000", form_description(*db, f->species));
                 switch_line(engine, "STWINFONT29", "font000", true);
             }
         }
@@ -3022,7 +3017,7 @@ struct ShopEvolve : Window {
     void evolve(Engine& engine, int species) {
         auto* sys = engine.get<GameSystem>();
         auto* p = player_slot(engine);
-        if (!sys || !p) return;
+        if (!sys || !p || !playable_forms::reached(engine, player, *p, species)) return;
         const int before = p->stats.species;
         sys->store_species(player);
         sys->load_species(engine, player, species);
@@ -3058,7 +3053,7 @@ struct ShopEvolve : Window {
             }
             if (model_in(engine, "i_messwn", 0, "SQ_STOPEN")) return;
             build(engine);
-            pages = forms.size() <= 8 ? 1 : 2;
+            pages = form_pages(forms.size());
             page = line = 0;
             if (pages <= 1) {
                 open_model(engine, "j_shwin", 0, "SQ_SINKAOFFOPEN", "SQ_CLOSE");
@@ -3170,7 +3165,7 @@ struct ShopEvolve : Window {
                 text_script(engine, "txt_shop.lua", 1260);
                 if (const auto* f = form(line + 8 * page)) {
                     if (auto* db = engine.get<DatabaseManager>())
-                        textset(engine, "STWINFONT29", "font000", db->text("shinka", f->species, "EXPLANATION"));
+                        textset(engine, "STWINFONT29", "font000", form_description(*db, f->species));
                     switch_line(engine, "STWINFONT29", "font000", true);
                     evolve(engine, f->species);
                 }

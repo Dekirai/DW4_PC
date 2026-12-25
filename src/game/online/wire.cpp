@@ -380,7 +380,8 @@ void write_tick(Writer& w, const TickBody& tick) {
         switch (e.kind) {
         case EventKind::join:
             if (!valid_spawn(e.spawn)) throw WireError("JOIN spawn out of range");
-            p.u8(std::uint8_t(e.slot | (e.equip_any ? 0x80 : 0)));
+            if (e.slot > 3) throw WireError("JOIN slot above 3");
+            p.u8(std::uint8_t(e.slot | (e.equip_any ? 0x80 : 0) | (e.kuzuhamon ? 0x40 : 0)));
             p.u8(e.point);
             p.u8(e.spawn);
             p.raw(e.carry);
@@ -447,7 +448,8 @@ TickBody read_tick(Reader& r) {
         case EventKind::join:
             e.slot = p.u8();
             e.equip_any = (e.slot & 0x80) != 0;
-            e.slot &= 0x7f;
+            e.kuzuhamon = (e.slot & 0x40) != 0;
+            e.slot &= 0x3f;
             e.point = p.u8();
             e.spawn = p.u8();
             if (!valid_spawn(e.spawn)) throw WireError("JOIN spawn out of range");
@@ -1267,6 +1269,9 @@ JoinReq decode_join_req(std::span<const std::uint8_t> b) {
 }
 
 std::vector<std::uint8_t> encode(const BarrierOk& m) {
+    check_mask(m.equip_any);
+    check_mask(m.kuzuhamon);
+    if (m.own_slot > 3 || std::uint8_t(m.mode) > 2) throw WireError("bad barrier seat or mode");
     Writer w;
     w.u32(m.inst);
     w.u32(m.visit);
@@ -1277,7 +1282,7 @@ std::vector<std::uint8_t> encode(const BarrierOk& m) {
     w.u8(m.point);
     w.u8(std::uint8_t(m.own_slot | (m.equip_any << 4)));
     for (const auto s : m.slot_map) w.i8(s);
-    w.u8(std::uint8_t(m.mode));
+    w.u8(std::uint8_t(std::uint8_t(m.mode) | (m.kuzuhamon << 4)));
     w.u8(m.delay);
     if (m.co_arrivals.size() > 4) throw WireError("more than four co-arrivals");
     w.u8(std::uint8_t(m.co_arrivals.size()));
@@ -1332,7 +1337,9 @@ BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
         s = r.i8();
         if (s < -1 || s > 3) throw WireError("slot map out of range");
     }
-    m.mode = Mode(r.u8());
+    const auto visit = r.u8();
+    m.kuzuhamon = visit >> 4;
+    m.mode = Mode(visit & 0x0f);
     if (std::uint8_t(m.mode) > 2) throw WireError("unknown instance mode");
     m.delay = r.u8();
     const int n = r.u8();
@@ -1403,9 +1410,12 @@ BarrierWait decode_barrier_wait(std::span<const std::uint8_t> b) {
 }
 
 std::vector<std::uint8_t> encode_state_body(const StateData& m) {
+    check_mask(m.kuzuhamon);
+    check_mask(m.checkpoint_kuzuhamon);
+    if (m.slot > 3) throw WireError("state slot above 3");
     Writer w;
     w.u8(std::uint8_t(m.purpose));
-    w.u8(m.slot);
+    w.u8(std::uint8_t(m.slot | (m.kuzuhamon << 4)));
     w.u8(m.checkpoint ? 2 : 0); // codec: raw tick records (2: with a checkpoint)
     w.blob(m.snapshot);
     if (m.forks.size() > 255) throw WireError("too many forks");
@@ -1421,7 +1431,8 @@ std::vector<std::uint8_t> encode_state_body(const StateData& m) {
         for (const auto& t : m.load_ticks) write_tick(w, t);
         w.u32(m.checkpoint_tick);
         w.u64(m.checkpoint_hash);
-        w.u8(m.checkpoint_flags);
+        if (m.checkpoint_flags & 0xf0) throw WireError("checkpoint flags above bit 3");
+        w.u8(std::uint8_t(m.checkpoint_flags | (m.checkpoint_kuzuhamon << 4)));
         w.blob(*m.checkpoint);
     }
     w.u32(m.first);
@@ -1435,7 +1446,9 @@ StateData decode_state_body(std::span<const std::uint8_t> b) {
     const auto purpose = r.u8();
     if (purpose < 1 || purpose > 4) throw WireError("unknown state purpose");
     m.purpose = StatePurpose(purpose);
-    m.slot = r.u8();
+    const auto seat = r.u8();
+    m.kuzuhamon = seat >> 4;
+    m.slot = seat & 0x0f;
     if (m.slot > 3) throw WireError("state slot above 3");
     const auto codec = r.u8();
     if (codec != 0 && codec != 2) throw WireError("unknown state codec");
@@ -1458,7 +1471,9 @@ StateData decode_state_body(std::span<const std::uint8_t> b) {
         for (std::uint32_t i = 0; i < load; ++i) m.load_ticks.push_back(read_tick(r));
         m.checkpoint_tick = r.u32();
         m.checkpoint_hash = r.u64();
-        m.checkpoint_flags = r.u8();
+        const auto flags = r.u8();
+        m.checkpoint_kuzuhamon = flags >> 4;
+        m.checkpoint_flags = flags & 0x0f;
         m.checkpoint = r.blob(8u << 20);
     }
     m.first = r.u32();

@@ -13,6 +13,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_membership.hpp"
+#include "dw4/engine/save_menu.hpp"
 #include "dw4/save_data.hpp"
 
 #include <algorithm>
@@ -58,6 +59,91 @@ void without_a_cap() {
     p.max_mp = 900;
     const auto own = sys.real_player(1);
     check(own.hp == 20000 && own.max_hp == 54071 && own.mp == 7 && own.max_mp == 900 && own.stats.level == 300, "the slot as it is");
+}
+
+// Exercise the actual save room, including a direct load before the stage
+// database exists. The original form and its new neighbor share an actor.
+void offline_form() {
+    Engine engine{dw4::MountedResources{}};
+    auto& sys = *engine.get<GameSystem>();
+    auto& p = sys.players[1];
+    p.joined = p.stats.ready = true;
+    p.unique = 42;
+    p.base_isuse[0] = 1;
+    p.stats.level = 8;
+    p.stats.exp = GameSystem::level_start_exp(8);
+    p.stats.skill[1] = 25;
+    p.upcnt[7] = 10;
+    constexpr int form = extra_forms::kuzuhamon;
+    const auto normal = sys.make_record(engine, 1);
+    check(!normal.extra, "an ordinary character has no extension");
+    engine.set_extra_forms_enabled(true);
+    check(!sys.make_record(engine, 1).extra, "installing the pack does not change legacy boxes");
+    p.base_isuse[form] = 1; // previously granted private test character
+    sys.load_species(engine, 1, form);
+    p.stats.level = 12;
+    p.stats.exp = GameSystem::level_start_exp(12) + 35;
+    p.stats.skill[1] = 45;
+    p.upcnt[7] = 26;
+    const auto current = sys.make_record(engine, 1);
+    check(current.extra && current.extra->active && current.extra->level == 12 && current.base_level[0] == 8,
+          "the extra and original levels are separate");
+
+    SaveCommon room;
+    room.records[1] = current;
+    check(room.write(engine, 1, 0, 3, 3) == 0, "write the last save box");
+    room.io.buffer[4500] = 0xfe; // unrelated padding on a foreign card
+    room.players[1].detail2 = 1;
+    room.io.result = 2;
+    room.io.done = true;
+    check(room.read(engine, 1, 0, 3) == 1, "read the save room's box buffers");
+    const auto& saved = room.players[1].card->records[3];
+    check(saved.extra == current.extra, "the menu keeps the complete extension");
+    p = GameSystem::PlayerSlot{};
+    p.joined = true;
+    sys.apply_record(engine, 1, saved, false);
+    check(p.stats.species == form && p.digimon == extra_forms::actor && p.stats.level == 12 && p.stats.exp == current.extra->exp &&
+              p.stats.skill[1] == 45 && p.upcnt[7] == 26 && p.hp == current.hp && p.mp == current.mp,
+          "the active extra form loads without the database");
+    sys.load_species(engine, 1, 0);
+    check(p.stats.level == 8 && p.stats.skill[1] == 25 && p.upcnt[7] == 10, "the shared actor's original progress is intact");
+    const auto back = sys.make_record(engine, 1);
+    check(back.extra && !back.extra->active && back.extra->exp == current.extra->exp && back.extra->upcnt[7] == 26,
+          "changing back retains extra progress");
+    sys.apply_record(engine, 1, back, false);
+    check(p.stats.species == -1 && p.base_level[form] == 12 && p.base_isuse[form] == 1,
+          "an original form still waits for the database and keeps the extra row");
+
+    StageSnapshot stage;
+    stage.system = std::make_shared<GameSystem>(sys);
+    stage.extra_forms_enabled = true;
+    const auto bytes = encode_snapshot(stage);
+    const auto loaded = decode_snapshot(bytes);
+    const auto& slot = static_cast<const GameSystem*>(loaded.system.get())->players[1];
+    check(loaded.extra_forms_enabled && slot.base_exp[form] == current.extra->exp && slot.base_skill[form][1] == 45 &&
+              slot.base_upcnt[form][7] == 26 && encode_snapshot(loaded) == bytes, "the extra row survives a save state");
+
+    auto refused = [](auto action) {
+        try { action(); } catch (const std::runtime_error&) { return true; }
+        return false;
+    };
+    PlayerCarry carry;
+    carry.slot = slot;
+    check(decode_carry(encode_carry(carry)).slot.base_level[form] == 12, "an extended carry preserves dormant progression");
+    stage.online.enabled = true;
+    check(refused([&] { (void)encode_snapshot(stage); }), "online snapshots refuse an offline extension");
+    engine.set_extra_forms_enabled(false);
+    check(refused([&] { engine.restore(loaded); }), "the snapshot requires the matching pack");
+    sys.apply_record(engine, 1, normal, false);
+    sys.apply_record(engine, 1, saved, false);
+    check(p.stats.species == -1 && !p.base_isuse.contains(form) && p.base_level[form] == 1,
+          "a disabled pack cannot replace the original character");
+    room.records[1] = normal;
+    room.players[1].detail2 = 0;
+    check(room.write(engine, 1, 0, 3, 3) == 2, "cannot overwrite the locked box without the pack");
+    check(room.write(engine, 1, 0, 1, 3) == 0, "other boxes remain writable");
+    const auto other = dw4::save::decode_box(std::span(room.io.buffer).subspan(3 * dw4::save::kRecordStride));
+    check(other && other->extra == saved.extra && room.io.buffer[4500] == 0xfe, "a neighboring save keeps the locked box and padding");
 }
 
 void with_a_cap() {
@@ -685,6 +771,7 @@ void load_and_save_again(Engine& engine, const std::vector<Kept>& kept) {
 int main(int argc, char** argv) {
     try {
         without_a_cap();
+        offline_form();
         with_a_cap();
         std::filesystem::path data = argc > 1 && argv[1][0] ? argv[1] : "";
         if (data.empty())

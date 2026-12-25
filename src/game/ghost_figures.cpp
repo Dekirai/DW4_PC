@@ -3,6 +3,7 @@
 #include "overhead_labels.hpp"
 #include "presence_data.hpp"
 
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/igb_document.hpp"
@@ -139,9 +140,16 @@ struct GhostFigures::Figure {
     bool started{};
     ActorPose pose;
     std::vector<Mat4> locals;
+    ExtraFormView::GhostPlayback extra;
 };
 
 namespace {
+// A model package is consumed once from the loader. The extra form
+// shares the driver's nodes, never its identity or playback cursor.
+int driver(int species) {
+    return species == engine::extra_forms::kuzuhamon ? engine::extra_forms::actor_source : species;
+}
+
 std::string package(const std::string& name) { return "_common/" + name + ".igb"; }
 
 // A weapon package name (the weapon table's MODEL column: w_sword01,
@@ -192,14 +200,12 @@ std::string sequence_clip(const ObjectView& control, const ObjectView& action, s
 }
 } // namespace
 
+GhostFigures::GhostFigures(ExtraFormView::GhostPlayback extra) : extra_(std::move(extra)) {
 #ifdef DW4_GHOST_PROBE
-GhostFigures::GhostFigures() {
     if (const char* max = std::getenv("DW4_PROBE_GHOSTS_MAX")) probe_max_ = std::size_t(std::clamp(std::atoi(max), 1, 64));
     if (const char* full = std::getenv("DW4_PROBE_GHOSTS_FULL")) probe_full_ = std::size_t(std::clamp(std::atoi(full), 0, 64));
-}
-#else
-GhostFigures::GhostFigures() = default;
 #endif
+}
 
 GhostFigures::~GhostFigures() {
     {
@@ -260,6 +266,7 @@ void GhostFigures::worker() {
 
 void GhostFigures::preload(int species, const std::string& weapon) {
     // (Every frame for every member: nothing is built for a known one.)
+    species = driver(species);
     if (species >= 0 && species < 256) {
         const auto index = std::size_t(species);
         if (forms_requested_.size() <= index) forms_requested_.resize(index + 1);
@@ -305,7 +312,7 @@ int GhostFigures::shown() const {
     // still loading while its old figure fades out stays counted.
     std::vector<std::uint64_t> keys;
     for (const auto& f : figures_) {
-        const auto it = models_.find(f->species);
+        const auto it = models_.find(driver(f->species));
         const bool loaded = it != models_.end() && it->second && it->second->root;
         if (!(f->alpha > 0.0 || (!f->leaving && loaded))) continue;
         if (std::find(keys.begin(), keys.end(), f->key) == keys.end()) keys.push_back(f->key);
@@ -327,6 +334,7 @@ std::size_t GhostFigures::loaded_forms() const {
 }
 
 GhostFigures::Model* GhostFigures::model(int species) {
+    species = driver(species);
     if (auto found = models_.find(species); found != models_.end()) return found->second.get();
     const auto* form = form_by_species(species);
     if (!form) return nullptr;
@@ -457,6 +465,7 @@ void GhostFigures::update(std::vector<GhostTarget> targets, std::optional<Vec3f>
             figure->key = t.key;
             figure->segment = t.segment;
             figure->species = t.species;
+            if (t.species == engine::extra_forms::kuzuhamon) figure->extra = extra_;
             figure->born = now;
             figures_.push_back(std::move(figure));
             it = figures_.end() - 1;
@@ -605,10 +614,18 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         context.actor_pose = [&f](const Node&, bool) -> const ActorPose* { return &f.pose; };
         m->root->runtime_matrix = world;
         engine::traverse(m->root, context, Mat4{}, base, time);
+        if (f.extra) {
+            const auto frame = std::uint64_t(std::max(0.0, now - f.born) * 60.0);
+            f.extra(m->root, f.motion.clip, f.weapon, frame, out);
+        }
         // The shadow proxy, as the stage's beCopyModelCtrl2 "Kage" copies cast
         // the players' (into the light's map; a fading figure casts while it
         // is mostly there).
-        if (shadow && shadow->active && m->shadow && f.alpha >= 0.5) {
+        if (shadow && shadow->active && f.alpha >= 0.5 && f.extra) {
+            // The replacement has no separate Kage proxy. The casters
+            // share its exact skin, hand transforms and pre-fade geometry.
+            shadow->casters.insert(shadow->casters.end(), out.begin(), out.end());
+        } else if (shadow && shadow->active && m->shadow && f.alpha >= 0.5) {
             TraversalContext caster = context;
             caster.output = &shadow->casters;
             caster.modelview_base = shadow->light_view;
@@ -643,6 +660,9 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
             auto modulate = item.state.modulate.value_or(engine::Vec4f{1, 1, 1, 1});
             modulate.w *= alpha;
             item.state.modulate = modulate;
+            // The shader tests alpha after modulation. Preserve the same
+            // cutout as the depth pass even at the start of the fade.
+            if (item.state.form_image && item.state.alpha_test) item.state.alpha_ref *= alpha;
             if (!item.state.blend_enabled) {
                 item.state.blend_enabled = true;
                 item.state.blend_src = 4; // SRC_ALPHA
@@ -662,7 +682,7 @@ std::vector<std::string> GhostFigures::describe() const {
     std::vector<std::string> lines;
     for (const auto& f : figures_) {
         char line[256];
-        const auto it = models_.find(f->species);
+        const auto it = models_.find(driver(f->species));
         const bool ready = it != models_.end() && it->second && it->second->root;
         std::snprintf(line, sizeof line, "member=%llu form=%d%s segment=%u at=(%.1f, %.1f, %.1f) yaw=%.2f clip=%s speed=%.1f alpha=%.2f camera=%.2f%s%s",
                       static_cast<unsigned long long>(f->key), f->species, ready ? "" : " (loading)", f->segment, f->position.x, f->position.y,

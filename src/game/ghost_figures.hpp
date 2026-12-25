@@ -28,6 +28,7 @@
 // it is ready (it fades in then). A weapon name from the network is only
 // loaded as a weapon package (w_*), and at most kMaxWeapons of them are
 // kept: the one asked for longest ago goes for a new one.
+#include "extra_form_view.hpp"
 #include "dw4/engine/actor.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/resources.hpp"
@@ -51,7 +52,7 @@ struct GhostTarget {
     std::uint32_t segment{};     // changes at a jump: the figure fades over instead of gliding
     engine::Vec3f position{};
     float yaw{};                 // the model's Z axis is (sin yaw, 0, cos yaw)
-    int species{};               // the form (presence_data forms(), 0..15); another: no figure
+    int species{};               // the form (presence_data form_by_species); another: no figure
     std::string clip;            // the motion clip the member plays ("": from `speed`)
     bool loop = true;            // the clip loops (else it holds its last picture)
     float speed{};               // units per second
@@ -88,7 +89,7 @@ public:
     static constexpr float kWalkSpeed = 15.0f;        // units per second: above it a figure without a clip runs
     static constexpr float kMotionBlendFrames = 8.0f; // MOTIONSET's blend of the players' wait / run actions
 
-    GhostFigures();
+    explicit GhostFigures(ExtraFormView::GhostPlayback extra = {});
     ~GhostFigures();
     GhostFigures(const GhostFigures&) = delete;
     GhostFigures& operator=(const GhostFigures&) = delete;
@@ -172,6 +173,7 @@ private:
     Weapon* weapon(const std::string& name, const Model& model);
     void pose(Figure& figure, Model& model, double now);
 
+    ExtraFormView::GhostPlayback extra_; // fresh cursor copied once per extra figure
     std::map<int, std::unique_ptr<Model>> models_;
     std::vector<bool> forms_requested_;
     std::map<std::string, WeaponPackage, std::less<>> weapons_; // by weapon package name

@@ -82,9 +82,11 @@ public:
     // and guest_level): part of the load snapshot and, unless neutral, of the
     // net fingerprint, as in the engine; an absent slot has no equip_any bit.
     std::uint8_t equip_any_ = 0;
+    std::uint8_t kuzuhamon_ = 0;
     dw4::engine::BonusRates bonus_;
     dw4::engine::GuestLevel guest_level_;
     std::uint8_t equip_any() const { return std::uint8_t(equip_any_ & present_); }
+    std::uint8_t kuzuhamon() const { return std::uint8_t(kuzuhamon_ & present_); }
 
     // Whose character stands in each slot (0: the test named none): a barrier
     // moves them by its slot map, a co-arrival's or a joiner's carry brings
@@ -117,7 +119,7 @@ public:
         wr.u64(state_);
         wr.u64(frame_);
         wr.u8(present_);
-        wr.u8(equip_any());
+        wr.u8(std::uint8_t(equip_any() | (kuzuhamon() << 4)));
         write_rates(wr);
         wr.u16(guest_level_.cap);
         wr.u16(guest_level_.grade);
@@ -133,7 +135,9 @@ public:
         state_ = r.u64();
         frame_ = r.u64();
         present_ = r.u8();
-        equip_any_ = r.u8();
+        const auto permissions = r.u8();
+        equip_any_ = permissions & 15;
+        kuzuhamon_ = permissions >> 4;
         for (auto* rate : {&bonus_.exp, &bonus_.bits, &bonus_.drop, &bonus_.xdata, &bonus_.mods}) *rate = r.u16();
         for (auto& chance : bonus_.color) chance = r.u16();
         for (auto* value : {&bonus_.mods_min, &bonus_.party, &bonus_.boss, &bonus_.flags}) *value = r.u8();
@@ -183,6 +187,7 @@ public:
     std::uint64_t net_fingerprint() override {
         std::uint64_t h = mix(mix(mix(state_, frame_), present_), std::hash<std::string>{}(stage_));
         if (equip_any()) h = mix(h, equip_any());
+        if (kuzuhamon()) h = mix(h, 0x4000 + kuzuhamon());
         if (bonus_ != dw4::engine::BonusRates{}) {
             w::Writer wr;
             write_rates(wr);
@@ -312,11 +317,12 @@ public:
     int lost_traversals = 0;
     void traverse_scene() override { traversed_ = true; }
     int tick_state_applies = 0;
-    std::string apply_tick_state(std::span<const std::uint8_t> bytes) override {
+    std::string apply_tick_state(std::span<const std::uint8_t> bytes, std::uint8_t authorized_kuzuhamon = 0) override {
         if (!tick_states || bytes.size() < 2) return "unsupported";
         const auto held = bytes.last(2);
         try {
             deserialize(bytes.first(bytes.size() - 2));
+            if (kuzuhamon_ != authorized_kuzuhamon) return "permissions";
         } catch (const w::WireError&) {
             return "header";
         }
@@ -379,6 +385,7 @@ public:
                 move_players(*barrier_);
                 const auto rules = VisitRules::of(*barrier_);
                 equip_any_ = rules.equip_any;
+                kuzuhamon_ = rules.kuzuhamon;
                 bonus_ = rules.bonus;
                 guest_level_ = rules.guest_level;
                 for (const auto& c : barrier_->co_arrivals) state_ = mix(state_, 0x5000 + c.slot + c.carry.size());
@@ -473,7 +480,8 @@ public:
         step(pads);
         traverse_scene();
     }
-    bool restore(std::span<const std::uint8_t> bytes, const VisitRules* rules = nullptr) override {
+    bool restore(std::span<const std::uint8_t> bytes, const VisitRules* rules = nullptr,
+                 std::uint8_t authorized_kuzuhamon = 0) override {
         try {
             deserialize(bytes);
         } catch (const w::WireError&) {
@@ -481,9 +489,10 @@ public:
         }
         if (rules) {
             equip_any_ = rules->equip_any;
+            kuzuhamon_ = rules->kuzuhamon;
             bonus_ = rules->bonus;
             guest_level_ = rules->guest_level;
-        }
+        } else if (kuzuhamon_ != authorized_kuzuhamon) return false;
         traversed_ = true; // (GameEngineLink::restore makes the load step's)
         pending_.reset();
         barrier_.reset();
@@ -622,6 +631,10 @@ public:
         const auto bit = std::uint8_t(1u << slot);
         equip_any_ = std::uint8_t(enabled ? equip_any_ | bit : equip_any_ & ~bit);
     }
+    void set_kuzuhamon(int slot, bool enabled) override {
+        const auto bit = std::uint8_t(1u << slot);
+        kuzuhamon_ = std::uint8_t(enabled ? kuzuhamon_ | bit : kuzuhamon_ & ~bit);
+    }
     std::vector<StaffCall> staff_calls;
     void staff(const w::Event& event, std::uint32_t late) override {
         staff_calls.push_back({event.staff_id, event.slot, event.staff_op, event.staff_args, late, frame_, replay_});
@@ -689,11 +702,12 @@ public:
     bool join_spawn_waits(int spawn, std::uint32_t waited) const override {
         return spawn >= 0 && spawn <= 3 && waited < std::min(spawn_ready_after, dw4::engine::kJoinSpawnWaitTicks);
     }
-    bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) override {
+    bool join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn, bool granted = false) override {
         if (carry.empty()) return false; // (a carry the engine cannot read)
         present_ |= std::uint8_t(1u << slot);
         who[std::size_t(slot & 3)] = carried(carry);
         equip_any_ &= std::uint8_t(~(1u << slot)); // (the JOIN names the joiner's own)
+        set_kuzuhamon(slot, granted);
         state_ = mix(mix(state_, 0x1000 + std::uint64_t(slot) + std::uint64_t(point)), carry.size());
         if (spawn != w::kSpawnEntrance) state_ = mix(state_, 0x5000 + std::uint64_t(spawn)); // (the spot next to the member)
         joined.push_back({slot, spawn, frame_});
@@ -701,6 +715,7 @@ public:
     }
     void remove_player(int slot) override {
         present_ &= std::uint8_t(~(1u << slot));
+        kuzuhamon_ &= present_;
         leaving_ &= std::uint8_t(~(1u << slot));
         state_ = mix(state_, 0x2000 + std::uint64_t(slot));
     }
@@ -794,6 +809,7 @@ public:
         bool hub = false;
         bool sealed = false;
         std::vector<std::uint8_t> snapshot;
+        std::uint8_t kuzuhamon_start = 0; // the relay's view, never read from the snapshot
         std::map<std::uint32_t, w::TickBody> log; // ticks since the snapshot
         double s0 = 0;                      // S(t) = s0 + t * field
         std::uint32_t next_seal = 0;
@@ -935,10 +951,21 @@ public:
     // Round I1a: every BARRIER_OK passes shape_ok (a test makes it a world
     // decision: wid, host, arrival, owner, story mode, settings, redirect).
     std::function<void(std::uint32_t member, w::BarrierOk&)> shape_ok;
+    std::set<std::uint32_t> kuzuhamon_members;
+    void stamp_permissions(w::BarrierOk& ok, std::uint32_t member) {
+        auto it = instances.find(ok.new_inst);
+        if (it != instances.end()) {
+            for (const auto& [slot, id] : it->second.slots)
+                if (kuzuhamon_members.contains(id)) ok.kuzuhamon |= std::uint8_t(1u << slot);
+        }
+        if (kuzuhamon_members.contains(member)) ok.kuzuhamon |= std::uint8_t(1u << ok.own_slot);
+        if (shape_ok) shape_ok(member, ok);
+        if (ok.decision == w::Decision::new_instance && it != instances.end()) it->second.kuzuhamon_start = ok.kuzuhamon;
+    }
     w::BarrierOk with_story(w::BarrierOk ok, std::uint32_t member) {
         ok.story_revision = room_story.revision;
         ok.story = dw4::engine::story::encode_story(room_story);
-        if (shape_ok) shape_ok(member, ok);
+        stamp_permissions(ok, member);
         if (ok.wid != 0) world_host = ok.host;
         return ok;
     }
@@ -1103,6 +1130,7 @@ public:
                            std::uint8_t((resumable ? w::Welcome::resumable : 0) | (presence_v2 ? w::Welcome::presence_v2 : 0) |
                                         (checkpoints ? w::Welcome::checkpoints : 0))};
         welcome.wid = welcome_wid.contains(m.id) ? welcome_wid.at(m.id) : 0;
+        if (kuzuhamon_members.contains(m.id)) welcome.flags |= w::Welcome::kuzuhamon;
         send(m.id, w::Type::welcome, w::encode(welcome), now);
         send(m.id, w::Type::story_ack, w::encode(w::StoryAck{room_story.revision, dw4::engine::story::encode_story(room_story), 0, {}}), now);
         // Protocol 49: the names come with MEMBER_INFO (19.18).
@@ -1401,6 +1429,7 @@ public:
             state.purpose = w::StatePurpose::join;
             state.slot = std::uint8_t(slot);
             state.snapshot = target->snapshot;
+            state.kuzuhamon = target->kuzuhamon_start;
             state.first = 0;
             for (std::uint32_t t = 0; target->log.contains(t); ++t) state.ticks.push_back(target->log.at(t));
             const auto body = w::encode_state_body(state);
@@ -1609,6 +1638,17 @@ public:
             state.purpose = w::StatePurpose::join;
             state.slot = std::uint8_t(m.observe_slot);
             state.snapshot = inst.snapshot;
+            state.kuzuhamon = inst.kuzuhamon_start;
+            state.checkpoint_kuzuhamon = state.kuzuhamon;
+            for (const auto& [tick, body] : inst.log) {
+                if (tick >= cp.tick) break;
+                for (const auto& event : body.events) {
+                    if (event.kind != w::EventKind::join && event.kind != w::EventKind::leave) continue;
+                    const auto bit = std::uint8_t(1u << event.slot);
+                    state.checkpoint_kuzuhamon &= std::uint8_t(~bit);
+                    if (event.kind == w::EventKind::join && event.kuzuhamon) state.checkpoint_kuzuhamon |= bit;
+                }
+            }
             for (std::uint32_t t = 0; t < cp.load_end && inst.log.contains(t); ++t) state.load_ticks.push_back(inst.log.at(t));
             state.checkpoint_tick = cp.tick;
             state.checkpoint_hash = cp.hash;
@@ -1632,6 +1672,7 @@ public:
         state.purpose = w::StatePurpose::resync;
         state.slot = std::uint8_t(m.slot);
         state.snapshot = inst.snapshot;
+        state.kuzuhamon = inst.kuzuhamon_start;
         state.first = 0;
         for (std::uint32_t t = 0; inst.log.contains(t); ++t) state.ticks.push_back(inst.log.at(t));
         for (const auto& c : w::make_chunks(inst.id, inst.visit, w::encode_state_body(state))) {
@@ -1671,7 +1712,7 @@ public:
             ok.new_inst = 9999;
             ok.new_visit = 1;
         }
-        if (shape_ok) shape_ok(member, ok);
+        stamp_permissions(ok, member);
         send(member, w::Type::barrier_ok, w::encode(ok), now);
     }
 
@@ -1851,7 +1892,7 @@ public:
                     ok.slot_map[std::size_t(om.old_slot)] = 0;
                     ok.mode = w::Mode::solo;
                     ok.notice = w::Notice::hold_expired;
-                    if (shape_ok) shape_ok(obs, ok);
+                    stamp_permissions(ok, obs);
                     send(obs, w::Type::barrier_ok, w::encode(ok), now + target_left_delay);
                     joining_until[obs] = now + target_left_delay;
                     om.inst = own.id;
@@ -1898,6 +1939,7 @@ public:
                     state.purpose = w::StatePurpose::co_arrival;
                     state.slot = std::uint8_t(members[co->second].slot);
                     state.snapshot = inst.snapshot;
+                    state.kuzuhamon = inst.kuzuhamon_start;
                     const auto body = w::encode_state_body(state);
                     for (const auto& ch : w::make_chunks(inst.id, inst.visit, body)) send(co->second, w::Type::state_data, w::encode(ch), now);
                     pending_co_arrival.erase(co);
@@ -1941,6 +1983,7 @@ public:
                 state.purpose = w::StatePurpose::join;
                 state.slot = std::uint8_t(m.observe_slot);
                 state.snapshot = inst.snapshot;
+                state.kuzuhamon = inst.kuzuhamon_start;
                 state.first = 0;
                 for (std::uint32_t t = 0; inst.log.contains(t); ++t) state.ticks.push_back(inst.log.at(t));
                 for (const auto& c : w::make_chunks(inst.id, inst.visit, w::encode_state_body(state))) send(id, w::Type::state_data, w::encode(c), now);
@@ -1962,6 +2005,7 @@ public:
                 break;
             }
             w::Event join{w::EventKind::join, std::uint8_t(m.observe_slot), 1, r.carry};
+            join.kuzuhamon = kuzuhamon_members.contains(m.id);
             join.spawn = m.travel_spawn != w::kSpawnEntrance ? m.travel_spawn : join_spawn;
             if (inst.sealed) m.travel_spawn = w::kSpawnEntrance; // (solo-led: JOIN_AT stamps it)
             if (!inst.sealed) {
@@ -2038,6 +2082,7 @@ public:
             inst.pending_joiner.reset();
             auto& jm = members[joiner];
             w::Event join{w::EventKind::join, std::uint8_t(jm.observe_slot), 1, jm.carry};
+            join.kuzuhamon = kuzuhamon_members.contains(jm.id);
             join.spawn = jm.travel_spawn != w::kSpawnEntrance ? jm.travel_spawn : join_spawn;
             jm.travel_spawn = w::kSpawnEntrance;
             inst.events[j.tick].push_back(join);
@@ -2077,6 +2122,7 @@ public:
             // schedule; a side with one member leads alone after LEAD_FROM.
             auto& child = new_instance(inst.stage, inst.visit);
             child.snapshot = inst.snapshot;
+            child.kuzuhamon_start = inst.kuzuhamon_start;
             child.log.insert(inst.log.begin(), inst.log.end());
             child.sealed = inst.sealed;
             child.s0 = inst.s0;

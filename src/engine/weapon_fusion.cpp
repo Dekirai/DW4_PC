@@ -1,6 +1,7 @@
 #include "dw4/engine/weapon_fusion.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 
@@ -22,14 +23,15 @@ int bonus_price(const ItemDevice& d) {
 // test: the form's SOUBI bit and its SKILL level at SKILLPOINT; each form by
 // its kept skills, the current one by its current ones; a form not reached
 // yet has 1 in every skill).
-bool some_form_holds(const DatabaseManager& db, const GameSystem::PlayerSlot& p, int record) {
+bool some_form_holds(bool extra, const DatabaseManager& db, const GameSystem::PlayerSlot& p, int record) {
     const auto soubi = std::uint32_t(db.number("weapon", record, "SOUBI").value_or(0));
     const int skill = db.number("weapon", record, "SKILL").value_or(0);
     const int need = db.number("weapon", record, "SKILLPOINT").value_or(0);
     if (skill < 0 || skill >= 9) return false;
-    for (int species = 0; species < 16; ++species) {
+    const int count = playable_forms::limit(extra, p);
+    for (int species = 0; species < count; ++species) {
         const auto& skills = p.stats.species == species ? p.stats.skill : p.base_skill[std::size_t(species)];
-        if ((soubi & (1u << species)) && skills[std::size_t(skill)] >= need) return true;
+        if ((soubi & (1u << playable_forms::weapon_row(species))) && skills[std::size_t(skill)] >= need) return true;
     }
     return false;
 }
@@ -74,7 +76,7 @@ FusionPlan fusion_plan(Engine& engine, int slot, int record) {
     const int n = int(p.devices.size());
     plan.fee = fusion_fee(engine, record);
     plan.result = ItemDevice{0, record + 1, false, 0, 0};
-    plan.nobody_holds = !some_form_holds(*db, p, record + 1);
+    plan.nobody_holds = !some_form_holds(engine.extra_forms_enabled(slot), *db, p, record + 1);
 
     // The record's weapons: the equipped ones in socket order, then the loose ones.
     std::vector<int> equipped, loose;

@@ -202,6 +202,11 @@ void card_layout() {
     auto damaged = both;
     damaged[dw4::save::kGciEntrySize + 0x2000 + 100] ^= 0xFF;
     check(record_of_box(damaged, 2) == b, "the second copy");
+    auto local = *records;
+    local[0].extra = dw4::save::ExtraForm{false, 9, 111};
+    const auto file = dw4::save::write_file({}, local);
+    std::copy(file.begin(), file.end(), gci.begin() + dw4::save::kGciEntrySize);
+    check(!record_of_box(gci, 0), "Offline form progress cannot be sent as an online character, even in a normal form");
 }
 
 void cache_state() {
@@ -229,6 +234,108 @@ CharacterSync make_sync(const OnlineCard& card, FakeHttp& http, bool guest = fal
     config.context.protocol = 44;
     config.submit = [&http](HttpRequest r) { return http.submit(std::move(r)); };
     return CharacterSync(config);
+}
+
+void extra_form_saves() {
+    namespace save = dw4::save;
+    using Why = CharacterSync::Why;
+    auto active = save::decode(make_record(42, 1).bytes);
+    active.digimon = "p_agumon";
+    active.base_isuse[0] = 1;
+    active.base_level[0] = 1;
+    active.level = 2;
+    active.hp = 91;
+    active.mp = 17;
+    active.max_mp = 40;
+    active.extra = save::ExtraForm{true, 2, 341};
+    active.extra->skill.fill(1);
+    active.extra->upcnt[3] = 7;
+    const CharacterRecord local{save::encode(active), active.extra};
+    const auto box = save::encode_box(active);
+    const auto tail = base64_encode(std::span(box).subspan(save::kRecordSize, 100));
+    active.level = 1;
+    const CharacterRecord base{save::encode(active)};
+    const auto get = [&](int rev, bool unlocked, const std::string& extra) {
+        std::string body = character_json(rev, base, 0);
+        body.pop_back();
+        body += unlocked ? ",\"kuzuhamonUnlocked\":true" : ",\"kuzuhamonUnlocked\":false";
+        if (!extra.empty()) body += ",\"extraForm\":\"" + extra + "\"";
+        return answer(200, body + "}");
+    };
+    const auto initial = character_api::parse_character(get(2, true, ""));
+    check(initial && initial->record.extra && !initial->record.extra->active && initial->record.extra->level == 1 &&
+              initial->record.extra->skill[8] == 1 && initial->record.bytes == base.bytes,
+          "a new server grant starts at level one and keeps the original character");
+    check(!character_api::parse_character(get(2, true, "AAAA")), "the tail must contain exactly 100 bytes");
+    auto invalid = box;
+    invalid[save::kRecordSize + 11] ^= 1;
+    check(!character_api::parse_character(get(2, true, base64_encode(std::span(invalid).subspan(save::kRecordSize, 100)))),
+          "the extra row belongs to this character's UNIQUE");
+    const auto locked = character_api::parse_character(get(2, false, tail));
+    check(locked && locked->record == base, "a tail without a server grant confers no form");
+    check(record_digest(base) == record_digest(local), "the reward digest uses the unmodified retail form's level");
+    auto other = make_record(42, 17);
+    auto inactive = other;
+    inactive.extra = local.extra;
+    inactive.extra->active = false;
+    const auto request_inactive = character_api::put_request(inactive, 3, 0, {});
+    check(body_record(request_inactive) == other && request_inactive.body.find("\"extraForm\"") != std::string::npos,
+          "switching back to another species preserves its own level and the inactive row");
+    check(character_api::put_request(other, 3, 0, {}).body.find("\"extraForm\"") == std::string::npos,
+          "the original request layout is unchanged without a grant");
+
+    const OnlineCard card(fresh_folder("extra_form"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    check(sync.enter(get(2, true, tail), error) && sync.kuzuhamon_unlocked(), "enter with a server grant");
+    const auto loaded = card.read();
+    check(loaded && record_of_box(*loaded, 0, true) == local && !record_of_box(*loaded, 0),
+          "the card restores the active level, original row, HP, MP and extra stats");
+    sync.auto_save(local, Why::stage_change);
+    check(http.sent.empty(), "an identical extra form save is skipped");
+
+    auto updated = local;
+    updated.extra->exp += 5;
+    check(card.write(card_with_record(&*loaded, updated, 3, true, 0)), "save into the last card box");
+    sync.card_written(3);
+    auto [id, request] = http.take();
+    const auto data = json::parse(request.body);
+    const auto sent = data ? (*data)["extraForm"].str().value_or("") : "";
+    check(body_record(request) == base && sent != tail && base64_decode(sent).value().size() == 100,
+          "PUT normalizes only the base LEVEL and sends the new tail separately");
+    const auto remote = character_api::parse_character(get(3, true, sent));
+    check(remote && remote->record == updated, "form-only progress survives GET after PUT");
+    check(card.state().sent == record_digest(base) && card.state().sent_extra.size() == 64 &&
+              record_of_box(*card.read(), 3, true) == updated, "both parts of the unsettled save are tracked");
+    sync.on_response(id, answer(500, "{}"));
+    sync.leaving();
+    sync.tick(1);
+    auto [retry_id, retry] = http.take();
+    check(retry.body == request.body && retry_id != id, "the same extra row goes up after a lost answer");
+
+    // The PUT reached the server. Its answer did not reach the game before
+    // the next change, which differs only in the extra form's EXP.
+    auto newer = updated;
+    ++newer.extra->exp;
+    sync.auto_save(newer, Why::leave);
+    auto reconnect = make_sync(card, http);
+    check(reconnect.enter(get(3, true, sent), error), "recover after a lost answer");
+    auto [pending_id, pending] = http.take();
+    const auto pending_data = json::parse(pending.body);
+    const auto pending_extra = pending_data ? (*pending_data)["extraForm"].str().value_or("") : "";
+    const auto recovered = character_api::parse_character(get(4, true, pending_extra));
+    check(header(pending, "If-Match") == "\"3\"" && body_record(pending) == base && recovered && recovered->record == newer,
+          "the later extra-only progress is uploaded on the confirmed revision");
+    check(reconnect.on_response(pending_id, answer(500, "{}")), "the newer progress stays pending");
+
+    auto revoked = make_sync(card, http);
+    check(revoked.enter(answer(200, character_json(3, base, 0)), error) && !revoked.kuzuhamon_unlocked(),
+          "a missing grant revokes the extra form");
+    revoked.auto_save(newer, Why::leave);
+    check(http.sent.empty() && record_of_box(*card.read(), 0, true) == base && !card.state().pending,
+          "a private cache and a stale active record cannot regain the form");
+    std::filesystem::remove_all(card.folder());
 }
 
 void new_character() {
@@ -1587,6 +1694,7 @@ int main() {
         requests();
         card_layout();
         cache_state();
+        extra_form_saves();
         new_character();
         save_room_and_conflict();
         retries_and_recovery();

@@ -1442,6 +1442,7 @@ void restore_with_rules() {
         ok.mode = w::Mode::solo;
         ok.wid = 7;
         ok.equip_any = rules.equip_any;
+        ok.kuzuhamon = rules.kuzuhamon;
         ok.bonus = rules.bonus;
         ok.guest_level = rules.guest_level;
         link.set_barrier(ok);
@@ -1498,6 +1499,21 @@ void restore_with_rules() {
         check(link.restore(fallback, &invalid) && runs(granted) && has(link.snapshot_bytes(false), granted), "an invalid level sync order counts as none");
     }
     check(!link.restore(std::span(fallback).first(fallback.size() / 2), &event), "damaged bytes stay damaged with rules");
+    const o::VisitRules form_grant{0, {}, {}, 1};
+    const auto authorized = load(form_grant);
+    check(holder->extra_forms_enabled(0) && !holder->extra_forms_enabled(1),
+          "the relay's form grant applies to the host without an asset pack");
+    holder->flags()[7] = 123;
+    check(!link.restore(authorized) && !link.restore(authorized, nullptr, 2) && holder->flags()[7] == 123,
+          "a donor cannot grant itself or another seat and the running engine remains intact");
+    auto offline = decode_snapshot(authorized);
+    offline.online = {};
+    check(!link.restore(encode_snapshot(offline), nullptr, 1) && holder->flags()[7] == 123,
+          "an offline form snapshot is rejected before replacing the running engine");
+    check(link.restore(authorized, nullptr, 1) && holder->extra_forms_enabled(0) && link.snapshot_bytes(false) == authorized,
+          "a relay-approved visit restores its own grant and reproduces the upload");
+    check(link.restore(fallback, &form_grant) && link.snapshot_bytes(false) == authorized,
+          "a fresh grant on a local fallback is included before the replacement snapshot is taken");
     holder->set_online(OnlineRules{});
 }
 

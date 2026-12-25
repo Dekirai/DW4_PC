@@ -1,5 +1,6 @@
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -730,7 +731,7 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
     if (technique) {
         chance = value * 100;
     } else {
-        const int grow = skill_type < 6 ? database(engine, "shinka", stats.species, kSkillGrow[skill_type]) : 0;
+        const int grow = skill_type < 6 ? database(engine, "shinka", playable_forms::stat_row(stats.species), kSkillGrow[skill_type]) : 0;
         chance = value * grow * 500 / 1000;
     }
     static const bool trace = std::getenv("DW4_TRACE_SKILL") != nullptr;
@@ -796,12 +797,14 @@ void GameSystem::create_player(Engine& engine, int slot) {
     auto& stats = player.stats;
     auto* db = engine.get<DatabaseManager>();
     if (!db) return;
-    stats.species = std::max(0, db->find_row("shinka", "MODEL_NAME", player.digimon));
+    const int starter = db->find_row("shinka", "MODEL_NAME", player.digimon);
+    stats.species = starter >= 0 && starter < extra_forms::first ? starter : 0;
     stats.level = 1;
     stats.exp = 0;
     stats.skill.fill(1);
     player.upcnt.fill(0);
     player.base_isuse[stats.species] = 1;
+    if (engine.online().enabled && engine.extra_forms_enabled(slot)) player.base_isuse[extra_forms::kuzuhamon] = 1;
     // 8036E124 / 8036E3B8: the three initial weapons fill DEVICEFOLDER and the socket.
     player.devices.clear();
     player.power_socket.assign(3, -1);
@@ -854,7 +857,7 @@ void GameSystem::create_player(Engine& engine, int slot) {
     if (const char* forms = std::getenv("DW4_FORMS")) {
         for (const char* at = forms; *at;) {
             const int species = std::atoi(at);
-            if (species >= 0 && species < 16) player.base_isuse[species] = 1;
+            if (species >= 0 && species < extra_forms::first) player.base_isuse[species] = 1;
             while (*at && *at != ',') ++at;
             if (*at == ',') ++at;
         }
@@ -896,7 +899,7 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
     auto& stats = out.stats;
     stats.level_cap = cap;
     stats.grade_cap = grade;
-    const int row = stats.species;
+    const int row = playable_forms::stat_row(stats.species);
     const int level = stats.fight_level();
     auto cell = [&](std::string_view table, int r, std::string_view column) { return db.number(table, r, column).value_or(0); };
     static const char* device_tables[4] = {"weapon", "armor1", "armor2", "abChip"};
@@ -1066,6 +1069,9 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     // "shinka" row of its model name (803657D8), the record's level kept.
     // Without the table yet (a direct stage start before usa_pack.igb) the
     // record's HP, MP and level stay untouched until a later call.
+    // The extra form's ID is already known from its save extension, but it
+    // must keep its saved HP and MP until the same tables are available.
+    if (stats.species == extra_forms::kuzuhamon && db->rows("shinka") == 0) return;
     if (stats.species < 0) {
         if (db->rows("shinka") == 0) return;
         const int record_level = stats.level;
@@ -1110,7 +1116,8 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
         // list before was this form's too (not a load or a form change). The
         // player's own lists: a level cap that comes or goes teaches nothing.
         std::array<int, 6> bases{};
-        for (int n = 1; n <= 6; ++n) bases[std::size_t(n - 1)] = db->number("shinka", stats.species, "TECH" + std::to_string(n)).value_or(0);
+        const int row = playable_forms::stat_row(stats.species);
+        for (int n = 1; n <= 6; ++n) bases[std::size_t(n - 1)] = db->number("shinka", row, "TECH" + std::to_string(n)).value_or(0);
         auto base_of = [&](int tech) {
             for (const int base : bases)
                 if (tech >= base && tech <= base + 4) return base;
@@ -1140,7 +1147,7 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
 void GameSystem::store_bit_chip(int slot) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto& chip = bit_chips[std::size_t(std::clamp(slot, 0, 3))];
-    chip.digimon = player.digimon;
+    chip.digimon = playable_forms::capsule_key(player);
     // (The level sync: a lowered player risks what one of the level he plays
     // at does, not a high level's EXP step nor his whole wallet: the share of
     // the Bits that this level has of his own. Otherwise the two are equal
@@ -1298,7 +1305,7 @@ void GameSystem::cheat_refill(Engine& engine, int slot) {
 void GameSystem::store_species(int slot) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     const int species = player.stats.species;
-    if (species < 0 || species >= 16) return;
+    if (species < 0 || species >= int(player.base_level.size())) return;
     const auto s = std::size_t(species);
     player.base_level[s] = player.stats.level;
     player.base_exp[s] = player.stats.exp;
@@ -1308,10 +1315,12 @@ void GameSystem::store_species(int slot) {
 
 void GameSystem::load_species(Engine& engine, int slot, int species) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
-    if (species < 0 || species >= 16) return;
+    if (species < 0 || species >= playable_forms::limit(engine.extra_forms_enabled(slot), player)) return;
     const auto s = std::size_t(species);
     player.stats.species = species;
-    if (auto* db = engine.get<DatabaseManager>()) {
+    if (species == extra_forms::kuzuhamon) {
+        player.digimon = extra_forms::actor;
+    } else if (auto* db = engine.get<DatabaseManager>()) {
         const auto model = db->text("shinka", species, "MODEL_NAME");
         if (!model.empty()) player.digimon = model;
     }
@@ -1335,7 +1344,8 @@ struct WeaponNeed {
         need = db.number("weapon", d.record, "SKILLPOINT").value_or(0);
     }
     bool fits(int species, const std::array<int, 9>& skills) const {
-        return weapon && (soubi & (1u << species)) && skill >= 0 && skill < 9 && skills[std::size_t(skill)] >= need;
+        const int row = playable_forms::weapon_row(species);
+        return weapon && row >= 0 && row < 32 && (soubi & (1u << row)) && skill >= 0 && skill < 9 && skills[std::size_t(skill)] >= need;
     }
 };
 } // namespace
@@ -1343,7 +1353,7 @@ struct WeaponNeed {
 bool GameSystem::weapon_usable(Engine& engine, int slot, int species, int except) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto* db = engine.get<DatabaseManager>();
-    if (!db || species < 0 || species >= 16) return false;
+    if (!db || species < 0 || species >= playable_forms::limit(engine.extra_forms_enabled(slot), player)) return false;
     const auto& skills = player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)];
     for (std::size_t i = 0; i < player.devices.size(); ++i)
         if (int(i) != except && WeaponNeed(*db, player.devices[i]).fits(species, skills)) return true;
@@ -1353,13 +1363,7 @@ bool GameSystem::weapon_usable(Engine& engine, int slot, int species, int except
 namespace {
 // weapon_equippable's test of one device for the player's current form.
 bool equippable(const DatabaseManager& db, const GameSystem::PlayerSlot& player, const ItemDevice& d) {
-    if (d.type != 0 || d.record == 276) return false;
-    const int species = player.stats.species;
-    const auto soubi = std::uint32_t(db.number("weapon", d.record, "SOUBI").value_or(0));
-    const int skill = db.number("weapon", d.record, "SKILL").value_or(0);
-    const int need = db.number("weapon", d.record, "SKILLPOINT").value_or(0);
-    return species >= 0 && species < 32 && (soubi & (1u << species)) != 0 && skill >= 0 &&
-           skill < int(player.stats.skill.size()) && player.stats.skill[std::size_t(skill)] >= need;
+    return d.record != 276 && WeaponNeed(db, d).fits(player.stats.species, player.stats.skill);
 }
 } // namespace
 
@@ -1418,7 +1422,8 @@ bool GameSystem::folder_change_allowed(Engine& engine, int slot, std::span<const
         before.emplace_back(*db, player.devices[std::size_t(i)]);
         if (!gone[std::size_t(i)]) now.emplace_back(*db, after(i));
     }
-    for (int species = 0; species < 16; ++species) {
+    const int count = playable_forms::limit(engine.extra_forms_enabled(slot), player);
+    for (int species = 0; species < count; ++species) {
         const auto& skills = player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)];
         auto any = [&](const std::vector<WeaponNeed>& list) {
             return std::any_of(list.begin(), list.end(), [&](const WeaponNeed& w) { return w.fits(species, skills); });
@@ -1440,11 +1445,7 @@ void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {
     int best = -1, strongest = 0;
     for (std::size_t i = 0; i < player.devices.size(); ++i) {
         const auto& d = player.devices[i];
-        if (d.type != 0 || species < 0 || species >= 32) continue;
-        const auto soubi = std::uint32_t(db->number("weapon", d.record, "SOUBI").value_or(0));
-        const int skill = db->number("weapon", d.record, "SKILL").value_or(0);
-        const int need = db->number("weapon", d.record, "SKILLPOINT").value_or(0);
-        if (!(soubi & (1u << species)) || skill < 0 || skill >= 9 || player.stats.skill[std::size_t(skill)] < need) continue;
+        if (!WeaponNeed(*db, d).fits(species, player.stats.skill)) continue;
         const int power = db->number("weapon", d.record, "TSUYOSA").value_or(0);
         if (best < 0 || strongest < power) {
             best = int(i);
@@ -1459,15 +1460,15 @@ void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {
 
 std::array<int, 7> GameSystem::form_stats(Engine& engine, int slot, int species) const {
     const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
-    if (species < 0 || species >= 16) return {};
+    if (species < 0 || species >= playable_forms::limit(engine.extra_forms_enabled(slot), player)) return {};
     const auto s = std::size_t(species);
-    return grown_stats(engine, species, player.base_level[s], player.base_upcnt[s]);
+    return grown_stats(engine, playable_forms::stat_row(species), player.base_level[s], player.base_upcnt[s]);
 }
 
 std::array<int, 7> GameSystem::grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& up) {
     std::array<int, 7> out{};
     auto* db = engine.get<DatabaseManager>();
-    if (!db || species < 0 || species >= 16) return out;
+    if (!db || species < 0 || species >= extra_forms::first) return out;
     auto cell = [&](const char* column) { return db->number("shinka", species, column).value_or(0); };
     out[0] = grown_value(level, true, cell("MHP_GROW"), cell("MHP_INI"), up[0], 99999);
     out[1] = grown_value(level, true, cell("MMP_GROW"), cell("MMP_INI"), up[1], 99999);

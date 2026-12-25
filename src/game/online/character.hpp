@@ -4,9 +4,11 @@
 // stored on the server, played from a virtual memory card.
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
-//   PUT  /online-character   {record, playSeconds, context, staffOps} with If-Match: "<revision>" (update) or
+//   PUT  /online-character   {record, playSeconds, context, staffOps, extraForm?} with If-Match: "<revision>" (update) or
 //                            If-None-Match: * (create) -> revision; 409 carries currentRevision
 //   POST /online-character/reset {currentPassword} -> 204
+// An explicit kuzuhamonUnlocked on GET enables a separate 100-byte DW4F
+// extraForm (base64). A card or a cached PUT cannot grant this permission.
 //
 // The virtual card (docs/SEAMLESS.md 9.2; 0.2.6, the DB design's stage C).
 // Entering a room, the client builds card A in memory (save::CardStore::memory,
@@ -99,7 +101,21 @@ namespace dw4::game::online {
 std::string base64_encode(std::span<const std::uint8_t> bytes);
 std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view text);
 
-using CharacterRecord = std::array<std::uint8_t, save::kRecordSize>;
+// Keep the card's LEVEL in memory. The REST representation projects an
+// active extra form onto the original actor's LEVEL for the base record only.
+struct CharacterRecord {
+    std::array<std::uint8_t, save::kRecordSize> bytes{};
+    std::optional<save::ExtraForm> extra;
+    bool operator==(const CharacterRecord&) const = default;
+
+    // The existing byte offsets and story operations all refer to the base.
+    auto begin() { return bytes.begin(); }
+    auto end() { return bytes.end(); }
+    auto begin() const { return bytes.begin(); }
+    auto end() const { return bytes.end(); }
+    auto& operator[](std::size_t i) { return bytes[i]; }
+    const auto& operator[](std::size_t i) const { return bytes[i]; }
+};
 
 // A confirmed story as a record's story bytes (the server's
 // StoryRecord.Compose: BASE_FLAG, BASE_FLAGFOLDER, BASE_COUNTER big endian).
@@ -169,6 +185,7 @@ struct CardCacheState {
     // The pending cache record can be newer than the unsettled upload above.
     std::string pending_digest;
     std::vector<std::uint32_t> staff_ops;
+    std::string sent_extra; // the corresponding DW4F digest, outside the server's base-record digest
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -227,8 +244,9 @@ std::filesystem::path online_card_folder(const std::filesystem::path& online_fol
 // online character).
 std::vector<std::uint8_t> card_with_record(const std::vector<std::uint8_t>* base, const CharacterRecord& record, int box, bool keep_others,
                                            std::uint32_t modified);
-// The record bytes of `box` in the first data copy that passes its check.
-std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box);
+// The record in the first valid copy. Extra progress must be requested
+// explicitly so an original-only caller cannot mistake it for Agumon.
+std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box, bool allow_extra = false);
 // A record's UNIQUE, ISUSE and the player name (ASCII) without a full decode.
 std::uint32_t record_unique(const CharacterRecord& record);
 bool record_used(const CharacterRecord& record);
@@ -281,6 +299,7 @@ public:
     // for the next Play. True at once without a recovered save.
     bool settle(const std::function<HttpResponse(std::uint64_t)>& wait, std::string& error);
     const OnlineCard& card() const { return config_.card; }
+    bool kuzuhamon_unlocked() const { return kuzuhamon_unlocked_; }
 
     // The save room wrote the card (card_written for the own slot, card A):
     // the record of `box` in the cache file goes up.
@@ -385,6 +404,7 @@ private:
     Config config_;
     save::StoryBytes own_story_{};    // the account's own story bytes (round G-core)
     bool entered_ = false;
+    bool kuzuhamon_unlocked_ = false;
     int revision_ = 0;                // the server's revision of the online character (0: none yet)
     std::uint32_t unique_ = 0;        // the online character's UNIQUE (0: none yet)
     double base_play_ = 0;            // play seconds at revision_

@@ -1,6 +1,7 @@
 #include "dw4/engine/loot_box.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 
@@ -165,9 +166,10 @@ LootContent loot_content(const LootRoll& roll, int level) {
     return content;
 }
 
-int loot_level(const GameSystem::PlayerSlot& p) {
+int loot_level(const GameSystem::PlayerSlot& p, bool include_extra) {
     int level = p.stats.level;
-    for (const int l : p.base_level) level = std::max(level, l);
+    const int count = playable_forms::limit(include_extra, p);
+    for (int i = 0; i < count; ++i) level = std::max(level, p.base_level[std::size_t(i)]);
     return std::max(level, 1);
 }
 
@@ -183,7 +185,7 @@ std::optional<LootContent> loot_open(Engine& engine, int slot, std::uint32_t num
     if (!sys || slot < 0 || slot >= int(sys->players.size())) return std::nullopt;
     auto& p = sys->players[std::size_t(slot)];
     if (loot_refusal(p) != LootRefusal::none || p.boxes_opened != number) return std::nullopt;
-    auto content = loot_content(loot_roll(p.unique, p.name, number), loot_level(p));
+    auto content = loot_content(loot_roll(p.unique, p.name, number), loot_level(p, engine.extra_forms_enabled(slot)));
     p.bits -= kLootBoxPrice;
     p.boxes_opened = number + 1;
     if (content.device) p.devices.push_back(content.item);

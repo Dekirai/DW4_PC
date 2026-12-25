@@ -124,7 +124,7 @@ bool OnlineScript::known_condition(std::string_view key) {
                                                  "asking", "asked",  "partnerdead", "apart", "near", "stagechange", "level",
                                                  "menu",  "menus",   "talking", "scenes", "lost", "enemy", "ghosts",
                                                  "figures", "members", "offers", "notices", "go", "offerstage", "goback", "follow", "waited",
-                                                 "window", "found", "xdata"};
+                                                 "window", "found", "xdata", "form"};
     if (key.starts_with("onmat:") || key.starts_with("onme:") || key.starts_with("offme:")) return key.find(':') + 1 < key.size();
     if (key.starts_with("flag:")) return key.size() > 5 && key.find_first_not_of("0123456789", 5) == std::string_view::npos;
     if (key.starts_with("roomflag:")) return key.size() > 9 && key.find_first_not_of("0123456789", 9) == std::string_view::npos;
@@ -336,10 +336,12 @@ bool OnlineScript::holds(engine::Engine& engine, const OnlineScriptFacts& facts,
         const auto* sys = engine.get<engine::GameSystem>();
         return playing(engine, facts) && compare(me && sys ? sys->players[std::size_t(facts.own_slot & 3)].hp : 0);
     }
-    if (c.key == "level") {
-        // This machine's own character's level (a DISSOLVE that kept the partner's showed the partner's).
+    if (c.key == "level" || c.key == "form") {
+        // Check the local character even when a join moves it to a different seat.
         const auto* sys = engine.get<engine::GameSystem>();
-        return playing(engine, facts) && sys && compare(sys->players[std::size_t(facts.own_slot & 3)].stats.level);
+        if (!playing(engine, facts) || !sys) return false;
+        const auto& stats = sys->players[std::size_t(facts.own_slot & 3)].stats;
+        return compare(c.key == "form" ? stats.species : stats.level);
     }
     if (c.key == "found") return playing(engine, facts) && compare(equipment_held(engine, facts.own_slot) - step_equipment_);
     if (c.key == "xdata") {

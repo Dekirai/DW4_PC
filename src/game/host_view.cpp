@@ -1,4 +1,5 @@
 #include "host_view.hpp"
+#include "extra_form_view.hpp"
 
 #include "button_prompts.hpp"
 #include "console_glyphs.hpp"
@@ -648,6 +649,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         engine.picture_previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow);
+    if (view.extra_forms && engine.extra_forms_enabled()) view.extra_forms->replace(engine, picture.items, picture.shadow);
     dev_hide(view.dev, picture.items, picture.shadow);
     picture.items_current = true;
     return PictureMade::drawn;

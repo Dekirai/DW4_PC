@@ -1,4 +1,5 @@
 #include "campaign.hpp"
+#include "../engine/playable_forms.hpp"
 #include "dw4/sim_math.hpp"
 
 #include "dw4/pad.hpp"
@@ -3488,10 +3489,10 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
     if (list_turn_ != 0 && frame - list_turn_at_ > 40) list_turn_ = 0; // (not taken: pressed again)
     // The page of a device list's folder index: true while a turn toward it
     // is pressed or awaited (RIGHT / LEFT once the cursor rests).
-    const auto turn_to = [&](int index) {
-        if (index / 12 == list_page_) return false;
+    const auto turn_to = [&](int index, int page_size = 12) {
+        if (index / page_size == list_page_) return false;
         if (list_turn_ != 0 || frame - menu_pressed_ < 14) return true;
-        list_turn_ = index / 12 > list_page_ ? 1 : -1;
+        list_turn_ = index / page_size > list_page_ ? 1 : -1;
         list_turn_at_ = frame;
         out.buttons |= list_turn_ > 0 ? pad_button::right : pad_button::left;
         menu_pressed_ = frame;
@@ -3731,6 +3732,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
             const bool done = sys && sys->players[0].stats.species == target;
             if (menu.name == "i_messcr") {
                 if (menu.items >= 3) {
+                    list_page_ = list_turn_ = 0;
                     want = done ? menu.items - 1 : 0;
                     lab_leaving_ = done;
                 } else {
@@ -3738,11 +3740,14 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
                 }
             } else if (menu.name == "i_stcursor01" && sys) {
                 std::vector<int> forms;
-                for (const auto& [species, reached] : sys->players[0].base_isuse)
-                    if (reached && species >= 0 && species < 16) forms.push_back(species);
+                // Use the same reached rows and per-seat grants as the lab menu.
+                for (int species = 0; species < engine::extra_forms::count; ++species)
+                    if (engine::playable_forms::reached(engine, 0, sys->players[0], species)) forms.push_back(species);
                 std::stable_partition(forms.begin(), forms.end(), [](int f) { return f == 3; });
                 const auto at = std::find(forms.begin(), forms.end(), target);
-                want = at == forms.end() ? 0 : int(at - forms.begin());
+                if (at == forms.end()) cancel = true;
+                else if (turn_to(int(at - forms.begin()), 8)) return true;
+                else want = int(at - forms.begin()) % 8;
             }
         }
         if (cancel && !menu.cancel) cancel = false; // NOCANCEL: take the first entry
@@ -6452,9 +6457,10 @@ CampaignBot::Output CampaignBot::play(engine::Engine& engine, const engine::Mode
                                                                   std::string_view(std::getenv("DW4_TRACE_CAMPAIGN")) == "2")
                 for (int n = 1; n <= 6; ++n) {
                     const std::string tech = "TECH" + std::to_string(n);
-                    const int base = db->number("shinka", slot.stats.species, tech).value_or(-1);
+                    const int row = engine::playable_forms::stat_row(slot.stats.species);
+                    const int base = db->number("shinka", row, tech).value_or(-1);
                     std::printf("      %s %s level %d element %s\n", tech.c_str(), db->text("pcTech", base, "NAME").c_str(),
-                                db->number("shinka", slot.stats.species, tech + "_LEVEL").value_or(-1),
+                                db->number("shinka", row, tech + "_LEVEL").value_or(-1),
                                 db->text("pcTech", base, "ZOKUSEI").c_str());
                 }
             // (and the device folder: what could be equipped for an element)

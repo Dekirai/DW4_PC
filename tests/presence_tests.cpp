@@ -155,7 +155,10 @@ void tables() {
         check(form_by_model(forms()[std::size_t(i)].model) == form_by_species(i), "model lookup");
     }
     check(std::string(form_by_species(15)->name) == "Susanomon" && std::string(form_by_model("P_AGUMON")->key) == "form_agumon", "names");
-    check(!form_by_species(16) && !form_by_species(-1) && !form_by_model("p_none"), "out of range");
+    const auto* kuzu = form_by_species(16);
+    check(kuzu && std::string(kuzu->name) == "Kuzuhamon Maid Mode" && form_by_model(kuzu->model) == form_by_species(0),
+          "private form has its own identity without taking over Agumon's model");
+    check(!form_by_species(17) && !form_by_species(-1) && !form_by_model("p_none"), "out of range");
     check(std::string(difficulty_name(0)) == "Normal" && std::string(difficulty_name(2)) == "Very Hard", "difficulty");
     check(ascii_player_name(u"Ａｂｃ　１！") == "Abc 1!", "full-width forms to ASCII");
     check(ascii_player_name(std::u16string(u"ＴＯ\0X", 4)) == "TO", "stops at 0");

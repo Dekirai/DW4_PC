@@ -27,6 +27,8 @@ __pycache__/
 *.raw
 *.sav
 *.gci
+*.dw4form
+*.fbx
 *.png
 # The website's game data export (--export-web): the owner's own disc, never in the repository.
 game_data.json

@@ -117,7 +117,7 @@ int GameSystem::cheat_all_cards(int slot, int row) {
 }
 
 int GameSystem::cheat_form(int slot, int species) {
-    if (species < 0 || species >= 16) return -1;
+    if (species < 0 || species >= extra_forms::first) return -1;
     auto& reached = players[std::size_t(std::clamp(slot, 0, 3))].base_isuse[species];
     if (reached != 0) return 0;
     reached = 1;

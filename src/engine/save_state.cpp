@@ -3,6 +3,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/state_archive.hpp"
+#include "playable_forms.hpp"
 
 namespace dw4 {
 
@@ -125,10 +126,15 @@ void serialize(StateArchive& a, GameSystem::PlayerSlot& v) {
     a.io(v.sub_slot);
     a.io(v.wazalist);
     a.io(v.base_isuse);
-    a.io(v.base_level);
-    a.io(v.base_exp);
-    a.io(v.base_skill);
-    a.io(v.base_upcnt);
+    // The original rows are shared with network carries and every earlier
+    // snapshot. Extended layouts store the additional rows separately.
+    auto original_rows = [&](auto& rows) {
+        for (std::size_t i = 0; i < extra_forms::first; ++i) a.io(rows[i]);
+    };
+    original_rows(v.base_level);
+    original_rows(v.base_exp);
+    original_rows(v.base_skill);
+    original_rows(v.base_upcnt);
     a.io(v.cards);
     a.io(v.base_flags);
     a.io(v.base_flag_folder);
@@ -179,6 +185,16 @@ void serialize(StateArchive& a, OnlineRules& v) {
     // (OnlineRules::staff is not here: the snapshot writes it after its
     // version 45 point, the tick state after these fields; a barrier's rules
     // never hold it, a carry holds none: 026_SECURITY_carry.md.)
+}
+// Two independent four-player masks share the existing permissions byte.
+// The low nibble remains byte-for-byte identical for original sessions.
+void serialize_permissions(StateArchive& a, OnlineRules& v) {
+    auto masks = std::uint8_t((v.equip_any & 15u) | (v.kuzuhamon << 4));
+    a.io(masks);
+    if (a.reading()) {
+        v.equip_any = masks & 15u;
+        v.kuzuhamon = masks >> 4;
+    }
 }
 void serialize(StateArchive& a, BonusRates& v) {
     a.io(v.exp);
@@ -256,8 +272,25 @@ constexpr std::uint32_t kSnapshotVersion = 48; // 45 (release 0.2.6, int-026 ste
 
 } // namespace
 
-// (Also the tick state's system section, tick_state.cpp.)
-void serialize_system(StateArchive& a, GameSystem& v) {
+namespace {
+void require_original_forms(const GameSystem::PlayerSlot& slot) {
+    const auto found = slot.base_isuse.find(extra_forms::kuzuhamon);
+    if (slot.stats.species >= extra_forms::first || (found != slot.base_isuse.end() && found->second))
+        throw std::runtime_error("unexpected extra Digimon in original layout");
+}
+
+void serialize_extra(StateArchive& a, GameSystem::PlayerSlot& slot) {
+    if (slot.stats.species >= extra_forms::count) throw std::runtime_error("unknown Digimon in save state");
+    constexpr int form = extra_forms::kuzuhamon;
+    a.io(slot.base_level[form]);
+    a.io(slot.base_exp[form]);
+    a.io(slot.base_skill[form]);
+    a.io(slot.base_upcnt[form]);
+}
+} // namespace
+
+// Also the tick state's system section (tick_state.cpp).
+void serialize_system(StateArchive& a, GameSystem& v, bool extra) {
     a.io(v.flag_folder);
     a.io(v.bit_chips);
     a.io(v.players);
@@ -271,6 +304,20 @@ void serialize_system(StateArchive& a, GameSystem& v) {
     a.io(v.gate_stage_no);
     a.io(v.direct_start);
     a.io(v.text_call);
+    for (auto& slot : v.players) {
+        if (!extra) {
+            require_original_forms(slot);
+            if (a.reading()) {
+                constexpr int form = extra_forms::kuzuhamon;
+                slot.base_level[form] = 1;
+                slot.base_exp[form] = 0;
+                slot.base_skill[form].fill(1);
+                slot.base_upcnt[form] = {};
+            }
+            continue;
+        }
+        serialize_extra(a, slot);
+    }
 }
 
 namespace {
@@ -278,12 +325,19 @@ namespace {
 // The oldest snapshot version a save state file may have (43: without the
 // random WAITCHECK minimum, which then loads as 0); older ones are refused.
 constexpr std::uint32_t kOldestLoadableSnapshot = 43;
+// Distinguish the extended layout at the start, including when a stage began
+// before any player selected the new form. Old clients reject this layout.
+constexpr std::uint32_t kExtraFormsFlag = 0x80000000u;
 
 void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = SnapshotForm::raw) {
     // (Writing: an archive set to an older version writes that layout,
     // encode_snapshot_as.)
     std::uint32_t version = !a.reading() && a.version() ? a.version() : kSnapshotVersion;
+    if (!a.reading() && (s.extra_forms_enabled || s.online.kuzuhamon)) version |= kExtraFormsFlag;
     a.io(version);
+    s.extra_forms_enabled = (version & kExtraFormsFlag) != 0;
+    version &= ~kExtraFormsFlag;
+    if (s.extra_forms_enabled && version < 48) throw std::runtime_error("unsupported extra Digimon save state");
     if (version > kSnapshotVersion || version < kOldestLoadableSnapshot) throw std::runtime_error("save state from another version");
     const std::uint32_t outer = a.version();
     a.set_version(version);
@@ -309,7 +363,7 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     a.io(has_system);
     if (has_system) {
         auto system = a.reading() ? std::make_shared<GameSystem>() : std::make_shared<GameSystem>(*static_cast<const GameSystem*>(s.system.get()));
-        serialize_system(a, *system);
+        serialize_system(a, *system, s.extra_forms_enabled);
         if (a.reading()) s.system = system;
     }
     SoundManager::serialize_persistent(a, s.sound, form == SnapshotForm::canonical);
@@ -333,8 +387,13 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     // before the online rates, so their distance from the end stays.
     if (version >= 48) a.io(s.classic_xdata);
     else s.classic_xdata = true;
-    if (version >= 46) a.io(s.online.equip_any);
-    else s.online.equip_any = 0;
+    if (version >= 46) serialize_permissions(a, s.online);
+    else s.online.equip_any = s.online.kuzuhamon = 0;
+    if (s.online.enabled) {
+        if (s.extra_forms_enabled != (s.online.kuzuhamon != 0) || (s.online.kuzuhamon & ~s.online.present) ||
+            (s.system && !playable_forms::admissible(*static_cast<const GameSystem*>(s.system.get()), s.online.kuzuhamon)))
+            throw std::runtime_error("inconsistent extra Digimon in online snapshot");
+    } else if (s.online.kuzuhamon) throw std::runtime_error("online form permissions in offline snapshot");
     if (version >= 47) a.io(s.online.bonus);
     else s.online.bonus = {};
     if (version >= 48) a.io(s.online.guest_level);
@@ -370,37 +429,45 @@ namespace {
 constexpr std::uint32_t kCarryMagic = 0x59524143;   // "CARY"
 constexpr std::uint32_t kBarrierMagic = 0x52524142; // "BARR"
 
-void serialize_carry(StateArchive& a, PlayerCarry& c) {
+void serialize_carry(StateArchive& a, PlayerCarry& c, bool extended) {
     a.io(c.slot);
+    if (extended) serialize_extra(a, c.slot);
+    else require_original_forms(c.slot);
     a.io(c.chip);
+    if (!playable_forms::admissible(c.slot, extended) ||
+        (c.chip.digimon == playable_forms::extra_capsule && !playable_forms::granted(c.slot)))
+        throw std::runtime_error("invalid extra Digimon in player carry");
     a.io(c.personal);
     a.io(c.record);
     // (0.2.6 security round, relay-1: nothing after the record; decode_carry
     // refuses trailing bytes, so an old or forged staff part fails.)
 }
 
-void check_header(StateArchive& a, std::uint32_t magic, const char* what) {
-    std::uint32_t m = magic, version = kSnapshotVersion;
+bool check_header(StateArchive& a, std::uint32_t magic, const char* what, bool extended = false) {
+    std::uint32_t m = magic, version = kSnapshotVersion | (extended ? kExtraFormsFlag : 0u);
     a.io(m);
     a.io(version);
-    if (m != magic || version != kSnapshotVersion) throw std::runtime_error(std::string(what) + " from another version");
+    if (m != magic || (version & ~kExtraFormsFlag) != kSnapshotVersion)
+        throw std::runtime_error(std::string(what) + " from another version");
+    return (version & kExtraFormsFlag) != 0;
 }
 } // namespace
 
 std::vector<std::uint8_t> encode_carry(const PlayerCarry& carry) {
     std::vector<std::uint8_t> out;
     StateArchive a(out);
-    check_header(a, kCarryMagic, "player carry");
+    const bool extended = check_header(a, kCarryMagic, "player carry", playable_forms::granted(carry.slot));
     auto copy = carry;
-    serialize_carry(a, copy);
+    serialize_carry(a, copy, extended);
     return out;
 }
 
 PlayerCarry decode_carry(std::span<const std::uint8_t> bytes) {
     StateArchive a(bytes);
-    check_header(a, kCarryMagic, "player carry");
+    const bool extended = check_header(a, kCarryMagic, "player carry");
     PlayerCarry carry;
-    serialize_carry(a, carry);
+    serialize_carry(a, carry, extended);
+    if (extended != playable_forms::granted(carry.slot)) throw std::runtime_error("player carry form layout mismatch");
     if (!a.at_end()) throw std::runtime_error("player carry has trailing bytes");
     return carry;
 }
@@ -408,7 +475,9 @@ PlayerCarry decode_carry(std::span<const std::uint8_t> bytes) {
 std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
     std::vector<std::uint8_t> out;
     StateArchive a(out);
-    check_header(a, kBarrierMagic, "barrier");
+    bool extended = false;
+    for (const auto& arrival : barrier.co_arrivals) extended |= playable_forms::granted(arrival.second.slot);
+    check_header(a, kBarrierMagic, "barrier", extended);
     auto b = barrier;
     a.io(b.decision);
     a.io(b.slot_map);
@@ -417,7 +486,7 @@ std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
     for (auto& [slot, carry] : b.co_arrivals) {
         std::int32_t s = slot;
         a.io(s);
-        serialize_carry(a, carry);
+        serialize_carry(a, carry, extended);
     }
     a.io(b.own_slot);
     bool has_story = b.story.has_value();
@@ -433,7 +502,7 @@ std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
     a.io(b.dropped.folder);
     a.io(b.dropped.counters);
     a.io(b.rules);
-    a.io(b.rules.equip_any);
+    serialize_permissions(a, b.rules);
     a.io(b.rules.bonus);
     a.io(b.rules.guest_level);
     return out;
@@ -441,7 +510,7 @@ std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
 
 BarrierResult decode_barrier(std::span<const std::uint8_t> bytes) {
     StateArchive a(bytes);
-    check_header(a, kBarrierMagic, "barrier");
+    const bool extended = check_header(a, kBarrierMagic, "barrier");
     BarrierResult b;
     a.io(b.decision);
     if (std::uint8_t(b.decision) > std::uint8_t(Decision::co_arrive)) throw std::runtime_error("barrier holds an unknown decision");
@@ -454,7 +523,7 @@ BarrierResult decode_barrier(std::span<const std::uint8_t> bytes) {
         std::int32_t s = 0;
         a.io(s);
         slot = s;
-        serialize_carry(a, carry);
+        serialize_carry(a, carry, extended);
     }
     a.io(b.own_slot);
     bool has_story = false;
@@ -472,7 +541,7 @@ BarrierResult decode_barrier(std::span<const std::uint8_t> bytes) {
     a.io(b.dropped.folder);
     a.io(b.dropped.counters);
     a.io(b.rules);
-    a.io(b.rules.equip_any);
+    serialize_permissions(a, b.rules);
     a.io(b.rules.bonus);
     a.io(b.rules.guest_level);
     if (!a.at_end()) throw std::runtime_error("barrier has trailing bytes");

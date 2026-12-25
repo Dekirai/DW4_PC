@@ -125,9 +125,9 @@ std::vector<std::uint8_t> GameEngineLink::save_tick_state(bool canonical) {
     return e().save_tick_state(canonical ? engine::TickForm::canonical : engine::TickForm::raw);
 }
 std::uint64_t GameEngineLink::tick_state_hash() { return e().tick_state_hash(); }
-std::string GameEngineLink::apply_tick_state(std::span<const std::uint8_t> bytes) {
+std::string GameEngineLink::apply_tick_state(std::span<const std::uint8_t> bytes, std::uint8_t authorized_kuzuhamon) {
     try {
-        e().apply_tick_state(bytes);
+        e().apply_tick_state(bytes, authorized_kuzuhamon);
         return {};
     } catch (const engine::TickStateError& error) {
         return error.section() + ": " + error.what();
@@ -327,21 +327,33 @@ void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
 // The engine masks and checks them itself (set_online, apply_barrier).
 static void put_rules(engine::OnlineRules& to, const VisitRules& rules) {
     to.equip_any = rules.equip_any;
+    to.kuzuhamon = rules.kuzuhamon;
     to.bonus = rules.bonus;
     to.guest_level = rules.guest_level;
 }
 
-bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules) {
+bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules, std::uint8_t authorized_kuzuhamon) {
     engine::StageSnapshot snapshot;
     try {
         snapshot = engine::decode_snapshot(bytes);
+        // Check the relay's grant before discarding the local engine. The
+        // decoder has already checked rows against the mask in the bytes.
+        if (!snapshot.online.enabled) return false;
+        if (rules) {
+            // Only our local fallback has replacement rules. It can receive
+            // a new grant, but no revoked row may enter a new visit.
+            authorized_kuzuhamon = rules->kuzuhamon & snapshot.online.present;
+            if (snapshot.online.kuzuhamon & ~authorized_kuzuhamon) return false;
+            put_rules(snapshot.online, *rules);
+            snapshot.online.kuzuhamon = authorized_kuzuhamon;
+            snapshot.extra_forms_enabled = authorized_kuzuhamon != 0;
+        } else if (snapshot.online.kuzuhamon != authorized_kuzuhamon) return false;
     } catch (const std::exception&) {
         return false;
     }
-    if (rules) put_rules(snapshot.online, *rules);
     hooks_.fresh_engine();
     auto& engine = e();
-    engine.restore(snapshot);
+    engine.restore(snapshot, authorized_kuzuhamon);
     restored_ = true;
     // The restored load step's picture traversal (it advances simulation
     // clocks), as the members' live load step had it and as every replayed
@@ -391,6 +403,10 @@ void GameEngineLink::set_equip_any(int slot, bool enabled) {
 #ifdef DW4_ONLINE_ENGINE_API
     e().set_equip_any(slot, enabled);
 #endif
+}
+
+void GameEngineLink::set_kuzuhamon(int slot, bool enabled) {
+    e().set_kuzuhamon(slot, enabled);
 }
 
 void GameEngineLink::set_split_identity(int slot) {
@@ -510,7 +526,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
 #endif
 }
 
-bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn) {
+bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, int point, int spawn, bool kuzuhamon) {
 #ifdef DW4_ONLINE_ENGINE_API
     // The carry is the joiner's READY blob, passed on by the relay unchecked.
     engine::PlayerCarry decoded;
@@ -519,10 +535,9 @@ bool GameEngineLink::join_player(int slot, std::span<const std::uint8_t> carry, 
     } catch (const std::exception&) {
         return false;
     }
-    e().online_join_player(slot, decoded, point, spawn);
-    return true;
+    return e().online_join_player(slot, decoded, point, spawn, kuzuhamon);
 #else
-    (void)slot, (void)carry, (void)point, (void)spawn;
+    (void)slot, (void)carry, (void)point, (void)spawn, (void)kuzuhamon;
     return false;
 #endif
 }
@@ -666,7 +681,7 @@ bool GameEngineLink::game_started() const {
     return sys && sys->game_started;
 }
 
-std::optional<std::array<std::uint8_t, 3316>> GameEngineLink::character_record(int slot) const {
+std::optional<CharacterRecord> GameEngineLink::character_record(int slot) const {
     auto& engine = e();
     const auto* sys = engine.get<engine::GameSystem>();
     if (!sys || !sys->game_started || slot < 0 || slot > 3) return std::nullopt;
@@ -678,10 +693,8 @@ std::optional<std::array<std::uint8_t, 3316>> GameEngineLink::character_record(i
 #ifdef DW4_ONLINE_ENGINE_API
     copy.players[std::size_t(slot)] = engine.carry_player(slot).slot;
 #endif
-    const auto record = save::encode(copy.make_record(engine, slot));
-    std::array<std::uint8_t, 3316> out{};
-    std::copy(record.begin(), record.end(), out.begin());
-    return out;
+    const auto current = copy.make_record(engine, slot);
+    return CharacterRecord{save::encode(current), current.extra};
 }
 
 Calibration calibrate_replay_rate(engine::Engine& engine, const std::string& stage, int max_steps, double max_seconds, bool music) {

@@ -2,6 +2,7 @@
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -817,6 +818,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         ram.turn_rate_x = 0.0f;
         ram.turn_rate_y = ram.is_player ? 7.0f : 0.0f;
         ram.aim_height = 0.0f;
+        if (ram.node) ram.node->portrait_species = -1;
         ram.labels.clear();
         ram.ride.reset();
         ram.capsule_on = false;
@@ -2621,12 +2623,13 @@ bool ModelCtrlManager::capsule_command(Engine& engine, ModelRam& ram, std::strin
                                     "GENERATE", generate);
         }
         auto& chip = sys->bit_chips[std::size_t(slot)];
-        const int exp = player.digimon == chip.digimon ? chip.exp * percent / 100 : 0;
+        const bool same_form = playable_forms::capsule_key(player) == chip.digimon;
+        const int exp = same_form ? chip.exp * percent / 100 : 0;
         engine.log("player " + std::to_string(ram.index) + (alive ? "" : " raised,") + " bits +" + std::to_string(chip.bits) +
                    ", EXP +" + std::to_string(exp));
         player.bits = std::clamp(player.bits + chip.bits, 0, 9999999);
         chip.bits = 0;
-        if (player.digimon == chip.digimon) {
+        if (same_form) {
             player.stats.exp += exp;
             chip.exp = 0;
         }

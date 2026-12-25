@@ -67,6 +67,8 @@ std::uint32_t card_time_now();
 // Online sessions: the files a machine shares - the DW4 save of its slot A
 // only, never other files of the card.
 std::vector<CardFile> session_card(const save::CardStore& store);
+// A slot A with offline-only forms cannot be shared or written back.
+bool has_offline_forms(const std::vector<CardFile>& files);
 // The session copy of a card (a GCI folder): only the DW4 save is written.
 void write_session_card(const std::filesystem::path& folder, const std::vector<CardFile>& files);
 // After the session: the session copy's DW4 save goes back to the owner's

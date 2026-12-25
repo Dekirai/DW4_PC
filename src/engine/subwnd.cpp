@@ -92,7 +92,7 @@ bool meets_equipment_requirements(Engine& engine, const GameSystem::PlayerSlot& 
                 return db->number(table, d.record, d.type == 0 ? "SOUBI" : "LVPOINT").has_value();
     }
     if (d.type == 0) {
-        const int species = p.stats.species;
+        const int species = playable_forms::weapon_row(p.stats.species);
         const std::uint32_t soubi = std::uint32_t(db->number(table, d.record, "SOUBI").value_or(0));
         const bool fits = species >= 0 && species < 32 && (soubi & (1u << species)) != 0;
         const int skill = db->number(table, d.record, "SKILL").value_or(0);
@@ -1062,7 +1062,7 @@ void SubWindowManager::fill_stocks(Engine& engine) {
         // Weapons: a species offset alone, 150 for a party.
         int offset = 0;
         if (joined <= 1) {
-            switch (first.stats.species) {
+            switch (playable_forms::weapon_row(first.stats.species)) {
             case 1: case 4: case 12: offset = 25; break;
             case 2: case 7: case 14: offset = 50; break;
             case 3: case 9: offset = 75; break;
@@ -1345,7 +1345,7 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
         // (The level the values below belong to: a player the level sync lowers
         // has a smaller one here. Next Level counts for the own one.)
         set("STWINFONT04", "font000", std::to_string(std::min(s.fight_level(), 999)));
-        set("STWINFONT04", "font001", db ? db->text("shinka", s.species, "NAME") : std::string());
+        set("STWINFONT04", "font001", db ? subwnd::form_name(*db, s.species) : std::string());
         set("STWINFONT06", "font000", std::to_string(p.hp));
         set("STWINFONT06", "font001", std::to_string(p.mp));
         const auto values = current();

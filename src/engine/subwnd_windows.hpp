@@ -4,6 +4,7 @@
 // windows shared by the status pages.
 
 #include "dw4/engine/managers.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -259,6 +260,26 @@ struct SubWindowManager::Window {
 
 namespace subwnd {
 using Window = SubWindowManager::Window;
+
+// The Digi-Lab and the status skill page share the same eight-row list.
+inline int form_pages(std::size_t count) { return std::max(1, (int(count) + 7) / 8); }
+inline int form_lines(std::size_t count, int page) {
+    return count == 0 ? 2 : std::clamp(int(count) - 8 * page, 0, 8);
+}
+
+inline std::string form_name(const DatabaseManager& db, int species) {
+    if (species == extra_forms::kuzuhamon) return std::string(extra_forms::short_name);
+    return db.text("shinka", species, "NAME");
+}
+
+inline std::string form_description(const DatabaseManager& db, int species) {
+    auto text = db.text("shinka", playable_forms::stat_row(species), "EXPLANATION");
+    if (species != extra_forms::kuzuhamon) return text;
+    // Keep the template's two MP skill lines in the game's own encoding.
+    // The full name fits the first line here, unlike the narrow level list.
+    text.replace(0, text.find_first_of("\r\n"), extra_forms::name);
+    return text;
+}
 
 // beNDMWStatusTitle (8039108C): open once, then idle until closed.
 struct Title : Window {

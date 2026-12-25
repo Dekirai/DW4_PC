@@ -113,7 +113,10 @@ struct RemotePresentation {
 
 // The window, its renderer, the sound output, the controllers, the F1 menu's
 // state and the pictures' state of the process (one, for the story engine).
+class ExtraFormView;
+
 struct HostView {
+    ExtraFormView* extra_forms{};
     HostView(Settings& host_settings, const DevPresent& host_dev) : settings(host_settings), dev(host_dev) {}
     HostView(const HostView&) = delete;
     HostView& operator=(const HostView&) = delete;

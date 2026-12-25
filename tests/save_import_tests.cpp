@@ -363,6 +363,15 @@ void merging() {
           "the target's box 0 is untouched");
     check(save::valid_save_gci(*merged), "the merged save passes its check");
 
+    auto extended = sample_boxes();
+    extended[2].extra = save::ExtraForm{true, 7, 5555};
+    auto moved = save::merge_import(&target, make_gci(extended), one, 7, error);
+    const auto preview = moved ? save::summarize_save(*moved) : std::nullopt;
+    const auto imported = moved ? records_of(*moved) : std::nullopt;
+    check(preview && (*preview)[1].forms == 3 && save::describe_box((*preview)[1]).find("Kuzuhamon Maid Mode") != std::string::npos &&
+              imported && (*imported)[1].extra == extended[2].extra,
+          "Import previews the extra form and moves its progress to the chosen box");
+
     // No target: the source's header, only the chosen boxes.
     const std::vector<save::BoxMove> first{{0, 3}};
     auto fresh = save::merge_import(nullptr, source, first, 7, error);

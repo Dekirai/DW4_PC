@@ -17,6 +17,7 @@
 // fingerprint with the system generator's state, the raw snapshot as the
 // canonical form, and the console reset switched off at every online engine
 // start (Engine::set_reset_enabled(false)).
+#include "character.hpp"
 #include "engine_link.hpp"
 #include "room_settings.hpp"
 
@@ -63,7 +64,7 @@ public:
     bool load_ended() const override;
     std::vector<std::uint8_t> save_tick_state(bool canonical) override;
     std::uint64_t tick_state_hash() override;
-    std::string apply_tick_state(std::span<const std::uint8_t> bytes) override;
+    std::string apply_tick_state(std::span<const std::uint8_t> bytes, std::uint8_t authorized_kuzuhamon = 0) override;
     bool membership_safe() const override;
     bool joinable(wire::NotJoinable& reason) const override;
     bool boss_lock() const override;
@@ -83,14 +84,16 @@ public:
 
     void traverse_scene() override;
     void replay_step(const std::array<PadSample, 4>& pads) override;
-    bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr) override;
+    bool restore(std::span<const std::uint8_t> snapshot, const VisitRules* rules = nullptr,
+                 std::uint8_t authorized_kuzuhamon = 0) override;
     void set_replay(bool on) override;
     void start_online(int own_slot, std::uint8_t present) override;
     void set_equip_any(int slot, bool enabled) override;
+    void set_kuzuhamon(int slot, bool enabled) override;
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
     void set_barrier(const wire::BarrierOk& decision, bool join_redirect = false) override;
-    bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn) override;
+    bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn, bool kuzuhamon = false) override;
     bool join_spawn_waits(int spawn, std::uint32_t waited) const override;
     int join_anchor(int spawn) const override;
     void remove_player(int slot) override;
@@ -158,7 +161,7 @@ public:
     // without a character or with a defeated one (its last save stands).
     // Always the player's own values: a slot the level sync lowers is
     // converted there, from stored maxima, so also while a stage loads.
-    std::optional<std::array<std::uint8_t, 3316>> character_record(int slot) const;
+    std::optional<CharacterRecord> character_record(int slot) const;
     // The game started (GameSystem::game_started).
     bool game_started() const;
     bool replaying() const { return replay_; }

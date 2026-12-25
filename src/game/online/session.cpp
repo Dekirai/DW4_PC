@@ -1057,7 +1057,23 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     last_tick_at_ = now;
 }
 
+bool Session::check_kuzuhamon_grant(bool granted) {
+    if (closed()) return false;
+    if (expected_kuzuhamon_ && *expected_kuzuhamon_ != granted) {
+        // As for CLOSE account, do not upload the old character on leave.
+        close_code_ = wireCloseReplaced;
+        log_.clear(); // The new relay may have no matching visit.
+        leave("Your available forms changed. Sign in again to reload your character.");
+        resume_after_lost_ = false;
+        return false;
+    }
+    expected_kuzuhamon_ = granted;
+    return true;
+}
+
 void Session::on_welcome(const w::Welcome& m, double now) {
+    const bool granted = (m.flags & w::Welcome::kuzuhamon) != 0;
+    if (!check_kuzuhamon_grant(granted)) return;
     if (!hello_seen_) welcome_at_ = now;
     hello_seen_ = true;
     member_id_ = m.member;
@@ -1089,6 +1105,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     if (!config_.own_name.empty()) names_[member_id_] = config_.own_name;
     if (resume_after_lost_) {
         resume_after_lost_ = false;
+        own_kuzuhamon_ = granted;
         // Round I1a (19.6.10): the relay no longer has this engine's
         // instance (a server restart, an end missed while away): the engine
         // takes the home departure itself, once it plays on alone.
@@ -1114,6 +1131,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
         }
         if ((m.flags & w::Welcome::resumable) && m.inst == inst_ && m.visit == visit_ && m.slot == slot_ && !lost_instance) {
             // Still in the instance: only the missing ticks come (6.10).
+            if (!join_running() && !resyncing_) engine_.set_kuzuhamon(slot_, own_kuzuhamon_);
             send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), tick_ ? tick_ - 1 : 0, engine_.stage()}));
             if (mode_ == Mode::lost) mode_ = mode_before_lost_;
             // Resumed at a barrier: the relay resumes nobody it has a BARRIER
@@ -1146,6 +1164,8 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     slot_ = m.slot;
     present_ = std::uint8_t(1u << slot_);
     engine_.set_equip_any(slot_, (m.flags & w::Welcome::equip_any) != 0);
+    own_kuzuhamon_ = granted;
+    engine_.set_kuzuhamon(slot_, own_kuzuhamon_);
     slot_members_ = {kNoMember, kNoMember, kNoMember, kNoMember};
     slot_members_[std::size_t(slot_)] = member_id_;
     info_stale_ = 0xF;
@@ -1165,6 +1185,7 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
     const bool own_load = join_running();
     const bool loading = own_load && mode_ == Mode::transition;
     if (own_load ? !end_join_unresumed() : resyncing_ && !end_resync_unresumed()) return;
+    if (!loading) engine_.set_kuzuhamon(slot_, own_kuzuhamon_);
     const bool at_gate = mode_ != Mode::transition && engine_.supports_barriers() && engine_.pending_stage().has_value();
     // (The relay files a member that continues alone in a field of its
     // instance at its stage, 19.15: RESUME tells it the stage. A join broken
@@ -1240,7 +1261,7 @@ bool Session::end_join_unresumed() {
         // (While waiting for the state too: after a refused checkpoint the
         // engine there is the target's load, not the own.)
         staff_results(true); // (before the engine is replaced: a fresh one has none)
-        if (!engine_.restore(fallback_)) {
+        if (!engine_.restore(fallback_, nullptr, std::uint8_t(own_kuzuhamon_))) {
             mode_ = Mode::closed;
             close_reason_ = "The stage could not be restored.";
             return false;
@@ -1294,6 +1315,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
     inst_ = ok.new_inst;
     visit_ = ok.new_visit;
     slot_ = ok.own_slot;
+    own_kuzuhamon_ = (ok.kuzuhamon & (1u << slot_)) != 0;
     relay_slot_ = -1;
     present_ = ok.present();
     // (The others' players that still waited for a step to go do not come into
@@ -1790,7 +1812,7 @@ bool Session::apply_events(bool replaying) {
             // (The member a travel stands next to, -1: the entrance point; read before the JOIN changes anything, as the
             // engine decides it. A trace only.)
             const int anchor = engine_.join_anchor(spawn);
-            if (!engine_.join_player(slot, e.carry, e.point, spawn)) {
+            if (!engine_.join_player(slot, e.carry, e.point, spawn, e.kuzuhamon)) {
                 // A carry the engine could not read: every member drops this
                 // join alike (the same bytes).
                 trace("join dropped inst=%u visit=%u tick=%u slot=%d (damaged carry)", inst_, visit_, tick_, slot);
@@ -1813,7 +1835,10 @@ bool Session::apply_events(bool replaying) {
             // "<name> joined" was a rooms leftover: the host got both, or "A
             // player joined" for a member INSTANCE_INFO no longer listed; round
             // I1b's integration.)
-            if (slot == slot_ && mode_ == Mode::observing) become_member(now_);
+            if (slot == slot_ && mode_ == Mode::observing) {
+                own_kuzuhamon_ = e.kuzuhamon;
+                become_member(now_);
+            }
             break;
         }
         case w::EventKind::leave:
@@ -2398,6 +2423,7 @@ void Session::barrier_fallback(double now) {
     ok.new_visit = visit_ + 1;
     ok.stage = barrier_stage_;
     ok.own_slot = 0;
+    ok.kuzuhamon = std::uint8_t(own_kuzuhamon_);
     ok.slot_map = {-1, -1, -1, -1};
     ok.slot_map[std::size_t(slot_)] = 0;
     ok.mode = w::Mode::solo;
@@ -2494,6 +2520,7 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
             solo.slot_map[std::size_t(slot_)] = 0;
             solo.co_arrivals.clear();
             solo.equip_any = std::uint8_t((ok.equip_any >> ok.own_slot) & 1);
+            solo.kuzuhamon = std::uint8_t((ok.kuzuhamon >> ok.own_slot) & 1);
             solo.guest_level = level_alone(ok.guest_level, ok.host); // (a JOIN has none: the target's state and log bring it)
             solo.own_slot = 0;
             solo.mode = w::Mode::solo;
@@ -2855,7 +2882,7 @@ void Session::on_state(w::StateData state, double now) {
     // true, no READY went out again, and the join hung in "Joining..." for good).
     ready_sent_ = false;
     staff_results(true); // (before the engine is replaced: a fresh one has none)
-    if (!engine_.restore(state.snapshot)) {
+    if (!engine_.restore(state.snapshot, nullptr, state.kuzuhamon)) {
         if (resyncing_) {
             // A damaged resync: this member's own engine still runs (restore
             // drops it only for bytes it can read), so it plays on alone from
@@ -2871,7 +2898,7 @@ void Session::on_state(w::StateData state, double now) {
         // Damaged state of a join or a co-arrival: back to the own stage, with
         // the rules it loaded with (unregistered: no upload, nobody replays it).
         notice("The group's state could not be loaded; you play this stage on your own.");
-        if (!fallback_.empty() && engine_.restore(fallback_)) {
+        if (!fallback_.empty() && engine_.restore(fallback_, nullptr, std::uint8_t(own_kuzuhamon_))) {
             engine_replaced_ = true;
             engine_.start_online(0, 1);
             slot_ = 0;
@@ -3558,7 +3585,7 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
         return bad(w::CheckpointBadReason::decode, "decompress");
     }
     staff_results(true); // (before the engine is replaced: a fresh one has none)
-    if (!engine_.restore(state.snapshot)) return bad(w::CheckpointBadReason::decode, "snapshot");
+    if (!engine_.restore(state.snapshot, nullptr, state.kuzuhamon)) return bad(w::CheckpointBadReason::decode, "snapshot");
     engine_replaced_ = true;
     ready_sent_ = false;
     // The visit's counter line from its load, as the classic path opens it (a
@@ -3590,7 +3617,7 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     // state: a CHECKPOINT_BAD and the classic state, never the game's end;
     // round J's review.)
     try {
-        if (const auto error = engine_.apply_tick_state(raw); !error.empty()) {
+        if (const auto error = engine_.apply_tick_state(raw, state.checkpoint_kuzuhamon); !error.empty()) {
             const auto colon = error.find(':');
             const auto section = error.substr(0, colon);
             return bad(section == "header" ? w::CheckpointBadReason::version : w::CheckpointBadReason::topology, error);

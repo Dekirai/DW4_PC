@@ -7,6 +7,7 @@
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/sfd.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -3951,9 +3952,8 @@ bool GameSystem::script_call(Engine& engine, const std::string& method, std::spa
     }
     if (method == "SYSisGetShinkaDigimon") {
         // 802EC3E8: the player's BASE_ISUSE byte for a species.
-        const auto& used = players[std::size_t(std::clamp(arg_int(0), 0, 3))].base_isuse;
-        const auto found = used.find(arg_int(1));
-        out = {Lua4Value::number(found != used.end() ? found->second : 0)};
+        const auto& player = players[std::size_t(std::clamp(arg_int(0), 0, 3))];
+        out = {Lua4Value::number(playable_forms::reached(engine, arg_int(0), player, arg_int(1)))};
         return true;
     }
     if (method == "SYSctlCardFolder") {
@@ -3984,7 +3984,9 @@ bool GameSystem::script_call(Engine& engine, const std::string& method, std::spa
         // (A form still open after a direct start's DW4_CARD_RECORD, see
         // apply_record, reads as the first row so a stage's boot.lua can build
         // its file names; the game itself always has the form set.)
-        out = {Lua4Value::number(std::max(0, players[std::size_t(std::clamp(arg_int(0), 0, 3))].stats.species))};
+        // boot.lua indexes the original model and package tables by this ID.
+        const int species = players[std::size_t(std::clamp(arg_int(0), 0, 3))].stats.species;
+        out = {Lua4Value::number(species == extra_forms::kuzuhamon ? extra_forms::actor_source : std::max(0, species))};
         return true;
     }
     if (method == "TXTgetCallNo") { out = {Lua4Value::number(text_call)}; return true; }

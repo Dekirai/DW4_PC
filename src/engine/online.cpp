@@ -5,6 +5,8 @@
 // the process-wide guards. Nothing here runs while Engine::online().enabled
 // is off (the MXCSR guard is a no-op with the default MXCSR).
 #include "online_detail.hpp"
+#include "menu_text.hpp"
+#include "playable_forms.hpp"
 
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -343,6 +345,56 @@ void Engine::set_equip_any(int slot, bool enabled) {
     else online_.equip_any &= std::uint8_t(~bit(slot));
 }
 
+void Engine::set_kuzuhamon(int slot, bool enabled) {
+    if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
+    if (enabled) online_.kuzuhamon |= bit(slot);
+    else online_.kuzuhamon &= std::uint8_t(~bit(slot));
+    sync_online_forms();
+}
+
+// Called only on entry or a change of membership/rules. A server grant
+// initializes a missing row. A departure or revocation forgets even a
+// dormant row so reusing a slot cannot confer progression or permission.
+void Engine::sync_online_forms() {
+    online_.kuzuhamon &= online_.enabled ? std::uint8_t(online_.present & 15u) : std::uint8_t(0);
+    auto* sys = get<GameSystem>();
+    if (!sys) return;
+    constexpr int form = extra_forms::kuzuhamon;
+    for (int s = 0; s < 4; ++s) {
+        auto& p = sys->players[std::size_t(s)];
+        const bool allowed = (online_.kuzuhamon & bit(s)) && p.joined;
+        if (allowed && playable_forms::granted(p)) continue;
+        p.base_isuse.erase(form);
+        p.base_level[form] = 1;
+        p.base_exp[form] = 0;
+        p.base_skill[form].fill(1);
+        p.base_upcnt[form] = {};
+        auto& chip = sys->bit_chips[std::size_t(s)];
+        if (chip.digimon == playable_forms::extra_capsule) chip = {};
+        if (p.stats.species == form) {
+            // The grant may disappear on reconnect. Keep the character's
+            // original form progress, never copy the extra level onto it.
+            int fallback = extra_forms::actor_source;
+            for (const auto& [id, used] : p.base_isuse) {
+                if (id < 0 || id >= extra_forms::first || !used) continue;
+                fallback = id;
+                break;
+            }
+            // Before the stage tables load, boot.lua already needs the actor.
+            p.digimon = menu::kPartnerRows[fallback].model;
+            sys->load_species(*this, s, fallback);
+            p.wazalist.clear();
+            p.real_wazalist.clear();
+            if (auto* db = get<DatabaseManager>(); db && db->rows("shinka") > 0) {
+                const bool dead = p.hp == 0;
+                sys->recalc_player(*this, s);
+                if (dead) p.hp = 0;
+            }
+        }
+        if (allowed) p.base_isuse[form] = 1;
+    }
+}
+
 void Engine::set_bonus_rates(BonusRates rates) {
     online_.bonus = online_.enabled && rates.valid() ? rates : BonusRates{};
 }
@@ -360,6 +412,7 @@ void Engine::set_online(const OnlineRules& rules) {
     const OnlineRules before = online_;
     online_ = rules;
     online_.equip_any &= online_.enabled ? online_.present : std::uint8_t(0);
+    if (before.enabled || online_.enabled) sync_online_forms();
     set_bonus_rates(rules.bonus);
     set_guest_level(rules.guest_level);
     // (Round J's review: the Lua collector counts strings per content online
@@ -554,6 +607,7 @@ std::optional<SplitResult> Engine::take_split() {
 // Membership
 // ---------------------------------------------------------------------------
 void Engine::membership_changed(const OnlineRules& before) {
+    sync_online_forms();
     if (auto* sys = get<GameSystem>()) {
         int ninzu = 0;
         for (const auto& p : sys->players) ninzu += p.joined ? 1 : 0;
@@ -591,11 +645,12 @@ PlayerCarry Engine::carry_player(int slot) const {
     return carry;
 }
 
-void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn) {
+bool Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn, bool kuzuhamon) {
     const detail::MxcsrGuard mxcsr; // (spawns between steps: 6.12)
-    if (!online_.enabled || slot < 0 || slot > 3 || (online_.present & bit(slot))) return;
+    if (!online_.enabled || slot < 0 || slot > 3 || (online_.present & bit(slot))) return false;
+    if (!playable_forms::admissible(carry.slot, kuzuhamon)) return false;
     auto* sys = get<GameSystem>();
-    if (!sys) return;
+    if (!sys) return false;
     // A travel (0.2.6): the spot next to a ready member, decided from the
     // state before this JOIN changes anything (online_travel.cpp).
     std::optional<Mat4> beside;
@@ -611,6 +666,8 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
     staff_join_purge(slot);
     online_.present |= bit(slot);
     online_.equip_any &= std::uint8_t(~bit(slot));
+    if (kuzuhamon) online_.kuzuhamon |= bit(slot);
+    else online_.kuzuhamon &= std::uint8_t(~bit(slot));
     online_.leaving &= std::uint8_t(~bit(slot));
     membership_changed(before);
     if (player.digimon.empty()) player.digimon = "p_agumon";
@@ -657,6 +714,7 @@ void Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
     // Its cursor on every floor map here (start.lua and the map recorder's
     // hit script, which give one to every joined player, do not run again).
     join_floor_maps(slot);
+    return true;
 }
 
 void Engine::despawn_player(int slot) {
@@ -694,6 +752,7 @@ void Engine::despawn_player(int slot) {
     personal_[std::size_t(slot)].reset();
     online_.present &= std::uint8_t(~bit(slot));
     online_.equip_any &= online_.present;
+    online_.kuzuhamon &= online_.present;
     online_.leaving &= std::uint8_t(~bit(slot));
 }
 
@@ -782,6 +841,7 @@ bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
     pending_fork_ = PendingFork{leavers, kept, std::uint8_t((take ? stayers : leavers) | earlier), child, kind == ForkKind::in_stage, take};
     online_.present = take ? leavers : stayers;
     online_.equip_any &= online_.present;
+    online_.kuzuhamon &= online_.present;
     return take;
 }
 
@@ -873,6 +933,8 @@ void Engine::apply_barrier() {
         }
         for (const auto& [slot, carry] : b.co_arrivals) {
             if (slot < 0 || slot > 3) continue;
+            if (players[std::size_t(slot)].joined ||
+                !playable_forms::admissible(carry.slot, (rules.kuzuhamon & bit(slot)) != 0)) continue;
             players[std::size_t(slot)] = carry.slot;
             players[std::size_t(slot)].joined = true;
             chips[std::size_t(slot)] = carry.chip;
@@ -887,6 +949,11 @@ void Engine::apply_barrier() {
                     std::swap(chips[0], chips[std::size_t(s)]);
                     std::swap(personal[0], personal[std::size_t(s)]);
                     std::swap(origin[0], origin[std::size_t(s)]);
+                    // A missing co-arrival in slot 0 must never give its
+                    // permission to the player moved into that slot.
+                    const bool granted = (rules.kuzuhamon & bit(s)) != 0;
+                    rules.kuzuhamon &= std::uint8_t(~(bit(0) | bit(s)));
+                    if (granted) rules.kuzuhamon |= bit(0);
                     break;
                 }
         sys->players = std::move(players);
@@ -979,6 +1046,20 @@ std::uint64_t Engine::net_fingerprint() {
     h.value(online_.leaving);
     h.value(online_.boss_lock);
     if (online_.equip_any) h.value(online_.equip_any);
+    if (online_.kuzuhamon) {
+        h.value(online_.kuzuhamon);
+        if (const auto* sys = get<GameSystem>()) {
+            constexpr int form = extra_forms::kuzuhamon;
+            for (const auto& p : sys->players) {
+                h.value(playable_forms::granted(p));
+                h.value(p.stats.species);
+                h.value(p.base_level[form]);
+                h.value(p.base_exp[form]);
+                h.value(p.base_skill[form]);
+                h.value(p.base_upcnt[form]);
+            }
+        }
+    }
     if (const auto& rates = online_.bonus; rates != BonusRates{}) {
         h.value(rates.exp);
         h.value(rates.bits);

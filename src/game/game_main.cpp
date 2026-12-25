@@ -7,6 +7,7 @@
 #include "gl_renderer.hpp"
 #include "gl_reset.hpp"
 #include "host_view.hpp"
+#include "extra_form_view.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
 #include "netplay.hpp"
@@ -1278,6 +1279,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
 // at the end.
 using dw4::game::session_card;
 using dw4::game::write_session_card;
+constexpr const char* kOfflineCard = "LAN shares all four boxes in slot A. Use a slot A save without extra Digimon.";
 
 // The names of a session card's files for the log ("-" when none).
 std::string card_names(const std::vector<dw4::game::CardFile>& files) {
@@ -1394,6 +1396,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
     std::optional<dw4::engine::Engine> engine_storage;
     engine_storage.emplace(options.data);
     auto& engine = *engine_storage;
+    dw4::game::ExtraFormView extra_forms;
+    if (const auto folder = program_dir(); !folder.empty())
+        extra_forms.load(folder / "forms" / "kuzuhamon.dw4form");
     // Dev presentation tools of test runs (dev_present.hpp; off unless their
     // DW4_DEV_* variables are set): a fixed virtual refresh with smooth
     // motion, the window settings of a settings.ini copy, picture dumps.
@@ -1612,6 +1617,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     if (options.net_host || !options.net_join.empty()) {
         std::string error;
         const auto my_card = session_card(player_store);
+        if (dw4::game::has_offline_forms(my_card)) throw std::runtime_error(kOfflineCard);
         const bool ok = options.net_host
                             ? net.host(options.net_port, options.net_players, options.net_delay, data_hash(engine.resources()), error,
                                        options.smoke_frames != 0)
@@ -1710,6 +1716,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // running engine's gameplay settings goes through here.
     auto apply_own_gameplay = [&] {
         if (net.active() || online) return;
+        engine.set_extra_forms_enabled(extra_forms.loaded());
         apply_gameplay(engine.cheats());
     };
     // The online account's achievements in the room (online_achievements.hpp).
@@ -1811,6 +1818,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
             online.reset();
             return false;
         }
+        const bool granted = online->character()->kuzuhamon_unlocked();
+        if (!online->session().check_kuzuhamon_grant(granted)) {
+            error = online->session().close_reason();
+            online->replaced();
+            online->leave(0.0);
+            online.reset();
+            return false;
+        }
+        if (granted && !extra_forms.loaded()) {
+            error = "This character needs forms/kuzuhamon.dw4form. Install the private model pack and reconnect.";
+            online->leave(0.0);
+            online.reset();
+            return false;
+        }
+        online->link().set_kuzuhamon(0, granted);
         *online_card = online->character_card();
         // (A 409's reload gives a guest's own story anew: the store with it, for this
         // engine and the fresh ones of joins and resyncs; round G-core's review.)
@@ -1907,6 +1929,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             while (*at && *at != ',') ++at;
             if (*at == ',') ++at;
         }
+    if (!net.active() && !options.net_host && options.net_join.empty() && !online && !options.online.wanted())
+        engine.set_extra_forms_enabled(extra_forms.loaded());
     engine.request_stage(first_stage);
     auto make_camera = [](dw4::engine::Vec3f eye, dw4::engine::Vec3f target) {
         dw4::engine::FrameCamera c;
@@ -2041,6 +2065,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // F1 menu and the pictures as the host's shared parts see them
         // (host_view.hpp).
         dw4::game::HostView view(settings, dev);
+        view.extra_forms = &extra_forms;
         view.test_run = options.smoke_frames != 0;
         if (!view.test_run && draw) view.updates.enable(settings.auto_update);
         view.controller_log = controller_log ? &*controller_log : nullptr;
@@ -2416,7 +2441,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // prints them every N frames in test runs). `present_remote`: the
         // room members' presence samples of this loop pass (the figures and
         // the remote tags use the same ones).
-        dw4::game::GhostFigures ghosts;
+        dw4::game::GhostFigures ghosts(extra_forms.ghost_playback(engine));
         const bool ghosts_enabled = !std::getenv("DW4_GHOSTS") || std::string_view(std::getenv("DW4_GHOSTS")) != "0";
         const int trace_ghosts = options.smoke_frames && std::getenv("DW4_TRACE_GHOSTS") ? std::atoi(std::getenv("DW4_TRACE_GHOSTS")) : 0;
         std::vector<dw4::game::online::RemoteSample> present_remote;
@@ -2875,6 +2900,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
             if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
+            if (state_slots[slot]->snapshot.extra_forms_enabled && !extra_forms.loaded())
+                return "This state needs the Kuzuhamon Maid Mode pack.";
             return {};
         };
         auto load_state = [&](std::size_t slot) {
@@ -2891,6 +2918,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_test_online(engine);
+            engine.set_extra_forms_enabled(extra_forms.loaded());
             engine.restore(state.snapshot);
             if (state.load_step_drawn) engine.traverse_scene();
             std::vector<std::int16_t> scratch(std::size_t(kAudioFrameSamples + 1) * 2);
@@ -3023,6 +3051,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
             engine.cheats() = cheats;
             if (!net.active()) apply_test_online(engine);
+            if (!net.active() && !online) engine.set_extra_forms_enabled(extra_forms.loaded());
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
             labels.reset();
@@ -3091,7 +3120,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const char* level = std::getenv("DW4_LEVEL_ON_LOAD")) {
                     auto& stats = player.stats;
                     stats.level = std::clamp(std::atoi(level), 1, 999);
-                    const std::size_t form = std::size_t(std::clamp(stats.species, 0, 15));
+                    const std::size_t form = std::size_t(std::clamp(stats.species, 0, int(player.base_level.size()) - 1));
                     player.base_level[form] = stats.level;
                     const int below = stats.level - 1;
                     stats.exp = (below + 140) * below * below + below * 200;
@@ -3910,10 +3939,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (auto request = lan_page.take_request()) {
                 using LanKind = dw4::game::lan::Request::Kind;
                 std::string error;
-                if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
+                std::vector<dw4::game::CardFile> my_card;
+                if (request->kind == LanKind::host || request->kind == LanKind::join) my_card = session_card(player_store);
+                if (dw4::game::has_offline_forms(my_card)) {
+                    lan_page.failed(kOfflineCard, request->kind == LanKind::join);
+                } else if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
                     const bool loopback = options.smoke_frames != 0;
                     if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
-                        lan_host_card = session_card(player_store);
+                        lan_host_card = std::move(my_card);
                         lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
                         // (A test run hosts on loopback; it still asks for the machine's addresses and logs how many, not
                         // which: getifaddrs / GetAdaptersAddresses run on the device too.)
@@ -3932,7 +3965,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         settings.lan_address = request->address;
                         settings_changed = true;
                     }
-                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), session_card(player_store), error))
+                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), std::move(my_card), error))
                         lobby_status.clear();
                     else
                         lan_page.failed(error, true);

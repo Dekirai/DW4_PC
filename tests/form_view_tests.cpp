@@ -1,0 +1,328 @@
+// An asset-free DW4FORM1 fixture, plus a real actor and HUD when data is available.
+#include "../src/game/extra_form_view.hpp"
+#include "../src/game/ghost_figures.hpp"
+#include "dw4/engine/engine.hpp"
+#include "dw4/engine/managers.hpp"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include <stb_image.h>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+using namespace dw4::engine;
+using dw4::game::ExtraFormView;
+using Bytes = std::vector<std::uint8_t>;
+
+void check(bool valid, const char* message) {
+    if (!valid) throw std::runtime_error(message);
+}
+
+Bytes fixture() {
+    Bytes out;
+    auto u32 = [&](std::uint32_t x) {
+        for (int i = 0; i < 4; ++i) out.push_back(std::uint8_t(x >> (8 * i)));
+    };
+    auto f = [&](float x) { u32(std::bit_cast<std::uint32_t>(x)); };
+    auto name = [&](std::string_view s) {
+        out.insert(out.end(), s.begin(), s.end());
+        out.resize(out.size() + 8 - s.size());
+    };
+    name("DW4FORM1");
+    u32(extra_forms::kuzuhamon);
+    u32(41); // includes both weapon sockets
+    u32(1);
+    u32(12);
+    u32(0);
+    u32(0);
+    u32(3);
+    u32(3);
+    for (int i = 0; i < 3; ++i) {
+        f(float(i == 1)); f(float(i == 2)); f(0);
+        f(0); f(0); f(1);
+        f(0); f(0);
+        f(1); f(0);
+        u32(0); u32(0);
+    }
+    u32(0); u32(1); u32(2);
+    std::uint8_t white[] = {255, 255, 255, 255};
+    Bytes png;
+    auto write = [](void* dst, void* data, int n) {
+        auto& bytes = *static_cast<Bytes*>(dst);
+        const auto* p = static_cast<std::uint8_t*>(data);
+        bytes.insert(bytes.end(), p, p + n);
+    };
+    check(stbi_write_png_to_func(write, &png, 1, 1, 4, white, 4) != 0, "write test PNG");
+    for (int i = 0; i < 2; ++i) {
+        u32(std::uint32_t(png.size()));
+        out.insert(out.end(), png.begin(), png.end());
+    }
+    for (const auto* code : {"bn01","br01","ba01","ba02","bb01","bg01","bd01","bd02","bd03","bs01","bv01","fe01"}) {
+        name(code);
+        u32(2);
+        f(1);
+        for (int frame = 0; frame < 2 * 41; ++frame) {
+            const int t = frame / 41;
+            f(1); f(0); f(0); f(float(t));
+            f(0); f(1); f(0); f(frame % 41 == 25 ? 13.f : frame % 41 == 40 ? 10.f : 0.f);
+            f(0); f(0); f(1); f(0);
+        }
+    }
+    return out;
+}
+
+void hub_figures(Engine& engine, const ExtraFormView& view) {
+    using namespace dw4::game;
+    FrameCamera camera;
+    camera.view = look_at({100, 80, 250}, {100, 10, 50}, {0, 1, 0});
+    camera.projection = perspective(.8f, 4.f / 3.f, 1.f, 4000.f);
+    auto run = [&](const ExtraFormView& pack) {
+        GhostFigures ghosts(pack.ghost_playback(engine));
+        ghosts.set_resources(engine.resources());
+        std::vector<GhostTarget> targets{{1, 0, {80, 0, 50}, 0, extra_forms::kuzuhamon, "waitG", true, 0, "w_common04"},
+                                         {2, 0, {100, 0, 50}, 0, 0, "waitD", true, 0, ""},
+                                         {3, 0, {120, 0, 50}, 0, extra_forms::kuzuhamon, "waitD", true, 0, ""}};
+        double now = 1;
+        std::vector<DrawItem> draws;
+        ShadowFrame shadow;
+        shadow.active = true;
+        auto step = [&](double dt) {
+            draws.clear();
+            shadow.casters.clear();
+            now += dt;
+            ghosts.update(targets, std::nullopt, now);
+            ghosts.draw(draws, &shadow, camera, std::nullopt, now);
+        };
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        do {
+            step(0);
+            if (ghosts.shown() == 3) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        } while (std::chrono::steady_clock::now() < deadline);
+        check(ghosts.shown() == 3 && ghosts.loaded_forms() == 1, "the hub shares Agumon's package across both forms");
+        step(.10);
+        check(ghosts.drawn() == 3, "the hub draws each member");
+        auto custom = [](const DrawItem& i) { return i.state.form_image && i.palette; };
+        if (!pack.loaded()) {
+            check(std::none_of(draws.begin(), draws.end(), custom) &&
+                  std::any_of(draws.begin(), draws.end(), [](const DrawItem& i) { return bool(i.palette); }),
+                  "without the pack the original skin is visible");
+            return;
+        }
+        check(std::any_of(draws.begin(), draws.end(), [&](const DrawItem& i) {
+            return custom(i) && i.state.blend_enabled && i.state.modulate && i.state.modulate->w < .5f &&
+                   std::abs(i.state.alpha_ref - .1f * i.state.modulate->w) < .001f;
+        }), "the extra skin follows the arrival fade");
+        step(.25);
+        auto armed = [](const DrawItem& i) { return i.attachment && i.attachment->name == "RArm04"; };
+        while (std::none_of(draws.begin(), draws.end(), armed) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            step(0);
+        }
+        targets[2].clip = "runD";
+        step(.05);
+        step(.10);
+        const auto hand = std::find_if(draws.begin(), draws.end(), armed);
+        check(hand != draws.end() && std::abs(length({hand->model(0, 0), hand->model(0, 1), hand->model(0, 2)}) - .55f) < .001f,
+              "the remote pistol uses its local skill and the extra form's grip");
+        std::vector<const DrawItem*> bodies;
+        for (const auto& item : draws) {
+            if (custom(item)) bodies.push_back(&item);
+            if (custom(item) || armed(item))
+                check(std::any_of(shadow.casters.begin(), shadow.casters.end(), [&](const DrawItem& s) {
+                    return s.geometry == item.geometry && s.model.m == item.model.m && s.palette == item.palette;
+                }), "the hub shadow follows the replacement skin and weapon");
+        }
+        check(bodies.size() == 2 && bodies[0]->palette != bodies[1]->palette &&
+              bodies[0]->model(3, 0) == 80 && bodies[1]->model(3, 0) == 120 &&
+              (*bodies[0]->palette)[0](3, 0) > (*bodies[1]->palette)[0](3, 0) + .1f,
+              "only the running figure changes takes, Agumon keeps its own skin");
+    };
+    run(ExtraFormView{});
+    run(view);
+}
+
+void actor(const std::filesystem::path& data, ExtraFormView& view) {
+    auto game = std::make_unique<Engine>(data);
+    auto& engine = *game;
+    engine.set_extra_forms_enabled(true);
+    engine.set_card_setting(0, {CardSetting::Mode::none});
+    engine.set_card_setting(1, {CardSetting::Mode::none});
+    auto& sys = *engine.get<GameSystem>();
+    sys.direct_start = true;
+    sys.ninzu = 1;
+    sys.players[0].joined = true;
+    sys.players[0].digimon = extra_forms::actor;
+    engine.request_stage("stag0102");
+    std::array<dw4::PadSample, 4> pads{};
+    pads[0].connected = true;
+    auto step = [&] {
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+    };
+    for (int i = 0; i < 940; ++i) step();
+    auto picture = [&](bool custom) {
+        std::vector<DrawItem> items;
+        FrameCamera camera;
+        Vec4f clear;
+        ShadowFrame shadow;
+        engine.render(items, camera, clear, &shadow);
+        const auto* actor = engine.get<ModelCtrlManager>()->player(0)->node;
+        auto equipped = [actor](const DrawItem& i) { return i.owner == actor && i.attachment; };
+        const auto original = std::find_if(items.begin(), items.end(), equipped);
+        check(original != items.end(), "the test character has a weapon");
+        const auto* mesh = original->geometry;
+        const auto original_pose = original->model;
+        view.replace(engine, items, shadow);
+        auto model = [](const DrawItem& i) { return i.state.form_image && i.palette; };
+        auto found = std::find_if(items.begin(), items.end(), model);
+        check((found != items.end()) == custom, "only extra actor draws the new body");
+        if (!custom) return 0.0f;
+        check(found->state.form_image->pixels.size() == 4 && found->palette->size() == 41, "image and skin palette");
+        const auto weapon = std::find_if(items.begin(), items.end(), equipped);
+        check(weapon != items.end() && weapon->geometry == mesh && weapon->model.m != original_pose.m,
+              "equipped weapon follows the imported hand");
+        const auto& m = weapon->model;
+        const int skill = sys.players[0].stats.weapon_skill_no;
+        const float expected = skill == 4 || skill == 5 ? .55f : .66f;
+        for (int axis = 0; axis < 3; ++axis)
+            check(std::abs(length({m(axis, 0), m(axis, 1), m(axis, 2)}) - expected) < .001f,
+                  "weapon scale is uniform in all axes");
+        check(std::any_of(shadow.casters.begin(), shadow.casters.end(), [&](const DrawItem& i) {
+            return equipped(i) && i.geometry == mesh && i.model.m == weapon->model.m;
+        }), "weapon and shadow follow the same socket");
+        check(std::any_of(items.begin(), items.end(), [](const DrawItem& i) {
+            return i.state.form_image && !i.palette && i.state.form_image->width == 96;
+        }), "HUD portrait belongs to the extra actor");
+        const auto caster = std::find_if(shadow.casters.begin(), shadow.casters.end(), model);
+        check(shadow.active && caster != shadow.casters.end() && caster->palette == found->palette &&
+              caster->geometry == found->geometry && caster->model.m == found->model.m,
+              "shadow proxy uses the exact visible mesh, pose and position");
+        check(std::none_of(shadow.casters.begin(), shadow.casters.end(), [&](const DrawItem& i) {
+            return i.owner == found->owner && !i.state.form_image && !equipped(i);
+        }), "no original player silhouette remains");
+        return (*found->palette)[0](3, 0);
+    };
+    picture(false);
+    sys.players[0].base_isuse[extra_forms::kuzuhamon] = 1; // previously granted private test character
+    sys.load_species(engine, 0, extra_forms::kuzuhamon);
+    check(picture(true) == 0, "motion starts at first sample");
+    for (int i = 0; i < 15; ++i) step();
+    check(std::abs(picture(true) - 0.25f) < 0.001f, "motion advances with simulation");
+    hub_figures(engine, view);
+    check(std::abs(picture(true) - 0.25f) < 0.001f, "remote poses leave the local player's clock alone");
+    // Load the three actual controller models from the stage scripts.
+    // The test rig's right and left hands are at y=10 and y=13. The
+    // controller's original attack effects originate much lower.
+    auto& p = sys.players[0];
+    const int weapons[] = {275, 274, 267};
+    for (int i = 0; i < 3; ++i) p.devices.at(p.power_socket.at(i)).record = weapons[i];
+    sys.recalc_player(engine, 0);
+    engine.request_stage("stag0102");
+    for (int i = 0; i < 3000 && (engine.pending_stage() || engine.loading() || !engine.stage_active()); ++i) step();
+    check(engine.stage_active() && !engine.pending_stage() && !engine.loading(), "weapon stage loaded");
+    for (int i = 0; i < 500; ++i) step();
+    auto attack = [&](std::string_view model, bool custom) {
+        auto* models = engine.get<ModelCtrlManager>();
+        const bool shot = model == "x_100gunv01";
+        int masks = 0;
+        bool returned = false;
+        float launch = 0;
+        for (int tick = 0; tick < 78; ++tick) {
+            pads[0].buttons = tick < 4 ? dw4::pad_button::a : 0;
+            step();
+            std::vector<DrawItem> draws;
+            FrameCamera camera;
+            Vec4f clear;
+            ShadowFrame shadow;
+            engine.render(draws, camera, clear, &shadow);
+            const auto before = draws;
+            view.replace(engine, draws, shadow);
+            for (const auto& ram : models->rams()) {
+                if (!ram->generated || ram->info_name != model || !ram->seq_name.starts_with("SQ_ATCK")) continue;
+                auto owns = [&](const DrawItem& i) { return i.owner == ram->node; };
+                const auto old = std::find_if(before.begin(), before.end(), owns);
+                if (old == before.end()) continue;
+                const auto now = std::find_if(draws.begin(), draws.end(), owns);
+                check(now != draws.end(), "weapon effect survives the actor replacement");
+                const int bit = ram->seq_name == "SQ_ATCK02" ? 2 : 1;
+                const auto dy = now->model(3, 1) - old->model(3, 1);
+                if (!custom) check(now->model.m == old->model.m, "ordinary actor retains its own attack effects");
+                else if (!(masks & bit)) {
+                    const auto y = now->model(3, 1) - models->player(0)->node->matrix(3, 1);
+                    const float expected = shot ? 12.55f : bit == 2 ? 13.f : 10.f;
+                    check(std::abs(y - expected) < 1.f, "the attack starts at the appropriate hand or paired muzzle");
+                    if (!shot) {
+                        auto span = [](const Mat4& m) { return length({m(0, 0), m(0, 1), m(0, 2)}); };
+                        const float radius = model == "x_100armv01" ? .72f : .66f;
+                        check(std::abs(span(now->model) - radius * span(old->model)) < .001f,
+                              "shortened weapon has a matching swipe radius");
+                    }
+                    launch = dy;
+                } else if (shot) {
+                    check(dy >= -.001f && dy <= launch + .001f, "shot leaves the animated hand");
+                    returned |= std::abs(dy) < .001f;
+                }
+                masks |= bit;
+            }
+        }
+        check(masks == (model == "x_100armv01" ? 3 : 1), "expected weapon sequences reached the renderer");
+        if (shot && custom) check(returned, "at range the bolt is back on its simulated path");
+    };
+    auto cycle = [&] {
+        pads[0].buttons = dw4::pad_button::right;
+        step();
+        pads[0].buttons = 0;
+        for (int i = 0; i < 30; ++i) step();
+    };
+    attack("x_100gunv01", true);
+    cycle();
+    attack("x_100armv01", true);
+    cycle();
+    attack("x_100slashv01", true);
+    sys.load_species(engine, 0, 0);
+    picture(false);
+    attack("x_100slashv01", false);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        ExtraFormView view;
+        auto load = [&](const Bytes& data) {
+            const auto path = std::filesystem::path("form-view.test.tmp");
+            std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+            const bool ok = view.load(path);
+            std::filesystem::remove(path);
+            return ok;
+        };
+        auto good = fixture();
+        for (int offset : {0, 8, 12, 24, 28, 32, 75, 80, 184, 200}) {
+            auto bad = good;
+            bad[offset] = 0xff;
+            check(!load(bad) && !view.loaded(), "bad field must disable pack");
+        }
+        auto bad = good;
+        bad.pop_back();
+        check(!load(bad), "truncated clip");
+        good.push_back(1);
+        check(!load(good), "trailing bytes");
+        good.pop_back();
+        check(load(good), "valid pack after failed loads");
+        if (argc > 1 && *argv[1]) actor(argv[1], view);
+        std::cout << "Form renderer checks passed\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

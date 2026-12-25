@@ -3,6 +3,7 @@
 #include "dw4/sim_format.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -831,10 +832,10 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* sys = get<GameSystem>();
         const std::string op = opt_string(arg(0)).value_or("");
         const int species = to_int(arg(2));
-        if (!sys || species < 0 || species >= 16) return number(0);
+        // Stage scripts may unlock only species from the retail shinka table.
+        if (!sys || species < 0 || species >= extra_forms::first) return number(0);
         auto& player = sys->players[std::size_t(std::clamp(to_int(arg(1)), 0, 3))];
-        const auto found = player.base_isuse.find(species);
-        const bool reached = found != player.base_isuse.end() && found->second != 0;
+        const bool reached = playable_forms::reached(*this, to_int(arg(1)), player, species);
         if (op == "GETEXP") return number(reached ? player.base_exp[std::size_t(species)] : -1);
         if (op == "GETLEVEL") return number(reached ? player.base_level[std::size_t(species)] : -1);
         if (op == "SETSHINKA") {

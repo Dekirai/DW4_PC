@@ -2,6 +2,7 @@
 #include "dw4/sim_math.hpp"
 #include "dw4/sim_format.hpp"
 #include "online_detail.hpp"
+#include "playable_forms.hpp"
 #include "dw4/engine/online_membership.hpp"
 
 #include "dw4/engine/managers.hpp"
@@ -18,6 +19,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace dw4::engine {
 
@@ -837,6 +839,7 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     if (auto* sys = get<GameSystem>()) snapshot.system = std::make_shared<const GameSystem>(*sys);
     if (auto* sound = get<SoundManager>()) snapshot.sound = sound->persistent();
     snapshot.online = online_;
+    snapshot.extra_forms_enabled = extra_forms_enabled();
     snapshot.personal = personal_;
     // (D14: a live stage load ends the keeper's old list; a restore keeps
     // its snapshot's, so a state saved again in this stage keeps it too.)
@@ -854,7 +857,18 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
         if (auto* sound = get<SoundManager>()) sound->fresh_game_driver();
 }
 
-void Engine::restore(const StageSnapshot& snapshot) {
+void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzuhamon) {
+    if (snapshot.online.enabled) {
+        // A peer's saved permission byte is part of the simulated state,
+        // never the authority to run that state in the receiving engine.
+        if (snapshot.online.kuzuhamon != (authorized_kuzuhamon & snapshot.online.present & 15u) ||
+            snapshot.extra_forms_enabled != (snapshot.online.kuzuhamon != 0) ||
+            (snapshot.system && !playable_forms::admissible(*static_cast<const GameSystem*>(snapshot.system.get()),
+                                                           snapshot.online.kuzuhamon)))
+            throw std::runtime_error("Unapproved extra Digimon in online snapshot.");
+    } else if (snapshot.extra_forms_enabled && (!extra_forms_enabled_ || online_.enabled)) {
+        throw std::runtime_error("This state requires the extra Digimon pack in an offline game.");
+    }
     // The load step's managers run here too (6.12: every entry into the
     // simulation under the MXCSR the engine expects; a no-op by default).
     const detail::MxcsrGuard mxcsr;
@@ -893,6 +907,7 @@ void Engine::restore(const StageSnapshot& snapshot) {
         sys->ram_ = keep;
         sys->registered_ = false;
     }
+    if (online_.enabled) sync_online_forms();
     if (auto* sound = get<SoundManager>()) sound->restore(*this, snapshot.sound);
     // The managers run on until the loader's state 0 clears beSystem +0x2C,
     // some fields after the change.

@@ -1,6 +1,7 @@
 #include "dw4/save_import.hpp"
 
 #include "dw4/card_store.hpp"
+#include "dw4/engine/extra_forms.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -43,18 +44,6 @@ bool dw4_entry(std::span<const std::uint8_t> entry) {
     if (entry.size() < kGciEntrySize) return false;
     const auto e = decode_gci_entry(entry);
     return std::string_view(e.game.data(), 4) == "GDJE" && std::string_view(e.maker.data(), 2) == "B2" && e.file_name == "NDMWSaveData";
-}
-
-// The offset of the first data copy that passes its check in a 90112-byte file.
-std::optional<std::size_t> checked_copy(std::span<const std::uint8_t> file) {
-    if (file.size() < kFileSize) return std::nullopt;
-    for (const auto offset : kCopyOffsets) {
-        const auto copy = file.subspan(offset, kCopySize);
-        const std::uint32_t stored = std::uint32_t(copy[0]) << 24 | std::uint32_t(copy[1]) << 16 | std::uint32_t(copy[2]) << 8 | copy[3];
-        const std::uint32_t version = std::uint32_t(copy[4]) << 24 | std::uint32_t(copy[5]) << 16 | std::uint32_t(copy[6]) << 8 | copy[7];
-        if (version == kCopyVersion && stored == checksum(copy)) return offset;
-    }
-    return std::nullopt;
 }
 
 // A DW4 save from a container's directory entry and the blocks after it.
@@ -266,13 +255,14 @@ std::optional<std::array<BoxSummary, kRecordsPerCopy>> summarize_save(std::span<
     if (!offset) return std::nullopt;
     std::array<BoxSummary, kRecordsPerCopy> boxes{};
     for (std::size_t i = 0; i < kRecordsPerCopy; ++i) {
-        const auto record = decode(file.subspan(*offset + 8 + i * kRecordStride, kRecordSize));
+        const auto record = *decode_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride));
         auto& box = boxes[i];
         box.used = record.used;
         if (!box.used) continue;
         box.unique = record.unique;
         box.name = name_from_card(record.name);
         box.digimon = record.digimon;
+        if (record.extra && record.extra->active) box.digimon = engine::extra_forms::name;
         box.level = record.level;
         box.hp = record.hp;
         box.max_hp = record.max_hp;
@@ -286,6 +276,7 @@ std::optional<std::array<BoxSummary, kRecordsPerCopy>> summarize_save(std::span<
                     break;
                 }
         box.forms = int(std::count_if(record.base_isuse.begin(), record.base_isuse.end(), [](std::uint8_t b) { return b != 0; }));
+        if (record.extra) ++box.forms;
     }
     return boxes;
 }

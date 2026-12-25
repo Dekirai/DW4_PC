@@ -1,4 +1,5 @@
 #include "presence_data.hpp"
+#include "dw4/engine/extra_forms.hpp"
 
 #include <algorithm>
 #include <array>
@@ -195,6 +196,11 @@ bool is_menu_stage(std::string_view stage) {
 std::span<const FormInfo> forms() { return kForms; }
 
 const FormInfo* form_by_species(int species) {
+    // The driver is shared with Agumon. Only an explicit species ID can
+    // disambiguate it. Keep the retail model and art export tables intact.
+    static constexpr FormInfo private_form{engine::extra_forms::kuzuhamon, engine::extra_forms::actor.data(),
+                                           engine::extra_forms::name.data(), kLogoImageKey};
+    if (species == private_form.species) return &private_form;
     return species >= 0 && species < int(std::size(kForms)) ? &kForms[species] : nullptr;
 }
 

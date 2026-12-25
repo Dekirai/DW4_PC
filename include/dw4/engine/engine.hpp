@@ -459,6 +459,7 @@ struct Cheats {
 // then it reproduces the session exactly: save states restore it into a new
 // engine and replay the steps.
 struct StageSnapshot {
+    bool extra_forms_enabled{};
     std::string stage;
     std::int64_t time{};
     std::int64_t clock_lateness{};       // the lateness in that update's world clock sample (Engine::set_clock_lateness)
@@ -518,7 +519,7 @@ public:
     const StageSnapshot* stage_snapshot() const { return snapshot_ ? &*snapshot_ : nullptr; }
     // On a new engine: the state of the snapshot, then the rest of the step
     // that started that stage load.
-    void restore(const StageSnapshot& snapshot);
+    void restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzuhamon = 0);
     // A hash of the simulated state (frame, stage, flags, players, models)
     // to check that a replay arrived where the session was.
     std::uint64_t fingerprint();
@@ -538,6 +539,15 @@ public:
     // online_membership.hpp). Nothing below acts while online().enabled is
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
+    // Asset availability is local. Online, every engine simulates exactly the
+    // slots admitted by the relay, including clients using the fallback model.
+    bool extra_forms_enabled() const { return online_.enabled ? online_.kuzuhamon != 0 : extra_forms_enabled_; }
+    bool extra_forms_enabled(int slot) const {
+        return slot >= 0 && slot < 4 &&
+               (online_.enabled ? (online_.kuzuhamon & online_.present & (1u << slot)) != 0 : extra_forms_enabled_);
+    }
+    void set_extra_forms_enabled(bool enabled) { extra_forms_enabled_ = enabled; }
+    void set_kuzuhamon(int slot, bool enabled);
     void set_equip_any(int slot, bool enabled);
     void set_bonus_rates(BonusRates rates);
     // The level sync (online_level.cpp). The relay's order for this stage
@@ -603,7 +613,8 @@ public:
     // `spawn` 0-3 (a 0.2.6 travel): next to join_anchor(spawn)'s player at
     // place_next_to, decided from the state before this JOIN; no anchor (or
     // kJoinSpawnEntrance): the entrance point.
-    void online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn = kJoinSpawnEntrance);
+    bool online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn = kJoinSpawnEntrance,
+                            bool kuzuhamon = false);
     // The member a travel JOIN appears next to: slot `spawn` when ready,
     // else the lowest present slot that is ready; -1 for none or an entrance
     // spawn.
@@ -969,7 +980,7 @@ public:
     // section overwrites the mutable fields it names. Throws TickStateError
     // (the section) on a damaged or foreign state; the engine is then
     // unusable for the instance (the caller falls back).
-    void apply_tick_state(std::span<const std::uint8_t> bytes);
+    void apply_tick_state(std::span<const std::uint8_t> bytes, std::optional<std::uint8_t> authorized_kuzuhamon = std::nullopt);
     // XXH64 of the canonical form.
     std::uint64_t tick_state_hash();
     // A demo record's port in the tick state (online_exits.cpp).
@@ -1490,6 +1501,7 @@ private:
 
     // ---- Online co-op (online.cpp).
     OnlineRules online_;
+    bool extra_forms_enabled_{};
     int online_test_busy_ = 0; // (round I1b's busy test hook: steps left)
     std::array<std::optional<PersonalSession>, 4> personal_;
     // The pads of the barrier tick, which every transition step takes (6.7).
@@ -1521,6 +1533,7 @@ private:
     // After a membership step: NINZU, the camera mask, the leash, the
     // personal values (`before`: the rules before the step).
     void membership_changed(const OnlineRules& before);
+    void sync_online_forms();
     void despawn_player(int slot);
     // The GM tools (online_staff.cpp): the step's pass over the waiting ops,
     // one op's effect, an op's end (into the slot's ring unless moved, and
@@ -1641,7 +1654,7 @@ private:
     std::uint64_t load_end_frame_{};
     std::vector<TopologyEntry> journal_;
     void rerun(const TopologyEntry& entry);
-    void tick_engine(TickArchive& a);
+    void tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_kuzuhamon = std::nullopt);
     void tick_nodes(TickArchive& a);
     void tick_lua(TickArchive& a);
     void tick_attributes(TickArchive& a);

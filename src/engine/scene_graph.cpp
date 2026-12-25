@@ -1354,6 +1354,7 @@ struct ActorScope {
     std::shared_ptr<const std::vector<Mat4>> palette;
     const Node* pose_actor{}; // beCopyModelCtrl2: actors take this actor's pose
     const Node* owner{};      // the nearest model instance above (DrawItem::owner)
+    const Node* attachment{};
 };
 
 // What smooth motion reads from the traversal path (DrawItem::instance,
@@ -1494,6 +1495,7 @@ void geometry_items(Node* n, TraversalContext& ctx, const Mat4& model, const Ren
         item.order = ctx.order++;
         if (data->weight_count && scope.palette) item.palette = scope.palette;
         item.owner = scope.owner;
+        item.attachment = scope.attachment;
         item.instance = trail.path;
         item.phase = trail.phase;
         item.texture_phase = trail.texture_phase;
@@ -1706,6 +1708,7 @@ void visit(Node* n, TraversalContext& ctx, const Mat4& parent_model, const Mat4&
         break;
     }
     case NodeKind::bone_select:
+        scope.attachment = n;
         if (scope.pose && n->bone_index >= 0 && std::size_t(n->bone_index) < scope.pose->bone_world.size() && !scope.pose->bind_pose) {
             model = scope.pose->bone_world[std::size_t(n->bone_index)] * scope.actor_model;
             modelview = gekko::multiply(scope.pose->bone_world[std::size_t(n->bone_index)], scope.actor_modelview);
@@ -1819,6 +1822,9 @@ void visit(Node* n, TraversalContext& ctx, const Mat4& parent_model, const Mat4&
                 n->copy_actor = first_actor(source, 0);
                 n->copy_resolved = true;
             }
+            // Shadow geometry is a separate proxy tree. Keep the instance
+            // identity as well as its pose so a form can replace both draws.
+            scope.owner = source;
             scope.pose_actor = n->copy_actor;
         }
         break;

@@ -62,6 +62,23 @@ void next_sub(SaveCommon::Player& p) { set_sub(p, p.sub + 1); }
 void next_detail(SaveCommon::Player& p) { ++p.detail; p.detail2 = 0; }
 
 bool shown(const save::Record& record) { return record.used && !record.digimon.empty(); }
+bool locked(const Engine& engine, int player, const save::Record& record) {
+    return record.extra && !engine.extra_forms_enabled(player);
+}
+
+void record_portrait(Engine& engine, int player, std::string_view model, const save::Record* rec) {
+    auto* ctrl = engine.get<ModelCtrlManager>();
+    auto* ram = ctrl ? ctrl->find(model, player) : nullptr;
+    if (ram && ram->node) {
+        const bool extra = rec && rec->used && rec->extra && rec->extra->active && !locked(engine, player, *rec);
+        ram->node->portrait_species = extra ? extra_forms::kuzuhamon : -1;
+    }
+}
+
+void box_name(Engine& engine, int player, int box, const save::Record& record) {
+    if (locked(engine, player, record)) text_set_text(engine, "CHRSELFONT08", player, box, "Locked", 1, false);
+    else text_set_string(engine, "CHRSELFONT08", player, box, record.name, 1, false);
+}
 
 } // namespace
 
@@ -304,7 +321,6 @@ int SaveCommon::format(Engine& engine, int player, int card, int level) {
 }
 
 int SaveCommon::read(Engine& engine, int player, int card, int level) {
-    (void)engine;
     auto& p = players[std::size_t(player)];
     int step = step_at(p, level), outcome = 0;
     if (step == 0) {
@@ -315,11 +331,21 @@ int SaveCommon::read(Engine& engine, int player, int card, int level) {
             auto data = std::make_shared<CardData>();
             data->slot = card;
             data->users.push_back(player);
+            if (io.buffer.size() < save::kRecordsPerCopy * save::kRecordStride) {
+                io.result = CardRequest::kBadData;
+                return 2;
+            }
             for (std::size_t i = 0; i < data->records.size(); ++i) {
                 const std::size_t at = i * save::kRecordStride;
-                if (at + save::kRecordSize <= io.buffer.size())
-                    data->records[i] = save::decode(std::span<const std::uint8_t>(io.buffer).subspan(at, save::kRecordSize));
+                auto decoded = save::decode_box(std::span(io.buffer).subspan(at, save::kRecordStride));
+                if (!decoded) {
+                    io.result = CardRequest::kBadData;
+                    return 2;
+                }
+                if (locked(engine, player, *decoded)) engine.log("Save box " + std::to_string(i + 1) + " requires access to the extra Digimon form.");
+                data->records[i] = std::move(*decoded);
             }
+            data->image = io.buffer;
             cards.push_back(data);
             p.card = data;
             outcome = 1;
@@ -338,7 +364,10 @@ int SaveCommon::write(Engine& engine, int player, int card, int box, int level) 
         if (!io.done) return;
         if (io.result == 2) {
             outcome = 1;
-            if (p.card) p.card->records[std::size_t(box)] = records[std::size_t(player)]; // 80364854
+            if (p.card) {
+                p.card->records[std::size_t(box)] = records[std::size_t(player)]; // 80364854
+                p.card->image = io.buffer;
+            }
             engine.port_event({PortEvent::Kind::card_written, player, card, box, {}}); // observe-only (SEAMLESS.md 7.5)
         } else {
             outcome = 2;
@@ -346,13 +375,20 @@ int SaveCommon::write(Engine& engine, int player, int card, int box, int level) 
     };
     if (step == 0) {
         // 803674C0: the file's boxes with this player's character in `box`.
-        std::fill(io.buffer.begin(), io.buffer.end(), 0);
-        for (std::size_t i = 0; i < save::kRecordsPerCopy; ++i) {
-            const auto& record = int(i) == box || !p.card ? records[std::size_t(player)] : p.card->records[i];
-            if (int(i) != box && !p.card) continue;
-            const auto bytes = save::encode(record);
-            std::copy(bytes.begin(), bytes.end(), io.buffer.begin() + std::ptrdiff_t(i * save::kRecordStride));
+        const auto& record = records[std::size_t(player)];
+        if (box < 0 || box >= int(save::kRecordsPerCopy) || locked(engine, player, record) ||
+            (p.card && locked(engine, player, p.card->records[std::size_t(box)]))) {
+            io.result = CardRequest::kError;
+            return 2;
         }
+        if (p.card && !p.card->image.empty()) io.buffer = p.card->image;
+        else io.buffer.assign(save::kCopySize - 8, 0);
+        const auto bytes = save::encode_box(record);
+        if (io.buffer.size() < save::kRecordsPerCopy * save::kRecordStride || (record.extra && !save::decode_box(bytes))) {
+            io.result = CardRequest::kError;
+            return 2;
+        }
+        std::copy(bytes.begin(), bytes.end(), io.buffer.begin() + std::ptrdiff_t(std::size_t(box) * save::kRecordStride));
         io.start(CardIo::kWriteMedia, card);
         timer_end = engine.frame() + kCardWaitFrames;
         ++step;
@@ -408,7 +444,9 @@ bool RecordWindow::update(Engine& engine, CommonModelControl& models, int player
             return;
         }
         std::string species;
-        if (auto* db = engine.get<DatabaseManager>()) species = db->text("shinka", partner_row(rec->digimon), "NAME");
+        if (locked(engine, player, *rec)) species = "Pack required";
+        else if (rec->extra && rec->extra->active) species = extra_forms::short_name;
+        else if (auto* db = engine.get<DatabaseManager>()) species = db->text("shinka", partner_row(rec->digimon), "NAME");
         const int base = check_ ? 10 : 0;
         text_set_string(engine, "CHRSELFONT03", player, base, rec->name, 0, false);
         text_set_text(engine, "CHRSELFONT04", player, check_ ? 11 : 10, species, 0, false);
@@ -427,6 +465,7 @@ bool RecordWindow::update(Engine& engine, CommonModelControl& models, int player
     if (phase_ == 1) {
         if (step_ == 0) {
             models.open_at(engine, player, face, used ? row.open : "SQ_nofaceOPEN", position, true);
+            record_portrait(engine, player, face, rec);
             if (!check_) models.open_at(engine, player, "j_mainstatuswin", used ? "SQ_OPEN" : "SQ_NOOPEN", position, true);
             step_ = 1;
         } else if (models.sequences_done()) {
@@ -435,6 +474,7 @@ bool RecordWindow::update(Engine& engine, CommonModelControl& models, int player
         }
     } else if (phase_ == 3) {
         models.set(engine, player, face, used ? row.change : "SQ_noface", false);
+        record_portrait(engine, player, face, rec);
         if (!check_) models.set(engine, player, "j_mainstatuswin", used ? "SQ_WAIT" : "SQ_NOWAIT", false);
         clear_values();
         fill_values();
@@ -653,6 +693,7 @@ void DataSelect::open_boxes(Context& c) {
         const save::Record* rec = card ? &card->records[std::size_t(i)] : nullptr;
         const char* seq = rec && shown(*rec) ? kPartnerRows[partner_row(rec->digimon)].open : "SQ_NOOPEN";
         c.models.open_at(c.engine, player_, kBoxModels[i], seq, c.position, true);
+        record_portrait(c.engine, player_, kBoxModels[i], rec);
     }
     boxes_ = true;
 }
@@ -661,7 +702,7 @@ void DataSelect::box_names(Context& c, int player) {
     const auto& card = c.common.players[std::size_t(player)].card;
     for (int i = 0; i < 4; ++i) {
         const save::Record* rec = card ? &card->records[std::size_t(i)] : nullptr;
-        if (rec && rec->used) text_set_string(c.engine, "CHRSELFONT08", player, i, rec->name, 1, false);
+        if (rec && rec->used) box_name(c.engine, player, i, *rec);
         else text_order_show(c.engine, (player << 16) | 0x300 | i); // NO DATA
     }
 }
@@ -730,6 +771,7 @@ bool DataSelect::select(Context& c) {
         else if (in.left) target = cursor_ == 1 ? 0 : cursor_ == 3 ? 2 : cursor_;
         if (target == cursor_) {
             if (in.trigger & dw4::pad_button::a) {
+                if (card && locked(c.engine, player_, card->records[std::size_t(cursor_)])) break;
                 if (mode_) {
                     c.common.pause_others(player_);
                     step_ = 2;
@@ -932,9 +974,10 @@ bool DataSelect::refresh_users(Context& c) {
     for (const int user : card->users) {
         for (int i = 0; i < 4; ++i) {
             const auto& rec = card->records[std::size_t(i)];
+            record_portrait(c.engine, user, kBoxModels[i], &rec);
             if (shown(rec)) {
                 c.models.set(c.engine, user, kBoxModels[i], kPartnerRows[partner_row(rec.digimon)].change, false);
-                text_set_string(c.engine, "CHRSELFONT08", user, i, rec.name, 1, false);
+                box_name(c.engine, user, i, rec);
             } else {
                 c.models.set(c.engine, user, kBoxModels[i], "SQ_NOOPEN", false);
                 text_order_show(c.engine, (user << 16) | 0x300 | i);

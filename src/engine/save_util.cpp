@@ -38,13 +38,8 @@ bool inserted(const Engine& engine, int slot) {
 std::optional<std::vector<std::uint8_t>> read_gci(const Engine& engine, int slot) { return engine.card_store().read(slot); }
 // The first data copy whose checksum and version word hold (80321670 case 4).
 std::optional<std::size_t> valid_copy(std::span<const std::uint8_t> gci, int version) {
-    const auto file = gci.subspan(save::kGciEntrySize);
-    for (const auto offset : save::kCopyOffsets) {
-        const auto copy = file.subspan(offset, save::kCopySize);
-        const std::uint32_t stored = std::uint32_t(copy[0]) << 24 | copy[1] << 16 | copy[2] << 8 | copy[3];
-        if (copy[7] == version && stored == save::checksum(copy)) return offset;
-    }
-    return std::nullopt;
+    if (gci.size() < save::kGciEntrySize) return std::nullopt;
+    return save::checked_copy(gci.subspan(save::kGciEntrySize), std::uint32_t(version));
 }
 bool write_gci(Engine& engine, int slot, std::span<const std::uint8_t> file) {
     save::GciEntry entry;

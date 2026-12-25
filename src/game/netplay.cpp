@@ -1,4 +1,5 @@
 #include "netplay.hpp"
+#include "dw4/save_data.hpp"
 
 #include "online/cpu_gate.hpp"
 
@@ -233,6 +234,7 @@ struct Reader {
         for (auto& f : files) {
             f.name = text();
             f.bytes = bytes();
+            if (save::has_offline_forms(f.bytes)) throw std::runtime_error("LAN card contains offline-only Digimon");
         }
         return files;
     }

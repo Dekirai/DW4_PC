@@ -1,0 +1,71 @@
+#pragma once
+
+#include "dw4/engine/scene_graph.hpp"
+
+#include <array>
+#include <filesystem>
+#include <functional>
+#include <span>
+
+namespace dw4::engine {
+class Engine;
+class ModelCtrlManager;
+}
+
+namespace dw4::game {
+
+// Kept for the life of the host. Geometry and image addresses are renderer
+// cache keys, so a loaded view is immutable apart from the playback cursors.
+class ExtraFormView {
+public:
+    bool load(const std::filesystem::path& file);
+    bool loaded() const { return !parts_.empty(); }
+    void replace(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow);
+    // Each hub figure gets its own copy of this cursor, including while an
+    // old segment fades out. The view and the host engine outlive the figures.
+    using GhostPlayback = std::function<void(const engine::Node*, std::string_view clip, std::string_view weapon,
+                                             std::uint64_t frame, std::vector<engine::DrawItem>&)>;
+    GhostPlayback ghost_playback(const engine::Engine& engine) const;
+
+private:
+    struct Part {
+        engine::GeometryData mesh;
+        unsigned image{};
+        bool prop{};
+    };
+    struct Clip {
+        float duration{};
+        std::vector<engine::Mat4> samples;
+    };
+    struct Attack {
+        const engine::Node* node{};
+        std::uint32_t serial{};
+        std::uint64_t last{};
+        engine::Vec3f origin{};
+        float lift{};
+    };
+    struct Player {
+        std::uint64_t start{}, last{};
+        const engine::Node* node{};
+        const Clip* clip{};
+        bool use_sockets{};
+        std::uint32_t serial{};
+        std::shared_ptr<const std::vector<engine::Mat4>> previous, pose;
+        std::vector<Attack> attacks;
+    };
+    std::array<Player, 4> players_;
+    std::vector<Part> parts_;
+    std::array<engine::FormImage, 2> images_;
+    engine::FormImage portrait_;
+    std::map<std::string, Clip, std::less<>> clips_;
+    std::size_t bones_{};
+
+    void decode(std::span<const std::uint8_t> bytes);
+    void animate(Player& player, const engine::Node* node, std::string_view sequence,
+                 std::uint32_t serial, std::uint64_t frame, int skill, bool dual) const;
+    void substitute(const Player& player, int skill, std::vector<engine::DrawItem>& items) const;
+    void align_attacks(const engine::ModelCtrlManager& models, std::vector<engine::DrawItem>& items,
+                       std::uint64_t frame);
+};
+
+} // namespace dw4::game

@@ -30,6 +30,7 @@
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "online_detail.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -115,14 +116,12 @@ void status_hud(Engine& engine, GameSystem& sys, int slot) {
     messenger.send(engine, "NUMBERCTRL", "mpnm", slot, "SETVALUE", mp);
 }
 
-// The form a skill or boost op names: a 0-15, -1 the current one; -1 when
-// the form is outside the 16 or not reached.
-int reached_form(const GameSystem::PlayerSlot& player, int form) {
-    if (form < -1 || form >= 16) return -1;
+// Level, skill and boost operations cannot grant a form. A target of -1
+// means the current form, with the same checks as a named form.
+int reached_form(const Engine& engine, int slot, const GameSystem::PlayerSlot& player, int form) {
+    if (form < -1) return -1;
     if (form < 0) form = player.stats.species;
-    if (form < 0 || form >= 16) return -1;
-    const auto reached = player.base_isuse.find(form);
-    return reached != player.base_isuse.end() && reached->second != 0 ? form : -1;
+    return form >= 0 && playable_forms::reached(engine, slot, player, form) ? form : -1;
 }
 
 bool equipped(const GameSystem::PlayerSlot& player, int index) {
@@ -413,10 +412,8 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         // game's level-up panel. Another reached form keeps the values in
         // its BASE_* rows (its level-up comes at a K.O. after the change).
         auto& stats = player.stats;
-        const int form = op.b < 0 ? stats.species : op.b;
-        if (op.a < 1 || op.a > 999 || op.b < -1 || op.b >= 16 || op.c < 0 || op.c > 1 || form < 0 || form >= 16)
-            return done_of(op, StaffResult::invalid);
-        if (const auto reached = player.base_isuse.find(form); reached == player.base_isuse.end() || reached->second == 0)
+        const int form = reached_form(*this, op.slot, player, op.b);
+        if (op.a < 1 || op.a > 999 || op.c < 0 || op.c > 1 || form < 0)
             return done_of(op, StaffResult::invalid);
         const int level = op.a, start = GameSystem::level_start_exp(level), limit = GameSystem::skill_limit(level);
         if (form == stats.species) {
@@ -529,7 +526,7 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         // Slash, Stab, Bash, Shot, Crush, Blast, Heal, Force), c the value:
         // at most the limit of the form's level (P2ESKILLUP's). The current
         // form's status is computed again.
-        const int form = reached_form(player, op.a);
+        const int form = reached_form(*this, op.slot, player, op.a);
         // (At least 1: 8036EB0C starts every skill at 1 and the game never
         // lowers one, so 0 is a value no save of the game holds.)
         if (form < 0 || op.b < 0 || op.b > 8 || op.c < 1) return done_of(op, StaffResult::invalid);
@@ -550,7 +547,7 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         // a form (-1 the current one; reached), b the boost 0-10 (UPCNT: max
         // HP, max MP, Strength, Defense, Wisdom, Spirit, Speed, fire, ice,
         // thunder, dark), c the value 0-99,999 (the game caps the stats).
-        const int form = reached_form(player, op.a);
+        const int form = reached_form(*this, op.slot, player, op.a);
         if (form < 0 || op.b < 0 || op.b > 10 || op.c < 0 || op.c > 99999) return done_of(op, StaffResult::invalid);
         const auto f = std::size_t(form), k = std::size_t(op.b);
         if (form == player.stats.species) {

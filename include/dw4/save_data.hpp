@@ -4,7 +4,7 @@
 // an 8 KB header (comment, banner, icon) and two redundant 40960-byte copies
 // of the game data; each copy holds a checksum, the word 4 and four
 // character records (80364AEC) in 8 KB beNDMWDegiData buffers (80345CD8), of
-// which the first 3316 bytes are used. Big-endian throughout.
+// which the original uses the first 3316 bytes. Big-endian throughout.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +26,16 @@ constexpr std::array<std::size_t, 2> kCopyOffsets{0x2000, 0xC000};
 constexpr std::size_t kRecordsPerCopy = 4; // the four save boxes (80363A64)
 constexpr std::uint32_t kCopyVersion = 4;
 constexpr std::size_t kGciEntrySize = 64;
+
+// Optional offline progress for the additional form. Its presence means
+// the player has unlocked it. DIGIMONNAME still identifies the base actor.
+struct ExtraForm {
+    bool active{};
+    std::int32_t level = 1, exp{};
+    std::array<std::int32_t, 9> skill{};
+    std::array<std::int32_t, 11> upcnt{};
+    bool operator==(const ExtraForm&) const = default;
+};
 
 // One character (the GAMERAM player fields the save writes).
 struct Record {
@@ -57,11 +67,21 @@ struct Record {
     std::array<std::int32_t, 16> base_level{}, base_exp{};
     std::array<std::array<std::int32_t, 9>, 16> base_skill{};
     std::array<std::array<std::int32_t, 11>, 16> base_upcnt{};
+    std::optional<ExtraForm> extra;
 };
 
+// Original record only, also used by the online character protocol.
 std::array<std::uint8_t, kRecordSize> encode(const Record& record);
 // Throws std::runtime_error when fewer than kRecordSize bytes are given.
 Record decode(std::span<const std::uint8_t> bytes);
+
+// The full card box, including any PC extension after the original record.
+// Reject an incomplete box or a recognized extension with invalid contents.
+std::array<std::uint8_t, kRecordStride> encode_box(const Record& record);
+std::optional<Record> decode_box(std::span<const std::uint8_t> bytes);
+// LAN sends the whole GCI. Check both raw copies, even the one the card
+// reader would skip, before allowing a file to leave this machine.
+bool has_offline_forms(std::span<const std::uint8_t> gci);
 
 // PLAYERNAME uses the full-width forms (U+FF01..U+FF5E for '!'..'~').
 std::u16string name_to_card(std::string_view ascii);
@@ -69,6 +89,8 @@ std::string name_from_card(std::u16string_view card);
 
 // Sum of the big-endian words after the first (8031FB98).
 std::uint32_t checksum(std::span<const std::uint8_t> copy);
+// Offset of the first copy whose checksum, version and extensions are valid.
+std::optional<std::size_t> checked_copy(std::span<const std::uint8_t> file, std::uint32_t version = kCopyVersion);
 
 // The whole file from its 8 KB header and up to kRecordsPerCopy records.
 std::vector<std::uint8_t> write_file(std::span<const std::uint8_t> header, std::span<const Record> records);

@@ -408,7 +408,7 @@ void main() {
     // Dev item-id pass (set_id_pass): the draw item's number.
     if (u_id_mode != 0) { o_color = u_id; return; }
     // Shadow map pass: casters in the _shadowColor grey (u_modulate) on the
-    // white map, unlit and untextured.
+    // white map. An imported cutout used its texture only for alpha above.
     if (u_shadow_pass != 0) { o_color = vec4(u_modulate.rgb, 1.0); return; }
     if (u_fog != 0) {
         float f = clamp((u_fog_range.y - v_depth) / max(u_fog_range.y - u_fog_range.x, 0.001), 0.0, 1.0);
@@ -1163,6 +1163,17 @@ bool GlRenderer::draw_kept_picture(int window_width, int window_height) {
     return true;
 }
 
+unsigned GlRenderer::form_texture(const engine::FormImage& image) {
+    auto& id = form_textures_[&image];
+    if (id) return id;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.pixels.data());
+    return id;
+}
+
 void GlRenderer::clear_cache() {
     auto& gl = *gl_;
     for (auto& [_, m] : meshes_) {
@@ -1175,6 +1186,8 @@ void GlRenderer::clear_cache() {
     splits_.clear();
     for (auto& [_, t] : textures_) delete_texture(t.owned);
     textures_.clear();
+    for (auto& [_, id] : form_textures_) glDeleteTextures(1, &id);
+    form_textures_.clear();
     owned_bytes_ = 0;
     for (auto& [_, id] : title_variants_)
         if (id) glDeleteTextures(1, &id);
@@ -2379,6 +2392,18 @@ void GlRenderer::render_shadow_map() {
         } else {
             gl.Uniform1i(gl.u_skinned, 0);
         }
+        // Hair and sleeves are alpha cutouts. The original proxies have
+        // solid silhouettes and do not need this texture lookup.
+        const auto* image = item.state.form_image;
+        if (image) {
+            gl.BindSampler(0, 0);
+            glBindTexture(GL_TEXTURE_2D, form_texture(*image));
+            gl.Uniform1i(gl.u_use_vcol, 0);
+            gl.Uniform4f(gl.u_color, 1, 1, 1, 1);
+            gl.Uniform1i(gl.u_use_tex, 1);
+            gl.Uniform1i(gl.u_alpha_func, item.state.alpha_func);
+            gl.Uniform1f(gl.u_alpha_ref, item.state.alpha_ref);
+        }
         // 801FDCCC locks (801D5190) only igLightingStateAttr, igDepthStateAttr,
         // the unit-0 igTextureStateAttr, _shadowColor and the viewport; every
         // caster keeps its own blending (always added, as in the main pass)
@@ -2400,6 +2425,10 @@ void GlRenderer::render_shadow_map() {
             glDisable(GL_CULL_FACE);
         }
         draw(*m);
+        if (image) {
+            gl.Uniform1i(gl.u_use_tex, 0);
+            gl.Uniform1i(gl.u_alpha_func, 7);
+        }
     }
     gl.BindVertexArray(0);
     glDisable(GL_BLEND);
@@ -2656,6 +2685,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         // (presentation only).
         unsigned bound = gpu ? gpu->id : white_texture_;
         unsigned bound_sampler = gpu ? sampler(*tex, *gpu) : 0;
+        if (s.form_image) bound = form_texture(*s.form_image);
         const PromptSplit* split = nullptr;
         unsigned prompt_atlas = 0;
         if (tex && prompts_ && !id_pass_ && prompts_->active()) {
@@ -2674,7 +2704,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         gl.BindSampler(0, bound_sampler);
         glBindTexture(GL_TEXTURE_2D, bound);
         set_bias(gpu && bound_sampler && gpu->levels > 1 ? graphics_.lod_bias : 0.0f);
-        gl.Uniform1i(gl.u_use_tex, tex ? 1 : 0);
+        gl.Uniform1i(gl.u_use_tex, (tex || s.form_image) ? 1 : 0);
         gl.Uniform1i(gl.u_alpha_func, s.alpha_test ? s.alpha_func : 7);
         gl.Uniform1f(gl.u_alpha_ref, s.alpha_ref);
         const bool lighting = s.lighting && m->has_normals && !s.lights.empty();
