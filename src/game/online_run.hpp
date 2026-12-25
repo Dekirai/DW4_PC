@@ -125,9 +125,9 @@ namespace dw4::game {
 // nothing, so a group must never mix the two. And the level sync: the tick
 // event LEVEL_CAP 10 and six bytes at the end of BARRIER_OK's world part
 // (engine::GuestLevel). A 58 client gets "Update required".
-// Private form branch. Keep clear of the parallel release line: older
-// simulations cannot validate per-seat form grants or restore these saves.
-inline constexpr std::uint32_t kOnlineProtocol = 16016;
+// Protocol 60 adds independent per-seat form grants and progression.
+// Protocol 59 cannot restore a checkpoint with the extra form.
+inline constexpr std::uint32_t kOnlineProtocol = 60;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
