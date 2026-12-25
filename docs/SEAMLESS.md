@@ -2297,6 +2297,10 @@ JSON. [SAVES.md](SAVES.md) describes its layout. What matters online:
    revision is this PC's own save whose answer got lost. The card shows it only
    once the server took it. When it is refused, the card holds the server's
    character and the old save goes to `backups/`.
+   Since 0.3.2 a change of the account's forms in the meantime does not refuse
+   it: without the grant an extra form the save does not play is left out, and
+   with a new grant the server's own row of the form goes with it, not in use.
+   Only a save that plays the extra form, without the grant, goes to `backups/`.
 
 A second load during a session (the character changed on the server) needs a
 new *Play*: a running engine never takes another character.

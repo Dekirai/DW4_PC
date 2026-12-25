@@ -354,6 +354,72 @@ void extra_form_saves() {
           "a private cache and a stale active record cannot regain the form");
     std::filesystem::remove_all(card.folder());
 
+    // The account's forms change while a save waits on this PC: what the save can hold goes up all the same.
+    const auto regular = [&](int rev, const CharacterRecord& record, bool unlocked) {
+        std::string body = character_json(rev, record, 0);
+        body.pop_back();
+        return answer(200, body + ",\"kuzuhamonUnlocked\":" + (unlocked ? "true" : "false") + "}");
+    };
+    const auto backed_up = [](const OnlineCard& kept) { return std::filesystem::exists(kept.backups()); };
+    for (const bool lost_answer : {false, true}) {
+        // The grant ends; the save plays another form and only carries the extra one.
+        const OnlineCard ended(fresh_folder("extra_form_ended"));
+        FakeHttp web;
+        auto playing = make_sync(ended, web);
+        check(playing.enter(get(2, true, tail), error), "enter with the grant");
+        auto carried = base;
+        carried.extra = local.extra;
+        carried.extra->active = false;
+        ++carried.extra->exp;
+        playing.auto_save(carried, Why::stage_change);
+        const auto first = web.take();
+        check(first.second.body.find("\"extraForm\"") != std::string::npos, "it goes up with the form first");
+        CharacterRecord last = make_record(42, 77);
+        last.extra = carried.extra;
+        if (lost_answer) playing.auto_save(last, Why::leave); // (the first one is on the server, its answer never came)
+        auto after = make_sync(ended, web);
+        check(after.enter(regular(lost_answer ? 3 : 2, base, false), error) && !after.kuzuhamon_unlocked(), "enter without the grant");
+        const auto put = web.take().second;
+        check(header(put, "If-Match") == (lost_answer ? "\"3\"" : "\"2\"") && put.body.find("\"extraForm\"") == std::string::npos &&
+                  body_record(put) == (lost_answer ? make_record(42, 77) : base) && !backed_up(ended),
+              "the regular character goes up without the form");
+        // (The game ends before the answer: the next entry still knows the save.)
+        auto again = make_sync(ended, web);
+        check(again.enter(regular(lost_answer ? 3 : 2, base, false), error) && web.sent.size() == 1 && !backed_up(ended), "and once more after a crash");
+        std::filesystem::remove_all(ended.folder());
+
+        // The grant comes; the save on this PC knows nothing of the form yet.
+        const OnlineCard given(fresh_folder("extra_form_given"));
+        FakeHttp net;
+        auto before = make_sync(given, net);
+        check(before.enter(regular(2, base, false), error), "enter before the grant");
+        before.auto_save(make_record(42, 5), Why::stage_change);
+        (void)net.take();
+        if (lost_answer) before.auto_save(make_record(42, 6), Why::leave);
+        auto with = make_sync(given, net);
+        check(with.enter(regular(lost_answer ? 3 : 2, lost_answer ? make_record(42, 5) : base, true), error) && with.kuzuhamon_unlocked(), "enter with the new grant");
+        const auto up = net.take().second;
+        const auto up_data = json::parse(up.body);
+        const auto row = character_api::parse_character(get(4, true, up_data ? (*up_data)["extraForm"].str().value_or("") : ""));
+        check(header(up, "If-Match") == (lost_answer ? "\"3\"" : "\"2\"") && body_record(up) == make_record(42, lost_answer ? 6 : 5) && row &&
+                  row->record.extra && !row->record.extra->active && row->record.extra->level == 1 && !backed_up(given),
+              "the save goes up with the fresh form beside it, not in use");
+        std::filesystem::remove_all(given.folder());
+    }
+    // The server holds the very last save of before the grant: nothing goes up, nothing is kept aside.
+    {
+        const OnlineCard held(fresh_folder("extra_form_held"));
+        FakeHttp net;
+        auto before = make_sync(held, net);
+        check(before.enter(regular(2, base, false), error), "enter before the grant");
+        before.auto_save(make_record(42, 5), Why::leave);
+        (void)net.take();
+        auto with = make_sync(held, net);
+        check(with.enter(regular(3, make_record(42, 5), true), error) && net.sent.empty() && !backed_up(held) && with.revision() == 3,
+              "a lost answer before the grant");
+        std::filesystem::remove_all(held.folder());
+    }
+
     // The lost save stands in the server's character with a reward in it: the server names it by its original record, and the
     // extra form is the one that went up. With another extra form it is not this game's save.
     active.bits += 500;

@@ -538,6 +538,18 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
     }
     const auto cached_record = cached ? record_of_box(*cached, state.box, true) : std::nullopt;
     const bool unsent = state.pending && cached_record && record_used(*cached_record);
+    // What of it can go up now: the account's forms may have changed since that save. Without the grant an extra form it does not
+    // play stays behind; with a grant that save did not know yet, the server's row of the form goes with it, not in use. Before,
+    // such a save only went into backups/ and its progress was lost. A save that plays the form cannot go without the grant.
+    auto unsent_record = cached_record;
+    if (unsent && server) {
+        auto& extra = unsent_record->extra;
+        if (!kuzuhamon_unlocked_ && extra && !extra->active) extra.reset();
+        else if (kuzuhamon_unlocked_ && !extra) {
+            extra = server->record.extra;
+            extra->active = false;
+        }
+    }
     recovering_ = false;
     card_settled_ = true;
     recovered_gci_.reset();
@@ -553,8 +565,9 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // With rewards written after it the save is the revision below them, which the server names by its digest. A newer
         // server names the newest save by the record its game sent, whatever was merged into it and at any distance.
         // (The digests cover the original record alone. The extra form stays as the game sent it, so it has to be the same
-        // in every case.)
-        const bool same_extra = state.sent_extra == extra_digest(server->record);
+        // in every case; but the server names none without the grant, and one granted since stands beside that save, not in use.)
+        const bool same_extra = !kuzuhamon_unlocked_ || state.sent_extra == extra_digest(server->record) ||
+                                (state.sent_extra.empty() && !server->record.extra->active);
         const bool own_save = same_extra && !state.sent.empty() && state.revision < server->game_save && server->game_save_digest == state.sent;
         const bool own_base = same_extra && server->reward_base > 0 && !state.sent.empty() && state.revision < server->reward_base &&
                               server->reward_base_digest == state.sent;
@@ -563,20 +576,25 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         const bool own_write = own_save || own_base || own_record;
         // A revoked grant must never be restored by a pending private save.
         // Conversely a pre-grant cache must not erase the server's extra row.
-        const bool same_character = unsent && record_unique(*cached_record) == unique_ &&
-                                    cached_record->extra.has_value() == kuzuhamon_unlocked_;
+        const bool same_character = unsent && record_unique(*unsent_record) == unique_ &&
+                                    unsent_record->extra.has_value() == kuzuhamon_unlocked_;
         // An award can have exactly the bytes this PC sent. Only the server knows whether it
         // accepted the upload. Keep the original If-Match so the merge credits the reward once
         // (after an own write whose answer was lost: that write's revision).
         // A crash between the card and state writes can leave ids for a different record.
+        // (As the file holds the record, or as an earlier room entry sent it.)
         const bool cache_matches = same_character && (state.pending_digest.empty() ? state.staff_ops.empty()
-                                                                                 : state.pending_digest == pending_digest(*cached_record));
+                                                                                 : state.pending_digest == pending_digest(*cached_record) ||
+                                                                                       state.pending_digest == pending_digest(*unsent_record));
         // (Only a record the state names for sure goes up with what the game holds for the revision below: the cache may hold
         // the server's record with an older state.)
         const bool exact = cache_matches && !state.pending_digest.empty() && (!state.unique || state.unique == unique_);
         const bool rewards = cache_matches && (!state.unique || state.unique == unique_) && server->reward_base > 0 &&
                              (own_base || (state.revision >= server->reward_base && state.revision < server->revision));
-        if (same_character && own_write && record_digest(*cached_record) == state.sent && extra_digest(*cached_record) == state.sent_extra) {
+        const bool sent_all = same_character && record_digest(*unsent_record) == state.sent &&
+                              (!kuzuhamon_unlocked_ || state.sent_extra == extra_digest(*cached_record) ||
+                               state.sent_extra == extra_digest(*unsent_record));
+        if (own_write && sent_all) {
             // (The cache's save is that write: nothing newer to upload.)
             trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
         } else if (same_character && (state.revision == server->revision || own_record || (own_save && exact) || rewards)) {
@@ -598,9 +616,9 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             trace("enter revision " + std::to_string(revision_) + ": an unsent save of box " + std::to_string(box_) + " goes up" +
                   (own_write ? " (the server holds this PC's earlier save, whose answer was lost)" : ""));
             notice("Uploading the online character's last save, which did not reach the server before.");
-            request(Save{*cached_record, Why::recovered, card_named_[std::size_t(box_)]}, false);
+            request(Save{*unsent_record, Why::recovered, card_named_[std::size_t(box_)]}, false);
             return true;
-        } else if (unsent && cached_record->extra.has_value() != kuzuhamon_unlocked_) {
+        } else if (unsent && unsent_record->extra.has_value() != kuzuhamon_unlocked_) {
             if (const auto kept = card.backup(*cached))
                 notice("The available forms changed. Your unsent save was kept in " + kept->generic_string() + ".");
         } else if (unsent) {
