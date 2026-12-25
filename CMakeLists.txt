@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.55.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.56.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.0")
+set(DW4_PC_RELEASE "0.3.1")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -480,6 +480,7 @@ if(DW4_BUILD_APP)
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp)
+  include(cmake/kuzuhamon.cmake)
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)
     target_sources(dw4_game PRIVATE src/game/windows_update.cpp)
@@ -676,7 +677,7 @@ if(DW4_BUILD_APP)
     add_executable(dw4_form_view_tests tests/form_view_tests.cpp src/game/extra_form_view.cpp src/game/form_portrait.cpp
       src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
     target_include_directories(dw4_form_view_tests PRIVATE ${stb_src_SOURCE_DIR})
-    target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine)
+    target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine dw4_form_data)
     add_test(NAME form_view COMMAND dw4_form_view_tests "${DW4_TEST_DATA}")
     add_executable(dw4_texpack_tests tests/texpack_tests.cpp tools/dw4_texpack/texpack_export.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp)
     target_include_directories(dw4_texpack_tests PRIVATE ${stb_src_SOURCE_DIR})

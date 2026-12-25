@@ -6,6 +6,9 @@ test-run switches and the online client. Players find their guide in
 [PLAYER_GUIDE.md](PLAYER_GUIDE.md); the landing page is the
 [README](../README.md).
 
+For the extra form's build input, animation workflow and access rules, see
+[Adding playable forms](../tools/forms/README.md).
+
 ## Contents
 
 - [What the project is](#what-the-project-is)

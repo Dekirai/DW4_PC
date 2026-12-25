@@ -1,0 +1,12 @@
+Changelog (25.12.2026) - DW4_PC 0.3.1
+
+* Kuzuhamon Maid Mode is in testing. Only admins can play as her for now. She is not yet available to
+  other players and will remain locked until testing is complete. There is no starter or quest unlock.
+* You can see an admin playing as Kuzuhamon Maid Mode in the lobby and in your online party.
+  Her weapons, attacks and shadows follow the new model. Your existing Digimon keep their progress.
+
+The game's own version is 0.56.0. This update is required for online play (protocol 60). LAN stays on version 50.
+
+Model credit: Kuzuhamon Maid Mode from Digimon ReArise, shared by DrewsDigitalDesigns on Sketchfab.
+https://sketchfab.com/3d-models/kuzuhamon-maid-mode-86adc1b622e540e1b42e94042b4d62b7
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted and adapted for DW4_PC with new weapon motions.

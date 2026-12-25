@@ -8,6 +8,7 @@
 #include "gl_reset.hpp"
 #include "host_view.hpp"
 #include "extra_form_view.hpp"
+#include "form_asset.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
 #include "netplay.hpp"
@@ -1397,8 +1398,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
     engine_storage.emplace(options.data);
     auto& engine = *engine_storage;
     dw4::game::ExtraFormView extra_forms;
-    if (const auto folder = program_dir(); !folder.empty())
-        extra_forms.load(folder / "forms" / "kuzuhamon.dw4form");
+    if (const auto model = dw4::game::embedded_kuzuhamon(); !model.empty())
+        extra_forms.load(model);
+    // Only the local test client can open a pre-granted offline card. In a
+    // shipping build the online seat grant is the sole source of permission.
+#ifdef DW4_ONLINE_DEV
+    const bool offline_forms = extra_forms.loaded();
+#else
+    constexpr bool offline_forms = false;
+#endif
     // Dev presentation tools of test runs (dev_present.hpp; off unless their
     // DW4_DEV_* variables are set): a fixed virtual refresh with smooth
     // motion, the window settings of a settings.ini copy, picture dumps.
@@ -1716,7 +1724,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // running engine's gameplay settings goes through here.
     auto apply_own_gameplay = [&] {
         if (net.active() || online) return;
-        engine.set_extra_forms_enabled(extra_forms.loaded());
+        engine.set_extra_forms_enabled(offline_forms);
         apply_gameplay(engine.cheats());
     };
     // The online account's achievements in the room (online_achievements.hpp).
@@ -1827,7 +1835,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return false;
         }
         if (granted && !extra_forms.loaded()) {
-            error = "This character needs forms/kuzuhamon.dw4form. Install the private model pack and reconnect.";
+            error = "This character requires a game build with Kuzuhamon Maid Mode. Install it and reconnect.";
             online->leave(0.0);
             online.reset();
             return false;
@@ -1930,7 +1938,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (*at == ',') ++at;
         }
     if (!net.active() && !options.net_host && options.net_join.empty() && !online && !options.online.wanted())
-        engine.set_extra_forms_enabled(extra_forms.loaded());
+        engine.set_extra_forms_enabled(offline_forms);
     engine.request_stage(first_stage);
     auto make_camera = [](dw4::engine::Vec3f eye, dw4::engine::Vec3f target) {
         dw4::engine::FrameCamera c;
@@ -2900,8 +2908,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
             if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
-            if (state_slots[slot]->snapshot.extra_forms_enabled && !extra_forms.loaded())
-                return "This state needs the Kuzuhamon Maid Mode pack.";
+            if (state_slots[slot]->snapshot.extra_forms_enabled && !offline_forms)
+                return "This test state contains a form unavailable offline.";
             return {};
         };
         auto load_state = [&](std::size_t slot) {
@@ -2918,7 +2926,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_test_online(engine);
-            engine.set_extra_forms_enabled(extra_forms.loaded());
+            engine.set_extra_forms_enabled(offline_forms);
             engine.restore(state.snapshot);
             if (state.load_step_drawn) engine.traverse_scene();
             std::vector<std::int16_t> scratch(std::size_t(kAudioFrameSamples + 1) * 2);
@@ -3051,7 +3059,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
             engine.cheats() = cheats;
             if (!net.active()) apply_test_online(engine);
-            if (!net.active() && !online) engine.set_extra_forms_enabled(extra_forms.loaded());
+            if (!net.active() && !online) engine.set_extra_forms_enabled(offline_forms);
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
             labels.reset();

@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <fstream>
+#include <cstdint>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
@@ -120,16 +120,10 @@ Motion motion(std::string_view sequence) {
 }
 } // namespace
 
-bool ExtraFormView::load(const std::filesystem::path& file) {
+bool ExtraFormView::load(std::span<const std::uint8_t> data) {
     if (loaded()) return true;
-    std::ifstream input(file, std::ios::binary | std::ios::ate);
-    if (!input) return false;
     try {
-        const auto length = input.tellg();
-        require(length > 0 && length <= std::streamoff(max_file), "invalid size");
-        std::vector<std::uint8_t> data(static_cast<std::size_t>(length));
-        input.seekg(0);
-        require(bool(input.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size()))), "read failed");
+        require(!data.empty() && data.size() <= max_file, "invalid size");
         ExtraFormView candidate;
         candidate.decode(data);
         *this = std::move(candidate);

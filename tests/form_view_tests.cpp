@@ -1,5 +1,6 @@
 // An asset-free DW4FORM1 fixture, plus a real actor and HUD when data is available.
 #include "../src/game/extra_form_view.hpp"
+#include "../src/game/form_asset.hpp"
 #include "../src/game/ghost_figures.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -13,7 +14,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
-#include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -298,13 +299,13 @@ void actor(const std::filesystem::path& data, ExtraFormView& view) {
 int main(int argc, char** argv) {
     try {
         ExtraFormView view;
-        auto load = [&](const Bytes& data) {
-            const auto path = std::filesystem::path("form-view.test.tmp");
-            std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
-            const bool ok = view.load(path);
-            std::filesystem::remove(path);
-            return ok;
-        };
+        const auto model = dw4::game::embedded_kuzuhamon();
+#ifdef DW4_EMBEDDED_KUZUHAMON
+        check(!model.empty() && ExtraFormView{}.load(model), "embedded model must decode");
+#else
+        check(model.empty(), "base builds contain no extra model");
+#endif
+        auto load = [&](const Bytes& data) { return view.load(data); };
         auto good = fixture();
         for (int offset : {0, 8, 12, 24, 28, 32, 75, 80, 184, 200}) {
             auto bad = good;

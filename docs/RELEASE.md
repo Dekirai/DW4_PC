@@ -41,6 +41,12 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.2.9 | 0.53.0 | 57 | 49 | Windows zip, Android APK: favorites, weapon mods, scheduled bonuses; a new protocol, every player updates |
 | 0.2.10 | 0.54.0 | 58 (57 admitted) | 49 | Windows zip, Android APK: party follow, `/goto`, the lone START menu makes way; 0.2.9 games keep playing |
 | 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK: a new protocol, every player updates; LAN needs 0.3.0 on every machine |
+| 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
+
+For 0.3.1 generate `local/kuzuhamon.dw4form` in the release checkout before
+preflight. See [the converter](../tools/forms/README.md). The game embeds the model
+in both native binaries. Keep the input out of Git and out of the file list.
+Verify that both executables contain the same model before publishing.
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the

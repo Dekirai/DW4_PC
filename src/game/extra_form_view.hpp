@@ -3,7 +3,7 @@
 #include "dw4/engine/scene_graph.hpp"
 
 #include <array>
-#include <filesystem>
+#include <cstdint>
 #include <functional>
 #include <span>
 
@@ -18,7 +18,7 @@ namespace dw4::game {
 // cache keys, so a loaded view is immutable apart from the playback cursors.
 class ExtraFormView {
 public:
-    bool load(const std::filesystem::path& file);
+    bool load(std::span<const std::uint8_t> data);
     bool loaded() const { return !parts_.empty(); }
     void replace(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow);
     // Each hub figure gets its own copy of this cursor, including while an

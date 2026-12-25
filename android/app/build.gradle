@@ -76,6 +76,11 @@ def copySdlJava = tasks.register('copySdlJava', Sync) {
 // a pack the import wrote (<code>-pal: the official text of a player's own
 // disc) stops the build.
 def assetsDir = layout.buildDirectory.dir('generated/dw4-assets').get().asFile
+def noticesDir = layout.buildDirectory.dir('generated/dw4-notices').get().asFile
+def copyNotices = tasks.register('copyNotices', Sync) {
+    from new File(repoRoot, 'THIRD_PARTY_NOTICES.md')
+    into noticesDir
+}
 def copyLangAssets = tasks.register('copyLangAssets', Sync) {
     from(new File(repoRoot, 'data/lang')) {
         include '*/*.ini', '*/*.tsv', '*/*.po', 'pal_map.tsv'
@@ -203,6 +208,7 @@ android {
         main {
             java.srcDir sdlJavaDir
             assets.srcDir assetsDir
+            assets.srcDir noticesDir
         }
     }
 
@@ -253,8 +259,8 @@ android {
 }
 
 tasks.named('preBuild').configure {
-    dependsOn copySdlJava, copyLangAssets
+    dependsOn copySdlJava, copyLangAssets, copyNotices
 }
 tasks.matching { it.name ==~ /merge\w*Assets/ }.configureEach {
-    dependsOn copyLangAssets
+    dependsOn copyLangAssets, copyNotices
 }

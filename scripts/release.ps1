@@ -391,6 +391,16 @@ Add-Check 'protocols' $true "online $protocol (kOnlineProtocol), LAN $lanProtoco
 # tag stands on another commit is taken (-Build N rebuilds a published release).
 if ($cmakeText -notmatch '(?m)^set\(DW4_PC_RELEASE "(\d+\.\d+\.\d+)"\)') { Stop-Release "CMakeLists.txt has no 'set(DW4_PC_RELEASE ""x.y.z"")' line" }
 $release = $Matches[1]
+# A source build can run without this model. The first admin test release
+# must contain the same local build input on both platforms.
+$formFile = Join-Path $repoRoot 'local\kuzuhamon.dw4form'
+$formBytes = $null
+if (Test-Path -LiteralPath $formFile -PathType Leaf) {
+    $formBytes = [System.Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($formFile))
+}
+if ($release -eq '0.3.1' -or $formBytes) {
+    Add-Check 'Kuzuhamon model' ($formBytes -and $formBytes.StartsWith('DW4FORM1', [StringComparison]::Ordinal)) 'local\kuzuhamon.dw4form (tools/forms/README.md)'
+}
 $releaseProblem = ''
 if ($Build -eq 0 -and -not $TestSign) {
     $tag = Invoke-Capture 'git' @('-C', $repoRoot, 'rev-parse', '--verify', '--quiet', "refs/tags/v$release^{commit}")
@@ -870,6 +880,7 @@ try {
     foreach ($text in @($commit, $pins[0], $pins[1])) {
         if (-not (Test-BinaryContains $exeBytes $text)) { Stop-Release "DW4_PC.exe does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
     }
+    if ($formBytes -and -not (Test-BinaryContains $exeBytes $formBytes)) { Stop-Release 'DW4_PC.exe lacks the expected Kuzuhamon model' }
     $exeBytes = $null
     Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB (package_windows.ps1)"
 
@@ -965,7 +976,8 @@ try {
     Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
     # (assets/lang/pal_map.tsv: the PAL import's map, checked with the packs by Test-PackagedLanguage.)
-    $badAssets = @($assets | Where-Object { $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
+    if ($assets -notcontains 'assets/THIRD_PARTY_NOTICES.md') { Stop-Release 'the APK lacks the third-party notices' }
+    $badAssets = @($assets | Where-Object { $_ -ne 'assets/THIRD_PARTY_NOTICES.md' -and $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
     if ($assets -notcontains 'assets/lang/de/game.tsv') { Stop-Release 'the APK lacks assets/lang/de/game.tsv (the fan translation)' }
     [void](Test-PackagedLanguage $apkPath $apkFiles 'assets/' $apkName)
@@ -975,6 +987,7 @@ try {
         foreach ($text in @($commit, $pins[0], $pins[1])) {
             if (-not (Test-BinaryContains $libBytes $text)) { Stop-Release "lib/$abi/libmain.so does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
         }
+        if ($formBytes -and -not (Test-BinaryContains $libBytes $formBytes)) { Stop-Release "lib/$abi/libmain.so lacks the expected Kuzuhamon model" }
         $libBytes = $null
     }
     $otherAbis = @($apkFiles | Where-Object { $_ -like 'lib/*' -and $apkAbis -notcontains ($_.Split('/')[1]) })
