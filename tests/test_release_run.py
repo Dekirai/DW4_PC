@@ -117,6 +117,8 @@ class ReleaseRunTest(unittest.TestCase):
         for release in ('0.9.0', '0.9.1'):
             write(os.path.join(cls.template, 'docs', 'changelog', release + '.txt'), 'Changelog (dd.mm.yyyy) - DW4_PC %s\n\n* one\n' % release)
         write(os.path.join(cls.template, 'local', 'online_pins.txt'), 'A%s=\nB%s=\n' % ('a' * 42, 'b' * 42))
+        # (Every release from 0.3.1 on needs the form's model: here a made-up file with its first word.)
+        write(os.path.join(cls.template, 'local', 'kuzuhamon.dw4form'), 'DW4FORM1')
         for name in ('sdl3-src', 'imgui_src-src', 'pl_mpeg_src-src', 'stb_src-src', 'zstd_src-src'):
             write(os.path.join(cls.template, 'build', 'Release', '_deps', name, 'x'))
         write(os.path.join(cls.template, 'work', 'dref', 'checks', 'det.sh'))
@@ -186,6 +188,10 @@ class ReleaseRunTest(unittest.TestCase):
         write(self.plan, 'the plan of another run')
         shutil.rmtree(os.path.join(self.repo, 'dist'))
         self.assertEqual(self.run_release()[0], ['previous release'])
+
+    def test_a_release_without_the_forms_model_stops(self):
+        os.remove(os.path.join(self.repo, 'local', 'kuzuhamon.dw4form'))
+        self.assertEqual(self.run_release()[0], ['Kuzuhamon model'])
 
     def test_a_release_run_needs_the_comparison_with_the_server(self):
         failed, checks = self.run_release(dry=False)
