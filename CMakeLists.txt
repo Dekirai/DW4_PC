@@ -226,7 +226,7 @@ if(BUILD_TESTING)
   # Randomizer: seeds, pools, the loading zone table, the save bond (sidecar) and spoiler.
   add_executable(dw4_randomizer_tests tests/randomizer_tests.cpp src/game/randomizer_save.cpp)
   target_link_libraries(dw4_randomizer_tests PRIVATE dw4_engine)
-  add_test(NAME randomizer COMMAND dw4_randomizer_tests)
+  add_test(NAME randomizer COMMAND dw4_randomizer_tests "${DW4_TEST_DATA}")
   add_executable(dw4_interpolation_tests tests/interpolation_tests.cpp src/game/interpolation.cpp)
   target_link_libraries(dw4_interpolation_tests PRIVATE dw4_engine)
   add_test(NAME interpolation COMMAND dw4_interpolation_tests)
