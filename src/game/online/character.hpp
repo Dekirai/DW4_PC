@@ -61,26 +61,17 @@
 // uploads the newest when the server still has the revision it was based on.
 // After a 409 the session's later saves go into the backup made then.
 //
-// The staff ops an upload names (0.2.6 GM4b; 026_PLAN.md 1.2, the DB notes'
-// B'): a GM data op (STAFF ops 1-5, 7, 8, 13-17) is written into the
-// character tables as a revision of its own and, while the player plays,
-// applied by his engine too; his next upload is then based on an older
-// revision, and the server merges it on that base with the ops the upload
-// names (`staffOps`). The named list holds the ids
-// of the own slot's applied data ops (the session's take_staff_applied, live
-// and replayed steps) that no accepted upload named yet, oldest first, at most
-// kStaffNamed (the server's limit per upload); each save takes the list as
-// it is at its record's step, and an accepted upload removes the ids it named.
-// Overflow (a 33rd applied data op before an upload that names the first was
-// accepted): the oldest id leaves the list (the rest
-// stands with the server project); the list only
-// grows between accepted uploads, and every stage change, save room and leave
-// uploads. Each card box remembers the list of the record written into it: a
-// character called from a box (the title's Game Start, a call in the save
-// room) plays that record, so the list becomes that box's (an op applied after
-// the box was written is not in the game any more and must not be named: the
-// merge would take it away). A crash copy remembers the ids of its own record.
-// The server needs them when merging a pending save across Discord rewards.
+// The staff ops an upload names (0.2.6 GM4b; `staffOps` of the upload): the
+// ids of the own slot's applied data ops (STAFF ops 1-5, 7, 8, 13-17; the
+// session's take_staff_applied, live and replayed steps) that no accepted
+// upload named yet, oldest first, at most kStaffNamed; each save takes the
+// list as it is at its record's step, and an accepted upload removes the ids
+// it named. Every stage change, save room and leave uploads. Each card box
+// remembers the list of the record written into it: a character called from a
+// box (the title's Game Start, a call in the save room) plays that record, so
+// the list becomes that box's (an op applied after the box was written is not
+// in the game any more and must not be named). A crash copy remembers the ids
+// of its own record, and a pending save goes up with them.
 // 422 `staff_op_unknown` lists the named ids the server refuses
 // (`ids`): exactly those are dropped, from this save, the list and every
 // later upload of this room session, and the same save goes again, once.
