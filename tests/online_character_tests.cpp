@@ -110,6 +110,16 @@ std::string base_digest(const HttpRequest& r) {
     return (*v)["baseDigest"].str().value_or("");
 }
 
+// GM4b (character.hpp, "The staff ops an upload names").
+using Ids = std::vector<std::uint32_t>;
+Ids body_staff_ops(const HttpRequest& r) {
+    const auto v = json::parse(r.body);
+    check(v && v->find("staffOps") && (*v)["staffOps"].kind == json::Value::Kind::array, "the PUT carries staffOps (an array)");
+    Ids out;
+    for (const auto& item : (*v)["staffOps"].items) out.push_back(std::uint32_t(item.i64().value_or(0)));
+    return out;
+}
+
 std::filesystem::path fresh_folder(const char* name) {
     const auto folder = std::filesystem::temp_directory_path() /
                         ("dw4_online_character_" + std::string(name) + "_" +
@@ -345,6 +355,33 @@ void extra_form_saves() {
     check(header(pending, "If-Match") == "\"3\"" && body_record(pending) == base && recovered && recovered->record == newer,
           "the later extra-only progress is uploaded on the confirmed revision");
     check(reconnect.on_response(pending_id, answer(500, "{}")), "the newer progress stays pending");
+
+    {
+        // Staff changed only the extra form while another one is in use: the record's own bytes are as before, the save goes
+        // up all the same, with the new row and the operation's id.
+        const OnlineCard staff_card(fresh_folder("extra_form_staff"));
+        FakeHttp staff_http;
+        auto staff = make_sync(staff_card, staff_http);
+        auto resting = local;
+        resting.extra->active = false;
+        resting.bytes = base.bytes;
+        const auto resting_box = card_with_record(nullptr, resting, 0, false, 0);
+        const auto resting_put = json::parse(character_api::put_request(resting, 2, 0, {}).body);
+        check(record_of_box(resting_box, 0, true) == resting && resting_put &&
+                  staff.enter(get(2, true, (*resting_put)["extraForm"].str().value_or("")), error), "enter with the form not in use");
+        auto changed = resting;
+        changed.extra->level = 50;
+        changed.extra->exp = 500000;
+        staff.staff_applied(70);
+        staff.auto_save(changed, Why::stage_change);
+        auto [staff_id, put] = staff_http.take();
+        const auto put_data = json::parse(put.body);
+        const auto row = character_api::parse_character(get(3, true, put_data ? (*put_data)["extraForm"].str().value_or("") : ""));
+        check(body_record(put) == base && body_staff_ops(put) == Ids{70} && row && row->record.extra == changed.extra,
+              "a change of the extra form alone goes up with its operation");
+        staff.on_response(staff_id, answer(200, "{\"revision\":3}"));
+        check(staff.staff_named().empty(), "and leaves the list with it");
+    }
 
     auto revoked = make_sync(card, http);
     check(revoked.enter(answer(200, character_json(3, base, 0)), error) && !revoked.kuzuhamon_unlocked(),
@@ -1531,16 +1568,6 @@ void cloud_backup() {
     check(rest.method == "POST" && rest.path == "/cloud-save/restore/2", "restore request");
     (void)rest_id;
     std::filesystem::remove_all(folder);
-}
-
-// GM4b (character.hpp, "The staff ops an upload names").
-using Ids = std::vector<std::uint32_t>;
-Ids body_staff_ops(const HttpRequest& r) {
-    const auto v = json::parse(r.body);
-    check(v && v->find("staffOps") && (*v)["staffOps"].kind == json::Value::Kind::array, "the PUT carries staffOps (an array)");
-    Ids out;
-    for (const auto& item : (*v)["staffOps"].items) out.push_back(std::uint32_t(item.i64().value_or(0)));
-    return out;
 }
 
 void reward_recovery() {

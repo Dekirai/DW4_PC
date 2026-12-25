@@ -336,6 +336,11 @@ if(BUILD_TESTING)
   target_compile_definitions(dw4_staff_golden_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   add_test(NAME staff_golden COMMAND dw4_staff_golden_tests "${DW4_TEST_DATA}")
   set_tests_properties(staff_golden PROPERTIES SKIP_REGULAR_EXPRESSION "staff_golden: skipped")
+  # The same ops on the extra form's row, in use and not, and what they refuse.
+  add_executable(dw4_extra_form_staff_tests tests/extra_form_staff_tests.cpp)
+  target_link_libraries(dw4_extra_form_staff_tests PRIVATE dw4_engine)
+  add_test(NAME extra_form_staff COMMAND dw4_extra_form_staff_tests "${DW4_TEST_DATA}")
+  set_tests_properties(extra_form_staff PROPERTIES SKIP_REGULAR_EXPRESSION "extra_form_staff: skipped")
   # The staff command /spawn (op 18): its monster list against data/online/spawn_monsters.txt and the numbers of the op;
   # with the game data the refusals, the mark, the reward, two engines side by side and every monster of every stage.
   add_executable(dw4_online_spawn_tests tests/online_spawn_tests.cpp)
