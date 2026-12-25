@@ -1052,9 +1052,16 @@ them:
 
 The relay names the value before a sealed start (in PING, then NEW or
 JOIN_AT). Later it changes only by the tick event DELAY, at the same tick on
-every machine: when the delay grows, the member's machine repeats one sample;
-when it shrinks, samples are skipped, and the buttons pressed in the skipped
-ones go with the next pad, so no press is lost.
+every machine: when the delay grows, the member's machine sends one sample for
+several ticks; when it shrinks, samples find their tick taken. `PadStream`
+(`pad_stream.hpp`) decides what each tick gets, so that every press counts
+exactly once: a button that went down and up in samples without a tick goes
+through its changes one a tick from the next free tick on, and a push of the
+stick made there goes with that tick. A held button or direction has no gap.
+After a stall of the game, the run through the backlog leaves out of its late
+pads what is left of a press the group has seen already: a button in a late pad
+counts as a new press. (A button still down when the game goes on is pressed
+again if the relay had let go of it meanwhile.) Test: `online_input`.
 `dw4_online_session_tests --delay-table` prints how the client behaves over a
 row of round trips.
 
@@ -1072,8 +1079,10 @@ Smooth motion draws the picture between two steps
 stage, its member gets JOIN_REQ with the input delay d to use, and answers
 JOIN_AT with the join tick J, the current tick plus d. From then on a pad
 belongs to the tick d later; the ticks before J that no longer get a sample of
-their own repeat the last pad. When the last other member leaves, LEAD_FROM
-names the tick from which the remaining member leads again, with delay 0.
+their own play the first one taken after the request. When the last other
+member leaves, LEAD_FROM names the tick from which the remaining member leads
+again, with delay 0; presses in its pads for that tick and later, which nobody
+seals any more, are played from there on.
 
 **Pads on the wire** (`pad_wire.hpp`), 6 bytes, little endian:
 
@@ -2922,6 +2931,7 @@ The client's own checks run without a server:
 | --- | --- |
 | `online` | the engine's online rules: forks, joins, own windows, barriers, the cheat lock |
 | `online_session` | the session state machine against a relay played by the test (`tests/online_fake_hub.hpp`) |
+| `online_input` | every press of a button is played once: all changes of the input delay, joins, the last guest's leaving, stalls |
 | `online_wire` | the bytes of every message, against fixed vectors |
 | `online_story`, `online_character` | sections 8 and 9.1 |
 | `online_cameras` | section 4 |

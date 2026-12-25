@@ -88,7 +88,7 @@ endif()
 # (DW4_ONLINE_SERVER / DW4_ONLINE_PIN); release builds never do.
 option(DW4_ONLINE_DEV "Online client development build (loopback test server allowed)" OFF)
 add_library(dw4_online STATIC
-  src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/wire.cpp
+  src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/pad_stream.cpp src/game/online/wire.cpp
   src/game/online/pacing.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/transport.cpp
   src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
@@ -420,7 +420,7 @@ if(BUILD_TESTING)
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
-  foreach(suite online_cpu_gate online_env online_wire online_session online_api online_story online_lobby online_transport)
+  foreach(suite online_cpu_gate online_env online_wire online_session online_input online_api online_story online_lobby online_transport)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_online)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)

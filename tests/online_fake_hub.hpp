@@ -745,6 +745,8 @@ struct Client {
     // What the pass's picture gives present_scene as its accumulator
     // (Session::present_accumulator, as game_main.cpp does).
     double present = 0;
+    // What a step plays, called before the engine runs it (the session's tick is the step's).
+    std::function<void(const Client&, const std::array<dw4::PadSample, 4>&)> played;
 
     void frame(double now, double elapsed) {
         session->poll(now);
@@ -762,6 +764,7 @@ struct Client {
             dw4::PadSample local{true, {0.25f, 0}, {}, input ? input(*this) : 0u};
             if (i > 0) engine.traverse_scene();
             const auto pads = session->before_step(local, now);
+            if (played) played(*this, pads);
             engine.step(pads);
             session->after_step(now);
             ++steps;
@@ -817,6 +820,12 @@ public:
         std::map<std::uint32_t, std::map<int, w::WirePad>> pads; // tick -> slot -> pad
         std::map<int, w::WirePad> last;
         std::map<int, int> fills;
+        // Hub::late_presses: the newest tick a slot's pad came for (in time or late), its last sealed buttons and those late pads bring.
+        struct Late {
+            std::uint32_t newest = 0;
+            std::uint16_t sealed = 0, carry = 0;
+        };
+        std::map<int, Late> late;
         std::map<std::uint32_t, std::vector<w::Event>> events; // tick -> events
         std::set<std::uint32_t> observers;
         std::optional<std::uint32_t> pending_joiner;
@@ -848,6 +857,9 @@ public:
         return queue.empty() ? due : std::max(due, queue.back().first);
     }
     int suggested_delay = 3;
+    // Late pads as SEAMLESS.md 6.4 has them: a press is not lost with a late pad. Its buttons go with the next sealed pad, and a
+    // missing pad is filled with the newest one, in time or late. (Off: a late pad is dropped.)
+    bool late_presses = false;
     bool answer_barriers = true;
     // Round I1b, the arrival prompt: the rows PLAN is answered with (none:
     // nothing to choose) and a barrier from a hub stage without a plan is
@@ -1248,6 +1260,7 @@ public:
                 if (const auto p = pads.find(slot); p != pads.end()) {
                     body.pads[std::size_t(slot)] = p->second;
                     inst.last[slot] = p->second;
+                    inst.late[slot].newest = t;
                     inst.fills[slot] = 0;
                     lag(member, false, now);
                 } else {
@@ -1255,6 +1268,12 @@ public:
                     body.pads[std::size_t(slot)] = ++inst.fills[slot] <= 6 ? inst.last[slot] : w::WirePad{};
                     ++fills_total;
                     if (inst.fills[slot] >= 30) lag(member, true, now);
+                }
+                if (late_presses) {
+                    auto& late = inst.late[slot];
+                    auto& pad = body.pads[std::size_t(slot)];
+                    pad.buttons = std::uint16_t(pad.buttons | std::exchange(late.carry, std::uint16_t(0)));
+                    late.sealed = pad.buttons;
                 }
             }
             inst.pads.erase(t);
@@ -1760,6 +1779,15 @@ public:
                 const std::uint32_t t = in.first + std::uint32_t(k);
                 if (t < inst.next_seal && inst.sealed) {
                     ++late_pads;
+                    if (late_presses) {
+                        auto& late = inst.late[m.slot];
+                        late.carry = std::uint16_t(late.carry | (in.pads[k].buttons & ~late.sealed));
+                        if (t > late.newest) {
+                            late.newest = t;
+                            inst.last[m.slot] = in.pads[k];
+                            inst.fills[m.slot] = 0;
+                        }
+                    }
                     continue;
                 }
                 inst.pads[t][m.slot] = in.pads[k];

@@ -24,6 +24,8 @@ can be switched off (Settings in F1, General and Display in the controller menu)
 * Your own value now stands next to an item's requirement, in orange when it is too low.
 * Online, arrows at the edge of the picture point to team mates outside of it.
 * New in F1 > Settings (General in the controller menu): Open fast travel does the same as the button.
+* Online, quick presses no longer get lost when the input delay changes or the last other player leaves your stage,
+  and after a short stop of your game a press no longer counts twice.
 * A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
   0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
 * A save that did not reach the server before you closed the game no longer replaces a reward you got in the meantime,
