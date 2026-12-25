@@ -79,7 +79,8 @@ namespace dw4::game {
     X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer) X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) \
     X(PFNGLCHECKFRAMEBUFFERSTATUSPROC, CheckFramebufferStatus) X(PFNGLDELETEFRAMEBUFFERSPROC, DeleteFramebuffers) \
     X(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) X(PFNGLGETSTRINGIPROC, GetStringi) \
-    X(PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC, GetFramebufferAttachmentParameteriv) X(PFNGLCLEARBUFFERUIVPROC, ClearBufferuiv)
+    X(PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC, GetFramebufferAttachmentParameteriv) X(PFNGLCLEARBUFFERUIVPROC, ClearBufferuiv) \
+    X(PFNGLMAPBUFFERRANGEPROC, MapBufferRange) X(PFNGLUNMAPBUFFERPROC, UnmapBuffer)
 
 struct GlRenderer::Impl {
 #define DECLARE(type, name) type name{};
@@ -139,6 +140,11 @@ struct GlRenderer::Impl {
     int depth_width{}, depth_height{}, probe_slots{}, u_probe_slots{-1}, u_probe_depth{-1};
     unsigned depth_internal{}, depth_format{}, depth_type{};
     bool depth_read_ready{}, depth_read_off{};
+    // The figures' pictures (draw_figure): their colour and depth, as large as
+    // the largest since the last rest_figures, the framebuffer their own
+    // texture hangs on, and the buffer their pixels come back through.
+    unsigned figure_fbo{}, figure_colour{}, figure_depth{}, figure_out_fbo{}, figure_buffer{};
+    int figure_width{}, figure_height{};
     // DW4_CHECK_DEPTH_CLAMP=1 (any platform, a CPU check that changes no
     // picture): the vertex shader's clamp (GLES without GL_EXT_depth_clamp)
     // equals GL_DEPTH_CLAMP's per-pixel clamp only for triangles that lie
@@ -793,6 +799,11 @@ void GlRenderer::forget_context() {
     kept_failed_ = kept_again_ = sharpen_failed_ = false;
     relief_ = ReliefClock{};
     caps_ = Caps{};
+    figure_limit_ = 0;
+    reading_figure_ = false;
+    normal_matrix_ = {}; // (create_objects sets it so)
+    gl_->figure_fbo = gl_->figure_colour = gl_->figure_depth = gl_->figure_out_fbo = gl_->figure_buffer = 0;
+    gl_->figure_width = gl_->figure_height = 0;
     gl_->palette_texture = gl_->kept_fbo = gl_->strip_vbo = gl_->resolve_fbo = gl_->resolve_texture = 0;
     gl_->depth_fbo = gl_->depth_texture = gl_->probe_fbo = gl_->probe_texture = gl_->probe_program = gl_->probe_vao = gl_->probe_vbo = 0;
 }
@@ -935,6 +946,7 @@ GlRenderer::~GlRenderer() {
     if (gl_->probe_vao) gl_->DeleteVertexArrays(1, &gl_->probe_vao);
     if (gl_->probe_vbo) gl_->DeleteBuffers(1, &gl_->probe_vbo);
     if (gl_->palette_texture) glDeleteTextures(1, &gl_->palette_texture);
+    rest_figures();
     if (movie_program_) gl_->DeleteProgram(movie_program_);
     if (program_) gl_->DeleteProgram(program_);
 }
@@ -1216,6 +1228,7 @@ void GlRenderer::forget_document(const void* document) {
 bool GlRenderer::waits_for_scan(const IgbDocument* document) const { return streaming() && !streamer_->scanned(document); }
 
 bool GlRenderer::streaming() const {
+    if (figure_ && !figure_->pack) return false; // (draw_figure: the disc's own pictures)
     return pack_ && pack_->replacement_count() > 0 && graphics_.texture_quality != TextureQuality::original;
 }
 
@@ -1412,6 +1425,8 @@ void GlRenderer::relieve_memory() {
     movie_width_ = movie_height_ = 0;
     sharpen_width_ = sharpen_height_ = 0;
     kept_again_ = true;
+    rest_figures();
+    figure_limit_ = 0;
     gl_->resolve_width = gl_->resolve_height = gl_->depth_width = gl_->depth_height = 0; // (OpenGL ES' copies of the window)
     note_bytes();
     const Trimmed after = held();
@@ -1644,7 +1659,7 @@ unsigned GlRenderer::sampler(const Texture& texture, const GpuTexture& gpu) {
 
 GlRenderer::Texture* GlRenderer::texture(const engine::Attribute* binding) {
     if (!binding || !binding->image) return nullptr;
-    const auto key = std::make_pair(static_cast<const void*>(binding->image.document()), binding->image.reference());
+    const auto key = std::make_pair(figure_ ? figure_->owner : static_cast<const void*>(binding->image.document()), binding->image.reference());
     if (auto found = textures_.find(key); found != textures_.end()) {
         found->second.binding = binding;
         return found->second.failed ? nullptr : &found->second;
@@ -2592,8 +2607,8 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
                         const engine::Vec4f& clear, const Viewport& screen, const Viewport& wide, int window_width,
                         int window_height) {
     auto& gl = *gl_;
-    stream_geometry(items);
-    if (!id_pass_) render_shadow_map();
+    if (!figure_) stream_geometry(items);
+    if (!id_pass_ && !figure_) render_shadow_map();
     // Dev item-id pass: no blending and no multisampling (every sample of a
     // pixel gets the item's exact number), no shadow receivers.
     const bool multisample = !gl.gles && glIsEnabled(GL_MULTISAMPLE);
@@ -2652,7 +2667,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     gl.Uniform1i(gl.u_shadow_pass, 0);
     gl.ActiveTexture(GL_TEXTURE0);
     const float sx = screen.width / 640.0f, sy = screen.height / 480.0f;
-    if (id_pass_) receivers_drawn = true;
+    if (id_pass_ || figure_) receivers_drawn = true;
     // The mip LOD bias of the texture bound (u_lod_bias: 0 for textures
     // without mip levels and those sampled with their own parameters).
     float bound_bias = 0.0f;
@@ -2724,6 +2739,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) normal(r, c) = inverse(c, r);
             gl.UniformMatrix4fv(gl.u_normal, 1, GL_FALSE, normal.m.data());
+            if (!figure_) normal_matrix_ = normal;
         }
         const auto tex_matrix = s.texture_matrix.value_or(dw4::engine::Mat4{});
         gl.UniformMatrix4fv(gl.u_tex_matrix, 1, GL_FALSE, tex_matrix.m.data());
@@ -2886,7 +2902,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     // their textures' own parameters.)
     gl.BindSampler(0, 0);
     // Sharpening (an option) over the game picture, before the menus.
-    if (!id_pass_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
+    if (!id_pass_ && !figure_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -2898,7 +2914,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (multisample) glEnable(GL_MULTISAMPLE);
         glEnable(GL_DITHER);
     }
-    end_picture();
+    if (!figure_) end_picture();
 }
 
 void GlRenderer::end_picture() {
@@ -2912,6 +2928,270 @@ void GlRenderer::end_picture() {
             ++it;
         }
     }
+}
+
+// ------------------------------------------------------------ the figures' pictures
+
+namespace {
+// What draw_figure and read_figure change of the context, as it was before.
+struct GlState {
+    explicit GlState(GlRenderer::Impl& table) : gl(table) {
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+        for (int i = 0; i < 3; ++i) {
+            gl.ActiveTexture(GLenum(GL_TEXTURE0 + i));
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &textures[i]);
+        }
+        gl.ActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_SAMPLER_BINDING, &sampler);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+        glGetIntegerv(GL_VIEWPORT, viewport);
+        glGetIntegerv(GL_SCISSOR_BOX, scissor);
+        glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+        glGetBooleanv(GL_COLOR_WRITEMASK, colours);
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depths);
+        glGetIntegerv(GL_DEPTH_FUNC, &depth_function);
+        glGetIntegerv(GL_CULL_FACE_MODE, &cull);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blend[0]);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blend[1]);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend[2]);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend[3]);
+        glGetIntegerv(GL_BLEND_EQUATION, &blend[4]);
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertices);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer);
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+        glGetIntegerv(GL_PACK_ALIGNMENT, &pack);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpack);
+        for (std::size_t i = 0; i < std::size(kSwitches); ++i) on[i] = switched(i) && glIsEnabled(kSwitches[i]);
+    }
+    ~GlState() {
+        for (int i = 0; i < 3; ++i) {
+            gl.ActiveTexture(GLenum(GL_TEXTURE0 + i));
+            glBindTexture(GL_TEXTURE_2D, GLuint(textures[i]));
+        }
+        gl.BindSampler(0, GLuint(sampler));
+        gl.ActiveTexture(GLenum(unit));
+        gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(draw));
+        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(read));
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+        glClearColor(clear[0], clear[1], clear[2], clear[3]);
+        glColorMask(colours[0], colours[1], colours[2], colours[3]);
+        glDepthMask(depths);
+        glDepthFunc(GLenum(depth_function));
+        glCullFace(GLenum(cull));
+        gl.BlendFuncSeparate(GLenum(blend[0]), GLenum(blend[1]), GLenum(blend[2]), GLenum(blend[3]));
+        gl.BlendEquation(GLenum(blend[4]));
+        gl.UseProgram(GLuint(program));
+        gl.BindVertexArray(GLuint(vertices));
+        gl.BindBuffer(GL_ARRAY_BUFFER, GLuint(buffer));
+        gl.BindBuffer(GL_PIXEL_PACK_BUFFER, GLuint(pack_buffer));
+        glPixelStorei(GL_PACK_ALIGNMENT, pack);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, unpack);
+        for (std::size_t i = 0; i < std::size(kSwitches); ++i) {
+            if (!switched(i)) continue;
+            if (on[i]) glEnable(kSwitches[i]);
+            else glDisable(kSwitches[i]);
+        }
+    }
+    GlState(const GlState&) = delete;
+    GlState& operator=(const GlState&) = delete;
+
+private:
+    static constexpr GLenum kSwitches[] = {GL_SCISSOR_TEST, GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_DEPTH_CLAMP};
+    // (Depth clamping is a switch only where the context has it.)
+    bool switched(std::size_t i) const { return kSwitches[i] != GL_DEPTH_CLAMP || gl.native_depth_clamp; }
+    GlRenderer::Impl& gl;
+    GLint unit{}, textures[3]{}, sampler{}, draw{}, read{}, viewport[4]{}, scissor[4]{}, depth_function{}, cull{}, blend[5]{}, program{}, vertices{},
+        buffer{}, pack_buffer{}, pack{}, unpack{};
+    GLfloat clear[4]{};
+    GLboolean colours[4]{}, depths{};
+    bool on[std::size(kSwitches)]{};
+};
+
+void figure_sampling(GLint small, GLint large) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, small);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, large);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+} // namespace
+
+// The framebuffer the figures are drawn into, at least this large; bound
+// afterwards. (Its depth is a texture, as nothing here needs more.)
+bool GlRenderer::make_figure_target(int width, int height) {
+    auto& gl = *gl_;
+    if (gl.figure_fbo && width <= gl.figure_width && height <= gl.figure_height) {
+        gl.BindFramebuffer(GL_FRAMEBUFFER, gl.figure_fbo);
+        return true;
+    }
+    if (figure_limit_ && std::max(width, height) >= figure_limit_) return false;
+    // (Steps of 64 pixels: a panel that grows does not make it anew each time.)
+    width = std::max((width + 63) & ~63, gl.figure_width);
+    height = std::max((height + 63) & ~63, gl.figure_height);
+    check_gl_errors("before the figures' target");
+    if (!gl.figure_colour) glGenTextures(1, &gl.figure_colour);
+    glBindTexture(GL_TEXTURE_2D, gl.figure_colour);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    figure_sampling(GL_LINEAR, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    if (!gl.figure_depth) glGenTextures(1, &gl.figure_depth);
+    glBindTexture(GL_TEXTURE_2D, gl.figure_depth);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, width, height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    figure_sampling(GL_NEAREST, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    if (!gl.figure_fbo) gl.GenFramebuffers(1, &gl.figure_fbo);
+    gl.BindFramebuffer(GL_FRAMEBUFFER, gl.figure_fbo);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gl.figure_colour, 0);
+    gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, gl.figure_depth, 0);
+    const bool complete = gl.CheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    const GLenum error = take_gl_error();
+    note_gl_error(error, "making the figures' target");
+    if (complete && error == GL_NO_ERROR) {
+        gl.figure_width = width;
+        gl.figure_height = height;
+        return true;
+    }
+    if (error != GL_CONTEXT_LOST) {
+        figure_limit_ = std::max(width, height);
+        std::cerr << "renderer: no picture of a figure of " << width << " x " << height << '\n';
+    }
+    rest_figures();
+    return false;
+}
+
+void GlRenderer::make_figure_texture(FigureTexture& out, int width, int height, const std::uint8_t* rgba) {
+    if (!out.id) glGenTextures(1, &out.id);
+    glBindTexture(GL_TEXTURE_2D, out.id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    figure_sampling(GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR);
+    gl_->GenerateMipmap(GL_TEXTURE_2D);
+    out.width = width;
+    out.height = height;
+}
+
+bool GlRenderer::load_figure(const std::uint8_t* rgba, int width, int height, FigureTexture& out) {
+    if (!rgba || width <= 0 || height <= 0 || std::max(width, height) > std::min(kMaxFigureSide, caps_.max_texture_size)) return false;
+    const GlState before(*gl_);
+    gl_->ActiveTexture(GL_TEXTURE0);
+    check_gl_errors("before a figure's kept picture");
+    make_figure_texture(out, width, height, rgba);
+    const GLenum error = take_gl_error();
+    note_gl_error(error, "a figure's kept picture");
+    if (error == GL_NO_ERROR) return true;
+    delete_figure(out);
+    return false;
+}
+
+bool GlRenderer::draw_figure(const Figure& figure, FigureTexture& out) {
+    const int width = figure.width, height = figure.height, largest = std::max(width, height);
+    if (!figure.items || width <= 0 || height <= 0 || largest > std::min(kMaxFigureSide, caps_.max_texture_size)) return false;
+    auto& gl = *gl_;
+    const GlState before(gl);
+    const int finer = largest * 2 <= caps_.max_texture_size ? 2 : 1;
+    const Viewport all{0, 0, width * finer, height * finer};
+    gl.ActiveTexture(GL_TEXTURE0);
+    gl.BindSampler(0, 0);
+    if (!make_figure_target(all.width, all.height)) return false;
+    {
+        struct Mode {
+            GlRenderer& renderer;
+            bool ids;
+            ~Mode() {
+                renderer.figure_ = nullptr;
+                renderer.id_pass_ = ids;
+            }
+        } mode{*this, std::exchange(id_pass_, false)};
+        figure_ = &figure;
+        render(*figure.items, {}, figure.clear, all, all, all.width, all.height);
+    }
+    // (The next picture of the window starts with the normal matrix it would
+    // have found.)
+    gl.UniformMatrix4fv(gl.u_normal, 1, GL_FALSE, normal_matrix_.m.data());
+    // Opaque, whatever the figure's own textures left in the alpha.
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    check_gl_errors("drawing a figure");
+    if (!out.id || out.width != width || out.height != height) make_figure_texture(out, width, height, nullptr);
+    if (!gl.figure_out_fbo) gl.GenFramebuffers(1, &gl.figure_out_fbo);
+    gl.BindFramebuffer(GL_DRAW_FRAMEBUFFER, gl.figure_out_fbo);
+    gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out.id, 0);
+    const bool complete = gl.CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (complete)
+        gl.BlitFramebuffer(0, 0, all.width, all.height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, finer > 1 ? GL_LINEAR : GL_NEAREST);
+    gl.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    gl.ActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, out.id);
+    gl.GenerateMipmap(GL_TEXTURE_2D);
+    const GLenum error = take_gl_error();
+    note_gl_error(error, "a figure's picture");
+    if (complete && error == GL_NO_ERROR) return true;
+    if (error != GL_CONTEXT_LOST) figure_limit_ = largest * finer;
+    delete_figure(out);
+    return false;
+}
+
+void GlRenderer::read_figure(const FigureTexture& texture) {
+    reading_figure_ = false;
+    if (!texture.id) return;
+    auto& gl = *gl_;
+    const GlState before(gl);
+    figure_read_bytes_ = std::size_t(texture.width) * std::size_t(texture.height) * 4;
+    if (!gl.figure_buffer) gl.GenBuffers(1, &gl.figure_buffer);
+    if (!gl.figure_out_fbo) gl.GenFramebuffers(1, &gl.figure_out_fbo);
+    gl.BindBuffer(GL_PIXEL_PACK_BUFFER, gl.figure_buffer);
+    gl.BufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(figure_read_bytes_), nullptr, GL_STREAM_READ);
+    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, gl.figure_out_fbo);
+    gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture.id, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, texture.width, texture.height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl.FramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+    const GLenum error = take_gl_error();
+    note_gl_error(error, "reading a figure's picture");
+    reading_figure_ = true;
+    if (error != GL_NO_ERROR) figure_read_bytes_ = 0;
+    figure_read_at_ = frame_;
+}
+
+std::optional<std::vector<std::uint8_t>> GlRenderer::figure_pixels() {
+    // (Three pictures later the GPU is done with it: the buffer is mapped
+    // without a wait.)
+    if (reading_figure_ && figure_read_bytes_ && frame_ < figure_read_at_ + 3) return std::nullopt;
+    std::vector<std::uint8_t> out;
+    if (!std::exchange(reading_figure_, false) || !figure_read_bytes_) return out;
+    auto& gl = *gl_;
+    GLint bound = 0;
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &bound);
+    gl.BindBuffer(GL_PIXEL_PACK_BUFFER, gl.figure_buffer);
+    if (const void* pixels = gl.MapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(figure_read_bytes_), GL_MAP_READ_BIT)) {
+        const auto* first = static_cast<const std::uint8_t*>(pixels);
+        out.assign(first, first + figure_read_bytes_);
+        if (!gl.UnmapBuffer(GL_PIXEL_PACK_BUFFER)) out.clear(); // (its contents went meanwhile)
+    }
+    gl.BindBuffer(GL_PIXEL_PACK_BUFFER, GLuint(bound));
+    check_gl_errors("a figure's pixels");
+    return out;
+}
+
+void GlRenderer::delete_figure(FigureTexture& texture) {
+    if (texture.id) glDeleteTextures(1, &texture.id);
+    texture = {};
+}
+
+void GlRenderer::rest_figures() {
+    auto& gl = *gl_;
+    if (gl.figure_fbo) gl.DeleteFramebuffers(1, &gl.figure_fbo);
+    if (gl.figure_out_fbo) gl.DeleteFramebuffers(1, &gl.figure_out_fbo);
+    if (gl.figure_colour) glDeleteTextures(1, &gl.figure_colour);
+    if (gl.figure_depth) glDeleteTextures(1, &gl.figure_depth);
+    if (gl.figure_buffer) gl.DeleteBuffers(1, &gl.figure_buffer);
+    gl.figure_fbo = gl.figure_out_fbo = gl.figure_colour = gl.figure_depth = gl.figure_buffer = 0;
+    gl.figure_width = gl.figure_height = 0;
+    reading_figure_ = false;
 }
 
 bool gl_tells_resets() {

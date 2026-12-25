@@ -328,6 +328,15 @@ public:
     // Call once per picture.
     double present_accumulator(double host_accumulator);
     bool take_engine_replaced();
+    // For the counters of the host (achievements, the Lexicon, the results).
+    // Whether the last step was this member's own play, its own load
+    // included, an observer's not. Asked after the step, when mode() may be
+    // another one already: the step that asks for the next stage ends parked,
+    // an observer's too.
+    bool own_step() const { return own_step_; }
+    // The visits this session has begun: one more with every stage load. A
+    // resync is none, it brings another engine into the same visit.
+    std::uint64_t visits() const { return visits_; }
     std::vector<std::string> take_notices(); // (each shown for notice_seconds)
     // Release 0.2.6 (GM4b): the ids of the own slot's staff ops the engine
     // applied that are data ops (1-5, 7, 8, 13-17), live and replayed steps
@@ -1238,6 +1247,8 @@ private:
     static constexpr std::size_t kStaffAnswered = 64;
     std::vector<std::uint32_t> staff_answered_;
     bool engine_replaced_ = false;
+    bool own_step_ = false;    // own_step()
+    std::uint64_t visits_ = 0; // visits()
 
     // Network facts and the input latency (net_stats.hpp).
     // Round J: the checkpoints (6.13.4) and the join from one (6.13.5).

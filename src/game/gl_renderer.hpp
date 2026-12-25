@@ -222,8 +222,42 @@ public:
     // stay until the memory budget evicts them.
     void clear_cache();
     // A document outside the stage's goes (the weapon preview's cache): its
-    // textures are known by its address, which a later one may get.
+    // textures are known by its address, which a later one may get. The same
+    // for the owner of a figure's picture (draw_figure).
     void forget_document(const void* document);
+    // A picture of its own beside the window's: the Digimon Lexicon's figures
+    // (lexicon_pictures.hpp). `items` bring their cameras and viewports
+    // (640 x 480 units over the whole picture). Their textures are kept under
+    // `owner`, never under the stage's records, until forget_document(owner).
+    struct Figure {
+        const std::vector<engine::DrawItem>* items{};
+        const void* owner{};
+        int width{}, height{}; // pixels
+        engine::Vec4f clear{0, 0, 0, 1};
+        bool pack{}; // a texture pack's pictures where they are there (else the disc's own only)
+    };
+    struct FigureTexture {
+        unsigned id{};
+        int width{}, height{};
+    };
+    static constexpr int kMaxFigureSide = 1024;
+    // Drawn with twice the pixels each way and brought down into `out`
+    // (complete, opaque, with smaller levels; row 0 is the lowest), whose
+    // texture is made when it has none of this size. Between two pictures:
+    // every OpenGL state a pass relies on is as before afterwards, the window
+    // included, and nothing of it counts as a picture (end_picture). False:
+    // the driver refuses the size; it is not asked for one that large again.
+    bool draw_figure(const Figure& figure, FigureTexture& out);
+    // The same texture from pixels kept elsewhere (RGBA, the lowest row first).
+    bool load_figure(const std::uint8_t* rgba, int width, int height, FigureTexture& out);
+    // The pixels of a figure's texture on their way back (RGBA, the lowest row
+    // first), one at a time; they are there a few pictures later, so nothing
+    // waits for the GPU. Empty: they could not be read.
+    void read_figure(const FigureTexture& texture);
+    std::optional<std::vector<std::uint8_t>> figure_pixels();
+    void delete_figure(FigureTexture& texture);
+    // No figure for now: what draw_figure keeps between two of them goes.
+    void rest_figures();
     // While a texture pack streams: the document's images are not known yet
     // (its first draw would decode and hash them on this thread and show the
     // game's own pictures).
@@ -401,6 +435,8 @@ private:
     // kept for it, once per picture; mesh() finds the parts there.
     void stream_geometry(const std::vector<engine::DrawItem>& items);
     Texture* texture(const engine::Attribute* binding);
+    bool make_figure_target(int width, int height);
+    void make_figure_texture(FigureTexture& out, int width, int height, const std::uint8_t* rgba);
     void render_shadow_map();
     void render_shadow_receivers(const engine::FrameCamera& camera);
 
@@ -472,6 +508,12 @@ private:
     // first (a few kept: switching families back and forth draws none again).
     std::vector<std::pair<std::uint64_t, unsigned>> title_variants_;
     bool id_pass_{};
+    const Figure* figure_{};        // render() draws this one (draw_figure), not the window
+    engine::Mat4 normal_matrix_{};  // the shader's, which a singular model matrix leaves as it is
+    int figure_limit_{};            // a figure's target of this size was refused
+    bool reading_figure_{};
+    std::uint64_t figure_read_at_{}; // the picture its reading began in
+    std::size_t figure_read_bytes_{};
 };
 
 } // namespace dw4::game

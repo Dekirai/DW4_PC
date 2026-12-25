@@ -96,6 +96,11 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     return unlocks;
 }
 
+std::vector<int> OnlineAchievements::count_lexicon(std::span<const LexiconChange> changes, std::int64_t now_unix) {
+    (void)lexicon_start(tracker_.profile(), now_unix);
+    return lexicon_apply(tracker_.profile(), changes);
+}
+
 void OnlineAchievements::submit_unlocks(double now) {
     for (auto it = pending_.begin(); it != pending_.end() && int(unlocks_in_flight_.size()) < config_.max_in_flight;) {
         if (it->not_before > now) {
@@ -118,7 +123,8 @@ void OnlineAchievements::send_stats(double) {
     }
     if (deltas.empty()) return;
     stats_sending_ = now_counters;
-    stats_in_flight_ = queue_->submit(api::stats_request(deltas, report_context()));
+    kinds_sending_ = lexicon_report(tracker_.profile()); // (never alone: the server takes no empty batch)
+    stats_in_flight_ = queue_->submit(api::stats_request(deltas, report_context(), lexicon_report_json(kinds_sending_)));
 }
 
 void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& response, double now) {
@@ -146,6 +152,9 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
             return;
         }
         const auto unlocks = api::parse_server_unlocks(response);
+        // (An older server's answer does not name the kinds: they go out
+        // again with every batch until one knows them.)
+        if (unlocks.kinds) lexicon_confirm(tracker_.profile(), kinds_sending_);
         caught_up_ += unlocks.caught_up;
         const std::string list = unlocks.ruleset == "randomizer" ? " (randomizer)" : "";
         std::vector<std::string> titles; // (only what no local notice tells)

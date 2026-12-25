@@ -456,7 +456,7 @@ void settings_screen2_section(Settings& settings, bool& settings_changed, std::s
 // The PC has no second display: the panels are the overlay window.
 Screen2Display screen2_display() { return {}; }
 void screen2_request(bool) {}
-bool screen2_frame(const std::function<void()>&, const std::function<void()>&, int, bool) { return false; }
+bool screen2_frame(const std::function<void()>&, const std::function<void()>&, int, bool, const ChangingTexture&) { return false; }
 void screen2_device_reset() {}
 void screen2_enter_background() {}
 bool screen2_take_event(const SDL_Event&) { return false; }

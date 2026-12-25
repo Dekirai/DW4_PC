@@ -13,6 +13,7 @@
 #include "hud_charge_bar.hpp"
 #include "hud_insert.hpp"
 #include "hud_next_level.hpp"
+#include "hud_results.hpp"
 #include "hud_weapon_window.hpp"
 #include "hud_zones.hpp"
 #include "weapon_preview.hpp"
@@ -20,6 +21,7 @@
 #include "global_map.hpp"
 #include "interpolation.hpp"
 #include "item_needs.hpp"
+#include "lexicon_pictures.hpp"
 #include "local_slots.hpp"
 #include "menu_ops.hpp"
 #include "movie_decoder.hpp"
@@ -280,10 +282,12 @@ struct HostView {
     ChargeBarHud charge_bar;
     WeaponWindowHud weapon_window;
     ItemNeedsHud item_needs;
+    HudResults results; // the panel after a boss or a dungeon
     StatIcons stat_icons;
     TeamArrows arrows;
     HudZones zones; // what the overlays take of the screen in this picture
     WeaponPreview weapon_preview; // the panel with the selected weapon's 3D model
+    LexiconPictures lexicon_pictures; // the Digimon Lexicon's small and turning figures
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.

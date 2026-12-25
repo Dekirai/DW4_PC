@@ -212,6 +212,45 @@ void back_chain() {
     check(has(out, Cmd::row_back), "row.on_back");
 }
 
+// A page that takes L1 / R1 itself (a lexicon entry: the previous and the
+// next one), and the page that takes another one's place.
+void page_steps() {
+    const auto rows = page();
+    Driver d;
+    d.nav.set_categories({"lexicon", "online"});
+    d.nav.area = Area::list;
+    d.nav.set_focus(rows, 5);
+    d.nav.open_page("kind.01");
+    d.nav.resolve(rows);
+    d.nav.page_steps = true;
+    d.tap(Button::down, rows);
+    d.nav.scroll = 40;
+    auto out = d.tap(Button::r1, rows);
+    check(out.size() == 1 && out[0].cmd == Cmd::page_step && out[0].dir == 1 && d.nav.category() == 0 && d.nav.path() == "lexicon/kind.01",
+          "R1 is the page's: the category stays");
+    out = d.tap(Button::l1, rows);
+    check(out.size() == 1 && out[0].cmd == Cmd::page_step && out[0].dir == -1, "L1 the other way");
+    d.nav.replace_page("kind.03");
+    check(d.nav.path() == "lexicon/kind.03" && d.nav.focus_id.empty() && d.nav.scroll == 0, "the next entry opens at its top");
+    d.nav.replace_page("kind.01");
+    check(d.nav.focus_id.empty() && d.nav.scroll == 0, "also one that was scrolled before");
+    d.tap(Button::b, rows);
+    d.nav.resolve(rows);
+    check(d.nav.path() == "lexicon" && d.nav.focus_id == "l", "B goes to the list, not to the entry before");
+    d.nav.replace_page("nowhere");
+    check(d.nav.path() == "lexicon", "a category's own page is not replaced");
+    // In the sidebar the shoulder buttons change the category as ever.
+    d.nav.open_page("kind.01");
+    d.nav.area = Area::sidebar;
+    out = d.tap(Button::r1, rows);
+    check(has(out, Cmd::category) && d.nav.category() == 1, "the sidebar keeps R1");
+    // A page can be opened at its top whatever it was scrolled to.
+    d.nav.select_category(0);
+    d.nav.memo("lexicon/kind.01") = {"t2", 2, 80};
+    d.nav.open_page("kind.01", true);
+    check(d.nav.focus_id.empty() && d.nav.scroll == 0, "open_page(fresh)");
+}
+
 void latch() {
     const auto rows = page();
     Driver d;
@@ -357,6 +396,7 @@ int main() {
         home_rows();
         left_right();
         back_chain();
+        page_steps();
         latch();
         focus_by_id();
         invalid_pages();

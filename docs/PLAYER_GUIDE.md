@@ -38,7 +38,9 @@ in [Android](#android-ayn-thor)); every later release installs over it.
 - [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
+- [Results after a boss](#results-after-a-boss)
 - [Achievements](#achievements)
+- [Digimon Lexicon](#digimon-lexicon)
 - [Name tags](#name-tags)
 - [Discord Rich Presence](#discord-rich-presence)
 - [Online play](#online-play)
@@ -172,10 +174,11 @@ The game is portable: everything it writes is next to the program.
 | `saves\savedata.dat`, `savedata_b.dat` | The memory cards in slots A and B (`.bak`: the previous version) |
 | `saves\backups\` | Copies of the save made before an import or a cloud download |
 | `saves\states\` | Save states (`state<N>.dw4state`) |
-| `saves\profile.dat` | Achievements |
+| `saves\profile.dat` | Achievements and the Digimon Lexicon |
 | `saves\overflow.dat` (`.bak`, `.damaged`) | Left from Data Overflow, a survival mode of earlier versions that was removed: the game no longer reads or writes these files; keep or delete them yourself |
 | `saves\randomizer.ini` | The randomizer bound to each saved character, with a spoiler file per character |
 | `saves\online\` | Remembered online logins (protected for your Windows account; no password is stored) |
+| `cache\lexicon\` | The small pictures of the Digimon Lexicon, made on this PC from your own disc (about 2 MB). Delete them whenever you like, they are made again |
 | `saves\game.log`, `saves\online.log`, `saves\controllers.log` | Logs to attach to a bug report (see [Reporting problems](../README.md#reporting-problems)); `saves\game.previous.log` is the game log of the start before |
 | `crash\` | Only after the game closed on an error: a report per crash (`dw4_crash_<date>_<time>.dmp`, the game log of that run as `.log`) and `crash.log`, one entry per crash. The next start says which file it is; attach it to your bug report. The five newest reports are kept. Your saves are not in it. `running.txt` is there while the game runs (see [When the graphics driver resets](#when-the-graphics-driver-resets)) |
 | `data\` | Disc images converted from RVZ; `data\lang\` the languages imported from your PS2 PAL disc (keep them to yourself) |
@@ -208,6 +211,7 @@ online session).
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
 | **Achievements** | The 117 [achievements](#achievements) |
+| **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
 Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
@@ -265,7 +269,8 @@ You can zoom while following the player.
 
 The map makes room for the game's own picture. It goes away during talks,
 scenes and open windows and comes back with your HUD. Where it would cover
-a boss's HP bar, as in a 4:3 picture, it moves below the bar. After a
+a boss's HP bar or the [results after a boss](#results-after-a-boss), as in a
+4:3 picture, it moves below them. After a
 defeat it follows the partner you are watching, or on a shared screen a
 player who is still standing. Your capsule shows among the items. With
 nobody left there is no map.
@@ -337,6 +342,9 @@ settings.ini):
   ([Playing with a stronger friend](#the-world)) sees their own level or skill
   there, not the lowered one: that is what the item asks for. Nothing about the
   items or their rules changes (`[hud] item_needs`, on by default).
+- *Results after a boss*: the panel with everybody's numbers after a dungeon
+  ([Results after a boss](#results-after-a-boss); `[hud] results`, on by
+  default).
 - *VSync*, *Frame limit* (presented frames per second, 0 = off, which still
   holds at 360 or twice the display's rate, whichever is more; the game
   always updates 60 times a second).
@@ -866,9 +874,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Online everybody needs release 0.3.1 or 0.3.2; the two
-play together. On LAN 0.3.0 works too (LAN version 50). Players on an earlier
-release need to update before joining.
+**Playing together.** Online everybody needs release 0.3.1, 0.3.2 or 0.3.3; the
+three play together. On LAN 0.3.0 works too (LAN version 50). Players on an
+earlier release need to update before joining.
 
 ## The X-Data shop: raising values
 
@@ -966,8 +974,8 @@ math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended. A state made in a part of the lobby
 where you pressed D-pad Down (also in a window), or into which you came by
-[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2 also
-loads in 0.3.0 and 0.3.1.
+[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2 and
+0.3.3 also loads in 0.3.0 and 0.3.1.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
@@ -1017,7 +1025,7 @@ own.
   packages (`stag0202/separate/e_arachne.igb`); a stage load with the
   randomizer reads up to five such members more (no extra loading time is
   simulated). Bosses, the one-of-a-kind mid-bosses (Blossomon, Mammothmon,
-  SkullGreymon, Anomalocarimon, Tonosama Gekomon, Diaboromon, LordKnightmon),
+  SkullGreymon, Scorpiomon, ShogunGekomon, Diaboromon, LordKnightmon),
   stag0404's Imperialdramon, the boss stages (`stagBS*`), the stagGF03 fights,
   every wave a stage script starts next to a model name (intro and demo fights
   wait for that model), a family whose only waves in the stage are such fights
@@ -1073,6 +1081,40 @@ the loading zone table and every stage's enemy pool.
   category wherever that matters (achievements unlock into their own list
   with any of the three parts on).
 
+## Results after a boss
+
+After a dungeon's boss a panel stands for a few seconds at the top, where the
+boss's HP bar was: the place, the difficulty, how long it took, and a row for
+each player in the order and the colours of the HUD.
+
+- *Damage*: the HP your hits really took from enemies, in the whole dungeon.
+  Damage by poison is not counted.
+- *Defeated*: the enemies whose last hit was yours.
+- *Best hit*: the biggest number that flew up.
+
+The best number of each column is gold. There is no ranking, and alone nothing
+is gold. The time runs only inside the dungeon: loading, the lobby and the way
+there do not count. In Barbarian Cave it is the original's own clock.
+
+- **When.** With the figures' cheer, or as soon as you can move again. In the
+  quest dungeons with a boss it waits until the message and the scene are over;
+  Forbidden Shrine and Dungeon of Doom show it in the lobby. Undead Yard and
+  Trader Hall have no end of this kind and no panel.
+- **How long.** Six seconds after you can move again. The game goes on below
+  it, and an attack does not close it. The START menu, a talk, the next stage
+  or a new boss closes it at once, and so does a click or tap on it, or B while
+  nobody can move yet. A server notice or an offer to go along comes first.
+- **Joined later.** *Since you joined* stands in the difficulty's place, and
+  everything counts from that moment. A dash stands where this game did not
+  see all of a player since then: they came after you, left for a while or were
+  on another floor, or your game lost sync with the group and had to catch up.
+  Nothing is gold while a dash stands.
+- **Again.** *F1 > Achievements > Results* keeps every table until you close
+  the game.
+- **Off.** *Results after a boss* (F1 > Settings, on Android F1 > Display;
+  `[hud] results`). It is only this device's picture and changes nothing in the
+  game.
+
 ## Achievements
 
 There are 117 achievements in twelve groups (story, bosses, challenges,
@@ -1098,7 +1140,7 @@ your online account (see [Online play](#online-play)).
   boxes. "Own" means the Device Folder and the bank together, at the same
   time.
 - **Full Circle** asks for all 13 bosses (the nine of the dungeons and
-  Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
+  Apokarimon, MaloMyotismon, Lucemon and Daemon) on Hard or Very Hard without
   returning to the title. Those of the quest dungeons do not count. The game
   itself keeps such a round, too, and rewards it. Stay in one game for that:
   joining someone else's online game takes over that game's round in place of
@@ -1120,6 +1162,41 @@ Rules:
   Speed counts the in-game time without stage loads.
 - In local co-op every player of this PC counts; online only this machine's
   player (story achievements count for everyone in the session).
+
+## Digimon Lexicon
+
+The Lexicon fills itself while you play: every kind of enemy you meet gets an
+entry, 34 in all, bosses among them. The F1 menu has it as the tab *Lexicon*,
+the controller menu as a category of its own.
+
+- **The list** shows how many you have found and how many you have defeated.
+  *Order* (X on a controller) sorts it by the story, by name, by your defeats,
+  or shows first what you have not found yet. A kind you never met stays
+  "???" and only says in which area it lives.
+- **An entry** shows the figure, turning, and the original's own words for it:
+  its type, its attack and the description from the card the game shows at a
+  first meeting, in your game language. A few kinds have no such card in the
+  original, so their page has none. Below are your numbers: how many you
+  defeated, how many of those wore a crown, for a boss how often you won, and
+  the day you first met it. Bosses you had defeated before the Lexicon came
+  have the day of their achievement; where no day is known it is the day of
+  the update.
+- **Places.** You see where you have met it and on which difficulty, and how
+  many places are still missing, but not which.
+- On a controller L1 and R1 in an entry go to the previous and the next one
+  you have found.
+- A small notice names a new kind when you meet it, never during a boss
+  fight. It goes with *Unlock notices* in the settings.
+
+What counts: your own defeats, and for a boss every win you were there for.
+With cheats, a save state loaded in the running stage or rebalancing defeats
+and wins do not count, as for the achievements; a kind you meet is found all
+the same. Switching the achievements off changes nothing here. Defeats
+from before this version are not lost, but nobody wrote down their kind, so
+they stand as one number at the end of the list. In a run that mixes the
+enemies up (the randomizer) no places are noted. Online your account has a
+Lexicon of its own: each device shows what the account met there, and the
+website has all of it together.
 
 ## Name tags
 
@@ -1864,7 +1941,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Releases 0.3.1 and 0.3.2 use online protocol 60. All older releases,
+- Releases 0.3.1 to 0.3.3 use online protocol 60. All older releases,
   including 0.3.0 (protocol 59), get "Update required". The Android version plays online, LAN and the cloud
   backup with the same rules and the same server as the PC; its *Remember
   me* keeps the login protected by the device's Android Keystore.
@@ -1988,9 +2065,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.3.0 to 0.3.2 play LAN version 50, because the
+- Releases 0.3.0 to 0.3.3 play LAN version 50, because the
   [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
-  of a LAN game needs one of the three. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  of a LAN game needs one of the four. A game of LAN version 49 (0.2.9 and 0.2.10) or
   older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
   together (LAN version 50, the host's 49)."
@@ -2140,7 +2217,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

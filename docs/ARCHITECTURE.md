@@ -23,8 +23,9 @@ does for them is the observe-only event list (`engine/port_events.hpp`,
 `Engine::set_port_events` / `take_port_events`): a few hooks in the game
 logic (boss death scripts and defeat flags, quest goals and story flags in
 `FLGset`, level ups, technique changes in `RECALCPLAYER`, the Digi-Lab's
-form change, cards, player defeats, critical hits, enemy defeats) append an
-event while a host collects them. Collecting is off on a new engine (so a
+form change, cards, player defeats, critical hits, the HP a player's hit
+took from an enemy, enemy defeats) append an event while a host collects
+them. Collecting is off on a new engine (so a
 save state's replay reports nothing), nothing in the engine reads the list,
 and it is neither in `fingerprint()` nor in a `StageSnapshot`: the
 determinism reference (`DW4_TRACE_FINGERPRINT`) and the audio dump are the
@@ -72,6 +73,14 @@ itself, so the host never learns which one it is, holds no row number and
 never gets an unidentified weapon. Nothing of it enters the tick state, a
 snapshot or the wire; `[hud] weapon_preview` is a local setting only
 (DEVELOPMENT.md, "3D weapon preview").
+
+The Digimon Lexicon's pictures (`lexicon_pictures.hpp`, 0.3.3) are presentation
+too: `present_scene` calls their `pass` before the scene is drawn, which reads
+the engine's loaded files and nothing else of it, builds a kind's nodes in a
+scene cache of its own and lets the renderer draw them into a texture
+(`GlRenderer::draw_figure`), never into the window. What the preview and the
+pictures share (the room a turn takes, the camera, the lights) is
+`turning_figure.hpp` (DEVELOPMENT.md, "The lexicon's pictures").
 
 The lobby fast travel (0.3.2, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step

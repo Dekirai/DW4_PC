@@ -30,7 +30,7 @@ struct MapView {
 
 // Coordinates in the game's drawable viewport, origin at its upper left.
 // The map stands in the upper right corner, or right below keep_clear where
-// it would cover that part of the HUD.
+// it would cover that part of the HUD (then never into the players' panels).
 MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
                  const std::optional<HudPart>& keep_clear = {});
 

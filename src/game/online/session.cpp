@@ -2122,12 +2122,17 @@ void Session::after_step(double now) {
 void Session::step_done(double now) {
     now_ = now;
     ++steps_;
+    const auto plays = [this] { return mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::transition; };
+    own_step_ = plays();
     note_mode();
     // (Every host step is a live step: the own slot's staff results of it and
     // of the events before it go out now, whatever the mode.)
     staff_results(true);
     if (mode_ == Mode::transition) {
-        if (engine_.load_serial() != serial_at_barrier_) begin_visit(now);
+        if (engine_.load_serial() != serial_at_barrier_) {
+            begin_visit(now);
+            own_step_ = plays(); // (the load of one who comes to watch is not)
+        }
         return;
     }
     if (mode_ != Mode::solo && mode_ != Mode::sealed && mode_ != Mode::observing) return;
@@ -2700,6 +2705,7 @@ void Session::begin_visit(double now) {
     // The load step ran: tick 0 drives the next step (6.7).
     // (ticks_ holds only ticks of the new visit: the old visit's went at the
     // barrier, and a joiner's LIVE ticks that came during the transition stay.)
+    ++visits_;
     tick_ = 0;
     events_.clear();
     event_held_ = join_held_ = false;

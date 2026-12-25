@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <bit>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace dw4::game {
@@ -21,8 +22,8 @@ using Kind = engine::PortEvent::Kind;
 // profile that holds it keeps the line and shows and counts it nowhere.
 constexpr AchievementDef kAchievements[] = {
     // Story (the boss stages' defeat flags and the clear flags 406..408).
-    {"story_apocalymon", "Tower Toppler", "Defeat Apocalymon in Apokarimon Space.", C::story},
-    {"story_belphemon", "Sloth Slayer", "Defeat Belphemon at Demon Shift.", C::story},
+    {"story_apocalymon", "Tower Toppler", "Defeat Apokarimon in Apokarimon Space.", C::story},
+    {"story_belphemon", "Vampire Slayer", "Defeat MaloMyotismon at Demon Shift.", C::story},
     {"story_lucemon", "Fallen Angel", "Defeat Lucemon at the Hades Obelisk.", C::story},
     {"story_lordknightmon", "Knight Fall", "Defeat LordKnightmon in the Electro Mine.", C::story},
     {"story_daemon", "Demon Lord", "Defeat Daemon in Zone X.", C::story},
@@ -34,8 +35,8 @@ constexpr AchievementDef kAchievements[] = {
     {"boss_blossomon", "Withered Bloom", "Defeat Blossomon.", C::bosses},
     {"boss_mammothmon", "Mammoth Task", "Defeat Mammothmon.", C::bosses},
     {"boss_skullgreymon", "Bone Breaker", "Defeat SkullGreymon.", C::bosses},
-    {"boss_anomalocarimon", "Deep Trouble", "Defeat Anomalocarimon.", C::bosses},
-    {"boss_tonosama", "Royal Flush", "Defeat Tonosama Gekomon.", C::bosses},
+    {"boss_anomalocarimon", "Deep Trouble", "Defeat Scorpiomon.", C::bosses},
+    {"boss_tonosama", "Royal Flush", "Defeat ShogunGekomon.", C::bosses},
     {"boss_vine_tunnel", "Jungle Machine", "Defeat the boss of the Vine Tunnel.", C::bosses},
     {"boss_diaboromon", "Infinite Loop", "Defeat Diaboromon.", C::bosses},
     {"boss_mecha_nest", "Nest Cleaner", "Defeat the boss of the Mecha Nest.", C::bosses},
@@ -49,7 +50,7 @@ constexpr AchievementDef kAchievements[] = {
     {"nodmg_daemon_vh", "Flawless Demon Lord", "Defeat Daemon on Very Hard without losing HP in Zone X.", C::challenge},
     {"deathless_clear", "Never Fallen", "Finish the story with a new character that was never defeated.", C::challenge},
     {"solo_veryhard", "Lone Tamer", "Finish the story on Very Hard with a character that only ever played it alone.", C::challenge},
-    {"lowlevel_apocalymon", "Underdog", "Defeat Apocalymon at level 12 or below.", C::challenge},
+    {"lowlevel_apocalymon", "Underdog", "Defeat Apokarimon at level 12 or below.", C::challenge},
     {"speed_normal", "Swift Tamer", "Finish the story with a new character in under 8 hours of play.", C::challenge},
     {"speed_fast", "Speed Demon", "Finish the story with a new character in under 4 hours of play.", C::challenge},
     {"rookie_clear", "Rookie Pride", "Finish the story with a new character that never used a form past the rookies.", C::challenge},
@@ -509,6 +510,53 @@ std::int64_t AchievementProfile::stat(std::string_view key) const {
     return found == stats.end() ? 0 : found->second;
 }
 
+namespace {
+// The rules by the key's beginning, the longest first where two fit; `most`:
+// a counter that stops there (0: none).
+struct ProfileRuleRow {
+    std::string_view prefix;
+    ProfileRule rule;
+    std::int64_t most = 0;
+};
+constexpr ProfileRuleRow kProfileRules[] = {
+    {"lex.kills.", ProfileRule::add},      {"lex.crowned.", ProfileRule::add}, {"lex.wins.", ProfileRule::add},
+    {"lex.fell.", ProfileRule::add, 10},   {"lex.at.", ProfileRule::join},     {"lex.first.", ProfileRule::earliest},
+    {"lex.before", ProfileRule::highest},  {"run.", ProfileRule::lowest},      {"rush.", ProfileRule::lowest},
+};
+const ProfileRuleRow* profile_rule_row(std::string_view key) {
+    for (const auto& row : kProfileRules)
+        if (key.starts_with(row.prefix)) return &row;
+    return nullptr;
+}
+} // namespace
+
+ProfileRule profile_rule(std::string_view key) {
+    const auto* row = profile_rule_row(key);
+    return row ? row->rule : ProfileRule::none;
+}
+
+bool AchievementProfile::record(std::string_view key, std::int64_t value) {
+    const auto* row = profile_rule_row(key);
+    // (0 says nothing under every rule but "highest", where it marks that the
+    // key is there: lex.before.)
+    if (!row || value < 0 || (value == 0 && row->rule != ProfileRule::highest) || key.size() >= 64) return false;
+    const auto [place, fresh] = stats.try_emplace(std::string(key), 0);
+    auto& held = place->second;
+    std::int64_t next = held;
+    switch (row->rule) {
+    case ProfileRule::none: break;
+    case ProfileRule::add: next = held > std::numeric_limits<std::int64_t>::max() - value ? held : held + value; break;
+    case ProfileRule::highest: next = std::max(held, value); break;
+    case ProfileRule::lowest:
+    case ProfileRule::earliest: next = held > 0 ? std::min(held, value) : value; break;
+    case ProfileRule::join: next = held | value; break;
+    }
+    if (row->most > 0) next = std::min(next, std::max(held, row->most));
+    const bool changed = fresh || next != held;
+    held = next;
+    return changed;
+}
+
 std::string AchievementProfile::serialize() const {
     std::ostringstream out;
     out << "DW4PROFILE 1\n";
@@ -822,6 +870,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the event's notice, event_notice.hpp)
         case Kind::weapon_switched:
             break; // (the weapon window, hud_weapon_window.hpp)
+        case Kind::damage_dealt:
+            break; // (the results after a boss, run_tracker.hpp)
         case Kind::card_written:
             break; // (the online character's upload, online_run; no achievement counts card writes)
         }

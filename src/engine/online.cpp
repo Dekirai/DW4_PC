@@ -165,6 +165,8 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_TEXTURE_PACK", "DW4_WIDESCREEN", "DW4_WINDOW",
         // the comfort update's pictures in a test run (comfort_options.hpp's table: this machine's HUD and text lines only)
         "DW4_CHARGE_BAR", "DW4_WEAPON_WINDOW", "DW4_STAT_ICONS", "DW4_ITEM_NEEDS", "DW4_TEAM_ARROWS",
+        // the panel with the results after a boss, and invented ones for its pictures (hud_results.hpp)
+        "DW4_RESULTS", "DW4_RESULTS_PREVIEW",
         // the lobby fast travel in a test run (lobby_travel.hpp: a window in the member's own private lobby, never in a
         // step others compute)
         "DW4_LOBBY_TRAVEL",

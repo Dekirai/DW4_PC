@@ -746,6 +746,8 @@ struct Client {
     double accumulator = 0;
     // The buttons this client holds in a step (stage, mode and tick known).
     std::function<std::uint32_t(const Client&)> input;
+    // What the host does after each step (game_main.cpp observe_step).
+    std::function<void(Client&)> stepped;
     int steps = 0;
     std::uint64_t pictures = 0;
     // What the pass's picture gives present_scene as its accumulator
@@ -773,6 +775,7 @@ struct Client {
             if (played) played(*this, pads);
             engine.step(pads);
             session->after_step(now);
+            if (stepped) stepped(*this);
             ++steps;
         }
         present = session->present_accumulator(accumulator);

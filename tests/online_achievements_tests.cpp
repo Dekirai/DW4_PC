@@ -497,6 +497,57 @@ void world_facts() {
     check(!h.sync->owner() && h.sync->room_members() == 1, "a guest; at least one player");
 }
 
+// The Digimon Lexicon's part of a counter batch: it never travels alone, and
+// only an answer that names the field makes it count as sent.
+void lexicon_kinds_batches() {
+    OnlineAchievementConfig config;
+    config.stats_interval = 60;
+    config.room_interval = 0;
+    Harness h(config);
+    h.sync->pass(0);
+    const auto step = room_step(0, false);
+    double now = 0;
+    const std::vector<LexiconChange> met{{"lex.first.01", 1000}, {"lex.at.01.n", 2}, {"lex.kills.01", 1}, {"lex.fell.01", 1}};
+    check(h.sync->count_lexicon(met, 1000) == std::vector<int>{1}, "the account meets it");
+    now = 61;
+    h.sync->pass(now);
+    check(h.take("/stats").empty(), "no batch for the kinds alone");
+    const PortEvent kill[] = {{Kind::enemy_defeated, 0, 1, 0, "e_goburi"}};
+    const auto batch = [&](int status, const std::string& answer) {
+        h.sync->observe(step, kill, AchievementGate::open, false, 1, now + 1);
+        h.take("/achievements/unlock");
+        now += 61;
+        h.sync->pass(now);
+        const auto stats = h.take("/stats");
+        check(stats.size() == 1, "a batch");
+        const auto v = body(stats[0]);
+        check(v["deltas"]["enemies_defeated"].i64() == 1 && !v["deltas"].find("lex.kills.01"), "the counters as before");
+        h.reply(stats[0].id, status, answer);
+        h.sync->pass(now + 1);
+        return v["kinds"];
+    };
+    const auto whole = [&](const json::Value& kinds, int kills) {
+        const auto& kind = kinds["01"];
+        return kinds.members.size() == 1 && kind.members.size() == 3 && kind["kills"].i64() == kills && kind["n"].i64() == 2 && kind["first"].i64() == 1000;
+    };
+    check(whole(batch(200, R"({"totals":{},"unlocked":[]})"), 1), "what was counted");
+    check(whole(batch(422, R"({"code":"stat_out_of_range"})"), 1), "a server that does not know the field confirms nothing");
+    check(whole(batch(0, ""), 1), "nor does a refusal");
+    h.sync->count_lexicon(std::vector<LexiconChange>{{"lex.kills.01", 2}}, 1100);
+    h.sync->observe(step, kill, AchievementGate::open, false, 1, now + 1); // (an unanswered batch's counter goes out with the next one)
+    h.take("/achievements/unlock");
+    now += 61;
+    h.sync->pass(now);
+    const auto late = h.take("/stats");
+    check(late.size() == 1 && whole(body(late[0])["kinds"], 3), "all of it with the next one");
+    h.reply(late[0].id, 200, R"({"totals":{},"unlocked":[],"kinds":1})");
+    h.sync->pass(now + 1);
+    check(batch(200, R"({"totals":{},"unlocked":[]})").is_null(), "confirmed: nothing more to say");
+    h.sync->count_lexicon(std::vector<LexiconChange>{{"lex.kills.01", 1}}, 1200);
+    const auto more = batch(200, R"({"totals":{},"unlocked":[],"kinds":1})");
+    check(more["01"].members.size() == 1 && more["01"]["kills"].i64() == 1, "only what grew");
+}
+
 int main() {
     try {
         requests_and_parsers();
@@ -506,6 +557,7 @@ int main() {
         counters_batches();
         boss_batches();
         server_unlocks();
+        lexicon_kinds_batches();
         retries_and_pending();
         std::cout << checks << " online achievement checks passed\n";
         return 0;

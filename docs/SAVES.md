@@ -170,7 +170,7 @@ save stays the original GCI bytes):
 | File | What it holds |
 | --- | --- |
 | `randomizer.ini`, `randomizer_<UNIQUE>_spoiler.txt` | the randomizer's bond per character ("Randomizer bond" below), beside the save |
-| `saves/profile.dat` (next to the program) | the local achievements and their counters (text, written through `.tmp` with a `.bak`); offline unlocks stay on this PC |
+| `saves/profile.dat` (next to the program) | the local achievements, their counters and the Digimon Lexicon (text, written through `.tmp` with a `.bak`; a version keeps the lines it does not know); offline unlocks stay on this PC |
 | `saves/states/state<N>.dw4state` | save states (snapshot at the stage load plus the input since; its version below) |
 | `saves/backups/` (beside the save) | the copy taken before a GC save import, and before a cloud backup download replaces the save |
 | `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |

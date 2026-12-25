@@ -356,7 +356,7 @@ the fight goes on; after a defeat in a field it trains in the area before
 while short of HP disks).
 
 With real blows it strikes the stag0103 boat's towers in passing, fights
-e_mammos off its arena's wall and Apocalymon from its dais, dodging the blast
+e_mammos off its arena's wall and Apokarimon from its dais, dodging the blast
 pillars, guards against shells in flight and turret beams (also in its
 aggressive windows), fights turrets (a swing the moment the last one ends,
 inside their hit reaction), leaves structures that heal themselves (the area 3
@@ -368,7 +368,7 @@ it before (dng310f3's fading tiles) without a stop and keeps the spot a fall
 began from off its routes for a while, chases no enemy over moving platforms,
 holds waves away from pits and quicksand sinks (an enemy off the sand is
 walked to), takes no guard with a pit, quicksand or a deep drop behind it (a
-wall before the drop ends the push), fights Belphemon, dng412b4's knight (off
+wall before the drop ends the push), fights MaloMyotismon, dng412b4's knight (off
 its homing orbs, struck where its walk will carry it when the swing lands) and
 Daemon's forms by boss routines (the second form's blast rings walked off from
 its wind-up on, swings only; the last form struck from a spot outside the
@@ -721,6 +721,22 @@ switch on. ctest `comfort_*` holds the rules.
   read once per press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
+**Results after a boss** (0.3.3; `run_tracker.hpp` counts, `hud_results.hpp`
+shows; `DW4_RESULTS=1`): the panel is a port HUD part like the others, but it
+must also stand while a script hides the HUD, as some bosses' ends do for a
+message after the cheer (`WN00`: the quest clock; `WN01`: the players' panels
+and the boss's bar). So it is no neighbour of the HP digits: it keeps their
+layer's placement (projection, view, depth) from the first picture of the stage
+and goes into the list where `WN01` ends (`HudInsert::at`), over the HUD and
+under every window and fade. Three parts are tested alone (ctest `hud_results`):
+when it stands (`ResultsScene`, read by `results_scene`, and
+`HudResults::step`), what stands where (`results_layout`, pixels of the 640 x
+480 picture) and the places in the list. Everything is two meshes, made once a
+result. In a build with `DW4_ONLINE_DEV`,
+`DW4_RESULTS_PREVIEW=four|one|two|joined|split|widest` shows an invented result
+in every stage once the control has come back and lists all of them in both
+menus.
+
 **Lobby fast travel** (`dw4/engine/lobby_travel.hpp`, the window
 `subwnd_travel.cpp`, the page *Players* `subwnd_travel_players.cpp` with
 `travel_players.hpp`; `DW4_LOBBY_TRAVEL=1`): the places, their story rules and
@@ -852,6 +868,60 @@ therefore skips the opening and the closing. The extra form
 - ctest `weapon_row` checks the answers against the windows' own text lines,
   `weapon_preview` the panel against the list it stands beside (parts `shop`,
   `caption`, `alone`, `held`, `damaged`, `late`, `windows`).
+
+### The lexicon's pictures (0.3.3)
+
+`lexicon_pictures.hpp`: a small picture of each kind of enemy the player has
+met, for the list, and the large turning figure of the entry that is open. No
+picture comes with the game: both are made on the player's device from their
+own disc, and never leave it.
+
+- **One model a kind** (`lexicon_model_source`): the main body of
+  `lexicon_data.hpp`, Daemon as he is met first. The table also names the
+  smallest file of the disc with that model: a dungeon's package (2.5 to 5 MB)
+  or, for four of them, a file of its own.
+- **When a kind is met** the running stage holds its model already. `met` puts
+  the kind in a queue; `pass` takes one a second out of it, none while a scene's
+  camera runs (a boss's entrance) or a stage loads. A kind whose model is not in
+  the stage waits for a page.
+- **When a page asks** (`small`, in every picture in which it shows the kind) a
+  kept picture is read first; one that is missing is made from the file of the
+  table. One at a time, on a worker thread below the game's own.
+- **The steps** of one picture are spread over passes: read or find the model
+  (worker), build the nodes, draw, read the pixels back three pictures later
+  through a buffer, write the file (worker). At most one step in a pass.
+- **The folder**: `cache/lexicon/<hash of the disc's data>-<look>/NN.png` beside
+  the saves, 192 x 192, about 50 KB each. It may be deleted at any time. A file
+  that is cut, damaged or of another size is made again. `kLook` counts the
+  look: raise it when the pictures change, and older ones are not read any
+  more. Test runs (`--smoke-test`) name no folder: nothing is read
+  or written.
+- **The turning figure** (`large`) is drawn anew in every picture that asks for
+  it, at the size asked for (at most 1024 pixels each way), from the stage's own
+  model where it stands there, else from the table's file. It is measured over
+  its whole idle motion first, as the weapon preview's, so no moment of a turn
+  leaves the picture. Another kind takes over its texture; eight pictures
+  without a question and it goes, with its nodes, its textures and the
+  renderer's target.
+- **Memory**: one small picture is 200 KB on the GPU; those that are on disk go
+  five seconds after the last page asked. Of the disc's packages the worker
+  holds one at most, and none once no page misses a picture; a figure's own
+  hold on its package ends on the worker too.
+- `GlRenderer::draw_figure` draws a list of items into a framebuffer of its own
+  with twice the pixels each way and brings it down into a texture with smaller
+  levels. The figure's textures are kept under an owner of their own, not under
+  the stage's records. Every OpenGL state a pass relies on stands as before
+  afterwards; no shadow map, no sharpening and no count of a picture. A size the
+  driver refuses is not asked for again.
+- **A lost context**: the renderer's `forget_context` drops its part,
+  `context_lost` the textures; the small ones are read or made again when a page
+  asks, the figure is drawn again in the next pass.
+- ctest `lexicon_pictures` (game data and an OpenGL 3.3 context, a hidden
+  window): all 34 kinds, the folder, the turning figure at 16 moments each, the
+  window's picture and the state before and after, a lost context after every
+  step, damaged files of the disc, the time of one picture. `lexicon_pictures_gles`
+  is the same with an OpenGL ES 3.0 context, Android's way through the renderer.
+  `--only NAME` runs one part, `--pictures FOLDER` writes the pictures as files.
 
 ### Online chat (PC keys, box, emotes, notice)
 
@@ -1027,8 +1097,44 @@ The four story bosses set their story flag again at every defeat, so
 which is no second finish); the title restores the same flags without a defeat.
 The tracker counts a boss once per stage visit.
 
+Side quests 2 and 5 are done when their player goes back to the lobby through
+the goal (`port_stage_left`): the story flags behind them are set earlier, in
+quest 2's opening scene and at every trade of quest 5.
+
 Test runs: `DW4_ACHIEVEMENTS=1` (with `DW4_PROFILE=<file>` to keep the
 profile) and `DW4_TRACE_EVENTS=1` (every event as it happens).
+
+### Counting for the Digimon Lexicon and the results after a boss
+
+Both read the same events after a step of the own game and change nothing in
+the engine (`observe_counts` in `game_main.cpp`).
+
+- **The lexicon** (`src/game/lexicon.*`, keys in `lexicon.hpp`): a kind is met
+  when one of it stands in the picture (`lexicon_sight.*` looks once a second
+  of live steps, not during a scene or a talk), falls or is won against. A
+  defeat counts for the player whose hit was the last, a win for everybody who
+  was there. A kind's places are marked per difficulty, not in a shuffled run.
+  With cheats, or after a loaded save state, meetings and places still count,
+  defeats and wins do not; a bot, a scripted walk and a replay count nothing.
+  Switching the achievements off does not switch the lexicon off.
+  `lexicon_start` takes over what an older profile knows (the dungeon bosses,
+  Numemon, the number of earlier defeats); the profile's lines stay readable
+  for older versions.
+- **The results** (`src/game/run_tracker.*`, facts by `run_step.*`): a run
+  goes from the first floor of a dungeon to the last blow on its boss, a tower
+  together with the final behind it, and stands still in the lobby and in the
+  field. The own row always counts; another member's only if they were in every
+  step of the run on this machine (`RunRow::counted`). The time says "from the
+  start" only when the first floor began with a fresh dungeon (none of the
+  flags 100-299 set). The first side quest's time is the clock on its screen.
+  A monster of `/spawn`, crates, turrets and poison count for nobody.
+
+A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`,
+with `DW4_TRACE_EVENTS=1` also every result.
+`dw4_run_tracker_tests` and `dw4_run_step_tests` need no game data,
+`dw4_enemy_counts_tests` hits a real enemy through the game's own scripts and
+`dw4_boss_counts_tests` every boss once (`dw4_boss_counts_tests DATA dng308b3`:
+only that stage's).
 
 ### Graphics options
 
@@ -1285,10 +1391,14 @@ contract's id. The server's side works on the same bytes. Not shared:
   message types, limits, reserved user names, the settings hash and the golden
   bytes of every message. ctest `online_wire` holds the game's code to it, the
   server's `WireGoldenTests` the relay's; a vector only one side knows fails.
-- `achievements.json`, `areas.json`, `chat_charset.txt`, `record_golden.json`,
-  `spawn_monsters.txt`, `staff_golden.txt`, `story_golden.json` and
-  `story_sets.json`: tables and golden vectors, each with a test on both sides
-  (`staff_golden.txt`: ctest `staff_golden`, with the game data).
+- `achievements.json`, `areas.json`, `chat_charset.txt`, `lexicon.json`,
+  `lexicon_stats.json`, `record_golden.json`, `spawn_monsters.txt`,
+  `staff_golden.txt`, `story_golden.json` and `story_sets.json`: tables and
+  golden vectors, each with a test on both sides (`staff_golden.txt`: ctest
+  `staff_golden`, with the game data). `lexicon.json` is the Digimon Lexicon's
+  list (`src/game/lexicon_data.cpp`), `lexicon_stats.json` one example of the
+  field `kinds` of `POST /stats` and what the server keeps of it (ctest
+  `lexicon`).
 
 After a change on purpose, in this order:
 
@@ -1297,6 +1407,8 @@ rem 1. The changed file: for wire.json (its "minimum" and "refused" by hand),
 build\Release\dw4_online_wire_tests.exe --write data\online\wire.json
 rem    for the achievements,
 build\Release\dw4_achievements_tests.exe --export data\online\achievements.json
+rem    for the Digimon Lexicon's list,
+build\Release\dw4_lexicon_tests.exe --export data\online\lexicon.json
 rem    for the staff tools' effects on a character (GAME: the extracted disc).
 build\Release\dw4_staff_golden_tests.exe --write GAME
 rem 2. The manifest.

@@ -55,8 +55,8 @@ constexpr Family kFamilies[] = {
     {"e_blosso", 0, true, nullptr},      {"e_mammos", 0, true, nullptr},      {"e_skulgrey", 0, true, nullptr},
     {"e_anomalo", 0, true, nullptr},     {"e_tonogeko", 0, true, nullptr},    {"e_diabolo", 0, true, nullptr},
     {"e_ldknight", 0, true, nullptr},    {"e_mecha4bs", 0, true, nullptr},    {"e_arachne", 0, true, nullptr},
-    // stag0404's Imperialdramon flies over the tower and takes no hits (no
-    // hit script): a wave of it could never be cleared.
+    // stag0404's Imperialdramon hovers, its body 13..28 above its root:
+    // on a flat floor no swing (feet to 8 above) would ever reach it.
     {"e_impdra", 0, true, nullptr},
 };
 

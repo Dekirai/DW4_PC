@@ -165,6 +165,12 @@ expect setting hud.item_needs false
 pad a
 expect setting hud.item_needs true
 pad down
+expect focus display.results
+pad a
+expect setting hud.results false
+pad a
+expect setting hud.results true
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30
@@ -242,9 +248,11 @@ pad right
 expect setting gameplay.exp_rate 125
 pad left
 expect setting gameplay.exp_rate 100
-# ---- Achievements, Online (wrap back to Saves)
+# ---- Achievements, the Lexicon, Online (wrap back to Saves)
 pad r1
 expect page achievements
+pad r1
+expect page lexicon
 pad r1
 expect page online
 pad r1

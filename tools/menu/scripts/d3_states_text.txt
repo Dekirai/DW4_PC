@@ -67,6 +67,7 @@ pad b
 pad l1
 pad l1
 pad l1
+pad l1
 expect page cheats
 pad a
 pad down

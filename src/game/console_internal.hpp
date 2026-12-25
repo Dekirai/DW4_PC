@@ -8,6 +8,8 @@
 #include "console_menu.hpp"
 #include "console_nav.hpp"
 #include "f1_actions.hpp"
+#include "lexicon_pictures.hpp"
+#include "lexicon_view.hpp"
 #include "menu_ops.hpp"
 #include "online/chat_page.hpp"
 
@@ -15,9 +17,13 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
+
+struct ImDrawList;
+struct ImFont;
 
 namespace dw4::game {
 struct HostView;
@@ -51,6 +57,17 @@ struct Cell {
     std::shared_ptr<Confirm> confirm;
 };
 
+// The room at a row's right edge that the row's page draws itself (a table's
+// columns; pixels, `scale` for the menu's units).
+struct RowSide {
+    ImDrawList* list;
+    ImFont* font;
+    float scale;
+    float left, top, right, bottom;
+    float label; // where the row's words begin
+    float alpha;
+};
+
 struct Row {
     std::string id;
     RowKind kind = RowKind::info;
@@ -78,6 +95,7 @@ struct Row {
     std::shared_ptr<Confirm> confirm;
     // link
     std::string target;
+    bool from_top = false; // the page opens at its top, not where it was left
     // text / password / number
     std::string text, hint;
     std::size_t max_length = 64;
@@ -90,12 +108,16 @@ struct Row {
     PadKey key = PadKey::a;
     std::function<void(int)> clear_cell; // binding: X / a long press
     std::function<void()> second_run;    // X on another row (CH4: Write's quick phrases)
+    std::string second_hint = "Quick phrases"; // the hint bar's word for it
     // entry
     std::string right;
     float progress = -1;
     std::vector<float> graph; // a progress row as a line graph of these values (ms; Performance)
     float graph_full = 33.4f; // the graph's top (ms)
     InfoTone right_tone = InfoTone::dim;
+    bool right_value = false; // `right` in the values' blue; on a link it stands in the chevron's place
+    std::string unit;         // the small word under `right` ("defeated")
+    std::string note;         // dim words behind the label ("Death Valley"), below it where there is no room
     bool dimmed = false; // an entry this machine cannot reach (an online achievement): paler words
     bool highlight = false;
     // B taken by the row (Phase D)
@@ -104,6 +126,24 @@ struct Row {
     // label) and for a row's own B (default: "Close").
     std::string ok_hint, back_hint;
     std::u32string chat_text; // display cells for chat rows with inline emotes
+    bool no_ok = false; // A does nothing on it: the hint bar leaves A out
+    // A square picture before the label (the Digimon Lexicon's rows), asked
+    // for in its pixels and only while the row is drawn, and the letter on
+    // its tile while there is none. No letter: no tile, no room is kept.
+    std::function<std::optional<LexiconPicture>(int, int)> picture;
+    std::string tile;
+    // What the page draws at the right edge, over `side_width` units of it
+    // (section, info, link and entry rows; a section's line gives way to it).
+    std::function<void(const RowSide&)> side;
+    float side_width = 0;
+    bool unknown = false; // a kind nobody met: a darker tile, a dim label
+    // info rows: a button at the right end (also X's: second_run)
+    std::string button;
+    std::function<void()> button_run;
+    // portrait: the large figure (`picture`, `tile`) with the name (`label`),
+    // `value` (its type), `desc` and these lines beside it
+    std::vector<LexiconFact> facts;
+    bool focus_portrait = false; // the row takes the focus (the rows below it do not show with it)
 
     NavRow nav() const;
 };
@@ -113,11 +153,13 @@ struct Page {
     std::vector<Row> rows;
     bool valid = true; // false: the page is gone (back to its parent)
     bool live = false; // redrawn every frame (Performance)
+    std::function<void(int)> step; // L1 / R1 in the list: the page before (-1) or after (+1) this one; none: the category
 };
 
 struct Layout {
     bool valid = false;
     float view = 0, content = 0;            // the list's visible and whole height (u)
+    float width = 0;                        // the list's width (u)
     std::vector<std::pair<float, float>> rows; // each row's top and height (u)
     int visible_rows = 4;
 };
@@ -126,7 +168,8 @@ struct Hit {
     enum Kind : std::uint8_t {
         row, arrow_left, arrow_right, cell_button, category, back, close, picker_entry, picker_outside, confirm_button, capture_cancel, capture_clear,
         text_done, text_cancel, card, key, // (key: the keys modal's key `index`: row * 10 + column)
-        list_area, sidebar_area // (a column's background: a drag or a fling starts there; a tap does nothing)
+        list_area, sidebar_area, // (a column's background: a drag or a fling starts there; a tap does nothing)
+        row_button // (an info row's button; new kinds at the end: tools/menu/menu_layout_check.py counts them)
     } kind = row;
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // px of the drawing context
     int index = -1;                       // row / category / entry / button

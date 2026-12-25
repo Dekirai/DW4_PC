@@ -1286,6 +1286,11 @@ public:
         return found != flags_.end() && found->second != 0;
     }
     std::map<std::int32_t, std::int32_t>& counters() { return counters_; }
+    // COUNTERget without making the entry.
+    std::int32_t counter(std::int32_t index) const {
+        const auto found = counters_.find(index);
+        return found == counters_.end() ? 0 : found->second;
+    }
     bool pad_input_enabled() const { return pad_input_enabled_; }
     void set_pad_input_enabled(bool value) { pad_input_enabled_ = value; }
     std::int32_t area() const { return 1; }     // USA disc: AUS assets (SYSgetArea)

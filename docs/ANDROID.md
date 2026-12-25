@@ -2345,9 +2345,10 @@ checklist below is open.
   shares the window's font atlas (ImGui 1.92's shared atlas: the window's
   context owns and updates it) and the dark style scaled for the lower
   display's density; its ImGui frame runs with SDL's surface still
-  current, and only when the draw data changed (a digest of the vertices,
-  indices and commands; a texture waiting for its upload; a screenshot; a
-  new surface) the lower surface is made current, cleared, drawn,
+  current, and only when the draw data changed (`draw_digest.hpp`: the
+  vertices, indices and commands, the next picture of the Lexicon's turning
+  figure; a texture waiting for its upload; a screenshot; a new surface) the
+  lower surface is made current, cleared, drawn,
   `eglSwapBuffers` at swap interval 0 (the lower 60 Hz never waits on the
   top) and SDL's surface current again, the GL state the frame touched put
   back. The panels' frame runs every other pass (30 a second beside the

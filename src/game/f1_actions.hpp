@@ -19,6 +19,7 @@
 
 namespace dw4::engine {
 struct Cheats;
+class Engine;
 }
 namespace dw4::save {
 class CardStore;
@@ -34,9 +35,13 @@ struct Facts;
 namespace dw4::game {
 
 class AchievementTracker;
+struct AchievementProfile;
 class CloudBackupPanel;
 class SaveImportPage;
 class Languages;
+class LexiconPictures;
+class LexiconTexts;
+class RunTracker;
 struct ModInfo;
 struct OnlineUiState;
 struct RoomLive;
@@ -102,6 +107,16 @@ struct F1Actions {
     const AchievementTracker* achievements = nullptr;
     std::function<std::vector<InfoLine>()> achievement_notes;     // the gate's warning, the profile's place
     std::function<std::string()> play_time;                       // "H:MM"
+    // The Digimon Lexicon (lexicon.hpp): the open book (in an online world the
+    // account's, else this machine's), the gate's warning, the pictures of the
+    // kinds and their introduction cards.
+    std::function<const AchievementProfile&()> lexicon_book;
+    std::function<std::vector<InfoLine>()> lexicon_notes;
+    LexiconPictures* lexicon_pictures = nullptr;
+    std::function<LexiconTexts&()> lexicon_texts;
+    std::function<const engine::Engine&()> engine;                // (read only: what LexiconTexts asks)
+    // The results after a boss since the program started (run_tracker.hpp).
+    const RunTracker* results = nullptr;
     // F1 > Saves' "Where the save lives" (read every 2 s); `player_words`
     // (Android): the slots without their paths. The details: the files, the
     // store's choice, the Dolphin note.

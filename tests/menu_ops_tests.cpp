@@ -335,7 +335,7 @@ void minimap_and_updates() {
     check(invalid.minimap.size == 160 && invalid.minimap.zoom == 50 && invalid.minimap.opacity == 25, "map file bounds");
 }
 
-// The comfort update's six switches (0.3.2, comfort_options.hpp): on by
+// The comfort update's switches and the results' (0.3.2, 0.3.3; comfort_options.hpp): on by
 // default (also for an old settings.ini), one op, one key each, off in a test
 // run unless its variable says otherwise.
 void comfort_switches() {

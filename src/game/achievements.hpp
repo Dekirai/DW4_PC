@@ -160,6 +160,25 @@ struct AchievementStep {
 enum class AchievementGate { open, disabled, cheats, rebalancing, save_state, replay, test_run, bot };
 const char* achievement_gate_text(AchievementGate gate);
 
+// How a value joins the one a profile already holds. The rule belongs to the
+// key's beginning (profile_rule), so every writer, both books and every
+// later release treat a key alike:
+//   lex.     the Digimon Lexicon (lexicon.hpp)
+//   run.     best times of the dungeons   (reserved: lowest)
+//   rush.    best times of the Boss Rush  (reserved: lowest)
+// The achievements' own counters have none: add_stat and max_stat know them.
+// Nothing with a rule ever goes into the counters of POST /stats
+// (achievement_online_counters is a closed list).
+enum class ProfileRule : std::uint8_t {
+    none,
+    add,      // a growth
+    highest,
+    lowest,   // of what is set (above 0)
+    join,     // a mask's bits
+    earliest, // a time, of what is set
+};
+ProfileRule profile_rule(std::string_view key);
+
 struct AchievementProfile {
     struct Character {
         std::int64_t play_frames{};  // in-game fields without stage loads
@@ -178,6 +197,10 @@ struct AchievementProfile {
     std::map<std::uint32_t, Character> characters;
 
     std::int64_t stat(std::string_view key) const;
+    // A value joins its key's by the key's rule. False when nothing changed
+    // (or the key has no rule). Whoever calls it marks the profile for saving
+    // (AchievementTracker::touch), with the achievements on or off.
+    bool record(std::string_view key, std::int64_t value);
     // Lines of a kind this version does not know, written again as they are.
     std::vector<std::string> unknown_lines;
     // "DW4PROFILE 1" then one line per value; broken lines are skipped.
@@ -205,6 +228,9 @@ public:
     AchievementProfile& profile() { return profile_; }
     bool dirty() const { return dirty_; }
     void clear_dirty() { dirty_ = false; }
+    // Something else than the achievements wrote into the profile (the
+    // Digimon Lexicon): it is saved with the next save.
+    void touch() { dirty_ = true; }
     bool unlocked(std::string_view id, bool randomizer = false) const;
 
 private:

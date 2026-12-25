@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.56.1 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.56.2 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.2")
+set(DW4_PC_RELEASE "0.3.3")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -313,7 +313,8 @@ if(BUILD_TESTING)
   # colour, all 74 weapon packages and every form with every weapon it can hold
   # inside the panel at sampled moments, damaged packages, and the Device
   # Folder, sockets, bank, sell list and Appraiser with packages that come late.
-  add_executable(dw4_weapon_preview_tests tests/weapon_preview_tests.cpp src/game/weapon_preview.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  add_executable(dw4_weapon_preview_tests tests/weapon_preview_tests.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/game_font.cpp
+    src/game/presence_data.cpp)
   target_include_directories(dw4_weapon_preview_tests PRIVATE src/game)
   target_link_libraries(dw4_weapon_preview_tests PRIVATE dw4_engine)
   add_test(NAME weapon_preview COMMAND dw4_weapon_preview_tests "${DW4_TEST_DATA}")
@@ -413,10 +414,80 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_achievement_view_tests PRIVATE dw4_engine)
   add_test(NAME achievement_view COMMAND dw4_achievement_view_tests)
   # The online account's achievements (docs/SEAMLESS.md 11) against a fake request queue.
-  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp)
+  add_executable(dw4_online_achievements_tests tests/online_achievements_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp
+    src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_online_achievements_tests PRIVATE src/game)
   target_link_libraries(dw4_online_achievements_tests PRIVATE dw4_online)
   add_test(NAME online_achievements COMMAND dw4_online_achievements_tests)
+  # The Digimon Lexicon (src/game/lexicon*.cpp): the list against data/online/lexicon.json, the book's rules, the counting,
+  # the report to the server against data/online/lexicon_stats.json. --export FILE writes lexicon.json.
+  add_executable(dw4_lexicon_tests tests/lexicon_tests.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/achievements.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_tests PRIVATE dw4_online)
+  add_test(NAME lexicon COMMAND dw4_lexicon_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/data/online/lexicon_stats.json")
+  # What the menus show of it, and the notice at a first meeting. The introduction cards: with DW4_TEST_DATA all 26 of
+  # the disc in English and in German, without it only their characters and the choice of the language.
+  add_executable(dw4_lexicon_view_tests tests/lexicon_view_tests.cpp src/game/lexicon_view.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp
+    src/game/achievement_view.cpp src/game/achievements.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_view_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_view_tests PRIVATE dw4_engine)
+  add_test(NAME lexicon_view COMMAND dw4_lexicon_view_tests)
+  add_executable(dw4_lexicon_texts_tests tests/lexicon_texts_tests.cpp src/game/lexicon_texts.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_lexicon_texts_tests PRIVATE src/game)
+  target_link_libraries(dw4_lexicon_texts_tests PRIVATE dw4_engine)
+  add_test(NAME lexicon_texts COMMAND dw4_lexicon_texts_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/lang/de/game.tsv")
+  # The results after a boss: what is counted for whom (src/game/run_tracker.cpp).
+  add_executable(dw4_run_tracker_tests tests/run_tracker_tests.cpp src/game/run_tracker.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_run_tracker_tests PRIVATE src/game)
+  target_link_libraries(dw4_run_tracker_tests PRIVATE dw4_engine)
+  add_test(NAME run_tracker COMMAND dw4_run_tracker_tests)
+  # Their panel: its rows, its moments, its box (src/game/hud_results.cpp).
+  add_executable(dw4_hud_results_tests tests/hud_results_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp src/game/hud_panel_items.cpp
+    src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_hud_results_tests PRIVATE src/game)
+  target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
+  add_test(NAME hud_results COMMAND dw4_hud_results_tests)
+  # The same on the real game: what it reads of the engine, its place in the draw list, the same fingerprints with and without it.
+  add_executable(dw4_hud_results_scene_tests tests/hud_results_scene_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp
+    src/game/hud_panel_items.cpp src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_hud_results_scene_tests PRIVATE src/game)
+  target_link_libraries(dw4_hud_results_scene_tests PRIVATE dw4_engine)
+  add_test(NAME hud_results_scene COMMAND dw4_hud_results_scene_tests "${DW4_TEST_DATA}")
+  # What they read of the engine and the online session after a step (src/game/run_step.cpp), against the fake hub.
+  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/run_tracker.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
+    src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp)
+  target_link_libraries(dw4_run_step_tests PRIVATE dw4_online)
+  add_test(NAME run_step COMMAND dw4_run_step_tests)
+  # The hits' own port event and the lexicon's look at the picture in a real stage (game data).
+  add_executable(dw4_enemy_counts_tests tests/enemy_counts_tests.cpp src/game/lexicon_sight.cpp src/game/lexicon_data.cpp src/game/map_markers.cpp
+    src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_enemy_counts_tests PRIVATE src/game)
+  target_link_libraries(dw4_enemy_counts_tests PRIVATE dw4_engine)
+  add_test(NAME enemy_counts COMMAND dw4_enemy_counts_tests "${DW4_TEST_DATA}")
+  set_tests_properties(enemy_counts PROPERTIES SKIP_REGULAR_EXPRESSION "enemy_counts: skipped")
+  # Every boss once through its own scripts: what the lexicon and the results count of it (game data).
+  add_executable(dw4_boss_counts_tests tests/boss_counts_tests.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/achievements.cpp
+    src/game/run_tracker.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_boss_counts_tests PRIVATE src/game)
+  target_link_libraries(dw4_boss_counts_tests PRIVATE dw4_engine)
+  add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
+  set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
+  # The lexicon's pictures (src/game/lexicon_pictures.cpp, gl_renderer.cpp draw_figure): with the game data and a hidden
+  # window all 34 kinds, the cache folder, the turning figure, the renderer's state before and after, a lost context, the
+  # time of one picture; once more with an OpenGL ES 3.0 context (Android's). --pictures FOLDER writes them as files.
+  # (stb's folder is known only further below.)
+  if(DW4_BUILD_APP AND NOT ANDROID)
+    add_executable(dw4_lexicon_pictures_tests tests/lexicon_pictures_tests.cpp src/game/lexicon_pictures.cpp src/game/lexicon_data.cpp
+      src/game/turning_figure.cpp src/game/gl_renderer.cpp src/game/gl_reset.cpp src/game/graphics_options.cpp src/game/graphics_facts.cpp
+      src/game/stream_geometry.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp src/game/texture_stream.cpp src/game/stat_art.cpp
+      src/game/stat_icons.cpp src/game/prompt_layout.cpp src/game/button_art.cpp src/game/pad_family.cpp src/game/controls.cpp
+      src/game/settings.cpp src/game/presence_data.cpp)
+    target_include_directories(dw4_lexicon_pictures_tests PRIVATE src/game $<TARGET_PROPERTY:dw4_game,INCLUDE_DIRECTORIES>)
+    target_link_libraries(dw4_lexicon_pictures_tests PRIVATE dw4_engine dw4_core zstd_decoder SDL3::SDL3 OpenGL::GL)
+    add_test(NAME lexicon_pictures COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}")
+    add_test(NAME lexicon_pictures_gles COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}" --gles)
+  endif()
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
@@ -470,7 +541,7 @@ if(BUILD_TESTING)
   # (The server pins this build carries, for the endpoint check.)
   target_compile_definitions(dw4_online_api_tests PRIVATE "DW4_EXPECTED_PINS=\"${DW4_PINS_JOINED}\"")
   # Tests that check nothing without the game data: CTest names them as skipped, not as passed.
-  set_tests_properties(online_event pause_loadout weapon_discard weapon_fusion loot_box xdata_shop comfort_observe PROPERTIES
+  set_tests_properties(online_event pause_loadout weapon_discard weapon_fusion loot_box xdata_shop comfort_observe hud_results_scene PROPERTIES
     SKIP_REGULAR_EXPRESSION "no game data, skipped|online event tests skipped")
 endif()
 
@@ -530,7 +601,7 @@ if(DW4_BUILD_APP)
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
-    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
+    src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp)
   include(cmake/kuzuhamon.cmake)
@@ -607,6 +678,11 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
     src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
+  # The Digimon Lexicon and the results after a boss (0.3.3): the list, the
+  # counting, the kinds' pictures and texts, the panel, both menus' pages.
+  target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
+    src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
+    src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;
@@ -704,6 +780,11 @@ if(DW4_BUILD_APP)
       target_link_libraries(dw4_console_glyph_tests PRIVATE setupapi winusb)
     endif()
     add_test(NAME console_glyphs COMMAND dw4_console_glyph_tests)
+    # Whether a picture of the lower screen is a new one (Android draws and swaps it only then).
+    add_executable(dw4_draw_digest_tests tests/draw_digest_tests.cpp src/game/draw_digest.cpp)
+    target_include_directories(dw4_draw_digest_tests PRIVATE src/game)
+    target_link_libraries(dw4_draw_digest_tests PRIVATE imgui)
+    add_test(NAME draw_digest COMMAND dw4_draw_digest_tests)
     # Controller families: classification, binding spaces, prompt pictures,
     # the prompts in the game's text lines (laid out by the engine's
     # layout_text), settings migration (no device), and detection through

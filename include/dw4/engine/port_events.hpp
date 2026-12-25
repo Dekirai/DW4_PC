@@ -43,6 +43,8 @@ struct PortEvent {
         // card's RARE value, 0 for a script's card).
         card,
         // A quest's goal was reached: value 1..8, extra: the difficulty.
+        // Quests 2 and 5 have none that ends them: they are done when the
+        // group sets out for the town (port_stage_left).
         quest_done,
         // slot was defeated (its bit capsule is left behind).
         player_defeated,
@@ -84,21 +86,38 @@ struct PortEvent {
         // the next, -1 the previous; extra: 1 changed, 0 refused (no other
         // usable weapon). The host's weapon window (src/game/hud_weapon_window.hpp).
         weapon_switched,
+        // slot's hit took HP from an enemy (MDLaddHp of a hit script whose
+        // shooter is a player). value: the HP it really lost (before minus
+        // after), extra: the number shown (what the script asked for, which
+        // may be more than it had left), last: this hit brought its HP from
+        // above 0 to 0, text: its model (e_nume, ...). Only the enemies that
+        // port_enemy names, none that /spawn made; nothing for poison, which
+        // has no owner. The results after a boss (src/game/run_tracker.hpp).
+        damage_dealt,
     };
     Kind kind{};
     std::int32_t slot = -1;
     std::int32_t value{};
     std::int32_t extra{};
     std::string text;
+    bool last = false; // damage_dealt only
 };
 
 const char* port_event_name(PortEvent::Kind kind);
+
+// Whether a model of the category ENEMY is one of the game's enemies: turrets,
+// towers, levers and walls (g_, x_) and the bits round Apokarimon are of that
+// category too, but lose a fixed 50 a hit, show no number and give no EXP.
+bool port_enemy(std::string_view model);
 
 // FLGset set flag from `before` to `after` (called for every FLGset): a
 // running boss death script's boss, a boss stage's defeat flag set (also when
 // it was set already), and on a change the story flag event and, on a rising
 // edge, the quests' goals.
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after);
+// NEXTSTAGE names the next stage (called before the request, so the engine
+// still stands in the old one): the end of quests 2 and 5.
+void port_stage_left(Engine& engine, std::string_view target);
 // A script starts (Engine::run_script): true for a dungeon boss's death
 // script, which port_script_finished must close when the run ends.
 bool port_script_started(Engine& engine, std::string_view name);
