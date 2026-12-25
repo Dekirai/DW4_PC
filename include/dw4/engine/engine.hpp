@@ -1021,6 +1021,9 @@ public:
     // LOD choices and recorded matrices, which the simulation reads, so a
     // picture the original draws must be traversed either way.
     void traverse_scene();
+    // Test tool (EnemyWatch): the draw list of the current state on a pass
+    // that changes nothing, as the picture culls it or without any cull.
+    void watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool culled);
     // Optional host inspection camera replacing the game camera (debug only).
     // It moves only the picture: the frustum cull and the view-dependent
     // choices of the traversal stay with the game camera.

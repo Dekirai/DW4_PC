@@ -1614,7 +1614,7 @@ public:
     void clear_stage(Engine& engine) override {
         (void)engine;
         rams_.clear();
-        shuffle_ready_ = false;
+        shuffle_ready_ = shuffle_lists_ = false;
         pool_.clear();
         own_families_.clear();
         sweep_index_ = 0;
@@ -1781,6 +1781,7 @@ private:
     void forget(GeneRam& ram, std::size_t member);
     void start_work(Engine& engine, GeneRam& ram, int live_players);
     void sweep(Engine& engine);
+    void sweep_stand(Engine& engine, GeneRam& ram);
     void static_check(Engine& engine);
     std::size_t sweep_index_{};
     int sweep_wait_{}, sweep_wanted_{}, sweep_got_{}, sweep_watchdog_{}, sweep_count_{}, sweep_failures_{};
@@ -1791,8 +1792,13 @@ private:
     bool shuffle_generator(Engine& engine, const GeneRam& ram) const;
     std::string draw_model(Engine& engine, GeneRam& ram);
     std::vector<std::unique_ptr<GeneRam>> rams_;
+    // (The first wave's, tick state.)
     bool shuffle_ready_{};
     std::vector<std::string> pool_;
+    // Not in the tick state, as the stage's data alone decides them: an engine
+    // that applies a state from after the first wave, without having run that
+    // wave itself, makes them at its next one (start_work).
+    bool shuffle_lists_{};
     std::set<std::string, std::less<>> fixed_generators_, fixed_families_;
     std::set<std::string, std::less<>> own_families_; // with RAMs the stage loaded itself
 };
@@ -2174,6 +2180,10 @@ public:
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).
     bool has_sequence(std::string_view model, std::string_view sequence) const;
+    // Randomizer: whether that sequence brings the model in. It starts an
+    // ACTION, which opens the body's switch, or goes on to one (JUMP); one
+    // that only turns labels would leave the enemy standing there unseen.
+    bool enters_with(std::string_view model, std::string_view sequence) const;
     // Seamless co-op (docs/SEAMLESS.md 5.3): a member's own copy of a window
     // model's RAM, registered as `name` ("i_messwn@1") with the original's
     // index, info data and update rank, on the cloned subtree (`remap` gives
@@ -2185,6 +2195,7 @@ public:
     std::uint64_t rams_generation() const { return rams_generation_; }
 
 private:
+    const Sequence* find_sequence(std::string_view model, std::string_view sequence) const;
     void update_player(Engine& engine, ModelRam& ram);
     bool advance_motion(Engine& engine, ModelRam& ram);
     void ride_step(ModelRam& ram);

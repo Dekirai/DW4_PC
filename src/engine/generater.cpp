@@ -163,9 +163,10 @@ int GeneraterManager::spawn(Engine& engine, GeneRam& ram, int count) {
         const float turn = point < turns.size() ? turns[point] * kRadiansToDegrees : 0.0f;
         std::string seq(ram.data.str(8));
         // A swapped enemy without the generator's entry sequence enters
-        // with SQ_ENTR, which every family has.
+        // with SQ_ENTR, which every family has. The names are each family's
+        // own: Infermon enters with SQ_SWON, Minotarumon's only turns labels.
         if (model != ram.enemy_name && !seq.empty())
-            if (auto* models = engine.get<ModelCtrlManager>(); models && !models->has_sequence(model, seq)) seq.clear();
+            if (auto* models = engine.get<ModelCtrlManager>(); models && !models->enters_with(model, seq)) seq.clear();
         ram.watch.push_back({position.y, 0});
         Packet generate;
         generate.vectors = {position, Vec3f{0, turn, 0}};
@@ -238,7 +239,7 @@ void GeneraterManager::forget(GeneRam& ram, std::size_t member) {
 // generators that stay: every one a stage script starts next to an e_ / f_
 // model name (intro and demo fights wait for that model).
 void GeneraterManager::prepare_shuffle(Engine& engine) {
-    shuffle_ready_ = true;
+    shuffle_ready_ = shuffle_lists_ = true;
     pool_.clear();
     fixed_generators_.clear();
     fixed_families_.clear();
@@ -524,7 +525,6 @@ void GeneraterManager::sweep(Engine& engine) {
     if (auto* models = engine.get<ModelCtrlManager>())
         for (int slot = 0; slot < 4; ++slot) live_players += models->player(slot) ? 1 : 0;
     if (live_players == 0) return;
-    if (++sweep_wait_ < 60) return;
     auto* models = engine.get<ModelCtrlManager>();
     auto* db = engine.get<DatabaseManager>();
     while (sweep_index_ < rams_.size()) {
@@ -532,6 +532,11 @@ void GeneraterManager::sweep(Engine& engine) {
         if (ram.data && db && db->text("enemy", ram.data.i32(7), "MODEL").starts_with("e_")) break;
         ++sweep_index_;
     }
+    // (DW4_RANDOMIZER_SWEEP=near: the player stands beside the wave's first
+    // point, so that the camera has the wave in view.)
+    if (static const char* const mode = std::getenv("DW4_RANDOMIZER_SWEEP"); mode && std::string_view(mode) == "near" && sweep_index_ < rams_.size())
+        sweep_stand(engine, *rams_[sweep_index_]);
+    if (++sweep_wait_ < 60) return;
     if (sweep_index_ >= rams_.size()) {
         if (!sweep_reported_) {
             engine.log("sweep done " + engine.stage_name() + ": " + std::to_string(sweep_count_) + " generators, " +
@@ -595,6 +600,32 @@ void GeneraterManager::sweep(Engine& engine) {
     ram.state = 0;
     ++sweep_index_;
     sweep_wait_ = 30;
+}
+
+// Player 1 beside a wave's first spawn point, where there is a floor.
+void GeneraterManager::sweep_stand(Engine& engine, GeneRam& ram) {
+    auto* models = engine.get<ModelCtrlManager>();
+    auto* hitland = engine.get<HitLandManager>();
+    const auto points = vec3_list(ram.data.ref(5));
+    auto* player = models ? models->find(models->player(0) ? models->player(0)->info_name : std::string(), 0) : nullptr;
+    if (!player || !player->node || !hitland || points.empty()) return;
+    Vec3f at = points[0];
+    if (!ram.data.boolean(4)) {
+        const auto base = ram.data.vec3(3).value_or(Vec3f{});
+        at = {base.x + at.x, base.y + at.y, base.z + at.z};
+    }
+    static constexpr float kAway[][2] = {{0, 24}, {24, 0}, {-24, 0}, {0, -24}, {0, 0}};
+    for (const auto& [x, z] : kAway) {
+        const auto land = hitland->world().check_land({at.x + x, at.y + 6.0f, at.z + z}, 2.0f, 2.0f, 20.0f);
+        if (!land.found) continue;
+        auto& m = player->node->matrix;
+        const float dx = m(3, 0) - (at.x + x), dz = m(3, 2) - (at.z + z);
+        if (dx * dx + dz * dz < 100.0f && std::fabs(m(3, 1) - land.position.y) < 10.0f) return;
+        m(3, 0) = at.x + x;
+        m(3, 1) = land.position.y;
+        m(3, 2) = at.z + z;
+        return;
+    }
 }
 
 // Test tool (DW4_RANDOMIZER_SWEEP=static, with DW4_RANDOMIZER): the static
@@ -705,7 +736,7 @@ void GeneraterManager::static_check(Engine& engine) {
                     text += wide;
                 }
             }
-            if (!seq.empty() && !models->has_sequence(family, seq)) text += "(enters with SQ_ENTR)";
+            if (!seq.empty() && !models->enters_with(family, seq)) text += "(enters with SQ_ENTR)";
         }
         if (!problem.empty()) {
             text += " | PROBLEM" + problem;
@@ -738,7 +769,15 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
     // Randomizer: whether this wave's enemies are swapped (and, one
     // family per wave, which one).
     if (engine.cheats().enemy_shuffle()) {
-        if (!shuffle_ready_) prepare_shuffle(engine);
+        if (!shuffle_ready_) {
+            prepare_shuffle(engine);
+        } else if (!shuffle_lists_) {
+            // The first wave came in with a tick state (a guest who joined over
+            // a checkpoint): the lists are missing here, the pool is the host's.
+            const auto pool = pool_;
+            prepare_shuffle(engine);
+            pool_ = pool;
+        }
         ram.shuffled = shuffle_generator(engine, ram);
         ram.wave_model.clear();
         if (ram.shuffled && engine.cheats().rand_enemies == 2) {

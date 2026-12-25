@@ -2294,6 +2294,17 @@ void Engine::traverse_scene() {
     if (auto* shadows = get<ShadowManager>()) shadows->traverse(context);
 }
 
+void Engine::watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool culled) {
+    out.clear();
+    if (rebooting_) return;
+    const detail::MxcsrGuard mxcsr;
+    Vec4f clear_color;
+    TraversalContext context = frame_context(&out, camera, clear_color);
+    context.simulate = false;
+    if (!culled) context.cull = context.picture_cull = false;
+    traverse(&global_root_, context);
+}
+
 void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow) {
     const detail::MxcsrGuard mxcsr;
     out.clear();

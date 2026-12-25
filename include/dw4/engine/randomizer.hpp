@@ -60,7 +60,7 @@ struct Family {
     const char* name;  // the model name (beModelCtrlInfo / MODEL of the enemy record)
     int tier;          // the area it first appears in (1-4), 0 for bosses
     bool boss;         // never swapped: bosses and 1-RAM mid-bosses
-    const char* donor; // the smallest stage member holding its six infos (enemy pool loads)
+    const char* donor; // the smallest stage member holding its infos (enemy pool loads)
 };
 std::span<const Family> families();
 const Family* family(std::string_view name);

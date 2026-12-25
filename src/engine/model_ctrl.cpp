@@ -261,13 +261,24 @@ void ModelCtrlManager::add_info(Engine& engine, const ObjectView& info) {
 }
 
 bool ModelCtrlManager::has_sequence(std::string_view model, std::string_view sequence) const {
+    return find_sequence(model, sequence) != nullptr;
+}
+
+bool ModelCtrlManager::enters_with(std::string_view model, std::string_view sequence) const {
+    const auto* found = find_sequence(model, sequence);
+    return found && std::any_of(found->commands.begin(), found->commands.end(), [](const ObjectView& command) {
+        return command.type() == "beModelCtrlACTION" || command.type() == "beModelCtrlJUMP";
+    });
+}
+
+const ModelCtrlManager::Sequence* ModelCtrlManager::find_sequence(std::string_view model, std::string_view sequence) const {
     for (const auto& ram : rams_) {
         if (ram->info_name != model || !ram->sequences) continue;
         for (const auto& s : *ram->sequences)
-            if (s.name == sequence) return true;
-        return false;
+            if (s.name == sequence) return &s;
+        return nullptr;
     }
-    return false;
+    return nullptr;
 }
 
 ModelCtrlManager::ModelRam* ModelCtrlManager::add_copy(Engine& engine, const ModelRam& original, const std::string& name,
