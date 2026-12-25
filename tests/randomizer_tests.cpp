@@ -1,7 +1,7 @@
 // The randomizer's seeds, enemy pools, loading zone table, the bond of a
 // seed to a save (randomizer.ini) and the spoiler log, without game data.
 // With it (argument 1 or DW4_TEST_DATA): every family a stage can borrow and
-// its attack effects hang in the scene.
+// its attack effects hang in the scene, and a borrowed enemy enters visibly.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -393,6 +393,31 @@ void borrowed_bodies(const std::filesystem::path& data) {
     check(without_body.empty() && without_scene.empty(),
           "borrowed enemies without a body:" + without_body + "; models outside the scene:" + without_scene);
 }
+
+// A sequence of the same name can be something else in another family:
+// Infermon enters dng412b4 with SQ_SWON, which in Minotarumon only turns
+// labels and leaves the body switched off.
+void borrowed_entry(const std::filesystem::path& data) {
+    Stage run(data, "dng412b4", 1);
+    check(run.models->has_sequence("e_minotaru", "SQ_SWON"), "Minotarumon has a sequence of that name");
+    Packet start;
+    start.strings.emplace_back("GENE-05");
+    run.engine.messenger().send(run.engine, "GENERATER", std::nullopt, -1, "START", start);
+    std::map<std::string, int> seen;
+    for (int i = 0; i < 400 && seen.empty(); ++i) {
+        run.step();
+        for (const auto& wave : run.engine.get<GeneraterManager>()->waves())
+            if (wave.name == "GENE-05")
+                for (std::size_t m = 0; m < wave.members.size(); ++m) seen[wave.models[m]] = wave.members[m];
+    }
+    check(seen.contains("e_minotaru") && seen.size() >= 3, "GENE-05 of dng412b4 mixes Minotarumon in with seed 1");
+    run.step(5);
+    const auto shown = run.scene(true);
+    for (const auto& [name, index] : seen) {
+        const auto* enemy = run.models->find(name, index);
+        check(enemy && enemy->generated && shown.contains(enemy->node), name + " enters dng412b4 visibly (" + (enemy ? enemy->seq_name : "") + ")");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -408,6 +433,7 @@ int main(int argc, char** argv) {
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
         if (!data.empty() && std::filesystem::exists(data)) {
             borrowed_bodies(data);
+            borrowed_entry(data);
         } else {
             std::cout << "borrowed enemies skipped (no game data: DW4_TEST_DATA)\n";
         }

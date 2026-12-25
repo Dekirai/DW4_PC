@@ -2174,6 +2174,10 @@ public:
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).
     bool has_sequence(std::string_view model, std::string_view sequence) const;
+    // Randomizer: whether that sequence brings the model in. It starts an
+    // ACTION, which opens the body's switch, or goes on to one (JUMP); one
+    // that only turns labels would leave the enemy standing there unseen.
+    bool enters_with(std::string_view model, std::string_view sequence) const;
     // Seamless co-op (docs/SEAMLESS.md 5.3): a member's own copy of a window
     // model's RAM, registered as `name` ("i_messwn@1") with the original's
     // index, info data and update rank, on the cloned subtree (`remap` gives
@@ -2185,6 +2189,7 @@ public:
     std::uint64_t rams_generation() const { return rams_generation_; }
 
 private:
+    const Sequence* find_sequence(std::string_view model, std::string_view sequence) const;
     void update_player(Engine& engine, ModelRam& ram);
     bool advance_motion(Engine& engine, ModelRam& ram);
     void ride_step(ModelRam& ram);

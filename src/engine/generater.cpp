@@ -163,9 +163,10 @@ int GeneraterManager::spawn(Engine& engine, GeneRam& ram, int count) {
         const float turn = point < turns.size() ? turns[point] * kRadiansToDegrees : 0.0f;
         std::string seq(ram.data.str(8));
         // A swapped enemy without the generator's entry sequence enters
-        // with SQ_ENTR, which every family has.
+        // with SQ_ENTR, which every family has. The names are each family's
+        // own: Infermon enters with SQ_SWON, Minotarumon's only turns labels.
         if (model != ram.enemy_name && !seq.empty())
-            if (auto* models = engine.get<ModelCtrlManager>(); models && !models->has_sequence(model, seq)) seq.clear();
+            if (auto* models = engine.get<ModelCtrlManager>(); models && !models->enters_with(model, seq)) seq.clear();
         ram.watch.push_back({position.y, 0});
         Packet generate;
         generate.vectors = {position, Vec3f{0, turn, 0}};
@@ -705,7 +706,7 @@ void GeneraterManager::static_check(Engine& engine) {
                     text += wide;
                 }
             }
-            if (!seq.empty() && !models->has_sequence(family, seq)) text += "(enters with SQ_ENTR)";
+            if (!seq.empty() && !models->enters_with(family, seq)) text += "(enters with SQ_ENTR)";
         }
         if (!problem.empty()) {
             text += " | PROBLEM" + problem;
