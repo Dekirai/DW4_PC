@@ -965,8 +965,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // GM4b: 422 staff_op_unknown names the refused ids: exactly those are dropped (this save, the list, every later
     // upload of the room session), and the same save goes again on the same revision, once (the server wrote nothing;
     // a second one refuses the save like any 422).
-    // A stale recovery does not go again
-    // without the ids that account for it. Preserve that save in backups on refusal.
+    // A recovered save older than the server's revision does not go again without the ids it names: on refusal it stays in
+    // the backups.
     if (response.status == 422 && code == "staff_op_unknown" && !(recovering_ && entry_ && entry_->revision > revision_)) {
         if (const auto ids = api::problem_ids(response); !ids.empty()) {
             refused_ops_.insert(ids.begin(), ids.end());
