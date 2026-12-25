@@ -102,8 +102,8 @@ bool pwr_medal(engine::DatabaseManager& db, const engine::ItemDevice& d) {
 
 // Whether player 1 can put weapon `d` on in the weapon kind it fights with
 // (the SKILL row of the weapon in use: the bots fight with that kind's moves
-// and its skill points grow with use; SOUBI's species bit and SKILLPOINT as
-// SlotWindow::can_equip asks).
+// and its skill points grow with use; SOUBI's species bit, the extra form's is
+// Agumon's, and SKILLPOINT as SlotWindow::can_equip asks).
 bool weapon_fits(engine::DatabaseManager& db, const engine::GameSystem::PlayerSlot& p, const engine::ItemDevice& d) {
     if (d.type != 0 || d.record == 276) return false; // (276: an unidentified weapon)
     const auto& st = p.stats;
@@ -111,7 +111,7 @@ bool weapon_fits(engine::DatabaseManager& db, const engine::GameSystem::PlayerSl
     const int row = db.number("weapon", d.record, "SKILL").value_or(0);
     if (worn && row != db.number("weapon", worn->record, "SKILL").value_or(0)) return false;
     const auto soubi = std::uint32_t(db.number("weapon", d.record, "SOUBI").value_or(0));
-    return st.species >= 0 && st.species < 32 && (soubi & (1u << st.species)) != 0 &&
+    return st.species >= 0 && st.species < 32 && (soubi & (1u << engine::playable_forms::weapon_row(st.species))) != 0 &&
            st.skill[std::size_t(std::clamp(row, 0, 8))] >= db.number("weapon", d.record, "SKILLPOINT").value_or(0);
 }
 
@@ -2213,7 +2213,7 @@ double CampaignBot::equip_value(engine::Engine& engine, const engine::ItemDevice
     if (d.type == 0) {
         const int row = cell(d, "SKILL");
         const auto soubi = std::uint32_t(cell(d, "SOUBI"));
-        if (!weapon || row != skill_row || st.species < 0 || st.species >= 32 || !(soubi & (1u << st.species)) ||
+        if (!weapon || row != skill_row || st.species < 0 || st.species >= 32 || !(soubi & (1u << engine::playable_forms::weapon_row(st.species))) ||
             st.skill[std::size_t(std::clamp(row, 0, 8))] < cell(d, "SKILLPOINT"))
             return 0.0;
         // The pockets: the chips of the weapon in use leave with it (a new
