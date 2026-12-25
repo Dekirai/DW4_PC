@@ -64,7 +64,7 @@ The game's own version is 0.55.0. This update is required for online play (proto
 * With the frame limit off, the game holds at 360 pictures per second or twice your display's rate, whichever
   is more. A minimised window no longer draws the scene.
 * Fixed: one of Blossomon's roots was drawn in the wrong place.
-* Rewards from Discord and from quests are announced in one plain sentence with the amounts.
+* The chat names the daily or weekly quest you completed and what you received. It tells Discord rewards as well.
 * If the connection drops while your online character is being saved and a reward arrives right after, the game
   recognises its own save and goes on. It no longer reports a save from another PC.
 * Fixed: when a join failed during a server event, the next player who wanted to join that stage could end up
