@@ -33,8 +33,6 @@ game_data.json
 stat_check.json
 preview.html
 /web_export/
-# ...except the website's own home-screen icon, drawn by tools/icon/make_icon.py (no game data).
-!/server/DW4Online/src/DW4Online.Web/Assets/img/touch-180.png
 *.bmp
 *.dds
 *.wav
@@ -57,8 +55,7 @@ preview.html
 # player's own PS2 disc) never enters the repository.
 /data/lang/*-pal/
 
-# Keys and certificates never enter the repository (the server's TLS keys stay
-# offline, server/DW4Online/deploy/DEPLOY.md 6.1); the client's pins come from
+# Keys and certificates never enter the repository; the client's pins come from
 # the build (local/online_pins.txt or -DDW4_ONLINE_PINS).
 *.pem
 *.pfx
