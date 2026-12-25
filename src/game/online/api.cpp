@@ -311,4 +311,15 @@ std::string problem_text(const HttpResponse& response) {
     return "HTTP " + std::to_string(response.status);
 }
 
+std::optional<std::string> reconnect_refused(const HttpResponse& response) {
+    if (response.status == 401) return "Your login has ended. Log in again.";
+    if (response.status != 403 && response.status != 409 && response.status != 426) return std::nullopt;
+    // (Only with the server's own problem code: a proxy or a filter on the way answers 403 too, and that passes.)
+    const auto v = json::parse(response.body);
+    if (!v) return std::nullopt;
+    const auto code = (*v)["code"].str();
+    if (!code || code->empty()) return std::nullopt;
+    return problem_text(response);
+}
+
 } // namespace dw4::game::online::api

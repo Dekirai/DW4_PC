@@ -4384,6 +4384,12 @@ ids are valid for one run of the server; the client stores neither.
    messages of 6.3 and 19.18 begin.
 4. After a lost connection the client asks `POST /world/ticket` for a new
    ticket and comes back as the same member (6.10).
+   Since 0.3.2 an answer that stays the same ends the session, with its text
+   for the player: 401 (the login ended), and 403, 409 or 426 with the server's
+   problem code (the account may not enter, the game does not fit). Without an
+   answer, and after 408, 429 or 5xx, the game asks again. Before, it asked
+   every two seconds without end. The save stays on the PC and goes up at the
+   next *Play*.
 5. `ERR ticket` for a game that comes back means that it may not go on: it
    ends the session and asks to press *Play* again (19.36.6).
 6. *Play* on a second PC replaces the first: that game gets CLOSE with
@@ -5215,9 +5221,10 @@ that *Play* loads the character again. A save the server did not take stays in
 The same holds for a game that is too old. A game of 0.2.10 (protocol 58) that
 is in the world while the server is updated to 0.3.0 asks for a ticket for its
 reconnect every two seconds. A 426 to that call would let it ask without end
-("Connection lost, reconnecting..."), so `POST /world/ticket` answers it like
-any other, and the relay's handshake, which looks at the protocol first,
-refuses it with `ERR protocol`. 0.2.8 to 0.2.10 end their session on it ("The
+("Connection lost, reconnecting...", as every game before 0.3.2, 19.17.3), so
+`POST /world/ticket` answers it like any other, and the relay's handshake,
+which looks at the protocol first, refuses it with `ERR protocol`. 0.2.8 to
+0.2.10 end their session on it ("The
 server runs another version of the game's online protocol (this game's is 58):
 the game or the server needs an update.") and keep the save on the PC, where
 the updated game finds it. That save holds the character as it was at the end.

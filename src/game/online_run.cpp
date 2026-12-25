@@ -431,8 +431,17 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
     if (id != ticket_request_) return;
     ticket_request_ = 0;
     next_reconnect_ = now + 2.0;
+    if (left_ || session_->closed() || !session_->wants_transport()) return;
     const auto ticket = online::api::parse_ticket(response);
-    if (!ticket || left_ || session_->closed() || !session_->wants_transport()) return;
+    if (!ticket) {
+        // An answer that stays the same ends the session (the save stays pending on this PC, as after any refusal, and goes up with
+        // the next Play). Before, the game asked every two seconds without end, "Connection lost, reconnecting..." on the screen.
+        if (const auto refused = online::api::reconnect_refused(response)) {
+            log_.line("the server gives no ticket for the reconnect (HTTP %d): %s", response.status, refused->c_str());
+            session_->leave(*refused);
+        }
+        return;
+    }
     std::string error;
     if (auto transport = online::connect_tcp(room_.endpoint.host, relay_port_for(room_.relay_port), 2000, error)) {
         log_.line("reconnected to the relay");

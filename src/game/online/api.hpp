@@ -120,5 +120,8 @@ std::optional<OnlinePrefs> parse_online_prefs(const HttpResponse& response);
 // The server's problem text (RFC 7807 "detail" / "title" / "code"), or the
 // transport error, for messages.
 std::string problem_text(const HttpResponse& response);
+// POST /world/ticket for a reconnect: the text for the player when the answer is final (the login ended, the account may not enter,
+// the game does not fit), so asking again is of no use; nothing while the next try may work (no answer, a limit, a server error).
+std::optional<std::string> reconnect_refused(const HttpResponse& response);
 
 } // namespace dw4::game::online::api

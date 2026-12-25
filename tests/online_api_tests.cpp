@@ -235,6 +235,26 @@ void api_calls() {
     HttpResponse none;
     none.error = "WinHTTP error 12029";
     check(api::problem_text(none) == "WinHTTP error 12029", "transport errors");
+
+    // POST /world/ticket for a reconnect: an answer that stays the same however often one asks ends the session with its text, any
+    // other is asked again. (Before, the game asked every two seconds for as long as it ran.)
+    const auto refused = [](int status, const std::string& body) {
+        HttpResponse answer;
+        answer.status = status;
+        answer.body = body;
+        return api::reconnect_refused(answer);
+    };
+    const auto problem = [](const std::string& code, const std::string& text) { return R"({"title":")" + text + R"(","code":")" + code + R"("})"; };
+    check(refused(401, "") == "Your login has ended. Log in again.", "the login ended: no answer changes that");
+    for (const char* code : {"account_inactive", "world_barred", "password_change_required"})
+        check(refused(403, problem(code, "No entry.")) == "No entry.", std::string("403 ") + code + ": the server's words");
+    check(refused(409, problem("unsupported_data", "Your game data is not supported on this server.")) == "Your game data is not supported on this server.",
+          "409: this game never fits");
+    check(refused(426, problem("client_outdated", "Update the game.")) == "Update the game.", "426: too old");
+    check(!refused(0, ""), "no answer: again");
+    for (const int status : {408, 429, 500, 502, 503, 504}) check(!refused(status, problem("busy", "Later.")), std::to_string(status) + ": again");
+    check(!refused(403, "<html>blocked</html>") && !refused(409, ""), "a refusal that is not the server's own (something on the way): again");
+    check(!refused(200, R"({"relayTicket":"T5"})"), "a ticket is no refusal");
 }
 
 #ifndef DW4_EXPECTED_PINS
