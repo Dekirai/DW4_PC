@@ -18,7 +18,7 @@ optional, and online and on LAN you can play with friends who still have one of 
   when you meet it, never during a boss fight.
 * The bosses you have already defeated are in the Lexicon from the start. Your earlier defeats of other enemies stand
   as one number at the end of the list, because nobody wrote down their kind.
-* Four achievements call their bosses by the names the original uses: Apokarimon, MaloMyotismon, Scorpiomon and
+* The achievements call four bosses by the names the original uses: Apokarimon, MaloMyotismon, Scorpiomon and
   ShogunGekomon. What you have unlocked stays unlocked.
-* Two hidden counters of the side quests are right now: Undead Yard and Trader Hall count when you go back with the
-  goal reached, not when you enter or at every trade.
+* The side quests Undead Yard and Trader Hall count for the achievements when you go back to town with the goal
+  reached, no longer as soon as you enter or trade.

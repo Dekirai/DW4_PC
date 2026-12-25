@@ -8,6 +8,7 @@
 #include "map_markers.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -168,6 +169,38 @@ void hits(const std::filesystem::path& data) {
     check(enemy.hp < 400 && world.hits().empty(), "a monster of /spawn gives no event");
 }
 
+// The form beside the original's sixteen fights with an original actor's scripts: its hits and its defeats count as anybody's.
+void extra_form(const std::filesystem::path& data) {
+    World world(data, true);
+    auto& player = world.sys->players[0];
+    world.engine.set_extra_forms_enabled(true);
+    player.base_isuse[extra_forms::kuzuhamon] = 1;
+    world.sys->load_species(world.engine, 0, extra_forms::kuzuhamon);
+    check(player.stats.species == extra_forms::kuzuhamon && player.digimon == extra_forms::actor, "the first player has the extra form");
+    world.step(60);
+    world.events.clear();
+    world.make(400);
+    std::int64_t taken = 0;
+    int last = 0, fell = 0;
+    for (int i = 0; i < 4000 && fell == 0; ++i) {
+        if (world.enemy->muteki == 0.0f && world.enemy->hp > 0) world.strike(0, 60);
+        world.step();
+        for (const auto& e : world.events) {
+            if (e.kind == PortEvent::Kind::damage_dealt) {
+                check(e.slot == 0 && e.text == "e_goburi", "the hit is the extra form's");
+                taken += e.value;
+                last += e.last ? 1 : 0;
+            } else if (e.kind == PortEvent::Kind::enemy_defeated) {
+                check(e.slot == 0 && e.text == "e_goburi", "the defeat is the extra form's");
+                ++fell;
+            }
+        }
+        world.events.clear();
+    }
+    check(taken == 400 && last == 1 && fell == 1 && player.stats.species == extra_forms::kuzuhamon, "all its HP, one last hit, one defeat: " +
+                                                                                                        std::to_string(taken));
+}
+
 void same_game(const std::filesystem::path& data) {
     // One after the other: the fights' random numbers are the process's, and every new engine starts them again.
     struct End {
@@ -267,6 +300,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         hits(argv[1]);
+        extra_form(argv[1]);
         same_game(argv[1]);
         sight(argv[1]);
         std::cout << "enemy_counts: " << checks << " checks passed\n";
