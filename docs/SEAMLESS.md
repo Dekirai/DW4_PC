@@ -4259,7 +4259,9 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   none, never came again.
 - **Too late, but the instance lives** (`wid` is still the engine's): the engine
   goes on alone as a solo stage group of the same instance, on the host's story,
-  and tells the server its stage with a RESUME of its own. The player reads
+  and tells the server its stage with a RESUME of its own; while a stage loads,
+  after the load (since 0.3.2 for every load, before only for a join's: the
+  engine names the stage it leaves until then). The player reads
   "Reconnected. You're playing apart from \<host> until the next stage." The
   host's owner key stays, so progress still counts. Going back into the old
   stage group without a stage change is not built.

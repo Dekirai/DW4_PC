@@ -5574,6 +5574,43 @@ void state_after_a_resume(bool offline) {
     check(told(), std::string("the relay hears of the fight (") + (offline ? "begun without a link)" : "its STATE went down with the link)"));
 }
 
+// The link goes while the next stage loads (an ordinary stage change, no join), and the relay does not resume the member but knows its
+// instance: it files the member at the stage RESUME names. The engine names the stage it leaves until the load is done, so RESUME waits
+// for the load. (Before, only a join's did: the member was listed in the stage it had left, and its next barrier decided from there.)
+void unresumed_in_a_load() {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = 1;
+        ok.box = 1;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
+    world.run(1.0);
+    a.engine.transition_steps = 180;
+    script_exit(a, "stag0102");
+    check(run_passes(world, 5, [&] { return a.session->mode() == Mode::transition; }), "the next stage loads");
+    world.hub.welcome_wid[1] = 7;
+    world.hub.wid_forgotten.insert(1);
+    world.hub.drop(1);
+    world.run(0.3);
+    world.hub.resumes.clear();
+    a.session->attach(world.hub.connect(1, "kim"), world.now, "t-kim-2");
+    world.run(0.3);
+    check(a.session->connected() && a.session->mode() == Mode::transition && a.engine.stage() == "stag0101", "back while it still loads");
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0102" && a.session->mode() == Mode::solo; }), "it arrives");
+    world.run(0.5);
+    std::string named;
+    for (const auto& [who, r] : world.hub.resumes) named += " " + r.stage;
+    check(named == " stag0102", "one RESUME, with the stage it plays in (named:" + named + ")");
+    check(a.session->wid() == 7 && a.session->host() == 1 && a.engine.player(0) == 1 && a.engine.undecided_loads == 0, "in its instance, its own character");
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -6362,6 +6399,8 @@ int main(int argc, char** argv) {
         unresumed_reconnects();
         std::cout << "STATE after a reconnect\n";
         for (const bool offline : {false, true}) state_after_a_resume(offline);
+        std::cout << "a load the relay does not resume\n";
+        unresumed_in_a_load();
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();

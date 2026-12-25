@@ -1186,13 +1186,15 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
     // its own load, or from its own engine, before anything below reads its
     // slot, the present players and the stage.
     const bool own_load = join_running();
-    const bool loading = own_load && mode_ == Mode::transition;
+    const bool loading = mode_ == Mode::transition;
     if (own_load ? !end_join_unresumed() : resyncing_ && !end_resync_unresumed()) return;
-    if (!loading) engine_.set_kuzuhamon(slot_, own_kuzuhamon_);
+    if (!loading) engine_.set_kuzuhamon(slot_, own_kuzuhamon_); // (the load's BARRIER_OK brings the grant with it)
     const bool at_gate = mode_ != Mode::transition && engine_.supports_barriers() && engine_.pending_stage().has_value();
     // (The relay files a member that continues alone in a field of its
-    // instance at its stage, 19.15: RESUME tells it the stage. A join broken
-    // during the own load: once that stage is there, begin_visit.)
+    // instance at its stage, 19.15: RESUME tells it the stage. While a stage
+    // loads, a join's own one or the next of an ordinary stage change, the
+    // engine still names the one it leaves: once the load is done,
+    // begin_visit.)
     if (loading) resume_after_load_ = !u.lost_instance && wid_ != 0;
     else if (!u.lost_instance && wid_ != 0 && !is_hub_stage(engine_.stage()))
         send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), tick_ ? tick_ - 1 : 0, engine_.stage()}));
@@ -2710,7 +2712,7 @@ void Session::begin_visit(double now) {
         report_state(now, true);
         // (An INSTANCE_INFO of the new stage group that came during the barrier's load names its slots now.)
         name_slots();
-        // (A join that ended with the connection during this load: the relay files this member at its stage, on_welcome.)
+        // (A reconnect during this load that was not resumed: the relay files this member at its stage, on_welcome.)
         if (std::exchange(resume_after_load_, false) && wid_ != 0 && !is_hub_stage(engine_.stage()))
             send(w::Type::resume, w::encode(w::Resume{inst_, visit_, std::uint8_t(slot_), 0, engine_.stage()}));
         break;

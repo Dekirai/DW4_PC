@@ -1020,7 +1020,7 @@ private:
     bool ready_sent_ = false;
     bool resyncing_ = false;            // RESYNC: the catch-up ends as a member again, without a JOIN
     std::optional<Unresumed> unresumed_; // the relay gave the resync up while its replay runs (on_welcome)
-    bool resume_after_load_ = false;    // a join ended unresumed during the own load: RESUME names its stage once it is there
+    bool resume_after_load_ = false;    // not resumed while a stage loaded: RESUME names that stage once it is there
     std::optional<std::uint32_t> resync_lead_; // a LEAD_FROM the resync's replay reached (the partner left meanwhile)
     std::uint8_t alone_pending_ = 0;    // taken out of the group: the others' players to remove at a membership-safe step
     std::uint64_t replayed_steps_ = 0;
