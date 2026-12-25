@@ -1,4 +1,4 @@
-Changelog (24.12.2026) - DW4_PC 0.3.0
+Changelog (25.12.2026) - DW4_PC 0.3.0
 
 The game's own version is 0.55.0. This update is required for online play (protocol 59): older versions get
 "Update required". A LAN game needs 0.3.0 on every device (LAN version 50).
@@ -72,7 +72,8 @@ The game's own version is 0.55.0. This update is required for online play (proto
 * Fixed: if the player you were joining left the stage at the very moment your game was loading it, you could be
   stuck in "Joining...". After a failed join, "Joining..." also stayed on the screen until the next stage.
 * Fixed: if you joined a player just as they walked through an exit, you could end up in the next stage without a
-  character. You now start alone in the stage you were on your way to and can follow again.
+  character. You now start alone in the stage you were on your way to (after a party Join you are back in your
+  lobby) and can join again.
 * Fixed: when a host came back after a longer connection loss, the instance could end for the others at the
   next stage, as if the host had been defeated.
 * Fixed: if you left the stage yourself while "Going along..." was shown, that message stayed on the screen.
@@ -95,6 +96,5 @@ The game's own version is 0.55.0. This update is required for online play (proto
   does.
 * Item drops are not shuffled online for now, even when the host's randomizer has them on. Its other settings
   still count.
-* Administrators can use /spawn to bring up to five monsters of the current field or dungeon into play for
-  everybody there. They give EXP, but no items, Bits or X-Data, and count for no quest or achievement.
-* An administrator who hosts other players no longer ends their game with /tp.
+* Administrators can bring up to five monsters at once of the current field or dungeon into play for everybody
+  there. They give EXP, but no items, Bits or X-Data, and count for no quest or achievement.
