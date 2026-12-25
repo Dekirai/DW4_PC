@@ -3,10 +3,9 @@
 docs/changelog/<release>.txt starts with "Changelog (<date>) - DW4_PC <release>"; the release run writes the day of the
 run into it (the draft's date, or the placeholder dd.mm.yyyy, is never what players read). Also release.ps1's choice of
 the previous release on made-up dist/release folders: a release that was never published (0.2.2's signed draft) is
-never the previous one, and a run without the last published release's manifest.json fails; the server's
-Play:MinimumClientVersion from it and the changelog's line about the server package; its SHA256SUMS.txt on made-up
-packages: the players' downloads only, every line checkable beside them; and its refusal of a server-only release's
-number by the notes' second line. Runs Windows PowerShell (skipped without it).
+never the previous one, and a run without the last published release's manifest.json fails; and its SHA256SUMS.txt on
+made-up packages: every line checkable beside them. The whole preflight: test_release_run.py. Runs Windows
+PowerShell (skipped without it).
 """
 import hashlib
 import json
@@ -112,21 +111,19 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertIn('DONE', lines, result.stderr.decode('utf-8', 'replace'))
         return lines
 
-    def pick_previous(self, manifests, release, notes=(), previous_manifest=None, test_sign=False, protocol=99, minimum_protocol=99,
-                      test_signed=False):
+    def pick_previous(self, manifests, release, notes=(), previous_manifest=None, test_sign=False, test_signed=False,
+                      manifest_format='dw4pc-release/2'):
         """release.ps1's lines from "$previous = $null" to its "previous release" check on a made-up checkout: a
-        dist/release with these (version, online protocol, Play:MinimumClientVersion) manifests (none: no such folder) and
-        docs/changelog with these (release, second line) notes. The run is the game 9.9.9's with this online protocol and
-        a server that admits minimum_protocol. Returns the previous release's version or 'none', the protocol taken as the
-        previous one, the skipped drafts, the failed checks and Play:MinimumClientVersion."""
+        dist/release with these (version, online protocol) manifests (none: no such folder) and docs/changelog with these
+        (release, second line) notes. Returns the previous release's version or 'none', the protocol taken as the previous
+        one, the skipped drafts and the failed checks."""
         repo = tempfile.mkdtemp(prefix='repo', dir=self.folder)
         base = os.path.join(repo, 'dist', 'release')
-        for version, online, minimum_client in manifests:
+        for version, online in manifests:
             os.makedirs(os.path.join(base, version))
             with open(os.path.join(base, version, 'manifest.json'), 'w', encoding='utf-8') as out:
-                json.dump({'format': 'dw4pc-release/2', 'version': version, 'test_signed': test_signed, 'commit': '0' * 40,
-                           'protocol': {'online': online}, 'android': {'versionCode': 480000},
-                           'server': {'version': version, 'Play:MinimumClientVersion': minimum_client}}, out)
+                json.dump({'format': manifest_format, 'version': version, 'test_signed': test_signed, 'commit': '0' * 40,
+                           'protocol': {'online': online}, 'android': {'versionCode': 480000}}, out)
         os.makedirs(os.path.join(repo, 'docs', 'changelog'))
         for name, second in notes:
             with open(os.path.join(repo, 'docs', 'changelog', name + '.txt'), 'w', encoding='utf-8') as out:
@@ -142,49 +139,46 @@ class ReleaseNotesTest(unittest.TestCase):
             "$end = $text.IndexOf([char]10, $text.IndexOf(\"Add-Check 'previous release'\"))",
             "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
             "$repoRoot = '%s'; $releaseBase = '%s'" % (repo.replace("'", "''"), base.replace("'", "''")),
-            "$release = '%s'; $serverVersion = $release; $version = '9.9.9'; $Build = 0" % release,
-            "$TestSign = $%s; $SkipServer = $false; $MinimumClientVersion = ''" % ('true' if test_sign else 'false'),
-            "$protocol = %d; $minimumProtocol = %d; $PreviousManifest = '%s'" % (protocol, minimum_protocol, chosen.replace("'", "''")),
+            "$release = '%s'; $Build = 0; $TestSign = $%s; $protocol = 99" % (release, 'true' if test_sign else 'false'),
+            "$PreviousManifest = '%s'" % chosen.replace("'", "''"),
             '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
             "'PREVIOUS ' + $(if ($previous) { $previous.version } else { 'none' })",
             "'PROTOCOL ' + $previousProtocolValue",
             "'SKIPPED ' + ($skippedDrafts -join ',')",
-            "'MINIMUM ' + $MinimumClientVersion",
             "foreach ($c in $checks) { 'CHECK ' + $c }",
             "'DONE'", '']))
         values = dict((line + ' ').split(' ', 1) for line in lines if not line.startswith('CHECK '))
         return (values['PREVIOUS'].strip(), int(values['PROTOCOL']), values['SKIPPED'].strip(),
-                [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')], values['MINIMUM'].strip())
+                [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')])
 
     DRAFT_022 = ('0.2.2', 'NEVER RELEASED: skipped.')
 
     def test_the_unpublished_draft_is_never_the_previous_release(self):
         # A checkout that keeps the signed 0.2.2 draft's folder: no previous release, and so no release run.
-        previous, protocol, skipped, failed, _ = self.pick_previous([('0.2.2', 51, '0.47.0')], '0.2.3', [self.DRAFT_022])
+        previous, protocol, skipped, failed = self.pick_previous([('0.2.2', 51)], '0.2.3', [self.DRAFT_022])
         self.assertEqual((previous, protocol, skipped), ('none', 0, '0.2.2'))
         self.assertEqual(len(failed), 1, failed)
         self.assertIn('needs the manifest.json of the last published release', failed[0])
 
     def test_the_last_published_release_below_the_draft_is_taken(self):
-        self.assertEqual(self.pick_previous([('0.2.1', 50, '0.46.0'), ('0.2.2', 51, '0.47.0')], '0.2.3', [('0.2.1', ''), self.DRAFT_022])[:4],
+        self.assertEqual(self.pick_previous([('0.2.1', 50), ('0.2.2', 51)], '0.2.3', [('0.2.1', ''), self.DRAFT_022]),
                          ('0.2.1', 50, '0.2.2', []))
 
     def test_a_later_release_takes_0_2_3(self):
-        self.assertEqual(self.pick_previous([('0.2.2', 51, '0.47.0'), ('0.2.3', 52, '0.48.0')], '0.2.4', [self.DRAFT_022, ('0.2.3', '')])[:4],
+        self.assertEqual(self.pick_previous([('0.2.2', 51), ('0.2.3', 52)], '0.2.4', [self.DRAFT_022, ('0.2.3', '')]),
                          ('0.2.3', 52, '0.2.2', []))
 
     def test_the_draft_named_by_hand_is_refused(self):
-        previous, _, _, failed, _ = self.pick_previous([('0.2.2', 51, '0.47.0')], '0.2.3', [self.DRAFT_022], previous_manifest='0.2.2')
+        previous, _, _, failed = self.pick_previous([('0.2.2', 51)], '0.2.3', [self.DRAFT_022], previous_manifest='0.2.2')
         self.assertEqual(previous, '0.2.2')
         self.assertEqual(len(failed), 1)
         self.assertIn('never published', failed[0])
 
     def test_a_run_without_the_previous_manifest_fails(self):
         # The worktree of a release branch has no dist/release of its own. The run took that for "no previous release" and
-        # would have written the new game's version as Play:MinimumClientVersion, which locks out the admitted older games.
-        for notes, asked in (([('0.2.9', ''), ('0.2.10', '')], 'release 0.2.10'),
-                             ([('0.2.6', ''), ('0.2.6.1', 'SERVER ONLY: the server alone.')], 'release 0.2.6,')):
-            previous, _, _, failed, _ = self.pick_previous([], '0.3.0', notes, protocol=59, minimum_protocol=58)
+        # would have called the online protocol a changed one.
+        for notes, asked in (([('0.2.9', ''), ('0.2.10', '')], 'release 0.2.10'), ([], 'the last published release')):
+            previous, _, _, failed = self.pick_previous([], '0.3.0', notes)
             self.assertEqual(previous, 'none')
             self.assertEqual(len(failed), 1, failed)
             self.assertIn(asked, failed[0])
@@ -193,7 +187,7 @@ class ReleaseNotesTest(unittest.TestCase):
     def test_an_older_manifest_is_not_the_previous_release(self):
         # (The copy of the release before the last one, left in the checkout or named by hand.)
         for named in (None, '0.2.9'):
-            previous, _, _, failed, _ = self.pick_previous([('0.2.9', 57, '0.53.0')], '0.3.0', [('0.2.9', ''), ('0.2.10', '')], named)
+            previous, _, _, failed = self.pick_previous([('0.2.9', 57)], '0.3.0', [('0.2.9', ''), ('0.2.10', '')], named)
             self.assertEqual(previous, '0.2.9')
             self.assertEqual(len(failed), 1, failed)
             self.assertIn('not release 0.2.10', failed[0])
@@ -202,22 +196,28 @@ class ReleaseNotesTest(unittest.TestCase):
         failed = self.pick_previous([], '0.3.0', [('0.2.10', '')], previous_manifest='0.2.10')[3]
         self.assertEqual(len(failed), 1, failed)
         self.assertIn('there is no file', failed[0])
-        failed = self.pick_previous([('0.2.10', 58, '0.53.0')], '0.3.0', [('0.2.10', '')], previous_manifest='0.2.10', test_signed=True)[3]
+        failed = self.pick_previous([('0.2.10', 58)], '0.3.0', [('0.2.10', '')], previous_manifest='0.2.10', test_signed=True)[3]
         self.assertEqual(len(failed), 1, failed)
         self.assertIn('TEST run', failed[0])
 
-    def test_a_test_run_needs_no_previous_manifest(self):
-        self.assertEqual(self.pick_previous([], '0.3.0', [('0.2.10', '')], test_sign=True)[:4], ('none', 0, '', []))
+    def test_the_manifests_of_older_releases_are_read(self):
+        # /2 is the form up to 0.2.10 (it also held the server's half), /3 today's.
+        for form in ('dw4pc-release/2', 'dw4pc-release/3'):
+            for named in (None, '0.2.10'):
+                self.assertEqual(self.pick_previous([('0.2.10', 58)], '0.3.0', [('0.2.10', '')], named, manifest_format=form), ('0.2.10', 58, '', []))
 
-    def test_the_minimum_client_version_follows_the_admitted_protocol(self):
-        previous, notes = [('0.2.9', 57, '0.53.0')], [('0.2.9', '')]
-        # The server still admits the previous release's protocol: its value stays. No longer: the new game's version.
-        for minimum_protocol, wanted in ((57, '0.53.0'), (58, '9.9.9')):
-            result = self.pick_previous(previous, '0.2.10', notes, protocol=58, minimum_protocol=minimum_protocol)
-            self.assertEqual((result[3], result[4]), ([], wanted))
+    def test_a_manifest_of_another_kind_is_refused(self):
+        # The online server's releases have a manifest.json of their own with the same release numbers.
+        for named, wanted in ((None, 'needs the manifest.json of release 0.2.10'), ('0.2.10', "format 'dw4online-release/1'")):
+            previous, protocol, _, failed = self.pick_previous([('0.2.10', 58)], '0.3.0', [('0.2.10', '')], named, manifest_format='dw4online-release/1')
+            self.assertEqual((previous, protocol, len(failed)), ('none', 0, 1), failed)
+            self.assertIn(wanted, failed[0])
+
+    def test_a_test_run_needs_no_previous_manifest(self):
+        self.assertEqual(self.pick_previous([], '0.3.0', [('0.2.10', '')], test_sign=True), ('none', 0, '', []))
 
     def test_the_last_published_release_by_the_committed_notes(self):
-        # 0.2.2 was never published (and 0.2.1 has no notes), 0.2.6.1 was a server-only release, 0.2.10 comes after 0.2.9.
+        # 0.2.2 was never published (and 0.2.1 has no notes), 0.2.10 comes after 0.2.9.
         folder = os.path.join(ROOT, 'docs', 'changelog')
         lines = self.run_powershell('\n'.join([
             ". '%s'" % NOTES.replace("'", "''"),
@@ -225,35 +225,13 @@ class ReleaseNotesTest(unittest.TestCase):
             "'DONE'", '']))
         self.assertEqual(lines[:4], ['0.2.3 after []', '0.2.7 after [0.2.6]', '0.2.10 after [0.2.9]', '0.2.11 after [0.2.10]'])
 
-    def test_the_server_line_of_the_changelog(self):
-        # (the game, Play:MinimumClientVersion, the protocol, the oldest admitted one, the previous release's), what the line
-        # must say and what it must not.
-        cases = ((('0.55.0', '0.55.0', 59, 59, 58), 'go together', 'admits'),
-                 (('0.54.0', '0.53.0', 58, 57, 57), 'admits older games (version 0.53.0 or newer with online protocol 57 or newer)', 'go together'),
-                 (('0.51.1', '0.51.0', 55, 55, 55), 'games from 0.51.0 on play with it', 'go together'),
-                 # A higher minimum chosen by hand (-MinimumClientVersion) locks the older games out whatever they speak.
-                 (('0.54.0', '0.54.0', 58, 57, 57), 'go together', 'admits'))
-        calls = ["'LINE ' + (Get-ServerPackageLine 'DW4Online-1.zip' 'abc' '%s' '%s' %d %d %d)" % case[0] for case in cases]
-        lines = self.run_powershell('\n'.join([". '%s'" % NOTES.replace("'", "''")] + calls + ["'DONE'", '']))
-        lines = [line for line in lines if line.startswith('LINE ')]
-        self.assertEqual(len(lines), len(cases))
-        for (values, wanted, unwanted), line in zip(cases, lines):
-            self.assertIn('DW4Online-1.zip (SHA-256 abc): ', line)
-            self.assertIn(wanted, line, values)
-            self.assertNotIn(unwanted, line, values)
-        with open(RELEASE, encoding='utf-8') as f:
-            text = f.read()
-        self.assertIn('$footer += Get-ServerPackageLine', text)
-        self.assertNotIn('go together', text)
-
-    def write_sums(self, assets, server_zip):
+    def write_sums(self, assets):
         """release.ps1's lines from "$sums = @(" to its SHA256SUMS.txt write (with its own Write-TextFile) on made-up
-        packages in one folder; the server zip lies beside them as in dist/release/<release>/. Returns the file's
-        bytes and the packages' SHA-256."""
+        packages in one folder. Returns the file's bytes and the packages' SHA-256."""
         folder = os.path.join(self.folder, 'out')
         os.makedirs(folder)
         digests = {}
-        for name in list(assets) + [server_zip]:
+        for name in assets:
             data = ('made-up ' + name).encode('ascii')
             with open(os.path.join(folder, name), 'wb') as out:
                 out.write(data)
@@ -269,7 +247,6 @@ class ReleaseNotesTest(unittest.TestCase):
             "$staging = '%s'" % folder.replace("'", "''"),
             "$zipName = '%s'; $zipSha = '%s'; $apkName = '%s'; $apkSha = '%s'" % (zip_name, digests[zip_name], apk_name,
                                                                               digests[apk_name]),
-            "$serverInfo = [ordered]@{ file = '%s'; sha256 = '%s'; size = 1 }" % (server_zip, digests[server_zip]),
             '. ([scriptblock]::Create($writer + "`n" + $text.Substring($start, $end - $start)))',
             "'DONE'", ''])
         result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
@@ -282,10 +259,9 @@ class ReleaseNotesTest(unittest.TestCase):
             return f.read(), digests
 
     def test_the_sums_name_the_players_downloads_only(self):
-        # The GitHub release's assets (docs/RELEASE.md 2 step 4): the zip, its .sha256, the APK and SHA256SUMS.txt. A
-        # line for the server zip, which is no asset, made `sha256sum -c` fail beside the downloads ("FAILED open or read").
+        # The GitHub release's assets (docs/RELEASE.md 2 step 4): the zip, its .sha256, the APK and SHA256SUMS.txt.
         assets = ('DW4_PC-0.2.3-windows-x64.zip', 'DW4_PC-0.2.3-android-arm64.apk')
-        data, digests = self.write_sums(assets, 'DW4Online-0.2.3.zip')
+        data, digests = self.write_sums(assets)
         self.assertNotIn(b'\r', data)
         self.assertTrue(data.endswith(b'\n'))
         lines = data.decode('ascii').splitlines()
@@ -306,92 +282,6 @@ class ReleaseNotesTest(unittest.TestCase):
             with open(os.path.join(ROOT, 'docs', 'changelog', version + '.txt'), encoding='utf-8-sig') as f:
                 second = f.read().splitlines()[1]
             self.assertTrue(second.startswith('NEVER RELEASED: '), version)
-
-    def changelog_check(self, release, text, test_sign=False):
-        """release.ps1's changelog check (the lines from "$changelogSource = " to the end of its if/elseif) on made-up
-        notes docs/changelog/<release>.txt; returns the failed checks."""
-        os.makedirs(os.path.join(self.folder, 'repo', 'docs', 'changelog'), exist_ok=True)
-        with open(os.path.join(self.folder, 'repo', 'docs', 'changelog', release + '.txt'), 'wb') as out:
-            out.write(text.encode('utf-8'))
-        script = '\n'.join([
-            "$ErrorActionPreference = 'Stop'",
-            ". '%s'" % NOTES.replace("'", "''"),
-            '$checks = @()',
-            'function Add-Check($Name, $Ok, $Detail) { if (-not $Ok) { $script:checks += "$Name`: $Detail" } }',
-            "$text = Get-Content -Raw -LiteralPath '%s'" % RELEASE.replace("'", "''"),
-            "$start = $text.IndexOf('$changelogSource = ')",
-            "$end = $text.IndexOf('# The values and the plan')",
-            "if ($start -lt 0 -or $end -lt $start) { 'NO SNIPPET'; exit 0 }",
-            "$repoRoot = '%s'; $release = '%s'; $TestSign = $%s" % (os.path.join(self.folder, 'repo').replace("'", "''"),
-                                                                     release, 'true' if test_sign else 'false'),
-            '. ([scriptblock]::Create($text.Substring($start, $end - $start)))',
-            "foreach ($c in $checks) { 'CHECK ' + $c }",
-            "'DONE'", ''])
-        result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
-                                input=script.encode('utf-8'), capture_output=True, timeout=120)
-        self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-        lines = result.stdout.decode('utf-8', 'replace').splitlines()
-        self.assertNotIn('NO SNIPPET', lines)
-        self.assertIn('DONE', lines)
-        return [line[len('CHECK '):] for line in lines if line.startswith('CHECK ')]
-
-    def test_a_server_only_release_number_is_refused(self):
-        # A server-only release (made-up here as 0.2.5) leaves no manifest.json, and its server zip lies in the dist/ of the checkout that
-        # built it: the client release's preflight refuses its number by the notes' second line, wherever that zip is.
-        server_only = 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: the online server alone.\n\n* one\n'
-        failed = self.changelog_check('0.2.5', server_only)
-        self.assertEqual(len(failed), 1, failed)
-        self.assertIn('server-only release', failed[0])
-        self.assertIn('Directory.Build.props', failed[0])
-        self.assertEqual(self.changelog_check('0.2.6', 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.6' + BODY), [])
-
-    def test_a_test_run_takes_a_server_only_number(self):
-        # (A -TestSign run is no release: the pipeline may be tested on a commit that carries the server-only notes.)
-        self.assertEqual(self.changelog_check('0.2.5', 'Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: x\n',
-                                              test_sign=True), [])
-
-    def test_only_the_second_line_marks_a_server_only_release(self):
-        for text, marked in (('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\r\nSERVER ONLY: the server alone.\r\n', True),
-                             ('\ufeffChangelog (dd.mm.yyyy) - DW4_PC 0.2.5\nSERVER ONLY: x', True),
-                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.4' + BODY, False),
-                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.2\nNEVER RELEASED: x\n', False),
-                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5\n\nSERVER ONLY: x\n', False),
-                             ('Changelog (dd.mm.yyyy) - DW4_PC 0.2.5', False)):
-            path = os.path.join(self.folder, 'notes.txt')
-            with open(path, 'wb') as out:
-                out.write(text.encode('utf-8'))
-            script = (". '%s'\n"
-                      "if (Test-ServerOnlyNotes (Get-Content -Raw -Encoding UTF8 -LiteralPath '%s')) { 'YES' } else { 'NO' }\n"
-                      % (NOTES.replace("'", "''"), path))
-            result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'],
-                                    input=script.encode('utf-8'), capture_output=True, timeout=120)
-            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
-            self.assertEqual(result.stdout.decode('utf-8', 'replace').split(), ['YES' if marked else 'NO'], repr(text))
-
-    def test_every_server_only_release_is_in_the_table(self):
-        # (docs/RELEASE.md's table names the server-only releases "server zip only"; their notes carry the mark, and no
-        # other notes do: 0.2.5, first prepared as a server-only release, became a full one. The first one: 0.2.6.1.)
-        with open(os.path.join(ROOT, 'docs', 'RELEASE.md'), encoding='utf-8') as f:
-            rows = re.findall(r'^\| ([0-9.]+)[^|]*\|.*\| server zip only', f.read(), re.M)
-        self.assertNotIn('0.2.5', rows)
-        folder = os.path.join(ROOT, 'docs', 'changelog')
-        marked = []
-        for name in os.listdir(folder):
-            with open(os.path.join(folder, name), encoding='utf-8-sig') as f:
-                lines = f.read().splitlines()
-            if name.endswith('.txt') and len(lines) > 1 and lines[1].startswith('SERVER ONLY: '):
-                marked.append(name[:-4])
-        self.assertEqual(sorted(marked), sorted(rows))
-
-    def test_the_release_number_is_the_same_in_both_places(self):
-        # The game's update check reads DW4_PC_RELEASE, the packages take the server's version: a version step raises both.
-        # (A server-only release has a fourth part of its own.)
-        with open(os.path.join(ROOT, 'CMakeLists.txt'), encoding='utf-8') as f:
-            game = re.search(r'^set\(DW4_PC_RELEASE "([0-9]+\.[0-9]+\.[0-9]+)"\)', f.read(), re.M)
-        self.assertIsNotNone(game)
-        with open(os.path.join(ROOT, 'server', 'DW4Online', 'Directory.Build.props'), encoding='utf-8') as f:
-            server = re.search(r'<Version>([0-9.]+)</Version>', f.read())
-        self.assertEqual(game.group(1), '.'.join(server.group(1).split('.')[:3]))
 
     def test_the_committed_draft_has_the_form(self):
         folder = os.path.join(ROOT, 'docs', 'changelog')
