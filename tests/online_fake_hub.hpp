@@ -866,6 +866,7 @@ public:
     std::vector<std::uint16_t> barrier_plans; // the plan id of every BARRIER from a hub stage into a field
     std::vector<std::pair<std::string, w::Barrier>> barriers; // every BARRIER that came (member name, message)
     int barriers_apart = 0;                                   // those of another timeline (RoomHub.BarrierApart)
+    int unjoined_barriers = 0;                                // those of joiners whose JOIN no engine applied (RoomHub.TakeUnjoined)
     std::set<std::uint32_t> prompt_held;
     // Round 026's JT4: a CHOICE recorded but not decided (the test holds the
     // barrier itself, e.g. with a boss question, and calls decide); the
@@ -1116,6 +1117,32 @@ public:
         m.resyncing = false;
         m.inst = 0;
         m.slot = 0;
+    }
+
+    // A join of `target` ends without its JOIN: the member plays its own load of the stage it arrived for, as NEW.
+    void end_join(Instance& target, std::uint32_t joiner, double now) {
+        auto& m = members[joiner];
+        auto& own = new_instance(m.arrived_to, 1); // (RoomHub.FallbackNew: the stage of its own load, not the target's)
+        own.slots[0] = joiner;
+        w::BarrierOk ok;
+        ok.inst = target.id;
+        ok.visit = target.visit;
+        ok.decision = w::Decision::new_instance;
+        ok.new_inst = own.id;
+        ok.new_visit = 1;
+        ok.stage = m.arrived_to;
+        ok.own_slot = 0;
+        ok.slot_map[std::size_t(m.old_slot)] = 0;
+        ok.mode = w::Mode::solo;
+        ok.notice = w::Notice::hold_expired;
+        stamp_permissions(ok, joiner);
+        send(joiner, w::Type::barrier_ok, w::encode(ok), now + target_left_delay);
+        joining_until[joiner] = now + target_left_delay;
+        m.inst = own.id;
+        m.slot = 0;
+        m.observing = 0;
+        target.observers.erase(joiner);
+        log_lines.push_back("join ended: " + m.name + " -> own " + own.stage);
     }
 
     void welcome(Conn& c, double now) {
@@ -1846,6 +1873,15 @@ public:
                 decide(m, now);
                 break;
             }
+            // A joiner that holds its slot already, but no engine applied its JOIN (its present mask lacks the slot): its join ends, as
+            // one's does whose target moved on (RoomHub.TakeUnjoined and FallbackNew, release 0.3.0).
+            if (auto it = instances.find(b.inst); it != instances.end() && m.observing == b.inst && it->second.slots.contains(m.observe_slot) &&
+                                                  it->second.slots.at(m.observe_slot) == id && !(b.present & (1u << m.observe_slot))) {
+                ++unjoined_barriers;
+                it->second.slots.erase(m.observe_slot);
+                end_join(it->second, id, now);
+                break;
+            }
             m.parked = b;
             const bool from_hub = instances.contains(b.inst) && instances[b.inst].hub && !is_hub_stage(b.stage);
             if (from_hub) barrier_plans.push_back(b.plan);
@@ -1886,27 +1922,7 @@ public:
                         it->second.observers.erase(obs);
                         continue;
                     }
-                    auto& own = new_instance(om.arrived_to, 1); // (RoomHub.FallbackNew: the stage of its own load, not the target's)
-                    own.slots[0] = obs;
-                    w::BarrierOk ok;
-                    ok.inst = it->second.id;
-                    ok.visit = it->second.visit;
-                    ok.decision = w::Decision::new_instance;
-                    ok.new_inst = own.id;
-                    ok.new_visit = 1;
-                    ok.stage = om.arrived_to;
-                    ok.own_slot = 0;
-                    ok.slot_map[std::size_t(om.old_slot)] = 0;
-                    ok.mode = w::Mode::solo;
-                    ok.notice = w::Notice::hold_expired;
-                    stamp_permissions(ok, obs);
-                    send(obs, w::Type::barrier_ok, w::encode(ok), now + target_left_delay);
-                    joining_until[obs] = now + target_left_delay;
-                    om.inst = own.id;
-                    om.slot = 0;
-                    om.observing = 0;
-                    it->second.observers.erase(obs);
-                    log_lines.push_back("target left: " + om.name + " -> own " + own.stage);
+                    end_join(it->second, obs, now);
                 }
             }
             m.parked_at = now;

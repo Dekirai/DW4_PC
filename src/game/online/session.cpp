@@ -539,9 +539,15 @@ void Session::poll(double now) {
     // A member back at its gate (the link went while it stood at a barrier, or
     // it walked there without one) or a replay that ended at one: its BARRIER
     // goes, on this link, after the WELCOME's own frames above.
-    // (Not a joiner whose replay ended at the target's: the server answers its
-    // join, on_barrier_ok.)
-    if (stage_undecided() && !welcome_due() && (mode_ != Mode::observing || observer_at_barrier_)) park(now);
+    // A joiner whose replay ended at the target's gate waits a moment first:
+    // mostly the server answers its join (the target left, on_barrier_ok).
+    // A READY that came before the group's BARRIERs made it a member though,
+    // and the server waits for its BARRIER with the others' (before, none
+    // came: the joiner stood there for good).
+    const bool replayed_to_gate = stage_undecided() && !welcome_due() && mode_ == Mode::observing && !observer_at_barrier_;
+    if (!replayed_to_gate) replay_gate_since_ = -1;
+    else if (replay_gate_since_ < 0) replay_gate_since_ = now;
+    if (stage_undecided() && !welcome_due() && (!replayed_to_gate || now - replay_gate_since_ >= kReplayGateWait)) park(now);
     note_mode();
     if (mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::observing) report_window(now, false);
     // A solo group parked without an answer goes on as NEW (3.4); a larger

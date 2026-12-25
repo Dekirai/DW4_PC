@@ -858,6 +858,12 @@ private:
     // (a reconnect that was not resumed, 19.15), maybe with the others'
     // figures still standing in its engine.
     bool apart() const { return mode_ == Mode::solo && mode_of_instance_ == wire::Mode::hub && !is_hub_stage(engine_.stage()); }
+    // Since when a joiner's engine stands at the gate its replay ended at (-1:
+    // it does not), and how long it waits there for the server's word before
+    // its own BARRIER goes: longer than an answer is on its way, and short
+    // for a group that waits for it.
+    double replay_gate_since_ = -1;
+    static constexpr double kReplayGateWait = 1.0;
     // A reconnect's WELCOME is due (the relay's OK came): it says under which
     // instance a BARRIER goes, so none goes before it.
     bool welcome_due() const { return resume_after_lost_ && connected(); }

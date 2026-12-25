@@ -4321,6 +4321,13 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
     stage again) into the new visit. The own load is of the stage the member
     arrived for, and the end names that one: for a traveller (*Go to \<host>*,
     19.35) it is the stage behind the gate it left by, not the joined one.
+  - Since 0.3.2: when the joiner's replay itself ends at that barrier, its READY
+    may reach the server before the group's BARRIERs. The server then counts
+    the joiner as a member and waits for its BARRIER too. The joiner sends it
+    after one second without an answer; it does not name its own slot as
+    present, so the server ends the join as above. (Before, it sent none: it
+    stood there for good, and its group for the seconds the server waits for a
+    late BARRIER.)
 - **No reconnect** after CLOSE with the reasons *replaced* (the account plays on
   another device) and *account*: the session ends and the home screen shows the
   text.

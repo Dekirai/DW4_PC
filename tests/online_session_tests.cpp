@@ -5812,6 +5812,60 @@ void lone_gate_without_a_link() {
           "the new link names the stage it plays in");
 }
 
+std::vector<std::string> targets_of(const World& world, const std::string& name);
+
+// A joiner's replay ends exactly at the group's gate: the last sealed tick it holds is the exit, and its READY goes out from there. The
+// relay takes the READY for a joiner that stands in the stage, seats it and waits for its BARRIER with everybody else's. The joiner
+// waited for an answer instead (whoever reaches the gate in a live step reports it): it stood there for good, and its group
+// waited until the relay gave the late one up. Without an answer it reports the gate too, and the relay ends the join.
+void replay_ends_at_the_gate() {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the first in the field");
+    world.run(1.0);
+    auto& c = world.add("lee", 2);
+    c.engine.who[0] = 2;
+    c.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && c.session->mode() == Mode::sealed; }), "a group of two");
+    world.run(1.0);
+    a.input = c.input = nullptr;
+    auto& b = world.add("max", 3);
+    b.engine.who[0] = 3;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return b.engine.stage() == "stagml11"; }), "the third at home");
+    b.engine.transition_steps = 180;
+    check(run_passes(world, 20, [&] { return b.session->mode() == Mode::transition && world.hub.members[3].observing != 0; }), "it loads its own stage for the join");
+    // The exit is the last tick the relay seals. (The two lose their links before their BARRIERs, so the READY comes first; on the
+    // server a few milliseconds are enough for that.)
+    auto& group = world.hub.instances[a.session->inst()];
+    const std::uint32_t gate = group.next_seal;
+    group.pads[gate][0].buttons = std::uint16_t(fake::kExitButton);
+    world.hub.drop(1);
+    world.hub.drop(2);
+    check(run_passes(world, 1, [&] { return group.next_seal > gate; }), "the exit is sealed");
+    group.s0 += 1000;
+    const auto serial = a.engine.serial_;
+    const auto from_b = [&] { return targets_of(world, "max").size(); };
+    const auto before = from_b();
+    check(run_passes(world, 10, [&] { return b.engine.pending_.has_value() && b.engine.serial_ == serial && b.session->mode() == Mode::observing; }),
+          "its replay ends at the gate");
+    check(run_passes(world, 1, [&] { return group.slots.contains(2) && group.slots.at(2) == 3; }), "the relay has its READY and seats it");
+    check(b.session->tick() == gate + 1 && from_b() == before, "no BARRIER at once: an answer may be on its way");
+    check(world.run_until(4, [&] { return from_b() == before + 1; }), "without one it reports the gate");
+    const auto& sent = world.hub.barriers.back().second;
+    check(sent.stage == "stag0102" && sent.tick == gate && !(sent.present & 0b100), "the group's gate, at the tick it stands at, without its own figure");
+    check(world.hub.unjoined_barriers == 1, "the relay ends the join");
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::solo && b.engine.stage() == "stag0101"; }), "it plays its own load of the stage");
+    world.run(0.5);
+    check(b.session->own_slot() == 0 && b.engine.player(0) == 3 && b.session->inst() == world.hub.members[3].inst && b.engine.undecided_loads == 0,
+          "its own character, where the relay has it");
+    check(b.session->overlay(world.now).loading.empty(), "nothing waits any more");
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -6610,6 +6664,8 @@ int main(int argc, char** argv) {
         give_up_apart();
         std::cout << "a member alone at a gate, its BARRIER never went\n";
         lone_gate_without_a_link();
+        std::cout << "a replay that ends at a gate\n";
+        replay_ends_at_the_gate();
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();
