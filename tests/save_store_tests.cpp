@@ -193,12 +193,12 @@ void imports(const fs::path& root) {
     source.container = "GCI";
     source.gci = make_gci("Import", 44);
     // No save yet: no backup, the whole file.
-    auto outcome = game::import_save(store, 0, source, {});
+    auto outcome = game::import_save(store, 0, source, {}, false);
     check(outcome.ok && !outcome.backup && level_of(store.read(0)) == 44, "import into an empty slot: " + outcome.message);
     // A save: backed up first.
     store.write(0, make_gci("Mine", 10), &error);
     const std::vector<save::BoxMove> moves{{0, 2}};
-    outcome = game::import_save(store, 0, source, moves);
+    outcome = game::import_save(store, 0, source, moves, false);
     check(outcome.ok && outcome.backup && fs::exists(*outcome.backup) && level_of(save::read_whole_file(*outcome.backup)) == 10,
           "the backup holds the old save: " + outcome.message);
     check(outcome.backup->parent_path() == root / "imp" / "backups", "backups in saves/backups");
@@ -207,14 +207,14 @@ void imports(const fs::path& root) {
     check(records && (*records)[0].level == 10 && (*records)[2].level == 44, "box 1 went into box 3, box 1 stayed");
     check(outcome.message.find("box 1 -> 3") != std::string::npos, "message: " + outcome.message);
     // Slot B: its file appears.
-    outcome = game::import_save(store, 1, source, {});
+    outcome = game::import_save(store, 1, source, {}, false);
     check(outcome.ok && store.slot_exists(1) && level_of(store.read(1)) == 44, "import into slot B");
     // A broken source changes nothing.
     auto broken = source;
     broken.gci[64 + 0x2000 + 30] ^= 1;
     broken.gci[64 + 0xC000 + 30] ^= 1;
     const auto before = store.read(0);
-    outcome = game::import_save(store, 0, broken, moves);
+    outcome = game::import_save(store, 0, broken, moves, false);
     check(!outcome.ok && store.read(0) == before, "a damaged source changes nothing");
 }
 
@@ -262,9 +262,19 @@ void session(const fs::path& root) {
     std::copy(mixed.begin(), mixed.end(), offline.begin() + save::kGciEntrySize);
     save::ImportSource imported;
     imported.gci = offline;
-    check(game::import_save(single_store, 1, imported, {}).ok && !game::has_offline_forms(game::session_card(single_store)),
+    // A build that cannot play the extra form offline: the box stays out, the file's others can be taken.
+    for (const std::vector<save::BoxMove>& chosen : {std::vector<save::BoxMove>{}, std::vector<save::BoxMove>{{0, 1}, {3, 2}}, std::vector<save::BoxMove>{{3, 0}}}) {
+        const auto before = single_store.read(0);
+        const auto refused = game::import_save(single_store, 0, imported, chosen, false);
+        check(!refused.ok && !refused.backup && refused.message.starts_with("Nothing imported: box 4 holds Kuzuhamon Maid Mode") && single_store.read(0) == before,
+              "a box with the extra form is refused: " + refused.message);
+    }
+    const std::vector<save::BoxMove> regular{{0, 1}};
+    check(game::import_save(single_store, 0, imported, regular, false).ok && !game::has_offline_forms(game::session_card(single_store)),
+          "another box of the same file is taken");
+    check(game::import_save(single_store, 1, imported, {}, true).ok && !game::has_offline_forms(game::session_card(single_store)),
           "slot B is local and does not affect a LAN session");
-    check(game::import_save(single_store, 0, imported, {}).ok && game::has_offline_forms(game::session_card(single_store)),
+    check(game::import_save(single_store, 0, imported, {}, true).ok && game::has_offline_forms(game::session_card(single_store)),
           "an imported extra form in any box of slot A blocks LAN even after changing back");
     const auto local = single_store.read(0);
     check(!game::write_back_session_card(single_store, root / "back" / "Card A").empty() && single_store.read(0) == local,

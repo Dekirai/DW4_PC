@@ -251,6 +251,10 @@ Before writing, `import_save` copies the current save to
 `<save folder>/backups/<name>-YYYYMMDD-HHMMSS<ext>` (a GCI folder store:
 `<root>/backups`). A character already called in the running session is not
 changed; the game reads the card again at the next Call Digimon or save.
+Since 0.3.2 a box that holds the extra form (Kuzuhamon Maid Mode) is refused
+before anything is written, unless the build plays that form offline
+(development builds with its model): such a box would be locked here and would
+keep the whole slot out of a LAN game. The file's other boxes can be chosen.
 
 User side: F1 menu, Saves tab (file dialog, preview, a box choice and a
 target box per source box, target slot A / B, "Import the chosen boxes" /

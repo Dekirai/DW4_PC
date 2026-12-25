@@ -55,12 +55,16 @@ std::filesystem::path program_relative(const std::filesystem::path& path, const 
 // Imports `source` into the store's slot: the slot's save is backed up first
 // (save::backup_folder), then replaced by save::merge_import. `message`
 // tells what happened (also on failure).
+// A box with progress of the extra form (extra_forms.hpp) stays out unless
+// this build plays it offline (`extra_forms`): its save would be locked here,
+// and with it the whole slot for a LAN game. The other boxes can be chosen.
 struct ImportOutcome {
     bool ok{};
     std::string message;
     std::optional<std::filesystem::path> backup;
 };
-ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves);
+ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves,
+                          bool extra_forms);
 // The current card time (seconds since 2000 on the PC's local clock).
 std::uint32_t card_time_now();
 

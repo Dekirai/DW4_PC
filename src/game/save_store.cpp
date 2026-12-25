@@ -1,7 +1,9 @@
 #include "save_store.hpp"
 
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/save_data.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <system_error>
@@ -144,8 +146,22 @@ std::uint32_t card_time_now() {
     return save::card_time(local);
 }
 
-ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves) {
+ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves,
+                          bool extra_forms) {
     ImportOutcome outcome;
+    // (Before anything is written. A damaged file is merge_import's to refuse.)
+    if (const auto boxes = extra_forms ? std::nullopt : save::read_file(std::span(source.gci).subspan(std::min(save::kGciEntrySize, source.gci.size())))) {
+        const auto refused = [&](std::size_t box) {
+            if (!(*boxes)[box].extra) return false;
+            outcome.message = "Nothing imported: box " + std::to_string(box + 1) + " holds " + std::string(engine::extra_forms::name) +
+                              ", and this character can only be played online." + (moves.size() == 1 ? "" : " Choose the other boxes.");
+            return true;
+        };
+        for (std::size_t box = 0; moves.empty() && box < boxes->size(); ++box)
+            if (refused(box)) return outcome;
+        for (const auto& move : moves)
+            if (move.from >= 0 && move.from < int(boxes->size()) && refused(std::size_t(move.from))) return outcome;
+    }
     const auto current = store.read(slot);
     if (store.slot_exists(slot) && std::filesystem::exists(store.save_path(slot))) {
         std::string error;

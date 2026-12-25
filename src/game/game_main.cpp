@@ -3508,7 +3508,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!page.source() || net.active()) return;
             const auto moves = whole ? std::vector<dw4::save::BoxMove>{} : page.moves();
             if (!whole && (moves.empty() || page.clash())) return;
-            const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves);
+            const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves, offline_forms);
             page.message = outcome.message;
             page.message_ok = outcome.ok;
             engine.log(outcome.message);
@@ -6203,7 +6203,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 }
                             if (clash) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Two boxes go into the same box.");
                             auto run_import = [&](const std::vector<dw4::save::BoxMove>& chosen) {
-                                const auto outcome = dw4::game::import_save(player_store, tab.slot, *tab.source, chosen);
+                                const auto outcome = dw4::game::import_save(player_store, tab.slot, *tab.source, chosen, offline_forms);
                                 tab.message = outcome.message;
                                 engine.log(outcome.message);
                                 tab.read_at = {};
@@ -7513,7 +7513,12 @@ int save_command(const Options& options, dw4::game::Settings& settings) {
     if (choice.settings_changed) settings.save();
     for (const auto& note : choice.notes) std::cout << "saves: " << note << '\n';
     for (const auto& problem : choice.problems) std::cout << "saves: " << problem << '\n';
-    const auto outcome = dw4::game::import_save(choice.store, options.import_slot, *source, *moves);
+#ifdef DW4_ONLINE_DEV
+    const bool offline_forms = !dw4::game::embedded_kuzuhamon().empty();
+#else
+    constexpr bool offline_forms = false;
+#endif
+    const auto outcome = dw4::game::import_save(choice.store, options.import_slot, *source, *moves, offline_forms);
     std::cout << (outcome.ok ? "import: " : "import failed: ") << outcome.message << '\n';
     if (!outcome.ok) return 1;
     if (const auto now = choice.store.read(options.import_slot))
