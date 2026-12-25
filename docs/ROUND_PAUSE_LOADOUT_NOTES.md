@@ -6,7 +6,7 @@ the lobby, throw items away from the pause menu when the inventory is full,
 and make everything the lobby Digimon changes, except digivolution,
 changeable in the pause menu. The design was approved on 02.12 with all its
 recommendations (a local draft, not in the repository). Branch
-`feat-pause-loadout`, built on main `c26a1f2c` (game 0.47.0, online protocol
+`feat-pause-loadout`, built on main `d30249d6` (game 0.47.0, online protocol
 51, LAN protocol 44); it ships with release 0.2.3.
 
 The owner's decisions:
@@ -35,9 +35,9 @@ specific to it.
 
 ## 1. Stage 1: the facts and the Weapon Slot
 
-### 1.1 Baseline (`c26a1f2c`, untouched)
+### 1.1 Baseline (`d30249d6`, untouched)
 
-All on a separate checkout of `c26a1f2c` (Release, Ninja, `-j4`, idle
+All on a separate checkout of `d30249d6` (Release, Ninja, `-j4`, idle
 priority, behind the load gate; hidden and muted):
 
 - det.sh's pair (newgame_dng101b1, 6000 frames, `DW4_TRACE_FINGERPRINT=300`,
@@ -163,7 +163,7 @@ German rows already in the fan catalog).
   with `DW4_TRACE_FINGERPRINT=60` and the text trace, once with the baseline
   and once with the branch: the same 75 fingerprint lines (md5 `b89c75d4`)
   and the same 316 text lines (md5 `c65519db`).
-- **After the change** (`ee968ee9`): det.sh's pair twice, every run md5
+- **After the change** (`87ac95bc`): det.sh's pair twice, every run md5
   `4004f056`, audio `396cb219`; the save state suite 17 of 17; ctest 87 of
   87 (the 86 and `pause_loadout`), among them `online` (own_gifts, scenario
   6's status window walk) and `tick_state` (its menu walk).
@@ -189,7 +189,7 @@ An old and a new build read the same pads differently on START > Equipment >
 Weapon Slot, so the protocols go up together, on the PC and Android alike
 (decision 5a); nothing on the wire changes.
 
-### 2.1 The changes (`e027b767`, `a65a6d46`)
+### 2.1 The changes (`6c8ac6c2`, `7fcc945f`)
 
 - **LAN protocol 45** (`netplay.cpp` `kProtocol`) and **online protocol 52**
   (`online_run.hpp` `kOnlineProtocol`), each with its history comment.
@@ -239,7 +239,7 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`).
   `f5bff737a46427ad` on both, no desync. Three pictures of the guest (the
   host's Device Folder list with the preview, the swap candidate, the field
   with the axe in hand) looked at and deleted.
-- **Mixed protocols** (the baseline `c26a1f2c` game, LAN 44): this host and
+- **Mixed protocols** (the baseline `d30249d6` game, LAN 44): this host and
   the old guest: the guest stops with "Rejected: Your game is older than the
   host's: update it to play together (LAN version 44, the host's 45).", the
   host's line "Waiting for players: 1 of 2. A player with an older game
@@ -260,7 +260,7 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`).
 
 ## 3. Stage 3: disks broken with a count
 
-### 3.1 The change (`da2ade16`)
+### 3.1 The change (`9659deb9`)
 
 `src/engine/subwnd_folder.cpp` (CtrlDisk), with original pack strings only:
 
@@ -330,7 +330,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl3a`,
 
 ## 4. Stage 4: the full-folder notice and the docs
 
-### 4.1 The change (`c76e16b2`, `03c90ac4`)
+### 4.1 The change (`e47fe528`, `51c69889`)
 
 - **The event**: `pick_item` (`src/engine/items.cpp`) reports a new
   observe-only port event, `PortEvent::Kind::pickup_refused`, on both of
@@ -430,7 +430,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
 
 ## 5. Stage 5: the quick equip with Y
 
-### 5.1 The change (`7d8ba38d`, `3075fd4b`)
+### 5.1 The change (`45008e33`, `1f36689c`)
 
 - **Where**: START > Folder > Device Folder only (`CtrlFolder::devices`);
   the bank, the shops, the give lists, the Equipment page's lists and the
@@ -493,11 +493,11 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
 Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
 `pl5b`, `pl5c`, the picture walk `walk/quick.sh` with `walk/quick.txt`).
 
-- **Builds**: `dev` and `rel` (game md5 `89b1c6e8` at `7d8ba38d`,
-  `f8cfc3cc` at `3075fd4b`), no errors; the warnings are the old `getenv`
+- **Builds**: `dev` and `rel` (game md5 `89b1c6e8` at `45008e33`,
+  `f8cfc3cc` at `1f36689c`), no errors; the warnings are the old `getenv`
   ones of the recompiled files.
-- **ctest** (`dev`, one test at a time): 87 of 87 at `7d8ba38d` and again at
-  `3075fd4b`, among them `pause_loadout`, `online` (own_gifts, scenarios 6
+- **ctest** (`dev`, one test at a time): 87 of 87 at `45008e33` and again at
+  `1f36689c`, among them `pause_loadout`, `online` (own_gifts, scenarios 6
   and 6b), `tick_state`, `i18n` (161 checks: the committed catalog reads,
   every row accepted), `l10n_lint` (81 checks).
 - **`pause_loadout` case `quick`** (dng101b1, game data; 116 checks, the
@@ -531,7 +531,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
   and the socket page ("Waffen-Slot", "Wähle den Sockel."); the game's log
   "game.tsv 4516 texts, 0 rejected (shipped form)", `DW4_L10N_MISSES` empty.
   The first English run showed line 0's description for one frame after the
-  list opened again: fixed in `3075fd4b`; the second run had the right line
+  list opened again: fixed in `1f36689c`; the second run had the right line
   at once.
 
 ### 5.3 Not done in this stage
@@ -552,14 +552,14 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
 
 ## 6. Stage 6: the full checks
 
-On `c9b96adb` (the checks) and `4ead8408` (the scenario PL1, the package and
+On `91646821` (the checks) and `91646821` (the scenario PL1, the package and
 the APK). Behind the load gate, idle priority, hidden and muted, one game at a
 time (two for the LAN and online loopbacks); det.sh's two runs one after the
 other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
 `pl6p`, `walk/walks6.sh`, `lan.sh`, `online.sh`, `on6.sh`, `pkg.ps1`,
 `apk.sh`).
 
-### 6.1 The change (`4ead8408`)
+### 6.1 The change (`91646821`)
 
 - **Online scenario PL1** (`tools/online_test/scenarios/PL1`, run.py with
   real hidden `DW4_ONLINE_DEV` clients): a and b (the r25c card k5, Veemon:
@@ -574,7 +574,7 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
 
 ### 6.2 Checks
 
-- **Builds** (`c9b96adb`): `rel` (game md5 `f8cfc3cc`, stage 5's: the notes
+- **Builds** (`91646821`): `rel` (game md5 `f8cfc3cc`, stage 5's: the notes
   commit changed no source) and `dev`, no errors, no warnings.
 - **ctest** (`dev`, one test at a time): 87 of 87.
 - **Python tests**: `unittest discover tests` 43 tests, `cli_tests.py` 8,
@@ -593,7 +593,7 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
   quick equip 565 (English) and 669 (the committed German catalog, misses
   file empty, "4516 texts, 0 rejected"): 0 differing lines each. The
   Digi-Lab walk: fingerprints 75 lines md5 `b89c75d4` and texts 316 lines md5
-  `c65519db`, the baseline's (`c26a1f2c`) values, 0 differing text lines.
+  `c65519db`, the baseline's (`d30249d6`) values, 0 differing text lines.
 - **LAN loopback** (`lan.sh`, two hidden `rel` games, the host's player 1
   plays the script, the guest as player 2):
   - the Weapon Slot walk (equip into socket 3, the swap 1 <-> 3 mid-stage,
@@ -616,12 +616,12 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
   swap (b: unchanged since revision 1). b's picture (looked at and deleted):
   a's Veemon with the short blade beside b's Veemon with the Slash Sword.
 - **The package dry run** (`package_windows.ps1 -Version 0.2.3 -NoPins`,
-  `4ead8408`): the zip with its 16 files and the content rules passed;
+  `91646821`): the zip with its 16 files and the content rules passed;
   `lang/de/game.tsv` is the committed file byte for byte (with stage 5's row),
   `docs/PLAYER_GUIDE.md` the committed guide, `DW4_PC.exe` holds the hint's
   bytes and the notice's title.
 - **The debug APK** (arm64-v8a, Gradle offline in DW4_PC's own Gradle user
-  home, 4 native jobs, one worker, the online override off; `4ead8408`):
+  home, 4 native jobs, one worker, the online override off; `91646821`):
   built (26,529,328 bytes); its `assets/lang/de/game.tsv` is the committed
   file byte for byte, `libmain.so` holds the hint's bytes and the notice's
   title; the compiler's warnings are the old ones (none in a line of this
@@ -689,9 +689,9 @@ With a debug APK of this branch or the release candidate:
 
 ## 7. The review's findings
 
-The review of `1c20e268` named four findings, all minor and all in the
+The review of `63356787` named four findings, all minor and all in the
 documents; each was checked against the code first and all four were right.
-The fix is `f0563e0a`; no game or server code changed, only two tests.
+The fix is `ce018665`; no game or server code changed, only two tests.
 
 ### 7.1 The findings and their fixes
 

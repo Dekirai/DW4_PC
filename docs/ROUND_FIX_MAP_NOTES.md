@@ -1,6 +1,6 @@
 # Round fix-map (the dungeon floor map's own marker): notes
 
-Branch `fix-dungeon-minimap` from main c6360575 (release 0.2.4: game 0.49.0, online protocol 53, LAN 45). The owner's
+Branch `fix-dungeon-minimap` from main e1368e1a (release 0.2.4: game 0.49.0, online protocol 53, LAN 45). The owner's
 report: in dungeons the minimap seems to work no more, you no longer see where you are yourself (seen online in an
 instance, on 0.2.3 or earlier). The round changed no version or protocol constant; release 0.2.5 merges it as one
 commit and raises the protocols (online 54, LAN 46, docs/ROUND_INT_025_NOTES.md), so the commits below are the
@@ -10,13 +10,13 @@ round's own steps.
 
 | Commit | What |
 | --- | --- |
-| 87e28de0 | trace only: DW4_TRACE_MAP logs every generated floor map and map cursor (sequence, place, whether its action shows it, whether this machine's picture keeps it, the cursor's player) |
-| 5cca781a | the ctest `floor_map` (offline and in a member's own map recorder scene), the online scenario MAP1, the trace's "fits" (a cursor at its player's place on its map); the build of this commit is the "before" build of every comparison below |
-| 4e24cf5a | the fix (section 3); the ctest's offline part with COUNTER 2 = 101 |
-| d1e85d0b | the online scenario MAP2 (one member alone), SEAMLESS.md 5.3 (the floor map's cursors) and idea 12, these notes |
-| 6857538e | the review's fixes (section 8): a joiner's cursor, a leaver's own map removed, each picture centred on its member; the ctest's close, rejoin, leave and joiner parts, the online scenario MAP3 |
-| 76ae7016 | section 8, the corrections in sections 3 and 7, SEAMLESS.md 5.3 |
-| d2f75cfd | the second review's fixes (section 9): the picture's offset taken from the own cursor, the ctest's picture check |
+| 458dd953 | trace only: DW4_TRACE_MAP logs every generated floor map and map cursor (sequence, place, whether its action shows it, whether this machine's picture keeps it, the cursor's player) |
+| e9057782 | the ctest `floor_map` (offline and in a member's own map recorder scene), the online scenario MAP1, the trace's "fits" (a cursor at its player's place on its map); the build of this commit is the "before" build of every comparison below |
+| 56437051 | the fix (section 3); the ctest's offline part with COUNTER 2 = 101 |
+| bda1fef9 | the online scenario MAP2 (one member alone), SEAMLESS.md 5.3 (the floor map's cursors) and idea 12, these notes |
+| 3292107e | the review's fixes (section 8): a joiner's cursor, a leaver's own map removed, each picture centred on its member; the ctest's close, rejoin, leave and joiner parts, the online scenario MAP3 |
+| ea3f8bbb | section 8, the corrections in sections 3 and 7, SEAMLESS.md 5.3 |
+| e841a798 | the second review's fixes (section 9): the picture's offset taken from the own cursor, the ctest's picture check |
 
 ## 2. The reproduction
 
@@ -35,7 +35,7 @@ offline with two players; `solo` one member with the online rules (`DW4_ONLINE=1
 from slot 0's / slot 1's machine (`DW4_ONLINE=3`, `DW4_CAM_LOCAL`). With the online rules but no recorder read the
 map is the instance's (start.lua's), the same on every machine. Frame 1440:
 
-| Case | Before (5cca781a) | After (4e24cf5a) |
+| Case | Before (e9057782) | After (56437051) |
 | --- | --- | --- |
 | off | map at (0, 0, 0); cursors #0 and #1 in SQ_WAIT, drawn 0, at their rest places (0, 0) and (15, 0) | map at (297.13, 0, -367.41) = -(players' centre); #0 SQ_OPEN10 at (-2.87, -43.38), #1 SQ_OPEN11 at (2.87, 43.38), drawn 1, fits 1 |
 | solo | map at (0, 0, 0); #0 SQ_WAIT, drawn 0 | map at (300, 0, -324.03); #0 SQ_OPEN10 at (0, 0): the own marker in the map's middle |
@@ -62,13 +62,13 @@ every client:
   there and reads it while a stays near.
 - **MAP2** (solo): a alone in its dng101b1 instance reads the recorder and walks on with the map open.
 
-Before (the build of 5cca781a): both fail as they should. MAP1: on a's machine its own copies `j_map101b1@0` (drawn)
+Before (the build of e9057782): both fail as they should. MAP1: on a's machine its own copies `j_map101b1@0` (drawn)
 and `j_mapcur@0` #0 / #1 are generated as the trace shows, but `[18540] map 18540 j_mapcur@0#0 seq SQ_WAIT at (0.00,
 0.00, 0.00) drawn 0 here 1 view 0 player (-179.99, -116.13) fits 0`, the same on b's machine for b's own copies
 (`j_mapcur@1#1 ... SQ_WAIT ... drawn 0 here 1 view 1`); the two machines agree (16920 ticks equal, 0 differing
 fingerprints): the bug is the same on host and guest. MAP2: `j_mapcur@0#0 seq SQ_WAIT ... drawn 0` alone as well.
 
-After (4e24cf5a): **MAP1 and MAP2 passed.** MAP1: on a's machine `[19140] map 19140 j_mapcur@0#0 seq SQ_OPEN00 at
+After (56437051): **MAP1 and MAP2 passed.** MAP1: on a's machine `[19140] map 19140 j_mapcur@0#0 seq SQ_OPEN00 at
 (78.30, 0.00, -235.54) drawn 1 here 1 view 0 player (-180.17, -116.59) fits 1` and `j_mapcur@0#1 ... SQ_OPEN01 at
 (-78.30, 0.00, 235.54) ... player (-336.77, 354.49) fits 1` (a at the recorder, b near the entrance, about 500 apart:
 the map centred between them, both markers on it, blinking SQ_OPEN0n / SQ_OPEN1n); b's machine runs a's copies too
@@ -136,7 +136,7 @@ move 2` and `dng101b1 floor map online (slot 0 reads the recorder from frame 100
 
 ## 5. Checks
 
-- **Builds** (4e24cf5a): `rel` (Release, DEV off, game md5 `677d26ee`) and `dev` (DEV on, tests, game md5 `d5343b1a`),
+- **Builds** (56437051): `rel` (Release, DEV off, game md5 `677d26ee`) and `dev` (DEV on, tests, game md5 `d5343b1a`),
   no errors; no new warning in a changed file (model_ctrl.cpp's C4996 getenv warnings as before, assets.cpp's C4457
   and session_go.cpp's C4244 as before).
 - **ctest** (`dev`): 74 of 74; `online` 40301 checks with the floor map lines of section 4.
@@ -160,7 +160,7 @@ move 2` and `dng101b1 floor map online (slot 0 reads the recorder from frame 100
 **Since: never in the port.** No release had the two class updates: v0.2.0, v0.2.1, v0.2.3 and v0.2.4 all run
 the 8030CD18 update for players and enemies only (no 803B3A18 / 803B3EE8 anywhere in their sources; KIND_MAPBASE and
 KIND_MAPCURSOR appear only in the update rank table, which schedules the two classes with nothing to do), and no commit of the history ever ported them (the translated tables that named the
-cursor sequences, removed in b548486d, were never part of the runtime). So the marker was missing offline, on LAN and
+cursor sequences, removed in dac5976d, were never part of the runtime). So the marker was missing offline, on LAN and
 online alike, and the map never scrolled; round 63's own copies (the map recorder's map as the reader's own) changed
 who sees the map, not the cursors. "No longer" is the original game (on the console or an emulator), where the map
 scrolls under its frame and the blinking markers show every player.
@@ -199,7 +199,7 @@ and two extra states taken with the map open, offline and with two members, iden
 
 ## 8. The review's findings and their fixes
 
-The review of this round named four findings. Their fixes are commit 6857538e (an interrupted first attempt was
+The review of this round named four findings. Their fixes are commit 3292107e (an interrupted first attempt was
 finished and checked here). No version or protocol constant is changed.
 
 **Finding 1: a member who joins mid-floor gets no cursor (confirmed).** Only two scripts generate cursors: start.lua
@@ -280,7 +280,7 @@ shows in the middle of the frame.
 
 ### 8.1 Checks
 
-All checks ran on 6857538e, hidden and muted.
+All checks ran on 3292107e, hidden and muted.
 
 - **Builds**: no errors, and no new warning in a changed file.
   - `rel`: Release, DEV off, game md5 `da694b06`.
@@ -352,7 +352,7 @@ No new field enters any format: the snapshot version stays 44, the tick layout 3
 
 ## 9. The second review's findings and their fixes
 
-The second review named two findings in the code and its test; both are confirmed. The fixes are commit d2f75cfd. No
+The second review named two findings in the code and its test; both are confirmed. The fixes are commit e841a798. No
 version or protocol constant is changed, and nothing the simulation reads changes.
 
 **Finding 1: the own marker one step behind the frame's middle (confirmed).** The two map classes update at the ranks
@@ -390,7 +390,7 @@ for. The check runs in two places:
 
 ### 9.1 Checks
 
-All on d2f75cfd, hidden and muted.
+All on e841a798, hidden and muted.
 
 - **Build** `dev` (DEV on, with tests): no errors, no new warning in a changed file (model_ctrl.cpp's C4996 getenv
   warnings, assets.cpp's C4457 and the C4244 in session_go.cpp as before); game md5 `b54ee58c`.
@@ -413,7 +413,7 @@ All on d2f75cfd, hidden and muted.
   player (-300.00, 438.00) fits 1 shown (-120.03, 422.09)`. In MAP3 run.py warned of two pauses of both clients (up to
   19 s); no check failed.
 - **Not rerun**, because the change cannot reach them: LAN (shared camera, no offset), the save state suite and the
-  bit-identical runs (presentation only, no state), OWS1 and PL1 (no floor map). det.sh was not rerun on d2f75cfd
+  bit-identical runs (presentation only, no state), OWS1 and PL1 (no floor map). det.sh was not rerun on e841a798
   alone; the release candidate's runs cover it (docs/ROUND_INT_025_NOTES.md).
 
 ### 9.2 Left

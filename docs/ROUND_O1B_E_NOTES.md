@@ -1,6 +1,6 @@
 # Round O1b lane E (content): notes
 
-Branch `feat-o1b-content` from main d0e005b0, worktree `DW4_PC-wt/o1b-content`. Design: SURVIVAL.md 15.2
+Branch `feat-o1b-content` from main f09da4c8, worktree `DW4_PC-wt/o1b-content`. Design: SURVIVAL.md 15.2
 (lane E), 4.4, 5, 6.4-6.5, 7, 14; OVERFLOW_DIRECTOR.md 10.7, 11.5, 11.6. Merge order of the round: E, D, F.
 The lane contract (outside the repo): `DW4_PC-wt/o1b-contract.md`, entries "E content".
 
@@ -65,10 +65,10 @@ the summary lines `end`, `run_seconds`, `level`, `highest_hit_share`, `first_lev
 
 | Check | Build | Result |
 | --- | --- | --- |
-| det.sh `o1b_content_1` | dff074d3 (e8) | 4004f056 / 396cb219 in both runs |
-| r25c `o1b_content_r25c` (`segments.sh r25c 4`) | a1ac5dd (e10) | 10 / 10 segments, 1,748,011 frames, every save "same story" (wall 340 s) |
-| ctest (full) | 90c0090 | 58 / 58 |
-| ctest `-R overflow` | f5d6f07 (the shipped state) | 12 / 12 (overflow_guardians, overflow_gear new; overflow_balance with the four Rookies) |
+| det.sh `o1b_content_1` | f25514eb (e8) | 4004f056 / 396cb219 in both runs |
+| r25c `o1b_content_r25c` (`segments.sh r25c 4`) | b35ed2b (e10) | 10 / 10 segments, 1,748,011 frames, every save "same story" (wall 340 s) |
+| ctest (full) | e61ad19 | 58 / 58 |
+| ctest `-R overflow` | d61911c (the shipped state) | 12 / 12 (overflow_guardians, overflow_gear new; overflow_balance with the four Rookies) |
 
 The only change outside a run engine is `Engine::route_donor`'s new defaulted parameter `scripts_only`
 (false everywhere but in `load_overflow_donors`): the story's randomizer takes the same path as before.
@@ -82,7 +82,7 @@ except the F1 dev start's form list (`draw_dev_start`) and the driver's request 
 
 | Build | What changed | Result |
 | --- | --- | --- |
-| k1 (5b3fa03) | Guardians at factor 1, no gear | Mammothmon's swings (36-42 % of MaxHP) and the full reactions ended most runs at 5:05-6:10; LordKnightmon hit up to 427 % with a special |
+| k1 (e6b8792) | Guardians at factor 1, no gear | Mammothmon's swings (36-42 % of MaxHP) and the full reactions ended most runs at 5:05-6:10; LordKnightmon hit up to 427 % with a special |
 | k2 (Guardian factors, 30 % clamp, no gear) | Mammothmon x 0.4 | Guilmon still fell to Mammothmon at 5:11-5:39 (3 of 3); TonosamaGekomon (75,878 HP at 15:00) and LordKnightmon (203,930) never fell |
 | k3 (e5: gear, Mammothmon x 0.25, Guardian HP x (1 + 0.10 a minute)) | seeds 1-5 | every run reached the finale; 17 of 20 cleared (LordKnightmon in 96-198 s): Agumon median 21:43 (5/5 clear), Veemon 22:41 (2/5), Guilmon 21:37 (5/5), Dorumon 23:37 (5/5); every run awakened its signature |
 | m1 (e8: LordKnightmon x 14) | human Agumon seeds 1-8 | median 23:26, 5 of 8 cleared: a newcomer outlasted the 14-18 minute target by six minutes |
@@ -95,12 +95,12 @@ Freeze / Bind pulses) halved the damage a run takes: the human bot took 0.44-0.6
 newcomer who walks into the crowd pays for it, a kiting player does not (v3: human 16:38, kite 23:08, +6.5
 minutes).
 
-**The answer tried first (a1fe8f6, "S"):** contact 0.7 / 1.1 / 2.4 / 3.6 / 3.8 at 0:00-20:00, the damage growth
+**The answer tried first (b0fb496, "S"):** contact 0.7 / 1.1 / 2.4 / 3.6 / 3.8 at 0:00-20:00, the damage growth
 0.12 a minute from 12:00, Rare x 0.055, Megadramon x 0.041, `overflow_balance` with the Brave Core by level.
 Its final measurement (section 7) ended the human runs of Veemon, Guilmon and Dorumon at 9-12 minutes while
-Agumon's lasted 22 minutes: reverted (99057dc).
+Agumon's lasted 22 minutes: reverted (4d9a4eb).
 
-**The shipped state (99057dc, f5d6f07):** O1a's damage numbers (contact 0.7 / 1.0 / 1.3 / 2.2 / 2.4, growth
+**The shipped state (4d9a4eb, d61911c):** O1a's damage numbers (contact 0.7 / 1.0 / 1.3 / 2.2 / 2.4, growth
 0.13 / 0.09, the O1a family factors, the gear-free balance test), Bomb x 0.5 on all its ranks (its burning
 area strikes a whole group, as Impact's rings do: Agumon's lead came from it), Mammothmon x 0.15 (1.2-1.6
 MaxHP of kite Guilmon's phase 2 at x 0.25), LordKnightmon x 14 HP (x 8: 17 of 20 kite runs cleared, its fall
@@ -128,18 +128,18 @@ after 96-198 s), A(t) halved for two minutes while a Guardian lives.
 
 ## 7. The final measurements (build/f/runs_f1, headless, nice 10, four at a time)
 
-Before: main d0e005b0 (OVERFLOW_DIRECTOR.md 11.3 / 11.6: Agumon and Veemon only, no Guardians, no gear, O1a's
-five techniques, the run's end at 25:00). "S": a1fe8f6 (the late contact of section 5); "V": S with contact 1.8
-at 10:00 and Bomb x 0.5 (keys); "F": an approximation of 99057dc (O1a's damage numbers, Bomb x 0.5) measured
+Before: main f09da4c8 (OVERFLOW_DIRECTOR.md 11.3 / 11.6: Agumon and Veemon only, no Guardians, no gear, O1a's
+five techniques, the run's end at 25:00). "S": b0fb496 (the late contact of section 5); "V": S with contact 1.8
+at 10:00 and Bomb x 0.5 (keys); "F": an approximation of 4d9a4eb (O1a's damage numbers, Bomb x 0.5) measured
 with the e11 binary and keys meant to give F's values, with Mammothmon x 0.25 instead of the shipped 0.15
-(only Guilmon seeds 3-4 ran on f5d6f07); the two gameplay commits after 18:00 (panel gap, Drain cap) are not
+(only Guilmon seeds 3-4 ran on d61911c); the two gameplay commits after 18:00 (panel gap, Drain cap) are not
 measured. F is NOT a measurement of the shipped binary (review 06.11, section 11). A clear counts at its time; seeds 1-n unless noted.
 
-| Bot, form | Before (main) | S (a1fe8f6) | V | F (e11 + keys, an approximation; not the head binary) |
+| Bot, form | Before (main) | S (b0fb496) | V | F (e11 + keys, an approximation; not the head binary) |
 | --- | --- | --- | --- | --- |
 | human Agumon | 16:33 (1-20), 1 of 40 before 10:00 | 22:06 (12 seeds, 20:26-23:51), 4 clear, 0 before 10:00 | 19:32 (3) | 22:13 (4, 20:36-22:35), 1 clear |
 | human Veemon | 15:09 (1-20) | 10:59 (6, 9:43-18:07), 1 before 10:00 | 11:44 (4) | 15:41 (4, 12:09-24:15) |
-| human Guilmon | - | 8:39 (3, 5:51-10:50) | | 13:41 (2, 6:04-21:18); with Mammothmon x 0.15 (f5d6f07, seeds 3-4): 17:53 (12:35-23:12) |
+| human Guilmon | - | 8:39 (3, 5:51-10:50) | | 13:41 (2, 6:04-21:18); with Mammothmon x 0.15 (d61911c, seeds 3-4): 17:53 (12:35-23:12) |
 | human Dorumon | - | 11:24 (3, 8:53-13:59) | | 15:08 (2, 9:04-21:11) |
 | kite Agumon | 22:07 (1-20) | 21:57 (6), 3 clear | | 22:21 (2), 2 clear |
 | kite Veemon | 19:52 (201-220) | 15:22 (201-206, 11:56-19:09) | | |
@@ -188,18 +188,18 @@ HP for Guilmon's Fang Thrust (one big target), then the kite bot's clear rate ag
 
 ## 10. After 18:00 (06.11, second agent): two gear points, no long runs
 
-- **Panel gap for every SQ_TECUP** (44754d47): `OverflowRules::show_panel(engine, slot, digimon)` is the one
+- **Panel gap for every SQ_TECUP** (eed1a75c): `OverflowRules::show_panel(engine, slot, digimon)` is the one
   place that posts i_getitempnl01 SQ_TECUP in a run; the skill ups (`skill_up`), the train offers
   (`OverflowDirector::take`) and the chips' ¶ Data power-ups (`power_up_chips`) all go through it, so a chip
   step inside the 30-step gap shows no second panel (`tally.panels_skipped`). The chip's notice line stays.
-- **The Drain Ram's run cap** (f964f0fb, SURVIVAL.md 4.8): `OverflowRules::drain(engine, slot, heal)` gives
+- **The Drain Ram's run cap** (c1b49b1d, SURVIVAL.md 4.8): `OverflowRules::drain(engine, slot, heal)` gives
   HPDRAIN's heal of a weapon hit only up to `damage.drain_cap` (0.02) of the slot's MaxHP per second
   (engine frame / 60; `tally.drain_given` / `drain_capped`). The hook in `lua_host.cpp` BLTgetDamageValue runs
   only with `overflow_run_`; the story's HPDRAIN is unchanged (the same `change_hp` call).
 - Tests: `overflow_gear` checks both (15 checks: a second panel in the same frame is left out, the tally counts
   both; HPDRAIN 1 + (3 x cap) + 5 in one second gives 1, cap - 1, 0; a new second gives the cap again).
-- Checks on f964f0fb: build ok, `ctest -R overflow` 12/12, det.sh (`o1b_content_e2`) 4004f056 / 396cb219 in
-  both runs; the full ctest 58/58 (e0ea58c3). r25c was not run again (no long runs after 18:00): the only
+- Checks on c1b49b1d: build ok, `ctest -R overflow` 12/12, det.sh (`o1b_content_e2`) 4004f056 / 396cb219 in
+  both runs; the full ctest 58/58 (a6dac511). r25c was not run again (no long runs after 18:00): the only
   story-side line is the `overflow_run_` branch in BLTgetDamageValue, and det.sh is equal.
 - Still open from section 8: the 20-seed measurements, the form balance (human Agumon 22:13 > 14-18 min),
   Guilmon's Fang Thrust pierce / reach and Crescent Draw's aim, traits (O3), the Guardians' camera shake and
@@ -284,13 +284,13 @@ for key in sorted(runs):
 
 ## 11. Review 06.11 18:20: the honest state (no long runs possible, PC shuts down 18:30)
 
-The reviewer's own head runs (copy of `build/det/dw4_game_e2.exe` = f964f0fb, headless): human Agumon seeds
+The reviewer's own head runs (copy of `build/det/dw4_game_e2.exe` = c1b49b1d, headless): human Agumon seeds
 101-104: 21:39 clear, 20:53, 21:31, 23:57 clear (median ~21:35, none before 10:00, 0 Lua errors; taken_by
 e_mummy 1.07 / 0.75 / 1.13 / 0.62 MaxHP, e_mecha2 0.72 / 0.99). Kite Veemon seeds 201-204: 22:38, 15:20,
 21:23, 21:18 (median ~21:20); e_torta phase 3 1.04 / 1.78 / 1.61 / 1.13 MaxHP, phase 4 1.72 / 1.96; Diaboromon
 2.34 MaxHP (201, left at 20:00 with 8511 / 27647 HP), Anomalocarimon 1.67 (202).
 
-**SURVIVAL.md 14.2, target by target (head = f964f0fb; "F" = the section 7 approximation):**
+**SURVIVAL.md 14.2, target by target (head = c1b49b1d; "F" = the section 7 approximation):**
 
 | Target | Agumon | Veemon | Guilmon | Dorumon |
 | --- | --- | --- | --- | --- |
@@ -330,11 +330,11 @@ clear banner from `d.cleared` (to check at D's merge).
 
 **Fixed after the review (18:20-18:26, build ok, `ctest -R overflow` 12/12 each; det.sh / r25c / T3-T5 / T8
 not run again: PC shutdown 18:30):**
-- 7eeb1656: the run log's header comes from the config: `loadout ARMOR CHIP` ('-' empty), `meta plug_lab <11
+- 9966ac8d: the run log's header comes from the config: `loadout ARMOR CHIP` ('-' empty), `meta plug_lab <11
   values> gear_open <keys or ->`, `guardians 0|1 guardian_set <3 families or -> elite <families or ->
   guardian_hp X finale_hp Y` (SURVIVAL.md 13); `overflow_gear` checks the three lines. `loadout=,wisdom_chip`
   now keeps the empty armor field (positional parse).
-- 845b9717: a Guardian's hit at `guardian_clamp` no longer counts as 14.2's clamp: own flag
+- 6ff87c94: a Guardian's hit at `guardian_clamp` no longer counts as 14.2's clamp: own flag
   `LastTaken::guardian_clamped`, own tally `guardian_clamps` and summary line `guardian_clamps`;
   `clamps` / `rules_clamps` are the non-Guardian clamp only. Awakening calls `rules_->show_panel` (the SQ_TECUP
   panel of 6.5, inside the panel gap). No ctest covers these two yet.
@@ -344,14 +344,14 @@ not run again: PC shutdown 18:30):**
 `guardian_first`: boss bar, clamp, drops; short `end_steps`: TIME UP / Outcome::time_up; Awakening by a set
 skill; A(t)'s halving; the scripts_only fix; the Drain hook in lua_host), a ctest for `guardian_clamps`, T3 / T4
 / T5 / T8 / T11 (T8 budget is directly affected: Guardians on by default, 25:00 now TIME UP), det.sh and r25c
-on 845b9717, all measurements of the table above, the pictures.
-- det.sh on 845b9717 (`build/det/dw4_game_e3.exe`, name `o1b_content_e3`): 4004f056 / 396cb219 in both runs
+on 6ff87c94, all measurements of the table above, the pictures.
+- det.sh on 6ff87c94 (`build/det/dw4_game_e3.exe`, name `o1b_content_e3`): 4004f056 / 396cb219 in both runs
   (log `build/det/det_e3.log`). r25c not run again (the changes are run-only: the overflow log, the rules'
   Guardian branch, the Awakening branch; no story-side line).
 
 ## 12. The finish (07.11): section 11's open points
 
-Head before: fc9b49d3. Built (commits 127a2017, 6b7225a2, cbcb739d and later):
+Head before: aabf8c4c. Built (commits f4b39e93, 16e8e81e, 33ea41bb and later):
 
 | Part | Where | What |
 | --- | --- | --- |
@@ -369,7 +369,7 @@ scenarios): `build/f/jobs3.sh` (jobs.sh of section 9 with 3 and nice 15), `build
 
 ### 12.1 The Agumon lever: the Art and Bomb do not shorten the human runs, Pwr Up does
 
-Before (`build/f/runs_b1`, binary g1 = 6b7225a2: the content of this section, the balance of fc9b49d3), seeds 1-20:
+Before (`build/f/runs_b1`, binary g1 = 16e8e81e: the content of this section, the balance of aabf8c4c), seeds 1-20:
 human Agumon 22:34 (6:31-23:33), 1 before 10:00, 15 reach 22:00, 8 clear; kite Agumon 23:02 (21:35-23:56), every
 one of the 20 clears. The human bot takes 0.3-0.65 MaxHP a minute from 7:00 (Veemon's 0.65-1.5) and Heal Lt
 covers it; its deaths come at the finale (21-23.5 minutes).
@@ -402,19 +402,19 @@ shots and poison in phase 2, phase 4's families): no lever for 14.2. A longer co
 the buff is off for a while at Petty / Mega (30-36 s plus INT), on for good at Terra / ∞ later.
 
 **Measured and not shipped** (the head keeps Pwr Up every 15 s; the cap off, `buff_steps` 0; the late cooldown
-off, `pwr_up_late_cooldown` 0; both stay as keys): 120 s from 10:00 (a039783e, `runs_gF3`, the full measurement):
+off, `pwr_up_late_cooldown` 0; both stay as keys): 120 s from 10:00 (17a4b5bf, `runs_gF3`, the full measurement):
 human Agumon 21:03 (seeds 1-20) and 20:08 (101-120), 2 of 40 before 10:00, kite 22:05, 4 of 20 clear, but 2 of 20
 kite runs had hits over 35 % of MaxHP (the clamp: 4302-63924 raw against about 3100 MaxHP, e_rare, e_mecha4,
 e_mecha5, e_maridevi in phase 4) and 10 of 20 kite deaths fell within two minutes (14.2: at most 9). Every variant
 that shortens the buff's uptime clamps (the 6-10 s cap in 12 of 13 runs, 60 s from 10:00 in one of 8): the late
 damage curve (contact 2.2 / 2.4, the growth after 12:00) was built on Pwr Up's +960 / +1920 DEF. The human target
-needs that curve redone for every form (Dorumon, without Pwr Up, lasts as long), a new balance round. On the way: 60 s from the start (d401cc11, `runs_gF`) gave human Agumon 20:52 (seeds 1-20) and 20:49 (101-117) but 6 of
-37 runs ended at 5:41-6:37, the first minute of phase 2 (before: 1 of 20); 60 s from 10:00 (1f6bb526, `runs_gF2`)
+needs that curve redone for every form (Dorumon, without Pwr Up, lasts as long), a new balance round. On the way: 60 s from the start (04146efe, `runs_gF`) gave human Agumon 20:52 (seeds 1-20) and 20:49 (101-117) but 6 of
+37 runs ended at 5:41-6:37, the first minute of phase 2 (before: 1 of 20); 60 s from 10:00 (ddf71a7d, `runs_gF2`)
 kept the buff on (Giga to ∞ last 42-54 s plus INT): seeds 1-8 human / kite 21:39 / 23:22, 6 of 8 clear. Seeds 1-8
 (`runs_gF2`): 120 s from 10:00 20:58 (13:38-23:01) / 22:51 (20:34-24:05), 3 of 8 clear, none before 10:00; 90 s from
 5:00 20:11 / 22:23 with one run ended at 6:35.
 
-### 12.2 The head's measurement (c48738d1), 20 seeds a form and bot
+### 12.2 The head's measurement (eba07e3c), 20 seeds a form and bot
 
 `build/f/final` (`final_set.sh`): the runs whose code path the head shares bit for bit, checked by run hashes
 (Agumon g1 = head: 08a6212c26fd2654 / 52e34d6ed1cbaebd for seed 1 human / kite; Dorumon g3 = head: 1c51ef04f0bb35ce /
@@ -470,7 +470,7 @@ from 10:00, LordKnightmon's HP or damage for Agumon's and Guilmon's clears), the
 / 22:54, 14 / 13 at 22:00, no wall); Tortomon is still the largest single source of those runs (1.19 / 1.23 MaxHP per
 phase it is in, phases 3 and 4). The difference lies within the seeds' spread: x 0.085 stays.
 
-### 12.3 Checks on the head (c48738d1, `build/det/dw4_game_fin.exe`; scripts in the ignored `build/t2`)
+### 12.3 Checks on the head (eba07e3c, `build/det/dw4_game_fin.exe`; scripts in the ignored `build/t2`)
 
 | Check | Result |
 | --- | --- |
@@ -480,7 +480,7 @@ phase it is in, phases 3 and 4). The difference lies within the seeds' spread: x
 | T3 (`t35.sh`) | the det script with a run at story frame 3000 (A: Agumon, kite bot, a Guardian after 10 s; A2: Guilmon, circle bot) and without (B): all 20 fingerprint lines equal (4004f056 = det's), the Guardian entered (Mammothmon / Blossomon at run step 600), the runs retired after 1,861 steps |
 | T5 (`t35.sh`) | the card folders equal (the det script saves nothing: empty in all three), the achievement profiles equal (9f14f1fc) |
 | T4 (`t4.sh`) | DW4_STATE_TEST at 2990 / 3400 / 4400 with the run at 3000: "identical after loading" (3010 / 2600 / 1600 frames compared) |
-| T11 (`t11.sh`) | hidden pictures of the movie (1400), the title (2600), dng101b1 (4800, 5900) and the new game's lobby (4800, 5900) with main's client d0e005b0 and the head: all six equal |
+| T11 (`t11.sh`) | hidden pictures of the movie (1400), the title (2600), dng101b1 (4800, 5900) and the new game's lobby (4800, 5900) with main's client f09da4c8 and the head: all six equal |
 | T8 (`t8.sh`, Agumon seed 1, kite, 25:00 with Guardians and the clear; nice 15 beside the full ctest and another workflow's scenarios) | the same run hash headless and drawn (52e34d6ed1cbaebd = the measurement's seed 1); headless step mean 0.90 ms, p95 3.06 ms, max 229.7 ms (budget p95 2 / max 6: MISSED; O1a had 0.57 / 1.96 / 9.7; a single 230 ms step under idle priority); drawn at 2560x1440: step p95 3.24, max 43.5 ms; traverse + draw list p95 0.82 ms (ok), draw items p95 287, max 370 (ok), a pass with its present p95 4.6 ms (ok), max 45 ms |
 | T6 run hash twice | seed 1 kite: 52e34d6ed1cbaebd in `runs_b1`, `runs_gB`, T8 headless and drawn |
 

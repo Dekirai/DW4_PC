@@ -3,14 +3,14 @@
 Release 0.2.2 (the release number follows the server, DW4Online 0.2.2; the game's own version is 0.47.0, versionCode
 470000; online protocol 51, LAN version 44): PC, server and, for the first time, the Android APK for the AYN Thor; the
 German fan translation of the game text comes with the game (in its shipped form, without English text).
-Branch `int-022` from main c67f77d6 (release 0.2.1), worktree `DW4_PC-wt/int022`; not pushed, not tagged, not merged
+Branch `int-022` from main b8787574 (release 0.2.1), worktree `DW4_PC-wt/int022`; not pushed, not tagged, not merged
 into main (the main session does that after the owner's signing run). Checks and logs in `build/i22/` (gitignored;
 "How to run" below).
 
 The owner's decisions this round follows: 0.2.2 ships PC, server and the Android APK (the owner's release key, created
 19.11.2026, kept outside the repository; the real signing run is the owner's); the LAN page and the Data Overflow
 balance (the eased finale and the per-form factors) go into 0.2.2; release numbers follow the server, the game shows
-its own version; stage 1 of "German for everyone" (feat-de-022 at 9a2ec493: the project's own German fan translation
+its own version; stage 1 of "German for everyone" (feat-de-022 at c2ba951a: the project's own German fan translation
 in the shipped form, in the PC zip and the APK) goes into 0.2.2, the branch's later commits (the PAL import) into 0.2.3.
 
 ## The merges
@@ -19,10 +19,10 @@ In this order, `--no-ff`, one merge commit each:
 
 | # | Branch | Head | Merge commit | Conflicts |
 | --- | --- | --- | --- | --- |
-| 1 | `feat-android-det51` (contains main c67f77d6) | cd3244ae | c9821bc4 | none (main is its ancestor) |
-| 2 | `fix-do-balance` (from main a304d6c9) | 4ff536af | 2342d047 | none |
-| 3 | `feat-android-f` (from the older feat-android line, de4ffe93 / fe2dae4d) | a0b4aeaa | 59d1fc8c | 5 files (below) |
-| 4 | `feat-de-022` at 9a2ec493 only (from f260cea0, 25.11) | 9a2ec493 | 815d1e72 | none (below, "The merge of feat-de-022") |
+| 1 | `feat-android-det51` (contains main b8787574) | 5a773063 | b9e8710f | none (main is its ancestor) |
+| 2 | `fix-do-balance` (from main 04816add) | 3123bd46 | f7fac2e9 | none |
+| 3 | `feat-android-f` (from the older feat-android line, 0378ceca / c7046108) | 1178472e | a2d91fff | 5 files (below) |
+| 4 | `feat-de-022` at c2ba951a only (from 7b4fde6a, 25.11) | c2ba951a | 5aaa8cec | none (below, "The merge of feat-de-022") |
 
 **Merge 2** (`fix-do-balance`): git merged `CMakeLists.txt` (the director tests' source list), `docs/PLAYER_GUIDE.md`
 and `src/engine/lua_host.cpp` (the late soft defence in `BLPisHitCheck` / the damage call) on its own; checked by
@@ -34,7 +34,7 @@ and docs/ANDROID.md already lists it as "Not on the MSL path": a run is not bit-
 Android, nothing more. Left as it was (below, "Left").
 
 **Merge 3** (`feat-android-f`): its 39 commits carry the feat-android line's merges of cdet and cux (already in main
-through det51 and a304d6c9) and phase F (`scripts/release.ps1`, `scripts/release.sh`, `docs/RELEASE.md`,
+through det51 and 04816add) and phase F (`scripts/release.ps1`, `scripts/release.sh`, `docs/RELEASE.md`,
 `android/release_certificate.txt` with the owner's certificate `11909cb4...395e`, unchanged, `DW4_PC_COMMIT` in
 CMake and `game_main.cpp`'s start-up line). The conflicts:
 
@@ -53,7 +53,7 @@ protocol <n>` with `kOnlineProtocol`, 51), `docs/RELEASE.md`, `scripts/release.p
 
 ## The reconciliation
 
-**One release path** (d0c10de2): `scripts/release.ps1` makes the 0.2.2 release from this tree.
+**One release path** (8d843048): `scripts/release.ps1` makes the 0.2.2 release from this tree.
 
 - The release number follows the server's (0.2.2): `dist/release/0.2.2/`, `DW4_PC-0.2.2-windows-x64.zip`,
   `DW4_PC-0.2.2-android-arm64.apk`, `CHANGELOG_0.2.2.txt`, `build/Release-0.2.2/`. The game's version (0.47.0,
@@ -75,7 +75,7 @@ protocol <n>` with `kOnlineProtocol`, 51), `docs/RELEASE.md`, `scripts/release.p
   created, the migration from a debug APK, the parameters); `docs/DEVELOPMENT.md` "Release packages" names
   release.ps1; `docs/changelog/0.2.2.txt` is a draft of the release notes (a real run needs the file).
 
-**Docs truth** (4dabb1a3): README (Windows and Android since 0.2.2; the APK's download, install, update and the
+**Docs truth** (ba366618): README (Windows and Android since 0.2.2; the APK's download, install, update and the
 one-time change from a test build), PLAYER_GUIDE (an Android paragraph; the LAN note), ANDROID.md (the status, the
 version, the Gradle properties, "Release signing and the players" instead of "no APK goes to players", f's sections as
 history plus release 0.2.2's changes), SEAMLESS.md (the determinism
@@ -89,13 +89,13 @@ cloud backup or `adb push` into folders the app made (a release APK has no `run-
 Machine shared with the user's games: one job at a time, the load gate `gate2.ps1` (processor time under 40 % twice,
 6 GB free) before each heavy stage, builds at idle priority with 4 jobs, no window, no sound.
 
-- **Builds** (Release, Ninja, `-j4`, idle; the main checkout's FetchContent sources; code of 59d1fc8c, the later
+- **Builds** (Release, Ninja, `-j4`, idle; the main checkout's FetchContent sources; code of a2d91fff, the later
   commits change scripts and docs only): `rel` (the release game: `DW4_ONLINE_DEV` OFF, no tests; `bld_rel_1.log`)
   and `dev` (`DW4_ONLINE_DEV` ON with tests; `bld_dev_1.log`). No error.
 - **ctest** in `dev`: 86 of 86 passed (`ctest_dev_1.log`; fix-do-balance's `overflow_*` tests included).
 - **det.sh** (the main checkout's) twice on a copy of `rel` (md5 d72fb3b7): all four runs 4004f056 / audio 396cb219,
   20 fingerprint lines each (`det.log`); the run folders removed afterwards.
-- **release.ps1 -DryRun -PreviousProtocol 50** at 4dabb1a3 (`dryrun.log`): every check passed: release 0.2.2, game
+- **release.ps1 -DryRun -PreviousProtocol 50** at ba366618 (`dryrun.log`): every check passed: release 0.2.2, game
   0.47.0 / 470000, online 51 / LAN 44, protocol changed 50 -> 51, the APK name, the expected certificate
   `11909cb4...395e`, the emulator `dw4cux33` as `emulator-5580`, the changelog. The key file was only looked for (no
   password, never opened).
@@ -118,7 +118,7 @@ no `-TestSign` run of the pipeline, no `package_windows.ps1` build of this tree,
 scenario, no save state suite, no Data Overflow bot runs (fix-do-balance's own checks stand: its notes 4.5 / 4.6). The
 check pass below ran them.
 
-## The release check pass (20.11.2026, on f260cea0)
+## The release check pass (20.11.2026, on 7b4fde6a)
 
 The checks of the merged head before the owner's signing run, on this worktree (scripts and logs in `build/i22/`,
 "How to run"). The machine was shared with other work all afternoon: the load gate (`gate2.ps1`, processor time
@@ -128,7 +128,7 @@ gate held the remaining steps back (below). Every check that ran passed at its f
 needed a fix, so this section is the only change.
 
 **Builds** (`builds.sh`, BLD_N=2): `rel` (the release game, md5 09199825) and `dev` (`DW4_ONLINE_DEV` with the tests,
-da6f835e) of f260cea0. No error.
+da6f835e) of 7b4fde6a. No error.
 
 **The PC**:
 
@@ -139,7 +139,7 @@ da6f835e) of f260cea0. No error.
   committed `lang/de`): 0 failed expects in all eight at the first run.
 - The PC's F1 pictures (`f1cmp.sh`: CONSOLE_MENU.md's P0 set plus the Online tab's LAN section, 22 pictures at 100 %
   1280x960 with Xbox prompts and 231 % 1920x1080 with the Thor's, frame 240, both exes as `dw4_game.exe` in one
-  folder): det51's `build/i51` release build of f6823b17 (78d8e100, the code of det51's head cd3244ae) against `rel`:
+  folder): det51's `build/i51` release build of 51e0612b (78d8e100, the code of det51's head 5a773063) against `rel`:
   22 of 22 bytewise identical. The merges of fix-do-balance and feat-android-f change nothing the F1 menu draws.
 - Scenarios (`scen.sh`: run.py under `python -I`, `--parallel 1`, `DW4_TEST_IDLE`; a test server of their own on
   loopback, LAN port 61045; the client a copy of `dev`), all passed at the first run, no repeat:
@@ -154,8 +154,8 @@ da6f835e) of f260cea0. No error.
   - W4 (`W4 W4b W4bx W4d W4e W4f W4g W4h W4i`, 17:37-18:07): 9 of 9. W10 (`W10b W10c W10d W10s`, 19:21-19:44): 4 of
     4. The join set (`W2 W11 S11a S11b JR JS W5 W5s`, 19:48-20:20): 8 of 8.
   - W7 (`W7 W7b W7c W7d W7e W7f W7g`): not run on 20.11 (its gate gave up three times, 18:07-19:08, while the machine
-    was busy; the weekly usage limit stopped the pass afterwards). Run on 25.11 on the same builds (code of f260cea0,
-    the head ece8bddd changed these notes only; the gate open after 61 s; 14:41-15:15): 7 of 7 at the first run, no
+    was busy; the weekly usage limit stopped the pass afterwards). Run on 25.11 on the same builds (code of 7b4fde6a,
+    the head a3830413 changed these notes only; the gate open after 61 s; 14:41-15:15): 7 of 7 at the first run, no
     repeat; no fingerprint tick reported by two clients differs.
 
 **The release pipeline, end to end** (`s4.sh release`: `scripts\release.ps1 -TestSign -TestAbis arm64-v8a,x86_64
@@ -175,7 +175,7 @@ release.ps1's own lookup, read only; the release key was never looked at, `-Test
   `libmain.so`.
 - det gates: the packaged `DW4_PC.exe` twice (four runs) and `dw4_det` x86_64 on the emulator dw4cux33 (started
   headless and stopped by the run, port 5580): 4004f056 / 396cb219 in every run; data_hash 1c693d45198dd6c1, version
-  0.47.0, commit f260cea0, protocol 51, math self-test passed in every run.
+  0.47.0, commit 7b4fde6a, protocol 51, math self-test passed in every run.
 - Output `dist/release/0.2.2-TEST/`: the zip, its .sha256, `DW4_PC-0.2.2-android-arm64-x86_64-TESTSIGNED.apk`,
   `CHANGELOG_0.2.2.txt` (the draft with the TEST header and the files footer), `manifest.json`
   (`dw4pc-release/2`, version 0.2.2, game_version 0.47.0) and `SHA256SUMS.txt`. The working tree stayed clean.
@@ -183,7 +183,7 @@ release.ps1's own lookup, read only; the release key was never looked at, `-Test
 
 **The emulator smoke** (`emu_smoke.sh`: dw4cux33 headless `-read-only`, port 5594): the TEST APK installed over the
 image's 0.46.0 debug build (460000 -> 470000, the debug key's signature fits), a player's start (the APK is not
-debuggable: no dw4args): "DW4_PC 0.47.0, commit f260cea0..., online protocol 51", "math self-test: passed", the
+debuggable: no dw4args): "DW4_PC 0.47.0, commit 7b4fde6a..., online protocol 51", "math self-test: passed", the
 title (stagis08, stagis09), Back opens the console F1 (Saves page) and closes it; no fatal line. Nothing kept (the
 image is read only).
 
@@ -216,13 +216,13 @@ idle priority; the summaries read by `do/eval.py`):
 - E2, the same run twice: human Guilmon seed 141 (p0) 96d71cc7ec30eed9 both, 905 Sim Bits (4.5's hash); H7 Dorumon
   seed 101 (all seven stats full) 31cf8645fea66200 both, TIME UP with LordKnightmon 4 % left, 1,718 Sim Bits. Equal
   twice, but not 4.5's b8932caf76e2ac2d (TIME UP, 9 % left).
-- **Why**: fix-do-balance's own release build of d2b05ad1 (its `build/do/rel`, the code of its head 4ff536af,
+- **Why**: fix-do-balance's own release build of 385d92c6 (its `build/do/rel`, the code of its head 3123bd46,
   copied) gives b8932caf76e2ac2d for that run, and its Data Overflow code is the same in the merge (`git diff
-  4ff536af HEAD` over `src/engine/overflow`, the overflow files of `src/game` and `include`, `combat.cpp`: empty;
+  3123bd46 HEAD` over `src/engine/overflow`, the overflow files of `src/game` and `include`, `combat.cpp`: empty;
   `lua_host.cpp`: det51's lines only). The run changed with det51's engine: the simulation's math through
   `dw4::sim` (MSL; `lua_host.cpp`'s number conversions by `sim::to_i32`) instead of the host libm, whose results
   differ in the last bit for some arguments (ANDROID.md "Determinism across platforms": thousands of 100,000 per
-  routine). fix-do-balance branched from main a304d6c9, before det51, so its measured runs ran on the host libm; a
+  routine). fix-do-balance branched from main 04816add, before det51, so its measured runs ran on the host libm; a
   run whose doubles reach such an argument takes another course on the merged build. The same check on 4.6's default
   runs (H0L seed 141 on this build): Dorumon a1b85543f109f58c and Veemon 82c95e2a48a41cb2 (4.6's), Guilmon
   2956cffb8760af96 (defeated at 21:50, 1,536 Sim Bits; 4.6: 7fa48ddcebc545ed, cleared at 22:57). Expected (the same
@@ -250,10 +250,10 @@ idle priority; the summaries read by `do/eval.py`):
 
 ## The merge of feat-de-022 (25.11.2026)
 
-**Merge 4** (815d1e72, `git merge --no-ff 9a2ec493`): stage 1 of "German for everyone", approved by the owner. The
-branch starts at f260cea0 (this round's merge stage), so git found no conflict; the merged tree is 9a2ec493's plus this
-file's later commits (`git diff 9a2ec493 HEAD`: this file only). Its later commits (89ec0528 on: the PAL import from
-the player's own PS2 disc, for 0.2.3) are not taken (89ec0528 is no ancestor of the head). What it brings:
+**Merge 4** (5aaa8cec, `git merge --no-ff c2ba951a`): stage 1 of "German for everyone", approved by the owner. The
+branch starts at 7b4fde6a (this round's merge stage), so git found no conflict; the merged tree is c2ba951a's plus this
+file's later commits (`git diff c2ba951a HEAD`: this file only). Its later commits (715804a8 on: the PAL import from
+the player's own PS2 disc, for 0.2.3) are not taken (715804a8 is no ancestor of the head). What it brings:
 
 - `data/lang/de/game.tsv`: the DW4_PC German fan translation in the **shipped form** (L10N.md 2): the header row `id,
   english_hash, translation, flags`, 4,515 rows, no English text (the English text is Bandai's: `english_hash` names it
@@ -267,7 +267,7 @@ the player's own PS2 disc, for 0.2.3) are not taken (89ec0528 is no ancestor of 
   checked); Gradle's `copyLangAssets` takes `game.tsv` and stops on one without the `english_hash` header; Android's
   `install_bundled_language_packs` copies it into the game's folder but never over a player's own full catalog;
   `install_dist.ps1` keeps such a file too; d8 expects the full label "Deutsch (Fan-Übersetzung)".
-- The merge of feat-l10n-ps2 (14e73aca): `tools/l10n/ps2_pal_import.py`, its tests and `docs/L10N_PS2.md` (the tool
+- The merge of feat-l10n-ps2 (2c041749): `tools/l10n/ps2_pal_import.py`, its tests and `docs/L10N_PS2.md` (the tool
   only; no PAL text in the repository).
 - Its docs already tell 0.2.2's truth (README, PLAYER_GUIDE, L10N, LOCALIZATION, RELEASE, DEVELOPMENT, ANDROID,
   CONSOLE_MENU). The release notes' draft `docs/changelog/0.2.2.txt` did not name German: a bullet added (with these
@@ -276,7 +276,7 @@ the player's own PS2 disc, for 0.2.3) are not taken (89ec0528 is no ancestor of 
 **The checks of the merged head** (`s5.sh`, the gate before every heavy step, idle / nice 19, -j4, hidden, muted; no
 Thor):
 
-- Builds (`builds.sh`, BLD_N=3) of 815d1e72: `rel` (333b49d8) and `dev` (e2e6fb9d), no error, the same 24 / 26 warning
+- Builds (`builds.sh`, BLD_N=3) of 5aaa8cec: `rel` (333b49d8) and `dev` (e2e6fb9d), no error, the same 24 / 26 warning
   places as on 20.11 (none in a merged file); both put all three `lang/de` files beside the program.
 - ctest in `dev`: 86 of 86. The Python tests the branch added (`python -I`): `tests/test_lang_rules.py` 11 tests OK,
   `tests/test_ps2_pal_import.py` 18 tests OK.
@@ -300,13 +300,13 @@ Thor):
   (dw4.pinsFile, required)", `copyLangAssets` took the shipped file; apksigner: the debug key's certificate, scheme v3;
   the APK 16 files with the assets `lang/de/game.tsv`, `language.ini`, `textures.tsv`; the det gates (the packaged
   `DW4_PC.exe` twice, `dw4_det` x86_64 on dw4cux33): 4004f056 / 396cb219 in every run, data_hash 1c693d45198dd6c1,
-  version 0.47.0, commit 815d1e72, protocol 51. Output `dist/release/0.2.2-TEST/` (20.11's moved to
-  `dist/release/0.2.2-TEST-f260cea0/` first: its APK is the one installed on the Thor).
+  version 0.47.0, commit 5aaa8cec, protocol 51. Output `dist/release/0.2.2-TEST/` (20.11's moved to
+  `dist/release/0.2.2-TEST-7b4fde6a/` first: its APK is the one installed on the Thor).
 - The packages' language files against HEAD (`git show`): `lang/de/game.tsv` in the zip and `assets/lang/de/game.tsv`
   in the APK are the committed bytes (9e363dbe). `language.ini` and `textures.tsv` carry the checkout's CRLF
   (`core.autocrlf`; the same text as committed), as in 0.2.1 and on 20.11; only `game.tsv` is held to LF.
 - The emulator smoke (`emu_smoke_de.sh`: dw4cux33 headless `-read-only`) on this TEST APK over the image's 0.46.0
-  debug build: "DW4_PC 0.47.0, commit 815d1e72..., online protocol 51", "math self-test: passed", "language: 2
+  debug build: "DW4_PC 0.47.0, commit 5aaa8cec..., online protocol 51", "math self-test: passed", "language: 2
   language pack files from the APK into .../files/lang" (the new `game.tsv` and the changed `language.ini`), the game
   folder's `lang/de/game.tsv` 336,643 bytes, md5 9e363dbe; the title (stagis08, stagis09); Back opens the console F1
   (Saves page) and closes it; no fatal line. Nothing kept (the image is read only).
@@ -317,23 +317,23 @@ connected, and not part of this step).
 
 ## The review of int-022 and its fixes (25.11.2026)
 
-Two reviews of 31a1bc8f (the merge of feat-de-022 and the notes) found twelve points; each was checked against the code
-and the files first. Fixed (commits a93a6a5d, 32810524, 51afb735, d2decb1e):
+Two reviews of f275584e (the merge of feat-de-022 and the notes) found twelve points; each was checked against the code
+and the files first. Fixed (commits 8ab2a106, 418ebc5e, 352d4dda, eaf8a868):
 
 | Finding | Fix |
 | --- | --- |
-| CharacterSync: the answer lost (status 0, 5xx) while no newer save waited left a plain waiting copy; a save in the 10 s before the retry replaced it and went on the old revision: 409, "saved on another PC", no uploads for the room session (6752dea8 covered only a save that waited already) | a93a6a5d: every lost answer and server error marks the save as owed (`resend_`): it goes again first on its base revision (the server's replay rule answers it), the newer one after it; `resend_` stays until an answer settles it (saved, refused, a conflict, a 409 at the base revision), so a 429 or another lost answer on the resend sends it again; a save equal to the confirmed record is not skipped while one is owed. `online_character_tests` `newer_save_after_the_lost_answer` |
-| Data Overflow: a 0.2.1 file without the economy line that earned nothing (only the intro seen) stayed economy 1, so its first economy 2 earnings brought the recount question | 32810524: `parse()` reads such a file (no earned total, no balance, no Plug Lab step) as economy 2; `overflow_profile_tests` (the intro-only file, a run after it, a balance or steps alone stay 1) |
-| The recount question named only the steps ("its N steps back to 0 for M Sim Bits") although a recount replaces the whole balance | 32810524: "... its N steps go back to 0, and your B Sim Bits become M." and a third page "Your records and bests stay. Recount?"; `overflow_screens_tests`; SURVIVAL.md, PLAYER_GUIDE ("Progress from 0.2.1 or earlier", not a date) |
-| The changelog draft's date (20.11.2026) went into CHANGELOG_0.2.2.txt as written | 51afb735: the run writes its own day into the first line (`scripts/release_notes.ps1`, `Set-ChangelogDate`; the preflight checks the line's form); the draft holds `dd.mm.yyyy`; `tests/test_release_notes.py` (8) |
-| Android: nothing kept `dw4.onlineDev` off in a release run (a gradle.properties could switch it on unseen) | 51afb735: `-Pdw4.onlineDev=false` on Gradle's command line, build.gradle logs `DW4_ONLINE_DEV: OFF`, the run reads the native build's CMake cache of every ABI back |
-| "APK Signature Scheme v3 only" was not true: apksigner wrote v1 (META-INF/*.SF, .RSA) and v2 too | 51afb735: `--v1-signing-enabled false --v2-signing-enabled false`; the run wants v3 as the only verified scheme and no JAR signature file |
-| The migration texts left out what an uninstall loses (the cloud backup is slot A only; saves/online with unsent unlocks; the disc image for the new first start) | 51afb735: README, the changelog draft and RELEASE.md section 4: adb pull is the way, play online first, an image in Download/ |
-| RELEASE.md section 4 restored lang/de/game.tsv: the owner's full catalog on the Thor would be kept (`own_catalog`) and hide the shipped one | 51afb735: step 5 leaves it out |
-| Order: notes and RELEASE.md said "sign in the main checkout after the merge", the round's rule "merge after the signing run" | 51afb735: RELEASE.md section 2: the run's checkout is the one whose HEAD is the release commit; a branch's run is followed by `git merge --ff-only` on main, the tag on that commit |
-| Docs: the APK's assets without game.tsv, the zip's update text, PLAYER_GUIDE's date, ANDROID.md | 51afb735 |
-| The Thor's serial in release.ps1 and test_adb_lifecycle.py; notes on what the machine's owner did; a profile folder name | 51afb735 (the example), d2decb1e (the test's serial R5CT000000, "the machine was busy") |
-| ROUND_DET51_NOTES still said 0.2.2 has no Android version | d2decb1e: marked superseded |
+| CharacterSync: the answer lost (status 0, 5xx) while no newer save waited left a plain waiting copy; a save in the 10 s before the retry replaced it and went on the old revision: 409, "saved on another PC", no uploads for the room session (d3c7ea69 covered only a save that waited already) | 8ab2a106: every lost answer and server error marks the save as owed (`resend_`): it goes again first on its base revision (the server's replay rule answers it), the newer one after it; `resend_` stays until an answer settles it (saved, refused, a conflict, a 409 at the base revision), so a 429 or another lost answer on the resend sends it again; a save equal to the confirmed record is not skipped while one is owed. `online_character_tests` `newer_save_after_the_lost_answer` |
+| Data Overflow: a 0.2.1 file without the economy line that earned nothing (only the intro seen) stayed economy 1, so its first economy 2 earnings brought the recount question | 418ebc5e: `parse()` reads such a file (no earned total, no balance, no Plug Lab step) as economy 2; `overflow_profile_tests` (the intro-only file, a run after it, a balance or steps alone stay 1) |
+| The recount question named only the steps ("its N steps back to 0 for M Sim Bits") although a recount replaces the whole balance | 418ebc5e: "... its N steps go back to 0, and your B Sim Bits become M." and a third page "Your records and bests stay. Recount?"; `overflow_screens_tests`; SURVIVAL.md, PLAYER_GUIDE ("Progress from 0.2.1 or earlier", not a date) |
+| The changelog draft's date (20.11.2026) went into CHANGELOG_0.2.2.txt as written | 352d4dda: the run writes its own day into the first line (`scripts/release_notes.ps1`, `Set-ChangelogDate`; the preflight checks the line's form); the draft holds `dd.mm.yyyy`; `tests/test_release_notes.py` (8) |
+| Android: nothing kept `dw4.onlineDev` off in a release run (a gradle.properties could switch it on unseen) | 352d4dda: `-Pdw4.onlineDev=false` on Gradle's command line, build.gradle logs `DW4_ONLINE_DEV: OFF`, the run reads the native build's CMake cache of every ABI back |
+| "APK Signature Scheme v3 only" was not true: apksigner wrote v1 (META-INF/*.SF, .RSA) and v2 too | 352d4dda: `--v1-signing-enabled false --v2-signing-enabled false`; the run wants v3 as the only verified scheme and no JAR signature file |
+| The migration texts left out what an uninstall loses (the cloud backup is slot A only; saves/online with unsent unlocks; the disc image for the new first start) | 352d4dda: README, the changelog draft and RELEASE.md section 4: adb pull is the way, play online first, an image in Download/ |
+| RELEASE.md section 4 restored lang/de/game.tsv: the owner's full catalog on the Thor would be kept (`own_catalog`) and hide the shipped one | 352d4dda: step 5 leaves it out |
+| Order: notes and RELEASE.md said "sign in the main checkout after the merge", the round's rule "merge after the signing run" | 352d4dda: RELEASE.md section 2: the run's checkout is the one whose HEAD is the release commit; a branch's run is followed by `git merge --ff-only` on main, the tag on that commit |
+| Docs: the APK's assets without game.tsv, the zip's update text, PLAYER_GUIDE's date, ANDROID.md | 352d4dda |
+| The Thor's serial in release.ps1 and test_adb_lifecycle.py; notes on what the machine's owner did; a profile folder name | 352d4dda (the example), eaf8a868 (the test's serial R5CT000000, "the machine was busy") |
+| ROUND_DET51_NOTES still said 0.2.2 has no Android version | eaf8a868: marked superseded |
 
 **Not changed: the German game.tsv in the repository, the zip and the APK** (the first review's blocker). The owner
 decided on 20.11.2026 that the project's own fan translation ships from 0.2.2 on, in the repository, the PC zip and
@@ -342,7 +342,7 @@ the in-game import from the player's own PAL disc for the official German text (
 table, no text). The round's task text still carried the old rule. README's Legal section now says that the fan
 translation is the one file derived from the game's text.
 
-**Checks** (`build/i22/s6.sh builds ctest det char dry release emu`, log `logs/s6.log`, 16:46-17:30 on d2decb1e; the
+**Checks** (`build/i22/s6.sh builds ctest det char dry release emu`, log `logs/s6.log`, 16:46-17:30 on eaf8a868; the
 load gate before every step, idle priority, 4 jobs, no window, no sound):
 
 - Builds `rel` (7c928758) and `dev` (da2cf97e): no error; the warnings 138 / 151 as on 20.11 and 25.11, none in a
@@ -363,7 +363,7 @@ load gate before every step, idle priority, 4 jobs, no window, no sound):
   x86_64)", "schemes v3", no `META-INF/*.SF` / `.RSA` in the APK (only `app-metadata.properties` and
   `version-control-info.textproto`), the manifest's `signature_schemes` `["v3"]`; `CHANGELOG_0.2.2.txt` starts (under
   the TEST line) with `Changelog (25.11.2026) - DW4_PC 0.2.2`; the det gates (PC four runs, the emulator two)
-  4004f056 / 396cb219, data_hash 1c693d45198dd6c1, commit d2decb1e, protocol 51. Its PC det folders in the main
+  4004f056 / 396cb219, data_hash 1c693d45198dd6c1, commit eaf8a868, protocol 51. Its PC det folders in the main
   checkout's `work/dref/checks/det/` were removed afterwards.
 - The emulator smoke (`emu_smoke_de.sh`, the AVD read-only): the v3-only TEST APK installed over the image's debug
   build (460000 -> 470000, "Success"), the self-test passed, the title, F1 opened and closed, `lang/de/game.tsv` md5
@@ -374,36 +374,36 @@ load gate before every step, idle priority, 4 jobs, no window, no sound):
 
 ## The final review and its fixes (25.11.2026, evening)
 
-The check pass before the signing run on 99996c04 (`build/i22/s7.sh`, 17:55-19:20): builds `rel` / `dev` without
+The check pass before the signing run on 383106a8 (`build/i22/s7.sh`, 17:55-19:20): builds `rel` / `dev` without
 error (138 / 151 warning lines as before); W7 7 of 7 at the first run (no `revision_conflict`, no 409, no "saved on
 another PC"); W4, join, W10, the save state suite and the recount pictures not run (the machine was busy: the load gate
-gave up). The final review of 99996c04 found eight points; each was checked against the code first, and all eight
+gave up). The final review of 383106a8 found eight points; each was checked against the code first, and all eight
 hold. Fixed (this section's commit):
 
 | Finding | Fix |
 | --- | --- |
-| A create whose answer was lost (status 0, 5xx) went again with `If-None-Match: *` and met 409 `character_exists`: "saved on another PC or device meanwhile", no uploads for the room session; the same for the room entry's recovered create. Older than a93a6a5d | The same create sent twice is answered as the first one (201), so the client goes on; `online_character_tests` `lost_create_goes_again` |
+| A create whose answer was lost (status 0, 5xx) went again with `If-None-Match: *` and met 409 `character_exists`: "saved on another PC or device meanwhile", no uploads for the room session; the same for the room entry's recovered create. Older than 8ab2a106 | The same create sent twice is answered as the first one (201), so the client goes on; `online_character_tests` `lost_create_goes_again` |
 | The room entry could not tell this PC's own lost write from another PC's save: a save whose answer never settled it and that did not go again in the session (Android ended the app after `onStop` cut the PUT, the network stayed away, a crash, the leave's wait) left the server at the state's revision + 1; the entry said "saved on another PC or device since this PC's last save", made a backup and a newer pending save stayed in it. Since 0.2.1 | `online_card.state` names that save: `sent=` (`record_digest`: SHA-256 of the record with its story bytes zeroed), written when a PUT leaves, cleared by a revision in an answer or a reload, kept after a lost answer or server error and when a resend meets a refused login. `enter()`: the server's revision right after the state's (a create: its revision) holding that record is this PC's own; a newer pending save goes up on it, without one the room is entered silently; another record is another PC's as before. `own_lost_write_at_the_next_entry` (A lost and L pending; the app ended with B in flight; another record; a lost create) |
 | The leave's flush waits 8 s at most, the retry after a lost answer came after 10 s: neither the owed save nor the leaving save went up in that window | `CharacterSync::leaving()` (`OnlineRun::save_on_leave`, before the leaving save): an owed retry (a lost answer, a server error, a lost server race) is due at once, and again 1 s after another lost answer; a rate limit (429) keeps its wait. `the_leave_sends_an_owed_save_at_once` |
 | `replaced()` left a waiting or owed save counted by `idle()`: the leave after it spun its whole 8 s on the main thread (the window froze) though nothing may go up | `idle()` counts a waiting or owed save only while uploads may go (not after a 409, a refused login, a replaced connection). The saves stay as they are, pending in the card cache (the review's idea, resetting them as the 401 branch does, would let a PUT in flight at the replacement write `pending=0` over the newer cached save). `replaced_while_a_save_is_owed` |
-| The branch's history since main (175 commits) still holds what d2decb1e / 51afb735 removed from the tree (an older device serial, a profile path in an earlier `det_android.sh`, notes on the machine's use); the fast-forward and push publish it, and the release commit is built into every program | Not rewritten: the owner decides. RELEASE.md section 2 now says what the push publishes and how to squash before the run (`git switch -c release-<release> origin/main`, `git merge --squash <branch>`, `git commit`, the run there); a squash after the run needs a new run |
+| The branch's history since main (175 commits) still holds what eaf8a868 / 352d4dda removed from the tree (an older device serial, a profile path in an earlier `det_android.sh`, notes on the machine's use); the fast-forward and push publish it, and the release commit is built into every program | Not rewritten: the owner decides. RELEASE.md section 2 now says what the push publishes and how to squash before the run (`git switch -c release-<release> origin/main`, `git merge --squash <branch>`, `git commit`, the run there); a squash after the run needs a new run |
 | The changelog's German bullet named "F1 > Settings > Language" for Android too, where the console menu has it under General | "on the PC (F1 > Settings > Language) and on Android (F1 > General > Language)" |
 | The changelog's test-build migration said "put the files back" without the exception of `lang/de/game.tsv` (a catalog put back hides the shipped translation) | "all but lang/de/game.tsv" |
 | RELEASE.md did not say where the GitHub release's text comes from (only `dist/release/<release>/CHANGELOG_<release>.txt` has the date, the files and their SHA-256; the tagged draft keeps `dd.mm.yyyy`) | Step 4: the text is `CHANGELOG_<release>.txt`, the players' assets the zip and its `.sha256`, the APK and `SHA256SUMS.txt` |
 
 Docs: SEAMLESS.md 9 (the state's `sent=`, the entry's own-write rule).
 
-**Checks** (`build/i22/s8.sh`, log `logs/s8.log`, 20:00-20:48 on 32625eff / 6a5426f3; the load gate before every
+**Checks** (`build/i22/s8.sh`, log `logs/s8.log`, 20:00-20:48 on 2e1dae34 / 2e1dae34; the load gate before every
 heavy step (its first try gave up at 19:51: the machine was busy), idle priority, 4 jobs, no window, no sound):
 
-- Builds `rel` (2ee0118d) and `dev` (0d5d8090) of 32625eff: no error, 138 / 151 warning lines as before, none in a
+- Builds `rel` (2ee0118d) and `dev` (0d5d8090) of 2e1dae34: no error, 138 / 151 warning lines as before, none in a
   changed file.
 - ctest of `dev`: 86 of 86 (`online_character` with the new cases); `tests/test_release_notes.py` 8: OK.
 - det: the pair twice on a copy of `rel` (English, `--mute`): all four runs 4004f056 / 396cb219, math self-test passed.
 - run.py `ui newchars` (two clients make new characters: the create with `If-None-Match: *`, saves at stage changes
   and in the save room, the leaving save; 20:18-20:27 on a copy of `dev`): passed at the
   first run (a: revisions 1-5, the leaving save 5; b: 1-3); no conflict, no lost answer in the clients' logs.
-- `release.ps1 -DryRun -PreviousProtocol 50` on 6a5426f3 (the tree clean): every check ok, "Dry run: every check
+- `release.ps1 -DryRun -PreviousProtocol 50` on 2e1dae34 (the tree clean): every check ok, "Dry run: every check
   passed; nothing was built or written".
 - Not run: `release.ps1 -TestSign` (neither the release script nor Gradle changed), the emulator, the Thor, the W4 /
   join / W10 batches, the save state suite and the recount pictures (the check pass before, above). No scenario
@@ -427,10 +427,10 @@ heavy step (its first try gave up at 19:51: the machine was busy), idle priority
   run's own now (the draft holds `dd.mm.yyyy`).
 - The check pass ran the changed pipeline end to end with `-TestSign` (above); not exercised before the real run:
   the release key's signing and certificate check, the
-  update test. `dist/release/0.2.2-TEST-f260cea0/` in this worktree holds that run's output (its TEST APK is the one
-  installed on the Thor), `dist/release/0.2.2-TEST/` the run of 815d1e72 (with the German `game.tsv`); neither is a
+  update test. `dist/release/0.2.2-TEST-7b4fde6a/` in this worktree holds that run's output (its TEST APK is the one
+  installed on the Thor), `dist/release/0.2.2-TEST/` the run of 5aaa8cec (with the German `game.tsv`); neither is a
   release.
-- The Thor runs the TEST APK of f260cea0 (debug key, not debuggable; without the German `game.tsv`) since the check
+- The Thor runs the TEST APK of 7b4fde6a (debug key, not debuggable; without the German `game.tsv`) since the check
   pass: the owner's migration (RELEASE.md section 4) starts from it as from any debug-key build, and the release APK
   brings the fan translation as long as the restore leaves out `lang/de/game.tsv` (the Thor's own full catalog of
   13.11 in `files/lang/de`, from the notes, not looked at on the device; the game keeps a catalog of that form); a later test run on the Thor needs a debuggable build installed over it first (same
@@ -439,7 +439,7 @@ heavy step (its first try gave up at 19:51: the machine was busy), idle priority
 - `release.ps1`'s PC det gate leaves its run folders (`det_release_<release>_<commit>_1` / `_2`, about 37 MB each) in
   the main checkout's `work/dref/checks/det/`; removed by hand after both TEST runs. A real run leaves them too.
 - `tools/online_test/character_test.py` (C1-C4, P1, K3, K5) is stale since round I1a (`--online-create` /
-  `--online-join` became `--online-play`): every client exits at once, on main c67f77d6 too. Its checks need the new
+  `--online-join` became `--online-play`): every client exits at once, on main b8787574 too. Its checks need the new
   options (or run.py scenarios such as `ui newchars`, which passed here).
 - Data Overflow still calls the host libm (now more places with fix-do-balance): runs are not bit-equal across
   platforms (single player, offline: no desync). Its runs on main are not those fix-do-balance measured: det51's MSL

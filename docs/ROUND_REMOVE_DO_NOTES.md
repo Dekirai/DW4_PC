@@ -1,6 +1,6 @@
 # Round remove-DO (Data Overflow removed): notes
 
-Branch `remove-data-overflow` from main c26a1f2c (release 0.2.2: game 0.47.0, online protocol 51, LAN protocol
+Branch `remove-data-overflow` from main d30249d6 (release 0.2.2: game 0.47.0, online protocol 51, LAN protocol
 44). The owner's decision (2 December 2026): Data Overflow, the port's own survival mode (not in the
 original game; rounds O1a, O1b and DO balance), is discarded completely and removed. Its planned progression work
 is discarded too; its branches and drafts are not touched by this round (the owner decides about them separately).
@@ -103,11 +103,11 @@ is discarded too; its branches and drafts are not touched by this round (the own
 
 | Commit | What |
 | --- | --- |
-| C1 fdba6f65 | tests: tick_state_tests prints the canonical and raw tick-state hashes of its dump range (the byte check of C5) |
-| C2 46f65177 | game: the story loop without Data Overflow (meta file open, lobby NPC, run switch, fades, F1 Gameplay tab, `--overflow-run`, the lobby's test variables, the LAN lock, `[overflow] npc`, the talk box event) |
-| C3 a4935bae | game: the host files and their tests deleted (`overlay`, `forget_kept_picture`, `talk_box`, the last two test variables) |
-| C4 333a2bf3 | engine: the run engine and its hooks deleted (hitbox fields still there, tick layout unchanged) |
-| C5 8424ca69 | engine: the hitbox fields go; tick layout 2 writes their bytes as constants |
+| C1 c65a275a | tests: tick_state_tests prints the canonical and raw tick-state hashes of its dump range (the byte check of C5) |
+| C2 19408a2d | game: the story loop without Data Overflow (meta file open, lobby NPC, run switch, fades, F1 Gameplay tab, `--overflow-run`, the lobby's test variables, the LAN lock, `[overflow] npc`, the talk box event) |
+| C3 48c40210 | game: the host files and their tests deleted (`overlay`, `forget_kept_picture`, `talk_box`, the last two test variables) |
+| C4 feb66145 | engine: the run engine and its hooks deleted (hitbox fields still there, tick layout unchanged) |
+| C5 2da24ec6 | engine: the hitbox fields go; tick layout 2 writes their bytes as constants |
 | C6 | docs: the four Data Overflow docs deleted, the living mentions updated, ARCHITECTURE.md "The host view", these notes |
 
 About 18,200 lines of code and tests and 3,700 lines of docs fewer. No changelog entry and no version bump here: both
@@ -126,7 +126,7 @@ worktree's ignored `build/`); Release builds with MSVC and Ninja, `-j4`.
 | C4 | rel and dev builds (no new warning); ctest 71 of 71 (86 before: the 15 Data Overflow tests are gone); det (the det.sh pair, `newgame_dng101b1`, 6,000 frames, muted) twice: 4004f056 / 396cb219 in all four runs; the tick-state hash lists equal to C1's |
 | C5 | dev build; the tick-state hash lists (canonical and raw, 1,762 states) byte for byte equal to C1's (the 0.2.2 code's): STATEHASH and STATE_DATA unchanged; ctest tick_state, online, port_events |
 
-## 8. The end gate (docs commit a756a1cd)
+## 8. The end gate (docs commit 76899d5a)
 
 | Check | Result |
 | --- | --- |
@@ -146,15 +146,15 @@ Not run (optional in the plan): a mixed online loopback run (J1 / S1 with a 0.2.
 stack; the tick-state hash lists above show the bytes are the same), det on the Android emulator, det_pal, the
 server's tests (the server is unchanged).
 
-## 9. Review fixes (after 52240228)
+## 9. Review fixes (after 461ab809)
 
 | Finding | Verdict | Fix |
 | --- | --- | --- |
-| `note_stage`'s comment still named the run ("`ghosts`; none in a run") and its `GhostFigures* ghosts = nullptr` existed only for the run loop | right | 088e04c1: `note_stage` takes `GhostFigures&`. The run loop's other call shapes went too: `present_scene` takes `const RemotePresentation&` (was a pointer defaulting to none) and `finish_present`'s callback has no default; the run loop passed none of the three, the story loop passes all of them. ARCHITECTURE.md's call updated. No change in behaviour; the compiler checks the calls (no test of its own) |
-| These notes promised players a note "by the docs and the changelog", but the branch has no changelog entry, so the line depended on someone remembering it at the release | right | dcbee4f5: RELEASE.md section 2 *Waiting for the next release notes* (step 1 points there): the release commit moves its items into `docs/changelog/<release>.txt` and deletes them. Its first item is the players' line about `saves/overflow.dat` and `[overflow]`. Sections 4, 5 and 6 above no longer claim a changelog entry |
+| `note_stage`'s comment still named the run ("`ghosts`; none in a run") and its `GhostFigures* ghosts = nullptr` existed only for the run loop | right | 665ccc04: `note_stage` takes `GhostFigures&`. The run loop's other call shapes went too: `present_scene` takes `const RemotePresentation&` (was a pointer defaulting to none) and `finish_present`'s callback has no default; the run loop passed none of the three, the story loop passes all of them. ARCHITECTURE.md's call updated. No change in behaviour; the compiler checks the calls (no test of its own) |
+| These notes promised players a note "by the docs and the changelog", but the branch has no changelog entry, so the line depended on someone remembering it at the release | right | 8baf9e28: RELEASE.md section 2 *Waiting for the next release notes* (step 1 points there): the release commit moves its items into `docs/changelog/<release>.txt` and deletes them. Its first item is the players' line about `saves/overflow.dat` and `[overflow]`. Sections 4, 5 and 6 above no longer claim a changelog entry |
 | The unreleased `docs/changelog/0.2.2.txt` still describes Data Overflow, and the branch keeps the game version 0.47.0 | true, but not a defect of this branch | Not changed: the changelog stays as it is by this round's rule, and whether 0.2.2 goes out as signed or is rebuilt is the owner's call. The waiting item says what each choice means: a rebuilt 0.2.2 drops the Data Overflow item and the words in the Android item; if the signed 0.2.2 is published, the next release raises the game's version above 0.47.0. Release builds also print their commit at start-up (`DW4_PC_COMMIT`); development builds print "none" |
 
-Checks of dcbee4f5 (the same local scripts as section 8, hidden, muted, idle priority, behind the load gate):
+Checks of 8baf9e28 (the same local scripts as section 8, hidden, muted, idle priority, behind the load gate):
 
 | Check | Result |
 | --- | --- |
