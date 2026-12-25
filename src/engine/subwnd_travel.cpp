@@ -7,7 +7,7 @@
 #include <optional>
 #include <string_view>
 
-// The lobby fast travel's window (0.3.1), drawn with the pause menu's own
+// The lobby fast travel's window (0.3.2), drawn with the pause menu's own
 // parts: the title bar, the Device Folder's list frame with its page arrows
 // and page numbers, and the message window. Like every window it runs in the
 // simulation on the owner's pad. Its texts are the port's own (English,

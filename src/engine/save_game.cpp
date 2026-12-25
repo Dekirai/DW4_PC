@@ -3,6 +3,7 @@
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/save_data.hpp"
+#include "playable_forms.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -111,11 +112,14 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
     for (const auto& [index, value] : host ? engine.counters() : p.base_counters)
         if (index >= 0 && index < int(r.counters.size())) r.counters[std::size_t(index)] = value;
     for (const auto& [species, used] : p.base_isuse)
-        if (species >= 0 && species < 16) r.base_isuse[std::size_t(species)] = used;
-    r.base_level = p.base_level;
-    r.base_exp = p.base_exp;
-    r.base_skill = p.base_skill;
-    r.base_upcnt = p.base_upcnt;
+        if (species >= 0 && species < int(r.base_isuse.size())) r.base_isuse[std::size_t(species)] = used;
+    std::copy_n(p.base_level.begin(), r.base_level.size(), r.base_level.begin());
+    std::copy_n(p.base_exp.begin(), r.base_exp.size(), r.base_exp.begin());
+    std::copy_n(p.base_skill.begin(), r.base_skill.size(), r.base_skill.begin());
+    std::copy_n(p.base_upcnt.begin(), r.base_upcnt.size(), r.base_upcnt.begin());
+    constexpr int form = extra_forms::kuzuhamon;
+    if (playable_forms::reached(engine, slot, p, form))
+        r.extra = save::ExtraForm{p.stats.species == form, p.base_level[form], p.base_exp[form], p.base_skill[form], p.base_upcnt[form]};
     return r;
 }
 
@@ -123,6 +127,10 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
 // current form comes from its BASE_* entry (BASE2CURRENT); the common flags,
 // flag folder and counters come from the host's record.
 void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, bool common) {
+    if (r.extra && !engine.extra_forms_enabled(slot)) {
+        engine.log("This character requires access to the extra Digimon form.");
+        return;
+    }
     auto& p = players[std::size_t(std::clamp(slot, 0, 3))];
     const bool joined = p.joined;
     p = PlayerSlot{};
@@ -148,12 +156,21 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     p.main_slot = {r.main_slot};
     p.main_pocket = indices(r.main_pocket);
     p.sub_slot = {r.sub_slot};
-    for (std::size_t s = 0; s < 16; ++s)
+    for (std::size_t s = 0; s < r.base_isuse.size(); ++s)
         if (r.base_isuse[s]) p.base_isuse[int(s)] = r.base_isuse[s];
-    p.base_level = r.base_level;
-    p.base_exp = r.base_exp;
-    p.base_skill = r.base_skill;
-    p.base_upcnt = r.base_upcnt;
+    std::copy(r.base_level.begin(), r.base_level.end(), p.base_level.begin());
+    std::copy(r.base_exp.begin(), r.base_exp.end(), p.base_exp.begin());
+    std::copy(r.base_skill.begin(), r.base_skill.end(), p.base_skill.begin());
+    std::copy(r.base_upcnt.begin(), r.base_upcnt.end(), p.base_upcnt.begin());
+    if (engine.online().enabled && engine.extra_forms_enabled(slot)) p.base_isuse[extra_forms::kuzuhamon] = 1;
+    if (r.extra) {
+        constexpr int form = extra_forms::kuzuhamon;
+        p.base_isuse[form] = 1;
+        p.base_level[form] = r.extra->level;
+        p.base_exp[form] = r.extra->exp;
+        p.base_skill[form] = r.extra->skill;
+        p.base_upcnt[form] = r.extra->upcnt;
+    }
     // BASE2CURRENT: the current form is the "shinka" row of the record's
     // model name. The character select has the database and sets it at once.
     // A direct stage start reads a DW4_CARD_RECORD while boot.lua runs,
@@ -162,7 +179,10 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     // recalc_player with the tables (the player's GENERATE), as if the record
     // had been applied in the character select.
     p.stats.species = -1;
-    if (auto* db = engine.get<DatabaseManager>())
+    // The actor is shared. Only the extension identifies the extra form,
+    // even during a direct start before the database has been loaded.
+    if (r.extra && r.extra->active) load_species(engine, slot, extra_forms::kuzuhamon);
+    else if (auto* db = engine.get<DatabaseManager>())
         if (const int row = db->find_row("shinka", "MODEL_NAME", r.digimon); row >= 0) load_species(engine, slot, row);
     p.stats.level = r.level;
     p.hp = r.hp;
@@ -205,7 +225,12 @@ bool GameSystem::load_test_record(Engine& engine, int slot) {
     if (bytes.size() < save::kGciEntrySize + save::kFileSize) return false;
     const auto records = save::read_file(std::span(bytes).subspan(save::kGciEntrySize));
     if (!records || index < 0 || index >= int(records->size()) || !(*records)[std::size_t(index)].used) return false;
-    apply_record(engine, slot, (*records)[std::size_t(index)], true);
+    const auto& record = (*records)[std::size_t(index)];
+    if (record.extra && (engine.online().enabled || !engine.extra_forms_enabled(slot))) {
+        engine.log("DW4_CARD_RECORD requires the extra Digimon pack in an offline game.");
+        return false;
+    }
+    apply_record(engine, slot, record, true);
     engine.log("player 1 loaded card record " + std::to_string(index) + " (" + players[0].digimon + " level " +
                std::to_string(players[0].stats.level) + ")");
     return true;

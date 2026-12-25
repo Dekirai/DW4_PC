@@ -822,6 +822,26 @@ void held(Rig& s) {
             }
         }
     }
+    // The extra form plays with Agumon's weapons and actor, but is no Agumon:
+    // its weapon stands alone, the actor's figure is neither loaded nor drawn.
+    species = extra_forms::kuzuhamon;
+    s.restart();
+    int alone = 0;
+    for (const auto& [model, record] : records) {
+        if (!(std::uint32_t(s.tables().number("weapon", record, "SOUBI").value_or(0)) & 1u)) continue;
+        s.put(record);
+        const double from = s.now += 500;
+        check(s.load(from, 426.7f, model), model + " is there");
+        s.show(from + 1.0, 426.7f);
+        const auto panel = panel_of(s.items, *s.picture);
+        const auto there = [&](const std::string& package) {
+            return std::any_of(panel.model.begin(), panel.model.end(), [&](const auto* item) { return s.drawn_from(*item, package); });
+        };
+        check(there(model), "the extra form's " + model + " is missing");
+        check(!there("p_agumon"), "the extra form's " + model + " in Agumon's hands");
+        if (++alone == 4) break;
+    }
+    check(alone == 4, "four of the extra form's weapons");
     species = own;
     for (const auto& [key, covered] : cases)
         sweep.close(std::string(form_by_species(std::get<0>(key))->model) + " with " + std::get<1>(key), std::get<2>(key), covered);

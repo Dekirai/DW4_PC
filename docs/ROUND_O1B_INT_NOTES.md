@@ -1,6 +1,6 @@
 # Integration of round O1b (branch `int-o1b`)
 
-Branch `int-o1b` from main d0e005b0, worktree `DW4_PC-wt/int-o1b`. Not pushed, not merged into main. Design:
+Branch `int-o1b` from main f09da4c8, worktree `DW4_PC-wt/int-o1b`. Not pushed, not merged into main. Design:
 docs/SURVIVAL.md 15.2 (the round, its tests T1-T11 in 14.1, the targets of 14.2), docs/OVERFLOW_DIRECTOR.md 10-13.
 The lanes' notes: docs/ROUND_O1B_E_NOTES.md (content), docs/ROUND_O1B_D_NOTES.md (screens),
 docs/ROUND_O1B_F_NOTES.md (meta); their contract (outside the repo): `DW4_PC-wt/o1b-contract.md`.
@@ -13,16 +13,16 @@ frames, with the NPC hidden and shown).
 
 | Step | Tip | What | Conflicts |
 | --- | --- | --- | --- |
-| `feat-o1b-content` (E) | 463ac980 (last code c48738d1) | the Guardians of phases 1-3 and LordKnightmon's finale under the quest timer, TIME UP, the return gate, Guilmon and Dorumon, the four Rookies' techniques, gear, Awakening, ctest `overflow_finale` | none |
-| `feat-o1b-screens` (D) | ea1f75a9 (last code 0e105d02) | H0's `talk_box` port event, the presentation actor, SimUi, Gekomon in the lobby with the dialog, the select, the Plug Lab and records pages, the run screens, the texts (T9) | none |
-| `feat-o1b-meta` (F) | d1e5c3c8 | `saves/overflow.dat`, Sim Bits, the Plug Lab, the loadout, the 23 records, the run's bits | `game_main.cpp`'s includes: both kept (`overflow_lobby.hpp`, `overflow_profile.hpp`), as the contract says |
-| cherry-pick bc1a3f39 | 73884246 | lane F's glue: `connect_lobby` / `lobby_action` / `refresh_lobby` in game_main, the save problem in the state message, `fill_meta_screen(d, run)` as the last line of D's `fill_screen_data` (E's finale lines above it) | none |
+| `feat-o1b-content` (E) | 2f742841 (last code eba07e3c) | the Guardians of phases 1-3 and LordKnightmon's finale under the quest timer, TIME UP, the return gate, Guilmon and Dorumon, the four Rookies' techniques, gear, Awakening, ctest `overflow_finale` | none |
+| `feat-o1b-screens` (D) | 7ad48118 (last code e3e002b1) | H0's `talk_box` port event, the presentation actor, SimUi, Gekomon in the lobby with the dialog, the select, the Plug Lab and records pages, the run screens, the texts (T9) | none |
+| `feat-o1b-meta` (F) | d1ece0e8 | `saves/overflow.dat`, Sim Bits, the Plug Lab, the loadout, the 23 records, the run's bits | `game_main.cpp`'s includes: both kept (`overflow_lobby.hpp`, `overflow_profile.hpp`), as the contract says |
+| cherry-pick 3a30f7fc | f1160202 | lane F's glue: `connect_lobby` / `lobby_action` / `refresh_lobby` in game_main, the save problem in the state message, `fill_meta_screen(d, run)` as the last line of D's `fill_screen_data` (E's finale lines above it) | none |
 
 `CMakeLists.txt`, `overflow_driver.cpp`, `online.cpp` and `SURVIVAL.md` merged without a conflict: E's request keys
 and outcome switch, D's screens and F's meta code sit in different places of the driver; D's DW4_OVERFLOW* variables
 are on online.cpp's forbidden list, F's DW4_OVERFLOW_PROFILE on the presentation list.
 
-## 2. The wiring (commits 20e8c1fd, 8dbe048a)
+## 2. The wiring (commits 8dbcae3d, ce0c51b3)
 
 | What | Where | Why |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ are on online.cpp's forbidden list, F's DW4_OVERFLOW_PROFILE on the presentation
 ## 3. Results
 
 Build: Release, Ninja, tests on, `DW4_TEST_DATA` = the extracted game (`build/bld.cmd rel`). Exe copies:
-`build/exe/dw4_game_i1.exe` (20e8c1fd), `build/exe/dw4_game_i2.exe` (8dbe048a; the code is unchanged after it).
+`build/exe/dw4_game_i1.exe` (8dbcae3d), `build/exe/dw4_game_i2.exe` (ce0c51b3; the code is unchanged after it).
 Every game process ran hidden or headless with `nice -n 15`, at most three at a time (another workflow ran
 timing-sensitive online scenarios); no process of another workflow was touched.
 
@@ -72,13 +72,13 @@ No non-Guardian clamp in any run. Each run hash equals lane E's head measurement
 
 | Check | Result | Log / files |
 | --- | --- | --- |
-| T2 r25c, NPC hidden (`EXE=<i2> NAME=int_o1b_r25c_hidden nice -n 15 work/campaign/segments.sh r25c 3`) | 10 / 10 segments, 1,748,011 frames, every save "same story"; every segment's frames as lane E's (`o1b_content_fin_r25c`) and lane D's (`o1bD_show_0e105d02`) runs | `r25c_hidden.log`, main's `work/campaign/runs/seg/int_o1b_r25c_hidden` |
+| T2 r25c, NPC hidden (`EXE=<i2> NAME=int_o1b_r25c_hidden nice -n 15 work/campaign/segments.sh r25c 3`) | 10 / 10 segments, 1,748,011 frames, every save "same story"; every segment's frames as lane E's (`o1b_content_fin_r25c`) and lane D's (`o1bD_show_e3e002b1`) runs | `r25c_hidden.log`, main's `work/campaign/runs/seg/int_o1b_r25c_hidden` |
 | T2 r25c, NPC shown (`ENV="DW4_OVERFLOW=show"`, NAME `int_o1b_r25c_show`) | 10 / 10, 1,748,011 frames, every save "same story", the same segment frames. **Headless** (segments.sh draws no pictures by default, as lane D's run): the NPC's state, its actor load and the lobby's port events ran, the drawing path (present, PresentationActor::draw, SimUi) did not; corrected in the review round: the drawn run is 7.2 | `r25c_show.log`, `.../runs/seg/int_o1b_r25c_show` |
 | T3 / T5 with the talk (`build/t/t3talk.sh`: lane D's walkback scripts; the lobby intro, GOTO to Gekomon, the talk by H0 ("talk box at (48.3, 14.0, -74.6) reaches Gekomon"), the select, a kite run of 600 steps at story frame 7710, Welcome back, B, A, three GOTOs; reference: the same walk without the NPC and the dialog's presses) | 186 of 186 fingerprint lines equal (every 50 frames to 9,300, the generator in them; the last 8a7778daab28a43e at the same place); the card folders equal, the achievement profiles equal (ccc3b2c5), only the run wrote `overflow.dat` | `chk_i2_t3talk.log`, `t/t3talk_i2/` |
 | T3 / T5 with the det script (lane E's `t35.sh`: a run at story frame 3000 (that is 3030 on the title stage stagis10), Agumon kite or Guilmon circle, a Guardian after 10 s, 1,800 steps, against none) | A, A2 and B: 20 fingerprint lines 4004f056 each, the card folders equal, the achievement profiles equal (9f14f1fc); Mammothmon / Blossomon entered at run step 600 | `chk_i2_t35.log` |
 | T4 (lane E's `t4.sh`: DW4_STATE_TEST 2990 / 3400 / 4400 with the run at 3000, through DW4_STATE_FILE) | **Corrected in the review round: no T4 coverage.** The log said "identical after loading" three times, but 2990 and 3400 saved nothing (can_save refuses the title stage stagis10; main's harness printed "identical" without a state) and the 4400 replay starts at the dng101b1 load (3608), after the run (story frame 3030 on stagis10). T4 rested on t4talk (next row); the review round's real det-script variants and the fixed harness are 7.2 | `chk_i2_t4.log` |
 | T4 as 14.1 words it (`build/t/t4talk.sh`: the T3 walk with DW4_STATE_TEST 7400 (before the talk: the replay spans talk, run, return and walk), 7900 (after the return) and 8500 (on the walk)) | identical after loading, all three (1900, 1400, 800 frames compared); the 7400 replay ran the run again (four run lines) | `chk_i2_t4talk.log` |
-| T11 (lane E's `t11.sh`: hidden pictures of the det script at 1400 / 2600 / 4800 / 5900 and the new game's lobby at 4800 / 5900, main's client d0e005b0 against i2) | all six pictures equal | `chk_i2_t11.log`, `t/t11_i2/` |
+| T11 (lane E's `t11.sh`: hidden pictures of the det script at 1400 / 2600 / 4800 / 5900 and the new game's lobby at 4800 / 5900, main's client f09da4c8 against i2) | all six pictures equal | `chk_i2_t11.log`, `t/t11_i2/` |
 | The save state suite (main's `work/dref/checks/st` copied to `build/t/st`, nice 15, three at a time) | 17 of 17 identical after loading | `chk_i2_st.log` |
 | T5 with a real save (`build/t/t5card.sh`: the T3 walk with `work/survey/real.gci` in both Card A folders) | 186 of 186 fingerprint lines equal (the save changes the title's path: eb724c8dd9ff596d at 9,300 in both), the save byte for byte as before in both (cba58652), the achievement profiles equal (0d71883e), only the run wrote `overflow.dat`; the talk, the run and Welcome back happened with the save on the card | `chk_i2_t5card.log` |
 | T1 det.sh twice more on i2 | 4004f056 / 396cb219 in all four runs | `det3.log`, `det4.log` (`det_int_o1b_i2a`, `_i2b`) |
@@ -180,7 +180,7 @@ it the kite margin, the clear rate, the wall and the early defeats. T8's step ti
 
 ## 7. Review round (the isolation and player lenses' findings)
 
-Code commits b22141e0 and d5e92c68 (exe `build/exe/dw4_game_i4.exe`), docs 7482c424 and this section's commit.
+Code commits a8b31974 and f25be06d (exe `build/exe/dw4_game_i4.exe`), docs 0a72117e and this section's commit.
 
 ### 7.1 Finding by finding
 
@@ -206,7 +206,7 @@ Code commits b22141e0 and d5e92c68 (exe `build/exe/dw4_game_i4.exe`), docs 7482c
 
 No finding was rejected.
 
-### 7.2 Checks (exe i4 = d5e92c68; nice 15, at most three game processes; `build/t/chain_fx.sh`, logs `build/chk_i4_*.log`)
+### 7.2 Checks (exe i4 = f25be06d; nice 15, at most three game processes; `build/t/chain_fx.sh`, logs `build/chk_i4_*.log`)
 
 | Check | Result |
 | --- | --- |
@@ -220,7 +220,7 @@ No finding was rejected.
 | T3 / T5 on the det script (`t35.sh`, DW4_TRACE_NET; new A3: the run at story frame 4230 inside dng101b1) | A, A2, A3 and B: 20 fingerprint lines 4004f056 and 20 net / canon lines 1d1b2068 each, cards equal (empty), profiles equal (9f14f1fc) |
 | T4 on the det script (`t4.sh`, new variants) | 2990:3000 (the old case): "no state saved (Save states work after the title screens.)", exit 1, as it must; 4100:4200 (saved before the run at 4230; pass 2 plays on without it): identical after loading (492 steps replayed, 1900 frames compared); 4400:4200 (the replay 3608..4400 spans the run at 4230): identical (792 steps replayed, 1600 frames); 4100:3700 asked for the run at 3700 but it waited for the control until 4130, after the save (identical, 1900 frames), so the script has 5000:4200 instead: identical (the replay 3608..5000 spans the run, 1,392 steps replayed, 1000 frames compared; `chk_i4_t4b.log`) |
 | T4 with the talk (`t4talk.sh`) | 7400 / 7900 / 8500: identical after loading (1900 / 1400 / 800 frames compared), each with "Loaded state"; the 7400 replay ran the run again |
-| The save state suite (`build/t/st`, a copy of main's) | 14 of 17 identical after loading; **ng1560, ng3604 and sr4690 save nothing** ("no state saved (Save states work after the title screens.)": frame 1560 and 3604 are on the title, before the dng101b1 load at 3608; sr4690 comes after the script's soft reset at 4688 back to stagis10). They were empty passes before too: main's harness printed "identical after loading" without a state, so main's "17 / 17" (and the integration's 3.2) counted three empty cases. Not changed here (main's suite); with this harness they fail (exit 1) until main moves them onto a stage. **Moved on main afterwards** (the suite in `work/dref/checks/st`, exe a copy of 0f1f128d's `build/Clean`): ng1560 → **ng3740** (1560 was the step that takes up chunk 5 of the title's main bank [0.807]; 3740 takes up chunk 5 of dng101b1's [0.179], 132 steps replayed), ng3604 → **ng3608** (3604-3607 are still stagis10; 3608 is the dng101b1 load's first step, its snapshot, 0 steps replayed), sr4690 → **sr4687** (nothing after the change to stagis10 at 4688 saves until the script's end at 5600; 4687 is the last step before it, 1079 steps replayed, the compared frames run through the reset). 17 of 17 identical after loading, each with "Loaded state" and exit 0 (`work/dref/checks/st/st_all_main0f1f128d.log`); `st.sh` now prints both, `st_all.sh` counts only such cases |
+| The save state suite (`build/t/st`, a copy of main's) | 14 of 17 identical after loading; **ng1560, ng3604 and sr4690 save nothing** ("no state saved (Save states work after the title screens.)": frame 1560 and 3604 are on the title, before the dng101b1 load at 3608; sr4690 comes after the script's soft reset at 4688 back to stagis10). They were empty passes before too: main's harness printed "identical after loading" without a state, so main's "17 / 17" (and the integration's 3.2) counted three empty cases. Not changed here (main's suite); with this harness they fail (exit 1) until main moves them onto a stage. **Moved on main afterwards** (the suite in `work/dref/checks/st`, exe a copy of 5e1031bd's `build/Clean`): ng1560 → **ng3740** (1560 was the step that takes up chunk 5 of the title's main bank [0.807]; 3740 takes up chunk 5 of dng101b1's [0.179], 132 steps replayed), ng3604 → **ng3608** (3604-3607 are still stagis10; 3608 is the dng101b1 load's first step, its snapshot, 0 steps replayed), sr4690 → **sr4687** (nothing after the change to stagis10 at 4688 saves until the script's end at 5600; 4687 is the last step before it, 1079 steps replayed, the compared frames run through the reset). 17 of 17 identical after loading, each with "Loaded state" and exit 0 (`work/dref/checks/st/st_all_main0f1f128d.log`); `st.sh` now prints both, `st_all.sh` counts only such cases |
 | T6 per Rookie, seed 1, kite | the same run hashes as lane E and 3.1: Agumon 52e34d6ed1cbaebd, Veemon f8ea436b118dbfdf, Guilmon 12b363fa1e29d593, Dorumon c47b55c29e20d031 (TIME UP); the same ends, levels, Guardians, highest hits |
 | T8 (`t8.sh`) | the same run hash headless and drawn (52e34d6ed1cbaebd); headless step mean 0.88, p95 **3.02**, max **14.8** ms; drawn at 2560x1440 step p95 **3.09**, max **16.2** ms, traverse + draw list p95 0.82 ms, draw items p95 287, max 370, a pass with its present p95 4.8 ms, max 18.6 ms: as 3.3, the step's p95 / max over the budget under load (another workflow's scenarios ran beside it) |
 | Pictures (`build/t/fx_shots.sh`, hidden; `build/t/shots_fx/`, not in git) | the Game Over fade and the results over it (`defeat_overflow_*`), the finale plate and TIME UP once (`timeup_overflow_2460`, `_3640`), the clear's results with two columns, the wrapped Guardians line and short NEW! lines (`gate_overflow_3300`), the Plug Lab's answers and the save problem line (`plug_lab_4310`, `plug_poor_4310`), the records' "(coming later)" (`records_4250`), the select at Guilmon (`select_4250`), the HUD with ↑ / ↓ and the band (`hud_overflow_100`) |

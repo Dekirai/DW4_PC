@@ -225,7 +225,7 @@ $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvar
 
 Write-Host ''
 Write-Host "Package $name (commit $commit)"
-# (The pins are public values, hashes of the certificate's public key: compare them with deploy/print-pins.ps1.)
+# (The pins are public values, hashes of the certificate's public key.)
 Write-Host "Server pins: $($expectedPins.Count) from $pinsSource$(if ($expectedPins.Count -gt 0) { ': ' + ($expectedPins -join ', ') })"
 $total = 0
 foreach ($file in $expected) {

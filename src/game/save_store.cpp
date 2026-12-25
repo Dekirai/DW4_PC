@@ -182,6 +182,12 @@ std::vector<CardFile> session_card(const save::CardStore& store) {
     return files;
 }
 
+bool has_offline_forms(const std::vector<CardFile>& files) {
+    for (const auto& file : files)
+        if (save::has_offline_forms(file.bytes)) return true;
+    return false;
+}
+
 void write_session_card(const std::filesystem::path& folder, const std::vector<CardFile>& files) {
     std::error_code error;
     std::filesystem::create_directories(folder, error);
@@ -194,7 +200,10 @@ void write_session_card(const std::filesystem::path& folder, const std::vector<C
 std::string write_back_session_card(const save::CardStore& own, const std::filesystem::path& session_folder) {
     const auto copy = save::read_whole_file(session_folder / std::string(save::kSaveFileName));
     if (!copy || copy->size() < save::kGciEntrySize + save::kFileSize) return {};
-    if (const auto current = own.read(0); current && *current == *copy) return {};
+    const auto current = own.read(0);
+    if (current && *current == *copy) return {};
+    if (save::has_offline_forms(*copy) || (current && save::has_offline_forms(*current)))
+        return "LAN left slot A unchanged because the save contains offline-only Digimon.";
     std::string error;
     if (!own.write(0, *copy, &error)) return "online: the session's save could not be written back: " + error;
     return "online: the session's save went back to " + own.describe(0);

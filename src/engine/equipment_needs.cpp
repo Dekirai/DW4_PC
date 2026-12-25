@@ -24,7 +24,8 @@ std::optional<EquipmentNeeds> equipment_needs(const Engine& engine, int slot, co
         needs.skill = db->number(table, device.record, "SKILL").value_or(0);
         needs.need = db->number(table, device.record, "SKILLPOINT").value_or(0);
         needs.have = needs.skill >= 0 && needs.skill < int(stats.skill.size()) ? stats.skill[std::size_t(needs.skill)] : 0;
-        needs.fits = any || (stats.species >= 0 && stats.species < 32 && (std::uint32_t(*forms) & (1u << stats.species)) != 0);
+        const int species = playable_forms::weapon_row(stats.species);
+        needs.fits = any || (species >= 0 && species < 32 && (std::uint32_t(*forms) & (1u << species)) != 0);
     } else {
         const auto level = db->number(table, device.record, "LVPOINT");
         if (!level) return std::nullopt;

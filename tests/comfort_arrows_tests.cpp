@@ -1,4 +1,4 @@
-// The arrows to team mates (0.3.1, src/game/team_arrows.hpp), without
+// The arrows to team mates (0.3.2, src/game/team_arrows.hpp), without
 // drawing: where a member's mark stands for any place in the world,
 // whom the marks are for, and that no mark ever covers another
 // overlay, whatever stands on the screen.

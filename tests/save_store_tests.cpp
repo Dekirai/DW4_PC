@@ -5,6 +5,7 @@
 
 #include "dw4/save_data.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -251,6 +252,25 @@ void session(const fs::path& root) {
     check(!note.empty() && level_of(single_store.read(0)) == 25 && level_of(save::read_whole_file(root / "single" / "savedata.dat.bak")) == 21,
           "the changed save goes back: " + note);
     check(game::write_back_session_card(single_store, root / "none").empty(), "no session save, nothing written");
+
+    check(!game::has_offline_forms(from_file), "a normal save can be shared");
+    auto offline = make_gci("Local", 15);
+    auto boxes = *save::read_file(std::span(offline).subspan(save::kGciEntrySize));
+    boxes[3] = boxes[0];
+    boxes[3].extra = save::ExtraForm{false, 7, 1000};
+    const auto mixed = save::write_file({}, boxes);
+    std::copy(mixed.begin(), mixed.end(), offline.begin() + save::kGciEntrySize);
+    save::ImportSource imported;
+    imported.gci = offline;
+    check(game::import_save(single_store, 1, imported, {}).ok && !game::has_offline_forms(game::session_card(single_store)),
+          "slot B is local and does not affect a LAN session");
+    check(game::import_save(single_store, 0, imported, {}).ok && game::has_offline_forms(game::session_card(single_store)),
+          "an imported extra form in any box of slot A blocks LAN even after changing back");
+    const auto local = single_store.read(0);
+    check(!game::write_back_session_card(single_store, root / "back" / "Card A").empty() && single_store.read(0) == local,
+          "LAN writeback cannot replace the local extended card");
+    offline[save::kGciEntrySize + save::kCopyOffsets[0] + 8 + 3 * save::kRecordStride + save::kRecordSize] = 0;
+    check(save::has_offline_forms(offline), "the second raw copy also travels in a LAN card");
 }
 
 } // namespace

@@ -18,7 +18,9 @@
 //    to the straight run. Its states are taken as the session takes them,
 //    after the step and before its traversal, two of them in steps that
 //    started a motion; without that traversal such a rebuild goes another way
-//    (the counter-proof, stag0101).
+//    (the counter-proof, stag0101);
+//  - the randomizer's enemy shuffle: a wave that starts after such a join has
+//    the host's enemies (stag0001).
 // Arguments after the data: a stage, players, steps, trial spacing (one
 // scenario instead of the set), for development; then the own window's
 // frame, a dump range (its state-safe straight states kept and their
@@ -865,6 +867,99 @@ void split_then_stage_change(const std::filesystem::path& data) {
     std::cout << "stage change after a split (stag0101 -> stag0102): " << visit.size() << " steps; " << ms_since(t0) / 1000.0 << " s\n";
 }
 
+// The enemy shuffle's family lists are made at a stage's first wave. In
+// stag0001 that comes after the load end, so a guest who joins over a
+// checkpoint later never made them itself: every further wave brought the
+// generator's own family there and the drawn one on the host. Both engines
+// start one more wave after T and must have the same enemies in it.
+void shuffled_wave_after_join(const std::filesystem::path& data) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::string what = "shuffled wave after a join: ";
+    Scenario sc{"stag0001", 2, {"p_agumon", "p_dorumon"}};
+    const auto start_waves = [](Engine& engine, bool all) {
+        for (const char* name : {"GENE-a00", "GENE-a01", "GENE-a02", "GENE-a03", "GENE-a04", "GENE-a05"}) {
+            Packet packet;
+            packet.strings.emplace_back(name);
+            engine.messenger().send(engine, "GENERATER", std::nullopt, -1, "RESTART", packet);
+            if (!all) return;
+        }
+    };
+    const auto enemies = [](Engine& engine) {
+        std::string text;
+        for (const auto& wave : engine.get<GeneraterManager>()->waves()) {
+            text += " " + wave.name + "(" + wave.enemy + "):";
+            for (std::size_t i = 0; i < wave.members.size(); ++i) text += " " + wave.models[i] + "#" + std::to_string(wave.members[i]);
+        }
+        return text;
+    };
+    const auto swapped = [](Engine& engine) { return engine.get<GeneraterManager>()->shuffled_generators().size(); };
+    std::unique_ptr<Engine> holder;
+    Engine& host = start(holder, data, sc);
+    host.cheats().rand_seed = 4242;
+    host.cheats().rand_enemies = 1;
+    std::vector<std::uint8_t> snapshot, state;
+    std::vector<std::array<PadSample, 4>> load, pads;
+    std::uint64_t at = 0;
+    for (int i = 0; i < 3000 && !host.load_end_frame(); ++i) {
+        const auto now = sc.pads(host.frame());
+        host_step(host, now);
+        if (!snapshot.empty()) load.push_back(now);
+        else if (host.stage_snapshot()) snapshot = host.snapshot_bytes(SnapshotForm::raw);
+    }
+    check(!snapshot.empty() && host.load_end_frame() != 0, what + "stag0001 reached its load end");
+    check(host.get<GeneraterManager>()->shuffle_pool().empty(), what + "no wave before the load end (else the replayed load makes the lists)");
+    start_waves(host, false);
+    for (int i = 0; i < 1200 && state.empty(); ++i) {
+        host.step(sc.pads(host.frame()));
+        // (As the session takes it: after the step, before its traversal.)
+        if (i >= 30 && host.state_safe() && swapped(host) != 0) {
+            state = host.save_tick_state();
+            at = host.frame();
+        }
+        if (!host.held()) host.traverse_scene();
+    }
+    check(!state.empty(), what + "a state-safe tick with a shuffled wave out");
+    // (One online engine at a time: the host goes on first.)
+    start_waves(host, true);
+    std::vector<std::uint64_t> prints;
+    for (int i = 0; i < 300; ++i) {
+        pads.push_back(sc.pads(host.frame()));
+        host_step(host, pads.back());
+        prints.push_back(host.net_fingerprint());
+    }
+    const auto host_enemies = enemies(host);
+    const auto host_swapped = swapped(host);
+    check(host_swapped >= 3, what + "the host's later waves are shuffled (" + std::to_string(host_swapped) + ")");
+    host.set_online(OnlineRules{});
+    holder.reset();
+
+    Engine guest(data);
+    guest.set_card_root(std::filesystem::temp_directory_path() / "dw4_tick_state_tests_cards");
+    guest.restore(decode_snapshot(snapshot));
+    if (!guest.held()) guest.traverse_scene();
+    guest.set_split_identity(0);
+    guest.set_replay(true);
+    for (const auto& now : load) host_step(guest, now);
+    guest.set_replay(false);
+    guest.apply_tick_state(state);
+    check(guest.frame() == at, what + "the guest is at T");
+    soft(guest.save_tick_state() == state, what + "the guest saves T's bytes");
+    if (!guest.held()) guest.traverse_scene();
+    start_waves(guest, true);
+    std::size_t equal = 0;
+    for (std::size_t i = 0; i < pads.size(); ++i) {
+        host_step(guest, pads[i]);
+        if (equal == i && guest.net_fingerprint() == prints[i]) ++equal;
+    }
+    const auto guest_enemies = enemies(guest);
+    soft(swapped(guest) == host_swapped, what + std::to_string(swapped(guest)) + " shuffled waves at the guest, " + std::to_string(host_swapped) + " at the host");
+    soft(guest_enemies == host_enemies, what + "other enemies at the guest:" + guest_enemies + " | host:" + host_enemies);
+    soft(equal == prints.size(), what + "the fingerprints differ from step " + std::to_string(equal + 1) + " on");
+    guest.set_online(OnlineRules{});
+    std::cout << "shuffled wave after a join (stag0001):" << host_enemies << "; " << equal << " of " << prints.size() << " steps equal; "
+              << ms_since(t0) / 1000.0 << " s\n";
+}
+
 // `set`: one of the test's own scenarios, which must not lose their states unseen (program_lead).
 void run(const std::filesystem::path& data, Scenario sc, bool set) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -944,6 +1039,7 @@ int main(int argc, char** argv) {
             }
             if (argc <= 5) stage_change_restore(data);
             if (argc <= 5) split_then_stage_change(data);
+            if (argc <= 5) shuffled_wave_after_join(data);
             for (const auto& sc : set) run(data, sc, argc <= 5);
         } else {
             std::cout << "tick state scenarios skipped (no game data: DW4_TEST_DATA)\n";

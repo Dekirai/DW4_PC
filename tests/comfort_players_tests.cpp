@@ -1,4 +1,4 @@
-// The travel window's page "Players" (0.3.1): whom the host lists and in
+// The travel window's page "Players" (0.3.2): whom the host lists and in
 // which order (src/game/travel_players.hpp), what becomes of a /goto it sent
 // for the page, and the engine's half of the page (subwnd_travel.hpp): its
 // lines and what A does on one. No session, no server, no game data; the way

@@ -1,4 +1,4 @@
-// The comfort pictures only look (0.3.1). With the game data
+// The comfort pictures only look (0.3.2). With the game data
 // (argument 1 or DW4_TEST_DATA), headless: one play in a field and in the
 // lobby, drawn as the host draws it, with the charge bar, the weapon window,
 // the needs, the arrows and the port events; then the same pads from the same

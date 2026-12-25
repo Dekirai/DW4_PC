@@ -457,7 +457,7 @@ AchievementPlayer achievement_player(const engine::GameSystem& system, int slot)
     const bool in_form = stats.species >= 0 && stats.species < 16;
     for (const auto& [species, reached] : player.base_isuse)
         if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
-    seen.form_levels = player.base_level;
+    std::copy_n(player.base_level.begin(), seen.form_levels.size(), seen.form_levels.begin());
     std::array<int, 9> skills{};
     const auto keep_best = [&](const std::array<int, 9>& form) {
         for (std::size_t k = 0; k < skills.size(); ++k) skills[k] = std::max(skills[k], form[k]);

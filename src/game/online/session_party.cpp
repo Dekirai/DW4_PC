@@ -15,8 +15,8 @@ namespace w = wire;
 
 namespace {
 // (An invite the relay has not answered yet is dropped after this long: the
-// answer was lost with the link. One it took lives for World:PartyInviteSeconds,
-// 60 by default, and a little more: the relay's "Your invite to kim is
+// answer was lost with the link. One it took lives for a minute and a little
+// more: the relay's "Your invite to kim is
 // closed." ends it at the right time.)
 constexpr double kAnswerWait = 10.0;
 constexpr double kInviteSeconds = 62.0;

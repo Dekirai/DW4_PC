@@ -6,6 +6,8 @@
 #include "json.hpp"
 #include "machine_words.hpp"
 
+#include "dw4/engine/extra_forms.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -42,7 +44,62 @@ void put_be32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t v) {
 
 // The record layout (save_data.cpp, 80364AEC): ISUSE u8 at 0, UNIQUE u32 at
 // 4, PLAYERNAME at 40 (0xFFFF, then up to eight UTF-16 units).
-constexpr std::size_t kUsed = 0, kUnique = 4, kName = 40;
+constexpr std::size_t kUsed = 0, kUnique = 4, kName = 40, kLevel = 72, kFirstBaseLevel = 1908;
+constexpr std::size_t kExtraBytes = 100, kExtraActive = 7, kExtraLevel = 12;
+static_assert(save::kRecordSize + kExtraBytes <= save::kRecordStride);
+
+auto http_record(const CharacterRecord& record) {
+    auto bytes = record.bytes;
+    if (record.extra && record.extra->active)
+        put_be32(bytes, kLevel, be32(bytes, kFirstBaseLevel));
+    return bytes;
+}
+
+// Use the card codec for both directions so the checks of the ID, version,
+// level, skills and boosts are the same in memory, on disk and over HTTP.
+std::array<std::uint8_t, kExtraBytes> extra_bytes(const CharacterRecord& record) {
+    auto local = save::decode(record.bytes);
+    local.extra = record.extra;
+    const auto box = save::encode_box(local);
+    std::array<std::uint8_t, kExtraBytes> extra{};
+    std::copy_n(box.begin() + save::kRecordSize, extra.size(), extra.begin());
+    return extra;
+}
+
+bool read_extra(CharacterRecord& record, const json::Value& field) {
+    if (field.is_null()) {
+        record.extra.emplace().skill.fill(1);
+        return true;
+    }
+    const auto text = field.str();
+    if (!text || text->size() != 4 * ((kExtraBytes + 2) / 3)) return false;
+    const auto bytes = base64_decode(*text);
+    if (!bytes || bytes->size() != kExtraBytes) return false;
+    if ((*bytes)[kExtraActive]) {
+        if (save::decode(record.bytes).digimon != engine::extra_forms::actor ||
+            be32(record.bytes, kLevel) != be32(record.bytes, kFirstBaseLevel)) return false;
+        put_be32(record.bytes, kLevel, be32(*bytes, kExtraLevel));
+    }
+    std::array<std::uint8_t, save::kRecordStride> box{};
+    std::copy(record.begin(), record.end(), box.begin());
+    std::copy(bytes->begin(), bytes->end(), box.begin() + save::kRecordSize);
+    const auto decoded = save::decode_box(box);
+    if (!decoded || !decoded->extra) return false;
+    record.extra = decoded->extra;
+    return true;
+}
+
+std::string extra_digest(const CharacterRecord& record) {
+    return record.extra ? sha256_hex(extra_bytes(record)) : std::string{};
+}
+
+// The server's rewardBaseDigest covers just the original record. Crash
+// recovery also has to distinguish two saves differing only in form 16.
+std::string pending_digest(const CharacterRecord& record) {
+    auto digest = record_digest(record);
+    if (record.extra) digest += "." + extra_digest(record);
+    return digest;
+}
 
 // The first data copy of a GCI whose checksum and version word hold (the
 // offset in the GCI bytes), as the game's READ_MEDIA checks it.
@@ -129,7 +186,9 @@ HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_
     ctx += "}";
     std::string ops;
     for (const auto id : staff_ops) ops += (ops.empty() ? "" : ",") + std::to_string(id);
-    r.body = "{\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(std::max<std::int64_t>(0, play_seconds)) +
+    const auto extra = record.extra ? ",\"extraForm\":\"" + base64_encode(extra_bytes(record)) + "\"" : std::string{};
+    r.body = "{\"record\":\"" + base64_encode(http_record(record)) + "\"" + extra +
+             ",\"playSeconds\":" + std::to_string(std::max<std::int64_t>(0, play_seconds)) +
              ",\"context\":" + ctx + ",\"staffOps\":[" + ops + "]" +
              (revision > 0 && !base_digest.empty() ? ",\"baseDigest\":" + json::quote(base_digest) : std::string()) + "}";
     return r;
@@ -161,6 +220,7 @@ std::optional<Character> parse_character(const HttpResponse& response) {
     if (const auto saved = (*v)["gameSave"].i64(); saved && *saved > 0 && *saved <= c.revision) c.game_save = int(*saved);
     if (c.game_save) c.game_save_digest = (*v)["gameSaveDigest"].str().value_or("");
     std::copy(bytes->begin(), bytes->end(), c.record.begin());
+    if ((*v)["kuzuhamonUnlocked"].flag().value_or(false) && !read_extra(c.record, (*v)["extraForm"])) return std::nullopt;
     c.play_seconds = std::max<std::int64_t>(0, (*v)["playSeconds"].i64().value_or(0));
     c.flagged = (*v)["flagged"].flag().value_or(false);
     return c;
@@ -289,6 +349,7 @@ CardCacheState OnlineCard::state() const {
             else if (key == "unique") s.unique = std::uint32_t(std::stoul(value));
             else if (key == "sent") s.sent = digest();
             else if (key == "base_digest") s.base_digest = digest();
+            else if (key == "sent_extra") s.sent_extra = value;
             else if (key == "pending_digest") s.pending_digest = value;
             else if (key == "staff_op") {
                 std::uint32_t id{};
@@ -312,6 +373,7 @@ bool OnlineCard::set_state(const CardCacheState& s) const {
         << "\nunique=" << s.unique << "\n";
     if (!s.sent.empty()) out << "sent=" << s.sent << "\n";
     if (!s.base_digest.empty()) out << "base_digest=" << s.base_digest << "\n";
+    if (!s.sent_extra.empty()) out << "sent_extra=" << s.sent_extra << "\n";
     if (s.pending) {
         if (!s.pending_digest.empty()) out << "pending_digest=" << s.pending_digest << "\n";
         for (auto id : s.staff_ops) out << "staff_op=" << id << "\n";
@@ -341,18 +403,25 @@ std::vector<std::uint8_t> card_with_record(const std::vector<std::uint8_t>* base
     // (The game's write clears the whole 8 KB box buffer before the record, 803674C0.)
     std::fill_n(copy.begin() + std::ptrdiff_t(at), std::min(save::kRecordStride, save::kCopySize - at), std::uint8_t(0));
     std::copy(record.begin(), record.end(), copy.begin() + std::ptrdiff_t(at));
+    if (record.extra) {
+        const auto extra = extra_bytes(record);
+        std::copy(extra.begin(), extra.end(), copy.begin() + std::ptrdiff_t(at + save::kRecordSize));
+    }
     put_be32(copy, 0, save::checksum(copy));
     for (const auto offset : save::kCopyOffsets)
         std::copy(copy.begin(), copy.end(), gci.begin() + std::ptrdiff_t(save::kGciEntrySize + offset));
     return gci;
 }
 
-std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box) {
+std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box, bool allow_extra) {
     if (box < 0 || box >= int(save::kRecordsPerCopy)) return std::nullopt;
     const auto at = valid_copy(gci);
     if (!at) return std::nullopt;
     CharacterRecord r{};
     const auto from = *at + 8 + std::size_t(box) * save::kRecordStride;
+    const auto decoded = save::decode_box(gci.subspan(from, save::kRecordStride));
+    if (!decoded || (decoded->extra && !allow_extra)) return std::nullopt;
+    r.extra = decoded->extra;
     std::copy_n(gci.begin() + std::ptrdiff_t(from), save::kRecordSize, r.begin());
     return r;
 }
@@ -360,7 +429,7 @@ std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, 
 std::uint32_t record_unique(const CharacterRecord& r) { return be32(r, kUnique); }
 bool record_used(const CharacterRecord& r) { return r[kUsed] != 0; }
 std::string record_digest(const CharacterRecord& r) {
-    CharacterRecord outside = r;
+    auto outside = http_record(r);
     std::fill_n(outside.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, std::uint8_t(0));
     return sha256_hex(outside);
 }
@@ -442,6 +511,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
     const auto state = card.state();
     // The own story first (round G-core, 8.8): the server's record holds it (composed from the account's own story), no
     // character means none.
+    kuzuhamon_unlocked_ = false;
     std::optional<api::Character> server;
     if (response.status == 200) {
         server = api::parse_character(response);
@@ -449,6 +519,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             error = "The server's online character could not be read.";
             return false;
         }
+        kuzuhamon_unlocked_ = server->record.extra.has_value();
         std::copy_n(server->record.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, own_story_.begin());
     } else {
         own_story_.fill(0);
@@ -465,7 +536,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             cached = std::move(own);
         }
     }
-    const auto cached_record = cached ? record_of_box(*cached, state.box) : std::nullopt;
+    const auto cached_record = cached ? record_of_box(*cached, state.box, true) : std::nullopt;
     const bool unsent = state.pending && cached_record && record_used(*cached_record);
     recovering_ = false;
     card_settled_ = true;
@@ -479,27 +550,33 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         // it (the session ended before it went again: Android ended the app after onStop cut the PUT, the network
         // stayed away, a crash, the leave's wait ran out). The server's next revision (a create: its revision, as the
         // revisions go on after a reset) holding that very record is that write, not another PC's save.
-        // With rewards written after it the save is the revision below them, which the server names by its digest. A 0.3.1
+        // With rewards written after it the save is the revision below them, which the server names by its digest. A newer
         // server names the newest save by the record its game sent, whatever was merged into it and at any distance.
-        const bool own_save = !state.sent.empty() && state.revision < server->game_save && server->game_save_digest == state.sent;
-        const bool own_base = server->reward_base > 0 && !state.sent.empty() && state.revision < server->reward_base &&
+        // (The digests cover the original record alone. The extra form stays as the game sent it, so it has to be the same
+        // in every case.)
+        const bool same_extra = state.sent_extra == extra_digest(server->record);
+        const bool own_save = same_extra && !state.sent.empty() && state.revision < server->game_save && server->game_save_digest == state.sent;
+        const bool own_base = same_extra && server->reward_base > 0 && !state.sent.empty() && state.revision < server->reward_base &&
                               server->reward_base_digest == state.sent;
-        const bool own_record = !server->reward_base && !state.sent.empty() &&
+        const bool own_record = same_extra && !server->reward_base && !state.sent.empty() &&
                                 (state.revision == 0 || state.revision == server->revision - 1) && record_digest(server->record) == state.sent;
         const bool own_write = own_save || own_base || own_record;
-        const bool same_character = unsent && record_unique(*cached_record) == unique_;
+        // A revoked grant must never be restored by a pending private save.
+        // Conversely a pre-grant cache must not erase the server's extra row.
+        const bool same_character = unsent && record_unique(*cached_record) == unique_ &&
+                                    cached_record->extra.has_value() == kuzuhamon_unlocked_;
         // An award can have exactly the bytes this PC sent. Only the server knows whether it
         // accepted the upload. Keep the original If-Match so the merge credits the reward once
         // (after an own write whose answer was lost: that write's revision).
         // A crash between the card and state writes can leave ids for a different record.
         const bool cache_matches = same_character && (state.pending_digest.empty() ? state.staff_ops.empty()
-                                                                                 : state.pending_digest == record_digest(*cached_record));
+                                                                                 : state.pending_digest == pending_digest(*cached_record));
         // (Only a record the state names for sure goes up with what the game holds for the revision below: the cache may hold
-        // the server's record with an older state, and the merge would add to it once more what it has already.)
+        // the server's record with an older state.)
         const bool exact = cache_matches && !state.pending_digest.empty() && (!state.unique || state.unique == unique_);
         const bool rewards = cache_matches && (!state.unique || state.unique == unique_) && server->reward_base > 0 &&
                              (own_base || (state.revision >= server->reward_base && state.revision < server->revision));
-        if (same_character && own_write && record_digest(*cached_record) == state.sent) {
+        if (same_character && own_write && record_digest(*cached_record) == state.sent && extra_digest(*cached_record) == state.sent_extra) {
             // (The cache's save is that write: nothing newer to upload.)
             trace("enter revision " + std::to_string(revision_) + ": the server holds this PC's last save (its answer was lost)");
         } else if (same_character && (state.revision == server->revision || own_record || (own_save && exact) || rewards)) {
@@ -523,6 +600,9 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             notice("Uploading the online character's last save, which did not reach the server before.");
             request(Save{*cached_record, Why::recovered, card_named_[std::size_t(box_)]}, false);
             return true;
+        } else if (unsent && cached_record->extra.has_value() != kuzuhamon_unlocked_) {
+            if (const auto kept = card.backup(*cached))
+                notice("The available forms changed. Your unsent save was kept in " + kept->generic_string() + ".");
         } else if (unsent) {
             if (const auto kept = card.backup(*cached))
                 notice(std::string("Your online character was saved on ") + kOtherMachineText + " since " + kThisMachineText +
@@ -550,7 +630,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
         base_digest_.clear();
         unique_ = 0;
         base_play_ = 0;
-        if (unsent && state.revision == 0) {
+        if (unsent && state.revision == 0 && !cached_record->extra) {
             // A new character whose first upload never arrived.
             box_ = state.box;
             base_play_ = double(state.play_seconds);
@@ -582,7 +662,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
 void CharacterSync::card_written(int box) {
     if (!entered_ || box < 0 || box >= int(save::kRecordsPerCopy)) return;
     const auto gci = config_.card.read();
-    const auto record = gci ? record_of_box(*gci, box) : std::nullopt;
+    const auto record = gci ? record_of_box(*gci, box, kuzuhamon_unlocked_) : std::nullopt;
     if (!record || !record_used(*record)) {
         trace("card_written box " + std::to_string(box) + ": no character in the card file");
         return;
@@ -689,6 +769,10 @@ void CharacterSync::staff_applied(std::uint32_t id) {
 }
 
 void CharacterSync::request(const Save& given, bool write_cache) {
+    if (given.record.extra.has_value() != kuzuhamon_unlocked_) {
+        notice("The saved forms no longer match your account. Reconnect to load your online character again.");
+        return;
+    }
     // A guest's cached or uploaded records carry the account's own story (round G-core, 8.8): the engine's records hold the
     // room owner's story in someone else's room, and the "unchanged" check below compares like with like. The room owner's
     // engine story is his own: his records keep it (a save that only moved his story on is not "unchanged").
@@ -723,7 +807,7 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         if (!card.write(gci, &problem)) trace("the card cache could not be written: " + problem);
         else card_named_[std::size_t(box_)] = save.staff_ops;
     }
-    pending_digest_ = record_digest(save.record);
+    pending_digest_ = pending_digest(save.record);
     store_state(true, record_unique(save.record));
     if (auth_blocked_) {
         // (Pending in the cache: the next room entry, after a new login, uploads it.)
@@ -742,7 +826,10 @@ void CharacterSync::request(const Save& given, bool write_cache) {
 
 void CharacterSync::store_state(bool pending, std::uint32_t unique) const {
     CardCacheState s{revision_, play_seconds(), pending, box_, unique_ ? unique_ : unique};
-    if (unsettled_) s.sent = record_digest(flying_.record);
+    if (unsettled_) {
+        s.sent = record_digest(flying_.record);
+        s.sent_extra = extra_digest(flying_.record);
+    }
     if (pending) {
         s.pending_digest = pending_digest_;
         s.staff_ops = card_named_[std::size_t(box_)];
@@ -786,6 +873,7 @@ void CharacterSync::reload(bool load) {
 void CharacterSync::after_reload(const HttpResponse& response) {
     const auto& card = config_.card;
     if (const auto server = character_api::parse_character(response)) {
+        kuzuhamon_unlocked_ = server->record.extra.has_value();
         revision_ = server->revision;
         unique_ = record_unique(server->record);
         base_play_ = double(server->play_seconds);
@@ -804,6 +892,7 @@ void CharacterSync::after_reload(const HttpResponse& response) {
         card.set_state({revision_, server->play_seconds, false, 0, unique_, {}, {}, {}, base_digest_});
         trace("reloaded revision " + std::to_string(revision_));
     } else if (response.status == 404) {
+        kuzuhamon_unlocked_ = false;
         revision_ = 0;
         base_digest_.clear();
         unique_ = 0;
@@ -986,10 +1075,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
     // GM4b: 422 staff_op_unknown names the refused ids: exactly those are dropped (this save, the list, every later
     // upload of the room session), and the same save goes again on the same revision, once (the server wrote nothing;
     // a second one refuses the save like any 422).
-    // A stale recovery does not go again
-    // without the ids that account for it. Preserve that save in backups on refusal.
-    // The same on this game's own merged save, at the same revision: the server merges against the record this game sent
-    // (the digest both name) and needs the ids to account for these changes.
+    // A recovered save older than the server's revision does not go again without the ids it names: on refusal it stays in
+    // the backups. The same on this game's own merged save, at the same revision (the digest both name).
     const bool on_own_merge = entry_ && !base_digest_.empty() && entry_->game_save == revision_ && entry_->game_save_digest == base_digest_ &&
                               record_digest(entry_->record) != base_digest_;
     if (response.status == 422 && code == "staff_op_unknown" && !(recovering_ && entry_ && (entry_->revision > revision_ || on_own_merge))) {

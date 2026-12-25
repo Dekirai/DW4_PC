@@ -128,6 +128,57 @@ void files() {
     check(!save::read_file(file), "Both copies failing reads nothing");
 }
 
+void extra_forms() {
+    auto active = sample();
+    active.digimon = "p_agumon";
+    active.base_level[0] = 4;
+    const auto original = save::encode(active);
+    const auto plain = save::encode_box(active);
+    check(std::equal(original.begin(), original.end(), plain.begin()) &&
+              std::all_of(plain.begin() + 3316, plain.end(), [](auto byte) { return byte == 0; }),
+          "A regular character keeps the 3316-byte layout and zero padding");
+    auto padded = plain;
+    padded[3316] = 0xfe;
+    check(save::decode_box(padded) && !save::decode_box(padded)->extra, "Old nonzero padding is not a form");
+
+    active.extra = save::ExtraForm{true, active.level, 0x123456};
+    active.extra->skill[8] = 1300;
+    active.extra->upcnt[10] = 170;
+    const auto extended = save::encode_box(active);
+    check(save::encode(active) == original && std::equal(original.begin(), original.end(), extended.begin()),
+          "The extension leaves the original record unchanged");
+    check(extended[3316] == 'D' && extended[3321] == 1 && extended[3322] == 16 && extended[3323] == 1 &&
+              extended[3333] == 0x12 && extended[3335] == 0x56,
+          "The DW4F version, form ID, active flag and EXP are big endian");
+    check(!save::decode_box(std::span(extended).first(save::kRecordStride - 1)), "Truncated card box refused");
+    for (const int at : {3321, 3322, 3323, 3324, 3328, 3332, 3336, 3372}) {
+        auto damaged = extended;
+        damaged[std::size_t(at)] = 0xff;
+        check(!save::decode_box(damaged), "Unknown or inconsistent form data refused");
+    }
+
+    std::array<save::Record, 4> records{};
+    records[0] = sample();
+    records[1] = records[3] = active;
+    records[1].unique = 123;
+    records[1].extra->active = false;
+    records[1].level = records[1].base_level[0];
+    auto file = save::write_file({}, records);
+    const auto back = save::read_file(file);
+    check(back && !(*back)[0].extra && (*back)[1].extra == records[1].extra && !(*back)[2].extra &&
+              (*back)[3].extra == active.extra && (*back)[3].base_level[0] == 4 && save::write_file({}, *back) == file,
+          "Mixed card preserves separate active and inactive progress in all boxes");
+    for (const auto offset : save::kCopyOffsets) {
+        auto copy = std::span(file).subspan(offset, save::kCopySize);
+        copy[8 + 3 * save::kRecordStride + 3321] = 2; // unsupported version, even with a valid outer checksum
+        const auto sum = save::checksum(copy);
+        for (int i = 0; i < 4; ++i) copy[std::size_t(i)] = std::uint8_t(sum >> (24 - i * 8));
+        if (offset == save::kCopyOffsets[0])
+            check(save::checked_copy(file) == save::kCopyOffsets[1], "Malformed extension falls back to the second copy");
+        else check(!save::read_file(file), "Two malformed copies are refused");
+    }
+}
+
 void gci() {
     save::GciEntry entry;
     entry.modified = 0x324C22A2;
@@ -247,6 +298,7 @@ int main() {
         records();
         boxes();
         files();
+        extra_forms();
         gci();
         card_timing();
     } catch (const std::exception& error) {

@@ -1,4 +1,4 @@
-// The pictures in the game's own lines and the needs line (0.3.1,
+// The pictures in the game's own lines and the needs line (0.3.2,
 // src/game/stat_icons.hpp and item_needs.hpp). Without game data: which
 // texts get a picture, the room they need and the needs' words, on a font of
 // this test's own. With it (argument 1 or DW4_TEST_DATA), headless:
@@ -262,7 +262,7 @@ void needs_rule(Rig& rig) {
             for (device.record = 0; device.record < db->rows(table); ++device.record) {
                 const std::string what = std::string(table) + " " + std::to_string(device.record);
                 std::optional<EquipmentNeeds> needs;
-                for (int species = 0; species < 16; ++species)
+                for (int species = 0; species < extra_forms::count; ++species)
                     for (const int level : {1, 50, 999}) {
                         player.stats.species = species;
                         player.stats.level = level;
@@ -275,7 +275,7 @@ void needs_rule(Rig& rig) {
                     continue;
                 }
                 // One point below the demand and exactly it, for a form it fits.
-                for (int species = 0; species < 16; ++species) {
+                for (int species = 0; species < extra_forms::count; ++species) {
                     player.stats.species = species;
                     for (const int have : {needs->need - 1, needs->need}) {
                         player.stats.level = type == 0 ? 1 : have;

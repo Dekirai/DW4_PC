@@ -57,13 +57,13 @@ in the same way: `present_scene` builds it after the step from
 (`PictureState::hud_items`), right after each panel's level digits. The
 engine's list, TEXTCTL, NUMBERCTRL RAM, the tick state, snapshots and the
 wire never see it; `[hud] next_level` is a local setting only. The comfort
-update's pictures (0.3.1: the charge bar, the weapon window, an item's needs)
+update's pictures (0.3.2: the charge bar, the weapon window, an item's needs)
 go the same way, all through one list of inserts (`hud_insert.hpp`,
 `PictureState::hud_items`); the icons in text lines are made in the renderer
 (`stat_icons.hpp`) and the arrows to team mates are drawn over the picture
 (`team_arrows.hpp`).
 
-The 3D weapon preview (`weapon_preview.hpp`, 0.3.1) likewise: its panel goes
+The 3D weapon preview (`weapon_preview.hpp`, 0.3.2) likewise: its panel goes
 into a copy of the presented list, its weapons are read on a worker thread
 from a copy of the resources and live in its own scene caches. For it the
 engine answers one const question, `SubWindowManager::weapon_row`: the weapon
@@ -73,14 +73,14 @@ never gets an unidentified weapon. Nothing of it enters the tick state, a
 snapshot or the wire; `[hud] weapon_preview` is a local setting only
 (DEVELOPMENT.md, "3D weapon preview").
 
-The lobby fast travel (0.3.1, `dw4/engine/lobby_travel.hpp`) is simulation: a
+The lobby fast travel (0.3.2, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
 (`Engine::step`'s `travel`, given by the host and kept in the step log, so save
 states replay it). It runs only where nobody else computes the step: never on
 LAN, never outside the lobby, whose three parts every online member simulates
 alone. A place in the same part is a move of the players, one in another part an
 ordinary stage change with an arrival point from 100 on. Such a number must
-never reach another program: 0.3.0 has no place for it. No protocol, snapshot or
+never reach another program: 0.3.1 has no place for it. No protocol, snapshot or
 tick state changed.
 
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of

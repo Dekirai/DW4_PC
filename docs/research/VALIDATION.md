@@ -4528,7 +4528,7 @@ only the frozen production core, SHA-256
 The packaged application SHA-256 is
 `3A293E924A058BEF4D2F5B3C294922EF41C594E44F089050D1580405C228C36B`.
 
-Hosted CI for v0.41 commit `095c0c9`, run `34716079313`, completed successfully
+Hosted CI for v0.41 commit `27cfd6a`, run `34716079313`, completed successfully
 in all three jobs: Windows app, Ubuntu core and Windows core. This is separate
 from local v0.42 validation; v0.42 hosted CI follows publication.
 
@@ -4586,7 +4586,7 @@ production core, SHA-256
 The core hash was unchanged after replay. The packaged application SHA-256 is
 `27F83D48C894D42E53FCA192EBAC2494A098A3789917E5C9D3CCA57A74E2F8B5`.
 
-Hosted CI for the previous v0.40 commit `1342710` completed successfully in all
+Hosted CI for the previous v0.40 commit `fc8dcaa` completed successfully in all
 three jobs: Windows app, Ubuntu core and Windows core, run `34713726238`.
 This is distinct from local v0.41 validation; v0.41 hosted CI follows publication.
 
@@ -4629,7 +4629,7 @@ nonfinite scales are compared at their reached checked boundaries; the native
 endpoint deliberately rejects those cases. The original integration's ACTION
 callback records actual requests, without claiming complete animation dispatch.
 
-Hosted CI for the previous v0.39 commit `ca2884c` completed successfully in all
+Hosted CI for the previous v0.39 commit `1875317` completed successfully in all
 three jobs: Windows app, Ubuntu core and Windows core. This is distinct from
 the local v0.40 validation above; v0.40 hosted CI follows publication.
 
@@ -4725,7 +4725,7 @@ fixture requesting an absent sequence. The corrected final full suite passes.
 
 No interactive preview was automatically launched. The packaged preview is
 available for manual launch; the isolated Preview-0.36.1 is preserved.
-The preceding commit `2601e6ce35f076a94b241491f050f14d71c5cb72` passed all three
+The preceding commit `949a97dbb0c7428c963b1e65a389dc3a7cedd2da` passed all three
 GitHub jobs in run `34690070862`; that result belongs to the preceding commit.
 Original assets, instruction dumps, drivers, logs and captures remain ignored.
 
@@ -4774,7 +4774,7 @@ Preview-0.36.1 remains available for the owner to start manually. Full canonical
 68-field player work, RAM/ONE registration and the retained GENERATE continuation
 remain the next requirements.
 
-The preceding source commit `353955a70d5497bd0fdcf9580b72a52719e5f4c6`
+The preceding source commit `219ae407c1ded62de9071f0130ffebd1ac0f4362`
 passed all three GitHub jobs in run `34688760568`; that CI result belongs to the
 preceding commit, not this release. Original assets, instruction dumps, drivers,
 logs and captures remain ignored local files.
@@ -4844,7 +4844,7 @@ evidence guides the next implementation; it does not imply those remaining
 owners and callbacks are already integrated. See
 [PLAYER_CONSTRUCTION.md](PLAYER_CONSTRUCTION.md).
 
-The preceding commit `1c54709cc576497d9f9daf480a931b0bbf6694af` passed all three
+The preceding commit `3620dd046108c5b43bd8b0988e3a85a0d80698f1` passed all three
 GitHub jobs in run `34686844672`. Its Windows artifact `10295703788` has digest
 `4dfed35bae75775c0fd8df213e00934a7fda797e9069788300d1135b07bf6630`.
 That CI result belongs to the preceding commit. Original assets, executable
@@ -4892,7 +4892,7 @@ virtual returns, original outer scheduling, HUD drawing, input/locomotion,
 camera, combat, progression, audio, saves and connected local multiplayer remain
 required. The walking preview retains its existing host movement/camera profile.
 
-The previous version 0.34 commit `dafa903c21dcf94ab069b5b43f4de0d8722e364a`
+The previous version 0.34 commit `4113c5efc651208ce21bb99b463d338a61b59819`
 passed all three GitHub jobs in run `34684932520`. Windows artifact `10295611121`
 has digest `b62093cd0c00be61d3330e23fb940c7976d41fa48698e4994ba2ec41e4d3442d`.
 That is evidence for the previous commit; current local verification is listed
@@ -4930,7 +4930,7 @@ player construction, connected multiplayer, progression, audio or saves.
 The reset graphics baseline and neutral material profile are explicit; complete
 original GX materials and recorded original-frame pixel parity remain pending.
 
-The prior version 0.33 commit `9e59bef1ae02b19c5935d7b9d8f2b0a110eec5c0`
+The prior version 0.33 commit `c4290d5420b3ab0b06e4ff14e844e880d194637f`
 completed all three GitHub build jobs in run `34453525005`. Its Windows artifact
 `10143040844` has digest
 `c74fe1446c62c28a41b3a49ce531c8b29ba5ec11bc4855d61c4849ee989e152a`.

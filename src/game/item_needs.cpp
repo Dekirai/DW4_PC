@@ -171,8 +171,13 @@ void ItemNeedsHud::collect(const HudContext& hud, std::vector<HudInsert>& insert
             const std::string_view english = engine::weapon_skill_name(needs->skill);
             skill = name(std::u16string(english.begin(), english.end()));
         }
-        if (!needs->fits)
-            form = name(engine::decode_game_text(db->text("shinka", sys->players[std::size_t(player_)].stats.species, "NAME")));
+        if (!needs->fits) {
+            // (The extra form has no row in the disc's table.)
+            const int species = sys->players[std::size_t(player_)].stats.species;
+            const auto extra = engine::extra_forms::short_name;
+            form = name(species == engine::extra_forms::kuzuhamon ? std::u16string(extra.begin(), extra.end())
+                                                                  : engine::decode_game_text(db->text("shinka", species, "NAME")));
+        }
         const auto added = needs_text(*needs, description->named_skill, skill, form, shown(engine, *font, kNotFor));
         if (!added || missing_glyph(*font, added->text)) continue;
 

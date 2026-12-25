@@ -1144,7 +1144,9 @@ bool WeaponPreview::held_items(const engine::Engine& engine, const engine::ItemD
     const auto* database = engine.get<engine::DatabaseManager>();
     if (!sys || !database || player < 0 || player > 3) return false;
     const int species = sys->players[std::size_t(player)].stats.species;
-    const auto* info = form_by_species(species);
+    // (The extra form has no figure of its own on the disc, and its actor's
+    // would be another Digimon: the weapon stands there alone.)
+    const auto* info = species < engine::extra_forms::first ? form_by_species(species) : nullptr;
     // The weapon's own list of forms (SOUBI), and the form's idle motion for
     // its kind. (Level and skill do not matter: it is what it would look like.)
     const auto forms = std::uint32_t(database->number("weapon", device.record, "SOUBI").value_or(0));
@@ -1298,7 +1300,8 @@ void WeaponPreview::load_ahead(const engine::Engine& engine, const Row& row, Wea
     if (row.weapon) want(model_of(row.weapon->record));
     if (look == WeaponLook::held)
         if (const auto* sys = engine.get<engine::GameSystem>(); sys && row.player >= 0 && row.player < 4)
-            if (const auto* form = form_by_species(sys->players[std::size_t(row.player)].stats.species)) want(form->model);
+            if (const int species = sys->players[std::size_t(row.player)].stats.species; species < engine::extra_forms::first)
+                if (const auto* form = form_by_species(species)) want(form->model);
     for (const int record : row.around) want(model_of(record));
     std::erase_if(wanted, [&](const std::string& name) { return packages_.contains(name); });
     loader_->want(std::move(wanted));

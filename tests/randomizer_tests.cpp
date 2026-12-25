@@ -1,19 +1,26 @@
 // The randomizer's seeds, enemy pools, loading zone table, the bond of a
 // seed to a save (randomizer.ini) and the spoiler log, without game data.
+// With it (argument 1 or DW4_TEST_DATA): every family a stage can borrow and
+// its attack effects hang in the scene, and a borrowed enemy enters visibly.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "../src/game/randomizer_save.hpp"
 #include "dw4/ini.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 using namespace dw4::engine;
@@ -295,9 +302,125 @@ void binding() {
     check(choose_randomizer_bond(false, false, false, true) == BondChoice::original, "test runs without a randomizer");
     std::filesystem::remove_all(folder);
 }
+
+// ---------------------------------------------------------------------------
+// With the game data: borrowed enemies are there to be seen
+// ---------------------------------------------------------------------------
+struct Stage {
+    Engine engine;
+    ModelCtrlManager* models{};
+    Stage(const std::filesystem::path& data, const std::string& stage, std::uint32_t seed) : engine(data) {
+        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_randomizer_tests_cards");
+        engine.cheats().fast_loading = true;
+        engine.cheats().rand_seed = seed;
+        engine.cheats().rand_enemies = 1;
+        models = engine.get<ModelCtrlManager>();
+        auto* sys = engine.get<GameSystem>();
+        sys->direct_start = true;
+        sys->players[0].joined = true;
+        engine.request_stage(stage);
+        for (int i = 0; i < 3000 && (engine.stage_name() != stage || !engine.stage_active() || engine.loading()); ++i) step();
+        check(engine.stage_active() && !engine.loading(), stage + " loads");
+    }
+    void step(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            if (auto* player = models->find(engine.get<GameSystem>()->players[0].digimon, 0)) player->muteki = 600.0f;
+            engine.step({});
+            if (!engine.held()) engine.traverse_scene();
+        }
+    }
+    // The nodes below the scene's root; `shown`: past open switches only.
+    std::set<const Node*> scene(bool shown) {
+        std::set<const Node*> seen;
+        std::vector<const Node*> open{engine.global_root()};
+        while (!open.empty()) {
+            const auto* node = open.back();
+            open.pop_back();
+            if (!node || (shown && node->hidden) || !seen.insert(node).second) continue;
+            for (std::size_t i = 0; i < node->children.size(); ++i)
+                if (!shown || node->child_enabled(i)) open.push_back(node->children[i]);
+        }
+        return seen;
+    }
+};
+
+// A donor stage has one enemy scene for all its families, named after one of
+// them, and one scene for its effect models. Up to 0.2.10 only a scene with
+// the borrowed family's own name came along: 12 of the 21 families fought
+// without a body, and no borrowed family's shots were drawn.
+void borrowed_bodies(const std::filesystem::path& data) {
+    const std::string stage = "dng101b1"; // (it brings only Numemon itself)
+    std::set<std::string> missing;
+    for (const auto& family : rnd::families())
+        if (!family.boss && std::string_view(family.name) != "e_nume") missing.insert(family.name);
+    const auto wanted = missing.size();
+    std::string without_scene, without_body;
+    int loads = 0, effects = 0;
+    for (std::uint32_t seed = 1; !missing.empty() && seed < 1000; ++seed) {
+        const auto pool = rnd::stage_pool(rnd::sub_seed(seed, "enemies"), stage, {}, rnd::kPoolExtra);
+        // (Only seeds that bring at least two families not seen yet, one at the end.)
+        const auto fresh = std::count_if(pool.begin(), pool.end(), [&](const auto& name) { return missing.contains(name); });
+        if (fresh < std::min<std::ptrdiff_t>(2, std::ptrdiff_t(missing.size()))) continue;
+        ++loads;
+        Stage run(data, stage, seed);
+        const auto hung = run.scene(false);
+        for (const auto& ram : run.models->rams()) {
+            if (!ram->node) continue;
+            effects += ram->info_name.starts_with("x_") ? 1 : 0;
+            if (!hung.contains(ram->node) && without_scene.find(" " + ram->info_name + " ") == std::string::npos) without_scene += " " + ram->info_name + " ";
+        }
+        const auto rows = run.engine.get<DatabaseManager>()->texts("enemy", "MODEL");
+        for (const auto& name : pool) {
+            if (missing.erase(name) == 0) continue;
+            check(run.engine.randomizer_donor(name), name + " is borrowed in " + stage);
+            const auto row = std::find(rows.begin(), rows.end(), name);
+            const auto* player = run.models->player(0);
+            check(row != rows.end() && player && player->node, name + " has a record, and a player is there");
+            const auto& at = player->node->matrix;
+            Packet generate;
+            generate.vectors = {{at(3, 0) + 20.0f, at(3, 1), at(3, 2)}, {}};
+            generate.strings.emplace_back("SQ_ENTR");
+            generate.ints = {int(row - rows.begin()), 100};
+            run.engine.messenger().send(run.engine, "MODELCTRL", name, 0, "GENERATE", generate);
+            run.step(5);
+            const auto* enemy = run.models->find(name, 0);
+            check(enemy && enemy->generated && enemy->node, name + " is generated");
+            if (!run.scene(true).contains(enemy->node)) without_body += " " + name;
+        }
+    }
+    check(missing.empty(), "a seed for every family");
+    std::cout << "borrowed families: " << wanted << " in " << loads << " loads of " << stage << ", " << effects << " effect models\n";
+    check(without_body.empty() && without_scene.empty(),
+          "borrowed enemies without a body:" + without_body + "; models outside the scene:" + without_scene);
+}
+
+// A sequence of the same name can be something else in another family:
+// Infermon enters dng412b4 with SQ_SWON, which in Minotarumon only turns
+// labels and leaves the body switched off.
+void borrowed_entry(const std::filesystem::path& data) {
+    Stage run(data, "dng412b4", 1);
+    check(run.models->has_sequence("e_minotaru", "SQ_SWON"), "Minotarumon has a sequence of that name");
+    Packet start;
+    start.strings.emplace_back("GENE-05");
+    run.engine.messenger().send(run.engine, "GENERATER", std::nullopt, -1, "START", start);
+    std::map<std::string, int> seen;
+    for (int i = 0; i < 400 && seen.empty(); ++i) {
+        run.step();
+        for (const auto& wave : run.engine.get<GeneraterManager>()->waves())
+            if (wave.name == "GENE-05")
+                for (std::size_t m = 0; m < wave.members.size(); ++m) seen[wave.models[m]] = wave.members[m];
+    }
+    check(seen.contains("e_minotaru") && seen.size() >= 3, "GENE-05 of dng412b4 mixes Minotarumon in with seed 1");
+    run.step(5);
+    const auto shown = run.scene(true);
+    for (const auto& [name, index] : seen) {
+        const auto* enemy = run.models->find(name, index);
+        check(enemy && enemy->generated && shown.contains(enemy->node), name + " enters dng412b4 visibly (" + (enemy ? enemy->seq_name : "") + ")");
+    }
+}
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     try {
         seeds();
         cheats();
@@ -305,6 +428,15 @@ int main() {
         zones();
         zone_rules();
         binding();
+        std::string data = argc > 1 ? argv[1] : "";
+        if (data.empty())
+            if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
+        if (!data.empty() && std::filesystem::exists(data)) {
+            borrowed_bodies(data);
+            borrowed_entry(data);
+        } else {
+            std::cout << "borrowed enemies skipped (no game data: DW4_TEST_DATA)\n";
+        }
     } catch (const std::exception& error) {
         std::cerr << "randomizer test failed after " << checks << " checks: " << error.what() << '\n';
         return 1;

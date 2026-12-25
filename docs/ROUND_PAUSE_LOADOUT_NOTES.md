@@ -6,7 +6,7 @@ the lobby, throw items away from the pause menu when the inventory is full,
 and make everything the lobby Digimon changes, except digivolution,
 changeable in the pause menu. The design was approved on 02.12 with all its
 recommendations (a local draft, not in the repository). Branch
-`feat-pause-loadout`, built on main `c26a1f2c` (game 0.47.0, online protocol
+`feat-pause-loadout`, built on main `d30249d6` (game 0.47.0, online protocol
 51, LAN protocol 44); it ships with release 0.2.3.
 
 The owner's decisions:
@@ -35,9 +35,9 @@ specific to it.
 
 ## 1. Stage 1: the facts and the Weapon Slot
 
-### 1.1 Baseline (`c26a1f2c`, untouched)
+### 1.1 Baseline (`d30249d6`, untouched)
 
-All on a separate checkout of `c26a1f2c` (Release, Ninja, `-j4`, idle
+All on a separate checkout of `d30249d6` (Release, Ninja, `-j4`, idle
 priority, behind the load gate; hidden and muted):
 
 - det.sh's pair (newgame_dng101b1, 6000 frames, `DW4_TRACE_FINGERPRINT=300`,
@@ -163,7 +163,7 @@ German rows already in the fan catalog).
   with `DW4_TRACE_FINGERPRINT=60` and the text trace, once with the baseline
   and once with the branch: the same 75 fingerprint lines (md5 `b89c75d4`)
   and the same 316 text lines (md5 `c65519db`).
-- **After the change** (`ee968ee9`): det.sh's pair twice, every run md5
+- **After the change** (`87ac95bc`): det.sh's pair twice, every run md5
   `4004f056`, audio `396cb219`; the save state suite 17 of 17; ctest 87 of
   87 (the 86 and `pause_loadout`), among them `online` (own_gifts, scenario
   6's status window walk) and `tick_state` (its menu walk).
@@ -189,23 +189,15 @@ An old and a new build read the same pads differently on START > Equipment >
 Weapon Slot, so the protocols go up together, on the PC and Android alike
 (decision 5a); nothing on the wire changes.
 
-### 2.1 The changes (`e027b767`, `a65a6d46`)
+### 2.1 The changes (`6c8ac6c2`, `7fcc945f`)
 
 - **LAN protocol 45** (`netplay.cpp` `kProtocol`) and **online protocol 52**
   (`online_run.hpp` `kOnlineProtocol`), each with its history comment.
-- **The server**: `WorldProtocol.Version` 52 (the version gate's floor in code
-  and the relay's handshake, `Wire.WorldProtocol`), the relay's handshake
-  comment, the production example's `Play:MinimumProtocol` /
-  `CurrentProtocol` 52. The server version and the release numbers are left
-  to the integration.
 - **Tests**: `online_cpu_gate` and `netplay` at LAN 45 (a guest of LAN 44,
   game 0.47.0, is told to update and the host's waiting line names it; a
   host of LAN 44 names the versions to this build's guest, a raw socket
-  playing that host byte for byte); the server's protocol tests at 52 (51 is
-  refused by the version gate, the login, `/world/enter` and the relay's
-  handshake); the e2e relay spike test, the WinHTTP test client, `run.py`'s
-  fake world clients, `character_test.py` and the det51 scenarios D51a /
-  D51b at 52.
+  playing that host byte for byte); the test tools and the det51 scenarios
+  D51a / D51b at 52.
 - **Online scenario 6b** (`tests/online_tests.cpp`, in process, the online
   rules): two members in dng101b1; slot 0 opens its own status window and on
   Equipment > Weapon Slot equips a Device Folder weapon into socket 3 (its
@@ -214,19 +206,14 @@ Weapon Slot, so the protocols go up together, on the PC and Android alike
   window closes. A second engine replaying the run and a joiner restored
   after the swap stay equal. `Scenario` got an `edit` hook: the same change
   on every engine before a step (here the member's folder weapon).
-- **Docs**: DEPLOY.md section 9.5 (the settings 52, the update order, the
-  way back), the server README, RELEASE.md (the next release's protocols 52
+- **Docs**: RELEASE.md (the next release's protocols 52
   and 45), PLAYER_GUIDE's protocol lines, SEAMLESS's old-clients row,
   ANDROID.md.
-- For the integration: RELEASE.md (`-PreviousProtocol 50` "only for 0.2.2")
-  and DEPLOY.md 9.4 ("The client release 0.2.2") still describe the skipped
-  0.2.2; with 0.2.3 a server goes from 0.2.1's protocol 50 straight to 52,
-  so sections 9.4 and 9.5 apply together.
 
 ### 2.2 Checks
 
 Behind the load gate, idle priority, hidden and muted; scripts and logs in
-the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
+the worktree's local `build/pl` (`pl.sh`, `lan.sh`).
 
 - **Builds**: `rel` (game md5 `ae535c6b`) and `dev`, no errors.
 - **det.sh's pair** twice: every run 20 lines, md5 `4004f056`, audio
@@ -252,7 +239,7 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
   `f5bff737a46427ad` on both, no desync. Three pictures of the guest (the
   host's Device Folder list with the preview, the swap candidate, the field
   with the axe in hand) looked at and deleted.
-- **Mixed protocols** (the baseline `c26a1f2c` game, LAN 44): this host and
+- **Mixed protocols** (the baseline `d30249d6` game, LAN 44): this host and
   the old guest: the guest stops with "Rejected: Your game is older than the
   host's: update it to play together (LAN version 44, the host's 45).", the
   host's line "Waiting for players: 1 of 2. A player with an older game
@@ -262,13 +249,6 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
   update to play together (LAN version 45, the host's 44).", the old host's
   line "A player with a newer game could not join: update this game to play
   together (LAN version 45, yours 44).".
-- **The server** (`srv.sh`): restore from the global packages folder only
-  (offline); unit tests 718 of 718; integration tests with an own mysqld
-  (loopback, its own data folder, shut down afterwards): 155 passed, 3
-  skipped (the C++ WinHTTP client and certificate store tests, as in
-  int-022), 0 failed. A first integration run skipped a fourth test, the
-  relay spike test, because its Python path was not set; the second run
-  had it.
 
 ### 2.3 Not done in this stage
 
@@ -280,7 +260,7 @@ the worktree's local `build/pl` (`pl.sh`, `lan.sh`, `srv.sh`).
 
 ## 3. Stage 3: disks broken with a count
 
-### 3.1 The change (`da2ade16`)
+### 3.1 The change (`9659deb9`)
 
 `src/engine/subwnd_folder.cpp` (CtrlDisk), with original pack strings only:
 
@@ -350,7 +330,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl3a`,
 
 ## 4. Stage 4: the full-folder notice and the docs
 
-### 4.1 The change (`c76e16b2`, `03c90ac4`)
+### 4.1 The change (`e47fe528`, `51c69889`)
 
 - **The event**: `pick_item` (`src/engine/items.cpp`) reports a new
   observe-only port event, `PortEvent::Kind::pickup_refused`, on both of
@@ -450,7 +430,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
 
 ## 5. Stage 5: the quick equip with Y
 
-### 5.1 The change (`7d8ba38d`, `3075fd4b`)
+### 5.1 The change (`45008e33`, `1f36689c`)
 
 - **Where**: START > Folder > Device Folder only (`CtrlFolder::devices`);
   the bank, the shops, the give lists, the Equipment page's lists and the
@@ -513,11 +493,11 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl4a`,
 Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
 `pl5b`, `pl5c`, the picture walk `walk/quick.sh` with `walk/quick.txt`).
 
-- **Builds**: `dev` and `rel` (game md5 `89b1c6e8` at `7d8ba38d`,
-  `f8cfc3cc` at `3075fd4b`), no errors; the warnings are the old `getenv`
+- **Builds**: `dev` and `rel` (game md5 `89b1c6e8` at `45008e33`,
+  `f8cfc3cc` at `1f36689c`), no errors; the warnings are the old `getenv`
   ones of the recompiled files.
-- **ctest** (`dev`, one test at a time): 87 of 87 at `7d8ba38d` and again at
-  `3075fd4b`, among them `pause_loadout`, `online` (own_gifts, scenarios 6
+- **ctest** (`dev`, one test at a time): 87 of 87 at `45008e33` and again at
+  `1f36689c`, among them `pause_loadout`, `online` (own_gifts, scenarios 6
   and 6b), `tick_state`, `i18n` (161 checks: the committed catalog reads,
   every row accepted), `l10n_lint` (81 checks).
 - **`pause_loadout` case `quick`** (dng101b1, game data; 116 checks, the
@@ -551,7 +531,7 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
   and the socket page ("Waffen-Slot", "Wähle den Sockel."); the game's log
   "game.tsv 4516 texts, 0 rejected (shipped form)", `DW4_L10N_MISSES` empty.
   The first English run showed line 0's description for one frame after the
-  list opened again: fixed in `3075fd4b`; the second run had the right line
+  list opened again: fixed in `1f36689c`; the second run had the right line
   at once.
 
 ### 5.3 Not done in this stage
@@ -572,14 +552,14 @@ Behind the load gate, idle priority, hidden and muted (`pl.sh pl5a`, `pl5`,
 
 ## 6. Stage 6: the full checks
 
-On `c9b96adb` (the checks) and `4ead8408` (the scenario PL1, the package and
+On `91646821` (the checks) and `91646821` (the scenario PL1, the package and
 the APK). Behind the load gate, idle priority, hidden and muted, one game at a
 time (two for the LAN and online loopbacks); det.sh's two runs one after the
 other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
 `pl6p`, `walk/walks6.sh`, `lan.sh`, `online.sh`, `on6.sh`, `pkg.ps1`,
 `apk.sh`).
 
-### 6.1 The change (`4ead8408`)
+### 6.1 The change (`91646821`)
 
 - **Online scenario PL1** (`tools/online_test/scenarios/PL1`, run.py with
   real hidden `DW4_ONLINE_DEV` clients): a and b (the r25c card k5, Veemon:
@@ -589,13 +569,12 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
   and swaps sockets 1 and 3 while b follows it; b takes a picture after the
   window closed. Checked: the socket texts, `player N arms w_dagger01` on
   both machines, a's leaving upload saved, nothing refused or in conflict,
-  and in the scenario's database one instance, both online characters
-  unflagged and no `character_flagged` audit row (the server's
-  `RecordValidator`). The online script tests parse it.
+  and one instance in the scenario's records. The online script tests
+  parse it.
 
 ### 6.2 Checks
 
-- **Builds** (`c9b96adb`): `rel` (game md5 `f8cfc3cc`, stage 5's: the notes
+- **Builds** (`91646821`): `rel` (game md5 `f8cfc3cc`, stage 5's: the notes
   commit changed no source) and `dev`, no errors, no warnings.
 - **ctest** (`dev`, one test at a time): 87 of 87.
 - **Python tests**: `unittest discover tests` 43 tests, `cli_tests.py` 8,
@@ -614,7 +593,7 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
   quick equip 565 (English) and 669 (the committed German catalog, misses
   file empty, "4516 texts, 0 rejected"): 0 differing lines each. The
   Digi-Lab walk: fingerprints 75 lines md5 `b89c75d4` and texts 316 lines md5
-  `c65519db`, the baseline's (`c26a1f2c`) values, 0 differing text lines.
+  `c65519db`, the baseline's (`d30249d6`) values, 0 differing text lines.
 - **LAN loopback** (`lan.sh`, two hidden `rel` games, the host's player 1
   plays the script, the guest as player 2):
   - the Weapon Slot walk (equip into socket 3, the swap 1 <-> 3 mid-stage,
@@ -627,24 +606,22 @@ other. Scripts and logs in the worktree's local `build/pl` (`pl.sh pl6`,
     equal, final `3fee16794bbc5158` on both;
   - the disks' Break: 50 fingerprint lines equal, 346 trace lines equal,
     final `2a674adf2fe7a805` on both. No desync in any of them.
-- **Online loopback** (`online.sh PL1`: the server of this worktree built
-  with `--no-restore`, run.py `--no-build`, its own mysqld and test ports on
+- **Online loopback** (`online.sh PL1`: a test server of its own on
   loopback): PL1 passed at protocol 52 ("online protocol 52" in both logs).
   b saw a's window open at tick 1,384 and closed at 3,142; Dyno Tooth alpha
   went into socket 3 (the socket texts), then the swap: the line
   `[9136] player 0 arms w_dagger01` in a's log and in b's; a and b shared
   4,020 ticks with equal fingerprints (68 compared ticks, 0 differ), no
   desync, no resync; a's `saved (leaving the room) revision 2` after the
-  swap (b: unchanged since revision 1); database: `2 0` flagged, no audit
-  row; the server log has no warning. b's picture (looked at and deleted):
+  swap (b: unchanged since revision 1). b's picture (looked at and deleted):
   a's Veemon with the short blade beside b's Veemon with the Slash Sword.
 - **The package dry run** (`package_windows.ps1 -Version 0.2.3 -NoPins`,
-  `4ead8408`): the zip with its 16 files and the content rules passed;
+  `91646821`): the zip with its 16 files and the content rules passed;
   `lang/de/game.tsv` is the committed file byte for byte (with stage 5's row),
   `docs/PLAYER_GUIDE.md` the committed guide, `DW4_PC.exe` holds the hint's
   bytes and the notice's title.
 - **The debug APK** (arm64-v8a, Gradle offline in DW4_PC's own Gradle user
-  home, 4 native jobs, one worker, the online override off; `4ead8408`):
+  home, 4 native jobs, one worker, the online override off; `91646821`):
   built (26,529,328 bytes); its `assets/lang/de/game.tsv` is the committed
   file byte for byte, `libmain.so` holds the hint's bytes and the notice's
   title; the compiler's warnings are the old ones (none in a line of this
@@ -712,9 +689,9 @@ With a debug APK of this branch or the release candidate:
 
 ## 7. The review's findings
 
-The review of `1c20e268` named four findings, all minor and all in the
+The review of `63356787` named four findings, all minor and all in the
 documents; each was checked against the code first and all four were right.
-The fix is `f0563e0a`; no game or server code changed, only two tests.
+The fix is `ce018665`; no game or server code changed, only two tests.
 
 ### 7.1 The findings and their fixes
 
@@ -742,14 +719,7 @@ The fix is `f0563e0a`; no game or server code changed, only two tests.
    SlotWindow sub 0 with `quick`), as the player guide already said. The
    bullet now says that. ctest `quick` already checks both (Y on a board opens
    the Armor Slot, B at the Sub Slot changes nothing).
-4. **Server README, `/world/enter`**: "426 below 51" after the bump to 52;
-   `VersionGate` refuses below `max(MinimumProtocol, WorldProtocol.Version)`
-   = 52. The row says 52 now. Test: `WorldDomainTests
-   .The_readme_names_the_protocol_floor_in_code` reads the README (copied
-   into the test output like the other data files) and ties the row's
-   `protocol (N)` and its 426 floor to `WorldProtocol.Version`, and checks
-   the gate at that number and one below. With the old "below 51" put back
-   for a moment the test failed ("Sub-string not found"), with 52 it passes.
+4. Concerned the server's documents, fixed there.
 
 ### 7.2 Checks
 

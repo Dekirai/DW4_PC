@@ -1,13 +1,13 @@
 # Round "sw2win": the Switch 2 Pro Controller on Windows, no driver install
 
-Requested by the owner after the hand test of main `52d504d9` (round
+Requested by the owner after the hand test of main `cb74d3dc` (round
 "libusb", [ROUND_LIBUSB_NOTES.md](ROUND_LIBUSB_NOTES.md)): the Switch 2 Pro
 Controller (057e:2069) playable over a USB cable without installing any
-driver. Branch `feat-sw2win`, built on main `52d504d9`.
+driver. Branch `feat-sw2win`, built on main `cb74d3dc`.
 
 ## 1. The evidence
 
-`saves/controllers.log` of main `52d504d9`, Windows 11, the controller on a
+`saves/controllers.log` of main `cb74d3dc`, Windows 11, the controller on a
 USB-C cable (the DualSense and the Switch Pro played over USB in the same
 test):
 
@@ -253,7 +253,7 @@ now: the game reads the buttons through Windows' HID driver there.
 | Mutations (each applied alone, the test built and run, then undone) | 14 of 14 caught: A / B swapped on the pad, report format 0x09 selected, C / Capture swapped, the travel sides swapped, an erased flash taken as calibration, no retry of interface 1, no restart after a stall, the pad not detached when unplugged, held buttons kept through a stall, the player lights sent before the player is known, unknown reports counted as input, the libusb hint back on, the busy text asking for Zadig, a playing pad hiding another one's trouble |
 | det.sh (newgame_dng101b1, 6000 frames), a copy of the final exe | 4004f056 / 396cb219, twice (four runs) |
 | save state suite (a private copy of st_all.sh with its own run folder, same scripts and card), the copy | 17 / 17 identical after loading with a loaded state |
-| Hidden starts of the copy (a screenshot run with `DW4_TEST_SWITCH2=1` and a controller log, and a plain test run), with the `libusb-1.0.dll` and `libusb-1.0-COPYING.txt` of main `52d504d9`'s build beside it and without | exit 0 each; with the DLL the console and the log name it as left over and unused; `sdl: started; libusb-1.0.dll not in use` both times; the reader's look: `switch 2 pro: none on USB`; the two screenshots identical |
+| Hidden starts of the copy (a screenshot run with `DW4_TEST_SWITCH2=1` and a controller log, and a plain test run), with the `libusb-1.0.dll` and `libusb-1.0-COPYING.txt` of main `cb74d3dc`'s build beside it and without | exit 0 each; with the DLL the console and the log name it as left over and unused; `sdl: started; libusb-1.0.dll not in use` both times; the reader's look: `switch 2 pro: none on USB`; the two screenshots identical |
 | SDL's configuration (the worktree's build folders) | `SDL_HIDAPI_LIBUSB OFF`, `HAVE_LIBUSB` and `SDL_LIBUSB_DYNAMIC` undefined in `SDL_build_config.h` |
 
 No Switch 2 Pro Controller was connected to this PC; nothing was installed
@@ -281,7 +281,7 @@ and no driver or device setting changed.
 
 ## 10. Review fixes
 
-The review of `940e6d1c` found, and this round fixed:
+The review of `38a1feec` found, and this round fixed:
 
 - **A lost channel ended the controller for good.** A read or a command
   that failed as if the controller were unplugged (`ERROR_OPERATION_ABORTED`,
@@ -333,7 +333,7 @@ The review of `940e6d1c` found, and this round fixed:
 | Mutations (copies of `switch2_pro.cpp` / `pad_usb.cpp` built in a scratch folder and linked against the tests' objects; the worktree untouched) | 34 of 34 caught: the reviewer's four survivors; the new code's own (a lost channel ending the controller, no look asked for, the device thread ignoring the request, no pause, the manager not marking it unlisted, F1 showing an unlisted one, its pad kept until its thread ends, its number or its pad still counted, `started` kept after a loss); three error codes; the three notice changes; and the 14 of the round before |
 | det.sh (newgame_dng101b1, 6000 frames), a copy of the final exe | 4004f056 / 396cb219, twice (four runs) |
 | save state suite (the private copy of st_all.sh, its own run folder), the copy | 17 / 17 identical after loading with a loaded state |
-| Hidden starts of the copy (a screenshot run with `DW4_TEST_SWITCH2=1` and a controller log, and a plain test run), with main `52d504d9`'s `libusb-1.0.dll` beside it and without | exit 0 each; the DLL named as left over and unused; `sdl: started; libusb-1.0.dll not in use`; `switch 2 pro: none on USB`; the two screenshots identical |
+| Hidden starts of the copy (a screenshot run with `DW4_TEST_SWITCH2=1` and a controller log, and a plain test run), with main `cb74d3dc`'s `libusb-1.0.dll` beside it and without | exit 0 each; the DLL named as left over and unused; `sdl: started; libusb-1.0.dll not in use`; `switch 2 pro: none on USB`; the two screenshots identical |
 | SDL's configuration (both build folders) | `SDL_HIDAPI_LIBUSB OFF`, no `HAVE_LIBUSB` / `SDL_LIBUSB_DYNAMIC`; SDL's and libusb's shared sources untouched |
 
 Still no Switch 2 Pro Controller connected here; nothing installed, no

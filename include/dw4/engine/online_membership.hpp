@@ -68,9 +68,8 @@ struct BarrierResult {
     OnlineRules rules;
 };
 
-// Byte layouts (StateArchive). The carry: the PlayerSlot and BitChip as the
-// stage snapshot writes them, the personal values, the record, the staff
-// ring and waiting ops (version 45).
+// The version's high bit denotes additional progression rows immediately
+// after the slot. Neither form permission nor staff privileges are carried.
 std::vector<std::uint8_t> encode_carry(const PlayerCarry& carry);
 PlayerCarry decode_carry(std::span<const std::uint8_t> bytes); // throws on damaged data
 std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier);
