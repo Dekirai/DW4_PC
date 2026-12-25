@@ -94,6 +94,8 @@ The game's own version is 0.55.0. This update is required for online play (proto
   update by hand once.
 * Trades on the website refuse signature weapons, start weapons and unidentified weapons, as the game itself
   does.
+* Fixed: with the randomizer on, many of the swapped enemies could not be seen, only their shadow, and swapped
+  enemies' shots had no picture. A player who joined later could also meet other enemies than the host.
 * Item drops are not shuffled online for now, even when the host's randomizer has them on. Its other settings
   still count.
 * Administrators can bring up to five monsters at once of the current field or dungeon into play for everybody
