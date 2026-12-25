@@ -293,6 +293,10 @@ dw4_game.exe --data GAME --stage stagml11 --smoke-test 600 --screenshot lobby.bm
     explores until the way is open.
   - `0 SEEK duration campaign` plays the story from the boot logos (the
     campaign bot, below).
+  - Offline and LAN play only, unless the build has `DW4_ONLINE_DEV`: without
+    it online play is refused while `--input` or a menu script plays the
+    pads, and there is no `--online-script` or `--online-ui` (ctest
+    `scripted_pads`).
 - `--screenshot FILE.bmp`, `--screenshot-frames N,M`, `--flag N=V`,
   `--stage NAME`, `--loading original|fast`, `--card-dir GCI_ROOT`,
   `--save-file FILE`.

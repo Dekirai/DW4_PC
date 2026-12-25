@@ -82,12 +82,24 @@ void lookup() {
     check(found && *found == "DW4_ONE_HIT", "the set variable is named");
     check(env_refusal(*found).find("DW4_ONE_HIT") != std::string::npos, "the refusal names it");
 }
+
+// Only a development build takes a scripted pad into an online game.
+void scripted_pads() {
+    check(!scripted_pad_refusal(""), "no script, no refusal");
+#ifdef DW4_ONLINE_DEV
+    check(!scripted_pad_refusal("--input"), "a development build plays scripted pads online");
+#else
+    const auto refusal = scripted_pad_refusal("--input");
+    check(refusal && refusal->find("--input") != std::string::npos, "a release build refuses online play and names the script's option");
+#endif
+}
 } // namespace
 
 int main() {
     try {
         every_name_classified();
         lookup();
+        scripted_pads();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

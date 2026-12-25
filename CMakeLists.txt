@@ -579,6 +579,10 @@ if(DW4_BUILD_APP)
     add_test(NAME web_export COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:dw4_game> "-DDATA=${DW4_TEST_DATA}"
       -DWORK=${CMAKE_CURRENT_BINARY_DIR}/web_export_test -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_export_check.cmake)
     set_tests_properties(web_export PROPERTIES SKIP_REGULAR_EXPRESSION "web_export: skipped" ENVIRONMENT "DW4_NO_ERROR_BOX=1")
+    # A build without DW4_ONLINE_DEV takes no scripted pad into an online game (the options of the game exe, no data).
+    add_test(NAME scripted_pads COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:dw4_game> -DDEV=${DW4_ONLINE_DEV}
+      -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripted_pads_check.cmake)
+    set_tests_properties(scripted_pads PROPERTIES ENVIRONMENT "DW4_NO_ERROR_BOX=1")
     # Keyboard / controller bindings -> GameCube pad input, settings.ini migration (SDL, no device or window).
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)

@@ -172,6 +172,19 @@ struct Options {
     std::filesystem::path export_web; // --export-web FOLDER (the website profile's pictures and tables)
 };
 
+// The option or variable whose script plays this run's pads, "" when none
+// does: a release build keeps such a run offline (online/env_check.hpp
+// scripted_pad_refusal). The menu script's virtual pad reaches the game too.
+std::string_view scripted_pad_option(const Options& options) {
+    if (!options.input_script.empty()) return "--input";
+#ifndef SDL_PLATFORM_ANDROID
+    if (!options.smoke_frames) return ""; // (run() ignores a menu script then)
+#endif
+    if (!options.menu_script.empty()) return "--menu-script";
+    const char* file = std::getenv("DW4_MENU_SCRIPT");
+    return file && *file ? "DW4_MENU_SCRIPT" : "";
+}
+
 
 using dw4::game::write_bmp;
 
@@ -1862,6 +1875,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (const auto refusal = dw4::game::online::online_cpu_refusal()) config.refusal = *refusal;
         else if (const auto variable = dw4::game::online::first_forbidden_env([](const char* name) -> const char* { return std::getenv(name); }))
             config.refusal = dw4::game::online::env_refusal(*variable);
+        else if (const auto scripted = dw4::game::online::scripted_pad_refusal(scripted_pad_option(options)))
+            config.refusal = *scripted;
         // (A test run's screens talk to a loopback development server only.)
         if (options.smoke_frames && !endpoint.development)
             throw std::runtime_error("online-ui: test runs need a DW4_ONLINE_DEV build with DW4_ONLINE_SERVER set to a loopback server");
@@ -7333,9 +7348,11 @@ void print_help() {
                  "  --online-difficulty 0|1|2    the Game Start's difficulty (development builds; others ignore it)\n"
                  "  --online-calibrate STEPS [--online-calibrate-stage NAME]\n"
                  "                               print this PC's replay rate (default stage stag0102) and exit\n"
+#ifdef DW4_ONLINE_DEV
                  "  --online-script FILE         the scripted pad of an online test run\n"
-                 "  --online-card FOLDER         the online card starts with these saves (development builds)\n"
                  "  --online-ui FILE             the account and world screens driven by a script\n"
+#endif
+                 "  --online-card FOLDER         the online card starts with these saves (development builds)\n"
                  "  --online-folder DIR          the remembered logins there instead of saves\\online\n";
 }
 
@@ -7518,6 +7535,10 @@ int main(int argc, char** argv) {
                     start = comma + 1;
                 }
             } else if (arg == "--input") options.input_script = next();
+#ifndef DW4_ONLINE_DEV
+            // (They play the pad and the screens of an online game.)
+            else if (arg == "--online-script" || arg == "--online-ui") throw std::runtime_error(arg + " is for development builds");
+#endif
             else if (arg == "--online-script") options.online_script = next();
             else if (arg == "--online-card") options.online_card = next();
             else if (arg == "--online-ui") options.online_ui = next();
@@ -7567,6 +7588,10 @@ int main(int argc, char** argv) {
                 return 0;
             } else throw std::runtime_error("unknown option " + arg + " (" + program_name + " --help lists them)");
         }
+        // (A login later in the run: the Online screens refuse it the same way.)
+        if (options.online.wanted())
+            if (const auto refusal = dw4::game::online::scripted_pad_refusal(scripted_pad_option(options)))
+                throw std::runtime_error("online: " + *refusal);
 #ifndef SDL_PLATFORM_ANDROID
         // A run that plays the game leaves the console it was started from
         // (one line there names saves/game.log): its Ctrl+C and its closing
