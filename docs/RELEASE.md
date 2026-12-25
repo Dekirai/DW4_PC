@@ -76,7 +76,7 @@ LAN protocol stays 45: no LAN session has own windows, and a 0.2.3 and a 0.2.4
 game play a LAN session with equal fingerprints and audio.
 
 0.2.2 was skipped (the owner's decision of 2 December 2026): its draft, signed
-from c26a1f2c, is never published, and players update from 0.2.1 straight to
+from d30249d6, is never published, and players update from 0.2.1 straight to
 0.2.3 (docs/ROUND_INT_023_NOTES.md). What these docs date "from 0.2.2" (this
 script, the Android APK and its release key, the German fan translation in
 the packages) reaches players with 0.2.3; the player docs (README.md,
@@ -548,7 +548,7 @@ x86_64 emulator `dw4cux33` (AOSP `android-33;default;x86_64`, headless) with
 the app's disc copy, every APK signed with the debug key (`-TestSign`); the
 logs in `build/phf/` and `build/Release-0.46.0/logs/` of that worktree.
 
-| | Run 1 (8e70271f) | Run 2 (4997d049) | Run 3 (49df6180) |
+| | Run 1 (5b500a8b) | Run 2 (1ec99949) | Run 3 (2d58e7c2) |
 | --- | --- | --- | --- |
 | Call | `-TestSign -Build 1 -UpdateTest -Emulator emulator-5594` | `-TestSign -Build 1 -TestAbis arm64-v8a,x86_64 -UpdateTest -Emulator emulator-5594` | `-TestSign -Build 2 -TestAbis arm64-v8a,x86_64 -UpdateTest -Avd dw4cux33 -EmulatorPort 5594 -ReuseBuild -CompareWith <the hand-filled folder>` |
 | Preflight | every check ok (the bump's warning) | the same | the same; previous release: run 2's manifest |
@@ -556,7 +556,7 @@ logs in `build/phf/` and `build/Release-0.46.0/logs/` of that worktree.
 | Android | assembleRelease (arm64-v8a) 320 s, no download, aligned, signed (scheme v3), badging ok; 10.7 MB, 13 files | assembleRelease (both ABIs) 633 s; 22.4 MB, 15 files | 648 s; versionCode 460002 |
 | det, PC | 4004f056 / 396cb219 in all four runs (20 fingerprint lines each) | the same | the same |
 | det, emulator | `dw4_det` x86_64 (501 s to build): 4004f056 / 396cb219 in both runs | the same | the AVD started by the run (booted in 31 s) and stopped by it; the same |
-| Identity | `DW4_PC 0.46.0, commit 8e70271f..., online protocol 49`, `math self-test: passed` in every run; data_hash 1c693d45198dd6c1 on the PC and the emulator | the same with 4997d049...; 1c693d45198dd6c1 | the same with 49df6180...; 1c693d45198dd6c1 |
+| Identity | `DW4_PC 0.46.0, commit 5b500a8b..., online protocol 49`, `math self-test: passed` in every run; data_hash 1c693d45198dd6c1 on the PC and the emulator | the same with 1ec99949...; 1c693d45198dd6c1 | the same with 2d58e7c2...; 1c693d45198dd6c1 |
 | Update test | stopped: the image runs `x86_64` only (no ARM translation), an arm64-v8a-only APK cannot install there; hence `-TestAbis` | 460000 (the emulator's debug APK, the same debug key) -> 460001: the same certificate, `firstInstallTime` kept, the app's 15 files (the disc copy, settings.ini, saves, the language packs) unchanged | 460001 -> 460002 (a release over the previous one): the same |
 | Output | none (stopped before it) | `dist/release/0.46.0-b1-TEST/`: zip, APK, changelog, manifest.json, SHA256SUMS.txt | `dist/release/0.46.0-b2-TEST/`: the same; `sha256sum -c SHA256SUMS.txt` OK; the changelog's draft lists the commits since run 2 |
 
@@ -566,7 +566,7 @@ again, `firstInstallTime` kept, the 15 files unchanged. Besides: the save state
 suite (a private copy of `work/dref/checks/st`) on run 1's `dw4_game.exe` 17 of
 17 identical after loading; the zip read by Python's `zipfile`: 263 entries,
 forward slashes only, every CRC right; `git merge-tree` of the branch with
-main 12f6a1a8, int-i1b, feat-android-cux 2b8fd054 (its profile build type and
+main b98f9c88, int-i1b, feat-android-cux 1abaadb3 (its profile build type and
 the same `dw4.abis` block), feat-android-cdet, feat-remaster and feat-l10n: no
 conflict.
 

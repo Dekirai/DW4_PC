@@ -1,7 +1,7 @@
 # Round int-023 (pre-integration for 0.2.3): notes
 
-Branch `int-023` from main c26a1f2c (game 0.47.0, online protocol 51, LAN protocol 44). The owner's decisions of
-2 December 2026: release 0.2.2 is skipped (the draft signed from c26a1f2c is never published); the next release 0.2.3
+Branch `int-023` from main d30249d6 (game 0.47.0, online protocol 51, LAN protocol 44). The owner's decisions of
+2 December 2026: release 0.2.2 is skipped (the draft signed from d30249d6 is never published); the next release 0.2.3
 is main with `feat-de-022` (the game's own PAL import), `remove-data-overflow` (Data Overflow removed) and
 `feat-pause-loadout` (the pause menu's loadout, still being built; it comes later with the protocol bump to LAN 45 /
 online 52 and the version bump). This round merges the first two only: no version bump, no changelog file for 0.2.3,
@@ -12,13 +12,13 @@ no protocol change. Nothing is pushed or merged into main. Section 7 is the next
 
 | Commit | What |
 | --- | --- |
-| 49b15320 | `git merge --no-ff` of `remove-data-overflow` at e3f6cd72 (docs/ROUND_REMOVE_DO_NOTES.md): the run engine, its hooks, the host files, the F1 Gameplay tab, `--overflow-run`, the test variables, the tests, `dw4_overflow_probe` and the four Data Overflow docs removed; tick layout 2 writes the removed hitbox fields' bytes as constants (online 51 unchanged) |
-| 57bcae70 | `git merge --no-ff` of `feat-de-022` at c84b8e82 (docs/L10N_PS2.md 8-10): the import of the official German, Spanish and Italian text from the player's own PS2 PAL disc (`src/i18n/pal_import.cpp`, `src/game/pal_import_job.cpp`), the map `data/lang/pal_map.tsv`, the F1 and console language rows, the first start's offer, the packaging rules |
-| b78ff586 | docs: RELEASE.md's waiting items (section 2 below) |
-| 7353a266 | docs: these notes; L10N_PS2.md 9's note on the tab count and its console picture |
+| 412edc99 | `git merge --no-ff` of `remove-data-overflow` at 91965d4b (docs/ROUND_REMOVE_DO_NOTES.md): the run engine, its hooks, the host files, the F1 Gameplay tab, `--overflow-run`, the test variables, the tests, `dw4_overflow_probe` and the four Data Overflow docs removed; tick layout 2 writes the removed hitbox fields' bytes as constants (online 51 unchanged) |
+| 330192c8 | `git merge --no-ff` of `feat-de-022` at b9a93dfe (docs/L10N_PS2.md 8-10): the import of the official German, Spanish and Italian text from the player's own PS2 PAL disc (`src/i18n/pal_import.cpp`, `src/game/pal_import_job.cpp`), the map `data/lang/pal_map.tsv`, the F1 and console language rows, the first start's offer, the packaging rules |
+| 10e245d4 | docs: RELEASE.md's waiting items (section 2 below) |
+| f5bf6854 | docs: these notes; L10N_PS2.md 9's note on the tab count and its console picture |
 | after it | docs: the review's fixes (section 6): the player docs name 0.2.3, the skipped 0.2.2 in the developer docs and RELEASE.md's run |
 
-Both branches start at c26a1f2c, so each merge brought only its own commits (11 and 10).
+Both branches start at d30249d6, so each merge brought only its own commits (11 and 10).
 
 ## 2. Conflicts and how they were resolved
 
@@ -79,7 +79,7 @@ ships as before.
 
 ## 4. Checks on the merged head
 
-On 57bcae70's code (b78ff586, 7353a266 and the review fixes change docs only), hidden and muted, at idle priority, one heavy step at
+On 330192c8's code (10e245d4, f5bf6854 and the review fixes change docs only), hidden and muted, at idle priority, one heavy step at
 a time behind the load gate (which never gave up), at most two game processes at a time; Release builds with MSVC
 and Ninja, `-j4`; local scripts in the worktree's ignored `build/`.
 
@@ -92,7 +92,7 @@ and Ninja, `-j4`; local scripts in the worktree's ignored `build/`.
 | the import | the game's own import (`DW4_PAL_IMPORT`, the F1 Settings tab open) of the owner's PS2 PAL image, read in place, into a scratch folder: `de-pal` 4,544 rows (4,377 official, 167 fan), `es-pal` 4,328, `it-pal` 4,400, no hash failure, each "the map's reference file byte for byte"; md5 `7c652c81` / `312893ea` / `50c49996` as in L10N_PS2.md 9-10, `pal_map=bbc1176540af0239`. Refused with their sentences: a file of zeros, a CHD stand-in, the GameCube USA image, a folder. The same packs without `pal_map=` were named as imported by an earlier version (log, F1, console) |
 | st | the save-state suite 17 of 17 identical after loading in English, and 17 of 17 with *Deutsch (PAL)* (4,544 texts, none rejected) |
 | menu scripts | d1-d8 and e1 (console F1, hidden, muted, two at a time): done, 0 failed expects each (d1, d3 and e1 step over the import row); the General page script with the import row focused, with the new packs and with the outdated ones: 0 failed expects |
-| F1 pictures | against main's rel (`DW4_PC.exe` of the 0.2.2 draft zip, built from c26a1f2c; it prints that commit): the eight old tabs and Settings at Graphics and Second screen and Online at LAN, at 100 % 1280x960 and 231 % 1920x1080, plus the console menu with `DW4_MENU_TAB=General` and `=Gameplay` (24 pictures each). Identical: 1 (console `General`: the default Saves page in both). The 14 pictures of Controls, Saves, Online, Cheats, Achievements, Debug and Online at LAN differ only inside the tab bar (7 tabs, no Gameplay); Settings by the tab bar and below the Language row (the import button and its line move the rest down); Graphics and Second screen by the scroll bar only (the page is one row longer); `DW4_MENU_TAB=Gameplay` shows the Settings tab now (byte for byte this build's Settings picture) and the console's Gameplay one-shot the default page (main: General). The real console General page (`DW4_MENU_TAB=Settings`) differs only below the Language row (the import row). Pictures looked at and deleted |
+| F1 pictures | against main's rel (`DW4_PC.exe` of the 0.2.2 draft zip, built from d30249d6; it prints that commit): the eight old tabs and Settings at Graphics and Second screen and Online at LAN, at 100 % 1280x960 and 231 % 1920x1080, plus the console menu with `DW4_MENU_TAB=General` and `=Gameplay` (24 pictures each). Identical: 1 (console `General`: the default Saves page in both). The 14 pictures of Controls, Saves, Online, Cheats, Achievements, Debug and Online at LAN differ only inside the tab bar (7 tabs, no Gameplay); Settings by the tab bar and below the Language row (the import button and its line move the rest down); Graphics and Second screen by the scroll bar only (the page is one row longer); `DW4_MENU_TAB=Gameplay` shows the Settings tab now (byte for byte this build's Settings picture) and the console's Gameplay one-shot the default page (main: General). The real console General page (`DW4_MENU_TAB=Settings`) differs only below the Language row (the import row). Pictures looked at and deleted |
 | LAN | two game processes on loopback each time. The menu scripts L3 / L4 (L3 hosts on 61048 from F1 while its run plays stag0101, L4 joins, the session plays from the title, L4 leaves after about 600 steps together, L3 plays on alone): this build with itself and main's rel as host with this build as guest: started as player 1 and 2 of 2, no desync, no failed expect. A command-line session in the story stage (`--host --players 2 --stage stag0101` / `--join 127.0.0.1`, 3,000 steps, fingerprints every 300): this build with itself and main's rel as host: both in stag0101, host's and guest's 11 fingerprint lines equal (the same md5 in both pairs), no desync |
 | package | `scripts/package_windows.ps1 -NoPins` dry run (`-Version 0.2.3`, a clean checkout): 17 files, the 0.2.2 layout plus `lang/pal_map.tsv`; `lang/pal_map.tsv` and `lang/de/game.tsv`, `language.ini`, `textures.tsv` byte for byte the committed files; no `<code>-pal`, no Data Overflow file; README.md and PLAYER_GUIDE.md name `saves/overflow.dat` / `[overflow]` only as left unused and describe the import. `DW4_PC.exe` holds none of "Data Overflow", "Simulator Keeper", "overflow.dat", "DW4_OVERFLOW", "overflow-run", "Sim Bits", "Plug Lab", "Show the simulator NPC" (main's rel: 43 hits) |
 | APK | Gradle debug arm64-v8a, offline, 4 native jobs: builds; assets exactly `lang/de/game.tsv`, `language.ini`, `textures.tsv` and `lang/pal_map.tsv` (the committed files byte for byte), no `-pal`, no Data Overflow string in `libmain.so`. One new clang warning from feat-de-022: `std::filesystem::u8path` is deprecated in `DW4_PAL_DIR`'s test-run line, the form of `DW4_LANG_DIR`'s line before it; the others are in code neither branch changed |
@@ -108,23 +108,23 @@ and Ninja, `-j4`; local scripts in the worktree's ignored `build/`.
 
 ## 6. The review of int-023 and its fixes
 
-The review of 7353a266 made four findings, all about the skipped 0.2.2 in the docs. Each was verified before the fix;
+The review of f5bf6854 made four findings, all about the skipped 0.2.2 in the docs. Each was verified before the fix;
 all four are real (the fourth in part, see there). The fixes change docs only: no code, no script, no version, no
 protocol.
 
 | Finding | Verified | Fix |
 | --- | --- | --- |
 | 1. The player docs the zip carries (README.md, docs/PLAYER_GUIDE.md: CMakeLists.txt's `install(FILES)`) present 0.2.2 as a published release ("since release 0.2.2, Android", "0.2.2 brings the German translation", "0.2.2 changed how the game computes its math", "released with 0.2.2"), and neither RELEASE.md's waiting items nor these notes said that they must name 0.2.3 | Yes: README.md 39, 132, 150 and PLAYER_GUIDE.md 11, 465, 955; developer docs alike (ANDROID.md's release record and "Release signing and the players", L10N.md 12 / 59 / 230, CONSOLE_MENU.md's d8 line, LOCALIZATION.md, L10N_PS2.md 9, DEVELOPMENT.md "Release packages", RELEASE.md's table, its first release-signed APK paragraph and section 4 step 5, which the README sends players to) | The six player lines and RELEASE.md section 4 step 5 name 0.2.3. The developer docs keep what happened on 0.2.2 and say that its signed draft was never published and 0.2.3 is the first published release with it; a paragraph under RELEASE.md's table says what "from 0.2.2" means for players. Round records (docs/ROUND_*_NOTES.md, `docs/changelog/0.2.2.txt`, ANDROID.md's phase F list, SEAMLESS.md) stay as written. RELEASE.md's Data Overflow waiting item says the player docs name 0.2.3 already and that the release-number lines (step 4 and the server values with protocol 51, DEPLOY.md 9.4) change with the protocol bump to 52 |
-| 2. PLAYER_GUIDE.md's file table and RELEASE.md's example notes line name `overflow.dat.economy1`, which only 0.2.2's Plug Lab recount writes | Yes: a3b935af (the recount) is not an ancestor of v0.2.1 (`git merge-base --is-ancestor`); v0.2.1's `overflow_profile.cpp` writes `overflow.dat`, `.bak` and `.damaged` only (and the atomic write's temporary file); `git grep economy1 v0.2.1 -- src` finds nothing, c26a1f2c two lines | The file table reads `(.bak, .damaged)`; the example line "(with its .bak, and a .damaged copy if there is one)"; the waiting item says no notes line names a file only the draft wrote |
-| 3. README.md's PAL bullet links `docs/L10N_PS2.md` relatively, a file the zip does not carry | Yes: the only relative README link out of the package layout; every other developer doc is an absolute GitHub link | An absolute link like the others (`.../blob/main/docs/L10N_PS2.md`, on main since before c26a1f2c) |
-| 4. `release.ps1` takes the newest `manifest.json` below its release in `dist/release/` as the previous release; a checkout that keeps the 0.2.2 draft's folder there would make a 0.2.3 run compare with the draft; RELEASE.md did not say to move it | Yes, by running release.ps1's own lines (cut from the script's text) read only: on a `dist/release/` with the draft's manifest, a 0.2.3 run takes 0.2.2 / c26a1f2c / protocol 51 as its previous release, and that manifest wins over `-PreviousProtocol 50`; on an empty folder: none, protocol 50. So `previous_release`, the zip comparison and the fallback notes' commit list would name the draft. Not so: `-UpdateTest` reads nothing from `dist/release/` (it updates whatever APK its device has installed) | RELEASE.md step 2 and its parameter table: `-PreviousProtocol 50` for 0.2.3 as well (0.2.1 has no manifest), and before the 0.2.3 run the draft's folder leaves `dist/release/` (keeping or deleting it is the owner's choice), or the run uses a worktree without it; the table marks 0.2.2 as not published; the waiting item points to step 2. `release.ps1` is unchanged |
+| 2. PLAYER_GUIDE.md's file table and RELEASE.md's example notes line name `overflow.dat.economy1`, which only 0.2.2's Plug Lab recount writes | Yes: 9cb558db (the recount) is not an ancestor of v0.2.1 (`git merge-base --is-ancestor`); v0.2.1's `overflow_profile.cpp` writes `overflow.dat`, `.bak` and `.damaged` only (and the atomic write's temporary file); `git grep economy1 v0.2.1 -- src` finds nothing, d30249d6 two lines | The file table reads `(.bak, .damaged)`; the example line "(with its .bak, and a .damaged copy if there is one)"; the waiting item says no notes line names a file only the draft wrote |
+| 3. README.md's PAL bullet links `docs/L10N_PS2.md` relatively, a file the zip does not carry | Yes: the only relative README link out of the package layout; every other developer doc is an absolute GitHub link | An absolute link like the others (`.../blob/main/docs/L10N_PS2.md`, on main since before d30249d6) |
+| 4. `release.ps1` takes the newest `manifest.json` below its release in `dist/release/` as the previous release; a checkout that keeps the 0.2.2 draft's folder there would make a 0.2.3 run compare with the draft; RELEASE.md did not say to move it | Yes, by running release.ps1's own lines (cut from the script's text) read only: on a `dist/release/` with the draft's manifest, a 0.2.3 run takes 0.2.2 / d30249d6 / protocol 51 as its previous release, and that manifest wins over `-PreviousProtocol 50`; on an empty folder: none, protocol 50. So `previous_release`, the zip comparison and the fallback notes' commit list would name the draft. Not so: `-UpdateTest` reads nothing from `dist/release/` (it updates whatever APK its device has installed) | RELEASE.md step 2 and its parameter table: `-PreviousProtocol 50` for 0.2.3 as well (0.2.1 has no manifest), and before the 0.2.3 run the draft's folder leaves `dist/release/` (keeping or deleting it is the owner's choice), or the run uses a worktree without it; the table marks 0.2.2 as not published; the waiting item points to step 2. `release.ps1` is unchanged |
 
 Checks (docs only, so no build, no game process and no package run: the zip installs README.md and PLAYER_GUIDE.md
 byte for byte, and section 4's package dry run holds for the rest):
 
 - A local check of the packaged docs (README.md, docs/PLAYER_GUIDE.md, THIRD_PARTY_NOTICES.md): no "0.2.2", no
   "economy1", `package_windows.ps1`'s profile-folder rule (ASCII and UTF-16 views), every relative link inside the
-  package layout, and every link to the repository's docs to an existing file and heading. On 7353a266 it reports
+  package layout, and every link to the repository's docs to an existing file and heading. On f5bf6854 it reports
   exactly the findings' eight lines (README.md 39, 70, 132, 150; PLAYER_GUIDE.md 11, 89, 465, 955); on the fixes' commit
   none.
 - release.ps1's choice of the previous release, as in finding 4.
@@ -136,7 +136,7 @@ Not run for the fixes: the package dry run and `release.ps1 -DryRun` (section 5)
 
 ## 7. The release candidate 0.2.3 (feat-pause-loadout merged, tick layout 3, 0.48.0 / 0.2.3)
 
-The same day, on `int-023` at aadd6e15: `feat-pause-loadout` at dc3083d2 (docs/ROUND_PAUSE_LOADOUT_NOTES.md; LAN 45,
+The same day, on `int-023` at 7371a5aa: `feat-pause-loadout` at 88db101e (docs/ROUND_PAUSE_LOADOUT_NOTES.md; LAN 45,
 online 52) merged, Data Overflow's tick-state bytes dropped, the hint's row carried into
 the translators' catalog and the PAL map, the versions and the release docs. Nothing is pushed, merged into main or
 signed; the owner signs (7.8).
@@ -145,12 +145,12 @@ signed; the owner signs (7.8).
 
 | Commit | What |
 | --- | --- |
-| ae801dc2 | `git merge --no-ff` of `feat-pause-loadout` (dc3083d2): its 21 commits (7.2) |
-| 0c4c1b71 | engine: tick layout 3 without the removed hitbox fields' constant bytes (7.3) |
-| 152b4c4b | l10n: `data/lang/pal_map.tsv` made again for the fan file with the hint's row (7.4) |
-| cc6e657a | `release.ps1`: a release that was never published is never the previous one; `docs/changelog/0.2.2.txt` marked (7.6) |
-| 0c85d08c | the release commit: game 0.48.0, release 0.2.3, `docs/changelog/0.2.3.txt`, RELEASE / ANDROID / PLAYER_GUIDE / DEVELOPMENT (7.5, 7.6) |
-| dd55e37c | `release.ps1`: one "previous release" line when `-PreviousManifest` names an unpublished release (the dry run's finding, 7.7) |
+| 30aff2ff | `git merge --no-ff` of `feat-pause-loadout` (88db101e): its 21 commits (7.2) |
+| b81ed062 | engine: tick layout 3 without the removed hitbox fields' constant bytes (7.3) |
+| 611434d5 | l10n: `data/lang/pal_map.tsv` made again for the fan file with the hint's row (7.4) |
+| fc0f296b | `release.ps1`: a release that was never published is never the previous one; `docs/changelog/0.2.2.txt` marked (7.6) |
+| c9467a65 | the release commit: game 0.48.0, release 0.2.3, `docs/changelog/0.2.3.txt`, RELEASE / ANDROID / PLAYER_GUIDE / DEVELOPMENT (7.5, 7.6) |
+| b987a535 | `release.ps1`: one "previous release" line when `-PreviousManifest` names an unpublished release (the dry run's finding, 7.7) |
 | after it | these notes; L10N_PS2.md 8's md5 of the new import |
 
 ### 7.2 The merge
@@ -163,7 +163,7 @@ Git stopped on three files; every other file both sides changed merged cleanly a
   other hunks (`folder_notice.hpp`, the refused pickup's toast) merged as they were.
 - **docs/RELEASE.md**: the table kept the unpublished 0.2.2 row and its paragraph and got the 0.2.3 row; *Waiting for the
   next release notes* kept the Data Overflow, PAL import and pause loadout items (all three went into the notes in
-  0c85d08c, 7.6).
+  c9467a65, 7.6).
 - **docs/PLAYER_GUIDE.md**: the Android line names 0.2.3 (int-023's review) and "since LAN version 44" (the pause
   loadout's: this release plays 45).
 - Merged without a stop: CMakeLists.txt (the `pause_loadout` test beside the PAL tests), `data/lang/de/game.tsv` (the
@@ -175,7 +175,7 @@ Git stopped on three files; every other file both sides changed merged cleanly a
 
 `remove-data-overflow` kept layout 2 for protocol 51 (ROUND_REMOVE_DO_NOTES.md 3, option A): 26 constant bytes per
 MODELCTRL hitbox and an empty second box list per model RAM, written and checked through `TickArchive::same`. 0.2.3 goes
-to protocol 52 anyway, so 0c4c1b71 drops them: `kTickLayout` 3 (`tick_state.cpp`, the rule "the snapshot's version
+to protocol 52 anyway, so b81ed062 drops them: `kTickLayout` 3 (`tick_state.cpp`, the rule "the snapshot's version
 times 1000 plus the layout"), `tick_state_version()` 44003. The snapshot version stays 44: the snapshot's bytes
 (`save_state.cpp`) are untouched, as by the three merged branches (a save state of 0.2.1 loads; ANDROID.md's det51 rule
 "the state format and `kSnapshotVersion` are unchanged"). The writer and the reader lose the same calls, so the state
@@ -231,17 +231,17 @@ LAN 45 (the protocol changed: 50 -> 52).
 - `docs/changelog/0.2.3.txt` (the placeholder date, which the run replaces): what players get since 0.2.1: the items of
   `0.2.2.txt` without Data Overflow (Android with the test-build move, without "Data Overflow" in its file list; PCs and
   Android together; the LAN page; the German fan translation; save states of 0.2.1), the online character's lost-answer
-  fixes of int-022 (6752dea8, a93a6a5d, 32625eff), the PAL import, the pause loadout (Weapon Slot, quick equip, the disks'
+  fixes of int-022 (d3c7ea69, 8ab2a106, 2e1dae34), the PAL import, the pause loadout (Weapon Slot, quick equip, the disks'
   Break, the full-folder notice, the Commander Room's help), Data Overflow removed with its files left unused.
 - `docs/changelog/0.2.2.txt`: "NEVER RELEASED: ..." as its second line. The release tooling's test wants the first line
   in the form `Changelog (...) - DW4_PC 0.2.2` (`test_the_committed_draft_has_the_form`), so the mark stands right under it.
 - **The previous release**: `release.ps1` took the newest `manifest.json` below its release in `dist/release/`; in the
   main worktree that is the unpublished 0.2.2 draft, which then won over `-PreviousProtocol 50` (finding 4 of section 6).
-  cc6e657a solves it in the script instead of a step around the folder: `$neverPublished = @('0.2.2')`; such a manifest
+  fc0f296b solves it in the script instead of a step around the folder: `$neverPublished = @('0.2.2')`; such a manifest
   is skipped there (the preflight's line says so) and `-PreviousManifest` may not name one (a FAIL). The draft's folder
   stays where it is. `tests/test_release_notes.py`: the script's own lines on made-up `dist/release` folders (only the
   draft: none and protocol 50; 0.2.1 and the draft: 0.2.1; 0.2.4 with 0.2.3 and the draft: 0.2.3; the draft named by
-  hand: refused) and every listed release marked in its notes; the five new tests fail on the script before cc6e657a.
+  hand: refused) and every listed release marked in its notes; the five new tests fail on the script before fc0f296b.
   On the main worktree's real `dist/release` (read only, the script's lines as in section 6): previous none, protocol
   50, skipped 0.2.2; the draft's 7 files untouched.
 - RELEASE.md: the numbers (0.48.0 / 480000 / 0.2.3 and the snapshot and tick-state versions), the table, the waiting
@@ -255,7 +255,7 @@ LAN 45 (the protocol changed: 50 -> 52).
 
 ### 7.7 Checks on the release candidate
 
-On 0c85d08c (dd55e37c changes `release.ps1`'s message and its test only; the dry runs and the Python tests ran on it
+On c9467a65 (b987a535 changes `release.ps1`'s message and its test only; the dry runs and the Python tests ran on it
 again), hidden and muted, idle priority, one heavy step at a time behind the load gate (it never gave up), at most two
 game processes at a time; Release builds with MSVC and Ninja, `-j4`; local scripts in the worktree's ignored `build/i23`
 (`rc.sh` / `rc2.sh` steps, `walk/walks.sh`, `lan.sh`, `online.sh`, `dry.ps1`, `s2/rcscan.py`).
@@ -269,13 +269,13 @@ game processes at a time; Release builds with MSVC and Ninja, `-j4`; local scrip
 | the import | 7.4: the game's import byte for byte as `pal_map.py`, md5 `6f1d22c8` / `312893ea` / `50c49996`; the four refusals and the outdated note |
 | st | the save-state suite 17 of 17 identical after loading in English, 17 of 17 with *Deutsch (PAL)* ("4545 texts, 0 rejected") |
 | menu scripts | d1-d8 and e1 (console F1, Android's rules): done, 0 failed expects each; the General page script with the import row (new and outdated packs): 0 failed expects |
-| pause-loadout walks | `rel`, no pictures, traces against the pause-loadout round's runs: Weapon Slot 839 lines, disk Break 346, quick equip 565 (English) and 669 (German, misses empty, "4516 texts, 0 rejected"): 0 differing lines each; `player 0 arms w_axe01` at 2,321; the Digi-Lab: fingerprints 75 lines `b89c75d4`, texts 316 lines `c65519db` (the c26a1f2c baseline) |
+| pause-loadout walks | `rel`, no pictures, traces against the pause-loadout round's runs: Weapon Slot 839 lines, disk Break 346, quick equip 565 (English) and 669 (German, misses empty, "4516 texts, 0 rejected"): 0 differing lines each; `player 0 arms w_axe01` at 2,321; the Digi-Lab: fingerprints 75 lines `b89c75d4`, texts 316 lines `c65519db` (the d30249d6 baseline) |
 | LAN | two hidden `rel` games on loopback (ports 61230-61232), the host's player 1 plays the walk: equip into socket 3 and the swap 1 <-> 3 mid-stage, Remove, the refusal: guest player 2 of 2, 68 fingerprint lines equal (md5 `729379e4`, the pause-loadout round's), 839 trace lines equal, `player 0 arms w_axe01` at 2,324 on both, no desync; the quick equip (58 / 565 lines equal) and the disks' Break (50 / 346) likewise. The guest's picture (Agumon with the axe) looked at and deleted |
 | online | `run.py` against a test server of its own on loopback, hidden `DW4_ONLINE_DEV` clients of `dev` ("online protocol 52", 0.48.0): **PL1** passed (68 ticks compared, 0 differ; `player 0 arms w_dagger01` on both; a's leaving upload revision 2; b's picture: a's Veemon with the dagger, looked at and deleted); **J1** passed (b joins from a checkpoint, READY checked, 3,960 ticks equal); **PL1J** (local, not committed: PL1 with a joiner) passed: a swapped at solo tick 3,166, the checkpoint at 4,802, b joined from it (READY checked at 4,816), 7,020 ticks equal; **JR** failed once, passed on the repeat (below); **ui newchars** (the character-save scenario of int-022) passed: a's uploads r1-r5 with the leaving save, b's r1-r3, no conflict |
 | package | `package_windows.ps1 -Version 0.2.3 -NoPins` (clean tree): 17 files; `lang/pal_map.tsv`, `lang/de/game.tsv`, `language.ini`, `textures.tsv` byte for byte the committed files; no `-pal`, no Data Overflow file; `DW4_PC.exe`: "0.48.0" once, "0.47.0" never, the hint's bytes and the notice's title, no Data Overflow string |
 | APK | Gradle debug arm64-v8a, offline, 4 native jobs: built (25,674,889 bytes); assets exactly `lang/de/{game.tsv,language.ini,textures.tsv}` and `lang/pal_map.tsv`, the committed files byte for byte; `libmain.so` with 0.48.0, the hint's bytes, the notice's title, no Data Overflow string; the clang warnings the old ones (SDL's OpenSL, `u8path`, a switch) |
 | release rules | `release.ps1`'s own `Test-PackageFiles` / `Test-PackagedLanguage` and its asset list: the zip and the APK pass; a zip with another `lang/de/game.tsv`, one with `lang/de-pal/game.tsv` and one without the map are refused |
-| dry run | `release.ps1 -DryRun -PreviousProtocol 50 -CompareWith <the main worktree's 0.2.1 zip>` (every stream into a file): every check ok, "Dry run: every check passed"; commit dd55e37c, 0.48.0 / 480000, online 52 / LAN 45, previous none (protocol 50), protocol changed 50 -> 52, the changelog's first line. With `-PreviousManifest` the draft's manifest: one FAIL "names release 0.2.2, which was never published" |
+| dry run | `release.ps1 -DryRun -PreviousProtocol 50 -CompareWith <the main worktree's 0.2.1 zip>` (every stream into a file): every check ok, "Dry run: every check passed"; commit b987a535, 0.48.0 / 480000, online 52 / LAN 45, previous none (protocol 50), protocol changed 50 -> 52, the changelog's first line. With `-PreviousManifest` the draft's manifest: one FAIL "names release 0.2.2, which was never published" |
 
 **JR's first run.** The checkpoint resync after the test hook's desync (b at tick 2,500): the relay sent b the
 checkpoint of tick 1,800, b rebuilt and replayed 721 ticks to its READY at 2,520 (which does not judge), and at 2,580 b
@@ -296,7 +296,7 @@ Pictures: the LAN guest's, PL1's, two of the import and console runs, one of `ui
 
 Replaced by 8.4 after the review (the Thor before anything is published, no online round on its test build, the shell).
 
-1. **Sign**, in the worktree of `int-023` (clean, `HEAD` the notes commit after dd55e37c), with the
+1. **Sign**, in the worktree of `int-023` (clean, `HEAD` the notes commit after b987a535), with the
    history as it is or squashed first (RELEASE.md 2: the push publishes every commit since main):
    `powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50`, then the same without
    `-DryRun` (optionally `-CompareWith` the main worktree's `dist\DW4_PC-0.2.1-windows-x64.zip`); it asks for the key's
@@ -323,7 +323,7 @@ Replaced by 8.4 after the review (the Thor before anything is published, no onli
 
 ## 8. The review of the release candidate and its fixes
 
-The review of e5790c78 made ten findings; two pairs name the same defect (3 and 5: `SHA256SUMS.txt`; 1 and 8: the
+The review of 37fbfcf4 made ten findings; two pairs name the same defect (3 and 5: `SHA256SUMS.txt`; 1 and 8: the
 online round before a test build's uninstall), and two concern the integration report's owner steps rather than a file
 (8 and 9; 8.4 replaces them). Each was checked against the code, the tags and the docs before the fix. Nine are right;
 finding 4 is right in what it says about the notes, and its suspicion (a cause in the merged branches) stays open (8.3).
@@ -337,7 +337,7 @@ finding 4 is right in what it says about the notes, and its suspicion (a cause i
 | 3, 5. `SHA256SUMS.txt` always carries a third line, a file that is not a download, but the GitHub release's assets (RELEASE.md 2 step 4) are the zip, its `.sha256`, the APK and `SHA256SUMS.txt`: `sha256sum -c` beside the downloads fails ("FAILED open or read", exit 1) | Yes; the unpublished 0.2.2 draft's `SHA256SUMS.txt` (the main worktree, read only) has the third line | At the root, in the script, not by a step around it (the owner signs from the new head anyway): `SHA256SUMS.txt` names the zip and the APK only. Test `test_the_sums_name_the_players_downloads_only` (`tests/test_release_notes.py`: the script's own lines on made-up packages; exactly the two lines, LF ends, every line checkable beside the downloads); it fails on the script before the fix. RELEASE.md step 4 and the file table, the script's head comment; the GitHub draft names the check |
 | 4. 7.7 files JR's first failure under round 021's W5s, "as in int-022"; but int-022's JR passed at its first run, and no online loopback ran between int-022 and this candidate: the first JR failure seen, with the merged branches not ruled out | Right about the notes: int-022's join set passed 8 of 8 at the first run (ROUND_INT_022_NOTES.md 4), and section 5 of these notes ran no online loopback; "the class of W5s" was an argument, not a measurement. (7.7's "as in int-022" meant the repeat's pass, not a failure there.) The cause is not known | No code change (nothing points at a line). 7.7 says it is the first JR failure seen and that its cause is open; JR repeated on the candidate's code with tick-state dumps: 8.3 |
 | 6. The APK 0.48.0 never ran on a device or the emulator (the pause loadout, the quick equip with the Thor's Y picture, the PAL import through `content://`); the real run's det gates start `dw4_det`, never the app; 7.8 puts the Thor's first test after the GitHub release, and ROUND_PAUSE_LOADOUT_NOTES.md 6.4 has no PAL import item | Yes: `release.ps1` runs `dw4_det` by `adb shell` on the emulator (and with `-Device` on a device), no APK UI; ANDROID.md's PAL import line says "not yet on a device or the emulator"; 7.8 step 4 before step 5 | RELEASE.md 2 step 4: before the clients go out, the release APK runs on a real device (the first start with the disc import, what the release changed on Android: for 0.2.3 the PAL import from `Download/` by F1 > General and by the first start's offer, the pause loadout and the quick equip with the Y picture, LAN with a PC, online), since an APK players have cannot be taken back; ANDROID.md's PAL import line points there; 8.4 puts the Thor before the merge, the push and the GitHub release, with the import items added to 6.4's list (the pause-loadout notes stay as written) |
-| 7. Neither the changelog nor the GitHub text says that online play no longer needs AVX2 / FMA3 | Yes: v0.2.1's README "Online play" row ("a CPU with AVX2 and FMA3") and its message "This PC cannot play online: ..." (`online_ui.cpp`, `screen2.cpp`); edcf576c ("online play needs no CPU feature any more") | `docs/changelog/0.2.3.txt`'s "PCs and Android play together" item says so; the GitHub draft has a bullet "Online play on more PCs" |
+| 7. Neither the changelog nor the GitHub text says that online play no longer needs AVX2 / FMA3 | Yes: v0.2.1's README "Online play" row ("a CPU with AVX2 and FMA3") and its message "This PC cannot play online: ..." (`online_ui.cpp`, `screen2.cpp`); 867edc9f ("online play needs no CPU feature any more") | `docs/changelog/0.2.3.txt`'s "PCs and Android play together" item says so; the GitHub draft has a bullet "Online play on more PCs" |
 | 9. The integration report's owner steps are PowerShell (`*>`, `;`) but say "a console"; in cmd `*` reaches `release.ps1` as `-TestAbis` and the dry run fails | Yes as described (the report's steps, not a committed file; 7.8's own commands use neither `*>` nor `;`). Not repeated here: the review's probe stands | 8.4 says PowerShell, gives one command per line and no redirection for the owner's interactive runs (the console is no pipe; the real run asks for the password there) |
 | 10. DEVELOPMENT.md's "Release packages" table claims `cmake --install`'s exact layout but lacks `lang\pal_map.tsv` | Yes: CMakeLists.txt's install rule (`PATTERN "pal_map.tsv"`, `*-pal` excluded), `package_windows.ps1`'s expected list, RELEASE.md 1; 17 files in the zip | The row `lang\pal_map.tsv` (the committed map byte for byte, no text of the disc), "never a pack of the PAL import", and the package check's `Test-PackagedPalMap` (which `release.ps1` runs on the zip and the APK too) |
 
@@ -346,25 +346,25 @@ Also: the variable of the tick-state dump is `DW4_TRACE_TICKSTATE_DUMP` (7.9 and
 
 ### 8.2 Checks
 
-On d8b5a7a2 (the fixes' commit), hidden, idle priority, one heavy step at a time behind the load gate (it never gave
+On c927f9f5 (the fixes' commit), hidden, idle priority, one heavy step at a time behind the load gate (it never gave
 up), at most two game processes at a time; local scripts in the worktree's ignored `build/i23` (`jr.sh`, `rc.sh pkg`,
 `dry.ps1`, `rev/docs_check.py`).
 
 | Check | Result |
 | --- | --- |
-| release tooling's tests | `tests/test_release_notes.py` 14 of 14; the new `test_the_sums_name_the_players_downloads_only` fails on e5790c78's `release.ps1` (its third line); `unittest discover -s tests` as `release.ps1` runs it: 58, OK (4 skipped: the ones that need `DW4_L10N`, which this round did not build; nothing they test changed); `unittest discover -s tools/online_test`: 30, OK |
-| dry run | `release.ps1 -DryRun -PreviousProtocol 50 -CompareWith <the main worktree's 0.2.1 zip>` (every stream into a file): every check ok, "Dry run: every check passed"; commit d8b5a7a2, 0.48.0 / 480000, online 52 / LAN 45, previous none (protocol 50), protocol changed 50 -> 52. The dry run never reaches the output step, so the test above runs the changed lines |
+| release tooling's tests | `tests/test_release_notes.py` 14 of 14; the new `test_the_sums_name_the_players_downloads_only` fails on 37fbfcf4's `release.ps1` (its third line); `unittest discover -s tests` as `release.ps1` runs it: 58, OK (4 skipped: the ones that need `DW4_L10N`, which this round did not build; nothing they test changed); `unittest discover -s tools/online_test`: 30, OK |
+| dry run | `release.ps1 -DryRun -PreviousProtocol 50 -CompareWith <the main worktree's 0.2.1 zip>` (every stream into a file): every check ok, "Dry run: every check passed"; commit c927f9f5, 0.48.0 / 480000, online 52 / LAN 45, previous none (protocol 50), protocol changed 50 -> 52. The dry run never reaches the output step, so the test above runs the changed lines |
 | package | `package_windows.ps1 -Version 0.2.3 -NoPins` (clean tree): 17 files; `lang/pal_map.tsv`, `lang/de/game.tsv`, `language.ini`, `textures.tsv` byte for byte the committed files; no `-pal`; `README.md` and `docs/PLAYER_GUIDE.md` byte for byte the commit's (the README with the new step 1) |
 | packaged docs | section 6's check of README.md, PLAYER_GUIDE.md and THIRD_PARTY_NOTICES.md (profile-folder rule, links inside the layout and to the repository's docs): no problem |
 | finding 9 | a scratch script with `release.ps1`'s parameter head, called from cmd with `*> out.log`: `TestAbis='*'` arrives, as the review says |
 | JR | 8.3 |
 
-Not run, because nothing they build or read changed (`git diff e5790c78 d8b5a7a2 -- src android data CMakeLists.txt
+Not run, because nothing they build or read changed (`git diff 37fbfcf4 c927f9f5 -- src android data CMakeLists.txt
 cmake tools` is empty): ctest, det.sh, st, the walks, LAN, the APK and its content.
 
 ### 8.3 JR repeated
 
-JR four times on the candidate's code (the dev game of d8b5a7a2, `DW4_ONLINE_DEV`, whose code is e5790c78's; a
+JR four times on the candidate's code (the dev game of c927f9f5, `DW4_ONLINE_DEV`, whose code is 37fbfcf4's; a
 test server of the same worktree on loopback), as `JRd`: a local,
 untracked copy of the scenario whose two clients also write their tick states at every STATEHASH
 (`DW4_TRACE_TICKSTATE_DUMP`; `DW4_TRACE_TICKSTATE_EVERY=30` wrote nothing, as a checkpoint resync is no join), removed
@@ -374,7 +374,7 @@ with the checkpoint, one differing fingerprint tick before it (allowed), 4,680 e
 STATEHASH states of a and b (ticks 692 to 7,200) equal by `tools/online/tickstate_diff.py` in every run; b's log 46 or
 47 fight and drop lines. The failing run of 7.7 took the same checkpoint and READY tick but parted at 2,580, with 80
 such lines: its course did not come back. So on this code JR has failed once in six runs (7.7's two, these four); the
-cause stays open. Not run: JR on aadd6e15 (protocol 51) or on main, since a comparison of passing
+cause stays open. Not run: JR on 7371a5aa (protocol 51) or on main, since a comparison of passing
 runs says nothing about a failure that did not repeat. A round of its own would run JR (and J1, W5s) until a failure
 with the dumps on and compare a's and b's states at the first STATEHASH after the resync. Until then it is a known
 risk of the release: a player whose checkpoint resync parts again sees "Lost sync with the group" a second time, and
@@ -388,7 +388,7 @@ password in it.
 
 0. **Decide** before signing: the history as it is or squashed (RELEASE.md 2: the push publishes every commit since
    main, and a later squash needs a new run).
-1. **Sign** in the worktree of `int-023` (clean, `HEAD` the notes commit after d8b5a7a2):
+1. **Sign** in the worktree of `int-023` (clean, `HEAD` the notes commit after c927f9f5):
 
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun -PreviousProtocol 50
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -PreviousProtocol 50

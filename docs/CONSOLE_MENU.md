@@ -282,9 +282,9 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   at Graphics and at Second screen, at 100 % 1280x960 with Xbox prompts and
   at 231 % 1920x1080 with the Thor's (20 pictures), identical to the base
   outside a noise mask (the live frame time graph's box). Taken at K0, K1,
-  K5a (against feat-android-cux 059ea201), at the merged head (against
-  feat-android-cux 1b6cf72d) and at the review fixes (against
-  feat-android-cux 0216d9db, whose code is 1b6cf72d's); not after every
+  K5a (against feat-android-cux 6d6f6ef8), at the merged head (against
+  feat-android-cux 8cfe65da) and at the review fixes (against
+  feat-android-cux 336e6d8a, whose code is 8cfe65da's); not after every
   commit.
 - P1, the PC F1 menu complete: the same tabs with `DW4_MENU_EXPAND`,
   `DW4_MENU_STILL` and `DW4_MENU_SCROLL=page:0..m` (50 pictures), bytewise

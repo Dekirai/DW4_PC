@@ -1,6 +1,6 @@
 # Round DO balance (Data Overflow: economy and the run from 10:00): notes
 
-Branch `fix-do-balance` from main a304d6c9, worktree `DW4_PC-wt/dobal`. Design: SURVIVAL.md 4.3-4.9, 6.5,
+Branch `fix-do-balance` from main 04816add, worktree `DW4_PC-wt/dobal`. Design: SURVIVAL.md 4.3-4.9, 6.5,
 8.1-8.2, 14.2-14.3, 15.5; OVERFLOW_DIRECTOR.md. The user's complaint (17.11.2026): from about 10:00 on the run
 clock a run was far too easy, and one run paid enough Sim Bits to fill three Plug Lab stats (3 x 5,500): a
 Dorumon TIME UP earned 22,561 Sim Bits, four stats were bought full with them.
@@ -191,7 +191,7 @@ unlock system (a separate design round plans it); it makes the balance fit one:
   Bits) ended at 15:06 instead of 13:43 (0 clears); kite Agumon cleared as often with as without it. Revision 1's
   targets "the Plug Lab helps, it does not decide" (T-D3's H7 <= H0 + 3:00, K7L <= 8 of 10) contradict the
   addition and are dropped, as is T-D6's Art hits a kill (measured 1.07-1.25: the Art kills with a surplus).
-- The economy of 8f6a43fd met its windows (death 10-15 min 985, 15-20 1,496, from 20:00 or TIME UP 1,675, clear
+- The economy of 3deaec24 met its windows (death 10-15 min 985, 15-20 1,496, from 20:00 or TIME UP 1,675, clear
   2,233, the most 2,399, human p0 median 1,022) and stays.
 - Weak forms died at 10-12 minutes while Guardian 2 lived (Anomalocarimon 33,017 HP: six hits = 0.89 MaxHP in
   40 s at the 30 % clamp); human Dorumon hit a wall at 12-14 minutes without a Guardian (beta rose to 0.5 by 11:00);
@@ -212,9 +212,9 @@ unlock system (a separate design round plans it); it makes the balance fit one:
 - The Plug Lab screen's line for the stat under the cursor: "+N % now, +M % for P Sim Bits" (Strength: "+N %
   damage now, ..."; full: "+N % (full)").
 
-### 3.3 Start values 2 (against ed94975e)
+### 3.3 Start values 2 (against bb5a6134)
 
-| Field (key) | ed94975e | new | why |
+| Field (key) | bb5a6134 | new | why |
 | --- | --- | --- | --- |
 | `soft_beta` (`soft=`) | 0.5 | 0.4 | Dorumon's wall at 12-14 min |
 | `soft_full` (`soft_full=SECONDS`, new key) | 11:00 | 14:00 | beta rises steadily 9:00-14:00 (10:00 0.08, 12:00 0.24, 14:00 0.40) |
@@ -302,16 +302,16 @@ Superseded targets of revision 1: T-D3's H7 / K7L / KUSER caps and T-D6's Art hi
 
 ### 3.6 Structure checks (M0)
 
-- The Plug Lab commit (fd0b3197) against ed94975e (an exported build of it), defaults: kite Agumon seed 1
+- The Plug Lab commit (3b47de35) against bb5a6134 (an exported build of it), defaults: kite Agumon seed 1
   c5a49886641b30fc both, human Dorumon seed 101 78060968fdc29feb both (E4). The same Plug Lab run twice (human
   Dorumon seed 101, seven stats full): 490a917d2f528df5 both (E2); it lived to 21:06 (revision 1's flat Plug Lab:
   15:06).
-- Start values 2 (d8ef8f99): the S0 keys give 52e34d6ed1cbaebd (kite Agumon seed 1) and c47b55c29e20d031 (kite
+- Start values 2 (a75ee18a): the S0 keys give 52e34d6ed1cbaebd (kite Agumon seed 1) and c47b55c29e20d031 (kite
   Dorumon seed 1) (E3); human Dorumon seed 101 twice 6aa006f8f3c1cc88 with 1,068 Sim Bits, human Veemon seed 101
   with seven stats full twice e2518e026f84ff02 (cleared) with 2,319 (E2).
 - det.sh twice 4004f056 / 396cb219 on both commits (E1).
 - ctest: the overflow suites green on both commits (the gear test's Guardian keys now follow Tuning; it expected
-  6,6,6 on ed94975e and failed there).
+  6,6,6 on bb5a6134 and failed there).
 - The Plug Lab line of the lobby: the game font has no percent sign (T9 failed on "+5 %"), so it shows factors.
 
 ### 3.7 Tuning (M1 and the ladder)
@@ -321,7 +321,7 @@ targets from the run summaries (an evaluation script outside the repository; "NP
 logs the living Guardian's HP (`guardian_event ... hp_left H of M`, summary only), so the finale shows how far a
 run got.
 
-**M1 on d8ef8f99 (start values 2; 90 runs: H0 A/D/V/G and H0L D/G seeds 101-110, H7 D/V, K0 V seeds 1-10).**
+**M1 on a75ee18a (start values 2; 90 runs: H0 A/D/V/G and H0L D/G seeds 101-110, H7 D/V, K0 V seeds 1-10).**
 10 of 17 targets. Met: A2, A4, C1, C3, C6, D1-D4, D6. Missed:
 
 - A1: NP cleared 3 of 60 (5 %). The finale was a wall for everyone: of the runs reaching 20:00 a new player
@@ -352,13 +352,13 @@ H7 A/D/V/G seeds 101-105, H0 A/V, K0 V seeds 1-5; identical until 20:00):
 | f1 | `finale_hp=14 finale_damage=0.25 finale_clamp=0.2 finale_half=300` | H0L 25 %, H7 75 % (A 80, D 60, V 60, G 100) | 109-182 s | 0 |
 | f2 | `finale_hp=12 finale_damage=0.15 finale_clamp=0.15 finale_half=300` | H0L 40 %, H7 75 % | 136-151 s | 1 |
 
-f1 is the milder change and leaves room for the climb: start values 3 (004ce6f8) take it, with Guardian 2 x 8,
+f1 is the milder change and leaves room for the climb: start values 3 (ea48523c) take it, with Guardian 2 x 8,
 the phase Guardians' clamp 15 %, beta full at 15:00 and the drop band 4-9 (5-14 paid a new player's median of
 1,660-1,730 once the finale could be won: 5,500 in 3.2-3.3 runs, D4 wants 3.5-6). New keys: `finale_clamp=`,
 `finale_damage=`, `finale_half=SECONDS`, `form_taken=FORM:F` (8, the last lever), and `family_damage=` reaches
 the Guardians. The S0 keys gain `finale_clamp=0.3 finale_damage=0.4 finale_half=120`.
 
-**M2 on start values 3 (004ce6f8), stopped after 146 runs** (the NP and K0 cells, seeds 101-113 / 1-13; the S0
+**M2 on start values 3 (ea48523c), stopped after 146 runs** (the NP and K0 cells, seeds 101-113 / 1-13; the S0
 keys gave 52e34d6ed1cbaebd and c47b55c29e20d031, E3): NP cleared 19 of 98 (19 %), reached 20:00 58 %, the median
 damage 10-20 H0 0.93 / H0L 0.75 / K0 0.63 MaxHP a minute, Guardian 2 fell after 58 s (96 % of the runs alive at
 10:00), the Awakening at 13:36 (kite 38 of 45), Sim Bits by outcome 954 / 1,324 / 1,540 / 2,094, the NP median
@@ -374,10 +374,10 @@ damage 10-20 H0 0.93 / H0L 0.75 / K0 0.63 MaxHP a minute, Guardian 2 fell after 
 - A4: 3 NP runs of 98 ended before 9:00 (4:53, 6:05, 7:35); nothing before 9:00 differs from main (minute lines
   1-8 as main's), so this is the bot's early game on main.
 
-Start values 4 (9b9206b7): ladder step 4 and Diaboromon's damage factor 0.45 -> 0.30 (the kite Veemon's 15:00
+Start values 4 (9365729d): ladder step 4 and Diaboromon's damage factor 0.45 -> 0.30 (the kite Veemon's 15:00
 wall; A5). The S0 keys gain `pwr_up_late=0,600 family_damage=e_diabolo:0.45`.
 
-### 3.8 M2 on start values 4 (9b9206b7): the acceptance
+### 3.8 M2 on start values 4 (9365729d): the acceptance
 
 452 runs, the whole set of 3.4 (seeds 101-120 / 1-20 for NP and K0, 101-110 for the rest) plus the S0 keys;
 Normal, the Violet Ring. Per configuration (median end, clears / TIME UP / defeats, 12:30 and 20:00 reached, the
@@ -423,7 +423,7 @@ The finale (runs reaching 20:00): NP 18 of 81 cleared, H7 28 of 40, K7L 39 of 40
 | D5 | (0, 1,060, 4 %) (4,500, 1,528, 20 %) (16,500, 1,651, 40 %) (38,500, 2,112, 70 %): 16,500 after 12 runs, 38,500 after 24, run 10 34 %, run 20 57 %, Banker in run 5, every run buys | met |
 | D6 | a Retire at 5:00 43 a played minute against 86 (ratio 0.50); the windows 12 / 18 / 21 / 21 / 28 % | met |
 | D7 | the tier exactly x 1.5 / x 2 (overflow_profile tests) | met |
-| E1 | det.sh twice 4004f056 / 396cb219 on 004ce6f8 and 9b9206b7 | met |
+| E1 | det.sh twice 4004f056 / 396cb219 on ea48523c and 9365729d | met |
 | E2 | human Dorumon 101 twice 375c21330964ac74 / 1,176; human Veemon 101 with seven stats twice 3f624ebd3f002982 / 2,178 | met |
 | E3 | the S0 keys: 52e34d6ed1cbaebd and c47b55c29e20d031 (on both start values) | met |
 | E4 | 3.6 | met |
@@ -463,7 +463,7 @@ earned_total (both grew by the run's 2,209) and writes `economy 2` with a `.bak`
 
 ## 4. The review of revision 2 (18.11.2026)
 
-A review of c28e0c59 (its own bot runs on seeds 121-130 and a per-form reading of M2) found eleven points. Each
+A review of ea1fd176 (its own bot runs on seeds 121-130 and a per-form reading of M2) found eleven points. Each
 was checked against the code and the run summaries; all eleven hold. What was done:
 
 | # | Finding | Verdict | Fix |
@@ -480,7 +480,7 @@ was checked against the code and the run summaries; all eleven hold. What was do
 | 10 | Revision 2 built finale levers beyond the ladder (`finale_damage` 0.25, `finale_clamp` 0.20, `finale_half` 300 s, Diaboromon 0.30, `family_damage=` on Guardians, `form_taken=`) without the user's approval; they ease the finale for everyone | holds | kept (without them the finale was a wall: M1, 3.7) and listed for the user's approval with this round's own new lever (4.3) |
 | 11 | The Normal maximum given three ways (SURVIVAL 2,400, overflow_profile.hpp 2,550, the model 2,405, measured 2,295) | holds | one statement: about 2,300 measured, the model's 2,405 |
 
-### 4.1 Structure (8a9bca21)
+### 4.1 Structure (5956d643)
 
 - `OverflowProfile::serialize` writes the profile's own `economy` (tests: an old file is written back as 1, a new
   one as 2, a 3 stays 3).
@@ -495,7 +495,7 @@ was checked against the code and the run summaries; all eleven hold. What was do
   on the form's hits on the finale's Guardian (`OverflowRules::Damage::guardian_dealt`). Keys `form_taken=`,
   `form_finale=` replace the maps (`none`: empty). The S0 keys gain `form_finale=none form_taken=none`.
 
-### 4.2 The recount as the player's choice (a3b935af)
+### 4.2 The recount as the player's choice (9cb558db)
 
 Option A stays the default in the sense that nothing changes without the player: an economy 1 file with anything
 earned is asked once, after Gekomon's talk (two pages, "Recount the Plug Lab" / "Keep my steps", B asks again at
@@ -504,13 +504,13 @@ pay in economy 2 (40 a full minute of total seconds, 0.065 a defeat, the Guardia
 records, totals, bests and loadouts, and first copies the file to `overflow.dat.economy1`. Either answer writes
 `economy 2`. A copy of a real economy-1 profile (four stats full, 40 steps) recounts to 1,864 Sim Bits.
 
-### 4.3 The forms' late factors (8a9bca21, Veemon's step)
+### 4.3 The forms' late factors (5956d643, Veemon's step)
 
 The review's findings 3 and 4 are about the finale: from 15:00 on LordKnightmon lost 0.47-0.71 % of its HP a second
 to Agumon and 0.53-0.78 % to Guilmon, but 0.26-0.39 % to Dorumon and 0.20-0.41 % to Veemon (their arcs aim at the
 nearest target or the densest group, the crowd around it). The last ladder step (`form_taken`) plus a factor on a
 form's hits on the finale's Guardian (`form_finale`, this round's own lever, listed for the user's approval with the
-other finale levers of finding 10) close that gap. 8a9bca21 built Agumon x 0.85, Dorumon x 1.6, Veemon x 0.85 taken
+other finale levers of finding 10) close that gap. 5956d643 built Agumon x 0.85, Dorumon x 1.6, Veemon x 0.85 taken
 from 9:00 and x 1.6 on the finale. Measured on it (tag a1, human seeds 101-106, kite seeds 1-6, Normal):
 
 | Config | Agumon | Dorumon | Veemon | Guilmon |
@@ -525,7 +525,7 @@ Veemon stayed out of reach, so its step was screened on the same seeds (each a k
 
 | Veemon taken / finale | H0 | H0L | H1 | H3 | H7 | K0 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0.85 / 1.6 from 9:00 (8a9bca21) | 0/6 | 0/6 | | 0/2 | 4/6 | 0/6 |
+| 0.85 / 1.6 from 9:00 (5956d643) | 0/6 | 0/6 | | 0/2 | 4/6 | 0/6 |
 | **0.80 / 1.8 from 9:00 (chosen)** | 0/9 (median 15:22-18:57) | 6/12 | 3/6 | 4/8 | 3/3 | 0/3 |
 | 0.75 / 2.0 from 9:00 | | 4/6 | 1/3 | 3/4 | | 1/2 |
 | 0.75 / 2.0 from 20:00 (`form_taken_from=1200`, cut at 18 of 27 runs) | | 5/11 | 3/4 | 1/3 | | |
@@ -540,7 +540,7 @@ Open from these batches (the round's "left"): the kite Dorumon with the start ge
 the finale (B4 wants <= 60 %); a taken factor in the finale instead of the damage factor was prepared (batch d8) and
 not run. The human Veemon without the start gear (H0) still clears none.
 
-### 4.4 The closing checks (19.11.2026, on 6548a7ea)
+### 4.4 The closing checks (19.11.2026, on 09647920)
 
 The fix stage was cut twice (the user's PC lagged under 30 parallel bot runs, then a reboot); it closes with the
 checks below and a small confirmation sample instead of a second M2. Limits from then on: at most three game
@@ -571,7 +571,7 @@ processes at idle priority, builds at -j4.
   12 deaths after 20:00 came with LordKnightmon alive (3-93 % of its HP left). C1: H0 0.78 MaxHP a minute
   10-20 (target 0.8), H0L 0.62 (0.6); C3: H0 33 % of the minutes under 50 % HP, H0L 9 % (target 15 %). Sim Bits:
   NP median 1,514, 19 of 20 runs >= 600, 5,500 / 1,514 = 3.6 runs (D3, D4 met).
-- The human Guilmon without the start gear (finding 5): seeds 101-106 (8a9bca21, the same for Guilmon) ended 12:48,
+- The human Guilmon without the start gear (finding 5): seeds 101-106 (5956d643, the same for Guilmon) ended 12:48,
   13:02, 14:06, 19:05, 20:07, 20:21, seeds 131-132 12:40 and 13:25: 5 of 8 between 12:40 and 14:06 with no Guardian
   alive. The wall the review saw holds for this cell (A5's two-minute window); with the start gear Guilmon reaches
   20:00 in 3 of 3. Left open (the round's "left").
@@ -582,13 +582,13 @@ The user's decisions for this stage: the eased finale stays (LordKnightmon's dam
 crowd); every Rookie may have its own factors, in one table, so that the four have similar chances as a new player;
 a new player clears Normal in 10-30 % of the first runs (pooled); nothing before 9:00 changes; the Sim Bits stay (a
 new player's run about 1,500). Limits: at most three game processes at idle priority, about 45 minutes of bot runs.
-Two batches: a screening on the build of 6548a7ea with keys (32 runs, 21 minutes of wall-clock time at three
+Two batches: a screening on the build of 09647920 with keys (32 runs, 21 minutes of wall-clock time at three
 processes, 59.8 minutes of process time summed over the runs), then the confirmation on the new build (34 runs, 17
 minutes; 49.5). Small samples: one run is 17-33 points of a cell's rate. (The review of this section: 4.6.)
 
-**Screening (6548a7ea + keys; the same seeds as before).**
+**Screening (09647920 + keys; the same seeds as before).**
 
-| Form | Variant (keys) | Cell, seeds | Before (6548a7ea) | Variant |
+| Form | Variant (keys) | Cell, seeds | Before (09647920) | Variant |
 | --- | --- | --- | --- | --- |
 | Dorumon | x 1.3 on the finale (`form_finale=...,p_dorumon:1.3`) | K0L 101-104 | 4 of 4 cleared (22:43-23:45) | 4 of 4 cleared (23:00-24:15) |
 | | | H0L 103, 133 (the two newcomer clears) | cleared 22:52, 23:31 | 103 cleared 24:08, 133 defeated 23:32 (LordKnightmon 16 % left) |
@@ -637,7 +637,7 @@ Nothing changes before 9:00 (no factor starts earlier); Agumon and Veemon run as
 - det.sh twice: 4004f056 / 396cb219 (both runs of each).
 - E2, the same run twice: p0 (human Guilmon seed 141): 96d71cc7ec30eed9, 905 Sim Bits both; all seven stats (H7
   Dorumon seed 101): b8932caf76e2ac2d, 1,718 both (TIME UP, LordKnightmon 9 % left; M2 at x 1 cleared this seed at
-  24:31 on 9b9206b7). E3: the S0 keys (now with `form_finale_taken=none`) give 52e34d6ed1cbaebd (K0A seed 1) and
+  24:31 on 9365729d). E3: the S0 keys (now with `form_finale_taken=none`) give 52e34d6ed1cbaebd (K0A seed 1) and
   c47b55c29e20d031 (K0D seed 1).
 - The meta file: a copy of a real economy-1 profile (four stats full) and one human Dorumon run with its loadout
   (seed 131): cleared at 22:36, 2,206 Sim Bits added to the balance and to earned_total, `economy 1` kept, the steps
@@ -667,7 +667,7 @@ game, A4). The human Dorumon's three ends without gear at 19:18-19:48 are its ol
 finale; M2's 20 ended at 11:19-23:05). Sim Bits: median 1,506, 22 of 24 runs >= 600 (the two before 9:00: 269, 300);
 every run reaching 10:00 had >= 595 there.
 
-Per form, the runs on each build (newcomer runs; "before" = the runs on 6548a7ea and its equals: 8a9bca21's a1 runs
+Per form, the runs on each build (newcomer runs; "before" = the runs on 09647920 and its equals: 5956d643's a1 runs
 for Agumon, Dorumon and Guilmon, the v4 key runs for Veemon, 4.4's sample; other seeds than "after", so the columns
 are no measurement of the change's effect, 4.6):
 
@@ -687,7 +687,7 @@ sample of six newcomer runs a form cannot tell 17 % from 33 %, so "similar" hold
 only; the human Dorumon without gear still dies before the finale's damage matters (its ends cluster before 20:00 in
 this sample).
 
-### 4.6 The review of the per-form follow-up (20.11.2026, on cc800f07)
+### 4.6 The review of the per-form follow-up (20.11.2026, on 6595b904)
 
 A review of 4.5 found ten points. Each was checked against the code, the run summaries and the statistics; all ten
 hold. No factor changed, so no new balance sample: the code change keeps every default run (the hashes below), and
@@ -727,7 +727,7 @@ that ended before 20:00 (the same on both): 1 of 8 cleared, median end 18:38, 1 
 20:00. 4.5's "0 of 8" had been derived from the screening, not measured, and was wrong.
 
 **A1 on every equal run (finding 1).** A seed set counts when every run of it ran on values equal to the final
-defaults: Agumon's are unchanged since 8a9bca21 (a1 runs), Veemon's 0.80 / 1.8 since the v4 keys (6548a7ea's
+defaults: Agumon's are unchanged since 5956d643 (a1 runs), Veemon's 0.80 / 1.8 since the v4 keys (09647920's
 default), Dorumon's and Guilmon's only on the final values; a set from an older build counts only when all its runs
 ended before the change (none for Dorumon; Guilmon's screening seeds with the rerun). No set is cut by its outcome.
 `build/do/pool_np.py`; Wilson 95 % intervals:
@@ -765,7 +765,7 @@ were measured. Open, with the last values and the direction:
   (22:40-23:57), where Guilmon still takes x 1, one at 11:30; x 0.85 from 9:00 to 20:00 brings it into the finale
   with more HP left, so 14 or more of 20 is possible.
 - Dorumon H7 (B2: each form at least 40 %) and K7L (B4: each form at least 70 %): their last measurement is M2 at x 1
-  / x 1 (8 of 10; 9 of 10 and one TIME UP); x 1.6 (8a9bca21) was never measured on them. Against M2 Dorumon's finale
+  / x 1 (8 of 10; 9 of 10 and one TIME UP); x 1.6 (5956d643) was never measured on them. Against M2 Dorumon's finale
   is easier now (x 0.75 taken, x 1.2 on its hits), but it is close to the clock: the one H7 run on the final values
   (seed 101, E2) ended TIME UP with LordKnightmon 9 % left (M2 cleared this seed at 24:31), and the kite Dorumon
   with the start gear hit the clock in 2 of 4 runs (2 % and 15 % left). Against the x 1.6 of 4.3-4.5 these cells

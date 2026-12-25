@@ -605,13 +605,13 @@ wrote the three catalogs byte for byte as `ps2_pal_import.py --ship-out`
 
 ## 9. Checks of the import for 0.2.3 (27.11.2026)
 
-On feat-de-022 after the merge of `main` as signed for 0.2.2 (`c26a1f2c`, a
-draft never published; no conflict), at `39f052e3`, hidden and muted, at idle
+On feat-de-022 after the merge of `main` as signed for 0.2.2 (`d30249d6`, a
+draft never published; no conflict), at `f18139e5`, hidden and muted, at idle
 priority behind a load gate:
 
 * **Packaging.** `release.ps1`'s list of the APK's assets refused
   `assets/lang/pal_map.tsv`, which its own `Test-PackagedLanguage` requires: a
-  release run would have stopped at the APK (fixed in `39f052e3`). What the
+  release run would have stopped at the APK (fixed in `f18139e5`). What the
   import writes (`<code>-pal`) is ignored under `data/lang/`, stops the Gradle
   build when it lies there and is left out by CMake's install. Release.ps1's
   checks on stand-in zips: the committed `lang/de/game.tsv` with the map
@@ -659,8 +659,8 @@ priority behind a load gate:
 
 ## 10. The review of feat-de-022 and its fixes (27.11.2026)
 
-The review of `26a536cc` found eight points; all held up when checked (two
-were the same one). Fixed in `6048cc2f`:
+The review of `e6fe8130` found eight points; all held up when checked (two
+were the same one). Fixed in `d4e6f2a0`:
 
 * **The first start's path** (twice in the review): `offer_pal_import` got
   `chosen.string()`, which is the ANSI code page on Windows; SDL opens UTF-8,
@@ -690,7 +690,7 @@ were the same one). Fixed in `6048cc2f`:
 * **Section 9's counts**: 23 F1 pictures, not 22; the package and the APK
   were stopped for time, not by the load gate.
 
-**Checks** on `6048cc2f`, hidden and muted, at idle priority behind the load
+**Checks** on `d4e6f2a0`, hidden and muted, at idle priority behind the load
 gate: builds `dev` and `rel` without error (151 / 138 warning lines, as
 before); `ctest` 88 of 88 (with the new `pal_import_job`); Python 52 tests
 (`unittest discover` with `DW4_L10N`, among them the edited glossary fan
@@ -706,7 +706,7 @@ identical after loading; the console menu scripts d1-d8 and e1 and the
 General page script with the import row focused (new and outdated packs):
 no failed expect.
 
-**Packaging** (02.12.2026, on `6048cc2f`, the checkout clean as
+**Packaging** (02.12.2026, on `d4e6f2a0`, the checkout clean as
 `package_windows.ps1` requires): the dry run `-NoPins` built the zip with
 `lang/de/game.tsv`, `language.ini`, `textures.tsv` and `lang/pal_map.tsv`,
 no `<code>-pal`. The Gradle debug APK (arm64-v8a) carries

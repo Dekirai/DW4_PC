@@ -13,7 +13,7 @@ first start's file picker on, with the F1 menu by controller, Back key and
 touch and HOME and back; the PC build is unchanged in its checks ("Phase B"
 below, with what is left for phase C). Phase A (toolchain, the Gradle build
 offline, the device probe) is done. Phase B's APK reached the title on the
-owner's Thor (13.11.2026). main 12f6a1a8 (the display languages with the
+owner's Thor (13.11.2026). main b98f9c88 (the display languages with the
 live switch, the remaster's Graphics options and texture streaming) is merged
 in (14.11.2026, "The main merge of 14.11.2026" below). Phase C's player
 side (branch feat-android-cux, 14.11.2026): immersive full screen, the
@@ -30,7 +30,7 @@ player's side with phase E goes to main before the determinism part. The
 owner's Thor ran it in the game on 14.11.2026; that check's review and its
 fixes (among them a crash of the scene traversal in a stage change's held
 fields, the judder at 60 Hz, the START / SELECT pictures, the keyboard):
-"The Thor check and its review fixes". main d230037f (release 0.2.0,
+"The Thor check and its review fixes". main ec6be54b (release 0.2.0,
 protocol 50) is merged into this branch (16.11.2026, "The main merge of
 16.11.2026"); since then an Android build refuses online play and LAN play
 with another machine with a message until the simulation math is the
@@ -39,7 +39,7 @@ branch `feat-android-cdet`: it needs its own protocol bump after the 0.2.0
 release) is done: the simulation's math is the original's MSL routines
 everywhere and the det pair 4004f056 / 396cb219 is the same on the PC, the
 x86_64 emulator and the Thor ("Determinism across platforms"). The UX line
-went to main (a304d6c9) and with it into round 0.2.1's branch `int-021`;
+went to main (04816add) and with it into round 0.2.1's branch `int-021`;
 branch `feat-android-det51` merges int-021 into the determinism line
 (18.11.2026, docs/ROUND_DET51_NOTES.md) on its way to protocol 51, with which
 Android plays online and LAN together with PCs. Its gate stage (branch
@@ -74,7 +74,7 @@ PC; a 0.2.1 client gets "Update required" from the 0.2.2 server. A device
 with one of the earlier debug test builds (the owner's Thor) changes to the
 release APK once, with a backup and an uninstall ("Release signing and the
 players" below). The owner skipped 0.2.2 on 2 December 2026: that draft,
-signed from c26a1f2c, is never published, and 0.2.3
+signed from d30249d6, is never published, and 0.2.3
 (docs/ROUND_INT_023_NOTES.md) is the first release that brings the APK to
 players.
 
@@ -735,7 +735,7 @@ core) and one code path, with these differences on a GLES context
   nothing without one).
 - A failed shader link names the driver's reason.
 - With main's texture streaming and Graphics options (merged 13.11.2026,
-  main bb95abb5): the Sharpening option copies the window's picture; on
+  main af5cf2ba): the Sharpening option copies the window's picture; on
   GLES the multisampled window is resolved first by a blit (the same
   rectangle on both sides, as GLES wants it) into a window-sized texture
   and copied from there (`Impl::copy_window_es`), and `GL_DEPTH_CLAMP` is
@@ -849,13 +849,13 @@ dialogs (not the game's).
   after loading.
 - Screenshots of `newgame_dng101b1.txt` at frames 1500, 4300 and 5000
   (the title, the dungeon with the skinned partner and the HUD) are
-  pixel-identical to main `463c7a5b`'s.
+  pixel-identical to main `6bd777b7`'s.
 - The same disc logs the same `data_hash` as on Android, as an image and
   as the Dolphin extraction.
 
 ### The phase B review fixes (13.11.2026)
 
-The review's findings are fixed on feat-android, with main bb95abb5
+The review's findings are fixed on feat-android, with main af5cf2ba
 merged in (the texture streaming and the Graphics options; see the
 renderer section). Checked:
 
@@ -868,7 +868,7 @@ renderer section). Checked:
   With feat-l10n: exactly the five conflicts main itself has with it
   (CMakeLists.txt, gl_renderer.cpp/.hpp, texture_pack.cpp/.hpp: main's
   texture streaming against l10n's texture swaps); feat-android before
-  the main merge (e934cd39) had none with it.
+  the main merge (147dee48) had none with it.
 - The emulator (SwiftShader, the Gradle APK built offline, both ABIs with
   the new code): the title with the same `data_hash 1c693d45198dd6c1`;
   a tap in the top right corner opens and a second one closes the menu;
@@ -942,13 +942,13 @@ renderer section). Checked:
 - The RVZ import was not run on the emulator (no RVZ of the game); it uses
   the PC's converter on the copied file.
 
-## The main merge of 14.11.2026 (main 12f6a1a8)
+## The main merge of 14.11.2026 (main b98f9c88)
 
-main 12f6a1a8 brought feat-l10n (game text catalogs laid out at display
+main b98f9c88 brought feat-l10n (game text catalogs laid out at display
 time, the live language switch in F1 > Settings > Language, the German
 pictures, the composed glyph cells of the font atlas, the l10n tools and
 lint; docs/L10N.md) and the remaster tools' review rounds; the texture
-streaming and the Graphics options were merged before (main bb95abb5).
+streaming and the Graphics options were merged before (main af5cf2ba).
 The merge commit had no conflict: l10n's renderer changes are CPU side
 (texture records keyed by the USA texture's hash and the language
 picture's, the composed glyph cells painted into the font atlas's pixels
@@ -1029,8 +1029,8 @@ What the Graphics options and the languages do on GLES:
 
 Checked on 14.11.2026:
 
-- `git merge-tree` of feat-android's head with int-i1b 446595aa,
-  feat-remaster 150f42a2 and main / feat-l10n 12f6a1a8: no conflict.
+- `git merge-tree` of feat-android's head with int-i1b c1c1b9ce,
+  feat-remaster ca8ab3dc and main / feat-l10n b98f9c88: no conflict.
 - **The PC** (`build/Clean`, MSVC, after the merge and every change):
   `ctest` 78 of 78 (main brought the i18n and l10n lint tests);
   `det.sh` twice on an exe copy, `4004f056` / `396cb219` in both runs both
@@ -1112,7 +1112,7 @@ and blitted into the kept picture; `GL_DEPTH_CLAMP_EXT` on and off:
 
 ## Determinism across platforms (phase C: C1 and C2, 14.11.2026)
 
-Branch `feat-android-cdet` (from feat-android 0dc24e67). The decision of
+Branch `feat-android-cdet` (from feat-android 0e4d8253). The decision of
 question 6 (a): the simulation's math is the original's bit-exact MSL routines
 on every platform, without a switch; the det reference is re-based once and
 must then match on the PC (MSVC), the x86_64 emulator (Clang, libc++, Bionic)
@@ -1419,8 +1419,8 @@ dng102b1; newgame_lobby is work/dref's new game into the lobby.
   out-of-range conversion and its 41-bit shift, so the checks are active.
 - No ctest golden value moved (the suites pass unchanged); the APK builds
   offline with Gradle as before (`assembleDebug`, both ABIs). `git
-  merge-tree` of the head with int-i1b 446595aa, feat-remaster 150f42a2 and
-  main 12f6a1a8: no conflict (`sim_selftest.cpp` joins `dw4_engine` on a
+  merge-tree` of the head with int-i1b c1c1b9ce, feat-remaster ca8ab3dc and
+  main b98f9c88: no conflict (`sim_selftest.cpp` joins `dw4_engine` on a
   line of its own, next to int-i1b's new engine source).
 - A harness trap found on the way: a card folder with `Card B` makes the
   title's slot select show a second slot mark (a generated model, so a
@@ -1431,7 +1431,7 @@ dng102b1; newgame_lobby is work/dref's new game into the lobby.
 
 **The cost of the MSL path** (the merge rule's measurement). The same
 headless routes with `dw4_det` (RelWithDebInfo) of this branch and of its
-parent (add95de4: feat-android 0dc24e67 with the det harness, the host
+parent (f97abb38: feat-android 0e4d8253 with the det harness, the host
 libm), run one after the other, alternating, by `work/c2/step_bench.sh`
 (local; `step_bench_pc.sh` on the PC): `det_walk3` (22,000 frames) and the
 first 38,000 frames of r25c's segment p5 (the battles of stag0301; the two
@@ -1460,7 +1460,7 @@ more than the instruction saved: +8 % / +5 %), and the software path
 (`sim::detail::fma_float`, the fallback; the start-up self-test, the tie
 vectors and the 2,000,000 operands check it too) elsewhere; Clang builds
 are unchanged (AArch64 `fmadd`, x86_64 the software path). With it the MSL
-path costs nothing measurable on the PC either. A first run of the fe2dae4d
+path costs nothing measurable on the PC either. A first run of the c7046108
 head on the Thor gave the same picture as above (walk3 1,831 / 1,826 ms, p5
 8,138 / 7,997 ms).
 
@@ -1510,10 +1510,10 @@ A first version took every grid list for any box over more cells than the
 grid held lists, also while a stage's triangles were indexed (an empty grid
 then: a triangle went into no cell). det, the save state suite and ctest
 did not notice; r25c's segment p5 did (its campaign bot stalled in
-stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
+stag0301 at 410,000 frames). The fix (10f74bb5) walks every box of up to
 2^20 cells as before.
 
-**Checks of the head** (5356313f, the code of this round; logs in
+**Checks of the head** (78d93742, the code of this round; logs in
 `build/phe/` of the worktree):
 
 - PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 80 of 80
@@ -1550,7 +1550,7 @@ stag0301 at 410,000 frames). The fix (619cb5a6) walks every box of up to
 
 ## Phase C: the player's side on Android (UX lane, 14.11.2026)
 
-Branch `feat-android-cux` (from feat-android 0dc24e67). The owner's Thor was
+Branch `feat-android-cux` (from feat-android 0e4d8253). The owner's Thor was
 locked with a PIN or pattern the whole time (`KeyguardServiceDelegate
 secure=true`), so the game itself was not started there: everything below
 that runs the game was checked on the emulator (an AVD of this lane's own,
@@ -1995,15 +1995,15 @@ bar right of the picture (the reason is not known yet). `adb push` / `adb shell`
 
 (Kept from branch `feat-android-f`, which grew from the feat-android line.
 Its merge rule was overtaken: the player's side reached main as
-`feat-android-cux` (a304d6c9, release 0.2.1), the determinism part through
+`feat-android-cux` (04816add, release 0.2.1), the determinism part through
 `feat-android-det51` with its own protocol bump (51, release 0.2.2); the
 items "Left" below that later rounds closed are in the sections after this
 one.)
 
 
 Both lanes of phase C are merged into feat-android: `feat-android-cdet`
-(b98f0b49, merge commit c05978f3) and `feat-android-cux` (36f03340, merge
-commit abc45a3c). The lane branches stay as they are, so the player's side
+(2f889492, merge commit 151b42e2) and `feat-android-cux` (564146a1, merge
+commit e10fbbc0). The lane branches stay as they are, so the player's side
 can reach main without the determinism part. The one conflict was
 `online_presentation_env()` in `src/engine/online.cpp`, where both lanes
 added test switches to the same list (`DW4_APP_ROOT`; `DW4_UI_SCALE`,
@@ -2015,7 +2015,7 @@ lane's `dw4_det` builds and runs with them (checked below).
 ### The rule for merging into main
 
 - **The determinism part** (`feat-android-cdet`; and so feat-android from
-  c05978f3 on) changes simulation results: r25c's segment p5 takes another
+  151b42e2 on) changes simulation results: r25c's segment p5 takes another
   course. It reaches main or int-i1b only **with its own online protocol
   bump after the I1b release**, together with S4's two-machine test kit
   and a measurement of the MSL path's cost (docs/SEAMLESS.md, 6.12 and
@@ -2031,12 +2031,12 @@ lane's `dw4_det` builds and runs with them (checked below).
   its simulation-side additions are a test switch (`DW4_CAMPAIGN_SAVE_NOW`)
   and the L2 / R2 keys of a real pad folded into its trigger axes (input,
   not math); its det pair is the old one. It may go to main before the
-  determinism part, with phases A and B under it (feat-android 0dc24e67,
+  determinism part, with phases A and B under it (feat-android 0e4d8253,
   which it starts from), after the usual review and the owner's look at it
   on the Thor in the game.
 - feat-android as a whole therefore goes to main only with the determinism
   part. If `feat-android-cux` went first, merge feat-android afterwards
-  (it carries the resolution of abc45a3c), not `feat-android-cdet`: cdet
+  (it carries the resolution of e10fbbc0), not `feat-android-cdet`: cdet
   alone conflicts in `src/engine/online.cpp` and `docs/ANDROID.md` (checked
   with `git merge-tree` on 14.11.2026: main + cux, then feat-android: no
   conflict, also with int-i1b merged in between; main + cux, then cdet: those
@@ -2133,7 +2133,7 @@ lane's `dw4_det` builds and runs with them (checked below).
 
 ### The review of the merged head and its fixes (14.11.2026)
 
-A review of 6effd7a5 (PC, emulator and Thor runs; the Thor read only and
+A review of 519bd1eb (PC, emulator and Thor runs; the Thor read only and
 locked) found the points below. Each fix went onto the lane branch it
 belongs to (the determinism part on `feat-android-cdet`, the player's side
 with phases A and B on `feat-android-cux`), so the lanes stay separable,
@@ -2141,31 +2141,31 @@ and both were merged into feat-android again.
 
 | Finding | Fix | Commits |
 | --- | --- | --- |
-| A PC build of the determinism part speaks main's protocols (online 49, LAN 43), so it could meet main's builds and the live server; a longer mixed session parts (r25c p5 at frame 38,540) | `kSimMathAwaitsProtocolBump`: online refused except against a `DW4_ONLINE_DEV` loopback server, LAN only on this machine or in a `DW4_ONLINE_DEV` build; ctest `online_cpu_gate` ("Determinism across platforms") | cdet 653f0aa4 |
-| Bionic's x86_64 `fmaf` double-rounds ties (the emulator) | `dw4::sim::fma` without the host's `fmaf`; the self-test's tie vector; `tests/fmaf_vectors.txt` | cdet 8726dcad |
-| MSL pow's over- and underflow in the `|y| > 2^31` branch signed, the DOL's unsigned | unsigned; `tests/msl_edge_vectors.txt` (1,151 DOL results) in ctest `msl_math_vectors` | cdet 8726dcad |
-| `player_box_hash` (net fingerprint) hashed raw float bits | every float through `sim::canonical` | cdet 8726dcad |
-| The flag check missed target and source options | forbidden flags searched in `COMPILE_OPTIONS` of the targets and their sources and in `COMPILE_FLAGS` | cdet 8726dcad |
-| Lua `string.format`'s `%g` differs in Bionic (a trailing zero) | `dw4::sim::format_number` (`std::to_chars`) for `%e %E %f %g %G` | cdet 8726dcad |
-| Comments: the double fma's zero sign; the medium reduction's limit is 2^20 pi / 2 | corrected (code and this file) | cdet 8726dcad |
-| `det_android.sh` held one machine's paths | adb from the PATH or the SDK, the script from the checkout or the main worktree | cdet efd9c15e, fe2dae4d |
-| Focus lost without onPause (shade, quick settings) left the game running without input | the game pauses and goes quiet ([menu] `pause_unfocused`, F1 checkbox on Android) | cux 8a12d2ff |
-| Background trim levels reached the game only after coming back | only `RUNNING_*` passed on | cux 3f0b6c7d |
-| The touch button inside the F1 window at 300 % went to ImGui | the button's tap always toggles | cux 8a12d2ff |
-| HOME inside a long pass: SDL released the EGL surface while the game still drew | checked on the emulator (one `EGL_BAD_SURFACE` in three hits, no crash); the surface's end now waits for the game's pause | cux de4ffe93 |
-| `DW4_FRAME_STATS` could not show judder | presents after 0 / 1 / 2+ steps, 0-next-to-2+ pairs | cux 8a12d2ff |
-| The Thor's Back button opened F1 only while BACK was unbound | `KEYCODE_BACK` of the Thor's controller is Android's Back key | cux 3f0b6c7d |
-| logcat's `W/DW4` was the engine's trace | stderr lines `I/DW4` unless they name a problem; main's error line `E/DW4` | cux 8a12d2ff, de4ffe93 |
-| Any app could pass `dw4args` to the owner's debug APK | only with `files/dw4args.allow` (run-as) | cux 3f0b6c7d |
-| This file said the Thor shows "Viewing full screen" once; the merge rule's wording; README's Android line | corrected | cux a49def90; feat-android 6f99b13b |
+| A PC build of the determinism part speaks main's protocols (online 49, LAN 43), so it could meet main's builds and the live server; a longer mixed session parts (r25c p5 at frame 38,540) | `kSimMathAwaitsProtocolBump`: online refused except against a `DW4_ONLINE_DEV` loopback server, LAN only on this machine or in a `DW4_ONLINE_DEV` build; ctest `online_cpu_gate` ("Determinism across platforms") | cdet e061651a |
+| Bionic's x86_64 `fmaf` double-rounds ties (the emulator) | `dw4::sim::fma` without the host's `fmaf`; the self-test's tie vector; `tests/fmaf_vectors.txt` | cdet ce442ff9 |
+| MSL pow's over- and underflow in the `|y| > 2^31` branch signed, the DOL's unsigned | unsigned; `tests/msl_edge_vectors.txt` (1,151 DOL results) in ctest `msl_math_vectors` | cdet ce442ff9 |
+| `player_box_hash` (net fingerprint) hashed raw float bits | every float through `sim::canonical` | cdet ce442ff9 |
+| The flag check missed target and source options | forbidden flags searched in `COMPILE_OPTIONS` of the targets and their sources and in `COMPILE_FLAGS` | cdet ce442ff9 |
+| Lua `string.format`'s `%g` differs in Bionic (a trailing zero) | `dw4::sim::format_number` (`std::to_chars`) for `%e %E %f %g %G` | cdet ce442ff9 |
+| Comments: the double fma's zero sign; the medium reduction's limit is 2^20 pi / 2 | corrected (code and this file) | cdet ce442ff9 |
+| `det_android.sh` held one machine's paths | adb from the PATH or the SDK, the script from the checkout or the main worktree | cdet e046c62c, c7046108 |
+| Focus lost without onPause (shade, quick settings) left the game running without input | the game pauses and goes quiet ([menu] `pause_unfocused`, F1 checkbox on Android) | cux b2f82bcd |
+| Background trim levels reached the game only after coming back | only `RUNNING_*` passed on | cux 0797465a |
+| The touch button inside the F1 window at 300 % went to ImGui | the button's tap always toggles | cux b2f82bcd |
+| HOME inside a long pass: SDL released the EGL surface while the game still drew | checked on the emulator (one `EGL_BAD_SURFACE` in three hits, no crash); the surface's end now waits for the game's pause | cux 0378ceca |
+| `DW4_FRAME_STATS` could not show judder | presents after 0 / 1 / 2+ steps, 0-next-to-2+ pairs | cux b2f82bcd |
+| The Thor's Back button opened F1 only while BACK was unbound | `KEYCODE_BACK` of the Thor's controller is Android's Back key | cux 0797465a |
+| logcat's `W/DW4` was the engine's trace | stderr lines `I/DW4` unless they name a problem; main's error line `E/DW4` | cux b2f82bcd, 0378ceca |
+| Any app could pass `dw4args` to the owner's debug APK | only with `files/dw4args.allow` (run-as) | cux 0797465a |
+| This file said the Thor shows "Viewing full screen" once; the merge rule's wording; README's Android line | corrected | cux c27a45da; feat-android 38b179d7 |
 | The Thor's UX in the game unchecked (secure lock screen) | still open: needs the owner (Left) | - |
 
-Checks of the head after the fixes (feat-android 6ae2a43f; logs in
+Checks of the head after the fixes (feat-android d1010d58; logs in
 `build/phc/fix/`):
 
-- **The PC** (`build/Clean` from scratch at e7556b71, MSVC, idle priority,
+- **The PC** (`build/Clean` from scratch at fe498a3e, MSVC, idle priority,
   6 jobs; the commits after it change only Android code and a script, and
-  `ctest` passes again at 6ae2a43f):
+  `ctest` passes again at d1010d58):
   `ctest` 80 of 80 (the new `msl_math_vectors`); `det.sh` twice on an exe
   copy, 4004f056 / 396cb219 in all four runs, `math self-test: passed`; the
   save state suite 17 of 17. `sim::fma` gives UCRT's `fmaf` bits for
@@ -2266,7 +2266,7 @@ switches and checks. In short:
 
 ## Phase E: the second screen (lane E, 14.11.2026)
 
-Branch `feat-android-e` (from `feat-android-cux` de4ffe93; worktree
+Branch `feat-android-e` (from `feat-android-cux` 0378ceca; worktree
 `android-e`). It changes no simulation result: the panels read the game's
 state after a step, as the overhead name tags do, and write nothing back
 (the det pair is the old one, below). It goes to main with the player's
@@ -2435,7 +2435,7 @@ and pictures in `build/phe/` of the worktree):
   4004f056 / 396cb219 in all four runs; the save state suite (a private
   copy) 17 of 17 identical after loading.
 - Hidden test runs of `newgame_dng101b1` (1280 x 960, `DW4_GL_CHECK=1`),
-  the UX branch's exe (de4ffe93) against this branch's: the frames 1500
+  the UX branch's exe (0378ceca) against this branch's: the frames 1500
   (the title), 4300 and 5000 (the dungeon) byte for byte the same (md5
   ac2ff218..., 08096d22..., fde83d2f...); with `DW4_OPEN_MENU=1` the F1
   Settings tab differs only in its live frame time graph and "now N fps"
@@ -2564,12 +2564,12 @@ reading them again after switching Focus Mode tells which key is which
 
 ## The player's side integrated (14.11.2026)
 
-`feat-android-cux` 229cc18d holds phases A and B (feat-android 0dc24e67),
-phase C's player side with its review fixes (de4ffe93), lane C2's leftovers
-on the player's side (b6934564: the profile build type, the name tags' depth
+`feat-android-cux` 05f983bf holds phases A and B (feat-android 0e4d8253),
+phase C's player side with its review fixes (0378ceca), lane C2's leftovers
+on the player's side (27f9563f: the profile build type, the name tags' depth
 read-back on GLES, the GL check walk, the context loss test, the storage
-cases, "this device") and phase E (`feat-android-e` 2a42570d, merge commit
-229cc18d: no textual conflict; `DW4_TEST_CONTEXT_LOSS`, which both lanes
+cases, "this device") and phase E (`feat-android-e` 1931718a, merge commit
+05f983bf: no textual conflict; `DW4_TEST_CONTEXT_LOSS`, which both lanes
 added, is one switch, "Phase E: the second screen"). It changes no
 simulation result (its det pair is the old one) and is the line that may
 reach main before the determinism part, after the usual review and the
@@ -2578,13 +2578,13 @@ rule itself is in feat-android's copy of this file, "Phase C status").
 feat-android carries this line together with the determinism part and phase
 F; its APK is the one the emulator ran.
 
-Checked on 229cc18d (logs in `build/phi/` of the worktree):
+Checked on 05f983bf (logs in `build/phi/` of the worktree):
 
 - The PC (`build/Clean`, MSVC, idle priority, 4 jobs): `ctest` 78 of 78;
   `det.sh` twice on an exe copy, 4004f056 / 396cb219 in all four runs; the
   save state suite (a private copy) 17 of 17 identical after loading.
-- `git merge-tree` with main 12f6a1a8, int-i1b d80617ef, feat-remaster
-  150f42a2 and feat-l10n 12f6a1a8: no conflict; main with this line, then
+- `git merge-tree` with main b98f9c88, int-i1b d69cae7e, feat-remaster
+  ca8ab3dc and feat-l10n b98f9c88: no conflict; main with this line, then
   int-i1b, then feat-android: no conflict.
 
 ### The owner's checklist on the Thor (the game itself)
@@ -2642,7 +2642,7 @@ choice; `rm` it afterwards).
 
 ## The Thor check and its review fixes (14.11.2026)
 
-The owner's Thor ran the integrated head (feat-android 57278b1d, the debug
+The owner's Thor ran the integrated head (feat-android f7b1cff9, the debug
 APK 7f50cfea, and a profile APK for the frame times) from 14:48 to 15:27; its
 results and a review of the merged head and of the release pipeline gave the
 points below. Each fix is on the lane branch it belongs to (phase E's on
@@ -2652,26 +2652,26 @@ merged again into cux and feat-android, so the lines stay separable.
 
 | Finding | Fix | Commits |
 | --- | --- | --- |
-| **A SIGSEGV at the Thor's title** (once, 42 s after the start, 7-15 steps before the attract switch stagis10 -> stagis09, F1 open, `[menu] pause=false`): `visit()` read a node's children through garbage | A heap-use-after-free, reproduced at once by MSVC's AddressSanitizer in hidden runs over that switch with `DW4_DEV_PRESENT=90` and `40` (passes without a step and with two): a stage change's module reload (`reset_modules`) freed the layer switch `LayerSwt` and its groups (`LayerManager::clear_stage`) while the outgoing stage's `LAYERPARENT` still linked it, and a pass without a step inside the reload's held fields traversed the graph for its picture (`make_picture` kept the picture only after a step). The PC read the freed node (MSVC's destructor had emptied its children), Android crashed once the memory was used again (the F1 menu's allocations). Now the switch leaves its parent before it goes, the seamless scene copies go before the managers' resets (a window copy hangs under a layer group), and no picture is traversed in a teardown's held fields (the screen shows the kept picture anyway). ASan afterwards: no report in the title over the switch (F1 open, 90 and 40 Hz) and `newgame_dng101b1` (6000 steps, 90 and 40 Hz) | cux 778eb680 |
-| Judder at 60 Hz: 10-20 pairs of a 0 next to a 2+ per 10 s on the Thor | `RefreshClock` (`interpolation.hpp`): with VSync a pass counts as whole refreshes of the display's measured period, so the jitter of a pass's start no longer decides between 0 and 2 steps; only while the display is steady (a confidence from the passes), never online or in test runs; `DW4_DEV_MEASURED_CLOCK=1` for a comparison; tests (a simulation with 0-3 ms jitter over 6000 passes: measured 134 pairs, counted none and 5 lone repeats; a 59.94 Hz display that says 60: no judder; 120 Hz: never 2 steps; an uneven display: as measured) | cux 1d1f073f, ba2bb7a0 |
-| START / SELECT pictures did not match the Thor's printing | an arrow and a square (`Face::start_arrow`, `select_square`) | cux 1d1f073f |
-| MSAA 8x offered on Adreno 740 (4x at most), and 8x gave none | only the levels of `GL_MAX_SAMPLES`; a level the surface cannot have falls back to the next lower one | cux 1d1f073f |
-| The top screen's password field lay under the keyboard | the picture panned to the last field: Android takes SDL's text input area only when the keyboard shows, and ImGui's backend set it after the IME hook. The field's area first; another field takes the keyboard that is up in place (SDL's show task again with the field's type and area, `DW4Activity.showTextInputAgain`: a stop and a start in one frame hid the keyboard for good, seen on the emulator) | cux 1d1f073f, fbcfa753, 9b6a26b9 |
-| The lower screen's password field opened a normal keyboard (suggestions) | the top's code (`start_text_input`, `password_field_active`): `inputType=0x20081` | e 10f20fc4 |
-| A cancelled touch on the lower screen clicked ("Open the menu") | the pointer leaves before the release; the first finger by its pointer id, its lift while another stays is a cancel | e 10f20fc4 |
-| HOME, the shade or the app switcher in the first 3 s after a return were undone (the game came back to the front) | the focus is taken back only within 3 s of a display event (added, or switched on from off) | e 10f20fc4 |
-| The keyboard stayed after the lower screen went; the field took it again when the screen came back | `screen2_release_input` every frame without a lower screen; the keyboard only for a field that is active now | e 10f20fc4, 6d1f0853 |
-| After Back no tap brought the keyboard back for a lower field | a tap on a field (or another field) starts it again | e 10f20fc4 |
-| F1 on the lower screen swapped every pass | every pass only while the controller moves through it, else every other pass | e 10f20fc4 |
-| F1 > Online and the Online panel gave different reasons | one order: Android's refusal first, then the server's state; the PC's CPU refusal after it once logged in (`online_refusal_first`) | e 10f20fc4 |
-| `[screen2] mode=auto` written after off and on | a key only while it is not its default, the section with its last key (`IniFile::remove_section_if_empty`, tests) | e 10f20fc4 |
-| PC-only texts on Android, cut lines | no Discord, Wii U Pro driver or keyboard binding entries on Android; "this device"; no F5 / F9; a long press clears a controller binding; the sections' lines wrap; the Menu panel names no F1 key | cux 1d1f073f, e 10f20fc4 |
-| The GLES depth probes could not tell an unwritten probe (R32UI has no alpha) | the probe row cleared with a NaN's bits; gles_check checks a slot the pass never writes | cux 1d1f073f |
+| **A SIGSEGV at the Thor's title** (once, 42 s after the start, 7-15 steps before the attract switch stagis10 -> stagis09, F1 open, `[menu] pause=false`): `visit()` read a node's children through garbage | A heap-use-after-free, reproduced at once by MSVC's AddressSanitizer in hidden runs over that switch with `DW4_DEV_PRESENT=90` and `40` (passes without a step and with two): a stage change's module reload (`reset_modules`) freed the layer switch `LayerSwt` and its groups (`LayerManager::clear_stage`) while the outgoing stage's `LAYERPARENT` still linked it, and a pass without a step inside the reload's held fields traversed the graph for its picture (`make_picture` kept the picture only after a step). The PC read the freed node (MSVC's destructor had emptied its children), Android crashed once the memory was used again (the F1 menu's allocations). Now the switch leaves its parent before it goes, the seamless scene copies go before the managers' resets (a window copy hangs under a layer group), and no picture is traversed in a teardown's held fields (the screen shows the kept picture anyway). ASan afterwards: no report in the title over the switch (F1 open, 90 and 40 Hz) and `newgame_dng101b1` (6000 steps, 90 and 40 Hz) | cux 945c8446 |
+| Judder at 60 Hz: 10-20 pairs of a 0 next to a 2+ per 10 s on the Thor | `RefreshClock` (`interpolation.hpp`): with VSync a pass counts as whole refreshes of the display's measured period, so the jitter of a pass's start no longer decides between 0 and 2 steps; only while the display is steady (a confidence from the passes), never online or in test runs; `DW4_DEV_MEASURED_CLOCK=1` for a comparison; tests (a simulation with 0-3 ms jitter over 6000 passes: measured 134 pairs, counted none and 5 lone repeats; a 59.94 Hz display that says 60: no judder; 120 Hz: never 2 steps; an uneven display: as measured) | cux af9ae189, da742c5c |
+| START / SELECT pictures did not match the Thor's printing | an arrow and a square (`Face::start_arrow`, `select_square`) | cux af9ae189 |
+| MSAA 8x offered on Adreno 740 (4x at most), and 8x gave none | only the levels of `GL_MAX_SAMPLES`; a level the surface cannot have falls back to the next lower one | cux af9ae189 |
+| The top screen's password field lay under the keyboard | the picture panned to the last field: Android takes SDL's text input area only when the keyboard shows, and ImGui's backend set it after the IME hook. The field's area first; another field takes the keyboard that is up in place (SDL's show task again with the field's type and area, `DW4Activity.showTextInputAgain`: a stop and a start in one frame hid the keyboard for good, seen on the emulator) | cux af9ae189, c2f917ae, d9e1605f |
+| The lower screen's password field opened a normal keyboard (suggestions) | the top's code (`start_text_input`, `password_field_active`): `inputType=0x20081` | e 6d1b251d |
+| A cancelled touch on the lower screen clicked ("Open the menu") | the pointer leaves before the release; the first finger by its pointer id, its lift while another stays is a cancel | e 6d1b251d |
+| HOME, the shade or the app switcher in the first 3 s after a return were undone (the game came back to the front) | the focus is taken back only within 3 s of a display event (added, or switched on from off) | e 6d1b251d |
+| The keyboard stayed after the lower screen went; the field took it again when the screen came back | `screen2_release_input` every frame without a lower screen; the keyboard only for a field that is active now | e 6d1b251d, 1d2dead7 |
+| After Back no tap brought the keyboard back for a lower field | a tap on a field (or another field) starts it again | e 6d1b251d |
+| F1 on the lower screen swapped every pass | every pass only while the controller moves through it, else every other pass | e 6d1b251d |
+| F1 > Online and the Online panel gave different reasons | one order: Android's refusal first, then the server's state; the PC's CPU refusal after it once logged in (`online_refusal_first`) | e 6d1b251d |
+| `[screen2] mode=auto` written after off and on | a key only while it is not its default, the section with its last key (`IniFile::remove_section_if_empty`, tests) | e 6d1b251d |
+| PC-only texts on Android, cut lines | no Discord, Wii U Pro driver or keyboard binding entries on Android; "this device"; no F5 / F9; a long press clears a controller binding; the sections' lines wrap; the Menu panel names no F1 key | cux af9ae189, e 6d1b251d |
+| The GLES depth probes could not tell an unwritten probe (R32UI has no alpha) | the probe row cleared with a NaN's bits; gles_check checks a slot the pass never writes | cux af9ae189 |
 | The depth read-back's cost in the game, the lower F1 with `pause=false` | measurements on the Thor (the checklist below) | - |
 | The Online panel shows counts, not an instance list or the friends | the owner's decision (below) | - |
 | The Status panel's area names stay English in German | the owner's decision (below) | - |
 | "The PC is unchanged" in the first start's section | made exact: the RVZ conversion's progress shows in the game window ("The first start and the disc") | docs |
-| The release pipeline: the key scan in the main worktree, the SDK for Gradle, a TEST server zip under the live name, the development notes in the zip, the debug-to-release key change, the changelog's footer, UTF-8, the password at the start, the device folder after a failed gate | RELEASE.md and `scripts/release.ps1` (phase F) | f 47a4793a |
+| The release pipeline: the key scan in the main worktree, the SDK for Gradle, a TEST server zip under the live name, the development notes in the zip, the debug-to-release key change, the changelog's footer, UTF-8, the password at the start, the device folder after a failed gate | RELEASE.md and `scripts/release.ps1` (phase F) | f ef3c5c22 |
 
 Checked (logs in `build/phx/` of the worktrees):
 
@@ -2769,7 +2769,7 @@ afterwards; `--mute` in every such run).
 - **The release** (RELEASE.md): which documents players get (none now:
   README, LICENSE, notices, licenses, lang), the exe's name (`DW4_PC.exe` or
   `dw4_game.exe`), the version players see.
-- **The engine fix 778eb680** is main's bug too (every stage change; a
+- **The engine fix 945c8446** is main's bug too (every stage change; a
   picture traversal in the held fields read freed memory, and the seamless
   copies' clean-up right after the reset could write into a freed layer
   group; harmless on the PC so far only because MSVC's destructor had
@@ -2785,19 +2785,19 @@ opened 0.04 s before a switch and during a load; the arrow and the square;
 the step clock 0-1 pairs of a 0 next to a 2+ per 10 s in the title, a
 dungeon and the fields against 3-28 with the old clock; MSAA, the keyboard,
 the long press, the focus, the name tags; det 4004f056 / 396cb219 twice).
-That check, and a review of the engine fix 778eb680 with MSVC ASan, gave
+That check, and a review of the engine fix 945c8446 with MSVC ASan, gave
 three fixes, all on `feat-android-cux` (the engine's and the player's side)
 and merged into feat-android; the lower screen's lane needed none.
 
 | Finding | Fix | Commit |
 | --- | --- | --- |
-| **The top screen juddered again with F1 on the lower screen** (`pause=false`, the pad resting: 6-42 pairs per 10 s with the profile APK, 94-152 with the debug APK; the presents and the lower screen's swaps right) | The lower screen draws every other pass after the top swap (2.9 ms, 4.6 ms in the debug build): the next pass starts that much later and the one after it earlier. `RefreshClock` judged each pass's measured time alone (a refresh plus or minus a quarter): the alternation and the usual jitter left that often enough for its confidence to fall, and the measured time put the passes on 0 and 2 steps. The clock is phase locked now: every pass's start is placed on the grid of the reported rate's refreshes and counts the refreshes from the last pass's grid point to its own, nearest to where passes usually start (a running mean); the late pass and the early one after it count 1 each. A pass is steady within 0.35 of a refresh of that place; while the clock counts, an unsteady pass counts its refreshes on the grid too (a late start and an early one: 1 and 1). The period is the reported one plus the usual place's drift per refresh (the mean of the steady passes' measured times was biased by the passes it left out and made the owed time reach a field: a lone double). Tests (6000 passes, 0-3 ms jitter): 3 and 5 ms every other pass, the measured clock 798 / 1495 pairs, counted none; 6 ms with 3.5 ms jitter: none; a 5 ms late start every 50 passes: none, 7 ms: under a tenth of the measured clock's | cux 0cb06d9a |
-| **The opening and the attract movie (stagis09) juddered**, the profile APK too (every fourth pass 36-46 ms, 20-45 pairs per 10 s; older than this stage) | The pass decoded the next picture with pl_mpeg, converted it to RGBA and uploaded it, the upload in every pass into the one texture the frames before still drew. Now a worker thread decodes and converts two pictures ahead (`MovieDecoder`; `seek` takes the picture and waits only when the worker is behind, so the pictures stay exact: the PC's screenshots in the attract movie are byte-identical to before), each picture is uploaded once, into the next of three textures, and `DW4_FRAME_STATS` adds `frames: movie ...` (the worker's decoding and RGBA times, the pass's wait, upload and draw) | cux 1b6cf72d |
-| **A heap-use-after-free left after 778eb680** (the review: a context loss, or a window size change, in a stage change's held fields: the kept picture cannot be drawn and present_scene rendered the draw list from before the module reload, whose texture bindings `TextureCtrlManager::clear_stage` had freed; ASan at stag0101's teardown; not new, the same case crashed at the layer switch before) | `make_picture` drops the draw list and the shadow in the reload's held fields (held and not presenting): such a pass draws an empty picture (the clear colour) and keeps it. One rule for all the list's pointers into what the resets free (the texture control's bindings, the managers' nodes, attributes and geometry); the engine's own state is unchanged (presentation only, no traversal changes) | cux 42825960 |
+| **The top screen juddered again with F1 on the lower screen** (`pause=false`, the pad resting: 6-42 pairs per 10 s with the profile APK, 94-152 with the debug APK; the presents and the lower screen's swaps right) | The lower screen draws every other pass after the top swap (2.9 ms, 4.6 ms in the debug build): the next pass starts that much later and the one after it earlier. `RefreshClock` judged each pass's measured time alone (a refresh plus or minus a quarter): the alternation and the usual jitter left that often enough for its confidence to fall, and the measured time put the passes on 0 and 2 steps. The clock is phase locked now: every pass's start is placed on the grid of the reported rate's refreshes and counts the refreshes from the last pass's grid point to its own, nearest to where passes usually start (a running mean); the late pass and the early one after it count 1 each. A pass is steady within 0.35 of a refresh of that place; while the clock counts, an unsteady pass counts its refreshes on the grid too (a late start and an early one: 1 and 1). The period is the reported one plus the usual place's drift per refresh (the mean of the steady passes' measured times was biased by the passes it left out and made the owed time reach a field: a lone double). Tests (6000 passes, 0-3 ms jitter): 3 and 5 ms every other pass, the measured clock 798 / 1495 pairs, counted none; 6 ms with 3.5 ms jitter: none; a 5 ms late start every 50 passes: none, 7 ms: under a tenth of the measured clock's | cux fe234762 |
+| **The opening and the attract movie (stagis09) juddered**, the profile APK too (every fourth pass 36-46 ms, 20-45 pairs per 10 s; older than this stage) | The pass decoded the next picture with pl_mpeg, converted it to RGBA and uploaded it, the upload in every pass into the one texture the frames before still drew. Now a worker thread decodes and converts two pictures ahead (`MovieDecoder`; `seek` takes the picture and waits only when the worker is behind, so the pictures stay exact: the PC's screenshots in the attract movie are byte-identical to before), each picture is uploaded once, into the next of three textures, and `DW4_FRAME_STATS` adds `frames: movie ...` (the worker's decoding and RGBA times, the pass's wait, upload and draw) | cux 8cfe65da |
+| **A heap-use-after-free left after 945c8446** (the review: a context loss, or a window size change, in a stage change's held fields: the kept picture cannot be drawn and present_scene rendered the draw list from before the module reload, whose texture bindings `TextureCtrlManager::clear_stage` had freed; ASan at stag0101's teardown; not new, the same case crashed at the layer switch before) | `make_picture` drops the draw list and the shadow in the reload's held fields (held and not presenting): such a pass draws an empty picture (the clear colour) and keeps it. One rule for all the list's pointers into what the resets free (the texture control's bindings, the managers' nodes, attributes and geometry); the engine's own state is unchanged (presentation only, no traversal changes) | cux 76e081c8 |
 
 **The 0.2.0 line (int-i1b) takes the engine fix with its follow-up:
-778eb680, then 42825960** (both are main's bug too). A dry run on the
-`ef-i1b` worktree: both cherry-picked onto int-i1b 0ef550e9 without a
+945c8446, then 76e081c8** (both are main's bug too). A dry run on the
+`ef-i1b` worktree: both cherry-picked onto int-i1b 4c777270 without a
 conflict and with identical patches (`git patch-id`); ctest 78 of 78, det.sh
 twice 4004f056 / 396cb219 (four runs), the save state suite 17 of 17, the
 scenarios W1, W4c, W7 and W8 with real hidden clients on
@@ -2813,7 +2813,7 @@ Checked (logs in `build/phx2/` of the cux worktree, `build/phx3/` and
 - **The PC** (`build/Clean`, MSVC, idle priority, 4 jobs): cux: ctest 78 of
   78 (`presence`, a wall-clock test, failed once under `-j 2` and passes
   alone), det.sh twice on an exe copy: 4004f056 / 396cb219 in all four
-  runs, the save state suite 17 of 17. feat-android (the merge 02f838eb):
+  runs, the save state suite 17 of 17. feat-android (the merge c99eca30):
   ctest 80 of 80, det.sh twice 4004f056 / 396cb219, the save state suite 17
   of 17. The attract
   movie's pictures at 9 frames (2420-3250) are byte-identical between the
@@ -2822,7 +2822,7 @@ Checked (logs in `build/phx2/` of the cux worktree, `build/phx3/` and
 - **MSVC ASan** (`build/asan` of the cux worktree, RelWithDebInfo with
   `/fsanitize=address`, rendered with `thor_like.ini`): the review's case
   (`DW4_TEST_CONTEXT_LOSS=4605` inside stag0101's teardown, 60 Hz) reports
-  the use-after-free with 778eb680 alone and nothing with 42825960; nine more
+  the use-after-free with 945c8446 alone and nothing with 76e081c8; nine more
   runs clean: context losses inside the teardowns of stag0101 and dng101b1
   at 40, 60, 90 and 144 Hz and without pacing (F1 open at 144 Hz; three or
   four losses a run), the title's attract switch at 90 Hz with F1 open, the
@@ -2830,7 +2830,7 @@ Checked (logs in `build/phx2/` of the cux worktree, `build/phx3/` and
   and the title at 40 Hz without a loss.
 - **The Thor** (19:03-19:28, display 60 Hz under Smooth Display 60, both
   displays in their 60 Hz mode; the debug APK 605d79be and the profile APK
-  00c73f7f of feat-android 02f838eb; `adb install -r`, the user's files
+  00c73f7f of feat-android c99eca30; `adb install -r`, the user's files
   restored byte-identical by md5 afterwards). Pairs of a 0 next to a 2+ per
   10 s, the windows after the start's:
 
@@ -2891,9 +2891,9 @@ owner can check:
     (no judder now), the opening movie (smooth now), and whether Gboard's
     hint banner at the first password field gets in the way.
 
-## The main merge of 16.11.2026 (main d230037f, release 0.2.0)
+## The main merge of 16.11.2026 (main ec6be54b, release 0.2.0)
 
-feat-android-cux took main d230037f (release 0.2.0, protocol 50: round
+feat-android-cux took main ec6be54b (release 0.2.0, protocol 50: round
 I1b's online world with *Go along*, the arrival prompt and the player card,
 the Switch 2 Pro reader's fixes, the player README with
 docs/PLAYER_GUIDE.md and docs/DEVELOPMENT.md, no build-machine path in the
@@ -2904,8 +2904,8 @@ binaries) in one merge commit, 172 commits of main.
   Android rows (`cmake`, `android`, `src/android`, `tools/android`) stand in
   DEVELOPMENT.md's layout table and ANDROID.md / CONSOLE_MENU.md in its
   documentation list; the README keeps main's one line about the Android
-  version. The engine fixes both sides carried (cux 778eb680 + 42825960,
-  main 3973088b + 68bae4ee) merged into main's text without a conflict;
+  version. The engine fixes both sides carried (cux 945c8446 + 76e081c8,
+  main b31cb597 + d8fde574) merged into main's text without a conflict;
   `online_presentation_env` keeps main's I1b test switches and this
   branch's menu, screen and frame switches.
 - **`cmake/trim_build_paths.cmake` on Android:** the Gradle build's
@@ -2988,11 +2988,11 @@ Logs in the worktree's `build/sync020` (not committed).
   Settings at Graphics and at Second screen, at 100 % 1280 x 960 with Xbox
   prompts and 231 % 1920 x 1080 with the Thor's, the title at frame 240,
   every exe run from the same folder): bytewise identical to
-  feat-android-cux cadef0f2's in 20 of 20 pictures with `DW4_MENU_STILL`
+  feat-android-cux 2520b214's in 20 of 20 pictures with `DW4_MENU_STILL`
   and 16 of 16 without (outside the live frame time box). Against main
-  d230037f's release build at 100 %: 6 of 8 tabs identical; Settings (the
+  ec6be54b's release build at 100 %: 6 of 8 tabs identical; Settings (the
   *Menu size* row) and Controls (the Nintendo layout's "and the AYN Thor")
-  differ exactly as cadef0f2 differs; at 231 % every tab differs because
+  differ exactly as 2520b214 differs; at 231 % every tab differs because
   main has no `DW4_UI_SCALE` (its menu stays at 100 % in the window).
   (Settings also has the section *Second screen* with *Panels over the
   game*, new against main on the PC too; at 100 % it lies below the tab's
@@ -3044,7 +3044,7 @@ The merge's review found four points, none of them from the merge itself:
   size*".
 
 The PC's F1 (the classic menu; the console style is only a test run's
-there, `DW4_MENU_STYLE=console` with `--smoke-test`) against main d230037f,
+there, `DW4_MENU_STYLE=console` with `--smoke-test`) against main ec6be54b,
 all of it:
 
 - Settings, display: *Menu size* (`[window] ui_scale`; *Automatic (100 %)*
@@ -3103,7 +3103,7 @@ committed):
 
 ## Online and LAN play since protocol 51 (round det51's gate stage, 18.11.2026)
 
-Branch `det51-gate` (from `feat-android-det51` 8dde6cb3; docs/ROUND_DET51_NOTES.md
+Branch `det51-gate` (from `feat-android-det51` 39a14faa; docs/ROUND_DET51_NOTES.md
 "Stage 2"). The determinism line's math reaches players with its own
 protocol bump, after the 0.2.0 release as the owner decided:
 
@@ -3168,7 +3168,7 @@ console page's screens and the cloud backup are open on Android.
 ## The online transport (phase D's transport, 18.11.2026)
 
 Branch `det51-transport` (worktree `DW4_PC-wt/det51-transport`, from
-`feat-android-det51` 8dde6cb3; progress notes in docs/ROUND_DET51_NOTES.md).
+`feat-android-det51` 39a14faa; progress notes in docs/ROUND_DET51_NOTES.md).
 Before it, Android had no way to reach the DW4Online server at all: the
 online screens and the cloud backup showed only a refusal ("... comes with a
 later update."). Now the app talks to the server as the PC does, with the
@@ -3285,7 +3285,7 @@ Logs in the worktree's `build/t51/logs` (not committed).
   4004f056 / audio 396cb219; the profile arm64-v8a APK with the development
   override off (the player's build type) and the x86_64 debug APK with it on
   build (no game.tsv inside). The emulator checks above ran on the APK of
-  the code before 5713e751, which changes only the cloud test run's report
+  the code before ecf7b51e, which changes only the cloud test run's report
   line; they were not run again.
 
 ## The Thor
@@ -3400,7 +3400,7 @@ The GL limits and compressed formats came from gles_check on 14.11.2026
 anisotropy, 256 vertex uniform vectors. Still unknown: the Focus Mode
 behaviour of the lower screen's touch (phase E0).
 
-On 14.11.2026 the new debug APK (main 12f6a1a8 merged) was installed with
+On 14.11.2026 the new debug APK (main b98f9c88 merged) was installed with
 `adb install -r` (data and settings.ini kept); the lock screen is secure,
 so the game was not started while the owner was away ("The main merge of
 14.11.2026").
@@ -3447,7 +3447,7 @@ other machine's LAN port), never another host.
 
 ## Phase F: the release pipeline (14.11.2026) and release 0.2.2
 
-Branch `feat-android-f` (from feat-android 53442c07; merged for release 0.2.2
+Branch `feat-android-f` (from feat-android d1e4e817; merged for release 0.2.2
 on `int-022`, 20.11.2026). The whole procedure, the checks and the release
 key: [RELEASE.md](RELEASE.md). What it adds to the Android side:
 

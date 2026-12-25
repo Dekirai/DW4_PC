@@ -1,6 +1,6 @@
 # Round far-sounds (what is heard online): notes
 
-Branch `fix-far-sounds` from main 185b62a0 (release 0.2.5: game 0.50.0, online protocol 54, LAN 46). The owner's report
+Branch `fix-far-sounds` from main 353cbe5f (release 0.2.5: game 0.50.0, online protocol 54, LAN 46). The owner's report
 of 12 December 2026: online one hears the sounds of other Digimon across the whole map; that should only be so when
 you see each other on the screen; the talks of others and switches are heard everywhere too.
 

@@ -10,9 +10,9 @@ every platform, also in the audio and the test bots; `sim::fma`, NaN canonical i
 
 ## Stage 1: the merge (18.11.2026)
 
-Branch `feat-android-det51` from `feat-android-cdet` b6078b8b (19 own commits over feat-android 0dc24e67). Merged
-`int-021` at its head of that moment, **2f44debd** ("docs: DEVELOPMENT "Test runs": --env DW4_NO_ERROR_BOX=1 counts
-wherever it stands"; round 0.2.1: main a304d6c9 = release 0.2.0 with the Android UX line `feat-android-cux` and the
+Branch `feat-android-det51` from `feat-android-cdet` 1e849b3a (19 own commits over feat-android 0e4d8253). Merged
+`int-021` at its head of that moment, **b8787574** ("docs: DEVELOPMENT "Test runs": --env DW4_NO_ERROR_BOX=1 counts
+wherever it stands"; round 0.2.1: main 04816add = release 0.2.0 with the Android UX line `feat-android-cux` and the
 console F1, the relay and client lanes of 0.2.1 and their fix stage; protocol 50), `--no-ff`, one merge commit. int-021
 moves on after this (its fix stage ships 0.2.1); a later stage merges its newer head or main.
 
@@ -37,7 +37,7 @@ Merged by git without a conflict and checked by reading: `CMakeLists.txt` (cdet'
 `online_exits.cpp`, `save_state.cpp`), `app_paths.hpp`, `docs/SEAMLESS.md`.
 
 **The simulation's math in int-021's new code**: every line int-021 added under `src/` and `include/` since the merge
-base 0dc24e67 searched for host libm calls (`sin cos tan asin acos atan atan2 exp log log10 pow hypot`, their float
+base 0e4d8253 searched for host libm calls (`sin cos tan asin acos atan atan2 exp log log10 pow hypot`, their float
 forms, `fma` / `fmaf`) and for float-to-integer casts: the only libm call is `console_nav.cpp`'s fling decay
 (`std::exp`, the console menu's scrolling: presentation, never the simulation); the casts are UI and log lines
 (`console_menu.cpp`, `console_pages.cpp`, `host_view.cpp`, `screen2_android.cpp`) and the menu script's virtual stick
@@ -46,7 +46,7 @@ forms, `fma` / `fmaf`) and for float-to-integer casts: the only libm call is `co
 ### Checks of the merge
 
 Logs in `build/m51/logs/`; scripts in `build/m51/` (copies adapted from int-021's `build/r021/`, "How to run" below).
-Code of the merge commit 79f99a51.
+Code of the merge commit eb3b7199.
 
 - **Builds** (Release, Ninja, -j6, BelowNormal; the FetchContent sources of the main checkout): `dev` (DEV=ON, tests;
   `bld_dev_1.log`, `dw4_game.exe` md5 28dfae56, PE subsystem 3), `rel` (the release game: DEV=OFF, no tests;
@@ -66,7 +66,7 @@ Code of the merge commit 79f99a51.
 - **The PC's F1 against int-021** (`f1cmp.sh`: CONSOLE_MENU.md's P0 set, the 8 tabs plus Settings at Graphics and at
   Second screen, 100 % 1280x960 with Xbox prompts and 231 % 1920x1080 with the Thor's, `DW4_MENU_STILL`, frame 240,
   both exes as `dw4_game.exe` in the same folder beside the committed `lang/de`): det51's `rel` (f6cd9be9) against a
-  copy of int-021's `build/r021/rel` of the fix stage (7039ab62, the code of a3f683b3 = 2f44debd): 20 of 20 pictures
+  copy of int-021's `build/r021/rel` of the fix stage (7039ab62, the code of a825a22b = b8787574): 20 of 20 pictures
   bytewise identical (`f1cmp.log`).
 - **APKs** (`apk.sh`: `android/gradlew-dw4.sh --offline --no-daemon -Pdw4.nativeJobs=6 --max-workers=1` at idle
   priority in DW4_PC's own Gradle user home, no download): `assembleProfile -Pdw4.abis=arm64-v8a` (the Thor; 15 min 48 s,
@@ -83,13 +83,13 @@ Code of the merge commit 79f99a51.
   none differ). So 21 of 21, no repeat needed; the gate opened at 2.9-5.3 cores each time. No process of this stage
   is left.
 
-**The merge's result**: every check green on the merge's code (79f99a51; the later commits notes only): builds, ctest
+**The merge's result**: every check green on the merge's code (eb3b7199; the later commits notes only): builds, ctest
 83/83 twice, det 4004f056 / 396cb219 four times, st 17/17 in both languages, the menu scripts d1-d8 (d1 on its repeat),
 the PC's F1 20 of 20 identical with int-021's, both APKs, 21 of 21 scenarios. No fix commit was needed.
 
 ### Left after the merge
 
-- int-021 moved on after the merge: 52ab8240 (notes only, `docs/ROUND_021_NOTES.md`) at the end of this stage; its fix
+- int-021 moved on after the merge: b8787574 (notes only, `docs/ROUND_021_NOTES.md`) at the end of this stage; its fix
   stage ships 0.2.1. The next merge takes its newer head (or main once 0.2.1 is there).
 - The protocol bump (51) is the next stage: `kSimMathAwaitsProtocolBump` false (or gone) and the protocol numbers
   raised (online 50 -> 51, LAN `kProtocol` 43 with it, the relay's accepted range); Android's refusals of online, LAN with
@@ -121,7 +121,7 @@ build/m51/marathon_stop` stops before the next batch). `android/local.properties
 
 ## Stage 2: the protocol bump and the gate (lane gate, 18.11.2026)
 
-Branch `det51-gate` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-gate`; scripts, builds and logs in
+Branch `det51-gate` from `feat-android-det51` 39a14faa, worktree `DW4_PC-wt/det51-gate`; scripts, builds and logs in
 `build/g51/` (gitignored); test ports 61100-61149 (scenarios 61100-61139, LAN checks and
 ctest's `netplay` 61140-61149), loopback only. No device and no emulator in this lane. Not merged, not pushed.
 
@@ -156,10 +156,10 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
 
 (Filled in as they run; logs in `build/g51/logs/`.)
 
-- **dev build** (DEV=ON, tests) at f3581189 / 119fc704's code: ctest 83 of 84 at the first run (`ctest_dev_1.log`):
+- **dev build** (DEV=ON, tests) at e9aec9d5 / f228edd1's code: ctest 83 of 84 at the first run (`ctest_dev_1.log`):
   the new `netplay` test's own two waits were too short (the host's rejection and the guest's hello go out at the
   next pass, not at once); fixed in the test, then `netplay` 25 checks passed, `online_cpu_gate` 48.
-- **Builds at edcf576c** (Release, Ninja, -j6, BelowNormal): `dev` (DEV=ON, tests; `bld_dev_5.log`, md5 8fb357d7),
+- **Builds at 867edc9f** (Release, Ninja, -j6, BelowNormal): `dev` (DEV=ON, tests; `bld_dev_5.log`, md5 8fb357d7),
   `rel` (DEV=OFF, no tests; `bld_rel_3.log`, md5 a1da1087, 139 compiler warnings as int-021's and det51's), `plain`
   (DEV=OFF with tests; `bld_plain_3.log`). No error.
 - **ctest** 84 of 84 in `dev` (`ctest_dev_2.log`) and in `plain` (`ctest_plain_1.log`): det51's 83 plus `netplay`.
@@ -179,7 +179,7 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   "Nobody joined in time."; the old host, this guest: the guest stops with "Rejected: The host's game is older than
   yours: the host needs an update to play together.".
 - **APKs** (`apk.sh`: `android/gradlew-dw4.sh --offline --no-daemon -Pdw4.nativeJobs=6 --max-workers=1` at idle
-  priority in DW4_PC's own Gradle user home, no download) at 60ff0c79: `assembleProfile -Pdw4.abis=arm64-v8a` (the
+  priority in DW4_PC's own Gradle user home, no download) at 867edc9f: `assembleProfile -Pdw4.abis=arm64-v8a` (the
   Thor; 10 min, 12.1 MB, md5 908913ae) and `assembleDebug -Pdw4.abis=x86_64` (the emulator; 10 min, 26.1 MB, md5
   df3cfa13); each with `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); `libmain.so` holds the new
   LAN texts and no "GDJEB2/android", and no path of the build machine's profile. Copies in `build/g51/apk/`. No device.
@@ -194,8 +194,8 @@ The PC F1 Online items and their console rows: docs/CONSOLE_MENU.md "The Online 
   normal priority) and was moved behind the UI batch.
 - **Stopped on 18.11 at about 20:55** (the user's machine lagged under the test load while they played): the
   marathon's UI batch never ran a scenario: `ui/console_goalong/scenario.json` was not valid JSON (`\.` in a pattern),
-  so run.py stopped while loading the UI scenarios (fixed in 2504d0fe). The x86_64 APK of c1b4c18f was cut off (its
-  copy in `build/g51/apk/` is still 60ff0c79's); the arm64 one of c1b4c18f was built (md5 7afbf3d8; 22 MB because the
+  so run.py stopped while loading the UI scenarios (fixed in aa8b89f4). The x86_64 APK of aa8b89f4 was cut off (its
+  copy in `build/g51/apk/` is still 867edc9f's); the arm64 one of aa8b89f4 was built (md5 7afbf3d8; 22 MB because the
   incremental packager keeps the old file's space, the same libraries inside).
 
 ### Resume (19.11.2026, after the reboot)
@@ -204,21 +204,21 @@ Nothing of the earlier run was left running (no client, no Gradle). New limits: 
 at a time, idle priority, native builds -j4, Gradle `-Pdw4.nativeJobs=4`, at most 3 game processes, a load gate that
 takes one cheap sample a minute and gives up after 20 minutes (`build/g51/gate1.ps1`: `Win32_Processor.LoadPercentage`
 below 40 % twice in a row and 6 GB free; `marathon1.sh` ends the marathon when it gives up). run.py starts its
-processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
+processes at idle priority with `DW4_TEST_IDLE=1` (aa8b89f4).
 
-- **Builds** at c1b4c18f's code (`bld_*_7.log`, -j4, idle): all three up to date (dev 0ba8479e = the scenarios' client,
+- **Builds** at aa8b89f4's code (`bld_*_7.log`, -j4, idle): all three up to date (dev 0ba8479e = the scenarios' client,
   rel 6317b3a7, plain ea3d7144).
-- **det.sh** twice on `rel` 6317b3a7 (`det.log`; edcf576c's run kept as `det_edcf576c.log`): all four runs 4004f056 /
+- **det.sh** twice on `rel` 6317b3a7 (`det.log`; 867edc9f's run kept as `det_867edc9f.log`): all four runs 4004f056 /
   audio 396cb219.
-- **ctest** at c1b4c18f's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
+- **ctest** at aa8b89f4's code, idle: 84 of 84 in `dev` (`ctest_dev_3.log`) and in `plain` (`ctest_plain_3.log`).
 - **Scenarios not run** (`marathon1.sh m_d51 m_ui m_w22 m_w1`, `logs/marathon.log`): the load gate gave up twice
   after 20 minutes (12:00-12:20 and 12:21-12:41: load 60-100 %, at the end 3.7 GB free; the machine was busy), so no
   scenario started and the marathon ended (`scen_m_d51_gate.log`). Not run in this lane:
   D51a (a 0.2.1 client's "Update required" at a 51 server), the UI scenarios
   `ui console_screens console_card console_goalong` (the console Online page against the loopback server, never run:
   the JSON error first, then the gate) and the PC's `ui card goalong`, W22 and W1's repeat.
-- **The x86_64 APK** of c1b4c18f not built again (Gradle beside the user's games: the lag of 18.11 ~21:00 came while
-  the APKs built); the arm64 APK of c1b4c18f compiled the same native sources for Android.
+- **The x86_64 APK** of aa8b89f4 not built again (Gradle beside the user's games: the lag of 18.11 ~21:00 came while
+  the APKs built); the arm64 APK of aa8b89f4 compiled the same native sources for Android.
 
 ### Left after stage 2
 
@@ -231,7 +231,7 @@ processes at idle priority with `DW4_TEST_IDLE=1` (dffb02bc).
 
 ## Lane det51-transport: the Android online transport (18.11.2026)
 
-Branch `det51-transport` from `feat-android-det51` 8dde6cb3, worktree `DW4_PC-wt/det51-transport`; scripts, builds and
+Branch `det51-transport` from `feat-android-det51` 39a14faa, worktree `DW4_PC-wt/det51-transport`; scripts, builds and
 logs in `build/t51/` (gitignored); own resources: loopback ports 61150-61199, the emulator AVD
 `dw4cux33` only (headless), no Thor. The lane `det51-gate` (protocol 51, the gate, the LAN tag, the console F1's Online
 parity) runs beside it; both touch `online/cpu_gate.hpp`: this lane's rule is "refused only without an HTTPS
@@ -292,12 +292,12 @@ transport" (`online_refusal_for(https_transport, development_server, self_test_f
   none of its steps had run. The emulator had been stopped at 20:13. The PC restarted on 19.11 at 10:08.
 - The resume (19.11): no process of the lane was left (no emulator, server, Gradle; with the emulator gone no
   `adb reverse` tunnel either); the AVD's stale `multiinstance.lock` (18.11 19:15, no emulator running) removed.
-  Nothing redone: the commits up to 088346e9 and the emulator checks above stand.
+  Nothing redone: the commits up to 913a58ec and the emulator checks above stand.
 - The resume's checks (`build/t51/pipe3.sh`, logs `pipe3.log`; idle priority, one heavy step at a time; the load gate
   `gate3.ps1` of the hard limits: one sample a minute (the CPU the processes at normal priority used over that minute,
   the free memory), open below 7 cores with enough free memory, giving up after 20 minutes; native builds -j4, Gradle
   `-Pdw4.nativeJobs=3` with `-Dorg.gradle.jvmargs=-Xmx1024m`):
-  - the second builds (code 5713e751; the commits after it are docs only) are current: a no-op Ninja build in `dev`,
+  - the second builds (code ecf7b51e; the commits after it are docs only) are current: a no-op Ninja build in `dev`,
     `plain` and `rel` compiled nothing (`bld_*_3.log`);
   - ctest 84 of 84 in `dev` and `plain` (`ctest_dev_3.log`, `ctest_plain_3.log`; `online_transport`,
     `online_cpu_gate`, `online_api` passed);
@@ -308,7 +308,7 @@ transport" (`online_refusal_for(https_transport, development_server, self_test_f
     emulator's; 3 min 16 s, md5 728efaa6; 47.9 MB on disk, its 11 entries 25.8 MB as the earlier one's); each with
     `libmain.so`, `libSDL3.so` and the committed `lang/de` (no game.tsv); no compiler warning in a file of this lane.
     Copies in `build/t51/apk/`.
-- Not re-run: the emulator checks on the final code. They ran on the APK 5b21b291 (code 0c192a01); 5713e751 changes
+- Not re-run: the emulator checks on the final code. They ran on the APK 5b21b291 (code 6f51be48); ecf7b51e changes
   only the cloud test run's report line (`DW4_MENU_CLOUD` runs: the action's answer kept when the refresh after it
   clears the panel's line; on 18.11 the line came out empty and the server's revision proved the upload). Skipped
   under the hard limits (the emulator alone takes 2 GB of memory) for a test harness line.
@@ -337,13 +337,13 @@ builds stay in `build/m51/`); loopback ports
 
 ### The merges
 
-1. **main c67f77d6** (release 0.2.1 as shipped on 18.11: int-021 after 2f44debd is version 0.2.1
-   and notes; the fix stage's code was in 2f44debd already): `--no-ff`, no conflict (3c5c9394).
-2. **det51-gate 4ddd201d** (protocol 51, the self-test gate on every platform, LAN 44 with one hello tag, the console
+1. **main b8787574** (release 0.2.1 as shipped on 18.11: int-021 after b8787574 is version 0.2.1
+   and notes; the fix stage's code was in b8787574 already): `--no-ff`, no conflict (39a14faa).
+2. **det51-gate f813aae9** (protocol 51, the self-test gate on every platform, LAN 44 with one hello tag, the console
    F1's Online page with the PC's screens, D51a and the console UI scenarios, run.py's `DW4_TEST_IDLE`): no conflict
-   (8f06bf0a).
-3. **det51-transport 18cc9d4d** (the HTTPS transport for Android: `javax.net.ssl` through JNI with the pins, the
-   Keystore login, the online forms and the cloud backup open on Android): seven conflicts (347d55d7):
+   (f813aae9).
+3. **det51-transport 912485b6** (the HTTPS transport for Android: `javax.net.ssl` through JNI with the pins, the
+   Keystore login, the online forms and the cloud backup open on Android): seven conflicts (8be80226):
 
 | File | Resolution |
 | --- | --- |
@@ -394,7 +394,7 @@ come from that reading as much as from the user's games.)
   (every STATEHASH of the shared visit from tick 724 on). The tick states of both (`DW4_TRACE_TICKSTATE_DUMP`, the
   device's copied back; `tools/online/tickstate_diff.py`): only the Lua section differed, at byte 3677, the collector's
   heap estimate and threshold (196,280 / 196,000 bytes): a loaded chunk's count used `sizeof(Proto)`, 160 bytes with
-  MSVC x64 and 152 with libc++ (std::string 32 vs 24 bytes), 37 prototypes x 8 bytes. Fixed in 2bfa3f27 (fixed sizes,
+  MSVC x64 and 152 with libc++ (std::string 32 vs 24 bytes), 37 prototypes x 8 bytes. Fixed in 03a1ed15 (fixed sizes,
   the MSVC values, a static_assert on that build; `lua4_tests` 511 checks with the new one). Again with the fixed APK
   (3ea52cdc): **W4 passed**, 68 fingerprint ticks, none differ, no `statehash_mismatch`, 4,020 shared ticks.
 - **A51g** (go along, the Thor as b): **passed** (237 s): the offer, b's notice, its request, stamp and barrier, b
@@ -402,7 +402,7 @@ come from that reading as much as from the user's games.)
 - **W1** (the arrival prompt, the Thor as b): first run: every expected line of the game (the gate form preselecting
   a's row, b's join at the entrance, b on a's story and home on its own), 101 fingerprint ticks, none differ, 6,000
   shared ticks; failed only on the harness's "b: no online card file" (the device's online folder was not copied back:
-  f8744f2d). Its repeat: again 101 fingerprint ticks, none differ, 6,000 shared ticks, but b's gate plan timed out
+  32efa76c). Its repeat: again 101 fingerprint ticks, none differ, 6,000 shared ticks, but b's gate plan timed out
   (`prompt plan-timeout`, `plan_wait` 1.0 s) and b arrived through the loading form instead of the gate form. The
   relay logged b's PLAN at 104,099.8 ms and its withdrawal (CHOICE back) at 111,735 ms: the Thor's game thread did not
   run for about 7.6 s right after its PLAN (the timeout is decided on the wall clock before the waiting OPTIONS is
@@ -410,7 +410,7 @@ come from that reading as much as from the user's games.)
   logcat, where a busy logd blocks the stdout pipe (A51L's b also had one 2.1 s step). Left open.
 - **A51L** (the long run, the Thor as b): 40,020 sealed ticks (11 minutes) together, 668 fingerprint ticks compared,
   none differ, no `statehash_mismatch`; failed only because a's script waited for 40,600 sealed ticks while b left at
-  40,000 (fixed in 9c79c64f, not run again).
+  40,000 (fixed in 32efa76c, not run again).
 - **LAN PC <-> Thor** (`build/i51/lan_thor.sh`, 900 frames, the Thor's run through `dw4args`, `adb reverse` /
   `adb forward` to loopback port 61040-61042): the PC hosts, the Thor joins: both "final fingerprint
   8124226a5d836cbf"; the Thor hosts, the PC joins: both 8124226a5d836cbf (the value of the gate lane's PC <-> PC
@@ -439,16 +439,16 @@ come from that reading as much as from the user's games.)
   collector count's check).
 - **dw4_det for arm64-v8a** (`build/i51/detelf.sh`: the direct NDK build of docs/ANDROID.md "The det runs on
   Android", 4 jobs, idle): did not compile at first: the UX line's context loss test (`DW4_TEST_CONTEXT_LOSS`,
-  2b8fd054) is in an `SDL_PLATFORM_ANDROID` block of `game_main.cpp` while its EGL headers were only included for the
-  app (58fb35f5 includes them for every Android build). Then: stripped md5 708c6684. **det_android.sh on the Thor**
+  1abaadb3) is in an `SDL_PLATFORM_ANDROID` block of `game_main.cpp` while its EGL headers were only included for the
+  app (0847567f includes them for every Android build). Then: stripped md5 708c6684. **det_android.sh on the Thor**
   twice: all four runs 4004f056 / audio 396cb219, the PC's pair (`/data/local/tmp/dw4c` removed afterwards).
 - **The emulator** (`build/i51/emu/emu_smoke.sh`, dw4cux33 headless `-read-only`, port 5594; the x86_64 debug APK with
   the development override, `apk.sh devx86`, md5 94dfe96c): booted in 28 s, `install -r`, the app started with
   `dw4args --mute`: "math self-test: passed", the intro's stages, the Back key opened the console F1 ("menu: open (the
   Back key)") and closed it ("menu: closed (the Back key)"), logcat without a fatal line; the emulator stopped by
   `emu kill`.
-- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the development override off, built at 071c73b7
-  = the code of 58fb35f5; md5 3c42fe9c, 12,112,283 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no
+- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the development override off, built at 2943952d
+  = the code of 0847567f; md5 3c42fe9c, 12,112,283 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no
   game.tsv) installed on the Thor by `install -r` for the owner's hand check. It has no server pins (this worktree has
   no `local/online_pins.txt`), so it refuses every server until a pinned build; LAN and offline play as usual.
 - **The Thor's files afterwards**: `files/dw4test` and `files/dw4args.allow` removed, no tunnel left
@@ -465,7 +465,7 @@ The goal holds on the integration branch: the Thor and a PC play online in one i
 arrival prompt, 11 minutes of A51L) with every net fingerprint equal and, after the Lua count's fix, every STATEHASH
 equal; LAN in both host directions with the same final fingerprint; an older PC game is told to update; the forms,
 *Play*, the cloud backup and the console F1's Online page work on the Thor against the loopback server; the det pair
-4004f056 / 396cb219 on the PC and the Thor. Fixes of this stage: 2bfa3f27 (the Lua count), 58fb35f5 (dw4_det's EGL
+4004f056 / 396cb219 on the PC and the Thor. Fixes of this stage: 03a1ed15 (the Lua count), 0847567f (dw4_det's EGL
 headers), the harness's Android client and its corrections, A51g / A51L, `ui/console_screens`' Remember me row.
 
 ### Left after stage 3
@@ -474,7 +474,7 @@ headers), the harness's Android client and its corrections, A51g / A51L, `ui/con
   wait ran out, the loading form came instead of the gate form; the session agreed). Find the stall (first suspect:
   the test runs' `DW4_ONLINE_TRACE=1` output through logcat blocking stdout; A51L's b had a 2.1 s step too), then W1
   on the Thor again.
-- A51L once more with a's corrected script (9c79c64f; the run of this stage failed only on that).
+- A51L once more with a's corrected script (32efa76c; the run of this stage failed only on that).
 - Not run in this stage (the hard limits' short stages): st en/de, the console menu's d1-d8 and the PC F1 compare
   against int-021, the PC-only scenario batches (smoke, W4, W7, W10, the join set), D51a, the PC's console UI
   scenarios (console_screens, console_card, console_goalong: console_screens ran on the Thor), ui card / goalong,
@@ -497,22 +497,22 @@ dev, named tests, APKs), `p4.sh STEP...` (rel, prof, profdev, devx86, debug64, d
 
 ## Stage 4: the review's findings (19.11.2026)
 
-The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the code first. Scripts and logs in
+The review of stage 3 (73e15e9c) named 14 findings; each was checked against the code first. Scripts and logs in
 `build/i51/` (`p5.sh` and on), the same resources and limits as stage 3.
 
 ### Fixed
 
 | Finding | Fix |
 | --- | --- |
-| `adb_client.py` left `files/dw4args.allow` on the device (twice in the review), and an early stop (an argument the extra cannot carry, `--screenshot`, an adb error) left the folder and the tunnels | b2e2f3f4: the file is made right before `am start` and removed first in the `finally`; the folder, the tunnels made and the logcat reader in the same `try`; the app force-stopped only when the run started it |
-| `OnlineHttps`: a request registered before its connection existed was not cancelled by `onStop` (AOSP's `disconnect()` does nothing then) | de481f94: `connect()` explicitly, the background flag read again right after it |
-| `OnlineHttps`: no limit for the name lookup and for sending (HttpURLConnection's write timeout is none) | de481f94: a watchdog closes the connection after 2 x 5 s for lookup and connect and 15 s for the body (WinHTTP's limits); "the server did not answer in time" |
-| `java_https` wiped the fields but not the body (a login's password) | 9d5d8f9d: the body's array wiped too; the comment says what cannot be wiped (the Java Strings) |
-| CharacterSync: a lost answer (status 0, e.g. `onStop`'s cancel) with a newer save waiting sent the newer save on the old revision: 409, "saved on another PC", uploads stopped | 6752dea8: the lost save goes again first (`resend_`; the server's replay rule answers it), the newer one after it; `online_character_tests` `lost_answer_with_a_newer_save_waiting` |
-| The Lua host's `V<x,y,z>` strings from the host's printf, read back by sscanf (a NaN: "-nan(ind)" vs "nan", another heap count) | 0c982675: `dw4::sim::vector_text` / `parse_vector_text` (to_chars / from_chars); `msl_math_tests` `vector_rules` (the NaN text; the parser against UCRT's sscanf over 30,000 texts) |
-| "this PC" / "another PC" in the online character's, the cloud's and the relay's texts on Android; the device name "DW4_PC"; the refusal banner's doubled start | 0fd4e2a5: `online/machine_words.hpp` ("this device" on Android, "another PC or device", the device name "DW4_PC Android"); the banners show the refusal alone |
-| The recovery code's Copy without the sensitive flag | dcfa7057: `copy_secret`: Android `ClipDescription.EXTRA_IS_SENSITIVE` (DW4Activity.copySecretText), Windows the clipboard history / cloud exclusion formats |
-| PLAYER_GUIDE promised LAN "whichever hosts" while a player cannot start LAN on Android | 8f6c629f: PLAYER_GUIDE and ANDROID.md say LAN starts on Android only through a developer's adb run for now (a Host / Join page is left) |
+| `adb_client.py` left `files/dw4args.allow` on the device (twice in the review), and an early stop (an argument the extra cannot carry, `--screenshot`, an adb error) left the folder and the tunnels | 73e15e9c: the file is made right before `am start` and removed first in the `finally`; the folder, the tunnels made and the logcat reader in the same `try`; the app force-stopped only when the run started it |
+| `OnlineHttps`: a request registered before its connection existed was not cancelled by `onStop` (AOSP's `disconnect()` does nothing then) | 076ca79b: `connect()` explicitly, the background flag read again right after it |
+| `OnlineHttps`: no limit for the name lookup and for sending (HttpURLConnection's write timeout is none) | 076ca79b: a watchdog closes the connection after 2 x 5 s for lookup and connect and 15 s for the body (WinHTTP's limits); "the server did not answer in time" |
+| `java_https` wiped the fields but not the body (a login's password) | 98e588b5: the body's array wiped too; the comment says what cannot be wiped (the Java Strings) |
+| CharacterSync: a lost answer (status 0, e.g. `onStop`'s cancel) with a newer save waiting sent the newer save on the old revision: 409, "saved on another PC", uploads stopped | d3c7ea69: the lost save goes again first (`resend_`; the server's replay rule answers it), the newer one after it; `online_character_tests` `lost_answer_with_a_newer_save_waiting` |
+| The Lua host's `V<x,y,z>` strings from the host's printf, read back by sscanf (a NaN: "-nan(ind)" vs "nan", another heap count) | a1ceb577: `dw4::sim::vector_text` / `parse_vector_text` (to_chars / from_chars); `msl_math_tests` `vector_rules` (the NaN text; the parser against UCRT's sscanf over 30,000 texts) |
+| "this PC" / "another PC" in the online character's, the cloud's and the relay's texts on Android; the device name "DW4_PC"; the refusal banner's doubled start | 1335c9a3: `online/machine_words.hpp` ("this device" on Android, "another PC or device", the device name "DW4_PC Android"); the banners show the refusal alone |
+| The recovery code's Copy without the sensitive flag | bc1521a7: `copy_secret`: Android `ClipDescription.EXTRA_IS_SENSITIVE` (DW4Activity.copySecretText), Windows the clipboard history / cloud exclusion formats |
+| PLAYER_GUIDE promised LAN "whichever hosts" while a player cannot start LAN on Android | ed57e072: PLAYER_GUIDE and ANDROID.md say LAN starts on Android only through a developer's adb run for now (a Host / Join page is left) |
 
 ### Not changed (left, with the reason)
 
@@ -527,7 +527,7 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
 ### Checks of stage 4 (as they ran)
 
 - **The load gate** (`gate2.ps1`) waited 16 minutes at first (the machine was busy: 2 GB free), then opened.
-- **Builds** at 5dfc4a49 (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_5.log`): no error; `dev` md5
+- **Builds** at a23ab596 (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_5.log`): no error; `dev` md5
   1278c936, `rel` 37badd04.
 - **ctest** in `dev`: 85 of 85 (`logs/ctest_dev_5.log`; `online_character` 325 checks with the lost answer's,
   `msl_math` 151 with `vector_rules`: the parser equals UCRT's sscanf over the 30,000 texts).
@@ -544,7 +544,7 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
   20 of 20 identical.
 - **The Thor** (lock `DW4_PC-wt/thor.lock`; awake, no keyguard; the md5 of the app's files before the first action,
   `thor/md5_*_s4_before.txt`, the same as stage 3's after): the arm64 profile APK with the development override at
-  5752830f's code (`apk.sh profdev`, md5 b9600871, 3 min) by `install -r` while the app was not running; the files
+  dbb2bebb's code (`apk.sh profdev`, md5 b9600871, 3 min) by `install -r` while the app was not running; the files
   unchanged after the install.
   - **The forms and the cloud backup** (`thor_forms.sh` without its F1 part; the new HTTPS path: the explicit
     `connect()`, the watchdog, the device name "DW4_PC Android"): register with Remember me, log out, the wrong
@@ -564,8 +564,8 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
 - **The emulator** (`emu/emu_smoke.sh`, dw4cux33 headless `-read-only`; the x86_64 debug APK with the development
   override, `apk.sh devx86`, md5 1ea355dc): booted in 30 s, `install -r`, "math self-test: passed", the intro's
   stages, the Back key opened and closed the console F1, no fatal line; stopped by `emu kill`.
-- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the override off, built at f3eeac7d = the code of
-  5dfc4a49; md5 d79629b3, 12,120,339 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no game.tsv)
+- **The player's APK at the end** (`apk.sh prof`: arm64-v8a profile, the override off, built at 3b798230 = the code of
+  a23ab596; md5 d79629b3, 12,120,339 bytes; `libmain.so`, `libSDL3.so`, the committed `lang/de`, no game.tsv)
   installed on the Thor by `install -r`. No server pins (no `local/online_pins.txt` here), as stage 3's.
 - **The Thor's files afterwards**: the md5 of every file of the external files (the disc copy, `settings.ini`, the
   saves, the language pack) and of the internal folder are the ones before (`thor/md5_*_s4_after.txt`); `files/`
@@ -574,8 +574,8 @@ The review of stage 3 (f0f07ee8) named 14 findings; each was checked against the
   cleared it again when the app could read it back (not checked from the shell).
 - Gradle stopped (no daemon), no server, client, gate or emulator of this stage left; the F1 pictures, the
   menu runs' folders, the scenario run folders and the exe copies deleted.
-- (Bisecting: `tests/msl_math_tests.cpp` does not compile from 0c982675 to 3045a093, two literals had a raw tab and
-  newline; 000269e6 fixed them. The game and the other tests build at every commit.)
+- (Bisecting: `tests/msl_math_tests.cpp` does not compile from a1ceb577 to e7419033, two literals had a raw tab and
+  newline; 1c061258 fixed them. The game and the other tests build at every commit.)
 
 ### The result of stage 4
 
@@ -651,11 +651,11 @@ host.
 - **The Thor** (lock `DW4_PC-wt/thor.lock`; awake, no keyguard, the app not running; the md5 of the app's files before
   the first action, `thor/md5_*_s5_before.txt`, the same as stage 4's after; the installed APK was stage 4's player
   APK d79629b3):
-  - **det at the head** (`p4.sh detelf detthor`): `dw4_det` for arm64-v8a built from e1d04eaa (`detelf.sh`, 4 jobs,
-    idle; stripped md5 7127c89e: the vector texts' change 0c982675 is in it), `det_android.sh` twice: all four runs
+  - **det at the head** (`p4.sh detelf detthor`): `dw4_det` for arm64-v8a built from 312d771d (`detelf.sh`, 4 jobs,
+    idle; stripped md5 7127c89e: the vector texts' change a1ceb577 is in it), `det_android.sh` twice: all four runs
     4004f056 / audio 396cb219, the PC's pair; `/data/local/tmp/dw4c` removed.
   - the arm64 profile APK with the development override (stage 4's `apk.sh profdev`, b9600871, the head's code: only
-    notes changed since 5dfc4a49) by `install -r` while the app was not running; the files unchanged after it.
+    notes changed since a23ab596) by `install -r` while the app was not running; the files unchanged after it.
   - **W1** (`tg.sh s5_w1 W1 --no-build`, the Thor as b, with `starve_probe.py` beside it): **passed**: the gate form
     preselected a's row ("prompt open form=gate ... rows=[1:...:loading:1:stag0101]") and b joined at the entrance; 101
     fingerprint ticks, none differ, 6,000 shared ticks; the longest pass of either client 153 ms; the probe: no
@@ -721,8 +721,8 @@ idle-priority test processes stood still (a's 12.9 s pass, the relay's quiet 7.6
 run.py now names such passes. The lifecycle during a world session ran on the emulator for the first time (A51b):
 back from HOME, the screen and the app switcher within the lag rule's 10 s b stays in its stage group, a lost
 OpenGL context comes back, HTTPS requests are held in the background and go out again; away 15 s, the relay takes b
-out with a clear notice and b plays on alone. Fixes of this stage are in the harness only (09c24c03, 7419a4ca,
-8c418596).
+out with a clear notice and b plays on alone. Fixes of this stage are in the harness only (312d771d, 312d771d,
+312d771d).
 
 ### Left after stage 5
 
@@ -731,7 +731,7 @@ out with a clear notice and b plays on alone. Fixes of this stage are in the har
   software drawing) and brought it down only slowly; whether a player on a real device feels that after a short HOME
   needs a device run (the Thor's rules allow no HOME key; the owner could try it by hand).
 - An HTTPS request in flight at `onStop` was not provoked in A51b (0 running at each stop): the cancel of a running
-  request (stage 4's de481f94) has not run on a device yet; the upload after the long pause went through.
+  request (stage 4's 076ca79b) has not run on a device yet; the upload after the long pause went through.
 - The scenario harness runs at idle priority with `DW4_TEST_IDLE=1`; a starved relay
   breaks wall-clock rules for every client (W1's plan wait). The hard limits say idle, so it is left as it is.
 - Not built in this stage: the arm64 debug APK. The scenario run folders of stages 1 to 4 (`tools/online_test/.work`,
@@ -740,7 +740,7 @@ out with a clear notice and b plays on alone. Fixes of this stage are in the har
 
 ## Stage 6: the review of stage 5 (19.11.2026)
 
-The review of 9ff10b61 named 13 findings (one blocker, two should_fix, ten minor); each was checked against the code
+The review of b104064d named 13 findings (one blocker, two should_fix, ten minor); each was checked against the code
 first (the four the review had not verified too). Scripts and logs in `build/i51/` (`p9.sh`), the same resources and
 limits as stages 3 to 5. Not merged into main, not pushed.
 
@@ -748,19 +748,19 @@ limits as stages 3 to 5. Not merged into main, not pushed.
 
 | Finding | Fix |
 | --- | --- |
-| No way to require the server pins for a Gradle-built APK: one built without `local/online_pins.txt` refuses every server and builds without an error (stage 4's and 5's player APK d79629b3 is one) | 088866ef, 1935b546: `-Pdw4.requirePins=true` stops the build without pins (Gradle's own check, then `DW4_ONLINE_REQUIRE_PINS=ON` for CMake, passed only then so the other builds keep their `.cxx` folder); Gradle logs "DW4Online server pins: N", the game logs "online: N server pin(s) in this build" at start-up on every platform |
-| `CMAKE_CONFIGURE_DEPENDS` on the pins file only while it exists: a build folder configured without it never configured again when it appeared (verified with the SDK's CMake 3.31.6 and Ninja in a scratch project: adding the file left the old value) | 088866ef: `file(GLOB ... CONFIGURE_DEPENDS)` on its path; the same scratch project: adding, editing and removing the file each re-run the configure step, an unchanged file does not |
-| The game's version 0.46.0 (versionCode 460000) for protocol 50 and 51 alike | 3033f982: 0.47.0 (versionCode 470000). 0.2.0 and 0.2.1 kept 0.46.0 because their protocol was the same; this release changes the online (50 -> 51) and the LAN protocol (43 -> 44), so the exe's `--help`, `controllers.log`, the client version sent to the server and the APK now tell the builds apart |
-| `adb_client.py`: a "front" could reach the emulator after the run's force-stop (no lock, no join); a crashed app was started anew by "front" and the run ended only at the timeout (verified: the new tests below fail on 9ff10b61's `adb_client.py`) | 2f953b45: a step's stop check and adb call under a lock that the run's end takes to set the stop, the steps' thread joined; "front" only while this run's app process (its pid from `am start` on) runs, else "front not sent: this run's app process N is gone"; the main loop ends the run when that pid is gone (also when another one runs) |
-| `adb_client.py`: the lifecycle steps went to any `emulator-` serial (the owner's emusync33 / dw4thor33 have such serials too) | 2f953b45: only an emulator whose `adb emu avd name` is `--lifecycle-avd` (dw4cux33); anything else stops before a key is sent |
-| A51b: any `lag_leave` satisfied the expectation; an early one (a short absence) was found only through b's stalled script at the timeout | 2f953b45: run.py's scenario key `relay_count` (exactly N world log events of a kind; A51b: one `lag_leave`), and b's three short phases `fail stagechange,present<=1`: b alone after a short absence fails at once |
-| PLAYER_GUIDE: "PCs and the Android version play LAN sessions together, whichever hosts" against the next bullet (no Host / Join on Android) | 4212efda: one bullet: the same math since LAN 44, no Host / Join in the app yet, Android not released |
-| Save states of 0.2.1 may replay inexactly after the math change, no text said so | 4212efda: PLAYER_GUIDE's save states paragraph (another version's state may replay differently; the game says "the replay differs from the saved session"); for the release texts: a line in the 0.2.2 release notes and changelog (below) |
-| DW4Activity: `copySecretText` between `showTextInputAgain`'s Javadoc and its method | 3a90a7cc |
+| No way to require the server pins for a Gradle-built APK: one built without `local/online_pins.txt` refuses every server and builds without an error (stage 4's and 5's player APK d79629b3 is one) | 14a2b8d3, a1b112cd: `-Pdw4.requirePins=true` stops the build without pins (Gradle's own check, then `DW4_ONLINE_REQUIRE_PINS=ON` for CMake, passed only then so the other builds keep their `.cxx` folder); Gradle logs "DW4Online server pins: N", the game logs "online: N server pin(s) in this build" at start-up on every platform |
+| `CMAKE_CONFIGURE_DEPENDS` on the pins file only while it exists: a build folder configured without it never configured again when it appeared (verified with the SDK's CMake 3.31.6 and Ninja in a scratch project: adding the file left the old value) | 14a2b8d3: `file(GLOB ... CONFIGURE_DEPENDS)` on its path; the same scratch project: adding, editing and removing the file each re-run the configure step, an unchanged file does not |
+| The game's version 0.46.0 (versionCode 460000) for protocol 50 and 51 alike | 9a9f3b26: 0.47.0 (versionCode 470000). 0.2.0 and 0.2.1 kept 0.46.0 because their protocol was the same; this release changes the online (50 -> 51) and the LAN protocol (43 -> 44), so the exe's `--help`, `controllers.log`, the client version sent to the server and the APK now tell the builds apart |
+| `adb_client.py`: a "front" could reach the emulator after the run's force-stop (no lock, no join); a crashed app was started anew by "front" and the run ended only at the timeout (verified: the new tests below fail on b104064d's `adb_client.py`) | af1a056c: a step's stop check and adb call under a lock that the run's end takes to set the stop, the steps' thread joined; "front" only while this run's app process (its pid from `am start` on) runs, else "front not sent: this run's app process N is gone"; the main loop ends the run when that pid is gone (also when another one runs) |
+| `adb_client.py`: the lifecycle steps went to any `emulator-` serial (the owner's emusync33 / dw4thor33 have such serials too) | af1a056c: only an emulator whose `adb emu avd name` is `--lifecycle-avd` (dw4cux33); anything else stops before a key is sent |
+| A51b: any `lag_leave` satisfied the expectation; an early one (a short absence) was found only through b's stalled script at the timeout | af1a056c: run.py's scenario key `relay_count` (exactly N world log events of a kind; A51b: one `lag_leave`), and b's three short phases `fail stagechange,present<=1`: b alone after a short absence fails at once |
+| PLAYER_GUIDE: "PCs and the Android version play LAN sessions together, whichever hosts" against the next bullet (no Host / Join on Android) | e20e4b44: one bullet: the same math since LAN 44, no Host / Join in the app yet, Android not released |
+| Save states of 0.2.1 may replay inexactly after the math change, no text said so | e20e4b44: PLAYER_GUIDE's save states paragraph (another version's state may replay differently; the game says "the replay differs from the saved session"); for the release texts: a line in the 0.2.2 release notes and changelog (below) |
+| DW4Activity: `copySecretText` between `showTextInputAgain`'s Javadoc and its method | af1a056c |
 
 Tests: `test_adb_lifecycle.py` 10 (4 new: the AVD's answer, another emulator touches nothing but `emu avd name`, no
 "front" for a gone process and the run's end within seconds, the end waits for a slow key event and sends no step
-after it; the three new run tests fail on 9ff10b61's `adb_client.py`), `test_run_verdicts.py` the count (`relay_count`
+after it; the three new run tests fail on b104064d's `adb_client.py`), `test_run_verdicts.py` the count (`relay_count`
 on A51b's scenario.json); the harness's tests 30 of 30.
 
 ### Not changed (left, with the reason)
@@ -786,7 +786,7 @@ on A51b's scenario.json); the harness's tests 30 of 30.
 
 ### Checks of stage 6 (as they ran)
 
-`p9.sh pc pins apk srv emu` at 1935b546, each step behind `gate2.ps1` (each opened after 61 s; processor time 12-18 %,
+`p9.sh pc pins apk srv emu` at a1b112cd, each step behind `gate2.ps1` (each opened after 61 s; processor time 12-18 %,
 12.5-13 GB free); about 16 minutes in all.
 
 - **PC** (`build/m51/dev` and `rel` incremental, -j4, idle; `logs/bld_*_9.log`): no error, the configure step's
@@ -815,7 +815,7 @@ on A51b's scenario.json); the harness's tests 30 of 30.
 ### The result of stage 6
 
 Every finding was checked; twelve are fixed at their root, the fixable ones with a test that shows them (the
-lifecycle race, the crashed app's restart and the AVD check fail on 9ff10b61's harness; `relay_count`; the pins glob
+lifecycle race, the crashed app's restart and the AVD check fail on b104064d's harness; `relay_count`; the pins glob
 in a scratch CMake project against a control without it; `-Pdw4.requirePins` stopping a build without pins). The
 blocker is a decision instead of a fix: Android stays out of 0.2.2 until phase F, written down in ANDROID.md. The game
 is 0.47.0 and the server 0.2.2; the det pair stays 4004f056 / 396cb219, ctest 85 of 85, A51b passes on the emulator
@@ -851,7 +851,7 @@ merged into main, not pushed.
 
 - `--host` / `--join` run the lobby before the main loop (`game_main.cpp`: a status window, 30 minutes, then the
   session's start stage); the test runs' `DW4_MENU_HOST` / `DW4_MENU_JOIN` (what the old F1 Online tab's Host / Join
-  did until ddd994d3) start the same `NetSession` inside the loop: `net.in_lobby()` pauses the game (no steps), and
+  did until a1e81f4d) start the same `NetSession` inside the loop: `net.in_lobby()` pauses the game (no steps), and
   `begin_session` makes a fresh engine at the title (`stagis10`) with the host's start (cheats, rebalancing, loading,
   randomizer) and the session's card copies (the host's slot A as Card A, the first guest's slot A as Card B, in a temp
   folder). So a running offline game survives the wait and ends at the session's start: what was not saved in the game
@@ -904,18 +904,18 @@ Each heavy step behind `gate2.ps1`. The gate gave up twice (20:06-20:27 and 20:2
 in use by another program, 2.2 GB free) and opened at 20:58; everything below ran after that, except one PC pair (`pc2`, two test
 processes for 7 s at 20:27) that my command chained right after a give-up without the gate.
 
-- **Builds** (`p10.sh`, `build/m51/dev` and `rel`, -j4, idle, BLD_N=10): no error; at c2abf045 `dev` efb125a1 and
-  `rel` 351d3cca, at 74170831 `dev` 6a39c776 and `rel` 09f4a5c4.
+- **Builds** (`p10.sh`, `build/m51/dev` and `rel`, -j4, idle, BLD_N=10): no error; at aebfeb3d `dev` efb125a1 and
+  `rel` 351d3cca, at 24f18bd2 `dev` 6a39c776 and `rel` 09f4a5c4.
 - **ctest** in `dev`: 86 of 86 at both heads (new: `lan_page` 63 checks; `netplay` 35 checks with the nobody-hosting
   case, the host's Cancel while a guest waits and `local_addresses()`'s form; `console_glyph` with `waitlog`).
 - **det.sh** twice on a copy of `rel`, at both heads: all four runs 4004f056 / audio 396cb219.
 - **The console F1's LAN pair on the PC** (`lan_menu.sh`, rel, Android's menu rules, l1 hosts on 61046, l2 first
   joins 61047 where nobody hosts, then 61046; 1800 frames from the session's start): both runs "final fingerprint
-  eba7f1888c0b7fca", 0 failed expects (at c2abf045 and at 74170831 with Enter for A); the guest's lines "lan: joining:
+  eba7f1888c0b7fca", 0 failed expects (at aebfeb3d and at 24f18bd2 with Enter for A); the guest's lines "lan: joining:
   Connecting to 127.0.0.1:61047...", "lan: error: Nobody is hosting at 127.0.0.1:61047: ...", "lan: joining:
   Connected to 127.0.0.1:61046; waiting for the host's answer...", "lan: playing as player 2 of 2"; the host's
   "lan: 2 network address(es) besides loopback", "lan: hosting on port 61046: Waiting for players: 1 of 2".
-- **The PC's F1 Online tab** (`run.py ui lan`, the dev build efb125a1 at c2abf045, ports
+- **The PC's F1 Online tab** (`run.py ui lan`, the dev build efb125a1 at aebfeb3d, ports
   61044/61045): **passed**: a hosted on 61045 from the tab's LAN page, b's malformed address ("is no address") and the
   empty port 61044 ("Nobody is hosting at 127.0.0.1:61044") under Join, then b joined; "LAN final fingerprints: a
   d75b53dc8b5b5d7, b d75b53dc8b5b5d7". Pictures of the header, the wait (Cancel, "Others join with 127.0.0.1:61045.")
@@ -925,15 +925,15 @@ processes for 7 s at 20:27) that my command chained right after a give-up withou
   screens). The header open (`DW4_MENU_SECTION=LAN`) at both sizes: the form as designed.
 - **The menu scripts d1-d8** (`menu.sh`, rel 351d3cca beside the committed `lang/de`): all eight "done, 0 failed".
 - **The APK** (`apk.sh prof`: arm64-v8a profile, the development override off, debuggable; no pins: "DW4Online server
-  pins: 0"): at 74170831 md5 1eab8a7a, 12,169,675 bytes, versionName 0.47.0; `libmain.so`, `libSDL3.so`, the committed
-  `lang/de`, no game.tsv. (A first one at c2abf045, f32e0197, was replaced.)
+  pins: 0"): at 24f18bd2 md5 1eab8a7a, 12,169,675 bytes, versionName 0.47.0; `libmain.so`, `libSDL3.so`, the committed
+  `lang/de`, no game.tsv. (A first one at aebfeb3d, f32e0197, was replaced.)
 - **The Thor** (`thor7.sh`: lock `DW4_PC-wt/thor.lock`; awake, no keyguard; the app not running; the md5 of the app's
   files first, `thor/md5_*_s7_before.txt`; `install -r` of the profile APK over 0.46.0, the files unchanged by it):
   - First attempt (APK f32e0197): the virtual pad's A went back a page on the device (its hint bar showed GameCube
     colours, "Z Category": a test run without settings.ini has a controller style whose confirm is another face
     button), so neither script reached the LAN page; the PC host of the second direction then waited in its lobby
     without frames and the script waited for it: I stopped that PC test process by its PID. Fixes: l1 / l2 press Enter
-    for A (74170831), `lan_menu.sh` / `lan_thor_menu.sh` run the PC with `timeout 360`. The same attempt showed the
+    for A (24f18bd2), `lan_menu.sh` / `lan_thor_menu.sh` run the PC with `timeout 360`. The same attempt showed the
     PC guest's "The host left; playing on alone." for a connection that ended before any start (nothing behind the
     tunnel's port): now "The host closed the connection before the game started: it stopped waiting for players."
   - **The Thor hosts** (APK 1eab8a7a, `lan_thor_menu.sh thorhost`: l1 on the Thor through the dw4args extra, the Back
@@ -973,7 +973,7 @@ the PC F1 pictures unchanged but the Online tab's new row; d1-d8, ctest 86 of 86
   machines over a real network (the rules allow loopback and adb tunnels only): the firewall question Windows asks a
   host that listens on every adapter (a test run listens on loopback), "Nobody answered at ..." after 10 s (needs an
   address that drops the connect; only the refused connect ran) and a host name's lookup (it would ask DNS) did not run.
-- `ui lan`, d1-d8 and the F1 picture compare ran at c2abf045; since then only netplay's guest text and the scripts
+- `ui lan`, d1-d8 and the F1 picture compare ran at aebfeb3d; since then only netplay's guest text and the scripts
   changed (no menu code).
 - The PC's LAN page was driven through its buttons' calls (the online UI script's `lan-*` commands), as the online
   screens' UI scenarios are, not by ImGui clicks.
@@ -995,7 +995,7 @@ thorhost|pchost PC_EXE [FRAMES]` for both directions on port 61046, `thor_final.
 
 ## Stage 8: the review of the LAN page (19.11.2026)
 
-The review of feed7ba6 named ten findings (one blocker, four should_fix, five minor); each was checked against the code
+The review of 001fe0a8 named ten findings (one blocker, four should_fix, five minor); each was checked against the code
 first (the seven the review had not verified too: all of them hold as described; the fourth's question, whether DW4
 saves per player into A and B, was not run, the fix does not depend on it). Scripts and logs in `build/i51/` (`p12.sh`,
 `p13.sh`, `lan_menu2.sh`, `thor8.sh`), the same resources and limits as stages 3 to 7. Not merged into main, not pushed.
@@ -1004,7 +1004,7 @@ saves per player into A and B, was not run, the fix does not depend on it). Scri
 
 | Finding | Fix |
 | --- | --- |
-| Blocker: a guest that left the lobby after its hello (the page's Cancel, then Join again) left `left_from_[slot] = 1` on the host and, through kLeave, on the other guests; the next guest got the same slot, the host dropped its inputs (`kInput`) and `ready` / `take` counted the slot as gone from step 1: the session parted at once | `netplay.cpp`: a leave before the start frees the slot (`joined_` false, no `left_from_`, no kLeave; the host's message "Player n left before the start."), a hello resets its slot's `left_from_`, a guest's kStart clears `left_from_` (the start's mask decides who plays). `netplay_tests` `guest_rejoins` (four players: a guest cancels after its hello while another one waits, a new guest takes the slot; every machine's input of steps 1-8 on every machine): on feed7ba6's `netplay.cpp` it fails at "step 1 on machine 1: the delay's empty input for player 2" |
+| Blocker: a guest that left the lobby after its hello (the page's Cancel, then Join again) left `left_from_[slot] = 1` on the host and, through kLeave, on the other guests; the next guest got the same slot, the host dropped its inputs (`kInput`) and `ready` / `take` counted the slot as gone from step 1: the session parted at once | `netplay.cpp`: a leave before the start frees the slot (`joined_` false, no `left_from_`, no kLeave; the host's message "Player n left before the start."), a hello resets its slot's `left_from_`, a guest's kStart clears `left_from_` (the start's mask decides who plays). `netplay_tests` `guest_rejoins` (four players: a guest cancels after its hello while another one waits, a new guest takes the slot; every machine's input of steps 1-8 on every machine): on 001fe0a8's `netplay.cpp` it fails at "step 1 on machine 1: the delay's empty input for player 2" |
 | Online and LAN mixed: the online screens over the title (`title_online`) stayed open over F1's Host / Join; their *Play* opened a world session beside the LAN lobby, their pause stopped this machine's steps for everyone | game_main: the screens over the title close while a LAN game waits or runs ("lan: the online screens over the title closed (a LAN game waits or runs)"); `take_ready` refuses a world start beside a LAN game (`session_failed`: "Leave the LAN game first: online play and a LAN game do not run at the same time."). `ui lan`'s b opens the screens before its join and expects them closed. Stage 7's reading ("the title's Online entry and panel are hidden") held for the entry only |
 | The on-screen keyboard begun twice a frame in F1's Online tab (`draw_online_screens` and `draw_lan_page` both call `keyboard_popup`): every key twice | `keyboard_popup` draws once a frame (`Keyboard::drawn_frame`). `ui lan`'s b edits the address on the keyboard while the online screens are drawn (gate open): one X deletes one character |
 | After *Leave* the machine played the session's game on with its own cards: a guest's pad steered player 1, an in-game save would have written the session's players into the own slots A and B; the page and PLAYER_GUIDE promised the own save | *Leave*: `end_session` (the own save back when the session changed it), then `offline_title` (the title with the own cards, as after an online session), F1 closes, "lan: left the LAN game: back to the title with your own save". `kLeaveText`, PLAYER_GUIDE and CONSOLE_MENU say so |
@@ -1017,7 +1017,7 @@ saves per player into A and B, was not run, the fix does not depend on it). Scri
 
 ### Checks of stage 8 (as they ran)
 
-At f6823b17, each heavy step behind `gate2.ps1`. The stage ran in three sittings (19.11 evening; 20.11 after the PC's
+At 51e0612b, each heavy step behind `gate2.ps1`. The stage ran in three sittings (19.11 evening; 20.11 after the PC's
 reboot; 20.11 again): `p14.sh` ended at once (exit 4, nothing run), and the first `ctest` of `p15.sh` started just
 before its session ended: 84 of 86 tests "Exit code 0xc0000142" (no test process could start once that session's
 console was gone; the two already running passed). That run was stopped by its PIDs and `p15.sh ctest ui menu lanpc
@@ -1031,7 +1031,7 @@ apk` ran again.
   b 43, c 31 script steps, all exit 0; "LAN final fingerprints: a d75b53dc8b5b5d7, b d75b53dc8b5b5d7". The pictures:
   the question over a running game with the focus on *Cancel*; c's *Leave the LAN game?* with *Leave* red, the focus
   on *Stay* and the players 3 and 4 line.
-- **The PC F1 picture compare** (`f1cmp.sh`: feed7ba6's release 359073bd against rel 78d8e100, 20 pictures): 20
+- **The PC F1 picture compare** (`f1cmp.sh`: 001fe0a8's release 359073bd against rel 78d8e100, 20 pictures): 20
   identical.
 - **The menu scripts d1-d8** (`menu.sh`, rel 78d8e100 beside the committed `lang/de`): all eight "done, 0 failed".
 - **The console F1's LAN pairs on the PC** (rel, Android's menu rules): l1 / l2 (`lan_menu.sh`, 61046): both "final

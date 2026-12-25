@@ -1,6 +1,6 @@
 # Round fix-ows (an own window's sound): notes
 
-Branch `fix-own-window-sound` from main a5c9cc1f (release 0.2.3: game 0.48.0, online protocol 52, LAN 45). The owner's
+Branch `fix-own-window-sound` from main 8c5eeeb8 (release 0.2.3: game 0.48.0, online protocol 52, LAN 45). The owner's
 report of 2 December 2026: online, in an instance, the pause menu has no sound any more. Nothing is pushed or merged
 into main.
 
@@ -8,10 +8,10 @@ into main.
 
 | Commit | What |
 | --- | --- |
-| 8e276201 | trace only: DW4_TRACE_SOUND names every started sound's owner ("owner N", -1 the instance's) and logs once per sound when this machine's output leaves one out ("mix drops ..."); the build of this commit is the "before" build of every comparison below |
-| bc3e83e7 | the fix (section 3), the ctest, SEAMLESS.md 5.3's picture-and-sound paragraph |
-| ad138309 | the online scenarios OWS1 and OWS2, these notes |
-| 3f8e9535 | the review's findings (section 8): a repeat lock per member, the output's filter by the sound a voice started for (`sndf::Mirror::Tag`), the tests through the real mixer |
+| 8ce281e9 | trace only: DW4_TRACE_SOUND names every started sound's owner ("owner N", -1 the instance's) and logs once per sound when this machine's output leaves one out ("mix drops ..."); the build of this commit is the "before" build of every comparison below |
+| 44007c28 | the fix (section 3), the ctest, SEAMLESS.md 5.3's picture-and-sound paragraph |
+| b0455b17 | the online scenarios OWS1 and OWS2, these notes |
+| a52c6131 | the review's findings (section 8): a repeat lock per member, the output's filter by the sound a voice started for (`sndf::Mirror::Tag`), the tests through the real mixer |
 | after it | section 8 of these notes |
 
 ## 2. The reproduction
@@ -60,7 +60,7 @@ The START window outside the hubs is the member's own since round 63 (SEAMLESS.m
 are copies named `name@slot` (`copy_name`, src/engine/online_scenes.cpp:56; `ModelCtrlManager::add_copy`
 src/engine/model_ctrl.cpp:278, `ActionManager::add_copy` :2961, `SelectCtrlManager::add_copy` src/engine/ui.cpp:676).
 The window's sounds are cues of the models' SE sets, which are keyed by the original's name. Line numbers of
-a5c9cc1f:
+8c5eeeb8:
 
 1. **The cues never start.** An action start calls `SoundManager::action_started(engine, ram.info_name, ...)`
    (src/engine/model_ctrl.cpp:3340), which looks the set up under the copy's name (`se_sets_.find(model)`,
@@ -76,7 +76,7 @@ duo0 / duo1 above, for slot 0 and slot 1); the listener follows `set_online` / `
 online_scenes.cpp:92) and is right in every run; no muted or presentation-only path and no HostView gain is involved
 (after the fix the solo output equals the offline output bit for bit).
 
-The fix (bc3e83e7):
+The fix (44007c28):
 
 - `Engine::own_copy_slot` / `own_copy_source` (online_scenes.cpp): the member and the original's name of a copy's name.
 - `SoundManager::action_started` looks a copy's set up under the original's name; the copy queues the cues.
@@ -104,7 +104,7 @@ no listener (offline). Before: fails (above). After: `window sounds: slot 0 CURS
 WINDOW_CLOSE WINDOW_OPEN; slot 1 ...; 36 own sounds, 0 cursor sounds of the instance without an instance cursor`,
 40,258 online checks passed (the second engine and the joiner agree with the window sounds in the state).
 
-## 5. Checks (bc3e83e7)
+## 5. Checks (44007c28)
 
 - **Builds**: `rel` (Release, DEV off, game md5 `ff4585f9`) and `dev` (DEV on, tests, game md5 `2dcadfdd`), no errors;
   no warning in a changed file (the C4996 getenv warnings and assets.cpp's C4457 as before).
@@ -122,9 +122,9 @@ WINDOW_CLOSE WINDOW_OPEN; slot 1 ...; 36 own sounds, 0 cursor sounds of the inst
   stag0101: a opens its own window and browses its pages, then b) and **OWS2** (a alone: the lobby's window, a hub
   stage, then its own window alone in stag0101); both with `DW4_TRACE_SOUND` and `DW4_AUDIO_MIX` (the mixer runs
   without a device).
-  - Before (the build of 8e276201): OWS1 fails as it should: after the two met, 0 window sounds on either machine (a
+  - Before (the build of 8ce281e9): OWS1 fails as it should: after the two met, 0 window sounds on either machine (a
     and b shared 3180 ticks with equal fingerprints, the windows opened and closed).
-  - After (bc3e83e7): **OWS1, OWS2, PL1 and J1 passed** (4 of 4). OWS1: each machine starts both windows' 19 sounds
+  - After (44007c28): **OWS1, OWS2, PL1 and J1 passed** (4 of 4). OWS1: each machine starts both windows' 19 sounds
     each (a's as owner 0, b's as owner 1); a's output leaves out b's 19, b's output a's 19 (plus 2 tails of a's sounds
     after their sfp entries were freed); no "mix drops" of a machine's own; a+b 3180 ticks equal, no statehash
     mismatch. OWS2: the lobby window's sounds are the instance's ("of i_stcursor02#0", owner -1), the window alone in
@@ -133,7 +133,7 @@ WINDOW_CLOSE WINDOW_OPEN; slot 1 ...; 36 own sounds, 0 cursor sounds of the inst
 
 ## 6. Release 0.2.1, compatibility
 
-**0.2.1 has the same bug.** v0.2.1 (c67f77d6) contains round 63 with the same code: `action_started` looks up
+**0.2.1 has the same bug.** v0.2.1 (b8787574) contains round 63 with the same code: `action_started` looks up
 `se_sets_.find(model)` (src/engine/managers_core.cpp:1300), called with the copy's name (src/engine/model_ctrl.cpp:3438),
 copies named by `copy_name` (online_scenes.cpp:56), the subcommands played outside the scope (model_ctrl.cpp:2217).
 
@@ -156,14 +156,14 @@ ship with it (the drafts rebuilt) without a protocol bump.
   behind: the tail of a sound whose entry the game already freed keeps that entry's last owner (correct, seen as the
   two extra drops in OWS1), but a tail whose entry a new sound of another owner took at once follows the new owner for
   those frames. Inaudible in the runs; the exact fix would carry the owner through `sndf::Mirror`'s calls. (Done in
-  3f8e9535, section 8.)
+  a52c6131, section 8.)
 - The repeat guard of SOUND PLAY (a sound effect of the same name within 50 ms is ignored, `se_recent_`) is one for the
   whole instance: two members' windows playing the same sound within three frames give the second member none. As the
-  original (one window at a time); not changed. (Changed in 3f8e9535, section 8: a lock per member.)
+  original (one window at a time); not changed. (Changed in a52c6131, section 8: a lock per member.)
 - NPC talks and map recorders (own scenes) take the same code path; no run of one here. The Android build carries
-  the same engine code; no APK was built (no device test here). (Both tested in the ctest since 3f8e9535, section 8.)
+  the same engine code; no APK was built (no device test here). (Both tested in the ctest since a52c6131, section 8.)
 
-## 8. The review's findings (3f8e9535)
+## 8. The review's findings (a52c6131)
 
 Each finding was checked against the code before a change; all four are real, none was skipped.
 
@@ -216,14 +216,14 @@ audio's copy reads the tags; the game's driver, the tick state and the wire are 
   checks; the filter removed (streams and voices) 16; a filter that notes "left out" but mixes all the same 10; the
   lock by name only 2; a tail that takes its sequence's current tag fails the sfp test.
 
-**Checks (3f8e9535)**:
+**Checks (a52c6131)**:
 
 - **Builds**: `rel` (game md5 `84ec1a7b`) and `dev` (`327b7b52`), no errors; no new warning (C4996 getenv,
   assets.cpp's C4457 and button_art.cpp's C4244 as before).
 - **ctest** (`dev`, `-j1`): 74 of 74; online 40,294 checks, sfp 3,320 checks.
 - **det.sh** twice (`rel`): every run 20 lines, md5 `4004f056`, audio `396cb219`.
 - **The repro** (section 2, the dev build): the sound traces and fingerprints of off, solo, duo0, duo1 and hub are
-  line for line those of bc3e83e7; audio off / solo / duo0 `75d55e30`, duo1 `14fc9239` as before.
+  line for line those of 44007c28; audio off / solo / duo0 `75d55e30`, duo1 `14fc9239` as before.
 - **LAN loopback** (`lan_ows.sh`): 40 fingerprint lines md5 `4d17168b` on host and guest, final fingerprint
   `cba8128773cc91ce`, 52 sound lines each, 0 differing from the first fix's run, audio `74784727` on both, no drop.
 - **Online loopback** (`DW4_TRACE_SOUND`, `DW4_AUDIO_MIX`, protocol 52): **OWS1, OWS2 and PL1 passed** (3 of 3).

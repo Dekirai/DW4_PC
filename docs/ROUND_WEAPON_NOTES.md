@@ -8,7 +8,7 @@ weapon it cannot equip, for example for a lack of weapon skill, does not
 count), and that check is to apply generally, so that the inventory always
 keeps at least one weapon the Digimon can equip. Always on, no option.
 
-Branch `feat-weapon-discard`, built on main `2ec5c46d` (release 0.2.4:
+Branch `feat-weapon-discard`, built on main `60da0b3a` (release 0.2.4:
 game 0.49.0, online protocol 53, LAN protocol 45, plus the server's restart
 warning, DW4Online 0.2.5). No version or protocol is raised by the round;
 release 0.2.5 does that (section 5, docs/ROUND_INT_025_NOTES.md).

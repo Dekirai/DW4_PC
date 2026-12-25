@@ -1,6 +1,6 @@
 # Round I1a, lane client - progress note
 
-Branch `feat-i1a-client` (worktree `DW4_PC-wt/i1a-client`) from main d0e005b0.
+Branch `feat-i1a-client` (worktree `DW4_PC-wt/i1a-client`) from main f09da4c8.
 Scope: SEAMLESS.md 19.25 "Round I1a", lane *client*, plus round 72's client
 items (19.30.4's first task, the replace at a guest's NEW, `areas.json`
 format 2's reader). The wire contract is SEAMLESS 19.18 / 19.19 and the
@@ -52,7 +52,7 @@ only.
   (world_session over the fake hub), online_wire (world_messages); ctest
   56/56.
 
-- 13:15 offline proof on the DEV=OFF build of 74e1772a (`build/off/dw4_i1aclient_a.exe`, copied to
+- 13:15 offline proof on the DEV=OFF build of ebc27ca7 (`build/off/dw4_i1aclient_a.exe`, copied to
   `work/campaign/bin/dw4_i1aclient_a.exe`): det.sh 4004f056 / 396cb219 both runs (`work/dref/checks/det/det_i1aclient_a`);
   r25c 10/10 reached, 1,748,011 frames, every save the same story (`build/off/r25c_a.log`, run seg_r25c_i1aclient_a);
   the save state suite 17/17 identical (`build/st/st_a.log`, own copy of work/dref/checks/st with B= this build dir).
@@ -71,15 +71,15 @@ only.
   wait-instance / wait-members read the last frame's session facts. SEAMLESS.md 19.25 "Built, lane client".
   Both builds compile (build/rel DEV=OFF with tests, build/dev DEV=ON without tests).
 
-- 13:40 `--online-difficulty N` (dev builds) for W12; det.sh on build b (735926bc): 4004f056 / 396cb219 twice
+- 13:40 `--online-difficulty N` (dev builds) for W12; det.sh on build b (0c515de8): 4004f056 / 396cb219 twice
   (`work/dref/checks/det/det_i1aclient_b`); r25c and the save state suite on build b running (`build/off/r25c_b.log`,
   `build/st/st_b.log`).
 
 - 13:45 `DW4_ONLINE_TEST_NO_REPLACE=1` (dev builds): the counter-proof of W1 / W30 the harness asked for (contract 13:45):
   a replace-mode BARRIER_OK brings no story at all.
 
-- 13:55 final offline proof: build b (735926bc): r25c 10/10 reached, 1,748,011 frames (`build/off/r25c_b.log`, run
-  seg_r25c_i1aclient_b), the save state suite 17/17 identical (`build/st/st_b.log`); build c (2ff5b91b, the last code
+- 13:55 final offline proof: build b (0c515de8): r25c 10/10 reached, 1,748,011 frames (`build/off/r25c_b.log`, run
+  seg_r25c_i1aclient_b), the save state suite 17/17 identical (`build/st/st_b.log`); build c (172bdeb2, the last code
   commit; after b only a DEV-only hook and the env name list changed): det.sh 4004f056 / 396cb219 both runs
   (`work/dref/checks/det/det_i1aclient_c`). ctest 56/56 (`build/ctest_rel6.log`). The DEV=ON build compiles (`build/dev`).
 
@@ -96,18 +96,18 @@ only.
   disk panel's cursor (`PanelManager::disk_under_cursor`).
 - 14:20 "Welcome back, Kim. 14 players online, 2 friends." (GET /world and GET /friends at the lobby; web's I1a
   friend list carries the presence). ctest 57/57 (`build/ctest_rel7.log`).
-- 14:30 offline proof on build d (15b80d40, `build/off/dw4_i1aclient_d.exe`): det.sh 4004f056 / 396cb219 both runs
+- 14:30 offline proof on build d (668ce660, `build/off/dw4_i1aclient_d.exe`): det.sh 4004f056 / 396cb219 both runs
   (`work/dref/checks/det/det_i1aclient_d`); r25c 10/10 reached, 1,748,011 frames (`build/off/r25c_d.log`, run
   seg_r25c_i1aclient_d).
 - 14:35 web's trial-merge finding (contract 14:45 / 14:55) built: the online achievements take the world's facts from the
   session (no GET /rooms/world poll, which the world answers 410; owner = own story at home or the host; the instance's
   players; online_join only as a guest in someone else's instance). Contract entry "client 14:40".
-- 14:50 final offline proof on build e (ce095e03, `build/off/dw4_i1aclient_e.exe`, the last code change): det.sh
+- 14:50 final offline proof on build e (b505c172, `build/off/dw4_i1aclient_e.exe`, the last code change): det.sh
   4004f056 / 396cb219 both runs (`work/dref/checks/det/det_i1aclient_e`); r25c 10/10 reached, 1,748,011 frames, every
   save the same story (`build/off/r25c_e.log`, run seg_r25c_i1aclient_e); the save state suite 17/17 identical after
-  loading (`build/st/st_e.log`). Build f (8cd90c31, a comment only; the exe differs from e in the 4 timestamp bytes):
+  loading (`build/st/st_e.log`). Build f (9eff0561, a comment only; the exe differs from e in the 4 timestamp bytes):
   det.sh 4004f056 / 396cb219 both runs (`det_i1aclient_f`). ctest 57/57 (`build/ctest_rel8.log`).
-- 15:10 review fixes (79aaf163): the story owner key after a reconnect (a restarted relay's new member ids: an engine
+- 15:10 review fixes (5c442b7e): the story owner key after a reconnect (a restarted relay's new member ids: an engine
   on another's story sends no STORY until the DISSOLVE's replace, the own story is re-keyed), the barrier fallback in the
   world (a NEW inside the instance; a hub target from another's story: the local DISSOLVE with the own story and
   settings), the own story of the card / uploads from the session's own STORY_ACK, the kept *Leave instance*, WORLD_NOTICE
@@ -119,12 +119,12 @@ only.
   "a STORY after the restart carried the host's values (owner 9)"; `sess_cp2.log` the old fallback: "still a guest in 9's
   instance"; `sess_cp3.log` the old leave: "the leave is kept while parked"; `sess_cp4.log` no *ended* trigger: "B took
   the home departure itself"). Review finding "F1 opens where the player left it" rejected: `menu_tab` is a one-shot
-  request the tab bar consumes, so it is empty at every opening by the player; a tab a UI script names is kept (3e37b9e7).
+  request the tab bar consumes, so it is empty at every opening by the player; a tab a UI script names is kept (4c095c00).
   Contract entry "client 15:15" (no wire / REST change).
-- 15:45 final offline proof on build h (3e37b9e7, the last code commit; `build/off/dw4_i1aclient_h.exe`): det.sh
+- 15:45 final offline proof on build h (4c095c00, the last code commit; `build/off/dw4_i1aclient_h.exe`): det.sh
   4004f056 / 396cb219 both runs (`work/dref/checks/det/det_i1aclient_h`, `build/off/det_h.log`); r25c 10/10 reached,
   1,748,011 frames, every save the same story (`build/off/r25c_h.log`); the save state suite 17/17 identical after
-  loading (`build/st/st_h.log`). Build g (79aaf163): det.sh 4004f056 / 396cb219 (`det_i1aclient_g`), r25c 10/10, 1,748,011
+  loading (`build/st/st_h.log`). Build g (5c442b7e): det.sh 4004f056 / 396cb219 (`det_i1aclient_g`), r25c 10/10, 1,748,011
   (`build/off/r25c_g.log`). ctest 57/57 (`build/ctest_rel10.log`); the DEV=ON build compiles (`build/bld_dev10.log`).
 
 ## Left (in order)
