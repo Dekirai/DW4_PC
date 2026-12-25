@@ -570,7 +570,18 @@ enemy generator instead: whether it is shuffled (else why not), the floor
 under its spawn points (none, a pit, quicksand) and what a pool family meets
 that the generator's own does not (no hit script, hovering above the swing, a
 smaller climb or a deeper drop of its land cylinder; wider bodies and a missing
-entry sequence are noted).
+entry sequence are noted). `DW4_RANDOMIZER_SWEEP=near` is the sweep with player 1
+beside each wave, so that the camera has it in view.
+
+`DW4_TRACE_ENEMIES=1` (test runs, `enemy_watch.hpp`) looks every generated enemy
+up in the scene after each step and prints one `watch` line per life: how many
+frames it had no body to be seen, in which sequence and why (`not-in-scene`,
+`switched-off`, `faded`, `tiny`, `culled`, `below-floor`), how many of them lay
+in the camera's view and how far the nearest player was; `stray` lines name
+other models outside the scene (techniques), `aimap` lines the ranges of the AI
+maps. It changes nothing in the game. An enemy farther from every player than
+its AI map reaches goes to `SQ_SILENT` and is `switched-off` there: that is the
+original's.
 
 ### Name tags
 

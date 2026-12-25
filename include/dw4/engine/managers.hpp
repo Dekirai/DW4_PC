@@ -1781,6 +1781,7 @@ private:
     void forget(GeneRam& ram, std::size_t member);
     void start_work(Engine& engine, GeneRam& ram, int live_players);
     void sweep(Engine& engine);
+    void sweep_stand(Engine& engine, GeneRam& ram);
     void static_check(Engine& engine);
     std::size_t sweep_index_{};
     int sweep_wait_{}, sweep_wanted_{}, sweep_got_{}, sweep_watchdog_{}, sweep_count_{}, sweep_failures_{};

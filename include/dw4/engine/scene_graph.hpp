@@ -344,6 +344,9 @@ struct DrawItem {
     // matrix (texture transform sequences).
     std::uint32_t phase{}, texture_phase{};
     std::int64_t sequence_time{}, texture_sequence_time{};
+    // The model instance (NodeKind::model_node) the item belongs to, null for
+    // the scenery: only the test tool EnemyWatch reads it.
+    const Node* owner{};
 };
 
 struct FrameCamera {

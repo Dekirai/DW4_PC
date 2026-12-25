@@ -61,6 +61,7 @@
 #include "crash_report.hpp"
 #include "save_import_page.hpp"
 
+#include "dw4/engine/enemy_watch.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -1903,6 +1904,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     if (options.debug_camera.size() >= 6)
         engine.debug_camera = make_camera({options.debug_camera[0], options.debug_camera[1], options.debug_camera[2]},
                                           {options.debug_camera[3], options.debug_camera[4], options.debug_camera[5]});
+    dw4::engine::EnemyWatch enemy_watch;
     // Interactive free camera (F2): position + yaw/pitch.
     bool free_camera = false;
     dw4::engine::Vec3f free_eye{0, 60, 200};
@@ -5311,6 +5313,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         previous_step_view = now.view;
                     }
             }
+            // DW4_TRACE_ENEMIES=1 (test runs): enemies without a body in the picture.
+            if (options.smoke_frames && steps > 0 && !engine.held() && dw4::engine::EnemyWatch::wanted()) enemy_watch.frame(engine);
             if (steps > 0 && !engine.held()) {
                 if (last_step_loaded) load_step_drawn = true;
                 else if (!input_log.empty()) input_log.back().drawn = true;
@@ -7112,6 +7116,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         (long long)achievements.profile().stat("play_minutes"));
         if (options.smoke_frames && discord)
             std::printf("presence: %s, %llu activity updates sent\n", discord->status().c_str(), (unsigned long long)discord->sent_count());
+        if (options.smoke_frames && dw4::engine::EnemyWatch::wanted()) enemy_watch.finish(engine);
         // Without pictures the last frame's draw list is collected once here
         // (a second traversal at the same time changes nothing), for the
         // draw count and DW4_DRAW_DUMP.
