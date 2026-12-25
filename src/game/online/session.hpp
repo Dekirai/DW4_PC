@@ -854,6 +854,10 @@ private:
         return steps_ > 0 && (mode_ == Mode::solo || mode_ == Mode::sealed || mode_ == Mode::observing) && engine_.supports_barriers() &&
                engine_.pending_stage().has_value();
     }
+    // This member plays its field stage outside every stage group of the relay
+    // (a reconnect that was not resumed, 19.15), maybe with the others'
+    // figures still standing in its engine.
+    bool apart() const { return mode_ == Mode::solo && mode_of_instance_ == wire::Mode::hub && !is_hub_stage(engine_.stage()); }
     // A reconnect's WELCOME is due (the relay's OK came): it says under which
     // instance a BARRIER goes, so none goes before it.
     bool welcome_due() const { return resume_after_lost_ && connected(); }

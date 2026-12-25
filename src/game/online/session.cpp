@@ -2194,10 +2194,13 @@ void Session::step_done(double now) {
     }
     if (split) {
         const auto side = split->local_leaves ? std::uint8_t(split->leavers) : std::uint8_t(present_ & ~split->leavers);
-        if (member) send(w::Type::split, w::encode(w::Split{inst_, visit_, executed, split->leavers,
-                                                             split->in_stage ? w::SplitKind::in_stage : w::SplitKind::exit}));
+        // (Apart from everybody the fork is this engine's alone: the relay has no stage group it could divide, no REASSIGN comes, and
+        // the visit's line goes on.)
+        const bool told = member && !apart();
+        if (told) send(w::Type::split, w::encode(w::Split{inst_, visit_, executed, split->leavers,
+                                                           split->in_stage ? w::SplitKind::in_stage : w::SplitKind::exit}));
         present_ = std::uint8_t(present_ & side);
-        if (split->local_leaves && member && !lines_.empty()) {
+        if (split->local_leaves && told && !lines_.empty()) {
             // This copy becomes the child: the parent line ends here (its
             // growth up to the fork), the child's counts from the fork under
             // the id REASSIGN brings (8.3).
@@ -3260,6 +3263,17 @@ std::string Session::boss_line() const {
 
 void Session::send_intent(w::IntentKind kind, int argument) {
     if (mode_ != Mode::solo && mode_ != Mode::sealed) return;
+    if (kind == w::IntentKind::give_up && apart()) {
+        // The relay has this member in no stage group, so it stamps nothing for it: the own engine takes the wish, at the next step
+        // that lets a member go (apply_events), as it takes a stamped one.
+        w::Event event{w::EventKind::intent};
+        event.slot = std::uint8_t(slot_);
+        event.intent_kind = std::uint8_t(kind);
+        event.argument = argument;
+        events_.push_back({tick_, std::move(event)});
+        trace("give up inst=%u visit=%u tick=%u: apart, the own engine takes it", inst_, visit_, tick_);
+        return;
+    }
     send(w::Type::intent, w::encode(w::Intent{inst_, visit_, kind, argument}));
 }
 

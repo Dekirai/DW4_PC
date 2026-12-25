@@ -729,6 +729,11 @@ public:
     void intent(int slot, w::IntentKind kind, int argument) override {
         ++intents;
         state_ = mix(state_, 0x3000 + slot * 16 + int(kind) + argument);
+        // (A fallen member that gives up forks off alone, Engine::online_split: nobody lives in its copy, the game over runs.)
+        const std::uint8_t own = std::uint8_t(1u << (slot & 3));
+        if (kind != w::IntentKind::give_up || !(present_ & own) || !(dead & own) || present_ == own) return;
+        split_ = SplitInfo{own, false, identity_ == slot};
+        present_ = split_->local_leaves ? own : std::uint8_t(present_ & ~own);
     }
     void set_view_slot(int) override {}
 };
@@ -1609,6 +1614,7 @@ public:
     }
     std::vector<std::pair<std::string, w::Intent>> go_intents; // INTENT 4 as received (member name, message)
     std::vector<std::pair<std::string, w::State>> states;     // STATE as received
+    int give_up_intents = 0; // (counted only: no test's relay stamps one)
     std::vector<std::pair<std::string, w::Heading>> headings; // HEADING as received
 
     std::uint32_t stamp_leave(std::uint32_t member) {
@@ -2171,6 +2177,7 @@ public:
         case w::Type::heading: headings.emplace_back(m.name, w::decode_heading(f.payload)); break;
         case w::Type::intent: {
             const auto in = w::decode_intent(f.payload);
+            if (in.kind == w::IntentKind::give_up) ++give_up_intents;
             if (in.kind == w::IntentKind::leave) ++leave_intents;
             if (in.kind == w::IntentKind::go_along) {
                 go_intents.emplace_back(m.name, in);

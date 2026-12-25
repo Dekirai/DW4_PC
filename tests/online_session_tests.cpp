@@ -5710,6 +5710,65 @@ void own_load_rules_inside() {
     check(b.engine.guest_level_.cap == 33 && b.engine.player(0) == 2, "still under the order" + cap());
 }
 
+// A member that plays apart after a reconnect (not resumed, its instance lives) still has the others' figures in its engine, so when it
+// falls the game waits for a rescue and offers to give up. The relay has it in no stage group: an INTENT from there is stamped nowhere,
+// and no figure ever comes to help. Its own engine takes the wish. The fork is a matter of this engine too: no SPLIT names a stage group
+// the relay does not have, and no line of counters waits for the REASSIGN that would answer it.
+void give_up_apart() {
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
+    world.run(1.0);
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->mode() == Mode::sealed; }), "the guest joined");
+    world.run(1.0);
+    // In the stage group the INTENT goes to the relay, which stamps it for everyone.
+    b.session->send_intent(w::IntentKind::give_up, 0);
+    world.run(0.3);
+    check(world.hub.give_up_intents == 1 && b.engine.intents == 0, "in the group the relay gets the wish");
+    world.hub.welcome_wid[2] = 7;
+    world.hub.wid_forgotten.insert(2);
+    world.hub.drop(2);
+    world.run(1.0);
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return b.session->connected() && b.session->mode() == Mode::solo; }), "back, it plays apart");
+    world.run(0.5);
+    check(b.engine.present_ == 0b11 && b.session->own_slot() == 1, "the host's figure still stands there");
+    b.engine.dead = 0b10;
+    b.engine.test_busy = 30; // (no step for a membership change now: the wish waits for one, as a stamped one does)
+    const auto splits = world.hub.splits;
+    b.session->send_intent(w::IntentKind::give_up, 0);
+    world.run(0.2);
+    check(b.engine.intents == 0, "not in the middle of a scene");
+    check(world.run_until(3, [&] { return b.engine.intents == 1; }), "the engine takes the wish");
+    world.run(1.0);
+    check(b.engine.present_ == 0b10 && b.session->present() == 0b10 && b.session->mode() == Mode::solo && b.engine.player(1) == 2, "it is alone: the game over runs");
+    check(world.hub.give_up_intents == 1 && world.hub.splits == splits, "nothing of it goes to the relay");
+    // What it earns from here on still counts for the visit.
+    const auto counter = dw4::engine::story::additive_counters()[0];
+    b.engine.story.counters[counter] += 3;
+    world.hub.story_frames.clear();
+    world.run(2.0);
+    check(std::any_of(world.hub.story_frames.begin(), world.hub.story_frames.end(),
+                      [&](const w::Story& s) {
+                          return std::any_of(s.delta.counters.begin(), s.delta.counters.end(), [&](const auto& g) { return g.counter == counter && g.growth == 3; });
+                      }),
+          "its counters go on in the visit's line");
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -6503,6 +6562,8 @@ int main(int argc, char** argv) {
         std::cout << "the rules of the own load after a join that ended\n";
         for (const bool catching_up : {true, false}) own_load_rules(catching_up);
         own_load_rules_inside();
+        std::cout << "giving up while playing apart\n";
+        give_up_apart();
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();

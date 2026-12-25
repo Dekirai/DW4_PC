@@ -4267,6 +4267,11 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   you at the next one." (since 0.3.2; before, it read its own name). The
   host's owner key stays, so progress still counts. Going back into the old
   stage group without a stage change is not built.
+  The others' figures stay in its engine until the next stage. A member that
+  falls there gives up in its own engine (since 0.3.2): the server has it in no
+  stage group, stamps no INTENT for it, and nobody can come to help; before,
+  holding START did nothing and the player could not go on. A fork of such an
+  engine is told to nobody.
   Since 0.3.0: the server has such a member in slot 0 of a group of its own,
   while its engine goes on in the slot it had. So the slot map of the next
   BARRIER_OK is read for the engine's own slot (before, a guest played its
