@@ -7,12 +7,14 @@
 // confirmation that ends an offline game, the ready room the host starts,
 // the room state, kick, close, and the answers that end a login (401) or
 // close the gate (426).
+#include "online/character.hpp"
 #include "online/json.hpp"
 #include "online/lobby.hpp"
 #include "online/lobby_api.hpp"
 #include "online/token_store.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -22,6 +24,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using namespace dw4::game::online;
@@ -134,6 +137,19 @@ void api_calls() {
     check(c && c->exists && c->level == 31 && c->name == "KIM" && c->digimon == "Agumon" && c->play_seconds == 36000 && c->revision == 4,
           "character summary");
     check(unlocked_difficulty(*c) == 1, "a Normal clear unlocks Hard");
+    // (As the server answers: the summary with the record's model name, the extra form beside it, its level at byte 12.)
+    const auto own = [&](const std::string& model, bool unlocked, int active) {
+        std::vector<std::uint8_t> extra(100, 0);
+        extra[7] = std::uint8_t(active);
+        extra[14] = 1;
+        extra[15] = 4; // (level 260)
+        return parse_character(answer(200, R"({"revision":4,"record":"AA==","summary":{"digimon":")" + model + R"(","playerName":"KIM","level":31,"clears":1},)" +
+                                               R"("kuzuhamonUnlocked":)" + (unlocked ? "true" : "false") + R"(,"extraForm":")" + base64_encode(extra) + R"("})"));
+    };
+    const auto veemon = own("p_vmon", true, 0), kuzuhamon = own("p_agumon", true, 1), locked = own("p_agumon", false, 1);
+    check(veemon && veemon->digimon == "Veemon" && veemon->level == 31, "a form's name, not its model's");
+    check(kuzuhamon && kuzuhamon->digimon == "Kuzuhamon Maid Mode" && kuzuhamon->level == 260, "the extra form in play: its own name and level");
+    check(locked && locked->digimon == "Agumon" && locked->level == 31, "not without the grant");
     auto hard = *c;
     hard.clears = 3;
     check(unlocked_difficulty(hard) == 2, "a Hard clear unlocks Very Hard");
@@ -245,7 +261,7 @@ struct Harness {
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","email":"","role":"player","status":"active","mustChangePassword":false})");
         if (r.path == "/online-character") {
             if (!character) return problem(404, "no_online_character", "There is no online character yet.");
-            return answer(200, R"({"revision":2,"summary":{"playerName":"KIM","digimon":"Veemon","level":12,"clears":)" + std::to_string(clears) +
+            return answer(200, R"({"revision":2,"summary":{"playerName":"KIM","digimon":"p_vmon","level":12,"clears":)" + std::to_string(clears) +
                                    R"(},"playSeconds":3600})");
         }
         if (r.path == "/auth/logout" || r.path == "/auth/password") return answer(204);

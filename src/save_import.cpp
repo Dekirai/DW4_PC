@@ -293,7 +293,7 @@ std::string form_label(std::string_view model) {
         {"p_beelzeb", "Beelzemon"},       {"p_alpha", "Alphamon"},
         {"p_impdrafm", "Imperialdramon FM"}, {"p_impdrapm", "Imperialdramon PM"},
         {"p_metalgaru", "MetalGarurumon"}, {"p_dukecrim", "Gallantmon CM"},
-        {"p_susanoo", "Susanoomon"},
+        {"p_susanoo", "Susanoomon"},      {"p_angelr", "Cl-Angemon"},
     };
     for (const auto& name : kNames)
         if (name.model == model) return std::string(name.label);

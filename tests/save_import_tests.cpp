@@ -300,6 +300,9 @@ void summaries() {
           "describe: " + save::describe_box((*boxes)[0]));
     check(save::describe_box((*boxes)[1]) == "(empty)", "describe empty");
     check(save::form_label("p_impdrapm") == "Imperialdramon PM" && save::form_label("p_unknown") == "p_unknown", "form labels");
+    for (const char* model : {"p_agumon", "p_vmon", "p_girumon", "p_dorumon", "p_weregaru", "p_hekabut", "p_wargrey", "p_angelr", "p_beelzeb", "p_alpha",
+                              "p_bwargrey", "p_impdrafm", "p_impdrapm", "p_metalgaru", "p_dukecrim", "p_susanoo"})
+        check(save::form_label(model) != model, std::string("a name for ") + model);
     // The entry's card time 0x324C22A2 = 2026-09-27 18:53:22 (save_data_tests).
     check(save::save_time_text(gci) == "2026-09-27 18:53", "save time " + save::save_time_text(gci));
     auto timeless = gci;

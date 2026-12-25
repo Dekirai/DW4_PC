@@ -219,9 +219,7 @@ std::string OnlineLobby::play_label() const {
     const std::string box = " (Box " + std::to_string(config_.box) + ")";
     if (!character_) return "Play" + box;
     if (!character_->exists) return "Play: new character" + box;
-    std::string form = character_->digimon;
-    if (form.rfind("p_", 0) == 0) form = form.substr(2);
-    if (!form.empty() && form[0] >= 'a' && form[0] <= 'z') form[0] = char(form[0] - 'a' + 'A');
+    const std::string& form = character_->digimon;
     return "Play: " + (form.empty() ? std::string("your character") : form) + " Lv " + std::to_string(character_->level) + box;
 }
 

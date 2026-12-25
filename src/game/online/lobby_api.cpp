@@ -1,7 +1,11 @@
 #include "lobby_api.hpp"
 
+#include "character.hpp"
 #include "json.hpp"
 #include "machine_words.hpp"
+
+#include "dw4/engine/extra_forms.hpp"
+#include "dw4/save_import.hpp"
 
 #include <algorithm>
 #include <set>
@@ -204,9 +208,18 @@ std::optional<CharacterInfo> parse_character(const HttpResponse& response) {
     c.play_seconds = (*v)["playSeconds"].i64().value_or(0);
     const auto& s = (*v)["summary"];
     c.name = text_of(s["playerName"]);
-    c.digimon = text_of(s["digimon"]);
+    // (The summary has the record's model name, p_vmon; a player reads the form's.)
+    c.digimon = save::form_label(text_of(s["digimon"]));
     c.level = int_of(s["level"]);
     c.clears = int_of(s["clears"]);
+    // (It describes the original record. Whoever plays the extra form is that one, at its own level: DW4F's byte 7, and its bytes 12
+    // to 15, big endian; character.cpp.)
+    if (flag_of((*v)["kuzuhamonUnlocked"]))
+        if (const auto extra = base64_decode(text_of((*v)["extraForm"])); extra && extra->size() >= 16 && (*extra)[7] == 1) {
+            const auto at = [&](std::size_t i) { return std::uint32_t((*extra)[i]); };
+            c.digimon = engine::extra_forms::name;
+            c.level = int(at(12) << 24 | at(13) << 16 | at(14) << 8 | at(15));
+        }
     return c;
 }
 
