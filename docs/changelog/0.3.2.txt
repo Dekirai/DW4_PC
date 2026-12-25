@@ -29,6 +29,8 @@ can be switched off (Settings in F1, General and Display in the controller menu)
 * A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
   0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
 * The online menu shows your Digimon by its name, and for Kuzuhamon Maid Mode her own name and level.
+* Kuzuhamon Maid Mode counts for achievements: as one of eight forms, one of four forms at level 100, and with her
+  level and weapon skills. The two achievements for all sixteen forms do not need her.
 * A game built without the Kuzuhamon Maid Mode model no longer turns you away online: she then looks like Agumon.
 * Progress that had not reached the server when Kuzuhamon Maid Mode was unlocked or locked for you is no longer set
   aside. Only a save that plays her stays behind while she is locked.

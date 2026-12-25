@@ -311,7 +311,8 @@ settings.ini):
   at the Appraisal Keeper, for a weapon upgrade and for what a loot box held.
   *Weapon* (the default) shows the weapon alone,
   *In hand* shows your Digimon with it (a weapon its form cannot hold still
-  appears alone), *Off* shows no panel. On a Core, a Board, a chip or an empty
+  appears alone, and so do the weapons of Kuzuhamon Maid Mode), *Off* shows no
+  panel. On a Core, a Board, a chip or an empty
   socket the panel is empty, and on an unidentified weapon too: what it is you
   see once it is appraised. It is only this PC's picture and changes nothing in
   the game, online either (`[hud] weapon_preview`: `alone`, `held`, `off`).
@@ -1097,6 +1098,11 @@ your online account (see [Online play](#online-play)).
 - **Equipment.** Signature weapons, coloured weapons, weapon fusion and loot
   boxes. "Own" means the Device Folder and the bank together, at the same
   time.
+- **Kuzuhamon Maid Mode** (from 0.3.2) counts like every other form where a
+  number of forms, a level or a skill in any form is asked: *Halfway Evolved*,
+  *Strong Foundation*, the level and the weapon skill entries. The two that ask
+  for all sixteen forms (*Complete Evolution*, *Form Master*) mean the sixteen
+  of the original game: she stands in for none of them and is not needed.
 - **Full Circle** asks for all 13 bosses (the nine of the dungeons and
   Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
   returning to the title. Those of the quest dungeons do not count. The game
@@ -1251,6 +1257,11 @@ The home screen then has:
   lobby, on your own story**: NPCs, shops, quest boards and the Digi-Lab
   behave as in single player. The character is saved on the server when the
   save room writes, at every stage change and when you go offline.
+- **Kuzuhamon Maid Mode**, a form of the online game beside the 16 of the
+  original: once your account has finished the story on Normal online, you find
+  her at the Digi-Lab from your next *Play* on. She has a level, EXP, weapon
+  skills and boosts of her own, fights with Agumon's weapons and is there online
+  only: not in offline games, on LAN or in an imported save.
 - **Settings**: the visibility of the instances you start (*Public*,
   *Friends*, *Private*), camera and light mode and the randomizer
   of the instances you host (item drops are not shuffled online for now). Your

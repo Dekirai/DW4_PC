@@ -11,6 +11,7 @@
 // state's replay, in test runs and while the campaign bot plays; a run with
 // the randomizer (item drops, enemy or loading zone shuffle) unlocks into a
 // category of its own.
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/port_events.hpp"
 
 #include <array>
@@ -105,8 +106,11 @@ struct AchievementPlayer {
     int bits{}, bank_bits{};
     int devices{};              // DEVICEFOLDER entries
     int best_rank{}, best_value{}; // the best device rank / value it holds
-    std::array<bool, 16> forms{};  // BASE_ISUSE
-    std::array<int, 16> form_levels{};
+    // BASE_ISUSE, and behind the sixteen the extra form: it counts wherever a
+    // number of forms, a level or a skill in any form is asked, but it neither
+    // replaces one of the sixteen (form_all, form_master) nor is it needed.
+    std::array<bool, engine::extra_forms::count> forms{};
+    std::array<int, engine::extra_forms::count> form_levels{};
     int techniques{};           // WAZALIST entries of the current form
     // Weapons of the folder and the bank together.
     std::uint16_t signatures{}; // bit n: record kSignatureFirst + n
