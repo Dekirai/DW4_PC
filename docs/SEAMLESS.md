@@ -4273,7 +4273,12 @@ the stage and not to the admin: they stay when the admin leaves as a guest.
   (before, a host in slot 1 to 3 counted as defeated, 19.6.5). A join or a
   co-arrival that was still running ends in the member's own load of the stage,
   in slot 0; a resync ends in the member's own slot, after the ticks its state
-  brought.
+  brought. Since 0.3.2 that own load plays by the rules of the group: the
+  event's rates and the level sync's order, which the answer to a join does not
+  name, as the engine had them from the group's state (before, it had neither).
+  Between two stages of the instance the order is there from the start. A join
+  from the lobby that ends before the group's state came still plays without
+  both until the next stage: nothing told the client what they are.
 - **The instance is gone** (another `wid`, or none): 19.6.10.
 - **A host** who comes back in time is the host again; the members see "\<host>
   is back." A late one finds the instance gone and goes home on its own story.

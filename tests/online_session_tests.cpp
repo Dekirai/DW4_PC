@@ -5611,6 +5611,101 @@ void unresumed_in_a_load() {
     check(a.session->wid() == 7 && a.session->host() == 1 && a.engine.player(0) == 1 && a.engine.undecided_loads == 0, "in its instance, its own character");
 }
 
+// A join the relay does not resume ends in the member's own load of the stage. A JOIN names neither the event's rates nor the level
+// sync's order, so that load has none; but the member stays in the host's instance until its next barrier, and the engine it gives back
+// holds the group's. (Before, a guest far above the host's level played such a stage at its full strength, and without the event.)
+void own_load_rules(bool catching_up) {
+    const dw4::engine::BonusRates rates{.exp = 200, .bits = 150, .color = {25, 5}, .party = 50, .flags = 5};
+    const dw4::engine::GuestLevel level{33, 30, 0, 1};
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    world.hub.kuzuhamon_members = {2};
+    world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        if (ok.decision == w::Decision::join) {
+            ok.equip_any = std::uint8_t(1u << ok.own_slot);
+            return;
+        }
+        ok.bonus = rates;
+        ok.guest_level = level;
+    };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
+    check(a.engine.bonus_ == rates && a.engine.guest_level_ == level, "with the event's rates and the order of its group");
+    world.run(4.0);
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.engine.slow_replay = catching_up;
+    if (!catching_up) world.hub.hold_joins = true;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(run_passes(world, 20, [&] { return b.session->mode() == (catching_up ? Mode::catching_up : Mode::observing); }), "the guest joins");
+    world.hub.welcome_wid[2] = 7;
+    world.hub.wid_forgotten.insert(2);
+    world.hub.drop(2);
+    world.run(0.5);
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return b.session->mode() == Mode::solo && b.session->wid() == 7; }) && b.engine.stage() == "stag0101" &&
+              b.engine.player(0) == 2,
+          "it plays its own load of the stage");
+    world.run(0.5);
+    const auto& has = b.engine.guest_level_;
+    const std::string text = " (level cap " + std::to_string(has.cap) + ", exempt slot " + std::to_string(has.host) + ", EXP rate " +
+                             std::to_string(b.engine.bonus_.exp) + ")";
+    check(has.cap == 33 && has.grade == 30 && has.flags == 1 && has.host == dw4::engine::GuestLevel::no_slot, "with the group's order, which exempts no guest" + text);
+    check(b.engine.bonus_ == rates, "and the group's rates" + text);
+    check(b.engine.equip_any() == 1 && b.engine.kuzuhamon() == 1, "and its own grants in slot 0");
+}
+
+// The same between two stages of the instance: the JOIN of the next stage group names no order, and until its state comes the engine has
+// only the own load. The order is the instance's, so that load takes the one it had. (The rates are a stage's: they come with the state.)
+void own_load_rules_inside() {
+    const dw4::engine::GuestLevel level{33, 30, 0, 1};
+    World world;
+    world.hub.co_arrival_hold = 0.3;
+    world.hub.suggested_delay = 6;
+    world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
+        ok.owner = member;
+        if (ok.decision == w::Decision::dissolve) return;
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.box = 1;
+        if (ok.decision == w::Decision::join) return;
+        ok.guest_level = level;
+        if (member != 1) ok.guest_level.host = dw4::engine::GuestLevel::no_slot;
+    };
+    const auto in = [](const fake::Client& c, const char* stage) { return c.engine.stage() == stage && c.session->mode() == Mode::solo; };
+    auto& a = world.add("kim", 1);
+    a.engine.who[0] = 1;
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 60}, {"stag0101", 30}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return in(a, "stag0102"); }), "the host in the second stage");
+    world.run(1.0);
+    auto& b = world.add("lee", 2);
+    b.engine.who[0] = 2;
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return in(b, "stag0101"); }) && b.engine.guest_level_.cap == 33, "the guest in the first, under the order");
+    world.run(0.5);
+    world.hub.state_delay = 60;
+    script_exit(b, "stag0102");
+    check(world.run_until(10, [&] { return b.session->mode() == Mode::waiting_state; }), "it waits for the host's state");
+    const auto cap = [&] { return " (level cap " + std::to_string(b.engine.guest_level_.cap) + ")"; };
+    check(b.engine.guest_level_.cap == 33 && b.engine.guest_level_.host == dw4::engine::GuestLevel::no_slot, "its own load has the order" + cap());
+    world.hub.welcome_wid[2] = 7;
+    world.hub.wid_forgotten.insert(2);
+    world.hub.drop(2);
+    world.run(0.5);
+    world.hub.state_delay = 0;
+    b.session->attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    check(world.run_until(5, [&] { return in(b, "stag0102"); }), "not resumed, it plays that load");
+    check(b.engine.guest_level_.cap == 33 && b.engine.player(0) == 2, "still under the order" + cap());
+}
+
 // The link goes while a member stands at a gate (a barrier), in every order: its BARRIER still on the way, failing in the very
 // send, there but not decided, decided with the answer on its way, or the member walked to the gate without a link. Online the
 // engine loads in the step after NEXTSTAGE (fast loading, no held field of the module reload), so a step over an undecided stage
@@ -6401,6 +6496,9 @@ int main(int argc, char** argv) {
         for (const bool offline : {false, true}) state_after_a_resume(offline);
         std::cout << "a load the relay does not resume\n";
         unresumed_in_a_load();
+        std::cout << "the rules of the own load after a join that ended\n";
+        for (const bool catching_up : {true, false}) own_load_rules(catching_up);
+        own_load_rules_inside();
         std::cout << "a link lost at a gate\n";
         gate_reconnects();
         lobby_gate_reconnect();

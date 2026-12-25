@@ -284,6 +284,7 @@ PresenceFacts GameEngineLink::presence(int slot) const {
 }
 
 engine::GuestLevel GameEngineLink::guest_level() const { return e().online().guest_level; }
+engine::BonusRates GameEngineLink::bonus_rates() const { return e().online().bonus; }
 
 LevelFacts GameEngineLink::level_facts(int slot) const {
     const auto* sys = e().get<engine::GameSystem>();

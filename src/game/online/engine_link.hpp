@@ -122,6 +122,8 @@ public:
     // without an answer and a member who goes on alone keep it), and how a
     // slot plays now. The defaults: an engine without it (test fakes).
     virtual engine::GuestLevel guest_level() const { return {}; }
+    // The event's rates as the engine has them (an own load after a join that ended with its connection takes them over, 19.15).
+    virtual engine::BonusRates bonus_rates() const { return {}; }
     virtual LevelFacts level_facts(int slot) const {
         (void)slot;
         return {};

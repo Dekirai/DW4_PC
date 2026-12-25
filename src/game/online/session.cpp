@@ -1266,7 +1266,14 @@ bool Session::end_join_unresumed() {
         // (While waiting for the state too: after a refused checkpoint the
         // engine there is the target's load, not the own.)
         staff_results(true); // (before the engine is replaced: a fresh one has none)
-        if (!engine_.restore(fallback_, nullptr, std::uint8_t(own_kuzuhamon_))) {
+        // The rules of the group it does not join now: a JOIN names neither
+        // the event's rates nor the level sync's order, so the own load was
+        // made without. The member stays in the host's instance until its
+        // next barrier, and the engine given back holds them, from the
+        // target's state on (before that they are the own load's).
+        const VisitRules rules{std::uint8_t((decision_->equip_any >> decision_->own_slot) & 1), engine_.bonus_rates(),
+                               level_alone(engine_.guest_level(), host_), std::uint8_t(own_kuzuhamon_)};
+        if (!engine_.restore(fallback_, &rules)) {
             mode_ = Mode::closed;
             close_reason_ = "The stage could not be restored.";
             return false;
@@ -2526,7 +2533,10 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
             solo.co_arrivals.clear();
             solo.equip_any = std::uint8_t((ok.equip_any >> ok.own_slot) & 1);
             solo.kuzuhamon = std::uint8_t((ok.kuzuhamon >> ok.own_slot) & 1);
-            solo.guest_level = level_alone(ok.guest_level, ok.host); // (a JOIN has none: the target's state and log bring it)
+            // (A JOIN has none: the target's state and log bring it. Between two stages of one instance the order is the same one, so
+            // the own load keeps it: it is what the member plays when the join ends with its connection, end_join_unresumed.)
+            const bool inside = wid_ != 0 && ok.wid == wid_ && ok.guest_level.none();
+            solo.guest_level = level_alone(inside ? engine_.guest_level() : ok.guest_level, ok.host);
             solo.own_slot = 0;
             solo.mode = w::Mode::solo;
             // A staff transfer first left via HOME. The fallback snapshot

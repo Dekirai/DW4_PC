@@ -267,6 +267,7 @@ public:
     // (Engine::wanted_level_cap); the real engine waits for a safe step.
     int own_level = 3;
     dw4::engine::GuestLevel guest_level() const override { return guest_level_; }
+    dw4::engine::BonusRates bonus_rates() const override { return bonus_; }
     LevelFacts level_facts(int slot) const override {
         const auto& order = guest_level_;
         const bool capped = !order.none() && slot != order.host && (own_level > order.cap || (order.flags & dw4::engine::GuestLevel::gear_for_all));
