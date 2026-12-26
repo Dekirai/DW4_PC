@@ -311,6 +311,7 @@ $packageStage = $build; $zipName = 'g.zip'; $apkName = 'g.apk'; $zipPath = Join-
 $zipFiles = @('DW4_PC.exe'); $dataHash = 'd'; $ApplicationId = 'a'; $minSdk = '33'; $targetSdk = '35'; $compileSdk = '35'; $apkAbis = @('arm64-v8a')
 $ExpectedPermissions = @('p'); $schemes = @('v3'); $apkCert = 'c'; $apkCertSubject = 's'; $DetFingerprints = 'f'; $DetAudio = 'g'
 $detResults = [ordered]@{ x = 'y' }; $updateResult = $null; $comparison = $null
+$runLink = 'https://github.com/Dekirai/DW4_PC/actions/runs/42'
 $vsVersion = $ndkVersion = $cmakeVersion = $buildToolsVersion = $javaVersion = $gradleVersion = $agpVersion = '1'
 $releaseBase = Join-Path $repoRoot 'dist\release'; $outDir = Join-Path $releaseBase '0.9.1'; [void](New-Item -ItemType Directory $staging)
 Set-StrictMode -Version Latest
@@ -342,6 +343,9 @@ $i = $text.IndexOf('    $zipSha = Get-Sha256 $zipPath'); . ([scriptblock]::Creat
         self.assertIn(zip_sha, notes)
         self.assertNotIn('server', notes.lower())
         self.assertEqual(self.model in notes, from_github)
+        # What the player guide tells players to look for ("Is my download the real one?"): the text's last line.
+        last = 'Built by GitHub from commit %s: https://github.com/Dekirai/DW4_PC/actions/runs/42' % self.head
+        self.assertEqual(notes.rstrip().splitlines()[-1] == last, from_github, notes)
 
     def test_every_check_has_a_name(self):
         # What the online server's release command and docs/RELEASE.md rely on.

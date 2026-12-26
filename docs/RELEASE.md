@@ -187,11 +187,16 @@ goes out as a file of its own, `kuzuhamon.dw4form`:
 3. The run names three files: the signed APK, `kuzuhamon.dw4form` and
    `SHA256SUMS.txt`. Upload them into the draft. The zip, its `.sha256` and the
    unsigned APK are there already and stay as they are. The text is
-   `CHANGELOG_<release>.txt`. Then publish as in section 2 step 4. The updaters
-   read the published release only.
+   `CHANGELOG_<release>.txt`, to its last line: *Built by GitHub from commit ...*
+   with the run's link is what the player guide sends players to. Then publish as in
+   section 2 step 4. The updaters read the published release only.
 
-A run that failed, or a det gate that failed: delete the draft and the tag, mend
-the commit, tag again. Players have seen nothing.
+A run that failed, or a det gate that failed: delete the draft, the run (*Actions* >
+the run > *Delete workflow run*) and the tag, mend the commit, tag again. The draft
+is hidden, but the run's files are not: until the run is deleted, anybody logged in to
+GitHub can download them for 14 days. Such a copy has a valid record of origin and the
+release's number, so the updater never replaces it by the mended release. So delete the
+run at once; if it had finished some time ago, take the next release number instead.
 
 A trial without a release: *Actions* > *Release* > *Run workflow* on a branch. It
 builds and tests; the two files stay with the run for 14 days. GitHub shows that
