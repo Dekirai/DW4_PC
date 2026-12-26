@@ -51,6 +51,9 @@ controller menu).
 * The slower attacks from Sand Labyrinth and Ancient Ruins end when you leave the area. Until now they stayed
   until you restarted the game. The values of a Resist spell end with the area too.
 * The status icons of enemies no longer stay in the air when a wave of enemies leaves, and your own icons show again.
+* The switches that players hold down together, in front of a gate or a dungeon door: when a player leaves, online or
+  on LAN, their switch now turns on by itself, so the others can open the way. Until now it stayed shut. At the gates a
+  notice says when the switches have no power yet, why, and how many players have to stand on them at the same time.
 * Crowned enemies show their crown again, as in the original: a small crown beside them, in the colour of their rank.
 * Mummymon climbs out of the ground when it appears. Before, you saw only its hands and feet, and then the body
   popped up.

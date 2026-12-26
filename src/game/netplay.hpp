@@ -74,6 +74,10 @@ public:
     void submit_local(std::uint64_t frame, const PadSample& sample);
     bool ready(std::uint64_t frame) const;
     std::array<PadSample, 4> take(std::uint64_t frame);
+    // The slots that still play in that step (a bit each), once somebody has
+    // left; none while everybody who started does. The same on every machine
+    // that stays, until the host leaves.
+    std::optional<std::uint8_t> playing_after_leave(std::uint64_t frame) const;
     // Network I/O; call every loop and while waiting.
     void poll();
     // State checks every few steps; a mismatch is reported once.

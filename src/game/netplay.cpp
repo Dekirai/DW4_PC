@@ -735,6 +735,16 @@ std::array<PadSample, 4> NetSession::take(std::uint64_t frame) {
     return pads;
 }
 
+std::optional<std::uint8_t> NetSession::playing_after_leave(std::uint64_t frame) const {
+    std::uint8_t joined = 0, playing = 0;
+    for (std::size_t slot = 0; slot < 4; ++slot) {
+        if (!joined_[slot]) continue;
+        joined |= std::uint8_t(1u << slot);
+        if (!left_from_[slot] || frame < left_from_[slot]) playing |= std::uint8_t(1u << slot);
+    }
+    return playing != joined ? std::optional(playing) : std::nullopt;
+}
+
 void NetSession::report_fingerprint(std::uint64_t frame, std::uint64_t value) {
     if (role_ == Role::host) {
         fingerprints_[frame] = value;

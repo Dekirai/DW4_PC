@@ -2076,8 +2076,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   only the Digimon World 4 save travels, never other files of a card folder.
   When the session ends each owner gets its save back with what was saved.
   Players 3 and 4 play without a save of their own.
-- Save states are off; a guest that leaves plays on released, a host that
-  leaves ends the session for the others (they play on alone).
+- Save states are off; a guest that leaves plays on released (floor switches
+  that count the players no longer wait for them), a host that leaves ends the
+  session for the others (they play on alone).
 - The Android version (released with 0.2.3) computes the game
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
@@ -2177,6 +2178,28 @@ needs OpenGL 3.3: install the current driver for your graphics card.
 **A controller does nothing.** F1 > *Controls* lists the controllers the game
 sees and says what is wrong. The steps for each controller are in
 [Controllers and button pictures](#controllers-and-button-pictures).
+
+**You have three IDs and cannot get into the Dread Note.** On every difficulty
+the Shogun ID, the MRδ04 ID and the Diaboro ID alone do not open the way: show
+them to Gekomon. He stands in the Mangrove Forest (Venom Jungle), in the upper
+left of the map before the exit to the Venom Swamp, and lets you through after
+the talk. The game reminds you with a notice when you get the third ID and when
+you arrive in the lobby, in Gekogeko Land or in the forest. The Dread Note lies
+behind the Venom Swamp. Its gate opens when both waves of enemies are defeated
+and as many of the switches there as there are players are on at the same time.
+Online, a talk in a friend's world counts for your friend's story: in your own
+world, talk to him yourself.
+
+**The switches in front of a gate do nothing.** At the Dread Note's gate they
+have no power until both waves of enemies there are defeated to the last one.
+If nobody is left to fight and they stay dark, look back along the way up: an
+enemy you ran away from waits there, and you only see it when you come near.
+The enemies you ran past count too: while many of them are still there, the
+last wave cannot come. Then all four light up: the red ones wait, as many as
+there are players, the green ones are on already. Stand on every red switch at
+the same time, one player for each; alone there is only one. When a player
+leaves in the middle of it, online or on LAN, the game turns their switch on by
+itself, also at the dungeon doors with such switches.
 
 **Online: "does not answer", "maintenance", "Update required", "cannot play
 online".** See [Requirements and messages](#requirements-and-messages).

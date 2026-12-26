@@ -638,6 +638,18 @@ void Engine::membership_changed(const OnlineRules& before) {
         online_.player_cameras = online_.present;
     }
     online_rules_changed(before);
+    // (After a LEAVE and on either side of a fork; a barrier starts a stage,
+    // whose script counts anew.)
+    if (count < std::popcount(unsigned(before.present)) && lua_ && stage_active_) detail::release_floor_switches(*this, *lua_, count);
+}
+
+void Engine::lan_players_left(std::uint8_t playing) {
+    const auto* sys = get<GameSystem>();
+    if (online_.enabled || !sys || !lua_ || !membership_safe()) return;
+    int count = 0;
+    for (int s = 0; s < 4; ++s) count += (playing & bit(s)) && sys->players[std::size_t(s)].joined ? 1 : 0;
+    const detail::MxcsrGuard mxcsr;
+    detail::release_floor_switches(*this, *lua_, count);
 }
 
 PlayerCarry Engine::carry_player(int slot) const {
