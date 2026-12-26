@@ -176,6 +176,7 @@ private:
     bool restored_ = false; // the engine came from a restore since its construction: the snapshot's cheats stay (M1)
     std::optional<int> forced_difficulty_;
     std::optional<engine::RoomStory> room_story_;
+    std::optional<engine::DungeonState> own_dungeon_; // a guest's own last dungeon, until it is home again (SEAMLESS.md 3.7)
     bool replay_ = false;
     int own_slot_ = 0;
     std::uint64_t replay_samples_ = 0;

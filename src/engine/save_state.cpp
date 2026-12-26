@@ -262,6 +262,12 @@ void serialize(StateArchive& a, PersonalSession& v) {
     a.io(v.gate_stage_no);
     a.io(v.flags);
 }
+void serialize(StateArchive& a, DungeonState& v) {
+    a.io(v.number);
+    a.io(v.flags);
+    a.io(v.gate_stage_name);
+    a.io(v.gate_stage_no);
+}
 
 namespace {
 // 46 (0.2.8, protocol 56): relay equipment permissions, D-pad weapon cycling and solo START pause.
@@ -498,6 +504,7 @@ std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
         a.io(b.story->revision);
     }
     a.io(b.story_mode);
+    a.io(b.own_dungeon);
     a.io(b.dropped.flags);
     a.io(b.dropped.folder);
     a.io(b.dropped.counters);
@@ -537,6 +544,7 @@ BarrierResult decode_barrier(std::span<const std::uint8_t> bytes) {
     }
     a.io(b.story_mode);
     if (std::uint8_t(b.story_mode) > std::uint8_t(StoryMode::replace)) throw std::runtime_error("barrier holds an unknown story mode");
+    a.io(b.own_dungeon);
     a.io(b.dropped.flags);
     a.io(b.dropped.folder);
     a.io(b.dropped.counters);

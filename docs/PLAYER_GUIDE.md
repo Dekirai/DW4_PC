@@ -1511,7 +1511,8 @@ and everybody's field progress counts for the host's story. A guest above the
 host's level fights at about the host's level (the next section). Going home (the
 gate disc, an exit into the lobby, the game over, *Leave instance*) gives you
 your own story back ("Back on your own story."); the EXP, items and Bits you
-earned stay yours.
+earned stay yours. Your last dungeon is as you left it, too: a boss your host
+has beaten still waits in yours, and chests opened there are closed here.
 
 **Playing with a stronger friend.** A guest above the host's level plus 10%
 plays at that level until they go home or the host catches up. With a host of

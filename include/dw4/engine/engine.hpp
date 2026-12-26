@@ -610,6 +610,8 @@ public:
     // The personal session values of a slot (online: the slot's own; the
     // only present member, or offline: the engine-wide values).
     PersonalSession personal_session(int slot) const;
+    // The dungeon this engine's world was in last (3.7).
+    DungeonState dungeon_state() const;
     // A slot's player data for a join, a co-arrival or keeping aside.
     PlayerCarry carry_player(int slot) const;
     // Before a step (at the JOIN's tick, when joinable()): the member enters
@@ -1550,6 +1552,12 @@ private:
     std::array<std::optional<PersonalSession>, 4> personal_;
     // The engine-wide personal values become these (DISSOLVE, a NEW of one).
     void take_personal(const PersonalSession& own);
+    // COUNTER 2 and the dungeon flags become these.
+    void take_dungeon(std::int32_t number, const std::map<std::int32_t, std::uint8_t>& flags);
+    // A guest at home again: its own last dungeon (3.7).
+    void take_own_dungeon(const DungeonState& own);
+    // The engine's dungeon is that of the board quest in play.
+    bool on_quest_dungeon() const;
     // The personal values at a NEW (3.7), once its members stand.
     void settle_personal();
     // The pads of the barrier tick, which every transition step takes (6.7).

@@ -284,7 +284,7 @@ compares the file with the engine's tables (`session_value_tables()`,
 | --- | --- | --- |
 | context (12) | flags 376-381 (the board quest in play) and 384-389 (that quest's own step: its boss, gate or trade) | one number (`Engine::session_context_hash`): 0 without a quest, else twice the quest's number (1-6) plus 1 once its step is done; sent with HEADING, BARRIER, STATE and PLAN; members play together only with equal numbers |
 | personal (67) | GATESTAGE and its point (read only by `stagML11_m1__start.lua` and `mate02.lua`, set by the gate disc and the quest boards); the 63 flags only hub stages write and no joinable stage reads (lobby talks, shops, the quest boards' 572-575, the lobby's derived 900-937 and others); 63, 64 and 508, which a joinable stage reads too | kept aside in the member's carry at a join, written back into its engine at DISSOLVE and when it goes on alone: a gate disc return never leads to a stranger's stage, a lobby talk never comes back from another member's lobby |
-| instance (296) | every other temporary flag (the dungeon flags 100-299, lever and gate flags, 409, 424 and 571, which follow the quest), COUNTER 0 and 2-6 and flag folder 11 (the quest's item) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them; nothing merges them |
+| instance (296) | every other temporary flag (the dungeon flags 100-299, lever and gate flags, 409, 424 and 571, which follow the quest), COUNTER 0 and 2-6 and flag folder 11 (the quest's item) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them; nothing merges them. COUNTER 2 and the dungeon flags also belong to a world: see *The dungeon of a world* |
 
 **The census.** It takes the temporary values (the flags `gameStart.lua`
 clears minus the story set it restores, the never-merged 0, 508, 611 and
@@ -349,6 +349,28 @@ The values of the instance class travel with the engine line. That is an
 inherent result of seamless play: a member who pulled the lever in stag0301
 (flag 56) and then joins a friend's group in stag0302 adopts that group's
 state.
+
+**The dungeon of a world (0.3.2).** COUNTER 2 and the flags 100-299 are more
+than levers: with flag 119 on, the Humid Cave has no boss, and with it no key
+item, until a first floor clears the flags, which it only does when COUNTER 2
+names another dungeon. Taken home from a host who has beaten the cave they
+would close the guest's own story, and a guest's own would do the same to the
+host. So they stay with their world, like the story:
+
+- A guest's arrival in somebody else's instance (the NEW with a *replace*,
+  19.30.4, also the own load a JOIN keeps as its fallback) sets the own state
+  aside in the client (`GameEngineLink`, `DungeonState`) and starts without
+  one. A JOIN or co-arrival then takes the group's, as before.
+- The DISSOLVE home gives the own state back, exactly as it was left
+  (`BarrierResult::own_dungeon`). A step from one host straight to the next
+  keeps the first one set aside.
+- A gate disc used in a host's dungeon leads the lobby's return mat to a later
+  floor, and no later floor clears flags. If the own last dungeon is another
+  one, that dungeon starts anew: COUNTER 2 names it, without flags. The same
+  holds for a guest whose first stage in an instance is a later floor.
+- A board quest comes home with its member, and so does its dungeon (COUNTER 2
+  is 900 plus the number of the quest in play): the game over of quests 2 and 6
+  asks COUNTER 2 whether it ends the quest.
 
 ## 4. Cameras and simulation
 
@@ -3796,11 +3818,12 @@ The load step then does, in this order:
 1. what every DISSOLVE does: the others despawned, the own player to slot 0
    alone, all personal values, the view slot, the fallback (7.3); boxes opened
    in the field stay personal;
-2. the **story subset replaced**, not merged: every story flag of
+2. a guest's own last dungeon back in place of the host's (3.7);
+3. the **story subset replaced**, not merged: every story flag of
    `include/dw4/engine/online_story.hpp` (phase one-hot, the persistent flags
    with 503, the difficulty copies), the folder's K0-K10 and COUNTER 1 and 7
    take the own confirmed story's values;
-3. the modes and cheats of the global state become the member's own again
+4. the modes and cheats of the global state become the member's own again
    (19.8.7), as far as the stage load at the parked barrier has not already
    needed them: those are set back at the park, before the module reload.
 
@@ -3932,6 +3955,9 @@ the host's count. When the engine reads them:
   friend or a party member in it that a quest keeps apart, greyed: "Plays apart
   (quest)", with "Quest: \<name>" in place of the story label (", further on" or
   ", not as far" when both are on the same quest). A stranger's is not listed.
+  With nobody at the arrival's stage the host's own stage group counts as well as
+  the context the instance began with: two at the same step meet although the
+  host's instance began before it.
   Where no gate form opens the loading screen says it: "\<name> is on a quest;
   you play this stage on your own.", or for a member on a quest "You are on a
   quest, and \<name> is not at the same point of it; you play this stage on your
@@ -4813,6 +4839,8 @@ round:
 - in the load step, at the top of `apply_barrier`, before the 503 rule and
   before `begin_stage_load` takes the snapshot: the story subset replaced with
   the host's;
+- the own last dungeon set aside, and the host's world entered without one
+  (3.7);
 - the session context stays the group's, the personal values stay the member's
   own, as at any NEW.
 

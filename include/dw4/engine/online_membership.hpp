@@ -47,7 +47,8 @@ struct PlayerCarry {
 //                  as joined players before any stage script runs; own_slot
 //                  is this machine's slot afterwards (the split identity);
 //   dissolve     - every other slot is despawned, the own player moves to
-//                  slot 0 and its personal session values are written back;
+//                  slot 0 and its personal session values are written back,
+//                  and so is its own dungeon when it was a guest (3.7);
 //   join / co_arrive - the engine goes on into its load step unchanged (the
 //                  client keeps that load snapshot's bytes as its fallback
 //                  and then catches up on the target's snapshot and log).
@@ -65,6 +66,8 @@ struct BarrierResult {
     // host's): the story subset becomes `story` (story::replace), before the
     // 503 rule and the snapshot. `dropped` is not used with replace.
     StoryMode story_mode = StoryMode::merge;
+    // DISSOLVE from somebody else's world: the member's own last dungeon (3.7).
+    std::optional<DungeonState> own_dungeon;
     OnlineRules rules;
 };
 
