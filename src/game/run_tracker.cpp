@@ -206,7 +206,10 @@ std::optional<RunResult> RunTracker::observe(const RunStep& step, std::span<cons
     if (dungeon.empty()) return out;
 
     const bool fresh = arrived && outside && step.clean && !step.state_loaded && first_floor(*area);
-    if (run_ && (run_->dungeon != dungeon || (arrived && outside && (fresh || step.late || run_->story != step.story)))) run_.reset();
+    // (Along into somebody else's dungeon that runs already is a new run too, also from an earlier floor of the own one.)
+    if (run_ && (run_->dungeon != dungeon || (arrived && outside && (fresh || step.late || run_->story != step.story)) ||
+                 (arrived && step.late && run_->story != step.story)))
+        run_.reset();
     if (!run_ && !over_) {
         begin(step, dungeon, fresh);
         roster(step, true, false);
@@ -214,7 +217,7 @@ std::optional<RunResult> RunTracker::observe(const RunStep& step, std::span<cons
         roster(step, false, !arrived && step.tick != before + 1);
     }
     if (run_) {
-        run_->story = step.story;
+        if (step.story) run_->story = step.story;
         run_->steps += !arrived && step.tick > before ? std::int64_t(step.tick - before) : 1;
         for (const auto& event : events) {
             if (event.kind == Kind::damage_dealt) {

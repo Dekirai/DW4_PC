@@ -74,8 +74,9 @@ RunStep run_step(const engine::Engine& engine, const AchievementStep& step, cons
     out.difficulty = step.difficulty;
     out.state_loaded = state_loaded;
     if (session) {
+        // (Once the server has answered at the way out, the session names the next stage's owner while this one still stands.)
         const auto [member, box] = session->visit_owner();
-        out.story = std::uint64_t(member) << 8 | box;
+        if (session->mode() != online::Mode::transition) out.story = std::uint64_t(member) << 8 | box;
         out.late = session->joined_tick().has_value();
     }
     // (The rest only where a run can be: the town and the field need none of it.)

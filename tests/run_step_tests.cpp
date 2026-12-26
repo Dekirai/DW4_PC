@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -274,6 +275,40 @@ void last_step_counts() {
     check(seen > 0 && own == 0, "an observer's steps are nobody's here (" + std::to_string(own) + " of " + std::to_string(seen) + ")");
 }
 
+// A guest's way from an own stage into a running one: a visit has one story
+// from its first step to its last (the server's answer names the next one's
+// while the old stage still stands), and the joined one is late from the first.
+void story_of_a_visit() {
+    World world;
+    world.hub.co_arrival_hold = 0.2;
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        const bool joins = member == 1 || ok.decision == w::Decision::join;
+        ok.wid = joins ? 7 : 8;
+        ok.host = ok.owner = joins ? 1 : member;
+    };
+    auto& a = world.add("kim", 1);
+    check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == on::Mode::solo; }), "Kim plays alone");
+    auto& b = world.add("lee", 2);
+    Machine lee;
+    lee.join(1, u"Lee", true);
+    std::map<std::uint64_t, std::set<std::uint64_t>> stories;
+    std::map<std::uint64_t, bool> late;
+    b.stepped = [&](fake::Client& c) {
+        if (!c.session->own_step()) return;
+        lee.step.stage_serial = c.session->visits();
+        const auto step = lee.see(c.session.get());
+        late.try_emplace(step.visit, step.late);
+        if (step.story) stories[step.visit].insert(step.story);
+    };
+    check(world.run_until(40, [&] { return b.session->mode() == on::Mode::sealed && b.engine.stage() == a.engine.stage(); }), "Lee joined");
+    world.run(0.3);
+    const auto joined = b.session->visits();
+    for (const auto& [visit, owners] : stories) check(owners.size() == 1, "visit " + std::to_string(visit) + " of " + std::to_string(joined) + " has one story");
+    const auto owner = [&](std::uint64_t visit) { return stories.contains(visit) ? *stories.at(visit).begin() >> 8 : 0; };
+    check(late.at(joined) && owner(joined) == 1 && owner(joined - 1) == 2,
+          "late from the first own step, in the host's story; the stage before was the own story's");
+}
+
 // A resync brings another engine into the same visit and replays it without
 // events: the run goes on with its whole time, and the others get a dash.
 void resync_in_a_run() {
@@ -330,6 +365,7 @@ int main() {
         flags();
         members_online();
         last_step_counts();
+        story_of_a_visit();
         resync_in_a_run();
         std::cout << "run_step: " << checks << " checks passed\n";
         return 0;

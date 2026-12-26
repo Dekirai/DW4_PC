@@ -1123,7 +1123,9 @@ the engine (`observe_counts` in `game_main.cpp`).
 - **The results** (`src/game/run_tracker.*`, facts by `run_step.*`): a run
   goes from the first floor of a dungeon to the last blow on its boss, a tower
   together with the final behind it, and stands still in the lobby and in the
-  field. The own row always counts; another member's only if they were in every
+  field. Going along into a dungeon somebody else has begun starts a run "since
+  you joined", also from an earlier floor of the own one. The own row always
+  counts; another member's only if they were in every
   step of the run on this machine (`RunRow::counted`). The time says "from the
   start" only when the first floor began with a fresh dungeon (none of the
   flags 100-299 set). The first side quest's time is the clock on its screen.

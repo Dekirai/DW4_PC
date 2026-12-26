@@ -13,8 +13,9 @@
 // boss_defeated, or with quest_done (quests 3 and 6); quests 2 and 5 never
 // end. A way through the town or the field interrupts it, as it does the
 // original's own visit (the opened doors stay open): its time stands still
-// there. Another dungeon, the title or a loaded save state end it without a
-// result. Numbers belong to a member, not to a slot.
+// there. Another dungeon, the title, a loaded save state or the way along into
+// a dungeon somebody else has begun end it without a result. Numbers belong to
+// a member, not to a slot.
 //
 // The own row is always right: what this machine's players do, it simulates.
 // (A catch-up runs without events, but only over ticks the own player did
@@ -105,7 +106,7 @@ struct RunStep {
     bool live{};           // gameplay: no load, a picture, not a menu stage
     int difficulty{};
     std::array<RunMember, 4> members{};
-    std::uint64_t story{}; // whose story the stage belongs to (online: its owner's key; offline 0)
+    std::uint64_t story{}; // whose story the stage belongs to (online: its owner's key, 0 while the session goes on to the next; offline 0)
     bool late{};           // online: this machine came after the visit's first tick
     bool clean{};          // the visit's flags 100..299 are as its first floor's start script leaves them
     std::int64_t quest_seconds = -1; // the first side quest's own clock (COUNTER 0), -1: none

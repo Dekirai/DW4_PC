@@ -527,6 +527,27 @@ void whose_row() {
             check(!result.rows[0].own && result.rows[0].name == "Kim" && !result.rows[0].counted && result.rows[0].damage == 0, what + "the host's is a dash");
         }
     }
+    { // The own dungeon's first floor, then along into a friend's dungeon that runs already: their run, seen since the join.
+        Game game;
+        game.step.story = 11;
+        game.step.members[0] = member(2, "Lee", true);
+        game.enter("dng101b1");
+        game.play(98);
+        game.one({hit(0, 700, 700)});
+        game.step.story = 12;
+        game.step.late = true;
+        game.step.members[0] = member(0, "SaveK");
+        game.step.members[1] = member(2, "Lee", true);
+        game.enter("dng101b2", false);
+        game.play(4);
+        game.step.members[0] = member(1, "Kim");
+        game.play(4);
+        game.one({hit(0, 300, 300), hit(1, 40, 40, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("along");
+        check(result.start == RunStart::since_joined && result.milliseconds == time_of(10), "the time counts from the join, and the panel says so");
+        check(result.rows.size() == 2 && result.rows[1].own && result.rows[1].counted && result.rows[1].damage == 40, "the own row from the join on");
+        check(result.rows[0].name == "Kim" && result.rows[0].counted && result.rows[0].damage == 300, "the host's too: nothing of it was missed");
+    }
     { // The server started again and gives its ids anew: this player's is the one the other had.
         Game game;
         game.step.members = {member(2, "Kim", true), member(1, "Lee"), {}, {}};
