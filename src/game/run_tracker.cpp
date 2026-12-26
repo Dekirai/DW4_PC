@@ -78,18 +78,24 @@ void RunTracker::begin(const RunStep& step, std::string_view dungeon, bool fresh
 void RunTracker::roster(const RunStep& step, bool first, bool missed) {
     auto& totals = run_->totals;
     // Who comes back is known by the id, who has none yet by the slot, and
-    // the own player also under a new id (the server started again).
+    // the own player also under a new id (the server started again). The own
+    // player is never somebody else: a guest's slot from before the join is
+    // the host's now, and ids given anew are others' old ones.
+    const auto held = [&](const Total& total) {
+        return total.id != 0 && std::any_of(step.members.begin(), step.members.end(), [&](const RunMember& other) {
+                   return other.present && other.own == total.own && other.id == total.id;
+               });
+    };
     const auto known = [&](const RunMember& member, int slot) -> Total* {
         for (auto& total : totals)
-            if (member.id != 0 ? total.id == member.id : total.there && total.slot == slot) return &total;
+            if (total.own == member.own && (member.id != 0 ? total.id == member.id : total.there && total.slot == slot && !held(total)))
+                return &total;
         if (member.id == 0) return nullptr;
         for (auto& total : totals)
-            if (total.id == 0 && total.there && total.slot == slot) return &total;
+            if (total.own == member.own && total.id == 0 && total.there && total.slot == slot) return &total;
         if (!member.own || std::count_if(totals.begin(), totals.end(), [](const Total& total) { return total.own; }) != 1) return nullptr;
         for (auto& total : totals)
-            if (total.own && std::none_of(step.members.begin(), step.members.end(),
-                                          [&](const RunMember& other) { return other.present && other.id == total.id; }))
-                return &total;
+            if (total.own && !held(total)) return &total;
         return nullptr;
     };
     std::array<std::size_t, 4> now{};

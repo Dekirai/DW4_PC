@@ -185,6 +185,20 @@ void members_online() {
     check(seen.members[0].id == 1 && seen.members[0].name == "kim" && seen.members[0].own && seen.members[0].here, "the own account's name");
     check(seen.members[1].present && seen.members[1].here && !seen.members[1].own && seen.members[1].id == 0 && seen.members[1].name == "SaveL",
           "a member nobody named yet");
+    // The instance's list of before the arrival still has Lee on another floor: not a third player.
+    w::InstanceInfo before;
+    before.wid = 7;
+    before.host = 1;
+    before.area = "death_valley";
+    before.members = {{1, "dng101b1", 5, std::uint8_t(w::InstanceMember::connected | w::InstanceMember::same_group), 0},
+                      {2, "dng101b2", 5, w::InstanceMember::connected}};
+    before.taken = 2;
+    before.role = w::Role::host;
+    world.hub.send(1, w::Type::instance_info, w::encode(before), world.now);
+    world.run(0.3);
+    seen = kim.see(a.session.get());
+    check(a.session->instance() && a.session->instance()->members.size() == 2 && seen.members[1].present && seen.members[1].id == 0, "still without a name");
+    check(!seen.members[2].present && !seen.members[3].present, "a member who has just arrived is one player, not two");
     info(1, "dng101b2");
     info(2, "dng101b2");
     for (const std::uint32_t to : {1u, 2u}) world.hub.send(to, w::Type::member_info, w::encode(w::MemberInfo{3, "sam", 5, w::MemberInfo::own_instance}), world.now);

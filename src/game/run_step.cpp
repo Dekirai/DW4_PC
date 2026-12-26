@@ -50,7 +50,8 @@ void online_members(RunStep& out, const online::Session& session, const AreaInfo
         // (Those of the own stage group stand in the engine's slots, or are about to.)
         if (row.member == session.member_id() || (row.flags & online::wire::InstanceMember::same_group) || stages_dungeon(row.stage) != area.dungeon)
             continue;
-        const auto taken = [&](const RunMember& member) { return member.present && member.id == row.member; };
+        // (A slot without a name may be this very member's, whose arrival here the instance's list does not know yet.)
+        const auto taken = [&](const RunMember& member) { return member.present && (member.id == row.member || member.id == 0); };
         const auto free = [](const RunMember& member) { return !member.present; };
         if (std::any_of(out.members.begin(), out.members.end(), taken)) continue;
         auto place = std::find_if(out.members.begin(), out.members.end(), free);

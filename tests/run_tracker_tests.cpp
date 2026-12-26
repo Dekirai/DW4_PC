@@ -504,6 +504,44 @@ void whose_row() {
         const auto result = game.take("couch");
         check(result.rows.size() == 2 && result.rows[1].counted && result.rows[1].damage == 12 && result.rows[1].own && result.members == 2, "a couch player");
     }
+    { // Alone on the first floor, then a guest in a group's dungeon: the host has the slot this player had, and its name comes some steps later.
+        for (const int nameless : {0, 5}) {
+            Game game;
+            game.step.members[0] = member(2, "Lee", true);
+            game.enter("dng101b1");
+            game.one({hit(0, 10, 10)});
+            game.step.late = true;
+            game.step.members[0] = nameless ? member(0, "SaveK") : member(1, "Kim");
+            game.step.members[1] = member(2, "Lee", true);
+            game.enter("dng101b2", false);
+            game.play(nameless);
+            game.one({hit(0, 300, 300), hit(1, 7, 7)});
+            game.step.members[0] = member(1, "Kim");
+            game.play(5);
+            game.one({hit(1, 40, 40, "e_blosso", true), boss("blosso")});
+            const auto result = game.take("a guest");
+            const std::string what = "the host named after " + std::to_string(nameless) + " steps: ";
+            check(result.rows.size() == 2 && result.members == 2, what + "two rows");
+            check(result.rows[1].own && result.rows[1].name == "Lee" && result.rows[1].counted && result.rows[1].damage == 57 && result.rows[1].defeated == 1,
+                  what + "the own row is right");
+            check(!result.rows[0].own && result.rows[0].name == "Kim" && !result.rows[0].counted && result.rows[0].damage == 0, what + "the host's is a dash");
+        }
+    }
+    { // The server started again and gives its ids anew: this player's is the one the other had.
+        Game game;
+        game.step.members = {member(2, "Kim", true), member(1, "Lee"), {}, {}};
+        game.enter("dng101b1");
+        game.one({hit(0, 10, 10), hit(1, 300, 300)});
+        game.step.members = {member(1, "Kim", true), {}, {}, {}};
+        game.one({hit(0, 7, 7)});
+        game.step.members[1] = member(2, "Lee");
+        game.one({hit(1, 5, 5)});
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        const auto result = game.take("ids given anew");
+        check(result.rows.size() == 2 && result.rows[0].own && result.rows[0].name == "Kim" && result.rows[0].counted && result.rows[0].damage == 22,
+              "the own row never takes another's numbers");
+        check(!result.rows[1].own && result.rows[1].name == "Lee" && !result.rows[1].counted, "nor the other way round");
+    }
     { // The own old visit, then a friend's dungeon of the same name: another story, another run.
         Game game;
         game.step.story = 11;
