@@ -94,6 +94,11 @@ struct PortEvent {
         // port_enemy names, none that /spawn made; nothing for poison, which
         // has no owner. The results after a boss (src/game/run_tracker.hpp).
         damage_dealt,
+        // slot has the additional form for the first time (offline and LAN: its
+        // own story has finished Normal): at the load of a save without her
+        // progress, or at the stage load after the end of the story. value: its
+        // UNIQUE as int32. The host's notice (src/game/form_notice.hpp).
+        extra_form_unlocked,
     };
     Kind kind{};
     std::int32_t slot = -1;

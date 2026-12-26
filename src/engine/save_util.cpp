@@ -220,6 +220,7 @@ void SaveUtilManager::finish(Engine& engine, UtilRam& ram) {
         const auto sum = save::checksum(copy);
         for (int i = 0; i < 4; ++i) copy[std::size_t(i)] = std::uint8_t(sum >> (24 - 8 * i));
         for (const auto offset : save::kCopyOffsets) std::copy(copy.begin(), copy.end(), file.begin() + std::ptrdiff_t(offset));
+        if (!engine.online().enabled) save::settle_forms(file); // the header's copy of the additional form's blocks
         return write_gci(engine, slot, file);
     };
     switch (request.kind()) {
@@ -229,7 +230,10 @@ void SaveUtilManager::finish(Engine& engine, UtilRam& ram) {
         break;
     case CardRequest::kReadMedia:
         if (result == CardRequest::kDone) {
-            const auto gci = read_gci(engine, slot);
+            auto gci = read_gci(engine, slot);
+            // (In memory only; the next write brings it to the file.)
+            if (gci && gci->size() >= save::kGciEntrySize + save::kFileSize && !engine.online().enabled)
+                save::settle_forms(std::span(*gci).subspan(save::kGciEntrySize, save::kFileSize));
             const auto offset = gci ? valid_copy(*gci, ram.version) : std::nullopt;
             if (!offset) result = CardRequest::kBadData;
             else if (d.data) {

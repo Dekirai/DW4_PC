@@ -498,7 +498,8 @@ std::string ExtraFormView::missing_model(const Engine& engine) {
 void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, ShadowFrame& shadow) {
     auto* sys = engine.get<GameSystem>();
     auto* models = engine.get<ModelCtrlManager>();
-    if (!sys || !models || !loaded() || !engine.extra_forms_enabled()) return;
+    // (Offline a save window may show her while nobody in the game is her.)
+    if (!sys || !models || !loaded() || (engine.online().enabled && !engine.extra_forms_enabled())) return;
     panel_portrait(nullptr, portrait_, items); // the selected box in the save or load window
     for (int slot = 0; slot < 4; ++slot) {
         auto& p = players_[std::size_t(slot)];

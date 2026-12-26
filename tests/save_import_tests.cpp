@@ -2,6 +2,7 @@
 // synthetic files of every container, built here from the format
 // descriptions (save_import.hpp), never from real saves.
 #include "dw4/card_store.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/save_import.hpp"
 
 #include <algorithm>
@@ -368,10 +369,11 @@ void merging() {
 
     auto extended = sample_boxes();
     extended[2].extra = save::ExtraForm{true, 7, 5555};
+    extended[2].flags[dw4::engine::extra_forms::normal_finished_flag] = 1;
     auto moved = save::merge_import(&target, make_gci(extended), one, 7, error);
     const auto preview = moved ? save::summarize_save(*moved) : std::nullopt;
     const auto imported = moved ? records_of(*moved) : std::nullopt;
-    check(preview && (*preview)[1].forms == 3 && save::describe_box((*preview)[1]).find("Kuzuhamon Maid Mode") != std::string::npos &&
+    check(preview && (*preview)[1].forms == 3 && (*preview)[1].extra && !(*preview)[0].extra && save::describe_box((*preview)[1]).find("Kuzuhamon Maid Mode") != std::string::npos &&
               imported && (*imported)[1].extra == extended[2].extra,
           "Import previews the extra form and moves its progress to the chosen box");
 

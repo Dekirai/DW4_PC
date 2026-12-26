@@ -77,9 +77,8 @@ void offline_form() {
     constexpr int form = extra_forms::kuzuhamon;
     const auto normal = sys.make_record(engine, 1);
     check(!normal.extra, "an ordinary character has no extension");
-    engine.set_extra_forms_enabled(true);
-    check(!sys.make_record(engine, 1).extra, "installing the pack does not change legacy boxes");
-    p.base_isuse[form] = 1; // previously granted private test character
+    p.base_flags[extra_forms::normal_finished_flag] = 1; // its own story has finished Normal
+    p.base_isuse[form] = 1;
     sys.load_species(engine, 1, form);
     p.stats.level = 12;
     p.stats.exp = GameSystem::level_start_exp(12) + 35;
@@ -98,7 +97,7 @@ void offline_form() {
     room.io.done = true;
     check(room.read(engine, 1, 0, 3) == 1, "read the save room's box buffers");
     const auto& saved = room.players[1].card->records[3];
-    check(saved.extra == current.extra, "the menu keeps the complete extension");
+    check(saved.extra == current.extra && saved.original == current.original, "the menu keeps the complete extension");
     p = GameSystem::PlayerSlot{};
     p.joined = true;
     sys.apply_record(engine, 1, saved, false);
@@ -132,18 +131,18 @@ void offline_form() {
     check(decode_carry(encode_carry(carry)).slot.base_level[form] == 12, "an extended carry preserves dormant progression");
     stage.online.enabled = true;
     check(refused([&] { (void)encode_snapshot(stage); }), "online snapshots refuse an offline extension");
-    engine.set_extra_forms_enabled(false);
-    check(refused([&] { engine.restore(loaded); }), "the snapshot requires the matching pack");
-    sys.apply_record(engine, 1, normal, false);
-    sys.apply_record(engine, 1, saved, false);
-    check(p.stats.species == -1 && !p.base_isuse.contains(form) && p.base_level[form] == 1,
-          "a disabled pack cannot replace the original character");
+    auto unfinished = saved;
+    unfinished.flags[extra_forms::normal_finished_flag] = 0;
+    sys.apply_record(engine, 1, unfinished, false);
+    check(p.stats.species == -1 && !p.base_isuse.contains(form) && p.base_level[form] == 1 && p.stats.level == 8,
+          "without a finished story of its own the character stays its original form");
     room.records[1] = normal;
     room.players[1].detail2 = 0;
-    check(room.write(engine, 1, 0, 3, 3) == 2, "cannot overwrite the locked box without the pack");
-    check(room.write(engine, 1, 0, 1, 3) == 0, "other boxes remain writable");
-    const auto other = dw4::save::decode_box(std::span(room.io.buffer).subspan(3 * dw4::save::kRecordStride));
-    check(other && other->extra == saved.extra && room.io.buffer[4500] == 0xfe, "a neighboring save keeps the locked box and padding");
+    check(room.write(engine, 1, 0, 1, 3) == 0, "another box");
+    const auto box = [&] { return dw4::save::decode_offline_box(std::span(room.io.buffer).subspan(3 * dw4::save::kRecordStride)); };
+    check(box() && box()->extra == saved.extra && room.io.buffer[4500] == 0xfe, "a neighboring save keeps the box and padding");
+    room.players[1].detail2 = 0;
+    check(room.write(engine, 1, 0, 3, 3) == 0 && box() && !box()->extra, "and an ordinary character can be saved over it");
 }
 
 void with_a_cap() {

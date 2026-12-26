@@ -55,24 +55,21 @@ std::filesystem::path program_relative(const std::filesystem::path& path, const 
 // Imports `source` into the store's slot: the slot's save is backed up first
 // (save::backup_folder), then replaced by save::merge_import. `message`
 // tells what happened (also on failure).
-// A box with progress of the extra form (extra_forms.hpp) stays out unless
-// this build plays it offline (`extra_forms`): its save would be locked here,
-// and with it the whole slot for a LAN game. The other boxes can be chosen.
+// A box of the online character with progress of the additional form
+// (extra_forms.hpp) stays out while its own story has not finished Normal.
+// The other boxes can be chosen.
 struct ImportOutcome {
     bool ok{};
     std::string message;
     std::optional<std::filesystem::path> backup;
 };
-ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves,
-                          bool extra_forms);
+ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves);
 // The current card time (seconds since 2000 on the PC's local clock).
 std::uint32_t card_time_now();
 
 // Online sessions: the files a machine shares - the DW4 save of its slot A
 // only, never other files of the card.
 std::vector<CardFile> session_card(const save::CardStore& store);
-// A slot A with offline-only forms cannot be shared or written back.
-bool has_offline_forms(const std::vector<CardFile>& files);
 // The session copy of a card (a GCI folder): only the DW4 save is written.
 void write_session_card(const std::filesystem::path& folder, const std::vector<CardFile>& files);
 // After the session: the session copy's DW4 save goes back to the owner's

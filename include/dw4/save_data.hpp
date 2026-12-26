@@ -27,14 +27,24 @@ constexpr std::size_t kRecordsPerCopy = 4; // the four save boxes (80363A64)
 constexpr std::uint32_t kCopyVersion = 4;
 constexpr std::size_t kGciEntrySize = 64;
 
-// Optional offline progress for the additional form. Its presence means
-// the player has unlocked it. DIGIMONNAME still identifies the base actor.
+// Optional progress of the additional form. Its presence means the player
+// has unlocked it. DIGIMONNAME still identifies the base actor.
 struct ExtraForm {
     bool active{};
     std::int32_t level = 1, exp{};
     std::array<std::int32_t, 9> skill{};
     std::array<std::int32_t, 11> upcnt{};
     bool operator==(const ExtraForm&) const = default;
+};
+
+// What an offline box shows a program without the form while she is the one
+// in use: the character as one of its original forms (save_forms.cpp).
+struct OriginalForm {
+    std::string digimon;
+    std::int32_t level = 1, hp{}, max_hp{}, mp{}, max_mp{};
+    std::array<std::int32_t, 3> power_socket{};
+    std::uint64_t equipped{}; // bit n: devices[n] is equipped
+    bool operator==(const OriginalForm&) const = default;
 };
 
 // One character (the GAMERAM player fields the save writes).
@@ -68,6 +78,8 @@ struct Record {
     std::array<std::array<std::int32_t, 9>, 16> base_skill{};
     std::array<std::array<std::int32_t, 11>, 16> base_upcnt{};
     std::optional<ExtraForm> extra;
+    // Offline, while `extra` is the form in use: the fields above are hers.
+    std::optional<OriginalForm> original;
 };
 
 // Original record only, also used by the online character protocol.
@@ -79,9 +91,23 @@ Record decode(std::span<const std::uint8_t> bytes);
 // Reject an incomplete box or a recognized extension with invalid contents.
 std::array<std::uint8_t, kRecordStride> encode_box(const Record& record);
 std::optional<Record> decode_box(std::span<const std::uint8_t> bytes);
-// LAN sends the whole GCI. Check both raw copies, even the one the card
-// reader would skip, before allowing a file to leave this machine.
-bool has_offline_forms(std::span<const std::uint8_t> gci);
+
+// Offline boxes (save_forms.cpp, docs/SAVES.md). The record is always one the
+// original and older versions of the port can play; the additional form is a
+// block of its own behind it, and only a character whose own story has
+// finished Normal has one.
+bool normal_finished(const Record& record);
+// The record without the additional form: the original form of the same
+// character, never with her level or gear.
+Record without_extra(const Record& record);
+std::array<std::uint8_t, kRecordStride> encode_offline_box(const Record& record);
+std::optional<Record> decode_offline_box(std::span<const std::uint8_t> bytes);
+// Whether a box carries the offline block. Online refuses such a box.
+bool has_offline_block(std::span<const std::uint8_t> box);
+// Puts back the blocks an older version of the port left out of its boxes and
+// brings the copy of all four, which the unused end of the file's header
+// keeps for that, up to date. `file`: kFileSize bytes. True when it changed.
+bool settle_forms(std::span<std::uint8_t> file);
 
 // PLAYERNAME uses the full-width forms (U+FF01..U+FF5E for '!'..'~').
 std::u16string name_to_card(std::string_view ascii);
@@ -92,7 +118,8 @@ std::uint32_t checksum(std::span<const std::uint8_t> copy);
 // Offset of the first copy whose checksum, version and extensions are valid.
 std::optional<std::size_t> checked_copy(std::span<const std::uint8_t> file, std::uint32_t version = kCopyVersion);
 
-// The whole file from its 8 KB header and up to kRecordsPerCopy records.
+// The whole file of an offline save from its 8 KB header and up to
+// kRecordsPerCopy records.
 std::vector<std::uint8_t> write_file(std::span<const std::uint8_t> header, std::span<const Record> records);
 // The records of the first copy whose checksum and version hold.
 std::optional<std::vector<Record>> read_file(std::span<const std::uint8_t> file);

@@ -3,6 +3,7 @@
 // and the online session card that carries only the DW4 save.
 #include "../src/game/save_store.hpp"
 
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/save_data.hpp"
 
 #include <algorithm>
@@ -193,12 +194,12 @@ void imports(const fs::path& root) {
     source.container = "GCI";
     source.gci = make_gci("Import", 44);
     // No save yet: no backup, the whole file.
-    auto outcome = game::import_save(store, 0, source, {}, false);
+    auto outcome = game::import_save(store, 0, source, {});
     check(outcome.ok && !outcome.backup && level_of(store.read(0)) == 44, "import into an empty slot: " + outcome.message);
     // A save: backed up first.
     store.write(0, make_gci("Mine", 10), &error);
     const std::vector<save::BoxMove> moves{{0, 2}};
-    outcome = game::import_save(store, 0, source, moves, false);
+    outcome = game::import_save(store, 0, source, moves);
     check(outcome.ok && outcome.backup && fs::exists(*outcome.backup) && level_of(save::read_whole_file(*outcome.backup)) == 10,
           "the backup holds the old save: " + outcome.message);
     check(outcome.backup->parent_path() == root / "imp" / "backups", "backups in saves/backups");
@@ -207,14 +208,14 @@ void imports(const fs::path& root) {
     check(records && (*records)[0].level == 10 && (*records)[2].level == 44, "box 1 went into box 3, box 1 stayed");
     check(outcome.message.find("box 1 -> 3") != std::string::npos, "message: " + outcome.message);
     // Slot B: its file appears.
-    outcome = game::import_save(store, 1, source, {}, false);
+    outcome = game::import_save(store, 1, source, {});
     check(outcome.ok && store.slot_exists(1) && level_of(store.read(1)) == 44, "import into slot B");
     // A broken source changes nothing.
     auto broken = source;
     broken.gci[64 + 0x2000 + 30] ^= 1;
     broken.gci[64 + 0xC000 + 30] ^= 1;
     const auto before = store.read(0);
-    outcome = game::import_save(store, 0, broken, moves, false);
+    outcome = game::import_save(store, 0, broken, moves);
     check(!outcome.ok && store.read(0) == before, "a damaged source changes nothing");
 }
 
@@ -253,34 +254,70 @@ void session(const fs::path& root) {
           "the changed save goes back: " + note);
     check(game::write_back_session_card(single_store, root / "none").empty(), "no session save, nothing written");
 
-    check(!game::has_offline_forms(from_file), "a normal save can be shared");
-    auto offline = make_gci("Local", 15);
-    auto boxes = *save::read_file(std::span(offline).subspan(save::kGciEntrySize));
+}
+
+// The additional form (docs/SAVES.md): an offline box brings its block along
+// into another save; a box of the online character comes in only when its own
+// story has finished Normal.
+void extra_forms(const fs::path& root) {
+    const auto store = save::CardStore::single_file(root / "forms" / "savedata.dat", root / "forms" / "savedata_b.dat");
+    auto gci = make_gci("Local", 15);
+    const auto file = std::span(gci).subspan(save::kGciEntrySize, save::kFileSize);
+    auto boxes = *save::read_file(file);
     boxes[3] = boxes[0];
+    boxes[3].unique = 77;
+    boxes[3].flags[dw4::engine::extra_forms::normal_finished_flag] = 1;
     boxes[3].extra = save::ExtraForm{false, 7, 1000};
     const auto mixed = save::write_file({}, boxes);
-    std::copy(mixed.begin(), mixed.end(), offline.begin() + save::kGciEntrySize);
+    std::copy(mixed.begin(), mixed.end(), file.begin());
     save::ImportSource imported;
-    imported.gci = offline;
-    // A build that cannot play the extra form offline: the box stays out, the file's others can be taken.
-    for (const std::vector<save::BoxMove>& chosen : {std::vector<save::BoxMove>{}, std::vector<save::BoxMove>{{0, 1}, {3, 2}}, std::vector<save::BoxMove>{{3, 0}}}) {
-        const auto before = single_store.read(0);
-        const auto refused = game::import_save(single_store, 0, imported, chosen, false);
-        check(!refused.ok && !refused.backup && refused.message.starts_with("Nothing imported: box 4 holds Kuzuhamon Maid Mode") && single_store.read(0) == before,
-              "a box with the extra form is refused: " + refused.message);
+    imported.gci = gci;
+    const std::vector<save::BoxMove> chosen{{3, 1}};
+    check(game::import_save(store, 0, imported, chosen).ok, "a finished box is taken");
+    const auto extra_of = [&](int slot, std::size_t box) {
+        const auto now = *store.read(slot);
+        return (*save::read_file(std::span(now).subspan(save::kGciEntrySize)))[box].extra;
+    };
+    check(extra_of(0, 1) == boxes[3].extra && !extra_of(0, 0) && !extra_of(0, 3), "the block came along, into that box only");
+    check(game::import_save(store, 1, imported, {}).ok && extra_of(1, 3) == boxes[3].extra, "the whole save brings it as well");
+    // An older version rewrote the box: its file still has the copy in the header.
+    const auto tail = save::kCopyOffsets[0] + 8 + 3 * save::kRecordStride + save::kRecordSize;
+    for (const auto offset : save::kCopyOffsets) {
+        auto copy = file.subspan(offset, save::kCopySize);
+        std::fill_n(copy.begin() + std::ptrdiff_t(tail - save::kCopyOffsets[0]), save::kRecordStride - save::kRecordSize, std::uint8_t(0));
+        const auto sum = save::checksum(copy);
+        for (int i = 0; i < 4; ++i) copy[std::size_t(i)] = std::uint8_t(sum >> (24 - 8 * i));
     }
-    const std::vector<save::BoxMove> regular{{0, 1}};
-    check(game::import_save(single_store, 0, imported, regular, false).ok && !game::has_offline_forms(game::session_card(single_store)),
-          "another box of the same file is taken");
-    check(game::import_save(single_store, 1, imported, {}, true).ok && !game::has_offline_forms(game::session_card(single_store)),
-          "slot B is local and does not affect a LAN session");
-    check(game::import_save(single_store, 0, imported, {}, true).ok && game::has_offline_forms(game::session_card(single_store)),
-          "an imported extra form in any box of slot A blocks LAN even after changing back");
-    const auto local = single_store.read(0);
-    check(!game::write_back_session_card(single_store, root / "back" / "Card A").empty() && single_store.read(0) == local,
-          "LAN writeback cannot replace the local extended card");
-    offline[save::kGciEntrySize + save::kCopyOffsets[0] + 8 + 3 * save::kRecordStride + save::kRecordSize] = 0;
-    check(save::has_offline_forms(offline), "the second raw copy also travels in a LAN card");
+    imported.gci = gci;
+    const std::vector<save::BoxMove> again{{3, 2}};
+    check(game::import_save(store, 0, imported, again).ok && extra_of(0, 2) == boxes[3].extra, "the header's copy goes with the chosen box");
+    // The online character's own layout (a kept copy of its card).
+    for (const bool finished : {false, true}) {
+        boxes[3].flags[dw4::engine::extra_forms::normal_finished_flag] = finished ? 1 : 0;
+        const auto box = save::encode_box(boxes[3]);
+        for (const auto offset : save::kCopyOffsets) {
+            auto copy = file.subspan(offset, save::kCopySize);
+            std::copy(box.begin(), box.end(), copy.begin() + 8 + 3 * std::ptrdiff_t(save::kRecordStride));
+            const auto sum = save::checksum(copy);
+            for (int i = 0; i < 4; ++i) copy[std::size_t(i)] = std::uint8_t(sum >> (24 - 8 * i));
+        }
+        imported.gci = gci;
+        for (const std::vector<save::BoxMove>& moves : {std::vector<save::BoxMove>{}, std::vector<save::BoxMove>{{0, 1}, {3, 2}}, std::vector<save::BoxMove>{{3, 0}}}) {
+            const auto before = store.read(0);
+            const auto outcome = game::import_save(store, 0, imported, moves);
+            if (finished) check(outcome.ok, "an online box with a finished story comes in: " + outcome.message);
+            else
+                check(!outcome.ok && !outcome.backup && outcome.message.starts_with("Nothing imported: box 4 holds Kuzuhamon Maid Mode") &&
+                          store.read(0) == before, "an online box without one is refused before anything is written: " + outcome.message);
+        }
+        const std::vector<save::BoxMove> regular{{0, 1}};
+        check(game::import_save(store, 0, imported, regular).ok, "another box of the same file is taken");
+    }
+    check(extra_of(0, 0) == boxes[3].extra, "and keeps her progress");
+    // LAN shares and takes back a slot A that holds her.
+    check(game::session_card(store).size() == 1, "slot A is shared");
+    write_raw(root / "forms" / "session" / std::string(save::kSaveFileName), *store.read(1));
+    check(!game::write_back_session_card(store, root / "forms" / "session").empty() && extra_of(0, 3), "and goes back to its owner");
 }
 
 } // namespace
@@ -294,6 +331,7 @@ int main() {
         migration_trouble(root / "migration_trouble");
         imports(root / "imports");
         session(root / "session");
+        extra_forms(root / "forms");
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         std::error_code ignored;

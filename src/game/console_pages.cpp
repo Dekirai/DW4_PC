@@ -149,6 +149,7 @@ void saves_import(Builder& b) {
                           page.into[i] + 1, [&page, i](int k) { page.into[i] = k - 1; });
         r.desc = save::describe_box((*boxes)[i]);
     }
+    if (std::any_of(boxes->begin(), boxes->end(), [](const save::BoxSummary& box) { return box.extra; })) b.info(save::kExtraFormNote);
     b.section("Into");
     b.choice("import.slot", "Into the save of", {"Slot A", "Slot B"}, page.slot, [&page](int k) { page.slot = k; });
     const std::string slot = page.slot == 0 ? "slot A" : "slot B";

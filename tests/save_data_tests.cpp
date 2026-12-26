@@ -1,4 +1,5 @@
 #include "dw4/card_timing.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/save_data.hpp"
 
 #include <algorithm>
@@ -163,16 +164,25 @@ void extra_forms() {
     records[1].unique = 123;
     records[1].extra->active = false;
     records[1].level = records[1].base_level[0];
+    for (auto& record : records) record.flags[engine::extra_forms::normal_finished_flag] = 1;
     auto file = save::write_file({}, records);
     const auto back = save::read_file(file);
     check(back && !(*back)[0].extra && (*back)[1].extra == records[1].extra && !(*back)[2].extra &&
               (*back)[3].extra == active.extra && (*back)[3].base_level[0] == 4 && save::write_file({}, *back) == file,
           "Mixed card preserves separate active and inactive progress in all boxes");
-    for (const auto offset : save::kCopyOffsets) {
+    // The online character's layout is strict: a box this version does not know stays closed.
+    const auto online = save::encode_box(records[3]);
+    const auto put = [&](std::size_t offset, std::uint8_t version) {
         auto copy = std::span(file).subspan(offset, save::kCopySize);
-        copy[8 + 3 * save::kRecordStride + 3321] = 2; // unsupported version, even with a valid outer checksum
+        std::copy(online.begin(), online.end(), copy.begin() + std::ptrdiff_t(8 + 3 * save::kRecordStride));
+        copy[8 + 3 * save::kRecordStride + 3321] = version;
         const auto sum = save::checksum(copy);
         for (int i = 0; i < 4; ++i) copy[std::size_t(i)] = std::uint8_t(sum >> (24 - i * 8));
+    };
+    for (const auto offset : save::kCopyOffsets) put(offset, 1);
+    check(save::read_file(file).has_value(), "The online character's layout reads");
+    for (const auto offset : save::kCopyOffsets) {
+        put(offset, 2); // unsupported version, even with a valid outer checksum
         if (offset == save::kCopyOffsets[0])
             check(save::checked_copy(file) == save::kCopyOffsets[1], "Malformed extension falls back to the second copy");
         else check(!save::read_file(file), "Two malformed copies are refused");

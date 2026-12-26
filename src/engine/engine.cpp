@@ -814,6 +814,7 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // cheats are in place by now).
     loader_fast_ = cheats_.fast_loading;
     if (loader_fast_ && std::getenv("DW4_TRACE_LOADER")) log("loader: fast loading");
+    if (!restoring) grant_story_forms();
     // What survives into this stage, for save states.
     StageSnapshot snapshot;
     snapshot.stage = next;
@@ -866,8 +867,8 @@ void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzu
             (snapshot.system && !playable_forms::admissible(*static_cast<const GameSystem*>(snapshot.system.get()),
                                                            snapshot.online.kuzuhamon)))
             throw std::runtime_error("Unapproved extra Digimon in online snapshot.");
-    } else if (snapshot.extra_forms_enabled && (!extra_forms_enabled_ || online_.enabled)) {
-        throw std::runtime_error("This state requires the extra Digimon pack in an offline game.");
+    } else if (snapshot.extra_forms_enabled && online_.enabled) {
+        throw std::runtime_error("An offline state with the extra Digimon form cannot run online.");
     }
     // The load step's managers run here too (6.12: every entry into the
     // simulation under the MXCSR the engine expects; a no-op by default).
@@ -908,6 +909,7 @@ void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzu
         sys->registered_ = false;
     }
     if (online_.enabled) sync_online_forms();
+    else check_story_forms();
     if (auto* sound = get<SoundManager>()) sound->restore(*this, snapshot.sound);
     // The managers run on until the loader's state 0 clears beSystem +0x2C,
     // some fields after the change.

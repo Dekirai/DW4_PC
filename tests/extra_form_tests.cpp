@@ -44,18 +44,15 @@ void independent_slots() {
     p.upcnt[4] = 9;
     sys.store_species(0);
     sys.load_species(engine, 0, form);
-    check(p.stats.species == 0 && p.stats.level == 8 && !p.base_isuse.contains(form), "disabled by default");
-    engine.set_extra_forms_enabled(true);
-    sys.load_species(engine, 0, form);
-    check(p.stats.species == 0 && !playable_forms::reached(engine, 0, p, form) && !sys.make_record(engine, 0).extra,
-          "the pack alone cannot grant or activate a form");
+    check(p.stats.species == 0 && p.stats.level == 8 && !p.base_isuse.contains(form) && !playable_forms::reached(engine, 0, p, form) &&
+          !sys.make_record(engine, 0).extra, "nobody has her without a finished story");
     check(sys.cheat_form(0, form) == -1 && !p.base_isuse.contains(form), "regular unlocks exclude private forms");
     p.base_isuse[form] = 0;
     p.base_level[form] = 99;
     sys.load_species(engine, 0, form);
     check(p.stats.species == 0 && loot_level(p, true) == 8, "a zero grant and stray progress confer no access");
     p.base_level[form] = 1;
-    p.base_isuse[form] = 1; // previously granted private test character
+    p.base_isuse[form] = 1; // (granted offline: story_form_tests.cpp)
     OnlineRules rules;
     rules.enabled = true;
     engine.set_online(rules);
@@ -242,7 +239,6 @@ void growth_and_techniques(Engine& engine, GameSystem& sys) {
 void digi_lab(const std::filesystem::path& data) {
     auto game = std::make_unique<Engine>(data);
     auto& engine = *game;
-    engine.set_extra_forms_enabled(true);
     engine.set_card_setting(0, {CardSetting::Mode::none});
     engine.set_card_setting(1, {CardSetting::Mode::none});
     engine.cheats().fast_loading = true;
@@ -315,7 +311,8 @@ void digi_lab(const std::filesystem::path& data) {
           "all retail unlocks leave only two pages and no private grant");
     press(b::b, 90);
     check(cursor("i_messcr", 3) == 0, "leave the original form list");
-    p.base_isuse[form] = 1; // previously granted private test character
+    p.base_isuse[form] = 1;
+    engine.flags()[extra_forms::normal_finished_flag] = 1; // player 1's story
     const auto stats = sys.form_stats(engine, 0, form);
     check(stats == sys.form_stats(engine, 0, extra_forms::stat_source) && stats[1] > 0, "lab previews the mage's growth");
     check(sys.weapon_usable(engine, 0, form), "the starting weapon works at skill 1");
@@ -389,7 +386,6 @@ void digi_lab(const std::filesystem::path& data) {
     rules.enabled = true;
     rules.present = rules.kuzuhamon = 1;
     engine.set_online(rules);
-    engine.set_extra_forms_enabled(false);
     for (int n = 0; n < 600 && (!engine.state_safe() || !engine.membership_safe()); ++n) step();
     check(engine.state_safe(), "the online simulation reached a safe checkpoint");
     const auto tick = engine.save_tick_state();

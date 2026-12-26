@@ -1433,6 +1433,29 @@ bool GameSystem::folder_change_allowed(Engine& engine, int slot, std::span<const
     return true;
 }
 
+bool GameSystem::weapon_fits(Engine& engine, int slot, int species, int index) const {
+    const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    const auto* d = player.device(index);
+    auto* db = engine.get<DatabaseManager>();
+    if (!d || !db || species < 0 || species >= int(player.base_skill.size())) return false;
+    return WeaponNeed(*db, *d).fits(species, player.stats.species == species ? player.stats.skill : player.base_skill[std::size_t(species)]);
+}
+
+int GameSystem::strongest_weapon(Engine& engine, int slot, int species) const {
+    const auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    auto* db = engine.get<DatabaseManager>();
+    int best = -1, strongest = 0;
+    for (std::size_t i = 0; db && i < player.devices.size(); ++i) {
+        if (!weapon_fits(engine, slot, species, int(i))) continue;
+        const int power = db->number("weapon", player.devices[i].record, "TSUYOSA").value_or(0);
+        if (best < 0 || strongest < power) {
+            best = int(i);
+            strongest = power;
+        }
+    }
+    return best;
+}
+
 void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto* db = engine.get<DatabaseManager>();
@@ -1441,17 +1464,7 @@ void GameSystem::equip_strongest_weapon(Engine& engine, int slot) {
         if (d.type == 0) d.flag = false;
     std::fill(player.power_socket.begin(), player.power_socket.end(), -1);
     player.weapons = {};
-    const int species = player.stats.species;
-    int best = -1, strongest = 0;
-    for (std::size_t i = 0; i < player.devices.size(); ++i) {
-        const auto& d = player.devices[i];
-        if (!WeaponNeed(*db, d).fits(species, player.stats.skill)) continue;
-        const int power = db->number("weapon", d.record, "TSUYOSA").value_or(0);
-        if (best < 0 || strongest < power) {
-            best = int(i);
-            strongest = power;
-        }
-    }
+    const int best = strongest_weapon(engine, slot, player.stats.species);
     if (best < 0) return;
     if (!player.power_socket.empty()) player.power_socket[0] = best;
     player.weapons[0] = db->text("weapon", player.devices[std::size_t(best)].record, "MODEL");
