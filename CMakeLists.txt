@@ -461,7 +461,7 @@ if(BUILD_TESTING)
   add_test(NAME run_step COMMAND dw4_run_step_tests)
   # The hits' own port event and the lexicon's look at the picture in a real stage (game data).
   add_executable(dw4_enemy_counts_tests tests/enemy_counts_tests.cpp src/game/lexicon_sight.cpp src/game/lexicon_data.cpp src/game/map_markers.cpp
-    src/game/overhead_labels.cpp src/game/presence_data.cpp)
+    src/game/overhead_labels.cpp src/game/presence_data.cpp src/game/run_tracker.cpp)
   target_include_directories(dw4_enemy_counts_tests PRIVATE src/game)
   target_link_libraries(dw4_enemy_counts_tests PRIVATE dw4_engine)
   add_test(NAME enemy_counts COMMAND dw4_enemy_counts_tests "${DW4_TEST_DATA}")

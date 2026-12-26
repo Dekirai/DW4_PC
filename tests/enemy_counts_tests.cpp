@@ -6,6 +6,7 @@
 #include "lexicon_data.hpp"
 #include "lexicon_sight.hpp"
 #include "map_markers.hpp"
+#include "run_tracker.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -169,7 +171,8 @@ void hits(const std::filesystem::path& data) {
     check(enemy.hp < 400 && world.hits().empty(), "a monster of /spawn gives no event");
 }
 
-// The form beside the original's sixteen fights with an original actor's scripts: its hits and its defeats count as anybody's.
+// The form beside the original's sixteen fights with an original actor's scripts: its hits and its defeats count as anybody's,
+// also in the results after a boss, which know the player and no form.
 void extra_form(const std::filesystem::path& data) {
     World world(data, true);
     auto& player = world.sys->players[0];
@@ -180,7 +183,11 @@ void extra_form(const std::filesystem::path& data) {
     world.step(60);
     world.events.clear();
     world.make(400);
-    std::int64_t taken = 0;
+    dw4::game::RunTracker tracker;
+    dw4::game::RunStep step{.stage = "dng101b1", .visit = 1, .live = true, .clean = true};
+    step.members[0] = {true, 1, "Kim", true, true};
+    step.members[1] = {true, 2, "Lee", true, true};
+    std::int64_t taken = 0, best = 0;
     int last = 0, fell = 0;
     for (int i = 0; i < 4000 && fell == 0; ++i) {
         if (world.enemy->muteki == 0.0f && world.enemy->hp > 0) world.strike(0, 60);
@@ -189,16 +196,27 @@ void extra_form(const std::filesystem::path& data) {
             if (e.kind == PortEvent::Kind::damage_dealt) {
                 check(e.slot == 0 && e.text == "e_goburi", "the hit is the extra form's");
                 taken += e.value;
+                best = std::max<std::int64_t>(best, e.extra);
                 last += e.last ? 1 : 0;
             } else if (e.kind == PortEvent::Kind::enemy_defeated) {
                 check(e.slot == 0 && e.text == "e_goburi", "the defeat is the extra form's");
                 ++fell;
             }
         }
+        ++step.tick;
+        check(!tracker.observe(step, world.events), "the run goes on");
         world.events.clear();
     }
     check(taken == 400 && last == 1 && fell == 1 && player.stats.species == extra_forms::kuzuhamon, "all its HP, one last hit, one defeat: " +
                                                                                                         std::to_string(taken));
+    // (Its last blow was the boss's end.)
+    const PortEvent end{PortEvent::Kind::boss_defeated, 0, 0, 0, "goburi", false};
+    ++step.tick;
+    const auto result = tracker.observe(step, std::span(&end, 1));
+    check(result && result->rows.size() == 2, "the results have both players");
+    const auto &hers = result->rows[0], &other = result->rows[1];
+    check(hers.name == "Kim" && hers.counted && hers.damage == 400 && hers.defeated == 1 && hers.best_hit == best && best > 0, "the extra form's row: its damage, its defeat, its best hit");
+    check(other.counted && other.damage == 0 && other.defeated == 0 && dw4::game::run_best(*result).damage == 1, "the other one's row stays empty, the gold is the extra form's");
 }
 
 void same_game(const std::filesystem::path& data) {

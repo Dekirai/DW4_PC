@@ -1,9 +1,9 @@
 // The panel with the results after a boss on the real game (hud_results.hpp).
 // With the game data (argument 1 or DW4_TEST_DATA), headless: what the panel
 // reads of the engine in a field, in the lobby, at a load, under the START
-// menu and at a final boss, also while a script hides the HUD; where its two
-// items stand in the draw list; and that a play with it has the same
-// fingerprints as the same pads without it.
+// menu, beside the fast travel and at a final boss, also while a script hides
+// the HUD; where its two items stand in the draw list; and that a play with it
+// has the same fingerprints as the same pads without it.
 #include "comfort_rig.hpp"
 #include "hud_results.hpp"
 
@@ -288,6 +288,43 @@ void quest_clock(const std::filesystem::path& data) {
     check(overlay.drawn > 0 && overlay.unplaced == 0 && overlay.wrong_place == 0, "quest: over the clock's layer, under the windows");
 }
 
+// The lobby has two things of its own: the panel of the side quests that end
+// there, and the fast travel. The travel's window goes first: it closes a panel
+// that stands, one that waits comes after it, or where the trip leads to.
+void fast_travel(const std::filesystem::path& data) {
+    Rig rig(data, "results_travel");
+    rig.engine->flags()[4] = rig.engine->flags()[501] = rig.engine->flags()[502] = 1;
+    Overlay overlay(rig);
+    if (!check(rig.enter("stagml12"), "travel: in the Central Area")) return;
+    overlay.panel.offer(invented(RunMoment::lobby, 2), overlay.now);
+    rig.idle(60);
+    check(overlay.scene.place == Place::lobby && overlay.panel.open(), "travel: a side quest's panel stands in the lobby");
+    rig.press(b::down, 30, true);
+    check(rig.window() && overlay.scene.window && !overlay.panel.open() && !overlay.panel.waiting(), "travel: the fast travel's window opens and closes it for good");
+    overlay.panel.offer(invented(RunMoment::lobby, 2), overlay.now);
+    rig.idle(120);
+    check(rig.window() && !overlay.panel.open() && overlay.panel.waiting(), "travel: one that comes meanwhile waits behind the window");
+    rig.press(b::b, 20);
+    check(!overlay.panel.open(), "travel: not in the picture in which it closes");
+    rig.idle(60);
+    check(!rig.window() && overlay.panel.open(), "travel: then it opens");
+    // A trip to another part of the lobby, another stage.
+    rig.press(b::down, 60, true);
+    overlay.panel.offer(invented(RunMoment::lobby, 2), overlay.now);
+    int over_the_trip = 0;
+    const auto picture = rig.picture;
+    rig.picture = [&] {
+        picture();
+        over_the_trip += overlay.panel.open() && (overlay.scene.place != Place::lobby || overlay.scene.window || !overlay.scene.control);
+    };
+    rig.press(b::right, 30);
+    rig.press(b::a, 0);
+    for (int i = 0; i < 1500 && !overlay.panel.open(); ++i) rig.step();
+    check(lower(rig.engine->stage_name()) == "stagml13", "travel: the trip leads to the Shop Area (" + rig.engine->stage_name() + ")");
+    check(overlay.panel.open() && over_the_trip == 0, "travel: there it opens, once the player stands");
+    check(overlay.unplaced == 0 && overlay.wrong_place == 0, "travel: in its place in each of " + std::to_string(overlay.drawn) + " pictures");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -301,6 +338,7 @@ int main(int argc, char** argv) {
         final_boss(data);
         talks_and_defeats(data);
         quest_clock(data);
+        fast_travel(data);
     } catch (const std::exception& e) {
         check(false, std::string("stopped: ") + e.what());
     }
