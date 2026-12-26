@@ -243,6 +243,11 @@ struct PromptView {
 // "boss fight: waits", "reconnecting: waits", "busy: waits", "other quest",
 // "too far to catch up", "saving".
 const char* travel_word(wire::TravelState state) noexcept;
+// ... and of the row: "on a later floor" where the host's floor is the reason
+// (3.7, 19.9.3), not a quest.
+const char* travel_word(const wire::OptionRow& row) noexcept;
+// A dungeon's floor after its first: dng101b2, dng103f2, dngq1b2e.
+bool later_floor(std::string_view stage) noexcept;
 // A row opens its second step when its walk-in or its travel can be chosen
 // (a *Story not here yet* row by its travel alone); a full row never (the
 // seats are the travel's too).

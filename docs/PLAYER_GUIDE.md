@@ -1446,11 +1446,16 @@ Kim is in Ancient Ruins B2"):
 - B goes back to the list. A *Story not here yet* row can be chosen too; it
   offers only *Go to*.
 - When going to the host is not possible right now, the line says why:
-  *(reconnecting: waits)* and *(busy: waits)* can still be chosen and wait; *(other quest)*, *(too far to catch up)* and *(saving)*
-  are greyed, *Enter at* still works.
+  *(reconnecting: waits)* and *(busy: waits)* can still be chosen and wait; *(other quest)*, *(on a later floor)*, *(too far to
+  catch up)* and *(saving)* are greyed, *Enter at* still works.
 - *Go to* reaches a field or a dungeon's first floor. A host on a dungeon's
-  second or later floor shows *(other quest)*: enter at your stage and walk
+  second or later floor shows *(on a later floor)*: enter at your stage and walk
   there, or use *Go along* (below).
+- A friend or party member who is on a quest of the lobby's quest givers shows
+  as *Plays apart (quest)* with the quest's name, and cannot be chosen: a quest
+  changes its places, so you meet there only on the same quest and at the same
+  point of it. Take the same quest, or report or stop yours. Without a quest you
+  always meet, whatever dungeons each of you was in before.
 - A host who fights a boss where *Go to* reaches: you land right next to the
   host in the running fight.
 - When you walk onto a boss's floor while its fight runs, you wait outside

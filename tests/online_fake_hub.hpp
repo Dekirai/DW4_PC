@@ -238,7 +238,8 @@ public:
     }
     bool boss_locked{};
     bool boss_lock() const override { return boss_locked; }
-    std::uint64_t session_context_hash() const override { return 0x1234; }
+    std::uint64_t context = 0x1234;
+    std::uint64_t session_context_hash() const override { return context; }
     std::uint8_t alive_mask() const override { return std::uint8_t(present_ & ~dead); }
     std::uint8_t present_mask() const override { return present_; }
     std::vector<std::uint8_t> carry(int slot) const override {

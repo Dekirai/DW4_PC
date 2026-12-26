@@ -2172,6 +2172,18 @@ void prompt_travel_step() {
             {w::TravelState::too_long, "too far to catch up"},
             {w::TravelState::hub, "saving"}};
         for (const auto& [state, word] : words) check(travel_word(state) == word, "travel word " + std::to_string(int(state)) + ": \"" + word + "\"");
+        // (3.7: a host on a dungeon's later floor is on no quest, and a friend a quest keeps apart opens nothing.)
+        w::OptionRow host;
+        host.travel = w::TravelState::other_quest;
+        for (const auto& [stage, word] : {std::pair<std::string, std::string>{"dng101b2", "on a later floor"}, {"dng206f3", "on a later floor"},
+                                          {"dngq1b2e", "on a later floor"}, {"dng101b1", "other quest"}, {"dngq6b01", "other quest"},
+                                          {"stag0401", "other quest"}, {"", "other quest"}}) {
+            host.host_stage = stage;
+            check(std::string(travel_word(host)) == word, "the host in " + stage + ": " + word);
+        }
+        host.host_stage = "dngq1b2e";
+        host.state = w::RowState::other_quest;
+        check(std::string(travel_word(host)) == "other quest" && !row_openable(host), "kept apart by a quest: the row never opens");
         w::OptionRow r;
         r.state = w::RowState::story_not_here;
         check(row_openable(r), "Story not here yet, travel now: opens");
@@ -3930,6 +3942,31 @@ void follow_end_is_quiet() {
         const auto notices = b.session->take_notices();
         check(has_notice(notices, "on your own") != quiet && has_notice(notices, "kim moved on. Try Join again.") == quiet,
               quiet ? "quiet: only END's text" : "quiet: an ordinary failed join says it");
+    }
+}
+
+// 3.7: the loading screen's line says whose quest it is: theirs for
+// a player on none, the own one (whatever theirs is) for a player on one.
+void other_context_notice() {
+    for (const auto& [context, names, text] :
+         {std::tuple<std::uint64_t, std::vector<std::string>, std::string>{0, {"kim"}, "kim is on a quest; you play this stage on your own."},
+          {0, {"kim", "rin"}, "kim and rin are on a quest; you play this stage on your own."},
+          {0, {}, "The group is on a quest; you play this stage on your own."},
+          {4, {"kim"}, "You are on a quest, and kim is not at the same point of it; you play this stage on your own."},
+          {4, {}, "You are on a quest, and the group is not at the same point of it; you play this stage on your own."}}) {
+        World world;
+        world.hub.co_arrival_hold = 0.2;
+        auto& a = world.add("lee", 2);
+        a.engine.context = context;
+        const auto said = names;
+        world.hub.shape_ok = [said](std::uint32_t, w::BarrierOk& ok) {
+            if (ok.decision != w::Decision::new_instance) return;
+            ok.notice = w::Notice::other_context;
+            ok.names = said;
+        };
+        a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "notice: in stag0101 alone");
+        check(has_notice(a.session->take_notices(), text), "notice: \"" + text + "\"");
     }
 }
 
@@ -6690,6 +6727,7 @@ int main(int argc, char** argv) {
         std::cout << "party follow (protocol 58)\n";
         follow_session();
         follow_end_is_quiet();
+        other_context_notice();
         outdated_at_a_reconnect();
         std::cout << "world: the barrier fallback\n";
         fallback_in_world();

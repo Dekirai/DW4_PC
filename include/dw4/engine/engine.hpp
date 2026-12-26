@@ -603,7 +603,9 @@ public:
     bool joinable() const;
     // A hub or UI stage (stagML02, stagML11-14, stagIS*): solo instances.
     static bool hub_stage(std::string_view stage);
-    // The session context (3.7): a hash of the context values (absent = 0).
+    // The session context (3.7): what must be equal for two members to play
+    // in one stage. 0 without a running board quest, else twice the quest's
+    // number (1-6) plus 1 once that quest's own step is done.
     std::uint64_t session_context_hash() const;
     // The personal session values of a slot (online: the slot's own; the
     // only present member, or offline: the engine-wide values).
@@ -829,6 +831,9 @@ public:
     // SYSsetGateStage ran: the present slots' personal GATESTAGE follows the
     // engine-wide one (online; 3.7).
     void online_gate_stage_set();
+    // FLGset ran: a personal value that joinable stages use as well (63, 64,
+    // 508) follows in every present slot (online; 3.7).
+    void online_personal_flag_set(std::int32_t flag, std::uint8_t value);
     // Protocol 58: the return home of a guest who leaves with a gate stage its
     // own story has not opened (GameEngineLink::set_barrier): the engine-wide
     // GATESTAGE and the slot's personal one go back to none, so the lobby's
@@ -1543,6 +1548,10 @@ private:
     bool extra_forms_enabled_{};
     int online_test_busy_ = 0; // (round I1b's busy test hook: steps left)
     std::array<std::optional<PersonalSession>, 4> personal_;
+    // The engine-wide personal values become these (DISSOLVE, a NEW of one).
+    void take_personal(const PersonalSession& own);
+    // The personal values at a NEW (3.7), once its members stand.
+    void settle_personal();
     // The pads of the barrier tick, which every transition step takes (6.7).
     std::optional<std::array<PadSample, 4>> barrier_pads_;
     std::unique_ptr<BarrierResult> barrier_;

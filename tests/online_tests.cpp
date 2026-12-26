@@ -567,7 +567,8 @@ void carries_and_barriers() {
 void session_tables() {
     std::ifstream file(kSource / "data/online/session_values.txt");
     check(bool(file), "data/online/session_values.txt is readable");
-    std::set<int> context_flags, context_counters, context_folders, personal_flags;
+    std::set<int> context_flags, personal_flags;
+    int context_others = 0;
     bool gatestage_personal = false;
     std::string line;
     while (std::getline(file, line)) {
@@ -578,16 +579,14 @@ void session_tables() {
         in >> cls >> kind;
         if (kind != "gatestage") in >> index;
         if (cls == "context" && kind == "flag") context_flags.insert(index);
-        if (cls == "context" && kind == "counter") context_counters.insert(index);
-        if (cls == "context" && kind == "folder") context_folders.insert(index);
+        if (cls == "context" && kind != "flag") ++context_others;
         if (cls == "personal" && kind == "flag") personal_flags.insert(index);
         if (cls == "personal" && kind == "gatestage") gatestage_personal = true;
     }
     const auto& t = session_value_tables();
     auto as_set = [](const std::vector<std::int32_t>& v) { return std::set<int>(v.begin(), v.end()); };
     check(as_set(t.context_flags) == context_flags, "context flags match the census file");
-    check(as_set(t.context_counters) == context_counters, "context counters match the census file");
-    check(as_set(t.context_folders) == context_folders, "context folder entries match the census file");
+    check(context_others == 0, "no counter and no folder entry is a context value");
     check(as_set(t.personal_flags) == personal_flags, "personal flags match the census file");
     check(gatestage_personal, "GATESTAGE is personal");
 }
@@ -764,23 +763,100 @@ void rules_pad_redirect() {
 }
 
 void rules_context_hash() {
+    // Two friends of whom neither was on a quest read "is on
+    // another quest". Without a board quest the context is the same for
+    // everybody, whatever a dungeon, a lobby errand, a lever, a first game
+    // over still to come or a finished quest left behind.
     Engine engine{dw4::MountedResources{}};
     const auto base = engine.session_context_hash();
-    engine.flags()[63] = 0; // FLGisOn made an entry
-    check(engine.session_context_hash() == base, "an absent context flag hashes like 0");
+    auto* sys = engine.get<GameSystem>();
+    engine.counters()[2] = 101; // the Humid Cave's first floor; only loading the save clears it
+    check(engine.session_context_hash() == base, "the dungeon last visited (COUNTER 2) keeps nobody apart");
+    for (const int flag : {508, 63, 64, 71, 72}) {
+        engine.flags()[flag] = 1;
+        check(engine.session_context_hash() == base, "flag " + std::to_string(flag) + " keeps nobody apart");
+    }
+    for (const int flag : {384, 385, 386, 387, 388, 389, 409, 424, 571}) engine.flags()[flag] = 1;
+    sys->flag_folder[11] = 1;
+    engine.counters()[2] = 908;
+    check(engine.session_context_hash() == base, "nor does anything a quest that no longer runs left behind");
     engine.flags()[150] = 1; // a dungeon flag: instance class
-    check(engine.session_context_hash() == base, "instance values are not in the context");
-    engine.flags()[24] = 1; // a lobby flag: personal
-    check(engine.session_context_hash() == base, "personal values are not in the context");
-    engine.flags()[376] = 1; // quest 1
-    const auto quest = engine.session_context_hash();
-    check(quest != base, "a quest flag changes the context");
-    engine.counters()[2] = 902;
-    check(engine.session_context_hash() != quest, "COUNTER 2 is in the context");
-    engine.counters()[2] = 0;
-    check(engine.session_context_hash() == quest, "COUNTER 2 = 0 hashes like absent");
-    engine.get<GameSystem>()->flag_folder[11] = 1;
-    check(engine.session_context_hash() != quest, "folder 11 is in the context");
+    engine.flags()[24] = 1;  // a lobby flag: personal
+    check(engine.session_context_hash() == base, "instance and personal values are not in the context");
+    check(base == 0, "no quest: 0");
+    // On a quest: the quest's number and its own step, nothing else.
+    std::set<std::uint64_t> seen{base};
+    for (int quest = 1; quest <= 6; ++quest) {
+        for (int k = 376; k <= 389; ++k) engine.flags()[k] = 0;
+        engine.flags()[375 + quest] = 1;
+        const auto on = engine.session_context_hash();
+        check(on == std::uint64_t(2 * quest) && seen.insert(on).second, "quest " + std::to_string(quest) + " is a context of its own");
+        for (const int flag : {409, 424, 571, 508, 63}) engine.flags()[flag] ^= 1;
+        engine.counters()[2] = 900 + quest;
+        sys->flag_folder[11] ^= 1;
+        engine.flags()[quest == 6 ? 384 : 384 + quest] = 1; // (another quest's step)
+        check(engine.session_context_hash() == on, "two on quest " + std::to_string(quest) + " meet");
+        engine.flags()[383 + quest] = 1;
+        check(seen.insert(engine.session_context_hash()).second, "quest " + std::to_string(quest) + ": who has done its step plays apart");
+    }
+}
+
+// 3.7, the three personal values a field uses as well (63, 64, 508): a member
+// with an errand and one without enter a stage together, play on, one is left
+// alone, and both come home with what is theirs.
+void rules_field_personal() {
+    Engine engine{dw4::MountedResources{}};
+    auto* sys = engine.get<GameSystem>();
+    sys->players[0] = sample_player("p_agumon", 5);
+    sys->gate_stage_name = "stag0101";
+    engine.flags()[508] = 0;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 0b0001;
+    engine.set_online(rules);
+    PlayerCarry guest;
+    guest.slot = sample_player("p_dorumon", 9);
+    guest.slot.joined = true;
+    guest.personal.gate_stage_name = "stag0302";
+    guest.personal.gate_stage_no = 2;
+    guest.personal.flags = {{24, 1}, {63, 1}, {508, 1}};
+    guest = decode_carry(encode_carry(guest));
+    std::array<PadSample, 4> pads{};
+    const auto go = [&](const char* stage, const BarrierResult& barrier) {
+        engine.request_stage(stage);
+        engine.set_barrier(barrier);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set(), std::string("the barrier into ") + stage + " applied");
+    };
+    const auto is = [&](int flag) { return engine.flags().count(flag) ? int(engine.flags()[flag]) : 0; };
+    BarrierResult together;
+    together.decision = Decision::new_instance;
+    together.slot_map = {0, -1, -1, -1};
+    together.co_arrivals.push_back({1, guest});
+    together.own_slot = 1;
+    together.rules.enabled = true;
+    go("stag0202", together);
+    check(engine.session_context_hash() == 0, "no quest");
+    check(is(63) == 1 && is(64) == 0 && is(508) == 1, "the errand and the explanation are on for both who enter together");
+    check(!engine.personal_session(0).flags.count(63) || engine.personal_session(0).flags.at(63) == 0, "slot 0 still has no errand of its own");
+    check(is(24) == 0, "a lobby flag stays with its member");
+    // The errand ends in the field (gene05's FLGset): for everybody who is there.
+    engine.flags()[63] = 0;
+    engine.online_personal_flag_set(63, 0);
+    engine.online_personal_flag_set(150, 1); // (not one of the three)
+    check(engine.personal_session(1).flags.at(63) == 0 && !engine.personal_session(1).flags.count(150), "the member's own errand is done too");
+    // Slot 0 leaves, slot 1 goes on alone and is slot 0 there: its own values, not those of the group it joined.
+    engine.online_remove_player(0);
+    BarrierResult alone;
+    alone.decision = Decision::new_instance;
+    alone.slot_map = {-1, 0, -1, -1};
+    alone.own_slot = 0;
+    alone.rules.enabled = true;
+    go("stag0201", alone);
+    check(engine.online().present == 1 && sys->players[0].digimon == "p_dorumon", "one member goes on");
+    check(sys->gate_stage_name == std::optional<std::string>("stag0302") && sys->gate_stage_no == 2 && is(24) == 1 && is(508) == 1 && is(63) == 0,
+          "alone again: the own gate stage, lobby flags and explanation");
+    engine.set_online(OnlineRules{});
 }
 
 void rules_guards() {
@@ -4968,6 +5044,7 @@ int main(int argc, char** argv) {
         rules_input_masking();
         rules_pad_redirect();
         rules_context_hash();
+        rules_field_personal();
         rules_guards();
         rules_replay_and_split_without_players();
         barrier_without_data();

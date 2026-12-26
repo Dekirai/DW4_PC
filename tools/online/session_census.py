@@ -17,13 +17,8 @@ script kind) and who reads it (load-time scripts - boot, func, start,
 first, startnpc - or run-time scripts) in the joinable stages (every stage
 except stagML02, stagML11-14 and stagIS*). A value is then classed
 
-  context   written by a hub program (where every member is a solo
-            instance) and read by a joinable stage, or written by a hub
-            program and by a joinable stage and read by a hub (the quest
-            state the lobby reads back, 409 / 424 / 571): two members who
-            arrive at the same stage can differ in it, and the stage (or the
-            lobby they return to) would behave differently for them, so JOIN
-            and co-arrival need equal values;
+  context   the board quest in play and its own step: with another one the
+            stage itself is another, so JOIN and co-arrival need equal values;
   personal  GATESTAGE (read only in stagML11, the gate disc's return), and
             every value only hub stages write and no joinable stage reads
             (lobby talks and shops): nothing in a shared instance touches
@@ -33,6 +28,13 @@ except stagML02, stagML11-14 and stagIS*). A value is then classed
   instance  everything else a joinable stage writes or reads: it belongs to
             the engine line (a fork keeps it on both sides, a joiner adopts
             the instance's).
+
+A value written by a hub program (where every member is a solo instance) and
+read by a joinable stage, or written by both and read back by a hub, can differ
+between two members who arrive at the same stage. Until 0.3.1 every one of them
+was context, which kept friends without a quest apart (COUNTER 2 after any
+dungeon). SHARED below decides each of them and says why; the census stops at
+one that is not in it.
 
 Computed indexes (FLGset(L0 + 166, ...)) are reported per script, not per
 value (they are the dungeon flags 100-299 of the dungeon start scripts).
@@ -62,6 +64,22 @@ for first, count in STORY_GROUPS:
 NEVER_MERGED = {0, 508, 611} | set(range(900, 938))
 TEMPORARY_FLAGS = (TEMP - STORY) | NEVER_MERGED
 TEMPORARY_COUNTERS = {0, 2, 3, 4, 5, 6}
+
+# The values two members can bring along differently, and their class (docs/SEAMLESS.md 3.7).
+SHARED = {
+    **{f"flag {f}": ("context", "a board quest runs: stag0401 opens other gates") for f in range(376, 382)},
+    **{f"flag {f}": ("context", "that quest's own step: its boss, gate or trade") for f in range(384, 390)},
+    "flag 63": ("personal", "a Digi-Elf's errand in stag0202; on for all who enter together"),
+    "flag 64": ("personal", "a Digi-Elf's errand in stag0302; on for all who enter together"),
+    "flag 508": ("personal", "the first game over still has to be explained to this character"),
+    "flag 71": ("instance", "a lever of stag0401, like 56"),
+    "flag 72": ("instance", "a lever of stag0401, like 56"),
+    "flag 409": ("instance", "follows the quest: the lobby gate leads to it alone"),
+    "flag 424": ("instance", "follows the quest: the Commander's gate"),
+    "flag 571": ("instance", "follows the quest: the quest givers' talk"),
+    "counter 2": ("instance", "the number of the dungeon the flags 100-299 belong to"),
+    "folder 11": ("instance", "follows the quest: its item"),
+}
 
 LOAD_KINDS = ("boot", "func", "start", "first", "startnpc")
 
@@ -99,16 +117,17 @@ class Value:
         self.writers = collections.defaultdict(set)   # "hub" / "field" -> {stage:script}
         self.readers = collections.defaultdict(set)   # "hub" / "load" / "run" -> {stage:script}
 
+    def shared(self) -> bool:
+        """Two members who arrive at the same stage can bring different values."""
+        field_read = bool(self.readers["load"] or self.readers["run"])
+        return bool(self.writers["hub"]) and (field_read or bool(self.writers["field"] and self.readers["hub"]))
+
     def cls(self) -> str:
         if self.key.startswith("gatestage"):
             return "personal"
-        hub_written = bool(self.writers["hub"])
-        field_written = bool(self.writers["field"])
-        field_read = bool(self.readers["load"] or self.readers["run"])
-        hub_read = bool(self.readers["hub"])
-        if hub_written and (field_read or (field_written and hub_read)):
-            return "context"
-        if field_written or field_read:
+        if self.shared():
+            return SHARED[self.key][0]
+        if self.writers["field"] or self.readers["load"] or self.readers["run"]:
             return "instance"
         return "personal"
 
@@ -173,8 +192,8 @@ def write_table(values: dict[str, Value], out: Path) -> None:
         "# checked in. One value per line: <class> <kind> <index>, then the stages",
         "# that write it (w:), the joinable stages that read it at load time (l:)",
         "# or at run time (r:) and the hub / UI stages that read it (h:).",
-        "#   context  - hashed into Engine::session_context_hash (JOIN / co-arrival only",
-        "#              between equal hashes)",
+        "#   context  - the board quest in play and its step, Engine::session_context_hash",
+        "#              (JOIN / co-arrival only between equal ones)",
         "#   personal - travels with the member (PlayerCarry::personal), written back at DISSOLVE",
         "#   instance - belongs to the engine line (forks keep it, joiners adopt it)",
     ]
@@ -192,6 +211,12 @@ def main() -> int:
         return 2
     dec = Path(sys.argv[1])
     values, computed = census(dec)
+    unknown = [key for key in sorted(values, key=sort_key)
+               if values[key].shared() and key not in SHARED and not key.startswith("gatestage")]
+    if unknown or any(key not in values for key in SHARED):
+        print("not decided in SHARED:", ", ".join(unknown) or "-", "| not in the scripts:",
+              ", ".join(key for key in SHARED if key not in values) or "-")
+        return 1
     if "--out" in sys.argv:
         write_table(values, Path(sys.argv[sys.argv.index("--out") + 1]))
     by_class = collections.defaultdict(list)
@@ -202,6 +227,8 @@ def main() -> int:
         if c == "context" or "--report" in sys.argv:
             for key in by_class[c]:
                 v = values[key]
+                if key in SHARED:
+                    print(f"  {key:12} {SHARED[key][1]}")
                 print(f"  {key:12} hub writers: {' '.join(sorted(v.writers['hub'])) or '-'}")
                 print(f"  {'':12} field writers: {stages(v.writers['field']) or '-'}")
                 print(f"  {'':12} load readers: {' '.join(sorted(v.readers['load'])) or '-'}")

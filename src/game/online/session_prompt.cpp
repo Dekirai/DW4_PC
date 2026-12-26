@@ -51,6 +51,22 @@ const char* travel_word(w::TravelState state) noexcept {
     return "not possible";
 }
 
+const char* travel_word(const w::OptionRow& row) noexcept {
+    // (Decision of 0.2.6, 19.9.3: *Go to* ends at a dungeon's first floor. The relay's answer is the quest's, the reason is not.)
+    if (row.travel == w::TravelState::other_quest && row.state != w::RowState::other_quest && later_floor(row.host_stage)) return "on a later floor";
+    return travel_word(row.travel);
+}
+
+bool later_floor(std::string_view stage) noexcept {
+    const auto lower = [&](std::size_t i) { return char(std::tolower(static_cast<unsigned char>(stage[i]))); };
+    if (stage.size() < 7 || lower(0) != 'd' || lower(1) != 'n' || lower(2) != 'g') return false;
+    const std::size_t at = lower(3) == 'q' ? 5 : 6;
+    if (lower(at) != 'b' && lower(at) != 'f') return false;
+    int floor = 0;
+    for (std::size_t i = at + 1; i < stage.size() && std::isdigit(static_cast<unsigned char>(stage[i])); ++i) floor = floor * 10 + (stage[i] - '0');
+    return floor > 1;
+}
+
 bool row_openable(const w::OptionRow& row) noexcept {
     return w::choosable(row.state) || (row.state != w::RowState::full && w::travel_choosable(row.travel));
 }
@@ -339,7 +355,7 @@ void Session::fill_step(PromptView& v) const {
     const auto& r = v.rows[std::size_t(v.step)];
     v.step_header = r.host_name + "'s instance";
     if (!r.host_stage.empty()) v.step_header += " - " + r.host_name + " is in " + floor_title(r.host_stage);
-    const std::string word = travel_word(r.travel);
+    const std::string word = travel_word(r);
     v.go_to = "Go to " + r.host_name + (word.empty() ? std::string() : " (" + word + ")");
     v.go_to_choosable = w::travel_choosable(r.travel);
     v.enter_at = w::choosable(r.state) ? "Enter at " + floor_title(v.stage) : std::string();
