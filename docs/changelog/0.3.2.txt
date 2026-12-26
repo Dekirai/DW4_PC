@@ -1,7 +1,7 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.2
 
-This update is required for online and LAN play: the server and your friends' games need 0.3.2 too. Older versions still
-work offline. The game's own version is 0.56.1, with online protocol 61 and LAN version 51. The fast travel and every new
+This update is required for online and LAN play: everybody you play with needs 0.3.2 too. Older versions still work
+offline. The game's own version is 0.56.1, with online protocol 61 and LAN version 51. The fast travel and every new
 picture on the game screen are on at first, and each can be switched off (Settings in F1, General and Display in the
 controller menu).
 
@@ -52,7 +52,8 @@ controller menu).
   until you restarted the game. The values of a Resist spell end with the area too.
 * The status icons of enemies no longer stay in the air when a wave of enemies leaves, and your own icons show again.
 * Crowned enemies show their crown again, as in the original: a small crown beside them, in the colour of their rank.
-* Mummymon climbs out of the ground when it appears. Before, you saw only its hands and feet, and then the body popped up.
+* Mummymon climbs out of the ground when it appears. Before, you saw only its hands and feet, and then the body
+  popped up.
 * What enemies drop behind the barriers around the power-up pots now lands in front of the barrier, where you can reach
   it. The original leaves it behind the barrier.
 * 25 hammers and axes (the mauls) now name the skill they really use: Blunt instead of Bash. They always trained Blunt.
