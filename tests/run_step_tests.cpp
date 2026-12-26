@@ -359,10 +359,27 @@ void resync_in_a_run() {
 
 } // namespace
 
+// What administrators did for anybody in the stage; a refused one helped nobody.
+void staff() {
+    using namespace dw4::engine;
+    Machine machine;
+    machine.join(0, u"Kim", true);
+    check(machine.see().staff_ops.empty(), "nothing done");
+    OnlineRules rules;
+    const auto done = [](std::uint32_t id, StaffOpKind kind, StaffResult result) { return StaffDone{id, std::uint8_t(kind), std::uint8_t(result), 0, 0}; };
+    rules.staff.done[0] = {done(7, StaffOpKind::heal, StaffResult::applied), done(8, StaffOpKind::teleport, StaffResult::gone)};
+    rules.staff.done[2] = {done(9, StaffOpKind::set_level, StaffResult::applied)};
+    machine.engine.set_online(rules);
+    check(machine.see().staff_ops == std::vector<std::uint32_t>{7, 9}, "the applied ones of every slot");
+    machine.step.stage = "stagml11";
+    check(machine.see().staff_ops.empty(), "asked for in the dungeons only");
+}
+
 int main() {
     try {
         offline();
         flags();
+        staff();
         members_online();
         last_step_counts();
         story_of_a_visit();

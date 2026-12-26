@@ -485,6 +485,12 @@ if(BUILD_TESTING)
   target_include_directories(dw4_hud_results_tests PRIVATE src/game)
   target_link_libraries(dw4_hud_results_tests PRIVATE dw4_engine)
   add_test(NAME hud_results COMMAND dw4_hud_results_tests)
+  # The best times on this device: their lines of the profile, which runs set one, the menus' list (src/game/best_times.cpp).
+  add_executable(dw4_best_times_tests tests/best_times_tests.cpp src/game/best_times.cpp src/game/achievements.cpp src/game/hud_results.cpp
+    src/game/run_tracker.cpp src/game/hud_panel_items.cpp src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_best_times_tests PRIVATE src/game)
+  target_link_libraries(dw4_best_times_tests PRIVATE dw4_engine)
+  add_test(NAME best_times COMMAND dw4_best_times_tests)
   # The same on the real game: what it reads of the engine, its place in the draw list, the same fingerprints with and without it.
   add_executable(dw4_hud_results_scene_tests tests/hud_results_scene_tests.cpp src/game/hud_results.cpp src/game/run_tracker.cpp
     src/game/hud_panel_items.cpp src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp src/game/presence_data.cpp)
@@ -725,7 +731,8 @@ if(DW4_BUILD_APP)
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
     src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
-    src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp)
+    src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp
+    src/game/best_times.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;
     # with hid, cfgmgr32 also the Switch 2 Pro Controller, switch2_pro.cpp;

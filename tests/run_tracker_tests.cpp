@@ -588,6 +588,147 @@ void whose_row() {
     }
 }
 
+// Whose time may be a best one (RunResult::ranked), and with what it was played.
+void ranked() {
+    const auto finish = [](Game& game) {
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true)});
+        game.play(100);
+        game.one({boss("blosso")});
+        return game.take("Humid Cave");
+    };
+    {
+        Game game;
+        game.enter("dng101b1");
+        const auto result = finish(game);
+        check(result.ranked && !result.randomizer && !result.new_best, "a whole run");
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        check(finish(game).ranked, "the way there does not count, the next visit is a new run");
+    }
+    { // Town or field in between: never, however it goes on.
+        for (const char* outside : {"stagML11", "stag0104"}) {
+            Game game;
+            game.enter("dng101b1");
+            game.enter(outside, false);
+            game.enter("dng101b1", false);
+            const auto result = finish(game);
+            check(!result.ranked && result.start == RunStart::from_start, "a run that left the dungeon");
+            game.enter("stagML11");
+            game.enter("dng101b1");
+            check(finish(game).ranked, "a new visit starts anew");
+        }
+    }
+    { // The middle of an old visit, a joiner, a save state.
+        Game old, late, state;
+        old.enter("dng101b1", false);
+        check(!finish(old).ranked, "an old visit");
+        late.step.late = true;
+        late.enter("dng101b1");
+        check(!finish(late).ranked, "a joiner");
+        state.step.state_loaded = true;
+        state.enter("dng101b1");
+        state.step.state_loaded = false;
+        check(!finish(state).ranked, "a loaded save state");
+    }
+    { // One step with cheats on the first floor.
+        Game game;
+        game.enter("dng101b1");
+        game.step.assisted = true;
+        game.one({});
+        game.step.assisted = false;
+        game.play(50);
+        check(!finish(game).ranked, "cheats count for the whole run");
+    }
+    { // After the last blow it is over.
+        Game game;
+        game.enter("dng101b1");
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true)});
+        game.step.assisted = true;
+        game.play(10);
+        game.one({boss("blosso")});
+        check(game.take("over").ranked, "what comes after the last blow is no part of the run");
+    }
+    { // An administrator's help, to anybody of the group; what was done before the run is none.
+        Game game;
+        game.step.staff_ops = {7, 9};
+        game.enter("dng101b1");
+        check(finish(game).ranked, "help before the run");
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        game.step.staff_ops = {9, 12};
+        game.one({});
+        game.step.staff_ops = {};
+        check(!finish(game).ranked, "help in the run");
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        check(finish(game).ranked, "the next one is without");
+    }
+    { // The randomizer, on for a while only.
+        Game game;
+        game.enter("dng101b1");
+        game.step.randomizer = true;
+        game.one({});
+        game.step.randomizer = false;
+        const auto result = finish(game);
+        check(result.ranked && result.randomizer, "a randomizer run");
+    }
+}
+
+// What the machines of a group tell each other.
+void totals() {
+    const auto play = [](std::uint64_t own, bool split) {
+        Game game;
+        game.step.members = {member(11, "Kim", own == 11), member(12, "Lee", own == 12), {}, {}};
+        game.enter("dng101b1");
+        if (split) game.step.members[own == 11 ? 1 : 0].here = false;
+        game.one({hit(own == 11 ? 0 : 1, int(own) * 10, int(own))});
+        game.play(own == 11 ? 0 : 7);
+        game.step.members[0].here = game.step.members[1].here = true;
+        game.enter("dng101b2", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        return game.take("a member's own game");
+    };
+    auto kim = play(11, true);
+    const auto lee = play(12, true);
+    const auto sent = own_totals(lee);
+    check(sent && sent->member == 12 && sent->dungeon == "dng101" && sent->from_start && sent->members == 2 && sent->damage == 120 && sent->defeated == 0 &&
+              sent->best_hit == 12 && time_of(sent->steps) == lee.milliseconds,
+          "the own row and the own clock");
+    check(!kim.rows[1].counted && kim.milliseconds < lee.milliseconds, "they were apart");
+    check(take_totals(kim, *sent) && kim.rows[1].counted && kim.rows[1].damage == 120 && kim.rows[1].best_hit == 12 && kim.rows[0].damage == 115,
+          "their own count wins, for their row alone");
+    check(kim.milliseconds == lee.milliseconds && run_best(kim).damage == 2, "the longest clock, and the best are marked");
+    const auto before = kim;
+    auto wrong = *sent;
+    wrong.dungeon = "dng102";
+    check(!take_totals(kim, wrong), "another dungeon's");
+    wrong = *sent;
+    wrong.member = 99;
+    check(!take_totals(kim, wrong), "nobody of the run");
+    wrong.member = 11;
+    check(!take_totals(kim, wrong) && kim.rows == before.rows && kim.milliseconds == before.milliseconds, "never the own row");
+    for (const std::int64_t steps : {1, 2, 59, 60, 61, 17521, 1'000'003}) {
+        RunResult result;
+        result.rows = {{"Kim", 0, true, true, 1, 1, 1, 11}};
+        result.milliseconds = time_of(steps);
+        check(own_totals(result)->steps == steps, "the steps behind a time");
+    }
+    RunResult couch;
+    couch.rows = {{"Kim", 0, true, true, 1, 1, 1, 1}, {"Lee", 1, true, true, 1, 1, 1, 2}};
+    check(!own_totals(couch) && !own_totals(RunResult{}), "several players on one machine tell nobody");
+
+    RunTracker tracker;
+    check(!tracker.update(kim), "a result that is not kept");
+    Game game;
+    game.enter("dng101b1");
+    game.one({boss("blosso")});
+    auto result = game.take("kept");
+    result.new_best = 5000;
+    check(game.tracker.update(result) && game.tracker.find(result.serial)->new_best == 5000 && game.tracker.results().size() == 1, "a kept one takes more in");
+}
+
 void kept() {
     Game game;
     for (std::size_t i = 0; i < RunTracker::kKept + 5; ++i) {
@@ -611,6 +752,8 @@ int main() {
         visits();
         quests();
         whose_row();
+        ranked();
+        totals();
         kept();
         std::cout << "run_tracker: " << checks << " checks passed\n";
         return 0;

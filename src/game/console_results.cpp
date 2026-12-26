@@ -3,6 +3,7 @@
 // has the same inside its tab Achievements, f1_results.cpp.)
 #include "console_builder.hpp"
 
+#include "best_times.hpp"
 #include "hud_results.hpp"
 #include "presence_data.hpp"
 
@@ -41,13 +42,37 @@ void to_edge(const RowSide& s, const std::string& text, float right, float middl
     s.list->AddText(s.font, size * s.scale, ImVec2(right - wide.x, middle - wide.y * 0.5f), colour(tone, s.alpha), text.c_str());
 }
 
-// The three columns of a table's row, over its right side.
-void columns(Row& row, std::array<InfoLine, 3> cells, float size) {
-    row.side_width = 3 * 92;
+// The columns of a table's row (each `unit` wide), over its right side.
+template <std::size_t Count> void columns(Row& row, std::array<InfoLine, Count> cells, float size, float unit = 92) {
+    row.side_width = float(Count) * unit;
     row.side = [cells = std::move(cells), size](const RowSide& s) {
-        const float wide = (s.right - s.left) / 3.0f, middle = (s.top + s.bottom) * 0.5f;
+        const float wide = (s.right - s.left) / float(Count), middle = (s.top + s.bottom) * 0.5f;
         for (std::size_t i = 0; i < cells.size(); ++i) to_edge(s, cells[i].text, s.left + wide * float(i + 1), middle, size, cells[i].tone, wide - 8 * s.scale);
     };
+}
+
+// The fastest whole runs, a row for each dungeon and difficulty.
+void best_times_list(Builder& b) {
+    const auto lines = best_times_shown(b.a.achievements, b.a.results);
+    constexpr float unit = 80;
+    b.section("Best times on this device");
+    b.info(lines.empty() ? kNoBestTimes : kBestTimesAbout);
+    if (lines.empty()) return;
+    std::array<InfoLine, 4> cells;
+    for (int players = 1; players <= 4; ++players) cells[std::size_t(players - 1)] = {InfoTone::dim, best_times_column(players)};
+    b.section("Dungeon");
+    columns(b.page.rows.back(), cells, 15, unit);
+    for (const auto& line : lines) {
+        for (int players = 1; players <= 4; ++players) {
+            const auto place = std::size_t(players - 1);
+            cells[place] = {line.fresh[place] ? InfoTone::ok : line.times[place] ? InfoTone::normal : InfoTone::dim, best_times_text(line, players)};
+        }
+        // (An entry: the cursor goes down the list, and the page with it.)
+        Row& row = b.add(RowKind::entry, "best." + line.dungeon + '.' + std::to_string(line.difficulty) + (line.randomizer ? ".random" : ""), line.place);
+        row.desc = best_times_line_text(line);
+        row.no_ok = true;
+        columns(row, cells, 19, unit);
+    }
 }
 
 void results_list(Builder& b) {
@@ -60,12 +85,14 @@ void results_list(Builder& b) {
         places()[page] = result.title;
         Row& row = b.link("results." + page, result.title, page, results_line_text(result));
         row.side_width = 150;
-        row.side = [time = results_time_text(result), start = std::string(run_start_text(result.start))](const RowSide& s) {
+        const bool best = result.new_best > 0;
+        row.side = [best, time = results_time_text(result), start = std::string(best ? "New best!" : run_start_text(result.start))](const RowSide& s) {
             const float middle = (s.top + s.bottom) * 0.5f, step = start.empty() ? 0 : 10 * s.scale;
             to_edge(s, time, s.right, middle - step, 19, InfoTone::normal);
-            if (!start.empty()) to_edge(s, start, s.right, middle + step, 15, InfoTone::dim);
+            if (!start.empty()) to_edge(s, start, s.right, middle + step, 15, best ? InfoTone::ok : InfoTone::dim);
         };
     }
+    best_times_list(b);
 }
 
 void results_table(Builder& b, const RunResult& result) {
@@ -78,8 +105,9 @@ void results_table(Builder& b, const RunResult& result) {
         to_edge(s, time, s.right, (s.top + s.bottom) * 0.5f, 19, InfoTone::normal);
     };
     b.info(std::string(difficulty_name(result.difficulty)) + (start.empty() ? "" : " - " + start));
+    if (const auto note = best_time_note(result); !note.empty()) b.info(note, InfoTone::ok);
     b.section(result.rows.size() == 1 ? "Player" : "Players");
-    columns(b.page.rows.back(), {InfoLine{InfoTone::dim, "Damage"}, InfoLine{InfoTone::dim, "Defeated"}, InfoLine{InfoTone::dim, "Best hit"}}, 15);
+    columns<3>(b.page.rows.back(), {InfoLine{InfoTone::dim, "Damage"}, InfoLine{InfoTone::dim, "Defeated"}, InfoLine{InfoTone::dim, "Best hit"}}, 15);
     const auto best = run_best(result);
     for (std::size_t i = 0; i < result.rows.size(); ++i) {
         const auto& member = result.rows[i];
@@ -87,7 +115,7 @@ void results_table(Builder& b, const RunResult& result) {
             return member.counted ? InfoLine{gold >> i & 1 ? InfoTone::ok : InfoTone::normal, run_number_text(number)} : InfoLine{InfoTone::dim, "-"};
         };
         Row& row = b.info(member.name, InfoTone::normal);
-        columns(row, {cell(member.damage, best.damage), cell(member.defeated, best.defeated), cell(member.best_hit, best.best_hit)}, 19);
+        columns<3>(row, {cell(member.damage, best.damage), cell(member.defeated, best.defeated), cell(member.best_hit, best.best_hit)}, 19);
         // (The member's colour in the margin before the name.)
         row.side = [numbers = std::move(row.side), c = results_slot_colour(member.slot)](const RowSide& s) {
             numbers(s);

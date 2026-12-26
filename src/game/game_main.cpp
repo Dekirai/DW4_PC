@@ -62,6 +62,7 @@
 #include "lexicon_texts.hpp"
 #include "lexicon_view.hpp"
 #include "map_markers.hpp"
+#include "best_times.hpp"
 #include "run_step.hpp"
 #include "run_tracker.hpp"
 #include "online/cpu_gate.hpp"
@@ -2596,6 +2597,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconTexts lexicon_texts;
         dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
+        // DW4_TEST_BEST_TIMES=1 in a development build's test run: a scripted
+        // walk with cheats may set a best time.
+#ifdef DW4_ONLINE_DEV
+        const bool best_times_test = options.smoke_frames && std::getenv("DW4_TEST_BEST_TIMES");
+#else
+        constexpr bool best_times_test = false;
+#endif
         if (counts_on && dw4::game::lexicon_start(achievements.profile(), unix_now())) achievements.touch();
         // (The kinds' pictures: a folder beside the saves that may be deleted at any time.)
         if (const auto program = program_dir(); !options.smoke_frames && !program.empty())
@@ -2808,8 +2816,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 toasts.push_back({"Lexicon", name, std::chrono::steady_clock::now() + std::chrono::seconds(4)});
             }
             const bool state_loaded = state_loaded_stage && *state_loaded_stage == step.stage_serial;
-            const auto result = run_tracker.observe(dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded), events);
-            if (result) view.results.offer(*result, view.hud_clock(engine));
+            auto run = dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded);
+            run.assisted = last_gate != dw4::game::AchievementGate::open && !best_times_test;
+            run.randomizer = randomized();
+            if (auto result = run_tracker.observe(run, events)) {
+                // The best times of this device (best_times.hpp), online too: saved at once.
+                if (dw4::game::keep_best_time(achievements.profile(), *result)) {
+                    run_tracker.update(*result);
+                    achievements.touch();
+                    save_profile();
+                    if (options.smoke_frames) std::printf("[%d] %s\n", frame, dw4::game::best_time_note(*result).c_str());
+                }
+                view.results.offer(*result, view.hud_clock(engine));
+            }
         };
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {

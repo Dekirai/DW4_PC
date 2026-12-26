@@ -60,7 +60,7 @@ menu* shows the PC's F1 menu for one opening.
 | Graphics | Texture quality, the pack's state, *Pack warnings ›*, Texture filtering, Sharpening, Shadow quality, Texture memory, *Advanced ›* (Mip LOD bias, Texture pack folder (Android: where packs go, as a line; no path field), Reload texture pack) |
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), Default controller layout (confirm) |
 | Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
-| Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, *Results ›* (`console_results.cpp`: the results after a boss since the program started, newest first; a row opens its table, whose columns the page draws itself through `Row::side`), one link per category (entries with the date or the progress; hidden ones without their name, those only the online account can unlock dimmed at the end) |
+| Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, *Results ›* (`console_results.cpp`: the results after a boss since the program started, newest first; a row opens its table, whose columns the page draws itself through `Row::side`; below them the best times on this device, `best_times.hpp`, an entry each, so that the cursor goes down the list), one link per category (entries with the date or the progress; hidden ones without their name, those only the online account can unlock dimmed at the end) |
 | Lexicon | The kinds of enemies met: the list with its order, an entry per kind ("The Lexicon" below) |
 | Online | Network indicator; *Ask to follow the party leader* (0.2.10); offline *LAN game ›* (its page, "The LAN page" below); while a LAN game waits or runs (from the page or `--host` / `--join`) the LAN page itself (*Cancel*, *Leave the LAN game* with its question); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
 
@@ -367,7 +367,8 @@ stage input in `tools/menu/input`; `DW4_DATA` names the game data) and
   *Next*); d11 the Lexicon on the lower screen.
 - R1, the results after a boss (`tools/menu/scripts/r1_results.txt` with
   `DW4_MENU_PAGE=achievements DW4_RESULTS_PREVIEW=four`, a development build):
-  the list, each invented result's table by the pad, and the way back; again
+  the list, each invented result's table by the pad, the best times below it,
+  and the way back; again
   with `DW4_MENU_LOWER=1 DW4_WINDOW=1240x1080 DW4_MENU_LAYOUT_LOG=1`, whose log
   `menu_layout_check.py` reads (long names wrap there).
 - I1, the GC save import (`tools/menu/scripts/i1_import.txt` with

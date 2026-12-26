@@ -374,6 +374,52 @@ void rows_without_numbers() {
     check(results_state_text(joined) == "Not from the start", "an old visit");
 }
 
+void new_best_time() {
+    const ResultsPanelLook look;
+    auto best = result_of(RunMoment::cheer);
+    best.new_best = 292300;
+    best.best_before = 304700;
+    auto l = results_layout(best, false, look, fake_text);
+    const auto *line = word(l, u"NEW BEST TIME"), *gain = word(l, u"-0:12.4"), *time = word(l, u"4:52.3");
+    check(line && gain && time && line->ink == ResultsInk::gold && gain->ink == ResultsInk::gold && time->ink == ResultsInk::gold, "said in gold, and how much faster");
+    check(near(l.box.height(), 98 + 14) && line->foot > word(l, u"Rin")->foot && gain->left > line->right && apart(l), "a line below the rows");
+    best.best_before = 0;
+    best.rows.resize(1);
+    l = results_layout(best, true, look, fake_text);
+    check(word(l, u"NEW BEST TIME") && results_gain_text(best).empty() && near(l.box.height(), 50 + 14) && apart(l), "the first one: nothing to compare");
+    best.dungeon = "dngq1";
+    best.new_best = 297000;
+    best.best_before = 309000;
+    check(results_gain_text(best) == "-0:12", "the quest's clock counts whole seconds");
+    best.new_best = 0;
+    check(results_gain_text(best).empty() && near(results_layout(best, false, look, fake_text).box.height(), 50), "no new best time, no line");
+}
+
+// More of the same result while the panel waits or stands.
+void refreshed() {
+    Play p(RunMoment::cheer);
+    p.scene.control = p.scene.cheer = true;
+    auto more = result_of(RunMoment::cheer);
+    more.new_best = 292300;
+    p.run(0.1);
+    check(p.panel.open(), "it stands");
+    const auto box = [&] { return p.panel.box({{0, 0, 640, 480}, {0, 0, 640, 480}}).value_or(HudBox{}); };
+    const float high = box().height();
+    p.run(3);
+    p.panel.refresh(more);
+    check(p.panel.open() && near(box().height(), high + 14), "it shows more and stands on");
+    p.run(4);
+    check(!p.panel.open(), "but no longer");
+    p.panel.refresh(more);
+    check(!p.panel.open() && !p.panel.waiting(), "a closed one stays closed");
+    Play other(RunMoment::cheer);
+    more.serial = 2;
+    other.scene.control = other.scene.cheer = true;
+    other.run(0.1);
+    other.panel.refresh(more);
+    check(near(box().height(), 0) && near(other.panel.box({{0, 0, 640, 480}, {0, 0, 640, 480}})->height(), high), "another result's changes nothing");
+}
+
 void widest() {
     const ResultsPanelLook look;
     auto wide = result_of(RunMoment::cheer);
@@ -468,6 +514,8 @@ int main() {
         offers_come_first();
         fingers_and_buttons();
         fades();
+        new_best_time();
+        refreshed();
         four_rows();
         one_row();
         rows_without_numbers();

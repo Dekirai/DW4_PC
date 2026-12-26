@@ -1757,6 +1757,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             } else if (!r.right.empty()) {
                 const ImVec2 rs = ink.size(15, r.right);
                 ink.text(15, x1 - pad - rs.x, r.tile.empty() ? y0 + U(12) : (y0 + y1 - rs.y) * 0.5f, tone_colour(r.right_tone), r.right);
+            } else {
+                draw_side(x1 - pad);
             }
         }
         tp.hits.push_back({Hit::row, x0, std::max(y0, by0), x1, std::min(y1, by1), int(i)});

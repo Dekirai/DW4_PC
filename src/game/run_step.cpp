@@ -84,6 +84,9 @@ RunStep run_step(const engine::Engine& engine, const AchievementStep& step, cons
     if (!step.live || !area || !area->dungeon) return out;
     out.clean = fresh_flags(engine, *area);
     if (std::string_view(area->dungeon) == "dngq1") out.quest_seconds = engine.counter(0);
+    for (const auto& ring : engine.online().staff.done)
+        for (const auto& done : ring)
+            if (done.result == std::uint8_t(engine::StaffResult::applied)) out.staff_ops.push_back(done.id);
     const auto* sys = engine.get<engine::GameSystem>();
     for (int slot = 0; slot < 4; ++slot) {
         const auto& player = step.players[std::size_t(slot)];
