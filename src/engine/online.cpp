@@ -397,39 +397,90 @@ void Engine::sync_online_forms() {
     online_.kuzuhamon &= online_.enabled ? std::uint8_t(online_.present & 15u) : std::uint8_t(0);
     auto* sys = get<GameSystem>();
     if (!sys) return;
-    constexpr int form = extra_forms::kuzuhamon;
     for (int s = 0; s < 4; ++s) {
         auto& p = sys->players[std::size_t(s)];
         const bool allowed = (online_.kuzuhamon & bit(s)) && p.joined;
         if (allowed && playable_forms::granted(p)) continue;
-        p.base_isuse.erase(form);
-        p.base_level[form] = 1;
-        p.base_exp[form] = 0;
-        p.base_skill[form].fill(1);
-        p.base_upcnt[form] = {};
-        auto& chip = sys->bit_chips[std::size_t(s)];
-        if (chip.digimon == playable_forms::extra_capsule) chip = {};
-        if (p.stats.species == form) {
-            // The grant may disappear on reconnect. Keep the character's
-            // original form progress, never copy the extra level onto it.
-            int fallback = extra_forms::actor_source;
-            for (const auto& [id, used] : p.base_isuse) {
-                if (id < 0 || id >= extra_forms::first || !used) continue;
-                fallback = id;
-                break;
-            }
-            // Before the stage tables load, boot.lua already needs the actor.
-            p.digimon = menu::kPartnerRows[fallback].model;
-            sys->load_species(*this, s, fallback);
-            p.wazalist.clear();
-            p.real_wazalist.clear();
-            if (auto* db = get<DatabaseManager>(); db && db->rows("shinka") > 0) {
-                const bool dead = p.hp == 0;
-                sys->recalc_player(*this, s);
-                if (dead) p.hp = 0;
-            }
-        }
-        if (allowed) p.base_isuse[form] = 1;
+        drop_extra_form(s);
+        if (allowed) p.base_isuse[extra_forms::kuzuhamon] = 1;
+    }
+}
+
+void Engine::drop_extra_form(int slot) {
+    constexpr int form = extra_forms::kuzuhamon;
+    auto* sys = get<GameSystem>();
+    auto& p = sys->players[std::size_t(slot)];
+    p.base_isuse.erase(form);
+    p.base_level[form] = 1;
+    p.base_exp[form] = 0;
+    p.base_skill[form].fill(1);
+    p.base_upcnt[form] = {};
+    auto& chip = sys->bit_chips[std::size_t(slot)];
+    if (chip.digimon == playable_forms::extra_capsule) chip = {};
+    if (p.stats.species != form) return;
+    // The grant may disappear on reconnect. Keep the character's
+    // original form progress, never copy the extra level onto it.
+    int fallback = extra_forms::actor_source;
+    for (const auto& [id, used] : p.base_isuse) {
+        if (id < 0 || id >= extra_forms::first || !used) continue;
+        fallback = id;
+        break;
+    }
+    // Before the stage tables load, boot.lua already needs the actor.
+    p.digimon = menu::kPartnerRows[fallback].model;
+    sys->load_species(*this, slot, fallback);
+    p.wazalist.clear();
+    p.real_wazalist.clear();
+    if (auto* db = get<DatabaseManager>(); db && db->rows("shinka") > 0) {
+        const bool dead = p.hp == 0;
+        sys->recalc_player(*this, slot);
+        if (dead) p.hp = 0;
+    }
+}
+
+bool Engine::extra_forms_enabled(int slot) const {
+    if (slot < 0 || slot > 3) return false;
+    if (online_.enabled) return (online_.kuzuhamon & online_.present & bit(slot)) != 0;
+    const auto* sys = get<GameSystem>();
+    return sys && playable_forms::granted(sys->players[std::size_t(slot)]);
+}
+
+bool Engine::extra_forms_enabled() const {
+    if (online_.enabled) return online_.kuzuhamon != 0;
+    for (int s = 0; s < 4; ++s)
+        if (extra_forms_enabled(s)) return true;
+    return false;
+}
+
+// (find, not operator[]: a read must not add entries.)
+bool Engine::story_finished(int slot) const {
+    const auto* sys = get<GameSystem>();
+    if (!sys) return false;
+    const auto& flags = slot == 0 ? flags_ : sys->players[std::size_t(slot)].base_flags; // player 1's are the common ones
+    const auto found = flags.find(extra_forms::normal_finished_flag);
+    return found != flags.end() && found->second != 0;
+}
+
+void Engine::grant_story_forms() {
+    auto* sys = get<GameSystem>();
+    if (online_.enabled || !sys) return;
+    for (int s = 0; s < 4; ++s) {
+        auto& p = sys->players[std::size_t(s)];
+        if (!p.joined || playable_forms::granted(p) || !story_finished(s)) continue;
+        drop_extra_form(s); // (a clean row)
+        p.base_isuse[extra_forms::kuzuhamon] = 1;
+        port_event({PortEvent::Kind::extra_form_unlocked, s, std::int32_t(p.unique), 0, {}}); // observe-only
+    }
+}
+
+void Engine::check_story_forms() {
+    const auto* sys = get<GameSystem>();
+    if (!sys) return;
+    for (int s = 0; s < 4; ++s) {
+        const auto& p = sys->players[std::size_t(s)];
+        const bool active = p.stats.species == extra_forms::kuzuhamon;
+        if (!playable_forms::granted(p) && !active) continue;
+        if (!story_finished(s) || (active && (!playable_forms::granted(p) || p.digimon != extra_forms::actor))) drop_extra_form(s);
     }
 }
 

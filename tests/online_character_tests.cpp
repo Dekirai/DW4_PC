@@ -15,6 +15,7 @@
 #include "online/json.hpp"
 
 #include "dw4/card_store.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/save_data.hpp"
 
 #include <chrono>
@@ -146,9 +147,11 @@ void card_layout() {
     check(record_of_box(damaged, 2) == b, "the second copy");
     auto local = *records;
     local[0].extra = dw4::save::ExtraForm{false, 9, 111};
+    local[0].flags[dw4::engine::extra_forms::normal_finished_flag] = 1; // (an offline save has her by its own story)
     const auto file = dw4::save::write_file({}, local);
     std::copy(file.begin(), file.end(), gci.begin() + dw4::save::kGciEntrySize);
-    check(!record_of_box(gci, 0), "Offline form progress cannot be sent as an online character, even in a normal form");
+    check(!record_of_box(gci, 0) && !record_of_box(gci, 0, true) && record_of_box(gci, 1),
+          "Offline form progress cannot be sent as an online character, even in a normal form or by an account that has the form");
 }
 
 void cache_state() {

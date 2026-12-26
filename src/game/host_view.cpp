@@ -811,7 +811,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, overrides);
     view.crowns.add(engine, picture.items, picture.camera);
-    if (view.extra_forms && engine.extra_forms_enabled()) view.extra_forms->replace(engine, picture.items, picture.shadow);
+    if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow);
     dev_hide(view.dev, picture.items, picture.shadow);
     picture.items_current = true;
     return PictureMade::drawn;

@@ -923,6 +923,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the weapon window, hud_weapon_window.hpp)
         case Kind::damage_dealt:
             break; // (the results after a boss, run_tracker.hpp)
+        case Kind::extra_form_unlocked:
+            break; // (its notice, form_notice.hpp; the forms are counted from the state below)
         case Kind::card_written:
             break; // (the online character's upload, online_run; no achievement counts card writes)
         }

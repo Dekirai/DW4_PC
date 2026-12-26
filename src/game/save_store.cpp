@@ -146,21 +146,27 @@ std::uint32_t card_time_now() {
     return save::card_time(local);
 }
 
-ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves,
-                          bool extra_forms) {
+ImportOutcome import_save(const save::CardStore& store, int slot, const save::ImportSource& source, std::span<const save::BoxMove> moves) {
     ImportOutcome outcome;
     // (Before anything is written. A damaged file is merge_import's to refuse.)
-    if (const auto boxes = extra_forms ? std::nullopt : save::read_file(std::span(source.gci).subspan(std::min(save::kGciEntrySize, source.gci.size())))) {
-        const auto refused = [&](std::size_t box) {
-            if (!(*boxes)[box].extra) return false;
-            outcome.message = "Nothing imported: box " + std::to_string(box + 1) + " holds " + std::string(engine::extra_forms::name) +
-                              ", and this character can only be played online." + (moves.size() == 1 ? "" : " Choose the other boxes.");
-            return true;
-        };
-        for (std::size_t box = 0; moves.empty() && box < boxes->size(); ++box)
-            if (refused(box)) return outcome;
-        for (const auto& move : moves)
-            if (move.from >= 0 && move.from < int(boxes->size()) && refused(std::size_t(move.from))) return outcome;
+    auto gci = source.gci;
+    if (gci.size() >= save::kGciEntrySize + save::kFileSize) {
+        const auto file = std::span(gci).subspan(save::kGciEntrySize, save::kFileSize);
+        if (const auto at = save::checked_copy(file)) {
+            const auto refused = [&](int box) {
+                const auto record = save::decode_box(file.subspan(*at + 8 + std::size_t(box) * save::kRecordStride, save::kRecordStride));
+                if (!record || !record->extra || save::normal_finished(*record)) return false;
+                outcome.message = "Nothing imported: box " + std::to_string(box + 1) + " holds " + std::string(engine::extra_forms::name) +
+                                  " from the online game, and this character has not finished the story on Normal itself." +
+                                  (moves.size() == 1 ? "" : " Choose the other boxes.");
+                return true;
+            };
+            for (int box = 0; moves.empty() && box < int(save::kRecordsPerCopy); ++box)
+                if (refused(box)) return outcome;
+            for (const auto& move : moves)
+                if (move.from >= 0 && move.from < int(save::kRecordsPerCopy) && refused(move.from)) return outcome;
+        }
+        save::settle_forms(file); // each box brings its own block along
     }
     const auto current = store.read(slot);
     if (store.slot_exists(slot) && std::filesystem::exists(store.save_path(slot))) {
@@ -172,7 +178,8 @@ ImportOutcome import_save(const save::CardStore& store, int slot, const save::Im
         }
     }
     std::string error;
-    const auto merged = save::merge_import(current ? &*current : nullptr, source.gci, moves, card_time_now(), error);
+    auto merged = save::merge_import(current ? &*current : nullptr, gci, moves, card_time_now(), error);
+    if (merged) save::settle_forms(std::span(*merged).subspan(save::kGciEntrySize, save::kFileSize));
     if (!merged) {
         outcome.message = "Nothing imported: " + error + ".";
         return outcome;
@@ -198,12 +205,6 @@ std::vector<CardFile> session_card(const save::CardStore& store) {
     return files;
 }
 
-bool has_offline_forms(const std::vector<CardFile>& files) {
-    for (const auto& file : files)
-        if (save::has_offline_forms(file.bytes)) return true;
-    return false;
-}
-
 void write_session_card(const std::filesystem::path& folder, const std::vector<CardFile>& files) {
     std::error_code error;
     std::filesystem::create_directories(folder, error);
@@ -218,8 +219,6 @@ std::string write_back_session_card(const save::CardStore& own, const std::files
     if (!copy || copy->size() < save::kGciEntrySize + save::kFileSize) return {};
     const auto current = own.read(0);
     if (current && *current == *copy) return {};
-    if (save::has_offline_forms(*copy) || (current && save::has_offline_forms(*current)))
-        return "LAN left slot A unchanged because the save contains offline-only Digimon.";
     std::string error;
     if (!own.write(0, *copy, &error)) return "online: the session's save could not be written back: " + error;
     return "online: the session's save went back to " + own.describe(0);

@@ -419,6 +419,8 @@ std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, 
     if (!at) return std::nullopt;
     CharacterRecord r{};
     const auto from = *at + 8 + std::size_t(box) * save::kRecordStride;
+    // (An offline save's own story counts for nothing online: such a box never goes up.)
+    if (save::has_offline_block(gci.subspan(from, save::kRecordStride))) return std::nullopt;
     const auto decoded = save::decode_box(gci.subspan(from, save::kRecordStride));
     if (!decoded || (decoded->extra && !allow_extra)) return std::nullopt;
     r.extra = decoded->extra;

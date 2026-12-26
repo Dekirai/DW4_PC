@@ -53,7 +53,12 @@ struct BoxSummary {
     std::int32_t level{}, hp{}, max_hp{}, bits{};
     int phase{}; // story phase 1-7 (flags 2-6, 86 as work/campaign/tools/gcisum.py)
     int forms{}; // forms unlocked (BASE_ISUSE)
+    bool extra{}; // with the additional form's progress
 };
+// What the menus say of a save with the additional form.
+inline constexpr const char* kExtraFormNote =
+    "Kuzuhamon Maid Mode is this port's own. On a GameCube, in Dolphin and in versions before 0.4.0 the character goes on as the strongest of "
+    "its original forms. Her progress stays in the save and is there again when it comes back.";
 // The four boxes of the first data copy that passes its check; none when
 // neither does. `gci`: entry + file.
 std::optional<std::array<BoxSummary, kRecordsPerCopy>> summarize_save(std::span<const std::uint8_t> gci);

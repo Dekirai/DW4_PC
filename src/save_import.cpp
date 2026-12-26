@@ -255,7 +255,7 @@ std::optional<std::array<BoxSummary, kRecordsPerCopy>> summarize_save(std::span<
     if (!offset) return std::nullopt;
     std::array<BoxSummary, kRecordsPerCopy> boxes{};
     for (std::size_t i = 0; i < kRecordsPerCopy; ++i) {
-        const auto record = *decode_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride));
+        const auto record = *decode_offline_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride));
         auto& box = boxes[i];
         box.used = record.used;
         if (!box.used) continue;
@@ -263,6 +263,7 @@ std::optional<std::array<BoxSummary, kRecordsPerCopy>> summarize_save(std::span<
         box.name = name_from_card(record.name);
         box.digimon = record.digimon;
         if (record.extra && record.extra->active) box.digimon = engine::extra_forms::name;
+        box.extra = record.extra.has_value();
         box.level = record.level;
         box.hp = record.hp;
         box.max_hp = record.max_hp;

@@ -176,7 +176,6 @@ void hits(const std::filesystem::path& data) {
 void extra_form(const std::filesystem::path& data) {
     World world(data, true);
     auto& player = world.sys->players[0];
-    world.engine.set_extra_forms_enabled(true);
     player.base_isuse[extra_forms::kuzuhamon] = 1;
     world.sys->load_species(world.engine, 0, extra_forms::kuzuhamon);
     check(player.stats.species == extra_forms::kuzuhamon && player.digimon == extra_forms::actor, "the first player has the extra form");

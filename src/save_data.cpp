@@ -206,16 +206,6 @@ std::optional<Record> decode_box(std::span<const std::uint8_t> bytes) {
     return r;
 }
 
-bool has_offline_forms(std::span<const std::uint8_t> gci) {
-    Reader rd(gci);
-    for (const auto offset : kCopyOffsets)
-        for (std::size_t i = 0; i < kRecordsPerCopy; ++i) {
-            const auto at = kGciEntrySize + offset + 8 + i * kRecordStride + kRecordSize;
-            if (at + 4 <= gci.size() && rd.u32(at) == kFormMagic) return true;
-        }
-    return false;
-}
-
 std::u16string name_to_card(std::string_view ascii) {
     std::u16string out;
     for (const char c : ascii) {
@@ -251,11 +241,12 @@ std::vector<std::uint8_t> write_file(std::span<const std::uint8_t> header, std::
     Writer w(copy);
     w.u32(4, kCopyVersion);
     for (std::size_t i = 0; i < std::min(records.size(), kRecordsPerCopy); ++i) {
-        const auto bytes = encode_box(records[i]);
+        const auto bytes = encode_offline_box(records[i]);
         std::copy(bytes.begin(), bytes.end(), copy.begin() + std::ptrdiff_t(8 + i * kRecordStride));
     }
     w.u32(0, checksum(copy));
     for (const auto offset : kCopyOffsets) std::copy(copy.begin(), copy.end(), file.begin() + std::ptrdiff_t(offset));
+    settle_forms(file);
     return file;
 }
 
@@ -280,7 +271,7 @@ std::optional<std::vector<Record>> read_file(std::span<const std::uint8_t> file)
     if (!offset) return std::nullopt;
     std::vector<Record> records;
     for (std::size_t i = 0; i < kRecordsPerCopy; ++i)
-        records.push_back(*decode_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride)));
+        records.push_back(*decode_offline_box(file.subspan(*offset + 8 + i * kRecordStride, kRecordStride)));
     return records;
 }
 

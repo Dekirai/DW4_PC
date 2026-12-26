@@ -1055,6 +1055,23 @@ the save lives.
 
 More about the files: [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md).
 
+<a id="kuzuhamon-maid-mode-in-your-own-saves"></a>
+**Kuzuhamon Maid Mode in your own saves** (from 0.4.0). A character whose story
+has finished Normal finds her at the Digi-Lab: *Digivolve*, last page. That also
+holds for a save that finished Normal in an older release, and in its Hard and
+Very Hard stories. The game says so once. She starts at level 1 with EXP, weapon
+skills and boosts of her own.
+
+- She belongs to the save, not to the machine. In local co-op and on LAN only the
+  players whose own character has finished Normal have her, whoever hosts.
+- A GameCube, Dolphin and releases before 0.4.0 do not know her. The save works
+  there: the character goes on as the strongest of its original forms. Her
+  progress stays in the file, and back in this version you find her at the
+  Digi-Lab as you left her.
+- Save, copy into another box, import, cloud backup and save states all keep her.
+  A save state in which somebody has her needs 0.4.0 or later.
+- A build without her figure shows her as Agumon and says so.
+
 **Save states.** F5 saves and F9 loads state 1; the Settings tab has four
 slots, kept as `saves/states/state<N>.dw4state` next to the program. A state
 is the snapshot taken when the running stage loaded plus every controller
@@ -1439,8 +1456,11 @@ The home screen then has:
   original: once your account has finished the story on Normal online, you find
   her at the Digi-Lab from your next *Play* on, with every one of your
   [characters](#your-characters). She has a level, EXP, weapon skills and
-  boosts of her own, each character's apart, fights with Agumon's weapons and
-  is there online only: not in offline games, on LAN or in an imported save.
+  boosts of her own, each character's apart, and fights with Agumon's
+  weapons. Offline she belongs to
+  [each save](#kuzuhamon-maid-mode-in-your-own-saves) by its own story; a
+  finished save does not bring her to your online characters, and the other
+  way round neither.
 - **Settings**: the visibility of the instances you start (*Public*,
   *Friends*, *Private*), camera and light mode. There is no randomizer online
   from release 0.4.0 on ([why](#randomizer-rebalancing-and-cheats)). Your
@@ -2181,6 +2201,8 @@ top of the Online page).
   ask first: the game you are playing ends when the LAN game starts, and
   progress since your last save is lost, so save in the game first. Waiting
   for players pauses your game; *Cancel* lets it go on.
+- [Kuzuhamon Maid Mode](#kuzuhamon-maid-mode-in-your-own-saves) comes along
+  with the save that has her, for that player only.
 - *Leave the LAN game* (it asks first) ends it for your machine: your game
   goes back to the title with your own save, which holds what you saved in
   the LAN game (players 1 and 2; players 3 and 4 play without a save of

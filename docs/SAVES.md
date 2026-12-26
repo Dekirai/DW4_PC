@@ -275,10 +275,10 @@ Before writing, `import_save` copies the current save to
 `<save folder>/backups/<name>-YYYYMMDD-HHMMSS<ext>` (a GCI folder store:
 `<root>/backups`). A character already called in the running session is not
 changed; the game reads the card again at the next Call Digimon or save.
-Since 0.3.2 a box that holds the extra form (Kuzuhamon Maid Mode) is refused
-before anything is written, unless the build plays that form offline
-(development builds with its model): such a box would be locked here and would
-keep the whole slot out of a LAN game. The file's other boxes can be chosen.
+A box of the online character (a kept copy of its card) with progress of the
+additional form (Kuzuhamon Maid Mode) is refused before anything is written while
+its own story has not finished Normal; the file's other boxes can be chosen. An
+offline box brings its block along (below).
 
 User side: F1 menu, Saves tab (file dialog, preview, a box choice and a
 target box per source box, target slot A / B, "Import the chosen boxes" /
@@ -395,6 +395,52 @@ Packed device word (item class vtable +100 / +104): bits 0-9 record, bit 10
 equipped, bits 12-15 kind (+8), bits 16-19 rank (+0x18; a disk's count),
 bits 20-30 value (+0x14). Weapons and armor1 use every field, armor2 has no
 rank, chips only record/flag/kind. This is `ItemDevice::pack`.
+
+## The additional form (PC, from 0.4.0)
+
+Offline and on LAN a character has Kuzuhamon Maid Mode once BASE_FLAG[406] of its
+own record is set. Daemon's last hit script sets 406 + DIFFICULTY (stagBS06), no
+script clears it, and the save room's copies for the difficulties do not touch it,
+so it means "has finished Normal" in the Hard and Very Hard stories too. The
+record says it, never a setting or the machine: `GameSystem::apply_record` at the
+load, `Engine::grant_story_forms` at a live stage load for a story that ends in the
+running game (player 1's flags are the common ones; the other players keep their
+own). A LAN game reads every record from the same cards, so all machines agree. A
+save state with an active or trained form but without the flag loses it
+(`Engine::check_story_forms`). Online only the server's grant counts.
+
+The record in the box is always one that the original can play. While she is the
+form in use it shows the character as its original form with the highest level
+(`GameSystem::original_form`: its own level, the same share of HP and MP, and a
+weapon it can hold). Her values stand in a block behind the record, in the 4876
+bytes of the box the original does not use (`src/save_forms.cpp`):
+
+| Offset (from 3316) | Field |
+| --- | --- |
+| 0 / 4 / 6 / 7 | `DW4K`, version (u16, 1), form (u8, 16), in use (u8) |
+| 8 / 12 / 16 | UNIQUE, level, EXP |
+| 20 / 56 | 9 weapon skills, 11 boosts |
+| 100 / 104 | sum of PLAYERNAME, sum of the record without BASE_FLAG, FLAGFOLDER, COUNTER and bytes 0-3 |
+| 108 | HP, MHP, MP, MMP while in use |
+| 124 / 136 | power sockets (3), equipped devices (u64, bit n: device n) |
+| 144 | sum of the words 0-143 |
+
+- *In use* counts only while the sum of the record is still the one it was
+  written with. Another program that played the character on leaves another
+  record: then the form played there goes on and she waits at the Digi-Lab.
+- The original writes a record's fields into the box it read and keeps the rest,
+  so the block comes back from a GameCube. The port up to 0.3.2 clears the box it
+  saves into and leaves the file's header alone. So bytes 0x1800-0x1A57 of the
+  8 KB header, behind the comment, the banner and the icon, hold a copy of the
+  four blocks (`DW4K`, version, then 4 x 148 bytes; for a box without one 0 and the
+  sum of its record). `settle_forms` puts a missing block back when the UNIQUE and
+  the name fit and the box was written since, at every card read and import, and
+  brings the copy up to date at every write.
+- A block that is damaged, belongs to another character or stands in a box without
+  the flag is not read. It never makes a save unreadable.
+- A save without her stays byte for byte what the original writes, the header too.
+- The online character's card keeps its own layout (`DW4F`, 100 bytes, only from
+  the server). A box with an offline block is never uploaded.
 
 ## Randomizer bond (PC option)
 

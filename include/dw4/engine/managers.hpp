@@ -29,6 +29,7 @@
 
 namespace dw4::save {
 struct Record;
+struct OriginalForm;
 }
 
 namespace dw4::engine {
@@ -2770,6 +2771,7 @@ public:
     void link_common(Engine& engine, int slot);
     // Memory card records (save_game.cpp, docs/SAVES.md).
     save::Record make_record(Engine& engine, int slot);
+    save::OriginalForm original_form(Engine& engine, int slot) const;
     void apply_record(Engine& engine, int slot, const save::Record& record, bool common);
     bool load_test_record(Engine& engine, int slot);
     // BASE2CURRENT (8036DBA8): the player becomes species with its kept values.
@@ -2778,6 +2780,10 @@ public:
     // (its kept skills, the current form its current ones). Port: `except`,
     // a folder index the check leaves out (device_may_leave).
     bool weapon_usable(Engine& engine, int slot, int species, int except = -1) const;
+    // The folder device the species could hold with the skills it keeps, and
+    // the strongest of them (WEAPONEQUIPSTRONG's choice; -1 none).
+    bool weapon_fits(Engine& engine, int slot, int species, int index) const;
+    int strongest_weapon(Engine& engine, int slot, int species) const;
     // Port (docs/ROUND_WEAPON_NOTES.md): whether the current form could put
     // folder device `index` into the Power Socket now: an identified weapon
     // (not the placeholder record 276) with the form's SOUBI bit and its

@@ -32,7 +32,7 @@ include(CTest)
 add_library(dw4_core
   src/assets.cpp src/igb.cpp src/igb_document.cpp src/resources.cpp src/packages.cpp src/scripts.cpp
   src/lua4.cpp src/pad.cpp src/textures.cpp src/meshes.cpp src/skinning.cpp src/animation_math.cpp
-  src/enbaya.cpp src/motion.cpp src/motion_timer.cpp src/adx.cpp src/axfx.cpp src/axmix.cpp src/save_data.cpp src/card_store.cpp src/save_import.cpp src/sfp.cpp src/sndf.cpp src/sfd.cpp src/ini.cpp src/disc.cpp src/disc_timing.cpp src/card_timing.cpp src/msl_math.cpp
+  src/enbaya.cpp src/motion.cpp src/motion_timer.cpp src/adx.cpp src/axfx.cpp src/axmix.cpp src/save_data.cpp src/save_forms.cpp src/card_store.cpp src/save_import.cpp src/sfp.cpp src/sndf.cpp src/sfd.cpp src/ini.cpp src/disc.cpp src/disc_timing.cpp src/card_timing.cpp src/msl_math.cpp
   src/i18n/game_text.cpp src/i18n/language_pack.cpp)
 target_include_directories(dw4_core PUBLIC include)
 # Recovered scalar operations round separately; explicit std::fma remains
@@ -214,6 +214,9 @@ if(BUILD_TESTING)
   add_executable(dw4_extra_form_tests tests/extra_form_tests.cpp)
   target_link_libraries(dw4_extra_form_tests PRIVATE dw4_engine)
   add_test(NAME extra_form COMMAND dw4_extra_form_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_story_form_tests tests/story_form_tests.cpp)
+  target_link_libraries(dw4_story_form_tests PRIVATE dw4_engine)
+  add_test(NAME story_form COMMAND dw4_story_form_tests)
   add_executable(dw4_scene_tests tests/scene_tests.cpp)
   target_link_libraries(dw4_scene_tests PRIVATE dw4_engine)
   add_test(NAME scene COMMAND dw4_scene_tests)

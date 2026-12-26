@@ -62,8 +62,13 @@ void next_sub(SaveCommon::Player& p) { set_sub(p, p.sub + 1); }
 void next_detail(SaveCommon::Player& p) { ++p.detail; p.detail2 = 0; }
 
 bool shown(const save::Record& record) { return record.used && !record.digimon.empty(); }
+// Online only: the account decides there. An offline record holds the
+// additional form only when its own story allows it (decode_offline_box).
 bool locked(const Engine& engine, int player, const save::Record& record) {
-    return record.extra && !engine.extra_forms_enabled(player);
+    return engine.online().enabled && record.extra && !engine.extra_forms_enabled(player);
+}
+std::optional<save::Record> decode_card_box(const Engine& engine, std::span<const std::uint8_t> bytes) {
+    return engine.online().enabled ? save::decode_box(bytes) : save::decode_offline_box(bytes);
 }
 
 void record_portrait(Engine& engine, int player, std::string_view model, const save::Record* rec) {
@@ -337,7 +342,7 @@ int SaveCommon::read(Engine& engine, int player, int card, int level) {
             }
             for (std::size_t i = 0; i < data->records.size(); ++i) {
                 const std::size_t at = i * save::kRecordStride;
-                auto decoded = save::decode_box(std::span(io.buffer).subspan(at, save::kRecordStride));
+                auto decoded = decode_card_box(engine, std::span(io.buffer).subspan(at, save::kRecordStride));
                 if (!decoded) {
                     io.result = CardRequest::kBadData;
                     return 2;
@@ -383,8 +388,8 @@ int SaveCommon::write(Engine& engine, int player, int card, int box, int level) 
         }
         if (p.card && !p.card->image.empty()) io.buffer = p.card->image;
         else io.buffer.assign(save::kCopySize - 8, 0);
-        const auto bytes = save::encode_box(record);
-        if (io.buffer.size() < save::kRecordsPerCopy * save::kRecordStride || (record.extra && !save::decode_box(bytes))) {
+        const auto bytes = engine.online().enabled ? save::encode_box(record) : save::encode_offline_box(record);
+        if (io.buffer.size() < save::kRecordsPerCopy * save::kRecordStride || (record.extra && !decode_card_box(engine, bytes))) {
             io.result = CardRequest::kError;
             return 2;
         }

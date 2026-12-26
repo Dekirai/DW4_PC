@@ -38,6 +38,7 @@
 #include "gestures.hpp"
 #include "event_notice.hpp"
 #include "folder_notice.hpp"
+#include "form_notice.hpp"
 #include "presence_art.hpp"
 #include "web_export.hpp"
 #include "presence_data.hpp"
@@ -1309,7 +1310,6 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
 // at the end.
 using dw4::game::session_card;
 using dw4::game::write_session_card;
-constexpr const char* kOfflineCard = "LAN shares all four boxes in slot A. Use a slot A save without extra Digimon.";
 
 // The names of a session card's files for the log ("-" when none).
 std::string card_names(const std::vector<dw4::game::CardFile>& files) {
@@ -1500,13 +1500,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
     dw4::game::ExtraFormView extra_forms;
     if (const auto model = dw4::game::embedded_kuzuhamon(); !model.empty())
         extra_forms.load(model);
-    // Only the local test client can open a pre-granted offline card. In a
-    // shipping build the online seat grant is the sole source of permission.
-#ifdef DW4_ONLINE_DEV
-    const bool offline_forms = extra_forms.loaded();
-#else
-    constexpr bool offline_forms = false;
-#endif
     // Dev presentation tools of test runs (dev_present.hpp; off unless their
     // DW4_DEV_* variables are set): a fixed virtual refresh with smooth
     // motion, the window settings of a settings.ini copy, picture dumps.
@@ -1725,7 +1718,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
     if (options.net_host || !options.net_join.empty()) {
         std::string error;
         const auto my_card = session_card(player_store);
-        if (dw4::game::has_offline_forms(my_card)) throw std::runtime_error(kOfflineCard);
         const bool ok = options.net_host
                             ? net.host(options.net_port, options.net_players, options.net_delay, data_hash(engine.resources()), error,
                                        options.smoke_frames != 0)
@@ -1824,7 +1816,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // running engine's gameplay settings goes through here.
     auto apply_own_gameplay = [&] {
         if (net.active() || online) return;
-        engine.set_extra_forms_enabled(offline_forms);
         apply_gameplay(engine.cheats());
     };
     // The online account's achievements in the room (online_achievements.hpp).
@@ -2038,8 +2029,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             while (*at && *at != ',') ++at;
             if (*at == ',') ++at;
         }
-    if (!net.active() && !options.net_host && options.net_join.empty() && !online && !options.online.wanted())
-        engine.set_extra_forms_enabled(offline_forms);
     engine.request_stage(first_stage);
     auto make_camera = [](dw4::engine::Vec3f eye, dw4::engine::Vec3f target) {
         dw4::engine::FrameCamera c;
@@ -2736,6 +2725,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::ChatOverlay chat_overlay;
         dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
         dw4::game::StoryNotices story_notices;   // (the way to the Dread Note, story_notice.hpp)
+        dw4::game::FormNotices form_notices;     // (the additional form of a finished story, form_notice.hpp)
         dw4::game::SwitchNotices switch_notices; // (the floor switches before a gate, switch_notice.hpp)
         dw4::game::TravelPlayers travel_players; // (the travel window's page "Players", travel_players.hpp)
         bool go_back_b_held = false; // (round I1b: B on a GO's held loading screen, pressed once)
@@ -2965,6 +2955,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         toasts.push_back({notice->title, notice->text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
                     }
                 }
+            // The additional form a finished story brings (form_notice.hpp).
+            if (!online && !engine.replay()) {
+                for (const auto& e : events) form_notices.observe(e, view.slots(e.slot));
+                int joined = 0;
+                if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                    for (const auto& player : sys->players) joined += player.joined ? 1 : 0;
+                const bool ready = engine.stage_active() && !dw4::game::is_menu_stage(engine.stage_name()) && !dw4::game::OverheadLabels::hidden(engine);
+                for (auto& text : form_notices.take(ready, !net.active() && joined > 1)) {
+                    if (options.smoke_frames) std::printf("[%d] toast %s: %s\n", frame, dw4::game::FormNotices::kTitle, text.c_str());
+                    toasts.push_back({dw4::game::FormNotices::kTitle, std::move(text),
+                                      std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::FormNotices::kSeconds)});
+                }
+            }
             // The way to the Dread Note (story_notice.hpp): the talk that opens
             // it; and what the floor switches before a gate wait for
             // (switch_notice.hpp).
@@ -3131,8 +3134,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
             if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
-            if (state_slots[slot]->snapshot.extra_forms_enabled && !offline_forms)
-                return "This test state contains a form unavailable offline.";
             return {};
         };
         auto load_state = [&](std::size_t slot) {
@@ -3150,7 +3151,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_test_online(engine);
-            engine.set_extra_forms_enabled(offline_forms);
             engine.restore(state.snapshot);
             if (state.load_step_drawn) engine.traverse_scene();
             std::vector<std::int16_t> scratch(std::size_t(kAudioFrameSamples + 1) * 2);
@@ -3288,7 +3288,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
             engine.cheats() = cheats;
             if (!net.active()) apply_test_online(engine);
-            if (!net.active() && !online) engine.set_extra_forms_enabled(offline_forms);
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
             fed_press.clear();
@@ -3684,6 +3683,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 tab.read_at = now;
             }
             const bool single = player_store.kind() == dw4::save::CardStore::Kind::single_file;
+            bool extra = false;
             for (int slot = 0; slot < 2; ++slot) {
                 const bool card = slot == 0 || player_store.slot_exists(1) ||
                                   player_card_settings[1].mode == dw4::engine::CardSetting::Mode::inserted;
@@ -3694,14 +3694,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                                    : tab.has_file[std::size_t(slot)] ? ""
                                                                                                       : " (no save yet)")});
                 if (const auto& boxes = tab.boxes[std::size_t(slot)])
-                    for (std::size_t i = 0; i < boxes->size(); ++i)
+                    for (std::size_t i = 0; i < boxes->size(); ++i) {
                         lines.push_back({dw4::game::InfoTone::dim, "Box " + std::to_string(i + 1) + ": " + dw4::save::describe_box((*boxes)[i])});
+                        extra = extra || (*boxes)[i].extra;
+                    }
                 else if (tab.has_file[std::size_t(slot)])
                     lines.push_back({dw4::game::InfoTone::error, "The save is damaged (neither data copy passes its check)."});
             }
             if (single && player_words) lines.push_back({dw4::game::InfoTone::dim, "Every save keeps the one before it as a backup copy."});
             for (const auto& note : save_choice.notes) lines.push_back({dw4::game::InfoTone::normal, note});
             for (const auto& problem : save_choice.problems) lines.push_back({dw4::game::InfoTone::warn, problem});
+            if (extra) lines.push_back({dw4::game::InfoTone::normal, dw4::save::kExtraFormNote});
             if (net.active()) lines.push_back({dw4::game::InfoTone::normal, "Online, the session plays from shared copies of the cards."});
             return lines;
         };
@@ -3729,7 +3732,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!page.source() || net.active()) return;
             const auto moves = whole ? std::vector<dw4::save::BoxMove>{} : page.moves();
             if (!whole && (moves.empty() || page.clash())) return;
-            const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves, offline_forms);
+            const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves);
             page.message = outcome.message;
             page.message_ok = outcome.ok;
             engine.log(outcome.message);
@@ -4287,9 +4290,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::string error;
                 std::vector<dw4::game::CardFile> my_card;
                 if (request->kind == LanKind::host || request->kind == LanKind::join) my_card = session_card(player_store);
-                if (dw4::game::has_offline_forms(my_card)) {
-                    lan_page.failed(kOfflineCard, request->kind == LanKind::join);
-                } else if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
+                if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
                     const bool loopback = options.smoke_frames != 0;
                     if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
                         lan_host_card = std::move(my_card);
@@ -6462,17 +6463,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                         ImGui::SeparatorText("Where the save lives");
                         const bool single = player_store.kind() == dw4::save::CardStore::Kind::single_file;
+                        bool extra = false;
                         for (int slot = 0; slot < 2; ++slot) {
                             const bool card = slot == 0 || player_store.slot_exists(1) ||
                                               player_card_settings[1].mode == dw4::engine::CardSetting::Mode::inserted;
                             ImGui::TextWrapped("Slot %c: %s%s", slot == 0 ? 'A' : 'B', player_store.describe(slot).c_str(),
                                                !card ? " (no memory card in this slot)" : tab.has_file[std::size_t(slot)] ? "" : " (no save yet)");
                             if (const auto& boxes = tab.boxes[std::size_t(slot)])
-                                for (std::size_t i = 0; i < boxes->size(); ++i)
+                                for (std::size_t i = 0; i < boxes->size(); ++i) {
                                     ImGui::TextDisabled("    Box %zu: %s", i + 1, dw4::save::describe_box((*boxes)[i]).c_str());
+                                    extra = extra || (*boxes)[i].extra;
+                                }
                             else if (tab.has_file[std::size_t(slot)])
                                 ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "    The save is damaged (neither data copy passes its check).");
                         }
+                        if (extra) ImGui::TextWrapped("%s", dw4::save::kExtraFormNote);
                         ImGui::TextDisabled("Chosen by %s.", dw4::game::why_text(save_choice.why));
                         if (single)
                             ImGui::TextWrapped("Each save keeps the previous file as .bak beside it. The file holds the same bytes as "
@@ -6557,7 +6562,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 }
                             if (clash) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Two boxes go into the same box.");
                             auto run_import = [&](const std::vector<dw4::save::BoxMove>& chosen) {
-                                const auto outcome = dw4::game::import_save(player_store, tab.slot, *tab.source, chosen, offline_forms);
+                                const auto outcome = dw4::game::import_save(player_store, tab.slot, *tab.source, chosen);
                                 tab.message = outcome.message;
                                 engine.log(outcome.message);
                                 tab.read_at = {};
@@ -7905,12 +7910,7 @@ int save_command(const Options& options, dw4::game::Settings& settings) {
     if (choice.settings_changed) settings.save();
     for (const auto& note : choice.notes) std::cout << "saves: " << note << '\n';
     for (const auto& problem : choice.problems) std::cout << "saves: " << problem << '\n';
-#ifdef DW4_ONLINE_DEV
-    const bool offline_forms = !dw4::game::embedded_kuzuhamon().empty();
-#else
-    constexpr bool offline_forms = false;
-#endif
-    const auto outcome = dw4::game::import_save(choice.store, options.import_slot, *source, *moves, offline_forms);
+    const auto outcome = dw4::game::import_save(choice.store, options.import_slot, *source, *moves);
     std::cout << (outcome.ok ? "import: " : "import failed: ") << outcome.message << '\n';
     if (!outcome.ok) return 1;
     if (const auto now = choice.store.read(options.import_slot))

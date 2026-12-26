@@ -12,6 +12,9 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
   dances, spins and more, twelve in all, four of them in the lobby only. Everybody where you are sees it, online, in LAN
   games and at the same screen. The wheel's eight places, its button and its key are yours to choose in F1 > Gestures,
   online the chat knows them too (/wave, /dance), and the second screen has them as large buttons.
+* Kuzuhamon Maid Mode offline and on LAN. A character that has finished the story on Normal finds her at the Digi-Lab, also
+  in saves finished before this update. The save still works on a GameCube and in older versions; her progress waits in
+  the file.
 
 ## Changed
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
@@ -22,7 +25,7 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
 ## Good to know
 * You can play one character at a time, also on two devices: the one you start last goes on, and the other game says why
   it ends. To change characters, go offline first.
-* Kuzuhamon Maid Mode belongs to your account, so every character can play her once she is unlocked. Her level, EXP,
-  skills and boosts are each character's own. She has no gestures.
+* Online, Kuzuhamon Maid Mode belongs to your account: every character can play her once she is unlocked. Her level, EXP,
+  skills and boosts are each character's own. Offline she belongs to each save by itself. She has no gestures.
 * A gesture is a picture only. It protects nobody, and walking, fighting or talking ends it.
 * A save of another box that did not reach the server before goes up at your next Play, whichever character you start.

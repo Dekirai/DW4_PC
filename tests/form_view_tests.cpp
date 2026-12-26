@@ -155,7 +155,6 @@ void hub_figures(Engine& engine, const ExtraFormView& view) {
 void actor(const std::filesystem::path& data, ExtraFormView& view) {
     auto game = std::make_unique<Engine>(data);
     auto& engine = *game;
-    engine.set_extra_forms_enabled(true);
     engine.set_card_setting(0, {CardSetting::Mode::none});
     engine.set_card_setting(1, {CardSetting::Mode::none});
     auto& sys = *engine.get<GameSystem>();

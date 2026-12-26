@@ -554,14 +554,13 @@ public:
     // online_membership.hpp). Nothing below acts while online().enabled is
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
-    // Asset availability is local. Online, every engine simulates exactly the
-    // slots admitted by the relay, including clients using the fallback model.
-    bool extra_forms_enabled() const { return online_.enabled ? online_.kuzuhamon != 0 : extra_forms_enabled_; }
-    bool extra_forms_enabled(int slot) const {
-        return slot >= 0 && slot < 4 &&
-               (online_.enabled ? (online_.kuzuhamon & online_.present & (1u << slot)) != 0 : extra_forms_enabled_);
-    }
-    void set_extra_forms_enabled(bool enabled) { extra_forms_enabled_ = enabled; }
+    // The additional form, by player. Asset availability is local and never
+    // asked here. Online, every engine simulates exactly the slots admitted by
+    // the relay, including clients using the fallback model. Offline and on
+    // LAN a slot has her from its own story (grant_story_forms), which every
+    // machine of a LAN game reads from the same cards.
+    bool extra_forms_enabled() const; // any slot
+    bool extra_forms_enabled(int slot) const;
     void set_kuzuhamon(int slot, bool enabled);
     void set_equip_any(int slot, bool enabled);
     void set_bonus_rates(BonusRates rates);
@@ -1571,7 +1570,6 @@ private:
 
     // ---- Online co-op (online.cpp).
     OnlineRules online_;
-    bool extra_forms_enabled_{};
     int online_test_busy_ = 0; // (round I1b's busy test hook: steps left)
     std::array<std::optional<PersonalSession>, 4> personal_;
     // The engine-wide personal values become these (DISSOLVE, a NEW of one).
@@ -1617,6 +1615,15 @@ private:
     // personal values (`before`: the rules before the step).
     void membership_changed(const OnlineRules& before);
     void sync_online_forms();
+    // Takes the additional form from a slot: its progress goes, and a player
+    // who is her becomes one of the original forms again.
+    void drop_extra_form(int slot);
+    // Offline and LAN, at a live stage load: a player whose own story has
+    // finished Normal has her from here on.
+    void grant_story_forms();
+    // Offline, after a save state: whoever has her without that loses her.
+    void check_story_forms();
+    bool story_finished(int slot) const;
     void despawn_player(int slot);
     // The GM tools (online_staff.cpp): the step's pass over the waiting ops,
     // one op's effect, an op's end (into the slot's ring unless moved, and

@@ -120,17 +120,64 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
     constexpr int form = extra_forms::kuzuhamon;
     if (playable_forms::reached(engine, slot, p, form))
         r.extra = save::ExtraForm{p.stats.species == form, p.base_level[form], p.base_exp[form], p.base_skill[form], p.base_upcnt[form]};
+    if (r.extra && r.extra->active && !engine.online().enabled) r.original = original_form(engine, slot);
     return r;
+}
+
+// An offline save shows a player who is the additional form as the strongest
+// of its original forms (docs/SAVES.md): the character a GameCube or an older
+// version of the port goes on with.
+save::OriginalForm GameSystem::original_form(Engine& engine, int slot) const {
+    const auto own = real_player(slot);
+    int species = extra_forms::actor_source;
+    bool found = false;
+    for (const auto& [id, used] : own.base_isuse) {
+        if (id < 0 || id >= extra_forms::first || !used) continue;
+        if (!found || own.base_level[std::size_t(id)] > own.base_level[std::size_t(species)]) species = id;
+        found = true;
+    }
+    save::OriginalForm form;
+    form.digimon = extra_forms::original_models[std::size_t(species)];
+    form.level = own.base_level[std::size_t(species)];
+    form.hp = own.hp;
+    form.max_hp = own.max_hp;
+    form.mp = own.mp;
+    form.max_mp = own.max_mp;
+    copy_indices(form.power_socket, own.power_socket);
+    for (std::size_t i = 0; i < own.devices.size() && i < 36; ++i)
+        if (own.devices[i].flag) form.equipped |= std::uint64_t(1) << i;
+    const auto stats = form_stats(engine, slot, species);
+    if (stats[0] <= 0) return form; // (no tables: the program that loads it works the values out again)
+    // The same share of its own maxima, never dead by rounding.
+    const auto share = [](std::int32_t now, std::int32_t of, std::int32_t max) {
+        return of <= 0 ? max : std::clamp(std::int32_t(std::int64_t(now) * max / of), now > 0 ? 1 : 0, max);
+    };
+    form.hp = share(own.hp, own.max_hp, stats[0]);
+    form.max_hp = stats[0];
+    form.mp = share(own.mp, own.max_mp, stats[1]);
+    form.max_mp = stats[1];
+    // A weapon this form cannot hold is changed as the Digi-Lab does it.
+    if (const int index = strongest_weapon(engine, slot, species); index >= 0 && !weapon_fits(engine, slot, species, form.power_socket[0])) {
+        for (std::size_t i = 0; i < own.devices.size() && i < 36; ++i)
+            if (own.devices[i].type == 0) form.equipped &= ~(std::uint64_t(1) << i);
+        form.equipped |= std::uint64_t(1) << index;
+        form.power_socket = {index, -1, -1};
+    }
+    return form;
 }
 
 // GAMESTART with a loaded record: the player takes the character over, the
 // current form comes from its BASE_* entry (BASE2CURRENT); the common flags,
 // flag folder and counters come from the host's record.
 void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, bool common) {
-    if (r.extra && !engine.extra_forms_enabled(slot)) {
+    const bool online = engine.online().enabled;
+    if (online && r.extra && !engine.extra_forms_enabled(slot)) {
         engine.log("This character requires access to the extra Digimon form.");
         return;
     }
+    // Offline the record's own story decides, whatever else it holds.
+    const bool finished = !online && save::normal_finished(r);
+    if (!online && r.extra && !finished) return apply_record(engine, slot, save::without_extra(r), common);
     auto& p = players[std::size_t(std::clamp(slot, 0, 3))];
     const bool joined = p.joined;
     p = PlayerSlot{};
@@ -162,7 +209,8 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     std::copy(r.base_exp.begin(), r.base_exp.end(), p.base_exp.begin());
     std::copy(r.base_skill.begin(), r.base_skill.end(), p.base_skill.begin());
     std::copy(r.base_upcnt.begin(), r.base_upcnt.end(), p.base_upcnt.begin());
-    if (engine.online().enabled && engine.extra_forms_enabled(slot)) p.base_isuse[extra_forms::kuzuhamon] = 1;
+    if (finished || (online && engine.extra_forms_enabled(slot))) p.base_isuse[extra_forms::kuzuhamon] = 1;
+    if (finished && !r.extra) engine.port_event({PortEvent::Kind::extra_form_unlocked, slot, std::int32_t(p.unique), 0, {}}); // observe-only
     if (r.extra) {
         constexpr int form = extra_forms::kuzuhamon;
         p.base_isuse[form] = 1;
@@ -226,8 +274,8 @@ bool GameSystem::load_test_record(Engine& engine, int slot) {
     const auto records = save::read_file(std::span(bytes).subspan(save::kGciEntrySize));
     if (!records || index < 0 || index >= int(records->size()) || !(*records)[std::size_t(index)].used) return false;
     const auto& record = (*records)[std::size_t(index)];
-    if (record.extra && (engine.online().enabled || !engine.extra_forms_enabled(slot))) {
-        engine.log("DW4_CARD_RECORD requires the extra Digimon pack in an offline game.");
+    if (record.extra && engine.online().enabled) {
+        engine.log("DW4_CARD_RECORD: a record with the extra Digimon form is for offline games.");
         return false;
     }
     apply_record(engine, slot, record, true);
