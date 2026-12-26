@@ -1478,6 +1478,26 @@ X-Data shop asks other prices there (`include/dw4/engine/boost_price.hpp`), and
 the LAN's desync check sees neither X-Data nor boosts, so the hello refuses an
 older game.
 
+**Repairs without a new number (0.3.2).** 0.3.1 and 0.3.2 speak the same
+protocol and can be in one group, and no member knows the others' versions. A
+repair that changes the simulation asks `Engine::repairs_allowed()`, the one
+switch for all of them: on offline, on for a member that is alone in its group
+(`present` and `leaving` name one slot at most), off in every other group and
+in LAN sessions. The group's rules decide it, so 0.3.2 games never differ over
+it, and with two members or more a step is the one 0.3.1 computes. What remains
+is a join between the two versions: ticks the lone leader ran before the JOIN
+are replayed by the other version, and if a repair took effect in them the
+READY check or the next STATEHASH finds it and the catch-up runs again (6.9).
+A save state logs the switch with every step, so one of 0.3.1 replays as it was
+played. Behind it are the merge point of the last boss's mechas
+(`MDLsetWorldPosTarget` with a text) and the place of a drop behind a barrier
+that only stops players (`GeneraterManager::drop_place`). The next protocol
+that every member must have drops the switch.
+
+A repair of the picture needs no switch: Mummymon's entrance is drawn in the
+original's reading of its clip, while the pose in the tick state stays the one
+0.3.1 computes (`ClipReading`, `include/dw4/engine/actor.hpp`).
+
 **Data hash.** It covers the archives' counts, logical paths and mod file
 names and sizes, not the contents of mods. Members with different data do not
 meet.

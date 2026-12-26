@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -88,6 +89,10 @@ public:
     // The tick state (tick_state_managers.cpp): the groups' switches and the
     // dynamic children's followed nodes; the query memos are forgotten.
     void tick_state(class TickArchive& a);
+    // The last wall that stops players and nobody else (limit, kind 4) a
+    // segment enters from its front: the stage's own, which stand still. The
+    // players' ring (limit_Circle) moves with them and does not count.
+    std::optional<HitCandidate> last_players_wall(const HitSegment& segment) const;
     std::size_t triangle_count() const { return triangles_.size(); }
     const std::vector<CollisionTriangle>& triangles() const { return triangles_; }
     // HITLAND_TRAVERSAL: every segment against the triangles of the selected

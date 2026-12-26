@@ -1988,10 +1988,11 @@ const std::map<std::uint64_t, std::int64_t>& clock_file() {
 }
 } // namespace
 
-void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls, bool travel) {
+void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls, bool travel, bool repairs) {
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
     travel_allowed_ = travel;
+    repairs_allowed_ = online_.enabled ? std::popcount(unsigned(online_.present | online_.leaving)) <= 1 : repairs;
     if (!online_.enabled) {
         step_impl(samples);
         return;
@@ -2233,8 +2234,10 @@ TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& 
     context.frame = frame_;
     if (auto* models = get<ModelCtrlManager>()) models->install_actor_hook(*this, context);
     if (auto* actions = get<ActionManager>())
-        context.actor_pose = [this, actions](const Node& actor, bool traversed) {
-            return traversed ? actions->pose_for(actor, time_) : actions->peek_pose(actor, time_);
+        context.actor_pose = [this, actions, picture = out != nullptr](const Node& actor, bool traversed) {
+            if (!traversed) return actions->peek_pose(actor, time_);
+            const auto* pose = actions->pose_for(actor, time_);
+            return picture ? actions->shown_pose(actor) : pose;
         };
     Mat4 inverse_view;
     if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};
