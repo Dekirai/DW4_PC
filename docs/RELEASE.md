@@ -204,7 +204,8 @@ the same on every compiler is the rule of `cmake/sim_flags.cmake`; that this
 program does is shown for every release:
 
 - Windows: the det gate runs GitHub's own `DW4_PC.exe`, twice, and must give the
-  det pair (section 3);
+  det pair (section 3). A package built with 14.44 gave the same pair on 26.12.2026 as
+  the ones built with 14.52 before it;
 - Android: the same NDK gives the same files, whatever the folder. The run builds the
   APK once more on the owner's PC and compares every file with GitHub's. When one
   differs, the run stops; `-AcceptOtherApk` goes on, and then `-Device` has to
