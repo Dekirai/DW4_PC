@@ -2671,13 +2671,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // The card box holding the online character (none: a new account's
             // first character, the original new-character flow).
             if (auto* character = online->character())
-                if (const auto gci = character->card().read(); gci && dw4::save::valid_save_gci(*gci)) {
-                    for (int k = 0; k < 4 && !config.box; ++k) {
-                        const int box = (character->box() + k) % 4;
-                        if (const auto record = dw4::game::online::record_of_box(*gci, box); record && dw4::game::online::record_used(*record))
-                            config.box = box;
-                    }
-                }
+                if (const auto gci = character->card().read(); gci && dw4::save::valid_save_gci(*gci))
+                    config.box = dw4::game::online::character_box(*gci, character->box());
             config.difficulty = online->room().difficulty; // (--online-difficulty, development builds)
             title_driver.start(config);
             welcome_at = -1; // (an earlier session's welcome that never came: gone)

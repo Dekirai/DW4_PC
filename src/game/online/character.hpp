@@ -277,6 +277,10 @@ std::vector<std::uint8_t> card_with_record(const std::vector<std::uint8_t>* base
 // The record in the first valid copy. Extra progress must be requested
 // explicitly so an original-only caller cannot mistake it for Agumon.
 std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, int box, bool allow_extra = false);
+// The box of the account's character on the online card, asked from box `first`
+// on; none for an account without one. The card is the server's answer, so a
+// character with the extra form's progress counts like every other.
+std::optional<int> character_box(std::span<const std::uint8_t> gci, int first);
 // A record's UNIQUE, ISUSE and the player name (ASCII) without a full decode.
 std::uint32_t record_unique(const CharacterRecord& record);
 bool record_used(const CharacterRecord& record);

@@ -44,7 +44,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK: a new protocol, every player updates; LAN needs 0.3.0 on every machine |
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
-| 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; the lobby fast travel no longer gets stuck |
+| 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
 
 From 0.3.1 on, generate `local/kuzuhamon.dw4form` in the release checkout before
 preflight. Without it a character that uses the form cannot play online in 0.3.1, and since 0.3.2 she looks like Agumon. See [the converter](../tools/forms/README.md). The game embeds the model

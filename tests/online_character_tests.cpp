@@ -232,6 +232,14 @@ void card_layout() {
     const auto file = dw4::save::write_file({}, local);
     std::copy(file.begin(), file.end(), gci.begin() + dw4::save::kGciEntrySize);
     check(!record_of_box(gci, 0), "Offline form progress cannot be sent as an online character, even in a normal form");
+    // Play asks where the account's character is (0.3.2 did not find one with
+    // the extra form's progress and opened Create / Call Digimon instead).
+    check(character_box(gci, 0) == 0 && character_box(gci, 3) == 0, "a character with the extra form's progress is there");
+    check(character_box(both, 0) == 0 && character_box(both, 1) == 2 && character_box(both, 3) == 0, "the first used box, asked from the online character's on");
+    const auto none = dw4::save::write_file({}, {});
+    auto unused = gci;
+    std::copy(none.begin(), none.end(), unused.begin() + dw4::save::kGciEntrySize);
+    check(!character_box(unused, 0), "no character on a card without one");
 }
 
 void cache_state() {
