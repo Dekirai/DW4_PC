@@ -134,7 +134,9 @@ if ($Part -eq 'windows') {
         foreach ($name in $missing) { if (-not (Test-Path -LiteralPath (Join-Path $sdk $wanted[$name]))) { throw "sdkmanager did not install $name" } }
     }
     $env:ANDROID_HOME = $sdk; $env:ANDROID_SDK_ROOT = $sdk
-    if ($env:JAVA_HOME_17_X64) { $env:JAVA_HOME = $env:JAVA_HOME_17_X64 }
+    $jdk = @($env:JAVA_HOME_17_X64, $env:JAVA_HOME, (Join-Path $env:ProgramFiles 'Java\jdk-17')) | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'release')) } | Select-Object -First 1
+    if (-not $jdk) { throw 'no JDK 17 (JAVA_HOME)' }
+    $env:JAVA_HOME = $jdk
     $arguments = @('--no-daemon', '--max-workers=1', '--dependency-verification', 'strict', "-Pdw4.nativeJobs=$Jobs", '-Pdw4.abis=arm64-v8a', "-Pdw4.commit=$commit", "-Pdw4.pinsFile=$pinsFile",
         '-Pdw4.requirePins=true', '-Pdw4.onlineDev=false', '-Pdw4.embedForm=false', "-Pdw4.depsDir=$DepsDir", 'assembleRelease')
     if ($Offline) { $arguments = @('--offline') + $arguments }
@@ -143,7 +145,7 @@ if ($Part -eq 'windows') {
     if ([IO.File]::ReadAllText($log) -notmatch 'DW4_ONLINE_DEV: OFF') { throw 'the APK is not a release build of the online client' }
     $apk = Join-Path $Output "DW4_PC-$release-android-arm64-unsigned.apk"
     Copy-Item -LiteralPath (Join-Path $root 'android\app\build\outputs\apk\release\app-release-unsigned.apk') -Destination $apk -Force
-    $record['Tools'] = "$(@($wanted.Keys) -join ', '), JDK $([IO.File]::ReadAllText((Join-Path $env:JAVA_HOME 'release')) -replace '(?s)^.*JAVA_VERSION="([^"]+)".*$', '$1')"
+    $record['Tools'] = "$(@($wanted.Keys) -join ', '), JDK $([IO.File]::ReadAllText((Join-Path $jdk 'release')) -replace '(?s)^.*JAVA_VERSION="([^"]+)".*$', '$1')"
 }
 $changes = @(& git -C $root status --porcelain --untracked-files=no)
 if ($changes.Count -gt 0) { throw "the build changed tracked files: $($changes -join '; ')" }
