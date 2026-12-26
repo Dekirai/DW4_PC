@@ -1,0 +1,209 @@
+// The online achievements of an account with up to four characters (release 0.4.0): every report names its character, what
+// one left unsent goes out as its own while another one is played, in-game times go by the number and not by the UNIQUE,
+// and the counter of the two special Numemon.
+#include "online_achievements_fakes.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+namespace {
+using namespace dw4::test;
+constexpr std::int64_t kKim = 9000000001, kLee = 9000000002;
+
+struct Folder {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("dw4_online_ach_boxes_" + std::to_string(std::rand()));
+    std::filesystem::path file() const { return path / "achievements.dat"; }
+    std::string pending() const {
+        std::ifstream in(path / "achievements.dat.pending", std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), {}};
+    }
+    ~Folder() {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+};
+
+OnlineAchievementConfig playing(const Folder& folder, int box, std::int64_t character) {
+    OnlineAchievementConfig config;
+    config.room_interval = 0;
+    config.owner_hint = true;
+    config.box = box;
+    config.character = character;
+    config.profile_file = folder.file();
+    return config;
+}
+
+PortEvent kill(int record, const char* model = "e_nume") { return {Kind::enemy_defeated, 0, record, 0, model}; }
+
+// The unlock and counter reports carry the played character; an unsent unlock keeps the one that did it.
+void reports_name_their_character() {
+    const Folder folder;
+    {
+        Harness h(playing(folder, 1, kKim));
+        const auto step = room_step(0, true);
+        h.sync->observe(step, {}, AchievementGate::open, false, 1, 0);
+        const auto posts = h.take("/achievements/unlock");
+        check(!posts.empty() && body(posts[0])["character"].i64() == kKim, "an unlock's character: " + (posts.empty() ? "" : posts[0].request.body));
+        h.sync->flush(1, 0.05); // (no answer)
+        check(folder.pending().find(" " + std::to_string(kKim) + "\n") != std::string::npos, "the line keeps it: " + folder.pending());
+    }
+    Harness h(playing(folder, 2, kLee));
+    h.sync->pass(0);
+    const auto posts = h.take("/achievements/unlock");
+    check(!posts.empty() && body(posts[0])["character"].i64() == kKim, "sent as Kim's while Lee is played");
+    // One whose character is gone is final.
+    for (const auto& p : posts) h.reply(p.id, 409, R"({"code":"character_replaced"})");
+    h.sync->flush(1, 1.0);
+    check(h.sync->pending().empty() && folder.pending().empty(), "and dropped when that one is gone");
+}
+
+// 0.3.2's file: four fields, box 1's; its unsent counters too.
+void files_of_030() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nstat kills 50\nstat sent.enemies_defeated 40\nchar 500 6000 0 1 0 0 0\nend\n";
+    std::ofstream(folder.path / "achievements.dat.pending", std::ios::binary) << "DW4PENDING 1\nunlock boss_first -1 -1 stag0101\n";
+    {
+        Harness h(playing(folder, 2, kLee));
+        check(h.sync->pending().size() == 1 && h.sync->old_stats().size() == 1, "an unlock and a batch");
+        h.sync->pass(0);
+        const auto unlocks = h.take("/achievements/unlock");
+        const auto stats = h.take("/stats");
+        check(unlocks.size() == 1 && body(unlocks[0])["character"].is_null(), "no number: the server takes box 1's");
+        check(stats.size() == 1 && body(stats[0])["character"].is_null() && body(stats[0])["deltas"]["enemies_defeated"].i64() == 10, "its ten kills");
+        // Unanswered: both wait in the file, and nothing of them counts as Lee's.
+        h.sync->observe(room_step(0, true), std::vector{kill(1)}, AchievementGate::open, false, 1, 1);
+        h.sync->flush(1, 0.05);
+        check(folder.pending().find("stats 0 enemies_defeated=10\n") != std::string::npos, folder.pending());
+    }
+    Harness h(playing(folder, 1, kKim));
+    check(h.sync->old_stats().size() == 2 && h.sync->old_stats()[1].character == kLee && h.sync->old_stats()[1].deltas.at("enemies_defeated") == 1,
+          "Lee's one kill is Lee's");
+    h.sync->pass(0);
+    auto stats = h.take("/stats");
+    check(stats.size() == 1, "one batch at a time");
+    h.reply(stats[0].id, 0, "");
+    h.sync->pass(1);
+    h.sync->pass(5);
+    check(h.take("/stats").empty(), "a lost answer waits");
+    h.sync->pass(12);
+    stats = h.take("/stats");
+    check(stats.size() == 1 && body(stats[0])["deltas"]["enemies_defeated"].i64() == 10, "and goes again");
+    h.reply(stats[0].id, 200, R"({"totals":{},"unlocked":[]})");
+    h.sync->pass(13);
+    stats = h.take("/stats");
+    check(stats.size() == 1 && body(stats[0])["character"].i64() == kLee, "then the next one's");
+    h.reply(stats[0].id, 400, R"({"code":"stats_implausible"})");
+    h.sync->pass(14);
+    check(h.sync->old_stats().empty() && h.take("/stats").empty(), "a refused batch is dropped");
+}
+
+// 0.3.2's unsent counters stay in the ordinary batch when box 1 itself is played on.
+void box_one_goes_on() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nstat kills 50\nstat sent.enemies_defeated 40\nend\n";
+    Harness h(playing(folder, 1, kKim));
+    check(h.sync->old_stats().empty(), "box 1's");
+    h.sync->pass(0);
+    h.sync->pass(60);
+    const auto stats = h.take("/stats");
+    check(stats.size() == 1 && body(stats[0])["character"].i64() == kKim && body(stats[0])["deltas"]["enemies_defeated"].i64() == 10, "ten kills");
+}
+
+// Two characters with the same UNIQUE have their own in-game times; the old entry by UNIQUE is box 1's.
+void in_game_times() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nchar 500 6000 0 1 0 0 0\nend\n";
+    const PortEvent clear[] = {{Kind::story_flag, -1, 406, 1, {}}};
+    const auto time_of = [&](Harness& h) -> std::optional<std::int64_t> {
+        for (const auto& p : h.sent)
+            if (const auto b = body(p); b["code"].str() == "clear_normal") return b["evidence"]["igtMs"].i64();
+        for (const auto& p : h.sync->pending())
+            if (p.code == "clear_normal") return p.evidence.igt_ms;
+        return std::nullopt;
+    };
+    {
+        // Lee begins a new game in box 2 and has Kim's UNIQUE.
+        Harness h(playing(folder, 2, kLee));
+        auto step = room_step(0, true);
+        for (int i = 0; i < 599; ++i) h.sync->observe(step, {}, AchievementGate::open, false, 1, 0);
+        h.sent.clear();
+        h.sync->observe(step, clear, AchievementGate::open, false, 2, 0);
+        check(time_of(h) == std::int64_t(600) * 1001 / 60, "Lee's own 600 fields");
+        const auto& profile = h.sync->tracker().profile();
+        check(profile.characters.at(500).play_frames == 6000 && profile.numbered.at(kLee).play_frames == 600, "Kim's entry is untouched");
+        h.sync->flush(3, 0.0);
+    }
+    {
+        Harness h(playing(folder, 1, kKim));
+        auto step = room_step(0, true);
+        step.players[0].level = 30;
+        h.sync->observe(step, {}, AchievementGate::open, false, 1, 0);
+        const auto& profile = h.sync->tracker().profile();
+        check(profile.numbered.at(kKim).play_frames == 6001 && profile.numbered.at(kKim).from_start && !profile.characters.contains(500),
+              "Kim goes on from the old entry");
+        // A partner in the instance is no character of this machine, and a local defeat counts for the number.
+        const PortEvent fell[] = {{Kind::player_defeated, 0, 0, 0, {}}};
+        h.sync->observe(step, fell, AchievementGate::open, false, 1, 0);
+        check(h.sync->tracker().profile().numbered.at(kKim).defeats == 1 && h.sync->tracker().profile().characters.empty(), "a defeat too");
+        h.sync->flush(3, 0.0);
+    }
+    // Box 1's next character begins with the same UNIQUE again.
+    Harness h(playing(folder, 1, 77));
+    h.sync->observe(room_step(0, true), {}, AchievementGate::open, false, 1, 0);
+    check(h.sync->tracker().profile().numbered.at(77).play_frames == 1, "a new one starts at nothing");
+}
+
+// The enemy records 636 and 637: Numemon like the others, and counted once more beside them, in the same batch.
+void special_numemon() {
+    const Folder folder;
+    auto config = playing(folder, 1, kKim);
+    config.stats_interval = 60;
+    Harness h(config);
+    h.sync->pass(0);
+    h.sync->observe(room_step(0, true), std::vector{kill(1), kill(636), kill(637), kill(637), kill(636, "e_goburi")}, AchievementGate::open, false, 1, 1);
+    h.sync->observe(room_step(0, true), std::vector{PortEvent{Kind::enemy_defeated, 1, 636, 0, "e_nume"}}, AchievementGate::open, false, 1, 1);
+    h.sync->pass(60);
+    auto stats = h.take("/stats");
+    check(stats.size() == 1, "one batch");
+    auto d = body(stats[0])["deltas"];
+    check(d["numemon_defeated"].i64() == 4 && d["special_numemon_defeated"].i64() == 3 && d["enemies_defeated"].i64() == 5, stats[0].request.body);
+    check(h.sync->tracker().profile().stat("numemon_kills") == 4, "the shown counter is all of them");
+    // Over a lost answer both grow together.
+    h.reply(stats[0].id, 0, "");
+    h.sync->pass(61);
+    h.sync->observe(room_step(0, true), std::vector{kill(637), kill(2)}, AchievementGate::open, false, 1, 62);
+    h.sync->pass(121);
+    stats = h.take("/stats");
+    d = body(stats.at(0))["deltas"];
+    check(d["numemon_defeated"].i64() == 6 && d["special_numemon_defeated"].i64() == 4, "again: " + stats[0].request.body);
+    h.reply(stats[0].id, 200, R"({"totals":{},"unlocked":[]})");
+    h.sync->pass(122);
+    // Only ordinary ones: no special key at all.
+    h.sync->observe(room_step(0, true), std::vector{kill(3)}, AchievementGate::open, false, 1, 123);
+    h.sync->pass(182);
+    stats = h.take("/stats");
+    d = body(stats.at(0))["deltas"];
+    check(d["numemon_defeated"].i64() == 1 && !d.find("special_numemon_defeated"), "an ordinary one: " + stats[0].request.body);
+}
+} // namespace
+
+int main() {
+    try {
+        reports_name_their_character();
+        files_of_030();
+        box_one_goes_on();
+        in_game_times();
+        special_numemon();
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL: " << error.what() << '\n';
+        return 1;
+    }
+    std::cout << checks << " checks passed\n";
+    return 0;
+}

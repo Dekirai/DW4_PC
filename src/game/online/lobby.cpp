@@ -1,6 +1,7 @@
 #include "lobby.hpp"
 
 #include "character.hpp"
+#include "character_texts.hpp"
 #include "token_store.hpp"
 
 #include <algorithm>
@@ -66,7 +67,8 @@ constexpr ScreenName kScreens[] = {
     {Screen::registered, "registered"}, {Screen::recover, "recover"}, {Screen::recovered, "recovered"},
     {Screen::account, "account"},   {Screen::change_password, "password"}, {Screen::reset_character, "reset"}, {Screen::home, "home"},
     {Screen::settings, "settings"}, {Screen::confirm, "confirm"},   {Screen::starting, "starting"}, {Screen::playing, "playing"},
-    {Screen::friends, "friends"}, {Screen::quests, "quests"},
+    {Screen::friends, "friends"}, {Screen::quests, "quests"}, {Screen::characters, "characters"},
+    {Screen::erase_character, "erase"}, {Screen::bring_back, "bring-back"},
 };
 
 } // namespace
@@ -149,6 +151,10 @@ void OnlineLobby::go(Screen screen) {
         if (!logged_in()) return;
         refresh_friends();
     }
+    if (screen == Screen::characters) {
+        if (!shows_boxes() || in_world()) return;
+        refresh_characters();
+    }
     if (!is_root(screen) && screen_ != Screen::starting && screen_ != Screen::confirm) history_.push_back(screen_);
     set_screen(screen);
     error_.clear();
@@ -215,12 +221,63 @@ bool OnlineLobby::newer_version() const {
 
 int OnlineLobby::max_difficulty() const { return character_ ? api::unlocked_difficulty(*character_) : 0; }
 
+int OnlineLobby::chosen_box() const {
+    if (!characters_) return pick_ ? pick_ : 1;
+    using characters_api::BoxState;
+    const auto first = [&](auto&& fits) {
+        for (const auto& b : characters_->boxes)
+            if (!b.locked && fits(b)) return b.box;
+        return 0;
+    };
+    if (pick_) return pick_;
+    if (const int last = first([&](const auto& b) { return b.box == characters_->last_box && b.state != BoxState::empty; })) return last;
+    if (const int living = first([](const auto& b) { return b.state == BoxState::living; })) return living;
+    if (const int taken = first([](const auto& b) { return b.state == BoxState::taken; })) return taken;
+    return 1;
+}
+
+void OnlineLobby::choose() {
+    character_.reset();
+    if (!characters_) return;
+    const auto& box = characters_->boxes[std::size_t(chosen_box() - 1)];
+    api::CharacterInfo c;
+    if (box.state == characters_api::BoxState::living) {
+        c.exists = true;
+        c.name = characters_api::plain_name(box.name);
+        c.digimon = characters_api::form_text(box);
+        c.level = characters_api::shown_level(box);
+        c.clears = box.clears;
+        c.play_seconds = box.play_seconds;
+        c.revision = std::uint32_t(box.revision);
+    }
+    character_ = std::move(c);
+}
+
+void OnlineLobby::use_characters(characters_api::List list) {
+    characters_ = std::move(list);
+    characters_error_.clear();
+    if (pick_) {
+        const auto& box = characters_->boxes[std::size_t(pick_ - 1)];
+        if (box.locked || box.character != pick_character_) pick_ = 0;
+    }
+    choose();
+}
+
+void OnlineLobby::choose_box(int box) {
+    if (!characters_ || in_world() || box < 1 || box > characters_api::kBoxes) return;
+    const auto& b = characters_->boxes[std::size_t(box - 1)];
+    if (b.locked || b.state == characters_api::BoxState::empty) return;
+    pick_ = box;
+    pick_character_ = b.character;
+    choose();
+}
+
 std::string OnlineLobby::play_label() const {
-    const std::string box = " (Box " + std::to_string(config_.box) + ")";
+    const std::string box = " (Box " + std::to_string(chosen_box()) + ")";
     if (!character_) return "Play" + box;
     if (!character_->exists) return "Play: new character" + box;
-    const std::string& form = character_->digimon;
-    return "Play: " + (form.empty() ? std::string("your character") : form) + " Lv " + std::to_string(character_->level) + box;
+    // (The list names the record's model; a player reads the form's name. Whoever plays the extra form is that one, at its level.)
+    return "Play: " + (character_->digimon.empty() ? std::string("your character") : character_->digimon) + " Lv " + std::to_string(character_->level) + box;
 }
 
 void OnlineLobby::update(double now, bool shown) {
@@ -237,6 +294,7 @@ void OnlineLobby::update(double now, bool shown) {
     if (screen_ == Screen::quests && now - quests_at_ >= 10.0) refresh_quests();
     if (screen_ == Screen::friends && ((!friends_ && friends_error_.empty()) || now - friends_at_ >= 10.0))
         refresh_friends();
+    if (screen_ == Screen::characters && now - characters_at_ >= 10.0) refresh_characters();
     if ((screen_ == Screen::home || screen_ == Screen::playing) && !in_flight(Call::world) && now - counts_at_ >= config_.world_interval) refresh_world();
 }
 
@@ -300,7 +358,7 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
                 set_screen(Screen::change_password);
                 error_ = "Change the temporary password first.";
             }
-            if (!in_flight(Call::character)) send(Call::character, api::character_request());
+            refresh_characters();
             refresh_prefs();
             return;
         }
@@ -312,10 +370,96 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         if (response.status == 0) gate_ = Gate::unreachable;
         return;
     }
-    case Call::character:
-        if (handle_common(response, true)) return;
-        if (const auto c = api::parse_character(response)) character_ = c;
+    case Call::characters: {
+        characters_at_ = now_;
+        if (handle_common(response, true)) {
+            start_ = false;
+            return;
+        }
+        if (auto list = characters_api::parse_list(response)) use_characters(std::move(*list));
+        else characters_error_ = "Could not load your characters: " + (response.ok() ? std::string("the answer cannot be read.") : problem());
+        // (Play before the list was here waits for it.)
+        if (start_ && screen_ == Screen::starting && !in_flight(Call::characters) && !in_flight(Call::take) && !in_flight(Call::enter)) {
+            if (characters_) start_request();
+            else start_failed(characters_error_);
+        }
         return;
+    }
+    case Call::take: {
+        if (handle_common(response, true)) {
+            start_ = false;
+            return;
+        }
+        const auto box = characters_api::parse_box(response);
+        if (!box || !characters_ || box->character == 0) {
+            start_failed({});
+            refused_character(response);
+            return;
+        }
+        // (0: whatever an unsent save of box 1 is, it is not this one's.)
+        const auto first = box->box == 1 ? 0 : characters_->boxes[0].character;
+        auto list = *characters_;
+        list.boxes[std::size_t(box->box - 1)] = *box;
+        use_characters(std::move(list));
+        choose_box(box->box);
+        start_request();
+        asked_first_ = first;
+        return;
+    }
+    case Call::give_back: {
+        if (handle_common(response, true)) return;
+        if (!response.ok()) refused_character(response);
+        else info_text_ = "The box is empty again.";
+        refresh_characters();
+        return;
+    }
+    case Call::erase: {
+        if (handle_common(response, true)) return;
+        using characters_api::Refusal;
+        const auto ended = characters_api::parse_ended(response);
+        if (!response.ok()) {
+            refused_character(response);
+            const auto why = characters_api::refusal(response);
+            if ((why != Refusal::replaced && why != Refusal::box_empty) || screen_ != Screen::erase_character) return;
+            const auto text = error_;
+            back(); // (nobody left to erase)
+            error_ = text;
+            return;
+        }
+        if (screen_ == Screen::erase_character) back();
+        info_text_ = characters_api::form_text(to_erase_) + " was erased (box " + std::to_string(to_erase_.box) + ").";
+        if (ended && !ended->until.empty()) info_text_ += " You can bring it back until " + characters_api::date_text(ended->until) + ".";
+        if (characters_) {
+            auto list = *characters_;
+            auto& box = list.boxes[std::size_t(to_erase_.box - 1)];
+            const bool locked = box.locked;
+            box = {};
+            box.box = to_erase_.box;
+            box.locked = locked;
+            if (ended) list.ended.insert(list.ended.begin(), *ended);
+            use_characters(std::move(list));
+        }
+        refresh_characters();
+        return;
+    }
+    case Call::bring_back: {
+        if (handle_common(response, true)) return;
+        const auto box = characters_api::parse_box(response);
+        if (!response.ok()) {
+            refused_character(response);
+            return;
+        }
+        if (screen_ == Screen::bring_back) back();
+        info_text_ = characters_api::form_text(to_bring_back_.digimon) + " is back in box " + std::to_string(to_bring_back_.box) + ".";
+        if (characters_ && box) {
+            auto list = *characters_;
+            list.boxes[std::size_t(box->box - 1)] = *box;
+            std::erase_if(list.ended, [&](const auto& e) { return e.character == box->character; });
+            use_characters(std::move(list));
+        }
+        refresh_characters();
+        return;
+    }
     case Call::login: {
         if (handle_common(response, false)) return;
         const auto login = api::parse_login(response);
@@ -375,7 +519,9 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         history_.clear();
         info_text_ = "The online character was reset. Your next online game starts a new one at level 1, with a new story.";
         character_.reset();
-        if (!in_flight(Call::character)) send(Call::character, api::character_request());
+        characters_.reset();
+        pick_ = 0;
+        refresh_characters();
         return;
     case Call::world: {
         counts_at_ = now_;
@@ -440,15 +586,30 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
             return;
         }
         const auto entry = api::parse_world_entry(response);
-        start_ = false;
         if (!entry) {
             const auto p = api::problem_of(response);
-            set_screen(Screen::home);
-            error_ = p.code == "account_inactive" ? "Your account can't play online right now." : p.text;
+            start_failed(p.code == "account_inactive" ? "Your account can't play online right now." : p.text);
+            if (characters_api::refusal(response) != characters_api::Refusal::none) refresh_characters();
             return;
         }
-        ready_ = LobbyWorld{*entry, account_, token_, entry->relay_port ? entry->relay_port : status_.relay_port};
+        if (!api::opened(*entry, asked_box_, asked_character_)) {
+            send(Call::leave, api::world_leave_request());
+            start_failed(entry->box && entry->box != asked_box_
+                             ? "The server opened box " + std::to_string(entry->box) + " instead of box " + std::to_string(asked_box_) + ". Press Play again."
+                             : "The server opened another character. Press Play again.");
+            refresh_characters();
+            return;
+        }
+        start_ = false;
+        ready_ = LobbyWorld{*entry, account_, token_, entry->relay_port ? entry->relay_port : status_.relay_port, shows_boxes(), asked_first_};
         prefs_ = entry->prefs;
+        if (prefs_) prefs_->last_box = asked_box_;
+        if (characters_) {
+            // (After the visit Play goes on with the box that was played.)
+            characters_->last_box = asked_box_;
+            pick_ = 0;
+            choose();
+        }
         busy_text_ = "Entering the server...";
         return;
     }
@@ -462,6 +623,8 @@ void OnlineLobby::become_logged_in(const std::string& account, const std::string
     http_->set_token(token_);
     info_.reset();
     character_.reset();
+    characters_.reset();
+    pick_ = 0;
     if (remember && save_token(config_.folder, config_.server_key, account_, token_)) {
         write_account(config_.folder, account_);
         remembered_ = true;
@@ -490,6 +653,15 @@ void OnlineLobby::become_logged_out(const std::string& why) {
     friends_online_.reset();
     friends_error_.clear();
     friends_at_ = -1e9;
+    std::erase_if(inflight_, [](const Pending& p) {
+        return p.call == Call::characters || p.call == Call::take || p.call == Call::give_back || p.call == Call::erase || p.call == Call::bring_back;
+    });
+    characters_.reset();
+    characters_error_.clear();
+    characters_at_ = -1e9;
+    pick_ = 0;
+    to_erase_ = {};
+    to_bring_back_ = {};
     token_.clear();
     http_->set_token({});
     remembered_ = false;
@@ -637,6 +809,83 @@ void OnlineLobby::reset_character(const std::string& current_password) {
     send(Call::reset_character, character_api::reset_request(current_password), "Resetting the online character...");
 }
 
+void OnlineLobby::refused_character(const HttpResponse& response) {
+    using characters_api::Refusal;
+    const auto why = characters_api::refusal(response);
+    error_ = api::problem_of(response).text;
+    if (why == Refusal::too_many)
+        if (const auto wait = characters_api::retry_after(response))
+            error_ = "You made many new characters today. Try again in " + characters_api::time_played(wait + 59) + ".";
+    if (why != Refusal::none && why != Refusal::name_mismatch) refresh_characters();
+}
+
+void OnlineLobby::refresh_characters() {
+    if (gate_ != Gate::open || !logged_in() || in_flight(Call::characters)) return;
+    characters_at_ = now_;
+    send(Call::characters, characters_api::list_request());
+}
+
+void OnlineLobby::play_box(int box) {
+    if (busy() || in_world() || !characters_ || box < 1 || box > characters_api::kBoxes || characters_->boxes[std::size_t(box - 1)].locked) return;
+    choose_box(box);
+    begin(box);
+}
+
+void OnlineLobby::give_back(int box) {
+    error_.clear();
+    info_text_.clear();
+    if (busy() || in_world() || !characters_ || box < 1 || box > characters_api::kBoxes) return;
+    const auto& b = characters_->boxes[std::size_t(box - 1)];
+    if (b.state != characters_api::BoxState::taken) return;
+    send(Call::give_back, characters_api::cancel_request(box, b.character), "Giving the box back...");
+}
+
+void OnlineLobby::open_erase(int box) {
+    if (busy() || in_world() || !characters_ || box < 1 || box > characters_api::kBoxes) return;
+    const auto& b = characters_->boxes[std::size_t(box - 1)];
+    if (b.state != characters_api::BoxState::living) return;
+    to_erase_ = b;
+    go(Screen::erase_character);
+}
+
+void OnlineLobby::erase_character(const std::string& password, const std::string& typed_name) {
+    error_.clear();
+    if (busy() || !logged_in() || screen_ != Screen::erase_character) return;
+    if (in_world()) error_ = "Go offline first.";
+    else if (password.empty()) error_ = "Enter your password to confirm.";
+    else if (!characters_api::confirms(typed_name, to_erase_.name))
+        error_ = "Type " + characters_api::erase_word(to_erase_.name) + " to confirm.";
+    if (!error_.empty()) return;
+    send(Call::erase, characters_api::erase_request(to_erase_.box, to_erase_.character, typed_name, password), "Erasing the character...");
+}
+
+std::string OnlineLobby::bring_back_lock(const characters_api::Ended& ended) const {
+    if (!characters_) return "Wait for your characters to load.";
+    const auto& box = characters_->boxes[std::size_t(ended.box - 1)];
+    if (box.state != characters_api::BoxState::empty) return "Box " + std::to_string(ended.box) + " is taken: it can only come back into its own box.";
+    if (box.locked) return "Box " + std::to_string(ended.box) + " is closed at the moment.";
+    return {};
+}
+
+void OnlineLobby::open_bring_back(std::int64_t character) {
+    if (busy() || in_world() || !characters_) return;
+    for (const auto& e : characters_->ended) {
+        if (e.character != character) continue;
+        to_bring_back_ = e;
+        go(Screen::bring_back);
+        return;
+    }
+}
+
+void OnlineLobby::bring_back(const std::string& password) {
+    error_.clear();
+    if (busy() || !logged_in() || screen_ != Screen::bring_back) return;
+    if (in_world()) error_ = "Go offline first.";
+    else if (password.empty()) error_ = "Enter your password to confirm.";
+    if (!error_.empty()) return;
+    send(Call::bring_back, characters_api::bring_back_request(to_bring_back_.box, to_bring_back_.character, password), "Bringing the character back...");
+}
+
 void OnlineLobby::refresh_account() {
     if (!logged_in()) return;
     if (!in_flight(Call::me)) send(Call::me, api::me_request());
@@ -704,7 +953,9 @@ void OnlineLobby::refresh_prefs() {
     send(Call::prefs, api::online_prefs_request());
 }
 
-void OnlineLobby::play() {
+void OnlineLobby::play() { begin(0); }
+
+void OnlineLobby::begin(int box) {
     error_.clear();
     if (busy()) return;
     if (!can_play()) {
@@ -713,6 +964,8 @@ void OnlineLobby::play() {
     }
     if (in_world()) return;
     start_ = true;
+    start_box_ = box;
+    start_from_ = screen_ == Screen::characters ? Screen::characters : Screen::home;
     if (offline_game_) go(Screen::confirm);
     else start_request();
 }
@@ -744,7 +997,31 @@ void OnlineLobby::start_request() {
     set_screen(Screen::starting);
     error_.clear();
     info_text_.clear();
-    send(Call::enter, api::world_enter_request(config_.box, config_.protocol, config_.data_hash, config_.client_version), "Entering the server...");
+    if (!characters_) {
+        send(Call::characters, characters_api::list_request(), "Entering the server...");
+        return;
+    }
+    const auto& box = characters_->boxes[std::size_t((start_box_ ? start_box_ : chosen_box()) - 1)];
+    if (box.state == characters_api::BoxState::empty && shows_boxes()) {
+        start_box_ = box.box;
+        send(Call::take, characters_api::take_request(box.box), "Making room for a new character...");
+        return;
+    }
+    // (With one character per account an empty box 1 is entered without a number, as before: its first save makes the character.)
+    asked_box_ = box.box;
+    asked_character_ = box.character;
+    asked_first_ = characters_->boxes[0].character;
+    send(Call::enter, api::world_enter_request(box.box, config_.protocol, config_.data_hash, config_.client_version, box.character), "Entering the server...");
+}
+
+void OnlineLobby::start_failed(const std::string& error) {
+    start_ = false;
+    set_screen(Screen::home);
+    if (start_from_ == Screen::characters && shows_boxes()) {
+        history_.push_back(Screen::home);
+        screen_ = Screen::characters;
+    }
+    error_ = error;
 }
 
 std::optional<LobbyWorld> OnlineLobby::take_ready() {
@@ -783,7 +1060,7 @@ void OnlineLobby::session_ended(const std::string& reason) {
     info_text_ = tidy_reason(reason);
     refresh_world();
     // (The online character changed while playing.)
-    if (logged_in() && !in_flight(Call::character)) send(Call::character, api::character_request());
+    refresh_characters();
 }
 
 void OnlineLobby::adopt_world(const std::string& account, const std::string& token) {

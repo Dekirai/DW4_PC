@@ -43,10 +43,11 @@ std::string percent_encode(std::string_view text) {
     return out;
 }
 
-std::string page_url(std::string_view site, WebPage page, std::string_view name) {
+std::string page_url(std::string_view site, WebPage page, std::string_view name, int box) {
     std::string base(site);
     if (page == WebPage::profile) return base + "/u/" + percent_encode(name);
     if (page == WebPage::trade) return base + "/account/trade";
+    if (page == WebPage::character) return base + "/account#box" + std::to_string(box);
     return base + "/leaderboards";
 }
 
@@ -58,9 +59,9 @@ std::string website_for(const ServerEndpoint& endpoint) { return endpoint.develo
 
 void set_url_opener(UrlOpener value) { opener() = std::move(value); }
 
-std::string open_website(WebPage page, std::string_view account) {
+std::string open_website(WebPage page, std::string_view account, int box) {
     if (page == WebPage::profile && account.empty()) return note() = "Log in to open your profile.";
-    const auto url = page_url(website_for(server_endpoint()), page, account);
+    const auto url = page_url(website_for(server_endpoint()), page, account, box);
     const bool opened = opener() && opener()(url);
     note() = opened ? "Opened in your browser: " + url : "The browser could not be opened. The address: " + url;
     return note();

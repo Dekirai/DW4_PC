@@ -198,7 +198,10 @@ struct AchievementProfile {
     std::map<std::string, std::int64_t> unlocked;            // id -> unix time
     std::map<std::string, std::int64_t> unlocked_randomizer; // the same in randomizer runs
     std::map<std::string, std::int64_t> stats;
-    std::map<std::uint32_t, Character> characters;
+    std::map<std::uint32_t, Character> characters;           // by UNIQUE
+    // Online, up to four characters per account share a profile, and their UNIQUEs repeat: by the character's permanent
+    // number (set_own_character). Entries of 0.3.2 stay above until box 1's character is played again.
+    std::map<std::int64_t, Character> numbered;
 
     std::int64_t stat(std::string_view key) const;
     // A value joins its key's by the key's rule. False when nothing changed
@@ -230,6 +233,14 @@ public:
                                            AchievementGate gate, bool randomizer, std::int64_t now_unix);
     const AchievementProfile& profile() const { return profile_; }
     AchievementProfile& profile() { return profile_; }
+    // The own slot plays the online character with this number (0: known by its UNIQUE). `old_entry`: it is box 1's,
+    // the only one 0.3.2 can have an entry of.
+    void set_own_character(std::int64_t number, bool old_entry) {
+        own_number_ = number;
+        old_entry_ = old_entry;
+    }
+    // What the profile knows of the own slot's character (null: nothing yet).
+    const AchievementProfile::Character* own_character(std::uint32_t unique) const;
     bool dirty() const { return dirty_; }
     void clear_dirty() { dirty_ = false; }
     // Something else than the achievements wrote into the profile (the
@@ -242,7 +253,12 @@ private:
     void add_stat(const char* key, std::int64_t amount);
     void max_stat(const char* key, std::int64_t value);
 
+    // The character's entry, made at its first step.
+    AchievementProfile::Character& character(const AchievementPlayer& player, bool own);
+
     AchievementProfile profile_;
+    std::int64_t own_number_{};
+    bool old_entry_{};
     bool dirty_{};
     // The running stage: its serial and whether a local player lost HP in it.
     std::uint64_t stage_serial_{};

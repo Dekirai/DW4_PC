@@ -8,11 +8,13 @@
 #include "achievements.hpp"
 #include "app_paths.hpp"
 #include "cloud_backup_panel.hpp"
+#include "gesture_ui.hpp"
 #include "host_view.hpp"
 #include "lan_page.hpp"
 #include "language.hpp"
 #include "menu_choices.hpp"
 #include "mods.hpp"
+#include "online/character_texts.hpp"
 #include "online/chat_ui.hpp"
 #include "online/cpu_gate.hpp"
 #include "online/lobby.hpp"
@@ -596,7 +598,7 @@ void display_root(Builder& b) {
         else b.info("No second screen now");
     }
     b.toggle("display.screen2_overlay", "Panels over the game", settings.screen2_overlay, [&view](bool on) { ops::set_screen2_overlay(host_ops(view), on); })
-        .desc = "The Status and Online panels as a window over the game.";
+        .desc = "The Status, Online and Gestures panels as a window over the game.";
     b.link("display.minimap", "Minimap", "minimap");
     b.link("display.advanced", "Advanced", "advanced");
 }
@@ -845,6 +847,7 @@ void controls_root(Builder& b) {
         static const char* ids[] = {"buttons", "stick", "dpad", "cstick"};
         b.link(std::string("controls.bind.") + ids[group], pad_group_name(PadGroup(group)), std::string("bindings.") + ids[group]);
     }
+    if (b.a.gestures) b.link("controls.gestures", kGesturesTitle, "gestures", "Play one, choose the wheel's eight, its button.");
     Row& reset = b.action("controls.reset", "Default controller layout", {});
     reset.destructive = true;
     reset.confirm = confirm("Reset all controller bindings to the defaults?", "Every button, stick, D-pad and C-stick binding goes back to the default.",
@@ -891,6 +894,116 @@ void controls_bindings(Builder& b, int group) {
             r.cells.push_back(cell);
         }
     }
+}
+
+// ---------------------------------------------------------------- Gestures
+
+// F1 > Gestures (gesture_ui.hpp; from Controls and from Online): the gestures
+// with their play rows, the wheel's places, its button and key. The PC's tab
+// has the same (gesture_page.cpp).
+void gestures_page(Builder& b) {
+    HostView& view = b.view;
+    const Settings& settings = view.settings;
+    State& st = b.st;
+    GestureUi* ui = b.a.gestures;
+    if (!ui) {
+        b.page.valid = false;
+        return;
+    }
+    // (Android: a keyboard is the PC's controller.)
+    const bool keyboard = st.platform != MenuPlatform::android;
+    const char* key_name = keyboard && settings.gesture_key != SDL_SCANCODE_UNKNOWN ? SDL_GetScancodeName(settings.gesture_key) : nullptr;
+    const char* pad_clash = gesture_button_clash(view);
+    const char* key_clash = gesture_key_clash(settings);
+    b.info(kGestureIntro, InfoTone::normal);
+    for (const auto& line : gesture_how_to(pad_clash ? GesturePad::off : settings.gesture_pad, key_name && !key_clash ? key_name : "")) b.info(line);
+
+    b.section("Play");
+    // Offline the open menu pauses the game, and the figure would never come to
+    // stand: the menu closes then. Online and in a LAN game it stays open.
+    const bool pauses = b.a.game_paused && b.a.game_paused();
+    for (const GestureButton& button : ui->all) {
+        const GestureRow* gesture = find_gesture(button.id);
+        if (!gesture) continue;
+        const bool stops = button.stops;
+        // (One id for both words of a pair: the rookies'.)
+        Row& r = b.add(RowKind::entry, std::string("gestures.play.") + gesture->rookie.code, button.label);
+        r.run = [&st, ui, id = button.id, pauses] {
+            ui->play = id;
+            if (pauses) request_close(st, "a gesture");
+        };
+        r.locked = button.grey;
+        r.ok_hint = stops ? "Stop" : "Play";
+        r.highlight = button.playing;
+        r.right_tone = InfoTone::ok;
+        if (button.playing) r.right = stops ? "Stop" : "Playing";
+        if (pauses && button.grey.empty()) r.desc = stops ? "Closes the menu; then it stops." : "Closes the menu; then it starts.";
+    }
+
+    b.section("The wheel, clockwise from the top");
+    std::vector<std::string> labels;
+    std::vector<int> ids;
+    for (const GestureButton& button : ui->all) {
+        labels.push_back(button.label);
+        ids.push_back(button.id);
+    }
+    for (std::size_t place = 0; place < settings.gesture_wheel.size(); ++place) {
+        const auto at = std::find(ids.begin(), ids.end(), settings.gesture_wheel[place]);
+        const int current = at == ids.end() ? -1 : int(at - ids.begin());
+        const std::string name = "Place " + std::to_string(place + 1);
+        Row& r = b.choice("gestures.place." + std::to_string(place + 1), name, labels, current,
+                          [&view, place, ids](int i) { ops::set_gesture_place(host_ops(view), place, ids[std::size_t(i)]); });
+        if (current < 0) r.value = "Empty"; // (an id this version does not know)
+        // Left and Right go through the gestures that no place has, so a walk
+        // through the list does not reorder the others; the list (A) offers all
+        // twelve, and one of another place swaps the two.
+        const auto next = [ids, current, wheel = settings.gesture_wheel](int dir) {
+            for (int i = current + dir; i >= 0 && i < int(ids.size()); i += dir)
+                if (std::find(wheel.begin(), wheel.end(), ids[std::size_t(i)]) == wheel.end()) return i;
+            return -1;
+        };
+        r.can_step = [next](int dir) { return next(dir < 0 ? -1 : 1) >= 0; };
+        r.step = [&st, &view, next, place, ids, labels, name](int dir) {
+            const int i = next(dir < 0 ? -1 : 1);
+            if (i < 0) return;
+            ops::set_gesture_place(host_ops(view), place, ids[std::size_t(i)]);
+            Row line;
+            line.label = name;
+            log_change(st, line, labels[std::size_t(i)]);
+        };
+    }
+    b.info("Left and Right show the gestures that are on no place. In the list, one that another place has swaps the two.");
+    Row& reset = b.action("gestures.reset", "Reset the wheel", {});
+    reset.confirm = confirm("Reset the wheel?", "The first eight gestures go back to their places. The button and the key stay as they are.",
+                            {"Reset", "Cancel"}, {[&view] { ops::reset_gesture_wheel(host_ops(view)); }, {}}, 1);
+
+    b.section("Settings");
+    {
+        std::vector<std::string> names(std::begin(menu::kGesturePadNames), std::end(menu::kGesturePadNames));
+        Row& r = b.choice("gestures.pad", "Wheel button", std::move(names), int(settings.gesture_pad),
+                          [&view](int i) { ops::set_gesture_pad(host_ops(view), GesturePad(i)); });
+        r.desc = pad_clash                                   ? gesture_clash_text(pad_clash, false)
+                 : settings.gesture_pad == GesturePad::back ? std::string(kGestureBackNote)
+                                                            : std::string("The controller's button that opens the wheel.");
+    }
+    if (keyboard) {
+        std::vector<std::string> names(std::begin(menu::kGestureKeyNames), std::end(menu::kGestureKeyNames));
+        int current = -1;
+        for (std::size_t i = 0; i < names.size(); ++i)
+            if (SDL_GetScancodeFromName(names[i].c_str()) == settings.gesture_key) current = int(i); // ("Off": no key)
+        // (A key set in settings.ini outside the list shows as itself.)
+        if (current < 0) {
+            names.push_back(key_name && *key_name ? key_name : "?");
+            current = int(names.size()) - 1;
+        }
+        Row& r = b.choice("gestures.key", "Wheel key", names, current, [&view, names](int i) {
+            ops::set_gesture_key(host_ops(view), SDL_GetScancodeFromName(names[std::size_t(i)].c_str()));
+        });
+        r.desc = key_clash ? gesture_clash_text(key_clash, true) : std::string("The keyboard's key that opens the wheel.");
+    }
+    b.toggle("gestures.show_others", "Show other players' gestures", settings.gesture_show_others,
+             [&view](bool on) { ops::set_gesture_show_others(host_ops(view), on); })
+        .desc = "Off: other players' Digimon just stand there. Players on this machine always show theirs.";
 }
 
 // ---------------------------------------------------------------- Cheats
@@ -1209,7 +1322,8 @@ void lobby_account(Builder& b, online::OnlineLobby& lobby) {
     const auto& c = lobby.character();
     if (c) {
         if (c->exists) {
-            b.info("Character: " + (c->name.empty() ? std::string("(no name)") : c->name) + ", " + c->digimon + ", level " + std::to_string(c->level),
+            b.info("Character: " + (c->name.empty() ? std::string("(no name)") : c->name) + ", " + c->digimon + ", level " + std::to_string(c->level) +
+                       (lobby.shows_boxes() ? ", box " + std::to_string(lobby.chosen_box()) : std::string()),
                    InfoTone::normal);
             b.info("Played: " + online_play_time(c->play_seconds));
             b.info("Story clears: " + online_clears_text(c->clears));
@@ -1222,12 +1336,17 @@ void lobby_account(Builder& b, online::OnlineLobby& lobby) {
     }
     const std::string offline = lobby.in_world() ? "Go offline to log out." : "";
     b.action("online.account.password", "Change password", [&lobby] { lobby.go(Screen::change_password); }).locked = wait;
-    Row& reset = b.action("online.account.reset", "Reset online character", [&lobby] { lobby.go(Screen::reset_character); });
-    reset.destructive = true;
-    reset.locked = !wait.empty()            ? wait
-                   : lobby.in_world()       ? std::string("Go offline first.")
-                   : !(c && c->exists)      ? std::string("There is no online character yet.")
-                                            : std::string();
+    if (lobby.shows_boxes()) {
+        b.action("online.account.characters", "Your characters", [&lobby] { lobby.go(Screen::characters); }).locked =
+            !wait.empty() ? wait : lobby.in_world() ? std::string("Go offline first.") : std::string();
+    } else {
+        Row& reset = b.action("online.account.reset", "Reset online character", [&lobby] { lobby.go(Screen::reset_character); });
+        reset.destructive = true;
+        reset.locked = !wait.empty()            ? wait
+                       : lobby.in_world()       ? std::string("Go offline first.")
+                       : !(c && c->exists)      ? std::string("There is no online character yet.")
+                                                : std::string();
+    }
     b.action("online.account.logout", "Log out", [&lobby] { lobby.logout(); }).locked = !wait.empty() ? wait : offline;
     b.action("online.account.logout_all", "Log out everywhere", [&lobby] { lobby.logout_everywhere(); }).locked = !wait.empty() ? wait : offline;
 }
@@ -1265,6 +1384,127 @@ void lobby_reset_character(Builder& b, online::OnlineLobby& lobby, OnlineUiState
     reset.locked = busy_lock(lobby);
 }
 
+// "Your characters" (release 0.4.0): a row for every box, its choices in the dialog that A opens, and what was erased and can still
+// come back. The page opens on the box Play starts.
+void lobby_characters(Builder& b, online::OnlineLobby& lobby) {
+    namespace chars = online::characters_api;
+    State& st = b.st;
+    const std::string wait = busy_lock(lobby);
+    b.section("Your characters");
+    if (!lobby.characters_error().empty()) b.info(lobby.characters_error(), InfoTone::warn);
+    if (!lobby.characters()) return;
+    const auto& list = *lobby.characters();
+    const auto now = chars::unix_now();
+    if (list.paused) b.info("The boxes above 1 are closed at the moment. What is in them stays.", InfoTone::warn);
+    for (const auto& box : list.boxes) {
+        // (An empty box the server does not offer is not shown.)
+        if (box.state == chars::BoxState::empty && box.box > list.max_boxes) continue;
+        const int n = box.box;
+        const std::string number = "Box " + std::to_string(n);
+        const std::string closed = "This box is closed at the moment.";
+        // The box's question: what can be done now, then Cancel. The focus is on Play, without it on Cancel; Erase is red.
+        const auto question = [&](const std::string& title, const std::string& text, const char* play_label) {
+            std::vector<std::string> buttons;
+            std::vector<std::function<void()>> actions;
+            int focus = -1, danger = -1;
+            const auto button = [&](const char* label, std::function<void()> run) {
+                buttons.push_back(label);
+                actions.push_back(std::move(run));
+                return int(buttons.size()) - 1;
+            };
+            for (const auto action : chars::box_actions(box)) {
+                switch (action) {
+                case chars::BoxAction::play: focus = button(play_label, [&lobby, n] { lobby.play_box(n); }); break;
+                case chars::BoxAction::history: button("History", [&lobby, n] { online::open_website(online::WebPage::character, lobby.account(), n); }); break;
+                case chars::BoxAction::give_back: button("Give back", [&lobby, n] { lobby.give_back(n); }); break;
+                case chars::BoxAction::erase: danger = button("Erase", [&lobby, n] { lobby.open_erase(n); }); break;
+                }
+            }
+            const int cancel = button("Cancel", {});
+            return confirm(title, box.locked ? text + "\n" + closed : text, std::move(buttons), std::move(actions), focus < 0 ? cancel : focus, danger);
+        };
+        Row& r = b.add(RowKind::entry, "online.box." + std::to_string(n), number);
+        r.locked = wait;
+        // (The level below the name: on the handheld's lower screen the row would break in the middle of it.)
+        r.extra.push_back({InfoTone::dim, (box.state == chars::BoxState::living ? "Lv " + std::to_string(chars::shown_level(box)) + "   " : std::string()) +
+                                              chars::detail_text(box, now)});
+        switch (box.state) {
+        case chars::BoxState::empty:
+            if (r.locked.empty() && box.locked) r.locked = closed;
+            r.ok_hint = "New character";
+            r.confirm = question("New character?", "It starts at level 1 in box " + std::to_string(n) + ", with its own story, items and bank.", "Start");
+            break;
+        case chars::BoxState::taken:
+            r.label += "   New character";
+            r.ok_hint = box.locked ? "Give back" : "Start, Give back";
+            r.confirm = question(number + ": not started yet",
+                                 box.locked ? "You can start this character later, or give the box back." : "Start your new character, or give the box back.", "Start");
+            break;
+        case chars::BoxState::living:
+            r.label += "   " + chars::form_text(box);
+            r.ok_hint = box.locked ? "History, Erase" : "Play, History, Erase";
+            r.confirm = question(chars::short_text(box), chars::detail_text(box, now) + "\nHistory opens the website.", "Play");
+            break;
+        }
+        if (box.locked && box.state != chars::BoxState::empty) {
+            r.right = "Closed";
+            r.right_tone = InfoTone::warn;
+        } else if (n == lobby.chosen_box() && box.state != chars::BoxState::empty) {
+            r.right = "Chosen";
+            r.right_tone = InfoTone::ok;
+        }
+    }
+    if (!list.ended.empty()) b.section("Erased");
+    for (const auto& ended : list.ended) {
+        const auto number = ended.character;
+        Row& r = b.action("online.ended." + std::to_string(number), "Bring back " + chars::short_text(ended), [&lobby, number] { lobby.open_bring_back(number); });
+        r.extra.push_back({InfoTone::dim, "Box " + std::to_string(ended.box) + ", until " + chars::date_text(ended.until)});
+        r.locked = !wait.empty() ? wait : lobby.bring_back_lock(ended);
+    }
+    b.info(chars::kPageNote);
+    if (!online::website_note().empty()) b.info(online::website_note());
+    if (st.online_screen != int(Screen::characters)) {
+        st.nav.request_focus("online", "online.box." + std::to_string(lobby.chosen_box()), true);
+        st.reveal = true;
+        st.online_focus_set = true;
+    }
+}
+
+void lobby_erase(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    namespace chars = online::characters_api;
+    State& st = b.st;
+    const std::string wait = busy_lock(lobby);
+    const auto& box = lobby.to_erase();
+    b.section(chars::erase_title(box));
+    b.info(chars::erase_text(box), InfoTone::warn);
+    form_secret(b, "online.erase.password", "Password", s.erase_password).next_focus = "online.erase.name";
+    form_text(b, "online.erase.name", chars::erase_field(box), s.erase_name, true).next_focus = "online.erase.keep";
+    b.action("online.erase.keep", "Keep it", [&lobby] { lobby.back(); }).locked = wait;
+    Row& erase = b.action("online.erase.submit", "Erase", [&lobby, &s] {
+        lobby.erase_character(s.erase_password, s.erase_name);
+        if (lobby.busy()) wipe_text(s.erase_password);
+    });
+    erase.destructive = true;
+    erase.locked = wait;
+    if (st.online_screen != int(Screen::erase_character)) {
+        st.nav.request_focus("online", "online.erase.keep", true);
+        st.reveal = true;
+        st.online_focus_set = true;
+    }
+}
+
+void lobby_bring_back(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
+    namespace chars = online::characters_api;
+    const auto& ended = lobby.to_bring_back();
+    b.section(chars::bring_back_title(ended));
+    b.info(chars::bring_back_text(ended));
+    form_secret(b, "online.bring_back.password", "Password", s.bring_back_password).next_focus = "online.bring_back.submit";
+    b.action("online.bring_back.submit", "Bring back", [&lobby, &s] {
+         lobby.bring_back(s.bring_back_password);
+         if (lobby.busy()) wipe_text(s.bring_back_password);
+     }).locked = busy_lock(lobby);
+}
+
 void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     const std::string wait = busy_lock(lobby);
     b.info("Logged in as " + lobby.account(), InfoTone::normal);
@@ -1275,6 +1515,11 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     Row& play = b.action("online.home.play", lobby.play_label(), [&lobby] { lobby.play(); });
     play.locked = play_lock;
     play.ok_hint = "Play";
+    if (lobby.shows_boxes()) {
+        Row& all = b.action("online.home.characters", "Your characters", [&lobby] { lobby.go(Screen::characters); });
+        all.locked = wait;
+        all.desc = "Play another one, start a new one, erase one or bring one back.";
+    }
     b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
@@ -1593,7 +1838,7 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
             if (!live->story.empty()) b.info(live->story);
         } else if (const auto& c = lobby.character(); c && c->exists) {
             b.info("You play " + (c->name.empty() ? std::string("your online character") : c->name) + " (" + c->digimon + ", level " +
-                   std::to_string(c->level) + "): Play loads it into your lobby. A character made with Create Digimon is not saved online.");
+                   std::to_string(c->level) + (lobby.shows_boxes() ? ", box " + std::to_string(lobby.chosen_box()) : std::string()) + "): Play loads it into your lobby. A character made with Create Digimon is not saved online.");
         } else {
             b.info(std::string("Your online character starts new: Play takes you to Create Digimon (your save on ") + kThisMachine + " is not used).");
         }
@@ -1684,6 +1929,9 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::account: lobby_account(b, lobby); break;
     case Screen::change_password: lobby_change_password(b, lobby, s); break;
     case Screen::reset_character: lobby_reset_character(b, lobby, s); break;
+    case Screen::characters: lobby_characters(b, lobby); break;
+    case Screen::erase_character: lobby_erase(b, lobby, s); break;
+    case Screen::bring_back: lobby_bring_back(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;
     case Screen::settings: lobby_settings(b, lobby, s); break;
     case Screen::quests: lobby_quests(b, lobby); break;
@@ -1729,6 +1977,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     // where A accepts: the playing screen's first build may bring one.)
     if (st.online_screen != int(screen)) {
         if (st.online_screen == int(Screen::friends)) wipe_text(s.friend_name);
+        wipe_character_forms(s);
         st.online_screen = int(screen);
         for (std::size_t i = first_row; i < b.page.rows.size() && !st.online_focus_set; ++i)
             if (b.page.rows[i].nav().focusable && b.page.rows[i].id != "online.party_invite" && b.page.rows[i].id != "online.follow") {
@@ -2141,6 +2390,8 @@ void online_root(Builder& b) {
             b.link("online.party", f.invite ? "Party (invite)" : "Party", "party", desc);
         }
     }
+    // (The same page as under Controls: players look for it here too.)
+    if (a.gestures) b.link("online.gestures", kGesturesTitle, "gestures", "Play one, choose the wheel's eight, hide other players'.");
     const bool net = a.net_active && a.net_active();
     const bool in_lobby = a.net_in_lobby && a.net_in_lobby();
     const bool room = a.online_room && a.online_room();
@@ -2391,6 +2642,7 @@ const char* sub_title(const std::string& id) {
     if (id == "randomizer") return "Randomizer";
     if (id == "connection") return "Connection";
     if (id == "chat") return "Chat";
+    if (id == "gestures") return kGesturesTitle;
     if (id == "party") return "Party";
     if (id == "lan") return lan::kTitle;
     if (id == "bindings.buttons") return "Buttons";
@@ -2515,6 +2767,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "bindings.stick") controls_bindings(b, 1);
         else if (sub == "bindings.dpad") controls_bindings(b, 2);
         else if (sub == "bindings.cstick") controls_bindings(b, 3);
+        else if (sub == "gestures") gestures_page(b);
         else page.valid = false;
     } else if (root == "cheats") {
         if (sub.empty()) cheats_root(b);
@@ -2539,6 +2792,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "chat" && sub2.empty()) online_chat(b);
         else if (sub == "chat" && (sub2 == "phrases" || sub2 == "emotes")) online_chat_phrases(b, sub2 == "emotes");
         else if (sub == "chat" && sub2 == "card") online_chat_card(b, stack.size() > 3 && stack[3] == "report");
+        else if (sub == "gestures") gestures_page(b);
         else if (sub == "lan") online_lan(b);
         else if (sub == "party" && sub2.empty()) online_party(b);
         else if (sub == "party" && sub2.rfind("m.", 0) == 0) online_party_member(b, std::uint32_t(std::strtoul(sub2.c_str() + 2, nullptr, 10)));

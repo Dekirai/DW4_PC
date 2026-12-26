@@ -8,6 +8,8 @@
 // the room state, kick, close, and the answers that end a login (401) or
 // close the gate (426).
 #include "online/character.hpp"
+#include "online_lobby_fakes.hpp"
+
 #include "online/json.hpp"
 #include "online/lobby.hpp"
 #include "online/lobby_api.hpp"
@@ -27,54 +29,7 @@
 #include <vector>
 
 namespace {
-using namespace dw4::game::online;
-int checks{};
-void check(bool condition, const std::string& message) {
-    ++checks;
-    if (!condition) throw std::runtime_error(message);
-}
-
-HttpResponse answer(int status, std::string body = {}) {
-    HttpResponse r;
-    r.status = status;
-    r.body = std::move(body);
-    return r;
-}
-HttpResponse problem(int status, const std::string& code, const std::string& title) {
-    return answer(status, "{\"type\":\"urn:dw4online:problem:" + code + "\",\"title\":" + json::quote(title) + ",\"status\":" +
-                              std::to_string(status) + ",\"code\":\"" + code + "\"}");
-}
-
-// Answers each request at once from a handler; records what was sent.
-class FakeQueue final : public HttpQueue {
-public:
-    std::function<HttpResponse(const HttpRequest&, const std::string& token)> handler;
-    std::vector<std::pair<HttpRequest, std::string>> sent;
-    std::string token;
-    void set_token(std::string t) override { token = std::move(t); }
-    std::uint64_t submit(HttpRequest request) override {
-        sent.emplace_back(request, request.authorized ? token : std::string());
-        done.emplace_back(++next, handler(request, request.authorized ? token : std::string()));
-        return next;
-    }
-    std::optional<std::pair<std::uint64_t, HttpResponse>> poll() override {
-        if (done.empty()) return std::nullopt;
-        auto d = done.front();
-        done.pop_front();
-        return d;
-    }
-    bool sent_path(const std::string& method, const std::string& path) const {
-        for (const auto& [r, t] : sent)
-            if (r.method == method && r.path == path) return true;
-        return false;
-    }
-    std::deque<std::pair<std::uint64_t, HttpResponse>> done;
-    std::uint64_t next = 0;
-};
-
-const char* kStatus = R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-    "client":{"minimumVersion":"","currentVersion":"","minimumProtocol":0,"currentProtocol":44},
-    "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})";
+using namespace dw4::test;
 
 std::string rooms_json() {
     return R"([{"code":"ABCD12","name":"Kim's room","owner":"kim","ownerPresent":true,"storyFrozen":false,"hasPassword":true,
@@ -260,7 +215,7 @@ struct Harness {
             ++enters;
             if (refuse_enter) return problem(403, "account_inactive", "The account can't play online.");
             return answer(200, R"({"relayTicket":"WT-1","ticket":"WT-1","relay":{"host":"127.0.0.1","port":54211,"protocol":"DW4R2"},"protocol":49,)"
-                               R"("role":"player","relayRole":"member","box":1,"heldSeat":null,"prefs":{"defaultVisibility":"friends"},)"
+                               R"("role":"player","relayRole":"member","box":1,"character":12,"heldSeat":null,"prefs":{"defaultVisibility":"friends"},)"
                                R"("settings":{"cameraMode":1,"lightMode":0,"fastLoading":true,"randomizer":{"enabled":false,"seed":0}}})");
         }
         if (r.path == "/world/leave") {
@@ -268,10 +223,15 @@ struct Harness {
             return answer(204);
         }
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","email":"","role":"player","status":"active","mustChangePassword":false})");
-        if (r.path == "/online-character") {
-            if (!character) return problem(404, "no_online_character", "There is no online character yet.");
-            return answer(200, R"({"revision":2,"summary":{"playerName":"KIM","digimon":"p_vmon","level":12,"clears":)" + std::to_string(clears) +
-                                   R"(},"playSeconds":3600})");
+        if (r.path == "/online-characters") {
+            const auto empty = [](int box, bool locked) {
+                return R"({"box":)" + std::to_string(box) + R"(,"state":"empty","locked":)" + (locked ? "true" : "false") + R"(,"character":null})";
+            };
+            return answer(200, R"({"maxBoxes":1,"paused":false,"lastBox":1,"boxes":[)" +
+                                   (character ? R"({"box":1,"state":"living","locked":false,"character":12,"name":"KIM","digimon":"p_vmon","form":1,"level":12,"clears":)" +
+                                                    std::to_string(clears) + R"(,"playSeconds":3600,"revision":2,"playing":false})"
+                                              : empty(1, false)) +
+                                   "," + empty(2, true) + "," + empty(3, true) + "," + empty(4, true) + R"(],"ended":[]})");
         }
         if (r.path == "/auth/logout" || r.path == "/auth/password") return answer(204);
         if (r.path == "/online-character/reset") {
@@ -465,7 +425,7 @@ void accounts(const std::filesystem::path& root) {
         check(h.lobby->logged_in() && h.lobby->account() == "kim" && h.lobby->screen() == Screen::home, "logged in, the server's spelling");
         check(h.lobby->remembered() && std::filesystem::exists(folder / "account.txt") && load_token(folder, "127.0.0.1:54200", "kim"),
               "remember me keeps the token (DPAPI)");
-        check(h.queue->sent_path("GET", "/me") && h.queue->sent_path("GET", "/online-character") && h.queue->token == "TOKEN-KIM",
+        check(h.queue->sent_path("GET", "/me") && h.queue->sent_path("GET", "/online-characters") && h.queue->token == "TOKEN-KIM",
               "account and character after the login");
         check(h.lobby->character() && h.lobby->character()->level == 12 && h.lobby->max_difficulty() == 0, "character summary, Normal only");
         check(h.lobby->world_counts() && h.lobby->world_counts()->players == 41 && h.lobby->world_counts()->instances == 12,

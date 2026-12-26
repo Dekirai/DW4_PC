@@ -1,7 +1,14 @@
 #pragma once
 
-// The online character (docs/SEAMLESS.md 9): one character per account,
-// stored on the server, played from a virtual memory card.
+// The online character (docs/SEAMLESS.md 9): the character of the box that is
+// played (up to four per account since 0.4.0, characters_api.hpp), stored on
+// the server, played from a virtual memory card.
+//
+//   GET / PUT /online-characters/{box}, with the character's number (Which):
+//                            the same bodies as below; 404 character_not_started: taken, no save yet; 404 box_empty and
+//                            409 character_replaced: this character has ended
+// and without a number the living character of box 1, as every game before
+// protocol 62 asks for it:
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
 //   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest, extraForm?, baseExtraDigest?} with If-Match:
@@ -92,6 +99,15 @@
 // the list becomes that box's (an op applied after the box was written is not
 // in the game any more and must not be named). A crash copy remembers the ids
 // of its own record, and a pending save goes up with them.
+// Which character (0.4.0). Every request names the box and the character's
+// number, and the card cache's state keeps the number beside the revision, so
+// nothing of an erased character reaches the one that took its box: the
+// server answers it with character_replaced or box_empty. Such a save goes
+// into the backups, nothing is read again or retried, and the visit has to end
+// (ended()). Box n's record lies on the card's place n-1, box n's cache in a
+// folder of its own (box 1: the account's, as before). A state without a
+// number (0.3.2) is box 1's character when that one still has the revision it
+// was based on: a box's revisions are never used twice.
 // 422 `staff_op_unknown` lists the named ids the server refuses
 // (`ids`): exactly those are dropped, from this save, the list and every
 // later upload of this room session, and the same save goes again, once.
@@ -160,8 +176,18 @@ struct Context {
     std::string client_version;
 };
 
+// Which character a request means (protocol 62): the box 1 to 4 and the character's permanent number. Without a number the
+// old address, /online-character: the living character of box 1.
+struct Which {
+    int box = 1;
+    std::int64_t character = 0;
+    int place() const { return box < 1 ? 0 : box > int(save::kRecordsPerCopy) ? int(save::kRecordsPerCopy) - 1 : box - 1; } // on the card (0-3)
+};
+
 struct Character {
     int revision = 0;
+    int box = 1;
+    std::int64_t character = 0; // its number (0: the old address does not say it)
     CharacterRecord record{};
     std::int64_t play_seconds = 0;
     bool flagged = false;
@@ -175,14 +201,15 @@ struct Character {
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
 // loaded by this login's game (a merge of staff changes the game had not loaded ends there). The reload after a 409 and the
 // lobby's look at the character are no load (the running game keeps what it has).
-HttpRequest get_request(bool load);
+HttpRequest get_request(bool load, const Which& which = {});
 // `revision` 0 creates the character (If-None-Match: *). `staff_ops`: the GM
 // op ids the record holds ("staffOps", always sent, at most 32).
 // `base_digest`: record_digest of what the game holds for `revision`
 // ("baseDigest"; not sent when empty, nor for a new character).
 // `base_extra`: the same of its extra form ("baseExtraDigest"; only beside an extraForm).
 HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
-                        std::span<const std::uint32_t> staff_ops = {}, const std::string& base_digest = {}, const std::string& base_extra = {});
+                        std::span<const std::uint32_t> staff_ops = {}, const Which& which = {}, const std::string& base_digest = {},
+                        const std::string& base_extra = {});
 HttpRequest reset_request(const std::string& current_password);
 
 // GET 200: the character; nothing for another answer or a malformed record.
@@ -205,7 +232,7 @@ struct CardCacheState {
     int revision = 0;              // the server revision the cache was built from or last uploaded as (0: none)
     std::int64_t play_seconds = 0; // the character's play time at that revision (or the pending save's)
     bool pending = false;          // the cache holds a save the server has not confirmed
-    int box = 0;                   // the box of the online character in the cache file
+    int box = 0;                   // the online character's place in the cache file (0-3; not its box on the server)
     std::uint32_t unique = 0;      // its UNIQUE (0: unknown)
     // record_digest of the save sent on `revision` that no answer settled ("": none): the server may hold it as the
     // revision after `revision` (a create: as its first revision).
@@ -216,6 +243,7 @@ struct CardCacheState {
     std::string base_digest; // record_digest of the record the game holds for `revision` ("": not known, a 0.3.1 state)
     std::string sent_extra; // the corresponding DW4F digest, outside the server's base-record digest
     std::string base_extra; // the DW4F digest of what the game holds for `revision` ("": no extra form, or not known)
+    std::int64_t character = 0;    // its number (0: written by 0.3.2, or the old address)
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -263,8 +291,8 @@ private:
     std::shared_ptr<save::MemoryCard> memory_;
 };
 
-// saves/online/<account> (account folded like the token file's name).
-std::filesystem::path online_card_folder(const std::filesystem::path& online_folder, const std::string& account);
+// saves/online/<account> (account folded like the token file's name) for box 1, box2 to box4 in it for the others.
+std::filesystem::path online_card_folder(const std::filesystem::path& online_folder, const std::string& account, int box = 1);
 
 // The card file (GCI bytes) with `record` in `box` of both data copies:
 // `base` (the cache before, when it holds a valid save) gives the directory
@@ -285,6 +313,30 @@ std::string record_name(const CharacterRecord& record);
 // keeps an upload as it came outside the story (it composes the account's own
 // story in), so a record and the server's revision of it agree here.
 std::string record_digest(const CharacterRecord& record);
+// SHA-256 (hex) of the 100 bytes of its extra form; "" without one.
+std::string extra_digest(const CharacterRecord& record);
+// Both, for what a card cache waits with: the digests of the server cover the original record alone, and two saves can
+// differ in the extra form only.
+std::string pending_digest(const CharacterRecord& record);
+
+// What the unsent save of a card cache is beside the server's character (the
+// room entry, and the other boxes' saves before Play).
+struct UnsentPlan {
+    enum class What : std::uint8_t {
+        held,   // the server holds it: its answer was lost
+        upload, // it goes up on `revision`
+        aside,  // the server went on without it, or it is another character's: backups/
+    };
+    What what = What::aside;
+    CharacterRecord record; // the save, with the extra form as this character may have it now
+    int revision = 0;
+    std::string base_digest, base_extra; // what the game holds for `revision` ("": not known for sure)
+    bool own_write = false; // the server holds this PC's earlier save, whose answer was lost
+    bool staff_ops = false; // the state's staff ops belong to the save
+    bool another = false;   // aside: of another character
+    bool forms = false;     // aside: it plays a form the server does not name for this character now
+};
+UnsentPlan plan_unsent(const CardCacheState& state, const CharacterRecord& unsent, const character_api::Character& server);
 
 // ---------------------------------------------------------------------------
 // The uploads
@@ -294,6 +346,8 @@ public:
     enum class Why : std::uint8_t { save_room, stage_change, leave, recovered };
     struct Config {
         OnlineCard card;
+        character_api::Which which; // the character that is played; without a number the old address
+        bool several = false;       // the account shows its boxes: the texts name them
         character_api::Context context;
         // Queues a request on the room's HTTP worker; the id comes back to
         // on_response.
@@ -353,6 +407,8 @@ public:
     // (the other PC goes on from the server's revision; this PC's last
     // progress goes up at its next room entry if nobody saved since).
     void replaced();
+    // The relay opened another box than the one entered: nothing goes up, the saves stay pending as above.
+    void wrong_box();
     bool foreign() const { return foreign_; }
     // Play time without loads (live steps in a started game).
     void add_play_time(double seconds) { session_play_ += seconds; }
@@ -397,8 +453,12 @@ public:
     bool idle() const { return in_flight_ == 0 && !reload_ && (blocked() || (!waiting_ && !resend_)); }
     // The uploads stopped for this room session (409 or a refused account).
     bool blocked() const { return blocked_ || auth_blocked_; }
+    // The server says that this character has ended (erased, or another one is in its box): the visit has to end, with
+    // this text ("": it goes on). Its last save is in the backups, and nothing goes up any more.
+    const std::string& ended() const { return ended_; }
     int revision() const { return revision_; }
-    int box() const { return box_; } // the online character's box in the card cache (0-3)
+    int box() const { return box_; } // the online character's place in the card cache (0-3)
+    const character_api::Which& which() const { return config_.which; }
     std::uint32_t unique() const { return unique_; }
     std::int64_t play_seconds() const;
     std::uint64_t uploads() const { return uploads_; }
@@ -425,6 +485,11 @@ private:
     void trace(const std::string& line) const;
     void reload(bool load = false);
     void after_reload(const HttpResponse& response);
+    void keep_here(std::string problem, std::string told); // the uploads stop, the saves stay pending in the card cache
+    // The answer that says that the character has ended (ended()); keep: a save asked, and goes into the backups.
+    void end(std::string reason, bool keep);
+    // The card state without an unsent save, on revision_.
+    void remember(std::int64_t play_seconds) const;
     // The recovered save's answer refused it for good: the card of the room entry's answer, the cache file's save kept.
     void recovery_refused();
     void skipped(Why why); // a save of another character than the online one
@@ -444,7 +509,7 @@ private:
     double base_play_ = 0;            // play seconds at revision_
     double session_play_ = 0;         // play seconds of this session since entering
     double sent_play_ = 0;            // session_play_ when the upload in flight left
-    int box_ = 0;                     // the character's box in the card cache
+    int box_ = 0;                     // the character's place in the card cache
     std::uint64_t in_flight_ = 0;     // the PUT in flight (0: none)
     Save flying_{};
     std::optional<Save> waiting_;     // the next save while one is in flight (the newest wins)
@@ -461,6 +526,7 @@ private:
     bool leaving_ = false;            // leaving(): owed saves go at once
     std::optional<CharacterRecord> confirmed_; // the last record the server confirmed (identical saves are skipped)
     std::uint64_t reload_ = 0;        // the GET after a conflict
+    std::string ended_;               // ended()
     bool blocked_ = false;            // 409: the server's character changed; nothing goes up or into the cache
     bool auth_blocked_ = false;       // 401 / 403 / 426: nothing goes up, the saves stay pending in the cache
     bool foreign_ = false;            // the game is a character made new while the online character exists

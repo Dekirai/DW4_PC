@@ -89,7 +89,8 @@ void OnlineUiScript::update(UiScriptHost& host) {
     if (!run(line, host)) return;
     const auto& w = line.words;
     // (Secrets stay out of the log: only the command and its first word.)
-    const bool secret = w[0] == "login" || w[0] == "register" || w[0] == "recover" || w[0] == "password" || w[0] == "fill";
+    const bool secret = w[0] == "login" || w[0] == "register" || w[0] == "recover" || w[0] == "password" || w[0] == "fill" ||
+                        w[0] == "erase-character" || w[0] == "bring-back";
     std::string shown = w[0];
     // (reset-character's only word is the password; a join's password= option is not shown either.)
     for (std::size_t i = 1; i < w.size() && (!secret || i < 2) && w[0] != "reset-character"; ++i)
@@ -340,6 +341,63 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
     if (c == "logout-all") return once([&] { lobby.logout_everywhere(); });
     if (c == "password") return once([&] { lobby.change_password(arg(1), arg(2), arg(2)); });
     if (c == "reset-character") return once([&] { lobby.reset_character(arg(1)); });
+    // The account's characters (release 0.4.0). erase-character BOX PASSWORD NAME and bring-back BOX PASSWORD go through their forms.
+    if (c == "characters") {
+        if (!sent_) {
+            lobby.refresh_characters();
+            sent_ = true;
+        }
+        timed(1, 30);
+        if (!lobby.characters() || !lobby.shows_boxes()) return false;
+        lobby.go(online::Screen::characters);
+        return true;
+    }
+    if (c == "choose-box" || c == "expect-box") {
+        const int box = std::atoi(arg(1).c_str());
+        if (c == "choose-box") lobby.choose_box(box);
+        if (lobby.chosen_box() != box) fail("Play would start box " + std::to_string(lobby.chosen_box()));
+        return true;
+    }
+    if (c == "play-box" || c == "new-character") {
+        if (!sent_) {
+            const int box = std::atoi(arg(1).c_str());
+            if (!lobby.characters() || box < 1 || box > online::characters_api::kBoxes) fail("no such box");
+            const bool empty = lobby.characters()->boxes[std::size_t(box - 1)].state == online::characters_api::BoxState::empty;
+            if (empty != (c == "new-character")) fail(empty ? "the box is empty" : "somebody is in the box");
+            lobby.play_box(box);
+            sent_ = true;
+            return false;
+        }
+        return !lobby.busy() && lobby.screen() != online::Screen::starting;
+    }
+    if (c == "give-back") return once([&] { lobby.give_back(std::atoi(arg(1).c_str())); });
+    if (c == "erase-character")
+        return once([&] {
+            lobby.open_erase(std::atoi(arg(1).c_str()));
+            if (lobby.screen() != online::Screen::erase_character) fail("nobody to erase");
+            lobby.erase_character(arg(2), arg(3));
+        });
+    if (c == "bring-back")
+        return once([&] {
+            if (lobby.characters())
+                for (const auto& e : lobby.characters()->ended)
+                    if (e.box == std::atoi(arg(1).c_str()) && lobby.screen() != online::Screen::bring_back) lobby.open_bring_back(e.character);
+            if (lobby.screen() != online::Screen::bring_back) fail("nobody to bring back");
+            lobby.bring_back(arg(2));
+        });
+    if (c == "open-erase" || c == "open-bring-back") {
+        // (Only the form, for a picture of it.)
+        const int box = std::atoi(arg(1).c_str());
+        if (c == "open-erase") lobby.open_erase(box);
+        else if (lobby.characters())
+            for (const auto& e : lobby.characters()->ended)
+                if (e.box == box) {
+                    lobby.open_bring_back(e.character);
+                    break;
+                }
+        if (lobby.screen() != (c == "open-erase" ? online::Screen::erase_character : online::Screen::bring_back)) fail("no such character");
+        return true;
+    }
     if (c == "refresh") {
         if (!sent_) {
             serial_ = lobby.counts_serial();

@@ -46,6 +46,12 @@
 //   recover NAME CODE PASSWORD
 //   logout | logout-all
 //   password CURRENT NEW
+//   characters [SECONDS]       the page "Your characters" once the account's list is there (30 s; an account with one box has no page)
+//   choose-box N | expect-box N  the character Play starts
+//   play-box N | new-character N Play of the character in box N; New character in the empty box N
+//   give-back N                the box of a character that never played is empty again
+//   erase-character N PASSWORD NAME | bring-back N PASSWORD   through their forms (password and name stay out of the log)
+//   open-erase N | open-bring-back N   only the form
 //   refresh                    the world's counts (GET /world)
 //   wait-friend STATE NAME [SECONDS] on the friends screen until incoming, outgoing, added, online or removed (60 s)
 //   wait-quests [SECONDS]      both daily and weekly quests on the quests screen (30 s)

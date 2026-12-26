@@ -3,7 +3,8 @@
 // The website from the game (0.2.6, the website design's stage W9, its 7):
 // F1 > Online (and the console menu's Online page) "Open my profile",
 // "Leaderboards" and "Player trade" open {site}/u/{name}, {site}/leaderboards
-// and {site}/account/trade in the system browser (SDL_OpenURL; on Android SDL
+// and {site}/account/trade, and "History" of an online character
+// {site}/account#box{n}, in the system browser (SDL_OpenURL; on Android SDL
 // opens the browser app). The site is the public website (server_config.hpp
 // public_website()); a development build pointed at a local test server opens
 // that server's own address without the API's "/api/v1" instead. The name is
@@ -25,9 +26,9 @@ std::string site_base(const ServerEndpoint& endpoint);
 // other byte of the UTF-8 text becomes %XX (upper-case hex).
 std::string percent_encode(std::string_view text);
 
-enum class WebPage : std::uint8_t { profile, leaderboards, trade };
-// {site}/u/{name}, {site}/leaderboards or {site}/account/trade for a site without a trailing slash.
-std::string page_url(std::string_view site, WebPage page, std::string_view name = {});
+enum class WebPage : std::uint8_t { profile, leaderboards, trade, character };
+// {site}/u/{name}, {site}/leaderboards, {site}/account/trade or {site}/account#box{n} for a site without a trailing slash.
+std::string page_url(std::string_view site, WebPage page, std::string_view name = {}, int box = 1);
 // page_url on site_base(endpoint).
 std::string web_page_url(const ServerEndpoint& endpoint, WebPage page, std::string_view name = {});
 // The site the buttons open for the build's endpoint: a development (loopback)
@@ -43,7 +44,7 @@ void set_url_opener(UrlOpener opener);
 // (the logged-in user name) and returns the line for the player (the address
 // either way, so a refused open can be typed in by hand); website_note()
 // keeps it for the menus.
-std::string open_website(WebPage page, std::string_view account);
+std::string open_website(WebPage page, std::string_view account, int box = 1);
 const std::string& website_note();
 
 } // namespace dw4::game::online

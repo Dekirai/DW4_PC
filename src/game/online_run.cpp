@@ -3,9 +3,11 @@
 #include "online/host_priority.hpp"
 #include "presence_data.hpp"
 
+#include "online/characters_api.hpp"
 #include "online/room_settings.hpp"
 #include "online/token_store.hpp"
 #include "online/transport.hpp"
+#include "online/unsent_saves.hpp"
 
 #include "dw4/engine/managers.hpp"
 
@@ -35,6 +37,7 @@ OnlineRoom world_from_entry(const online::api::WorldEntry& entry, const std::str
     room.settings = online::online_settings(entry.prefs.settings);
     room.settings.difficulty = 0; // (the Game Start's dialog chooses it)
     room.box = entry.box;
+    room.character = entry.character;
     room.role = entry.role;
     room.default_visibility = entry.prefs.default_visibility;
     return room;
@@ -92,15 +95,40 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
         http.set_token(token);
         if (!online::save_token(token_folder, server, options.user, token)) std::cout << "online: the login could not be remembered\n";
     }
+    // What is in the box; an empty one is taken first (0.4.0; with one character per account box 1 may stay empty, as before).
+    namespace chars = online::characters_api;
+    const auto list_response = http.wait(http.submit(chars::list_request()));
+    const auto list = chars::parse_list(list_response);
+    if (!list || options.box < 1 || options.box > chars::kBoxes) {
+        error = "Loading your characters failed: " + (list ? "there is no box " + std::to_string(options.box) : api::problem_text(list_response));
+        return std::nullopt;
+    }
+    std::int64_t character = list->boxes[std::size_t(options.box - 1)].character;
+    if (!character && chars::shows_boxes(*list)) {
+        const auto taken = http.wait(http.submit(chars::take_request(options.box)));
+        const auto box = chars::parse_box(taken);
+        if (!box) {
+            error = "A new character in box " + std::to_string(options.box) + " failed: " + api::problem_text(taken);
+            return std::nullopt;
+        }
+        character = box->character;
+    }
     // Play (19.5.1): the world session's ticket, the own settings, the box.
-    const auto response = http.wait(http.submit(api::world_enter_request(options.box, int(kOnlineProtocol), data_hash, client_version)));
+    const auto response = http.wait(http.submit(api::world_enter_request(options.box, int(kOnlineProtocol), data_hash, client_version, character)));
     const auto entry = api::parse_world_entry(response);
     if (!entry) {
         error = "Entering the server failed: " + api::problem_text(response);
         return std::nullopt;
     }
+    if (!api::opened(*entry, options.box, character)) {
+        http.wait(http.submit(api::world_leave_request()));
+        error = "The server opened box " + std::to_string(entry->box) + " instead of box " + std::to_string(options.box) + ".";
+        return std::nullopt;
+    }
     room = world_from_entry(*entry, account, token, status->relay_port);
     room.endpoint = http.endpoint();
+    room.several = chars::shows_boxes(*list);
+    room.first = list->boxes[0].character;
     if (options.camera) room.settings.camera_mode = *options.camera;
     if (options.light) room.settings.light_mode = *options.light;
 #ifdef DW4_ONLINE_DEV
@@ -298,8 +326,8 @@ void OnlineRun::test_cut_at_park(double now) {
 void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
-    // Block pending retries before dispatching replies or ticking the card.
-    if (session_->replaced()) replaced();
+    // Decide about pending retries before dispatching replies or ticking the card.
+    if (session_->replaced()) relay_closed();
     test_cut_at_park(now); // (a cut at the barrier's answer came with this poll: its reconnect waits)
     // A barrier a resync's replay reached: no live step ran it, and the next one loads the stage behind it.
     if (character_ && session_->mode() == online::Mode::parked) save_at_barrier();
@@ -329,10 +357,21 @@ void OnlineRun::pass(double now) {
             return;
         }
     }
+    // The visit is over: the character has ended on the server, or the server takes this login's reconnects no more. (Its last
+    // save is asked for once more: what cannot go up stays on this machine.)
+    if (character_ && !character_->ended().empty()) visit_end_ = character_->ended();
+    if (!visit_end_.empty() && !left_ && !session_->closed()) {
+        std::cout << "online: the visit ends: " << visit_end_ << '\n';
+        log_.line("the visit ends: %s", visit_end_.c_str());
+        leave(8.0, visit_end_);
+        return;
+    }
     if (left_ || session_->closed() || !session_->wants_transport()) return;
-    // Reconnect: a new one-time ticket, then the relay again (6.10).
+    // Reconnect: a new one-time ticket, then the relay again (6.10). It names what is played, and the server gives it for
+    // that character only.
     if (ticket_request_ == 0 && now >= next_reconnect_)
-        ticket_request_ = http_->submit(online::api::world_ticket_request(int(kOnlineProtocol), data_hash_, client_version_));
+        ticket_request_ = http_->submit(
+            online::api::world_ticket_request(int(kOnlineProtocol), data_hash_, client_version_, room_.box, room_.character));
 }
 
 void OnlineRun::open_log(const std::filesystem::path& path, const std::string& client_version) {
@@ -346,10 +385,11 @@ void OnlineRun::open_log(const std::filesystem::path& path, const std::string& c
         return;
     }
     client_version_ = client_version;
-    log_.line("---- online session: game %s, protocol %u, server %s:%d (%s), relay port %d, account %s, world session (box %d, camera %d, "
-              "light %d, randomizer %u)",
+    log_.line("---- online session: game %s, protocol %u, server %s:%d (%s), relay port %d, account %s, world session (box %d, character %lld, "
+              "camera %d, light %d, randomizer %u)",
               client_version.c_str(), unsigned(kOnlineProtocol), room_.endpoint.host.c_str(), room_.endpoint.port,
               room_.endpoint.development ? "development" : "release", room_.relay_port, room_.account.c_str(), room_.box,
+              static_cast<long long>(room_.character),
               room_.settings.camera_mode, room_.settings.light_mode, room_.settings.rand_seed);
     session_->set_log(&log_);
     status_request_ = http_->submit(online::api::status_request());
@@ -434,12 +474,10 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
     if (left_ || session_->closed() || !session_->wants_transport()) return;
     const auto ticket = online::api::parse_ticket(response);
     if (!ticket) {
-        // An answer that stays the same ends the session (the save stays pending on this PC, as after any refusal, and goes up with
-        // the next Play). Before, the game asked every two seconds without end, "Connection lost, reconnecting..." on the screen.
-        if (const auto refused = online::api::reconnect_refused(response)) {
-            log_.line("the server gives no ticket for the reconnect (HTTP %d): %s", response.status, refused->c_str());
-            session_->leave(*refused);
-        }
+        // An answer that stays the same ends the visit at the next pass (its last save goes up or stays pending on this PC). Before,
+        // the game asked every two seconds without end, "Connection lost, reconnecting..." on the screen.
+        visit_end_ = online::characters_api::visit_end(response);
+        if (!visit_end_.empty()) log_.line("the server gives no ticket for the reconnect (HTTP %d)", response.status);
         return;
     }
     std::string error;
@@ -479,10 +517,37 @@ online::character_api::Context OnlineRun::character_context() const {
     return c;
 }
 
+void OnlineRun::send_other_boxes(const std::filesystem::path& online_folder) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+    const auto ask = [&](online::HttpRequest request) -> std::optional<online::HttpResponse> {
+        if (std::chrono::steady_clock::now() >= until) return std::nullopt;
+        if (!unsent_http_) {
+            unsent_http_ = std::make_unique<online::HttpWorker>(room_.endpoint, "DW4_PC/" + client_version_);
+            unsent_http_->set_token(room_.token);
+        }
+        const auto id = unsent_http_->submit(std::move(request));
+        while (std::chrono::steady_clock::now() < until) {
+            if (auto done = unsent_http_->poll(); done && done->first == id) return std::move(done->second);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return std::nullopt;
+    };
+    online::character_api::Context context;
+    context.protocol = int(kOnlineProtocol);
+    context.client_version = client_version_;
+    for (auto& told : online::send_unsent_saves(online_folder, room_.account, room_.box, room_.first, context, ask)) {
+        log_.line("%s", told.c_str());
+        notices_.push_back(std::move(told));
+    }
+}
+
 bool OnlineRun::load_character(const std::filesystem::path& online_folder, const std::string& client_version, std::string& error) {
     client_version_ = client_version;
+    send_other_boxes(online_folder);
     online::CharacterSync::Config config;
-    config.card = online::OnlineCard(online::online_card_folder(online_folder, room_.account));
+    config.card = online::OnlineCard(online::online_card_folder(online_folder, room_.account, room_.box));
+    config.which = {room_.box, room_.character};
+    config.several = room_.several;
     config.context = character_context();
     config.submit = [http = http_.get()](online::HttpRequest request) { return http->submit(std::move(request)); };
     config.trace = std::getenv("DW4_ONLINE_TRACE") != nullptr;
@@ -498,9 +563,8 @@ bool OnlineRun::load_character(const std::filesystem::path& online_folder, const
 #endif
     (void)session_->take_staff_applied(); // (a new character sync: the new engine's ops only)
     character_ = std::make_unique<online::CharacterSync>(std::move(config));
-    const auto response = http_->wait(http_->submit(online::character_api::get_request(true)));
+    const auto response = http_->wait(http_->submit(online::character_api::get_request(true, character_->which())));
     if (!character_->enter(response, error)) {
-        if (response.status != 0 && response.status != 200 && response.status != 404) error += " (" + online::api::problem_text(response) + ")";
         character_.reset();
         return false;
     }
@@ -650,6 +714,41 @@ void OnlineRun::port_events(const std::vector<engine::PortEvent>& events) {
         if (e.kind == engine::PortEvent::Kind::character_called && e.slot == session_->own_slot())
             character_->character_called(e.extra, std::uint32_t(e.value));
     }
+}
+
+void OnlineRun::relay_closed() {
+    if (!character_ || saved_on_leave_) return;
+    if (session_->wrong_box()) {
+        character_->wrong_box();
+        return;
+    }
+    if (!session_->replaced() || std::exchange(close_judged_, true)) return;
+    // (A short look: this is the end of the session, and without an answer the save waits on this machine as before. What else
+    // the server answers meanwhile waits for the decision: no retry goes up before it.)
+    std::vector<std::pair<std::uint64_t, online::HttpResponse>> later;
+    bool another = false;
+    if (room_.several && room_.character) {
+        const auto id = http_->submit(online::characters_api::list_request());
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        while (std::chrono::steady_clock::now() < until) {
+            auto done = http_->poll();
+            if (!done) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                continue;
+            }
+            if (done->first != id) {
+                later.push_back(std::move(*done));
+                continue;
+            }
+            if (const auto list = online::characters_api::parse_list(done->second); list && online::characters_api::plays_another(*list, room_.box, room_.character)) {
+                log_.line("another device plays another box: the last save of box %d goes up", room_.box);
+                another = true;
+            }
+            break;
+        }
+    }
+    if (!another) replaced();
+    for (const auto& [id, response] : later) dispatch(id, response, 0);
 }
 
 void OnlineRun::replaced() {

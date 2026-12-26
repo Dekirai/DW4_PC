@@ -106,10 +106,10 @@ void settings() {
 }
 
 void api_calls() {
-    const auto login = api::login_request("kim", "p\"w", "0.53.0", 59);
+    const auto login = api::login_request("kim", "p\"w", "0.53.0", 60);
     check(login.method == "POST" && login.path == "/auth/login" && !login.authorized, "login request");
     const auto body = json::parse(login.body);
-    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 59, "login body");
+    check(body && (*body)["username"].str() == "kim" && (*body)["password"].str() == "p\"w" && (*body)["protocol"].i64() == 60, "login body");
     // Round I1a (19.19 and the round's contract): Play, the reconnect's ticket, leave, the counts, the prefs.
     const auto enter = api::world_enter_request(1, 59, 18446744073709551615ull, "0.53.0");
     const auto ebody = json::parse(enter.body);

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.56.1 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.57.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.2")
+set(DW4_PC_RELEASE "0.4.0")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -91,11 +91,16 @@ option(DW4_ONLINE_DEV "Online client development build (loopback test server all
 add_library(dw4_online STATIC
   src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/pad_stream.cpp src/game/online/wire.cpp
   src/game/online/pacing.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
-  src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/transport.cpp
+  src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/characters_api.cpp src/game/online/character_texts.cpp src/game/online/transport.cpp
   src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
   src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
   src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp src/game/online/chat.cpp src/game/online/chat_ui.cpp src/game/online/chat_page.cpp src/game/online/session_chat.cpp src/game/online/session_party.cpp src/game/online/session_follow.cpp
+  src/game/online/session_gestures.cpp
   src/game/online/website.cpp)
+# The gestures' table (the chat's words) and their name in the lobby's presence.
+target_sources(dw4_online PRIVATE src/game/gesture_table.cpp src/game/online/gesture_name.cpp)
+# The forms' names (the texts of the online characters).
+target_sources(dw4_online PRIVATE src/game/presence_data.cpp)
 target_include_directories(dw4_online PUBLIC src/game)
 target_link_libraries(dw4_online PUBLIC dw4_engine)
 if(DW4_ONLINE_DEV)
@@ -112,7 +117,7 @@ if(WIN32)
 endif()
 # The online character (docs/SEAMLESS.md 9): the virtual card, the uploads
 # with If-Match, the automatic saves; the cloud backup of the local save.
-target_sources(dw4_online PRIVATE src/game/online/character.cpp src/game/online/cloud_save.cpp)
+target_sources(dw4_online PRIVATE src/game/online/character.cpp src/game/online/unsent_saves.cpp src/game/online/cloud_save.cpp)
 # The SPKI pins of the DW4Online server's certificate (docs/SEAMLESS.md 10,
 # docs/DEVELOPMENT.md "Release builds and the server pins"), a build step: never a key in the
 # repository. DW4_ONLINE_PINS="<in use>,<spare>" or, when it is empty, the
@@ -323,7 +328,8 @@ if(BUILD_TESTING)
   target_include_directories(dw4_map_floor_tests PRIVATE src/game)
   target_link_libraries(dw4_map_floor_tests PRIVATE dw4_engine)
   add_test(NAME map_floor COMMAND dw4_map_floor_tests)
-  add_executable(dw4_ghosts_tests tests/ghosts_tests.cpp src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  add_executable(dw4_ghosts_tests tests/ghosts_tests.cpp src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
+    src/game/gesture_pose.cpp src/game/gesture_table.cpp)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
   add_test(NAME ghosts COMMAND dw4_ghosts_tests "${DW4_TEST_DATA}")
@@ -345,6 +351,32 @@ if(BUILD_TESTING)
   target_include_directories(dw4_weapon_preview_tests PRIVATE src/game)
   target_link_libraries(dw4_weapon_preview_tests PRIVATE dw4_engine)
   add_test(NAME weapon_preview COMMAND dw4_weapon_preview_tests "${DW4_TEST_DATA}")
+  # Gestures. gesture_pose: the table, the timelines, and (game data) every row's pictures on every form's models.
+  add_executable(dw4_gesture_pose_tests tests/gesture_pose_tests.cpp src/game/gesture_pose.cpp src/game/gesture_table.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_gesture_pose_tests PRIVATE src/game)
+  target_link_libraries(dw4_gesture_pose_tests PRIVATE dw4_engine)
+  add_test(NAME gesture_pose COMMAND dw4_gesture_pose_tests "${DW4_TEST_DATA}")
+  # gestures: starts, ends and limits, and (game data) the run with gestures against the run without: the same
+  # fingerprints and states at every step, the same pictures without one.
+  add_executable(dw4_gestures_tests tests/gestures_tests.cpp src/game/gestures.cpp src/game/gesture_pose.cpp src/game/gesture_table.cpp
+    src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_gestures_tests PRIVATE src/game)
+  target_link_libraries(dw4_gestures_tests PRIVATE dw4_engine)
+  add_test(NAME gestures COMMAND dw4_gestures_tests "${DW4_TEST_DATA}")
+  # online_gestures: sessions and gestures of several machines against the fake hub, tied as in the game's loop
+  # (gesture_link.hpp): the same steps on all of them, joiners, leavers, lost connections, nothing in the simulation.
+  add_executable(dw4_online_gestures_tests tests/online_gestures_tests.cpp src/game/gestures.cpp src/game/gesture_pose.cpp
+    src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp src/game/netplay.cpp)
+  target_link_libraries(dw4_online_gestures_tests PRIVATE dw4_online)
+  if(WIN32)
+    target_link_libraries(dw4_online_gestures_tests PRIVATE ws2_32 iphlpapi)
+  endif()
+  add_test(NAME online_gestures COMMAND dw4_online_gestures_tests)
+  # gesture_wheel: sectors, hold and tap, the closing's release rule (no window, no device).
+  add_executable(dw4_gesture_wheel_tests tests/gesture_wheel_tests.cpp src/game/gesture_wheel.cpp)
+  target_include_directories(dw4_gesture_wheel_tests PRIVATE src/game)
+  target_link_libraries(dw4_gesture_wheel_tests PRIVATE dw4_core)
+  add_test(NAME gesture_wheel COMMAND dw4_gesture_wheel_tests)
   # Seamless online co-op, the engine side. With the game data (a disc image
   # or an extracted folder, never in the repository) it also plays membership
   # scenarios in real stages; without, those are skipped.
@@ -531,10 +563,15 @@ if(BUILD_TESTING)
     add_test(NAME lexicon_pictures COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}")
     add_test(NAME lexicon_pictures_gles COMMAND dw4_lexicon_pictures_tests "${DW4_TEST_DATA}" --gles)
   endif()
+  add_executable(dw4_online_achievements_boxes_tests tests/online_achievements_boxes_tests.cpp src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp
+    src/game/lexicon.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_online_achievements_boxes_tests PRIVATE src/game)
+  target_link_libraries(dw4_online_achievements_boxes_tests PRIVATE dw4_online)
+  add_test(NAME online_achievements_boxes COMMAND dw4_online_achievements_boxes_tests)
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
-  foreach(suite online_cpu_gate online_env online_wire online_session online_input online_api online_story online_lobby online_transport)
+  foreach(suite online_cpu_gate online_env online_wire online_session online_session_box online_input online_api online_story online_lobby online_lobby_boxes online_transport)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_online)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
@@ -549,6 +586,10 @@ if(BUILD_TESTING)
   set_tests_properties(contract_peer PROPERTIES SKIP_REGULAR_EXPRESSION "contract_peer: skipped")
   # The online chat's client rules (release 0.2.6): the character list against the relay's file, the parser and labels,
   # Tab, the log ring, the system lines' texts.
+  # (gesture_name: a gesture in the lobby's presence, there and back, and the receiver's samples of it.)
+  add_executable(dw4_gesture_name_tests tests/gesture_name_tests.cpp)
+  target_link_libraries(dw4_gesture_name_tests PRIVATE dw4_online)
+  add_test(NAME gesture_name COMMAND dw4_gesture_name_tests)
   add_executable(dw4_chat_tests tests/chat_tests.cpp)
   target_link_libraries(dw4_chat_tests PRIVATE dw4_online)
   add_test(NAME chat COMMAND dw4_chat_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/chat_charset.txt")
@@ -568,10 +609,23 @@ if(BUILD_TESTING)
   target_include_directories(dw4_record_golden_tests PRIVATE src/engine)
   target_compile_definitions(dw4_record_golden_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   add_test(NAME record_golden COMMAND dw4_record_golden_tests)
+  # The up to four online characters' addresses, held to the bodies in data/online/characters.json (the server's too).
+  add_executable(dw4_online_characters_tests tests/online_characters_tests.cpp)
+  target_link_libraries(dw4_online_characters_tests PRIVATE dw4_online)
+  target_compile_definitions(dw4_online_characters_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  add_test(NAME online_characters COMMAND dw4_online_characters_tests)
   # The online character and the cloud backup (asset free, no server).
   add_executable(dw4_online_character_tests tests/online_character_tests.cpp)
   target_link_libraries(dw4_online_character_tests PRIVATE dw4_online)
   add_test(NAME online_character COMMAND dw4_online_character_tests)
+  # One of up to four online characters in the same state machine: box, number, place, what an ended one does.
+  add_executable(dw4_online_character_boxes_tests tests/online_character_boxes_tests.cpp)
+  target_link_libraries(dw4_online_character_boxes_tests PRIVATE dw4_online)
+  add_test(NAME online_character_boxes COMMAND dw4_online_character_boxes_tests)
+  # The unsent saves of the other boxes before Play.
+  add_executable(dw4_online_unsent_tests tests/online_unsent_tests.cpp)
+  target_link_libraries(dw4_online_unsent_tests PRIVATE dw4_online)
+  add_test(NAME online_unsent COMMAND dw4_online_unsent_tests)
   # F1 > Online's website buttons (0.2.6 W9): the URL builder and an injected opener (never a browser).
   add_executable(dw4_online_website_tests tests/online_website_tests.cpp)
   target_link_libraries(dw4_online_website_tests PRIVATE dw4_online)
@@ -712,6 +766,9 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/screen2.cpp)
   # The F1 menu's one apply layer and option tables (docs/CONSOLE_MENU.md).
   target_sources(dw4_game PRIVATE src/game/menu_choices.cpp src/game/menu_ops.cpp)
+  # The gestures: the players' poses, the wheel, the pages (the table: dw4_online).
+  target_sources(dw4_game PRIVATE src/game/gestures.cpp src/game/gesture_pose.cpp src/game/gesture_wheel.cpp src/game/gesture_wheel_draw.cpp
+    src/game/gesture_ui.cpp src/game/gesture_page.cpp)
   # Android's console F1 menu (docs/CONSOLE_MENU.md; on the PC only in test runs).
   target_sources(dw4_game PRIVATE src/game/console_nav.cpp src/game/console_menu.cpp src/game/console_pages.cpp src/game/console_glyphs.cpp)
   # The menu script and its virtual pad (test runs: PC, emulator, AYN Thor).
@@ -781,7 +838,8 @@ if(DW4_BUILD_APP)
     # PC's menu made (settings.ini bytes, side effects), the option tables,
     # the choice and stepper arithmetic (docs/CONSOLE_MENU.md).
     add_executable(dw4_menu_ops_tests tests/menu_ops_tests.cpp src/game/menu_ops.cpp src/game/menu_choices.cpp src/game/settings.cpp
-      src/game/graphics_options.cpp src/game/controls.cpp src/game/pad_family.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+      src/game/graphics_options.cpp src/game/controls.cpp src/game/pad_family.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
+      src/game/gesture_ui.cpp src/game/gesture_table.cpp)
     target_include_directories(dw4_menu_ops_tests PRIVATE src/game)
     target_link_libraries(dw4_menu_ops_tests PRIVATE dw4_engine dw4_core SDL3::SDL3)
     add_test(NAME menu_ops COMMAND dw4_menu_ops_tests)
@@ -883,7 +941,7 @@ if(DW4_BUILD_APP)
     # DW4_TEST_DATA the original documents through the engine's bindings and
     # the hashes the renderer dumped on the dng101b1 route.
     add_executable(dw4_form_view_tests tests/form_view_tests.cpp src/game/extra_form_view.cpp src/game/form_portrait.cpp
-      src/game/ghost_figures.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
+      src/game/ghost_figures.cpp src/game/gesture_pose.cpp src/game/gesture_table.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
     target_include_directories(dw4_form_view_tests PRIVATE ${stb_src_SOURCE_DIR})
     target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine dw4_form_data)
     add_test(NAME form_view COMMAND dw4_form_view_tests "${DW4_TEST_DATA}")

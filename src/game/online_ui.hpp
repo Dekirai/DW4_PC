@@ -179,6 +179,8 @@ struct OnlineUiState {
     char rec_name[32]{}, rec_code[96]{}, rec_password[160]{}, rec_again[160]{};
     char pw_current[160]{}, pw_next[160]{}, pw_again[160]{};
     char reset_password[160]{};
+    // "Your characters" (release 0.4.0): the forms of erase and bring back.
+    char erase_password[160]{}, erase_name[64]{}, bring_back_password[160]{};
     char friend_name[24]{};
     std::string friend_remove;
     // Online > Settings (round I1a): the online preferences' form, filled
@@ -228,6 +230,7 @@ struct OnlineUiState {
     int report_reason_requested = 0;     // (protocol 55: 5 offensive chat, the chat card's and the instance card's)
     online::Screen last_screen = online::Screen::welcome;
     bool focus_pending = false;          // put the controller's focus on the new screen's first item
+    bool focus_main = false;             // ... of "Your characters" on the chosen box, of the erase form on Keep it
     bool close_requested = false;        // out: "Play" on the playing screen (the host closes the screens)
     bool stay_requested = false;         // out: "Stay" answered B + X + START's "Go offline?" (the host closes that prompt)
     // The on-screen keyboard: a text field the controller activated.
@@ -327,6 +330,7 @@ const char* light_mode_name(int mode);
 // visibility (0 Public, 1 Friends, 2 Private), the randomizer's enemy and
 // loading zone modes.
 std::string online_play_time(std::int64_t seconds);
+void wipe_character_forms(OnlineUiState& s); // erase and bring back: nothing typed stays when the screen changes
 std::string online_clears_text(int clears);
 const char* online_difficulty_name(int difficulty);
 const char* online_visibility_name(int visibility);

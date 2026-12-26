@@ -3,6 +3,7 @@
 #include "achievement_view.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <fstream>
 #include <sstream>
@@ -15,6 +16,7 @@ namespace api = online::achievements;
 
 namespace {
 constexpr const char* kSentPrefix = "sent."; // profile stats: what the server already has of each counter
+constexpr const char* kCounting = "online_character"; // profile stat: whose counters the unsent ones are (its number, 0: box 1's of 0.3.2)
 constexpr const char* kBosses = "bosses_defeated";
 constexpr double kSaveSeconds = 120.0;
 
@@ -35,6 +37,21 @@ OnlineAchievements::OnlineAchievements(std::unique_ptr<api::RequestQueue> queue,
     if (!config_.profile_file.empty())
         if (auto profile = AchievementProfile::load(config_.profile_file)) tracker_ = AchievementTracker(std::move(*profile));
     load_pending();
+    begin_character();
+}
+
+// The counters are the account's and go on; what the last character of this machine left unsent is that one's.
+void OnlineAchievements::begin_character() {
+    auto& stats = tracker_.profile().stats;
+    const auto last = tracker_.profile().stat(kCounting);
+    if (last != config_.character && !(last == 0 && config_.box == 1)) {
+        if (auto deltas = unsent(); !deltas.empty()) {
+            old_stats_.push_back({last, std::move(deltas)});
+            for (const auto& [key, value] : counters()) stats[std::string(kSentPrefix) + key] = value;
+        }
+    }
+    if (last != config_.character) stats[kCounting] = config_.character;
+    tracker_.set_own_character(config_.character, config_.box == 1);
 }
 
 api::ReportContext OnlineAchievements::report_context() const {
@@ -78,16 +95,15 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
         if (!online || online->kind != AchievementOnlineKind::event) continue; // the server's own (counters, the character)
         Pending p;
         p.code = unlock.def->id;
+        p.character = config_.character;
         p.evidence.stage = step.stage;
         if (p.code == "lowlevel_apocalymon") p.evidence.level = me.level;
         // The story character's in-game time: speed goals, and the owner's clears for the speedrun boards (a guest's
         // clear is a "was there" credit without a time).
         const bool timed = p.code == "speed_normal" || p.code == "speed_fast" || (is_clear(p.code) && step.story_owner);
         if (timed) {
-            const auto& characters = tracker_.profile().characters;
-            if (const auto found = characters.find(me.unique);
-                found != characters.end() && found->second.from_start && !found->second.assisted && found->second.play_frames > 0)
-                p.evidence.igt_ms = found->second.play_frames * 1001 / 60;
+            if (const auto* c = tracker_.own_character(me.unique); c && c->from_start && !c->assisted && c->play_frames > 0)
+                p.evidence.igt_ms = c->play_frames * 1001 / 60;
         }
         p.not_before = now;
         pending_.push_back(std::move(p));
@@ -107,24 +123,35 @@ void OnlineAchievements::submit_unlocks(double now) {
             ++it;
             continue;
         }
-        const auto id = queue_->submit(api::unlock_request(it->code, report_context(), it->evidence));
+        const auto id = queue_->submit(api::unlock_request(it->code, report_context(), it->evidence, it->character));
         unlocks_in_flight_[id] = std::move(*it);
         it = pending_.erase(it);
     }
 }
 
-void OnlineAchievements::send_stats(double) {
-    if (stats_in_flight_) return;
-    const auto now_counters = counters();
+std::map<std::string, std::int64_t> OnlineAchievements::unsent() const {
     std::map<std::string, std::int64_t> deltas;
-    for (const auto& [key, value] : now_counters) {
+    for (const auto& [key, value] : counters()) {
         const std::int64_t delta = value - tracker_.profile().stat(std::string(kSentPrefix) + key);
         if (delta > 0) deltas[key] = delta;
     }
+    return deltas;
+}
+
+void OnlineAchievements::send_stats(double) {
+    if (stats_in_flight_) return;
+    const auto deltas = unsent();
     if (deltas.empty()) return;
-    stats_sending_ = now_counters;
+    stats_sending_ = counters();
     kinds_sending_ = lexicon_report(tracker_.profile()); // (never alone: the server takes no empty batch)
-    stats_in_flight_ = queue_->submit(api::stats_request(deltas, report_context(), lexicon_report_json(kinds_sending_)));
+    old_in_flight_ = false;
+    stats_in_flight_ = queue_->submit(api::stats_request(deltas, report_context(), lexicon_report_json(kinds_sending_), config_.character));
+}
+
+void OnlineAchievements::send_old_stats(double now) {
+    if (stats_in_flight_ || old_stats_.empty() || old_stats_.front().not_before > now) return;
+    old_in_flight_ = true;
+    stats_in_flight_ = queue_->submit(api::stats_request(old_stats_.front().deltas, report_context(), {}, old_stats_.front().character));
 }
 
 void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& response, double now) {
@@ -139,14 +166,23 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
     }
     if (stats_in_flight_ && *stats_in_flight_ == id) {
         stats_in_flight_.reset();
-        if (outcome == api::Outcome::retry) { // the next batch carries these too; with a boss it does not wait a whole interval
+        const bool old = std::exchange(old_in_flight_, false);
+        if (old && outcome == api::Outcome::retry) {
+            auto& batch = old_stats_.front();
+            batch.not_before = now + retry_seconds(++batch.attempts);
+            return;
+        }
+        if (old) old_stats_.pop_front();
+        else if (outcome == api::Outcome::retry) { // the next batch carries these too; with a boss it does not wait a whole interval
             if (stats_sending_[kBosses] > tracker_.profile().stat(std::string(kSentPrefix) + kBosses))
                 next_stats_ = std::min(next_stats_, now + retry_seconds(++stats_attempts_));
             return;
         }
-        stats_attempts_ = 0;
         // Taken, or refused for good (implausible, unranked): either way the server will not count them again.
-        for (const auto& [key, value] : stats_sending_) tracker_.profile().stats[std::string(kSentPrefix) + key] = value;
+        if (!old) {
+            stats_attempts_ = 0;
+            for (const auto& [key, value] : stats_sending_) tracker_.profile().stats[std::string(kSentPrefix) + key] = value;
+        }
         if (outcome == api::Outcome::refused) {
             notices_.push_back({"Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")"});
             return;
@@ -154,7 +190,7 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
         const auto unlocks = api::parse_server_unlocks(response);
         // (An older server's answer does not name the kinds: they go out
         // again with every batch until one knows them.)
-        if (unlocks.kinds) lexicon_confirm(tracker_.profile(), kinds_sending_);
+        if (unlocks.kinds && !old) lexicon_confirm(tracker_.profile(), kinds_sending_);
         caught_up_ += unlocks.caught_up;
         const std::string list = unlocks.ruleset == "randomizer" ? " (randomizer)" : "";
         std::vector<std::string> titles; // (only what no local notice tells)
@@ -203,6 +239,7 @@ void OnlineAchievements::pass(double now) {
         send_stats(now);
         next_stats_ = now + config_.stats_interval;
     }
+    send_old_stats(now);
     submit_unlocks(now);
     if (now >= next_save_) {
         save();
@@ -252,13 +289,28 @@ void OnlineAchievements::load_pending() {
     while (std::getline(in, line)) {
         std::istringstream fields(line);
         std::string kind, code, stage;
-        std::int64_t igt = -1;
+        std::int64_t igt = -1, character = 0;
         int level = -1;
+        if (line.starts_with("stats ")) {
+            // "stats NUMBER key=value ...": another character's counters.
+            OldStats batch;
+            fields >> kind >> batch.character;
+            for (std::string field; fields && fields >> field;) {
+                const auto eq = field.find('=');
+                std::int64_t value = 0;
+                if (eq == std::string::npos || std::from_chars(field.data() + eq + 1, field.data() + field.size(), value).ec != std::errc{} || value <= 0) continue;
+                batch.deltas[field.substr(0, eq)] = value;
+            }
+            if (!batch.deltas.empty() && batch.character >= 0 && old_stats_.size() < 16) old_stats_.push_back(std::move(batch));
+            continue;
+        }
         if (!(fields >> kind >> code >> igt >> level >> stage) || kind != "unlock") continue;
         const auto* online = find_achievement_online(code);
         if (!online || online->kind != AchievementOnlineKind::event || pending_.size() >= 256) continue;
+        fields >> character; // (0.3.2 wrote four fields: box 1's)
         Pending p;
         p.code = code;
+        p.character = std::max<std::int64_t>(0, character);
         if (igt >= 0) p.evidence.igt_ms = igt;
         if (level >= 0) p.evidence.level = level;
         if (stage != "-" && stage.size() <= 16) p.evidence.stage = stage;
@@ -269,7 +321,7 @@ void OnlineAchievements::load_pending() {
 bool OnlineAchievements::save_pending() const {
     const auto file = pending_file(config_.profile_file);
     std::error_code error;
-    if (pending_.empty() && unlocks_in_flight_.empty()) {
+    if (pending_.empty() && unlocks_in_flight_.empty() && old_stats_.empty()) {
         std::filesystem::remove(file, error);
         return true;
     }
@@ -277,10 +329,17 @@ bool OnlineAchievements::save_pending() const {
     out << "DW4PENDING 1\n";
     auto line = [&](const Pending& p) {
         out << "unlock " << p.code << ' ' << p.evidence.igt_ms.value_or(-1) << ' ' << p.evidence.level.value_or(-1) << ' '
-            << (p.evidence.stage.empty() ? std::string("-") : p.evidence.stage) << '\n';
+            << (p.evidence.stage.empty() ? std::string("-") : p.evidence.stage);
+        if (p.character) out << ' ' << p.character;
+        out << '\n';
     };
     for (const auto& p : pending_) line(p);
     for (const auto& [id, p] : unlocks_in_flight_) line(p);
+    for (const auto& batch : old_stats_) {
+        out << "stats " << batch.character;
+        for (const auto& [key, value] : batch.deltas) out << ' ' << key << '=' << value;
+        out << '\n';
+    }
     auto temporary = file;
     temporary += ".tmp";
     {

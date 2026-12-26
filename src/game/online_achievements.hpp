@@ -48,6 +48,8 @@ struct OnlineAchievementConfig {
     bool randomizer = false;            // the room's randomizer (its own ruleset on the server)
     int protocol = 0;
     std::string client_version;
+    int box = 1;                        // the box that is played, and its character's number (0: box 1's has none yet)
+    std::int64_t character = 0;
     std::filesystem::path profile_file; // the account's cache (saves/online/<account>/achievements.dat); empty: memory only
     double stats_interval = 60.0;       // seconds between counter batches
     double room_interval = 30.0;        // seconds between room checks (0: none; the world has no room, set_world_facts)
@@ -116,13 +118,25 @@ public:
         online::achievements::Evidence evidence;
         double not_before = 0;
         int attempts = 0;
+        std::int64_t character = 0; // who did it, whoever is played when it goes out (0: 0.3.2's, box 1's)
     };
     const std::deque<Pending>& pending() const { return pending_; }
+    // Counters another character of the account left unsent: a batch of their own, with its number.
+    struct OldStats {
+        std::int64_t character = 0;
+        std::map<std::string, std::int64_t> deltas;
+        double not_before = 0;
+        int attempts = 0;
+    };
+    const std::deque<OldStats>& old_stats() const { return old_stats_; }
     std::size_t in_flight() const { return unlocks_in_flight_.size() + (stats_in_flight_ ? 1 : 0) + (room_in_flight_ ? 1 : 0); }
 
 private:
     std::map<std::string, std::int64_t> counters() const; // the server's keys, cumulative
+    std::map<std::string, std::int64_t> unsent() const;   // of them, what the server does not have
+    void begin_character();
     void send_stats(double now);
+    void send_old_stats(double now);
     void submit_unlocks(double now);
     void answer(std::uint64_t id, const online::HttpResponse& response, double now);
     void load_pending();
@@ -140,6 +154,8 @@ private:
 
     std::deque<Pending> pending_;
     std::map<std::uint64_t, Pending> unlocks_in_flight_;
+    std::deque<OldStats> old_stats_;
+    bool old_in_flight_ = false; // the batch in flight is old_stats_'s first
     std::optional<std::uint64_t> stats_in_flight_;
     std::map<std::string, std::int64_t> stats_sending_;
     std::map<int, LexiconReport> kinds_sending_;

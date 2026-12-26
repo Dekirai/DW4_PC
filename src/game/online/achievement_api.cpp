@@ -24,9 +24,10 @@ HttpRequest post(std::string path, std::string body) {
     r.content_type = "application/json";
     return r;
 }
+std::string character_field(std::int64_t character) { return character > 0 ? ",\"character\":" + std::to_string(character) : std::string(); }
 } // namespace
 
-HttpRequest unlock_request(const std::string& code, const ReportContext& context, const Evidence& evidence) {
+HttpRequest unlock_request(const std::string& code, const ReportContext& context, const Evidence& evidence, std::int64_t character) {
     std::string e = "{";
     auto add = [&](const std::string& field) {
         if (e.size() > 1) e += ',';
@@ -36,10 +37,11 @@ HttpRequest unlock_request(const std::string& code, const ReportContext& context
     if (evidence.level) add("\"level\":" + std::to_string(*evidence.level));
     if (!evidence.stage.empty()) add("\"stage\":" + json::quote(evidence.stage));
     e += '}';
-    return post("/achievements/unlock", "{\"code\":" + json::quote(code) + ",\"context\":" + context_json(context) + ",\"evidence\":" + e + "}");
+    return post("/achievements/unlock", "{\"code\":" + json::quote(code) + ",\"context\":" + context_json(context) + ",\"evidence\":" + e +
+                                                character_field(character) + "}");
 }
 
-HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds) {
+HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds, std::int64_t character) {
     std::string d = "{";
     for (const auto& [key, value] : deltas) {
         if (value <= 0) continue;
@@ -47,7 +49,8 @@ HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, con
         d += json::quote(key) + ":" + std::to_string(value);
     }
     d += '}';
-    return post("/stats", "{\"deltas\":" + d + (kinds.empty() ? "" : ",\"kinds\":" + kinds) + ",\"context\":" + context_json(context) + "}");
+    return post("/stats", "{\"deltas\":" + d + (kinds.empty() ? "" : ",\"kinds\":" + kinds) + ",\"context\":" + context_json(context) +
+                              character_field(character) + "}");
 }
 
 HttpRequest room_request(const std::string& code) {

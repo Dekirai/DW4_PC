@@ -1,6 +1,7 @@
 #include "online_ui.hpp"
 
 #include "app_paths.hpp"
+#include "online/character_texts.hpp"
 #include "online/token_store.hpp"
 #include "online/website.hpp"
 
@@ -112,10 +113,20 @@ bool button(const char* label, bool enabled = true, bool primary = false) {
     return pressed && enabled;
 }
 
+// The cursor on the item just drawn, once after its screen came (ImGui's own SetItemDefaultFocus counts only in a window's first
+// frame; the screens change in an open one).
+void main_item(OnlineUiState& s) {
+    auto& g = *GImGui;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (!s.focus_main || ImGui::IsWindowAppearing() || window->RootWindowForNav != g.NavWindow) return;
+    ImGui::SetFocusID(ImGui::GetItemID(), window);
+    g.NavInitRequest = false;
+    g.NavInitResult.Clear();
+    s.focus_main = false;
+}
+
 std::string play_time(std::int64_t seconds) {
-    char text[48];
-    std::snprintf(text, sizeof text, "%lld h %02lld min", (long long)(seconds / 3600), (long long)(seconds / 60 % 60));
-    return text;
+    return online::characters_api::time_played(seconds);
 }
 
 std::string clears_text(int clears) {
@@ -299,7 +310,8 @@ void account(online::OnlineLobby& lobby) {
     if (const auto& c = lobby.character()) {
         if (c->exists) {
             label_cell("Character");
-            ImGui::Text("%s, %s, level %d", c->name.empty() ? "(no name)" : c->name.c_str(), c->digimon.c_str(), c->level);
+            ImGui::Text("%s, %s, level %d%s", c->name.empty() ? "(no name)" : c->name.c_str(), c->digimon.c_str(), c->level,
+                        lobby.shows_boxes() ? (", box " + std::to_string(lobby.chosen_box())).c_str() : "");
             label_cell("Played");
             ImGui::TextUnformatted(play_time(c->play_seconds).c_str());
             label_cell("Story clears");
@@ -315,7 +327,9 @@ void account(online::OnlineLobby& lobby) {
     ImGui::Spacing();
     if (button("Change password", !lobby.busy())) lobby.go(Screen::change_password);
     ImGui::SameLine();
-    if (button("Reset online character", !lobby.busy() && !lobby.in_world() && lobby.character() && lobby.character()->exists))
+    if (lobby.shows_boxes()) {
+        if (button("Your characters", !lobby.busy() && !lobby.in_world())) lobby.go(Screen::characters);
+    } else if (button("Reset online character", !lobby.busy() && !lobby.in_world() && lobby.character() && lobby.character()->exists))
         lobby.go(Screen::reset_character);
     ImGui::SameLine();
     if (button("Log out", !lobby.busy() && !lobby.in_world())) lobby.logout();
@@ -365,6 +379,127 @@ void reset_character(online::OnlineLobby& lobby, OnlineUiState& s) {
     if (button("Back", !lobby.busy())) lobby.back();
 }
 
+// "Your characters" (release 0.4.0): the account's boxes, and what was erased and can still come back.
+void characters_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
+    namespace chars = online::characters_api;
+    ImGui::SeparatorText("Your characters");
+    wrapped_disabled(chars::kPageNote);
+    if (!lobby.characters_error().empty()) wrapped_colored(kWarn, lobby.characters_error());
+    if (!lobby.characters()) {
+        if (button("Back", !lobby.busy())) lobby.back();
+        return;
+    }
+    // (A copy: a button may bring the page a new list or another screen.)
+    const auto list = *lobby.characters();
+    const int chosen = lobby.chosen_box();
+    const auto now = chars::unix_now();
+    const bool free = !lobby.busy();
+    if (list.paused) wrapped_colored(kWarn, "The boxes above 1 are closed at the moment. What is in them stays.");
+    for (const auto& box : list.boxes) {
+        // (An empty box the server does not offer is not shown.)
+        if (box.state == chars::BoxState::empty && box.box > list.max_boxes) continue;
+        ImGui::PushID(box.box);
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Box %d", box.box);
+        ImGui::SameLine(label_width() * 0.5f);
+        if (box.state == chars::BoxState::living) {
+            if (box.box == chosen) ImGui::TextColored(kAccent, "%s", chars::short_text(box).c_str());
+            else ImGui::TextUnformatted(chars::short_text(box).c_str());
+            ImGui::SameLine();
+        }
+        ImGui::TextDisabled("%s%s", chars::detail_text(box, now).c_str(), box.locked && !list.paused ? "   closed at the moment" : "");
+        ImGui::Dummy(ImVec2(0, 0));
+        ImGui::SameLine(label_width() * 0.5f);
+        // (Its first button: the cursor starts on the chosen box's.)
+        const auto play_button = [&](const char* label) {
+            const bool pressed = button(label, free && !box.locked, box.box == chosen);
+            if (box.box == chosen) main_item(s);
+            if (pressed) lobby.play_box(box.box);
+        };
+        switch (box.state) {
+        case chars::BoxState::empty: play_button("New character"); break;
+        case chars::BoxState::taken:
+            play_button("Start");
+            ImGui::SameLine();
+            if (button("Give back", free)) lobby.give_back(box.box);
+            break;
+        case chars::BoxState::living:
+            play_button("Play");
+            ImGui::SameLine();
+            if (button("History (website)")) online::open_website(online::WebPage::character, lobby.account(), box.box);
+            ImGui::SameLine();
+            if (button("Erase", free && !box.playing)) lobby.open_erase(box.box);
+            break;
+        }
+        ImGui::PopID();
+    }
+    if (!list.ended.empty()) {
+        ImGui::Spacing();
+        ImGui::SeparatorText("Erased");
+        for (const auto& ended : list.ended) {
+            ImGui::PushID(int(ended.character & 0x7FFFFFFF));
+            const auto lock = lobby.bring_back_lock(ended);
+            if (button("Bring back", free && lock.empty())) lobby.open_bring_back(ended.character);
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(chars::short_text(ended).c_str());
+            ImGui::SameLine();
+            ImGui::TextDisabled("box %d, until %s", ended.box, chars::date_text(ended.until).c_str());
+            if (!lock.empty()) wrapped_disabled(lock.c_str());
+            ImGui::PopID();
+        }
+    }
+    if (!online::website_note().empty()) wrapped_disabled(online::website_note().c_str());
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (button("Back", free)) lobby.back();
+}
+
+void erase_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
+    namespace chars = online::characters_api;
+    const auto& box = lobby.to_erase();
+    ImGui::SeparatorText(chars::erase_title(box).c_str());
+    wrapped(chars::erase_text(box).c_str());
+    ImGui::Spacing();
+    secret("Password", "##erase_pw", s.erase_password);
+    // (Enter in a field erases nothing: only the button does.)
+    ImGui::TextUnformatted(chars::erase_field(box).c_str());
+    field("Name", "##erase_name", s.erase_name);
+    ImGui::Spacing();
+    const bool keep = button("Keep it", !lobby.busy(), true);
+    main_item(s);
+    if (keep) {
+        lobby.back();
+        return;
+    }
+    ImGui::SameLine();
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.16f, 0.14f, 1.0f));
+    const bool erase = button("Erase", !lobby.busy());
+    ImGui::PopStyleColor();
+    if (erase) {
+        lobby.erase_character(s.erase_password, s.erase_name);
+        if (lobby.busy()) wipe(s.erase_password);
+    }
+}
+
+void bring_back_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
+    namespace chars = online::characters_api;
+    const auto& ended = lobby.to_bring_back();
+    ImGui::SeparatorText(chars::bring_back_title(ended).c_str());
+    wrapped(chars::bring_back_text(ended).c_str());
+    ImGui::Spacing();
+    const bool submit = secret("Password", "##bring_pw", s.bring_back_password);
+    ImGui::Spacing();
+    if (button("Bring back", !lobby.busy(), true) || (submit && !lobby.busy())) {
+        lobby.bring_back(s.bring_back_password);
+        if (lobby.busy()) wipe(s.bring_back_password);
+    }
+    ImGui::SameLine();
+    if (button("Back", !lobby.busy())) lobby.back();
+}
+
 // The website's pages in the system browser (0.2.6 W9): the logged-in player's profile and the leaderboards; the line
 // under them names the address (also when the browser could not be opened).
 void website_buttons(const online::OnlineLobby& lobby) {
@@ -380,6 +515,10 @@ void home(online::OnlineLobby& lobby) {
     ImGui::SeparatorText("Online");
     const bool can = lobby.can_play() && !lobby.busy();
     if (button(lobby.play_label().c_str(), can, true)) lobby.play();
+    if (lobby.shows_boxes()) {
+        ImGui::SameLine();
+        if (button("Your characters", !lobby.busy())) lobby.go(Screen::characters);
+    }
     if (button("Settings", !lobby.busy())) lobby.go(Screen::settings);
     ImGui::SameLine();
     if (button("Account", !lobby.busy())) lobby.go(Screen::account);
@@ -872,7 +1011,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
             if (!live->story.empty()) wrapped_disabled(live->story.c_str());
         } else if (const auto& c = lobby.character(); c && c->exists)
             wrapped_disabled(("You play " + (c->name.empty() ? std::string("your online character") : c->name) + " (" + c->digimon + ", level " +
-                              std::to_string(c->level) + "): Play loads it into your lobby. A character made with Create Digimon is not "
+                              std::to_string(c->level) + (lobby.shows_boxes() ? ", box " + std::to_string(lobby.chosen_box()) : std::string()) + "): Play loads it into your lobby. A character made with Create Digimon is not "
                               "saved online.")
                                  .c_str());
         else
@@ -1558,6 +1697,12 @@ const std::string* party_card_button(OnlineUiState& s, std::uint32_t member) {
     return grey;
 }
 
+void wipe_character_forms(OnlineUiState& s) {
+    wipe(s.erase_password);
+    wipe(s.erase_name);
+    wipe(s.bring_back_password);
+}
+
 std::string online_play_time(std::int64_t seconds) { return play_time(seconds); }
 std::string online_clears_text(int clears) { return clears_text(clears); }
 const char* online_difficulty_name(int difficulty) { return kDifficulties[std::clamp(difficulty, 0, 2)]; }
@@ -1593,6 +1738,9 @@ bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& val
     else if (f == "password.current") copy(s.pw_current, value);
     else if (f == "password.next") copy(s.pw_next, value);
     else if (f == "password.again") copy(s.pw_again, value);
+    else if (f == "erase.password") copy(s.erase_password, value);
+    else if (f == "erase.name") copy(s.erase_name, value);
+    else if (f == "bring_back.password") copy(s.bring_back_password, value);
     else if (f == "settings.visibility") return number(s.set_visibility, 0, 2) && (s.settings_filled = true);
     else if (f == "settings.camera") return number(s.set_camera, 0, 1) && (s.settings_filled = true);
     else if (f == "settings.light") return number(s.set_light, 0, 1) && (s.settings_filled = true);
@@ -1627,8 +1775,10 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
             wipe(state.friend_name);
             state.friend_remove.clear();
         }
+        wipe_character_forms(state);
         state.last_screen = lobby.screen();
         state.focus_pending = true;
+        state.focus_main = lobby.screen() == Screen::characters || lobby.screen() == Screen::erase_character;
         if (lobby.screen() != Screen::playing) {
             state.leave_asked = false;
             state.leave_instance_asked = false;
@@ -1680,6 +1830,9 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     case Screen::account: account(lobby); break;
     case Screen::change_password: change_password(lobby, state); break;
     case Screen::reset_character: reset_character(lobby, state); break;
+    case Screen::characters: characters_screen(lobby, state); break;
+    case Screen::erase_character: erase_screen(lobby, state); break;
+    case Screen::bring_back: bring_back_screen(lobby, state); break;
     case Screen::home: home(lobby); break;
     case Screen::settings: settings_screen(lobby, state); break;
     case Screen::quests: quest_screen(lobby); break;

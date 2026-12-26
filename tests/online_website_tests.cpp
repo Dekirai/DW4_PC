@@ -77,6 +77,9 @@ void opener() {
     check(opened.size() == 2 && opened[1] == page_url(website_for(server_endpoint()), WebPage::leaderboards), "the leaderboards need no login");
     open_website(WebPage::trade, "Kim");
     check(opened.size() == 3 && opened[2] == page_url(website_for(server_endpoint()), WebPage::trade), "the trade page on the build's website");
+    open_website(WebPage::character, "Kim", 3);
+    check(opened.size() == 4 && opened[3].ends_with("/account#box3"), "a character's saves on the account page");
+    opened.pop_back();
     check(open_website(WebPage::profile, "").find("Log in") == 0 && opened.size() == 3, "no profile without a name");
     set_url_opener([](const std::string&) { return false; });
     const auto refused = open_website(WebPage::leaderboards, "Kim");

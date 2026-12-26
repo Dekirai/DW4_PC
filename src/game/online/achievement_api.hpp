@@ -48,10 +48,13 @@ struct Evidence {
 // "rebalanced", "saveStateLoaded", "difficulty", "protocol", "clientVersion"}): also the "context" of an online
 // character upload (PUT /online-character), whose state achievements the server unlocks in that room.
 std::string context_json(const ReportContext& context);
-HttpRequest unlock_request(const std::string& code, const ReportContext& context, const Evidence& evidence);
+// `character`: the number of the online character that did it (0.4.0), also when another one is played by now; 0: not
+// known, then the server takes box 1's.
+HttpRequest unlock_request(const std::string& code, const ReportContext& context, const Evidence& evidence, std::int64_t character = 0);
 // Counter deltas by the server's keys (enemies_defeated, play_seconds, ...); zero entries are left out.
 // `kinds`: the JSON object of that field (lexicon.hpp lexicon_report_json); empty: the field is left out.
-HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds = {});
+HttpRequest stats_request(const std::map<std::string, std::int64_t>& deltas, const ReportContext& context, const std::string& kinds = {},
+                          std::int64_t character = 0);
 HttpRequest room_request(const std::string& code);
 
 struct RoomFacts {

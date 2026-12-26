@@ -131,7 +131,13 @@ namespace dw4::game {
 // effects end with their model, the last boss's mechas find the place they
 // merge at, and no drop lies behind a barrier that only stops players. A 60
 // client would part at the first of them and gets "Update required".
-inline constexpr std::uint32_t kOnlineProtocol = 61;
+// 62 (0.4.0): up to four online characters per account (every request about
+// one names its box and number, and only a client from 62 on may play a box
+// above 1), the members' gestures (GESTURE 0x21, GESTURE_OF 0xA1) and rows of
+// a dungeon's result (RUN_TOTALS 0x22, RUN_TOTALS_OF 0xA5). Nothing in the
+// ticks, the snapshot or the simulation changed: a 61 client still plays with
+// a 62 one, and the relay admits both.
+inline constexpr std::uint32_t kOnlineProtocol = 62;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
@@ -157,7 +163,10 @@ struct OnlineRoom {
     std::uint32_t member_id = 0;
     int relay_port = 52041;
     online::RoomSettings settings;
-    int box = 1;
+    int box = 1;                   // the box on the server (1-4) that is played, never a place of the card (0-3)
+    std::int64_t character = 0;    // the number of its character (0: box 1 has none yet; its first save makes it)
+    bool several = false;          // the account shows its boxes (characters_api::shows_boxes)
+    std::int64_t first = 0;        // the number of box 1's character: an unsent save of 0.3.2 names none (0: nobody)
     std::optional<int> difficulty; // a test run's (OnlineOptions::difficulty)
     std::string role = "player";
     std::string default_visibility = "public";
@@ -179,6 +188,9 @@ public:
     // never read for play). The engine plays from character_card() (card B
     // absent). False with `error` when the server gave neither the character
     // nor 404, or a recovered save could not be settled (CharacterSync::settle).
+    // Before it the other boxes' unsent saves get a few seconds to go up
+    // (online/unsent_saves.hpp); what does not get through waits, and the
+    // load goes on.
     bool load_character(const std::filesystem::path& online_folder, const std::string& client_version, std::string& error);
     online::CharacterSync* character() { return character_.get(); }
     // The card store of the online character (slot A the cache file). A
@@ -218,9 +230,14 @@ public:
     // the box the save room wrote; new_character and character_called tell
     // the character the title's last choice before its Game Start.
     void port_events(const std::vector<engine::PortEvent>& events);
-    // The relay closed the session because a newer connection of this account
-    // (another PC) took its place: the leaving save stays pending in the card
-    // cache instead of overwriting what the other PC goes on from.
+    // The session was closed by the relay, before the leaving save. When a
+    // newer connection of this account (another PC) took its place, that save
+    // stays pending in the card cache instead of overwriting what the other PC
+    // goes on from - except when the server says that the other PC plays another
+    // box: then nobody else writes this character, and it goes up. When the
+    // relay opened another box than the one entered, nothing goes up.
+    void relay_closed();
+    // No upload of this run any more: another connection of the account plays this character, or its forms changed.
     void replaced();
     // The automatic save when the member leaves the room (also when the
     // server closed the session): the current state's record, then up to
@@ -272,8 +289,10 @@ private:
     void take_staff_applied();
     void test_cut_at_park(double now); // DW4_ONLINE_TEST_CUT_AT_PARK (development builds, W7e)
     online::character_api::Context character_context() const;
+    void send_other_boxes(const std::filesystem::path& online_folder);
 
     std::unique_ptr<online::HttpWorker> http_;
+    std::unique_ptr<online::HttpWorker> unsent_http_; // send_other_boxes' own: a request that hangs holds up nothing else
     OnlineRoom room_;
     std::uint64_t data_hash_ = 0;
     std::function<engine::Engine&()> engine_;
@@ -293,6 +312,8 @@ private:
     } host_window_;
     std::optional<HostFacts> host_logged_; // the settings and window state of the last lines
     double next_reconnect_ = 0;
+    std::string visit_end_;       // why the server wants no reconnect ("": it does): the next pass leaves
+    bool close_judged_ = false;   // relay_closed has decided about this end
     double story_hold_since_ = -1;     // the Game Start waits for the room story since then (-1: no hold)
     double story_ignore_until_ = 0;    // DW4_ONLINE_TEST_STORY_DELAY (dev builds, G7): the story counts from then (set at the first Game Start)
     int callshop_seen_ = 0;            // Engine::callshop_refused already told
