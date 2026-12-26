@@ -1,0 +1,28 @@
+Changelog (dd.mm.yyyy) - DW4_PC 0.4.0
+
+The game's own version is 0.57.0, with online protocol 62 and LAN version 52. Online you can also play with friends who
+still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every device. Older saves load as they are.
+
+## New
+* Up to four online characters. Your account has four boxes, as a memory card has: each holds a Digimon with its own
+  form, level, items, bank, Bits and story. Your characters on the online screen (F1 and the controller menu) shows them
+  all: play one, start a new one, or erase one. An erased character can be brought back for 30 days. Your friends,
+  party, achievements and quests belong to the account and stay the same whichever you play.
+* Gestures. Hold D-pad Up (keyboard: B), tilt the right stick or move the mouse, and let go: your Digimon waves,
+  dances, spins and more, twelve in all, four of them in the lobby only. Everybody where you are sees it, online, in LAN
+  games and at the same screen. The wheel's eight places, its button and its key are yours to choose in F1 > Gestures,
+  online the chat knows them too (/wave, /dance), and the second screen has them as large buttons.
+
+## Changed
+* Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
+  original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
+  Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.
+* In the four towns the other players stand relaxed, as your own Digimon does. Until now they stood ready to fight.
+
+## Good to know
+* You can play one character at a time, also on two devices: the one you start last goes on, and the other game says why
+  it ends. To change characters, go offline first.
+* Kuzuhamon Maid Mode belongs to your account, so every character can play her once she is unlocked. Her level, EXP,
+  skills and boosts are each character's own. She has no gestures.
+* A gesture is a picture only. It protects nobody, and walking, fighting or talking ends it.
+* A save of another box that did not reach the server before goes up at your next Play, whichever character you start.

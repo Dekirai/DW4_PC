@@ -901,6 +901,8 @@ Client to server (0x01-0x3F):
 | 0x1E | REPORT | member, reason (1 griefing, 2 cheating, 3 name, 4 other, 5 chat), wid | *Report* on the player card (19.16) |
 | 0x1F | CHAT_SEND | below | chat |
 | 0x20 | STAFF_DONE | below | a staff operation ended here |
+| 0x21 | GESTURE | "Round 040" | the own Digimon starts or stops a gesture (protocol 62) |
+| 0x22 | RUN_TOTALS | "Round 040" | the own row of a finished dungeon (protocol 62) |
 
 Server to client (0x80-0xBF):
 
@@ -927,6 +929,8 @@ Server to client (0x80-0xBF):
 | 0x9D, 0x9E | CHAT, CHAT_RESULT | below | chat |
 | 0x9F | STAFF_OP | below | a staff operation outside a sealed group |
 | 0xA0 | FOLLOW | below | party follow (protocol 58) |
+| 0xA1 | GESTURE_OF | "Round 040" | a member's gesture (protocol 62) |
+| 0xA5 | RUN_TOTALS_OF | "Round 040" | a member's row of a dungeon's result (protocol 62) |
 
 **Tick records and events.** A tick record is a mask, an event count, the pads
 of the mask's slots and the events. The events:
@@ -956,7 +960,7 @@ sides and is never given twice: a client that cannot decode a frame of a type
 it knows drops the connection, so two builds that give one number to two
 messages at the same protocol would reconnect each other for ever. A new
 message takes the next free number of its direction (client to server from
-0x21, server to client from 0xA1) and is entered in the registry check of
+0x25, server to client from 0xA7) and is entered in the registry check of
 `tests/online_wire_tests.cpp` ("type registry"), which fails until it is.
 Retired and never used again: 0x8A ROOM and 0x8D ROSTER (the rooms, until
 protocol 48). Reserved: 0x1A, 0x1C, 0x93, 0x94, 0x98, 0x99. The client skips
@@ -1068,6 +1072,45 @@ LAN and local co-op have no level sync.
 
 Who may write where, all limits, the filter, blocks, staff commands and what
 is kept of a chat are decided by the server; the client shows the answers.
+
+**Round 040 (release 0.4.0, protocol 62): gestures and result rows.** Both
+are drawing only: never sealed, in no snapshot, tick state or hash. The floor
+stays 61: a 61 and a 62 client play together, and only protocol 62 members get
+the new messages. The bytes are in `data/online/wire.json`, the types in
+`wire.hpp`.
+
+- GESTURE (client 0x21, 14 bytes): op u8 (0 stop, 1 ends by itself, 2 stays)
+  | gesture u8 (0 with stop) | inst u32 | visit u32 | tick u32 (the step it
+  starts or stops at).
+- GESTURE_OF (server 0xA1, 20 bytes): member u32 | slot u8 | op u8 (as
+  GESTURE; 3 refused, to the sender alone) | gesture u8 | inst u32 | visit
+  u32 | tick u32 | reason u8 (0; with op 3: 1 too fast, 2 not available).
+- Numbers 1 to 127 are everybody's (0: none, with a stop), 128 and above are a
+  player's own extras, which no other member hears of. Which of them only a
+  lobby has (9 to 12 so far) is the game's table to say
+  (`GestureRow::lobby`): a member shows no such one in a field. A tick lies at
+  most 120 steps after the newest sealed one (`gestureMaxAhead`). Four starts
+  or stops may come at once (`gestureBurst`); the game's own limit is lower.
+  What the game does with them: 12.2.
+- A gesture is no chat: a muted player may use them.
+- A member who joins a stage group later is told of the gestures that stay.
+  The simulation ends a gesture; a message is only needed for a stop the
+  simulation does not see.
+- RUN_TOTALS (client 0x22): inst u32 | visit u32 | dungeon str (1 to 16) |
+  ticks u32 | flags u8 (1: counted from the start of the run) | players u8 (1
+  to 4) | damage u32 | defeated u32 | best hit u32: the sender's own row of a
+  finished dungeon, at most one in 10 s. RUN_TOTALS_OF (server 0xA5): member
+  u32 | slot u8 | the same row, to the others of the stage group. This release
+  neither sends nor shows it.
+- Free after this: client 0x25-0x3F, server 0xA2 and 0xA7-0xBF. Kept for
+  release 0.5.0: client 0x23 and 0x24 and server 0xA6 (timed runs), server
+  0xA3 and 0xA4 (looks).
+
+**Up to four online characters** come with protocol 62, too, and change
+nothing in the messages: which one a login plays is fixed at `POST
+/world/enter` (`box`, `character`), and only a client from protocol 62 on may
+play a box above 1. The addresses are in `characters_api.hpp`, every body in
+`data/online/characters.json` (9.3).
 
 ### 6.4 Ticks, sealing, delay
 
@@ -2523,6 +2566,48 @@ empty card, which is the original new game flow. Slot B never holds a save.
 `docs/SAVES.md` describes the file formats and the other two kinds of card
 store.
 
+### 9.3 Up to four characters (release 0.4.0)
+
+An account has up to four characters, one per box, and plays one of them at a
+time. Everything above goes for the box and the character's number a visit has
+(`character_api::Which`). A number is permanent, so nothing meant for an erased
+character reaches the one that took its box; without a number the old address
+`/online-character` means the character of box 1.
+
+- **Requests** (`characters_api.{hpp,cpp}`; the bodies are in
+  `data/online/characters.json`): the list, take a box and give it back, erase
+  and bring back, a box's history; load, look and upload of a box as in the
+  table above, at `/online-characters/{box}` and with the number.
+- **Files.** The record lies in place `box - 1` of the card, the files of boxes
+  2 to 4 in `box<N>/` of the account's folder, the number in
+  `online_card.state` (`character=`).
+- **Screens.** `character_texts.{hpp,cpp}` has the page's words, `OnlineLobby`
+  its state (`Screen::characters`, `erase_character`, `bring_back`) for both
+  looks. With one box (`characters_api::shows_boxes`) screens and requests are
+  the ones of 0.3.2.
+- **Play** loads the list, takes an empty box, sends the unsent saves of the
+  other boxes (`unsent_saves.{hpp,cpp}`) and enters with box and number; the
+  answer has to name the same ones (`api::opened`). Only 404
+  `character_not_started` with that number starts the new game.
+- **The visit keeps its box.** A WELCOME of another one, a ticket refused with
+  `character_replaced`, `box_locked` or 426, or a list that says another
+  character is played ends it, and nothing goes up into another character. A
+  start with another character than before is a new session, also after a
+  reconnect: what the old one hosted has ended.
+- **Two devices with two characters.** The login that entered last plays. The
+  other one's reconnect gets no ticket, and its game says why.
+- **Kuzuhamon Maid Mode** belongs to the account, her progress to the
+  character: every load, look and upload of a box carries that character's own
+  100 bytes, and the list says who plays her now (`activeForm`). An unsent save
+  with her goes up only when its box's answer names her; else it waits for that
+  box's own load.
+- Achievements and counters carry the number they were earned with.
+- **No randomizer online.** The game sends seed 0 for an instance it hosts and
+  has no setting for it any more (19.8.7).
+
+Tests: ctest `online_characters`, `online_character_boxes`, `online_unsent`,
+`online_session_box`, `online_lobby_boxes`, `online_achievements_boxes`.
+
 ## 10. Client: account and room UI
 
 (The rooms of the first design are gone. Their screens became the home screen
@@ -2937,6 +3022,59 @@ speak PRESENCE only.
 - PRESENCE packets have no clock: they are placed at their arrival and drawn 0.2
   s behind. A track without a packet for 2 s has no sample.
 
+**Gestures.** A gesture (`src/game/gesture_table.hpp`) is a picture only, and
+in the lobby it needs no message of its own: PRESENCE2 names it in the clip's
+place (`src/game/online/gesture_name.hpp`), 15 of the 16 characters
+a clip name may have:
+
+    gst002_0012D687   gesture 2, started at 0x0012D687
+    gsx008_0012E9A1   gesture 8, getting up since 0x0012E9A1
+
+- The time is `sent_ms`'s clock (milliseconds, wrapping) at the step the
+  gesture began, or began to get up. The sender takes it once
+  (`Session::note_gesture`) and keeps it, so the name is the same in every
+  packet of the gesture: a member in a gesture sends no more than one that
+  stands, and a lost packet or a latecomer changes nothing. The same gesture
+  begun again has another time, so another name.
+- Only in a hub stage and only in PRESENCE2. In a field the clip stays the
+  motion's own, and a hub without PRESENCE2 gets PRESENCE as before.
+- The sender sets the loop flag with the name, whatever the clip below it
+  does. An older game does not know the name and draws the form's idle in its
+  place with that flag; without it the idle would stop at its last picture,
+  for every figure of that form.
+- The receiver (`PresenceTracks`) reads a name only in exactly this form. The
+  gesture's age is the drawn time on the sender's clock minus the name's time,
+  so it runs on between two packets at any display rate and everybody sees the
+  same moment of it. A get-up fades in from the picture the gesture had when
+  it was stopped: its age then comes from the newest kept packet that names
+  its start (0 for a member that saw none). A name never reaches the figure as
+  a clip; a number this game does not know (a later version's) is the idle.
+- The figure (`GhostFigures`) shows the gesture over its idle, which runs on
+  below it: the one of the stance the member had last, also when he is pushed
+  meanwhile. One that is seen from its middle, or that follows another one,
+  blends in over 8 frames; the way back takes 12, into a run 6. A figure whose
+  gesture ends by itself goes back at once, not with the member's next packet.
+  While the gesture hides the weapon it is not hung, for the shadow neither.
+- The clips are the form's own ones in the `p_` package its figure has loaded
+  anyway: the document is read and parsed once, on the worker, and
+  `GhostFigures::gesture_form` makes one `GestureForm` of it on the main
+  thread, which the players' own gestures take too. Two gestures need the
+  height of the body's lowest point at each key (the floor curves). They are
+  worked out ahead, at most four poses a picture for one form, and one more
+  for a figure that shows a gesture before its form's are there.
+
+**The towns' idle.** In the four towns (`Engine::main_lobby`: stagML02, 11, 12
+and 13) the engine loads the players' other package (`_common/m_<form>.igb`),
+whose wait and run clips have the same names but a relaxed stand. A figure used
+to play the name it heard in its `p_` package, so the others stood in their
+battle stance there. Now (`GhostFigures::set_relaxed`) the wait and run clips
+come from the `m_` package, evaluated on its own skeleton and laid over the
+figure's bones by name; its model, its weapon's bones, every other clip and
+the gestures stay the `p_` package's. The change between the two packages is
+the same 8 frame blend. The `m_` package is asked for in a town only and only
+once the figure itself is there, so a figure never waits for it; until it is
+in, or if it cannot be read, the battle stance shows as before.
+
 *Tests:* `dw4_ghosts_tests` (placement, list order, camera fade; with the game
 data a form loaded in the background, its shadow proxy, a jump and a form change
 faded over, the cap; weapons: no package that is not a weapon, a flood of names
@@ -2945,6 +3083,52 @@ round trip, golden bytes, versions, malformed frames), `online_session_tests`
 (the sender's clock and jitter, warps, extrapolation, busy, yaw, PRESENCE2 only
 after the WELCOME flag; `presence2_smooth`, `presence2_walk`,
 `presence2_departure`).
+
+### 12.2 Gestures in a stage group (round 040)
+
+In a lobby a member's gesture is a clip name of its PRESENCE2 (12.1). In a
+field or a dungeon the members are players of the own engine, which stand
+there whatever they show, so a gesture is a message of its own: GESTURE and
+GESTURE_OF (6.3 "Round 040"). It names the step of the visit it starts or
+stops at. Every engine of the group runs the same steps, so the machines need
+no clock, and whatever ends a gesture in the simulation (a step, a hit, a
+talk) ends it everywhere at the same step without a message.
+
+- **Order.** The game takes what came (`Session::take_gestures`) before it
+  looks at the step's figures (`Gestures::after_step`) and sends what its own
+  player started right after, before `Session::after_step` counts the step or
+  splits the group: a message always names the visit and the instance its step
+  belongs to (`gesture_link.hpp`).
+- **Lead.** While others are in the group a start lies six steps ahead
+  (`kGestureLead`, a tenth of a second), on the own machine too. A message that
+  still comes late starts its gesture in the middle, when the figure stood
+  there all the time since. A member who leads alone starts at once and
+  sends as well: who joins later is told what stays.
+- **Kept.** The session keeps each slot's newest message for the visit and
+  hands it to the game once: with the JOIN of its slot (a joiner's first one
+  may come before that), and again after another engine took the place of this
+  one (a resync), whose first steps know of nothing. The news of a slot go with
+  its player (LEAVE, a fork, a state without them), all of them with the visit.
+  A message of the next visit may come while this machine still loads: they are
+  forgotten when BARRIER_OK names it, not when it begins.
+- **The own one.** A stop, a defeat or a step of the simulation sends op 0 for
+  one that stays, so that nobody who joins later is told of it. When the own
+  engine is replaced, what the own player showed is over and the session itself
+  sends that op 0. After a RESUME it says what stays now, with the step it began
+  at, or that nothing does; a message equal to the one that shows already
+  changes nothing.
+- **Refused.** Too many at once: the own picture goes on and nothing is said
+  (the game's own limit is lower, so only a line that stood still can cause
+  it). Not available: *The others can't see this gesture.*
+- **Older games.** A member of protocol 61 is sent nothing, sends nothing and
+  plays on as before; the others see each other's.
+
+None of it is in a pad, a sealed tick, a snapshot, a tick state, a hash or a
+save. **Tests:** `online_gestures_tests` (sessions and gestures of up to three
+machines against the fake hub: the same steps, the same run with and without
+gestures, joiners, leavers, forks, the next stage, lost connections, a resync,
+what nobody hears, a game of protocol 61), `gestures_tests`, `netplay_tests`
+(the LAN message).
 
 ## 13. Discord
 
@@ -3960,6 +4144,11 @@ the host's count. When the engine reads them:
   and of instances one hosts. A guest gets the host's difficulty for the visit.
 - Drops are never shuffled online since protocol 59: the randomizer's *item
   drops* applies to offline and LAN games.
+- **No randomizer online since 0.4.0.** An instance's host sends seed 0 and the
+  menus have no switch for it. With several characters per account it belongs
+  to a character: a later release offers it when a new Digimon is made. A
+  guest still takes the seed and modes of the settings block as they are, so
+  it never plays anything else than its host.
 - **Fast loading is always on online since 0.3.0.** Its length counts in ticks,
   so every member of an instance must load alike. Until 0.2.10 it was a setting
   of the host, and the F1 menu wrote the player's offline choice into the
@@ -4543,6 +4732,7 @@ appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,
 | 0x1E | REPORT | the player card's *Report*, a reason from a fixed list |
 | 0x1F | CHAT_SEND | a chat line (19.34) |
 | 0x20 | STAFF_DONE | the answer to a STAFF_OP |
+| 0x21, 0x22 | GESTURE, RUN_TOTALS | 6.3 "Round 040" (release 0.4.0) |
 
 **Server to client:**
 
@@ -4558,6 +4748,7 @@ appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,
 | 0x9D, 0x9E | CHAT, CHAT_RESULT | the chat log and the answer to an own line (19.34) |
 | 0x9F | STAFF_OP | a moderator's operation for an engine at home |
 | 0xA0 | FOLLOW | the party's follow offers, their status and end (19.36) |
+| 0xA1, 0xA5 | GESTURE_OF, RUN_TOTALS_OF | 6.3 "Round 040" (release 0.4.0, protocol 62) |
 
 **What else changed against the rooms' messages:**
 
@@ -5563,6 +5754,8 @@ An unknown event type is skipped; a slot above 3 is an error.
 | 0x1E | REPORT | member u32, reason u8 (1 griefing, 2 cheating, 3 name, 4 other, 5 offensive chat), wid u32 (0 none) |
 | 0x1F | CHAT_SEND | request id u32, channel u8, target str (at most 20), text |
 | 0x20 | STAFF_DONE | id u32, result u8, where u8, value i32 |
+| 0x21 | GESTURE | op u8, gesture u8, inst, visit, tick u32 |
+| 0x22 | RUN_TOTALS | inst, visit u32, dungeon str, ticks u32, flags, players u8, damage, defeated, best hit u32 |
 
 In PLAN and the gate form's CHOICE `plan` names the question and inst and visit
 are 0; at a held barrier `plan` is 0 and inst and visit name the barrier.
@@ -5596,6 +5789,8 @@ are 0; at a held barrier `plan` is 0 and inst and visit name the barrier.
 | 0x9E | CHAT_RESULT | request id u32, result u8 (0-10), seconds u32, name str (6.3) |
 | 0x9F | STAFF_OP | inst, visit, then STAFF's 22 bytes |
 | 0xA0 | FOLLOW | op u8, id, member, inst, visit u32, state u8, reason u8, seconds u16, name str, stage str (19.36.1) |
+| 0xA1 | GESTURE_OF | member u32, slot, op, gesture u8, inst, visit, tick u32, reason u8 |
+| 0xA5 | RUN_TOTALS_OF | member u32, slot u8, the row of RUN_TOTALS |
 
 WORLD_NOTICE's argument: for *ended* 1 the host left, 2 was defeated, 3 lost the
 connection, 4 a moderator, 5 empty, 6 a server stop; for *go refused* 1 closed,

@@ -173,7 +173,7 @@ save stays the original GCI bytes):
 | `saves/profile.dat` (next to the program) | the local achievements, their counters and the Digimon Lexicon (text, written through `.tmp` with a `.bak`; a version keeps the lines it does not know); offline unlocks stay on this PC |
 | `saves/states/state<N>.dw4state` | save states (snapshot at the stage load plus the input since; its version below) |
 | `saves/backups/` (beside the save) | the copy taken before a GC save import, and before a cloud backup download replaces the save |
-| `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict) |
+| `saves/online/<account>/online_card.dat` (next to the program) | the crash-recovery copy of an online room's memory card A (the card itself is in memory, built from the server's answer; this file is written at every save and never read for play), with `online_card.state` (the revision it was built from, play time, a save the server has not confirmed yet) and `backups/` (a cache replaced after a conflict). It is box 1's; boxes 2 to 4 have the same files in `box2/`, `box3/` and `box4/` below it (release 0.4.0) |
 | `saves/online/<account>.token` | a remembered online login (DPAPI, this Windows user only) |
 
 A save state file is version 2, as in 0.3.1. 0.3.2 writes version 3 only for
@@ -191,10 +191,11 @@ can end otherwise there; it then says that the replay differs. The arrival point
 ### Online character and cloud backup (server)
 
 The online play ([DEVELOPMENT.md](DEVELOPMENT.md#online-server-dw4online)) keeps its save on the server
-and apart from the local one: an account's **online character** is one
-3316-byte character record (the layout below) with a revision. The server
-reads the same bytes as the game (golden vectors from `src/save_data.cpp`);
-the character starts from zero and is never
+and apart from the local one: an account's **online character** (from release
+0.4.0 up to four, "Several online characters" below) is one 3316-byte
+character record (the layout below) with a revision. The server reads the same
+bytes as the game (golden vectors from `src/save_data.cpp`); a character starts
+from zero and is never
 read from or written to `savedata.dat`. The **cloud backup** is a private
 copy of the local save, uploaded and downloaded by the player at any time:
 the GCI bytes of `savedata.dat` (90176 bytes, or the bare 90112-byte file),
@@ -205,17 +206,37 @@ used for achievements.
 In the game client (docs/SEAMLESS.md 9): an online room plays from a virtual
 memory card in memory (its crash-recovery copy
 `saves/online/<account>/online_card.dat` is never read for play), built from
-the online character when the room is entered (the record in box 0, card B absent; no
-online character: an empty card and the original new game). It goes up to
+the online character when the room is entered (the record in its box's place on
+the card, card B absent; no online character: an empty card and the original
+new game). It goes up to
 the server when the save room writes it, at every stage change and when the
 member leaves the room; a save made elsewhere meanwhile is never
 overwritten (the game says so and loads the server's character). F1 > Saves >
 Cloud backup uploads and downloads the local save outside rooms (a download
 copies the current save to `backups/` first).
 
-An online account has the four boxes of a card (docs/SEAMLESS.md 9.1). A
+An online account has the four boxes of a card (docs/SEAMLESS.md 9.1, 9.3). A
 record always travels whole, in the layout below, on entering a room as in
 every upload.
+
+**Several online characters** (release 0.4.0). An account has the four boxes
+of a memory card, as many of them open as the server allows, one
+to four. A character has a number of its own that never changes and is never
+given again; box and number together name it in every request
+(`data/online/characters.json`), so a late save never lands in the character
+that took its box over. The record's `UNIQUE` does not tell characters apart.
+
+| Thing | Where |
+| --- | --- |
+| The card file and its state | `saves/online/<account>/` for box 1 (the files of the releases before go on), `saves/online/<account>/box<N>/` for box N |
+| The number in the state file | `character=<number>`; without the line (a file from before 0.4.0) it is box 1's character |
+| A save the server has not confirmed (`pending=1`) | uploaded at the next *Play* for **every** box, not only the one that is played; when its character is gone or was replaced, it is kept in that box's `backups/` |
+| The virtual card | holds only the character that is played, in its box's place |
+| Unsent achievements and counters | `saves/profile.dat` and the unsent list keep each one's character number |
+
+The visit's box never changes: another character means going offline first.
+When another device of the account plays another character, this game ends its
+visit; what it had not saved yet stays with its character and goes up later.
 
 ## Importing GC saves
 

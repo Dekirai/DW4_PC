@@ -33,6 +33,7 @@ in [Android](#android-ayn-thor)); every later release installs over it.
 - [Fast loading](#fast-loading)
 - [Controls](#controls)
 - [Controllers and button pictures](#controllers-and-button-pictures)
+- [Gestures](#gestures)
 - [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
 - [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
 - [The X-Data shop: raising values](#the-x-data-shop-raising-values)
@@ -194,10 +195,11 @@ from a command prompt (see [Command line](#command-line)).
 ## The F1 menu
 
 **F1** (or a controller's View, Back, Share, Create or − button, unless a
-binding uses it) opens the menu over the game; settings are saved when it
-closes. While it is open the game pauses (*Pause the game while this menu is
-open*, `[menu] pause`). Online, F1 always leaves the game running. Use
-START to pause when you are alone in your instance. *Pause the game while another
+binding uses it) opens the menu over the game and closes it; settings are
+saved when it closes. (A button that opens the [gesture wheel](#gestures)
+only closes the menu.) While it is open the game pauses
+(*Pause the game while this menu is open*, `[menu] pause`). Online, F1 always
+leaves the game running. Use START to pause when you are alone in your instance. *Pause the game while another
 window is in front (Alt+Tab, minimized)* also pauses it, and mutes it, while
 another program has the focus or the window is minimized
 (`[menu] pause_unfocused`, off by default; offline only, never in a LAN or
@@ -207,6 +209,7 @@ online session).
 | --- | --- |
 | **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), lobby fast travel, display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, sound (master volume, music, effects and voices, movies), name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
+| **Gestures** | The twelve gestures with *Play*, the wheel's eight places, its button and key, whether other players' gestures show; see [Gestures](#gestures) |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
@@ -364,14 +367,16 @@ settings.ini):
   2560x1440, or drag the window; the size is remembered.
 
 **Second screen** (F1 > Settings > *Second screen*; `[screen2]`): *Panels over
-the game (Status, Online)* opens a small window over the game with two tabs,
-as the Android version shows them on the AYN Thor's lower screen: *Status*
-(every joined player's form, level, HP, MP, EXP and Bits, and the area) and
+the game (Status, Online)* opens a small window over the game with tabs, as
+the Android version shows them on the AYN Thor's lower screen: *Status*
+(every joined player's form, level, HP, MP, EXP and Bits, and the area),
 *Online* (the account's state, the world's counts, the friends online and the
-running instance). It is off by default; its close button turns it off too.
-It only reads the running game and changes nothing in it. `overlay` keeps it
-on, `tab` the last tab (`status`, `online`); both are written only while they
-are not their defaults.
+running instance), *Chat* (while you play online) and *Gestures* (your wheel's
+gestures as large buttons, offline too; see [Gestures](#gestures)). It is off
+by default; its close button turns it off too. It only reads the running game
+and changes nothing in it. `overlay` keeps it on, `tab` the last tab
+(`status`, `online`, `chat`, `gestures`); both are written only while they are
+not their defaults.
 
 **Graphics options** (F1 > Settings > Graphics, `[graphics]`; every change
 applies at once and nothing reaches the game itself, so online partners may
@@ -492,6 +497,9 @@ D-pad or the C-stick only, so walking with a panel open never picks another
 line, and menus take the main stick and the D-pad. With the default keys the
 left hand walks with WASD and opens the panels with Q / E, the right hand
 picks the line with the arrow keys and Space or Enter uses it.
+
+**D-pad Up** (keyboard: **B**) opens the gesture wheel while your Digimon
+stands or walks and no panel or menu is open; see [Gestures](#gestures).
 
 **Switch weapons during play.** While standing still or walking, tap
 **D-pad Right** for the next weapon or **D-pad Left** for the previous one
@@ -664,6 +672,91 @@ settings.ini keeps the choices in `[gamepad]`:
 | `menu_buttons` | `layout` / `bindings` |
 | `gc_adapter` | `true` / `false` |
 | `thor_style` | `auto` / `standard` / `xbox` (the AYN Thor's controller style) |
+
+## Gestures
+
+A gesture is a movement you ask your Digimon for: it waves, dances or falls
+on its face. It is a picture only. Your Digimon stands all the while, so a
+gesture never protects it, moves it or changes anything in the game or in
+your save.
+
+| Gesture | Chat word | How long | Where |
+| --- | --- | --- | --- |
+| Victory | `/victory` | ends by itself | everywhere |
+| Wave | `/wave` | ends by itself | everywhere |
+| Dance | `/dance` | until you stop it | everywhere |
+| Spin | `/spin` | ends by itself | everywhere |
+| Shadow Box | `/shadowbox` | ends by itself | everywhere |
+| Breakdance / Somersault | `/breakdance`, `/somersault` | ends by itself | everywhere |
+| Fist Up | `/fistup` | ends by itself | everywhere |
+| Help! | `/helpme` | until you stop it | everywhere |
+| Rest | `/rest` | until you stop it | lobby |
+| Dizzy | `/dizzy` | until you stop it | lobby |
+| Play Dead | `/playdead` | until you stop it | lobby |
+| Fight Pose | `/fightpose` | until you stop it | lobby |
+
+The sixth depends on your form: the four rookies do a Breakdance, every
+digivolution a Somersault. Rest, Dizzy and Play Dead look like sleep, stun
+and defeat, so they stay in the lobby, where nobody can take them for the
+real thing; Fight Pose is how a Digimon stands in a field anyway. Some forms
+stand in the lobby with some weapons just as they do in a field (the four
+rookies with fists or a gun, for example): their Fight Pose is their guard.
+
+**The wheel** holds eight of the twelve:
+
+- **Controller:** hold **D-pad Up**, tilt the right stick to a gesture and let
+  the D-pad go, as quickly as you like. With one hand: tap D-pad Up without
+  touching the stick and the wheel stays; aim with the
+  stick or step round it with D-pad Left / Right, then **A** plays, **B** or
+  D-pad Up closes it.
+- **Keyboard:** hold **B**, move the mouse and let go. Or press B and then a
+  number from **1** to **8** (1 is the top, then clockwise). While this wheel
+  is open the mouse only aims; then its pointer is back where it was.
+
+A tapped wheel closes by itself after 8 seconds. While it is open your
+Digimon stands still and the game runs on. It opens while your Digimon stands
+or walks and nothing else is in front (a menu, a quick panel, a talk, a
+scene); a hit closes it. With several controllers on one machine every player
+can open it, one at a time.
+
+**Without the wheel:** the second screen's **Gestures** tab (the lower screen
+of an AYN Thor, or the window over the game) shows the wheel's gestures as
+large buttons; a tap plays one and does not pause the game. **F1 >
+Gestures** (in Android's menu **Controls > Gestures** or **Online >
+Gestures**) has a *Play* for all twelve; offline the open menu pauses the
+game, so the gesture starts once the menu is closed. While you play online the
+[chat](#chat) takes the words from the table: `/wave` or `/gesture wave`, and
+`/gesture` alone lists them. Nothing of that is sent as a chat line, so the
+chat's limits do not count it and a mute does not stop it.
+
+**What ends one.** Walking, jumping, attacking, guarding, using an item or a
+technique, a hit, a talk, a scene, a panel or a menu of the game, and leaving
+the stage. Choosing a gesture that stays a second time stops it, another
+gesture takes over from the one before. If your Digimon does not stand within
+a second of your choice, nothing plays: "Stand still to use a gesture."
+Kuzuhamon Maid Mode has no gestures.
+
+**Who sees them.** Everybody at the same screen, and online or in a LAN game
+the other players where you are: in the lobby, in a field, in a dungeon. Who
+joins later sees a gesture that stays, too. While others are with you, yours
+starts a tenth of a second after you chose it, so that it starts for all of
+you together. Online everybody needs game version 0.4.0 or newer for it;
+players with an older one see your Digimon standing, and you see theirs
+standing. Online and in a LAN game you can start three at once, then one every
+3 seconds ("Wait a moment"); offline there is no limit. *Show other players'
+gestures* switches the others' off: their Digimon then just stand there. If
+one of you blocked the other, neither sees the other's gestures; a chat mute
+does not stop them.
+
+**Your own wheel** (F1 > Gestures; `[gestures]` in settings.ini): *Place 1*
+to *Place 8* are the wheel's places, clockwise from the top; a gesture that
+another place has swaps the two. *Reset the wheel* puts the first eight back.
+*Wheel button* is D-pad up, the left or the right stick pressed, View / Back
+(it no longer opens the F1 menu then, it only closes it; F1 opens it, on
+Android the Back key) or off. *Wheel key* (on the PC) is B, another free key or off, and under *Direct
+keys* each place can have a key that plays its gesture at once, without the
+wheel. When a control of the game, or for a key also the chat, has the same
+button or key, that one wins and the page says so.
 
 ## The START menu: loadout and discards
 
@@ -998,8 +1091,9 @@ only outside online sessions; your online character is separate from it.
 ## Randomizer, rebalancing and cheats
 
 All of these are in the F1 menu's Cheats tab and off by default. The online
-world has no cheats and no rebalancing; the randomizer of an online instance
-is a setting of its host, for now without shuffled item drops. A [LAN session](#lan-and-direct-play) plays with the
+world has no cheats, no rebalancing and, from release 0.4.0, no randomizer: it
+comes back in a later version as a choice when you make a new Digimon, and then
+stays with that Digimon. A [LAN session](#lan-and-direct-play) plays with the
 host's cheats, rebalancing and randomizer.
 
 **Cheats** (god mode, infinite MP, one-hit defeats, refills, levels and Bits
@@ -1077,7 +1171,7 @@ the loading zone table and every stage's enemy pool.
   (*Play this save without the randomizer*: its bond then says seed 0). Delete
   a character's section in `randomizer.ini` to let it follow the settings
   again.
-- Save states replay with the randomizer they were made with. Online, every
+- Save states replay with the randomizer they were made with. On LAN every
   machine plays the host's randomizer and nothing is bound.
 - Randomized games are not the original game, so they count as their own
   category wherever that matters (achievements unlock into their own list
@@ -1311,8 +1405,8 @@ default.
 
 The project's own server (DW4Online) runs one online world. The released game
 knows the server (fixed in the build); all traffic is relayed by the server,
-so nobody opens a port, and every account plays its own online character,
-which starts from zero, separate from the local save.
+so nobody opens a port, and every account plays its own online characters,
+up to four, which start from zero, separate from the local save.
 
 ### Getting in
 
@@ -1333,30 +1427,59 @@ account screens over the title:
 
 The home screen then has:
 
-- **Play: <form> Lv <n> (Box 1)**: it ends an offline game (after asking),
-  restarts the game online with your online character (a new account starts at
+- **Play: <form> Lv <n> (Box <n>)**: it ends an offline game (after asking),
+  restarts the game online with the character you chose, at first the one you
+  played last (a new account starts at
   Create Digimon; the save on this PC is not used) and takes you to **your own
   lobby, on your own story**: NPCs, shops, quest boards and the Digi-Lab
   behave as in single player. The character is saved on the server when the
   save room writes, at every stage change and when you go offline.
+- **Your characters**: see [below](#your-characters).
 - **Kuzuhamon Maid Mode**, a form of the online game beside the 16 of the
   original: once your account has finished the story on Normal online, you find
-  her at the Digi-Lab from your next *Play* on. She has a level, EXP, weapon
-  skills and boosts of her own, fights with Agumon's weapons and is there online
-  only: not in offline games, on LAN or in an imported save.
+  her at the Digi-Lab from your next *Play* on, with every one of your
+  [characters](#your-characters). She has a level, EXP, weapon skills and
+  boosts of her own, each character's apart, fights with Agumon's weapons and
+  is there online only: not in offline games, on LAN or in an imported save.
 - **Settings**: the visibility of the instances you start (*Public*,
-  *Friends*, *Private*), camera and light mode and the randomizer
-  of the instances you host (item drops are not shuffled online for now). Your
+  *Friends*, *Private*), camera and light mode. There is no randomizer online
+  from release 0.4.0 on ([why](#randomizer-rebalancing-and-cheats)). Your
   settings count at home and in every instance you host; as a guest you play
   with the host's. The difficulty is the character's, chosen at the Game
   Start; online there are no cheats and no rebalancing, and every stage
   [loads fast](#fast-loading).
-- **Account** (password, online character reset, log out everywhere) and
+- **Account** (password, your characters, log out everywhere) and
   **Log out**, and "Online now: <n> players, <m> instances".
 
 B (or Esc) goes back a screen and from the first one back to the title menu.
 The screens work with a controller first (text fields open an on-screen
 keyboard), the keyboard and the mouse.
+
+#### Your characters
+
+An account can have up to **four online characters**, one per box. Each has
+its own form and level, items, bank, Bits and story. Friends, party, chat,
+achievements and quests belong to the account and stay the same whichever you
+play; a quest's or Discord's reward is paid once, to one of them.
+
+*Your characters* on the home screen (also under *Account*, and on the second
+screen of a handheld) lists the boxes:
+
+- **Play** starts with that character. To change to another one, go offline
+  first. You can play one character at a time, also on two devices: the one
+  you start last goes on, the other game ends and keeps what it had saved.
+- **New character** in an empty box starts at Create Digimon. *Give back*
+  empties a box again whose character was never saved.
+- **History** opens your account page on the website, with the character's
+  last saves.
+- **Erase** takes the character with its items, bank, Bits and story out of
+  its box. It asks for your password and the character's name. For **30 days**
+  you can **bring it back**, as long as its box is empty; after that it is
+  gone for good.
+
+If a server allows one character only, the page is not there and the home
+screen looks as before. A server can also close the boxes above 1 for a while:
+their characters stay as they are.
 
 **The server's website** (its address is in the notes of each release on the
 [Releases page](https://github.com/Dekirai/DW4_PC/releases); log in with the
@@ -1369,6 +1492,16 @@ players, your online preferences (who may whisper you, whose party invites you
 get, where you play is shown to whom, the default visibility), your profile,
 your sessions, the cloud save (download or delete) and the deletion of the
 account. Its privacy page lists what the server stores and for how long.
+
+A server can allow up to four online characters per account (from release
+0.4.0; it says so when it does). Your profile then shows the one you play or
+played last, with a strip that leads to the others. *Account > Online
+characters* has a card for each: its history, *Erase this character* (type its
+name and your password; leave the world with it first) and, for 30 days, *Bring
+back* into its own place while that is empty. Friends, blocks, quests, the
+Discord rewards, achievements and the leaderboard places belong to your
+account, not to one character; the quests page names the character a reward
+goes to. A leaderboard shows one line per player, with their best character.
 
 **Friends in the game.** Open **Online > Friends** at the title screen or
 **F1 > Online > Friends** during play. Enter the exact account name to send a
@@ -1392,7 +1525,8 @@ friends list (nobody, the default; your friends; everyone). *View as visitor*
 shows the profile as others see it. The leaderboards (Level, Achievement
 points, Story on Normal, Hard and Very Hard, Enemies defeated, Collection) list
 public profiles only, staff accounts not, and are read again about once a
-minute; staff can take a player off them.
+minute; staff can take a player off them. An account has one line on each:
+Level and Collection count its best character.
 
 ### The world
 
@@ -1614,11 +1748,15 @@ The server counts the online achievement counters it accepts in each
 period, usually in batches about a minute apart. A batch that crosses
 midnight counts in the new period. Rewards arrive automatically. If
 your wallet is full, the rest stays reserved until you have space, even
-after the next reset.
+after the next reset. If you have several online characters, a reward goes
+to the one you played when you reached the goal, once: the quests page of the
+website names it. If you erased that character meanwhile, another one of yours
+gets it.
 
 ### Player trade
 
 Leave the world and choose **Online → Player trade** to open the website.
+With several characters you first choose the one that trades.
 Both players must be friends. Each side can offer one unequipped item
 from the Device Folder, wallet Bits, or both. Move bank items into the
 folder first. Weapons that the game does not let you give away (start
@@ -1626,7 +1764,10 @@ weapons, weapons for one Digimon only and the unidentified weapon) can't be
 traded here either. You can cancel until both players have confirmed the same
 exchange. An offer expires after 15 minutes. If a save, reward or edit
 changed the inventory, check the new balance and start a fresh trade.
-The server transfers both offers together and keeps their history. A game
+The server transfers both offers together and keeps their history. If you
+have several online characters, the page first asks which one trades. Your
+friend sees only that one. A new character can trade after one hour of play,
+and your own characters can't trade with each other. A game
 that lost its connection while you traded can't go on with the old character:
 it goes offline, and **Play** loads the new one.
 
@@ -1740,7 +1881,8 @@ Other lines that start with `/` are commands for the server: `/help` lists
 them. In a command, **Tab** completes a player's name. `/follow` (or `/join`)
 takes you to your party's leader, `/join name` to that party member, and
 `/goto name` right to where that member stands (see **Follow your party**
-below).
+below). `/gesture name` and the gestures' words alone (`/wave`, `/helpme`)
+play one of your [gestures](#gestures); they are not sent as a line.
 
 **Parties.** Up to four players form a party with a leader. Any member can
 invite: `/invite name` in the chat, **Invite to party** on a player's card (A
@@ -1805,8 +1947,8 @@ A player who is alone in a field and has the START menu open no longer keeps
 others from arriving: the menu closes when somebody joins, and START opens it
 again afterwards.
 
-**With a controller.** No pad button is free during play, so the chat lives
-in the F1 menu: open it (View / Select, or the Thor's Back key) and go to
+**With a controller.** The chat has no controller button of its own; it is in
+the F1 menu: open it (View / Select, or the Thor's Back key) and go to
 **Online**: on the PC the **Chat** section of the Online tab, in Android's
 menu **Online > Chat** (the log, the channel and Write show while you play
 online). The page shows the chat log with the time of each line,
@@ -2258,7 +2400,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[window]` | `width`, `height` (default 1280 x 960), `fullscreen` (borderless, also F11), `widescreen`, `vsync`, `fps_limit` (0 = off), `smooth_motion`, `msaa` (2/4/8 samples, applied at start-up), `ui_scale` (the menus' size in percent, `auto`) |
 | `[audio]` | `volume` (the master volume, percent); `music` (the background music), `effects` (sound effects, voices and the ambience), `movies` (the movies' sound): percent of the master volume, 100 (the default, the original mix) is written only once changed |
 | `[menu]` | `pause` (pause while the menu is open), `pause_unfocused` (pause while another window is in front; default `false`) |
-| `[screen2]` | `overlay` (the second screen's panels over the game), `tab` (`status`, `online`); see [Display and graphics](#display-and-graphics) |
+| `[screen2]` | `overlay` (the second screen's panels over the game), `tab` (`status`, `online`, `chat`, `gestures`); see [Display and graphics](#display-and-graphics) |
 | `[preferences]` | `skip_intro` (boot straight to the title), `language` (`en` or a language pack's code) |
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
@@ -2268,6 +2410,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |
 | `[chat]` | `box` (`on`, `auto`: the Thor's default, `whispers`, `off`), `fade` (seconds a line shows, 5-30; 0 = always), `timestamps`, `name_colours`, `hide_in_scenes`, `system_lines` (join and leave lines), `global` (Global chat), `scale` (text size in percent, 100-200), `key` (the chat key, default `T`), `phrase1` to `phrase16` (the quick phrases; empty: the default line); see [Chat](#chat) |
+| `[gestures]` | `key` (the wheel's key, default `B`; empty: off), `pad` (its controller button: `dpad_up`, the default, `left_stick`, `right_stick`, `back`; empty: off), `show_others` (other players' gestures, default `true`), `wheel` (the eight places clockwise from the top, default `1,2,3,4,5,6,7,8`: the numbers of the gestures in the order of the table under [Gestures](#gestures); an unknown number leaves its place empty), `key1` to `key8` (a key per place that plays its gesture at once; empty, the default: none); written once changed |
 | `[lan]` | `port` (the port the LAN page hosts on, default 52040), `address` (the address it joined last); written once used |
 | `[overflow]` | No longer read (Data Overflow was removed); an old `npc` line stays in the file unused |
 | `[mods]` | `textures` (texture pack folder), `dump_textures`, `disabled` (mod ids) |

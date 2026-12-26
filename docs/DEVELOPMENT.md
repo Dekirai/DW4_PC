@@ -501,6 +501,19 @@ player's quick panel flag).
   `DW4_NO_RESET_NOTIFICATION=1` (any run) asks for an ordinary context.
 - `DW4_TEST_MINIMIZED=FROM-TO` (test runs only) treats the window as
   minimised for those presents: the scene is not drawn then, all else goes on.
+- `DW4_GESTURE=ID[:FRAME[:SLOT]],...` (test runs only) asks for a gesture
+  as the wheel does, without a device: ID 1 to 12 (`src/game/gesture_table.cpp`),
+  FRAME the frame it is asked for (300 without one), SLOT the player's slot
+  0 to 3 (this machine's own player without one). Each entry asks once, and
+  the usual rules hold: the figure has to stand, the lobby's gestures need a
+  lobby, a gesture that plays and stays is stopped by asking for it again. The
+  run prints the answer and a line when a gesture starts and ends
+  (`[312] gesture 2 (Wave) starts, slot 0`, online with the step of the visit,
+  `, tick 940`, the same on every machine; other members' too); a run with a
+  menu script prints these lines too, and when the wheel opens and closes. A
+  run with it must have the same fingerprints as the run without. An online
+  instance does not refuse it. `DW4_GESTURE=watch` asks for nothing and only
+  prints the lines.
 
 ### Dev presentation tools
 
@@ -968,6 +981,59 @@ console menu's `online/party`) take `page_party`: a party of three the
 player leads (one member offline), an open invite and an invite sent;
 `page_card` greys kim's *Invite to party* with a reason.
 
+### Gestures
+
+Twelve body motions a player may ask his Digimon for ("Wave", "Dance"),
+from the wheel, F1 > Gestures, the second screen's Gestures tab or, online,
+the chat (`/wave`, `/gesture wave`). All of them are put together from the
+clips every player form already has. A gesture is a picture only: in the
+simulation the Digimon stands, and nothing of a gesture is in a save, a
+snapshot, a tick state, a hash or a sealed input. The game itself ends one,
+by leaving the standing sequence (a step, a hit, a talk). Fight Pose is the
+form's battle stance (`wait` of the `p_` package), but for 19 pairs of form
+and weapon class that clip is the towns' stand (`m_`) as well: there it is the
+guard (`GestureRow::other_classes`; `gesture_pose` compares the clips).
+
+| File in `src/game` | What it does |
+| --- | --- |
+| `gesture_table` | the rows: clips, rhythm, blends, the labels and the chat's words; an id is never used again |
+| `gesture_pose` | from a row and a moment to a figure's bones, on the form's own clip database (never the engine's) |
+| `gestures` | the running engine's players: who shows what since when, when it ends, the poses for the picture |
+| `gesture_link.hpp` | between `gestures` and the other machines of an online instance or a LAN game, in the order of the main loop |
+| `online/session_gestures.cpp` | the session's part: what goes to the relay and when, what is kept of the others (SEAMLESS.md 12.2) |
+| `gesture_wheel`, `gesture_wheel_draw` | the wheel: its logic without a device or a window, and its drawing; `host_view.cpp` reads the devices |
+| `gesture_ui`, `gesture_page` | the buttons all pages show; the PC's F1 tab and the second screen's tab (the console menu: `console_pages.cpp`) |
+| `ghost_figures` | the forms' packages, read once for both, and the lobby's figures of other members |
+| `online/gesture_name` | the lobby: a gesture as a made-up clip name in PRESENCE2, so the server needs no change |
+
+The picture takes the poses as `Engine::render`'s `PictureOverrides`, a
+parameter the engine does not keep. The main loop (`game_main.cpp`) reads the
+wheel before anything else takes the pads and keeps the wheel's player
+neutral (never through the menu's pause or `pad_latch`), calls
+`Gestures::after_step` after every single step, and fills the buttons and
+asks for the poses once a pass, after the steps and before the picture. A
+loaded state, another engine and the start or end of a session clear them.
+While the wheel's key has it open, the window holds the mouse pointer
+(`hold_gesture_mouse`, never in a test run).
+
+The settings are `[gestures]` in `settings.ini`: `key`, `pad`,
+`show_others`, `wheel` (eight ids, clockwise from the top), `key1` to
+`key8` and `hint_seen`. Without a device: `DW4_GESTURE` above, and
+`DW4_SCREEN2_OVERLAY=1 DW4_SCREEN2_TAB=gestures` for the second screen's tab.
+Tests: `gesture_pose`, `gestures`, `gesture_wheel`, `gesture_name` and
+`online_gestures`.
+
+The members of an instance see each other's gestures through
+`Gestures::take_outgoing` and `apply_remote`; `gesture_link.hpp` ties them to
+the online session (protocol 62: GESTURE, GESTURE_OF) or to the LAN session
+(LAN protocol 52: message 9, `kGesture`, slot u8 | op u8 | gesture u8 | step
+u64). A LAN message carries the player's slot like an input, because the host
+passes a guest's on to the other guests; it believes a guest its own slot
+only. No step waits for a gesture: a message that comes late starts its
+gesture in the middle, one that never comes shows nothing, and no fingerprint
+knows of either. With `DW4_ONLINE_TRACE` an online session prints
+`gesture ...` for what it sends and `gesture_of ...` for what it hears.
+
 ### Discord Rich Presence
 
 The program talks to the Discord app over its local pipe (`discord-ipc-0..9`)
@@ -1393,6 +1459,9 @@ contract's id. The server's side works on the same bytes. Not shared:
   message types, limits, reserved user names, the settings hash and the golden
   bytes of every message. ctest `online_wire` holds the game's code to it, the
   server's `WireGoldenTests` the relay's; a vector only one side knows fails.
+- `characters.json`: the requests, answers and refusals of the up to four online
+  characters' addresses, by hand. ctest `online_characters`, and a test of the
+  server.
 - `achievements.json`, `areas.json`, `chat_charset.txt`, `lexicon.json`,
   `lexicon_stats.json`, `record_golden.json`, `spawn_monsters.txt`,
   `staff_golden.txt`, `story_golden.json` and `story_sets.json`: tables and
