@@ -74,7 +74,10 @@ GAMESTART delivery must reach the existing prepared GAMERAM font service.
 | `8034DCD4..DCF4` | Select GAMERAM/null/-1, append another live RAM number, and send RECALCPLAYER without adding a modifier byte. |
 
 Generated UPDATA and DOWNDATA have11 and7 entries. Consequently UPDATA[7..10]
-and DOWNDATA[6] survive the two reset loops. Noncanonical nonzero ISUSE bytes
+and DOWNDATA[6] survive the two reset loops. They are zero by then all the same:
+the deactivation of the previous status work (`803B02F4`, slot `+0x28` of its
+vtable, called by `80066E1C` at the last reference) clears every list that work
+had bound. Noncanonical nonzero ISUSE bytes
 also skip GAMESTART and the BASE_ISUSE fill; they do not skip HP binding,
 modifier resets, optional weapon enqueue or recalculation.
 

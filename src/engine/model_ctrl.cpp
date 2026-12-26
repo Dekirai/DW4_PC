@@ -890,6 +890,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         // every fresh work; the next status command makes them (803AEBB4).
         // An enemy remade in a RAM no longer inherits the DOWN / UP values,
         // poison damage or icons of the last one.
+        release_status(engine, ram);
         ram.status.reset();
         if (ram.is_player) {
             // beNDMWMdlPlayerInfoWork (80339494): the player hook gives
@@ -916,6 +917,18 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 auto& gameram = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];
                 std::fill_n(gameram.updata.begin(), 7, 0);
                 std::fill_n(gameram.downdata.begin(), 6, 0);
+                // The rest, UPDATA[7..10] (Resist) and DOWNDATA[6] (the attack
+                // delay of the metal stages), went before with the old status
+                // work: 803B02F4 clears both lists when a REMOVE or the end of
+                // the stage lets it go. The own online lobby is one engine's
+                // alone: it clears them in any case and gives the player the
+                // mark of Engine::status_release.
+                const bool lobby = engine.online().enabled && Engine::hub_stage(engine.stage_name());
+                if (lobby || engine.status_release()) {
+                    gameram.updata.fill(0);
+                    std::fill_n(gameram.downdata.begin(), kStatusReleaseMark, 0);
+                }
+                if (lobby) gameram.downdata[kStatusReleaseMark] = kStatusRelease;
                 sys->prepare_player(engine, ram.index);
                 // The level sync (online_level.cpp): the stage load, a JOIN, a
                 // co-arrival, standing up after a defeat and the way home all
@@ -927,13 +940,13 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 {
                     const int index = std::clamp(ram.index, 0, 3);
                     const auto cap = engine.wanted_level_cap(index);
-                    // The clears above leave UPDATA[7..10], the four Resist
-                    // values, as the original does: cast before this GENERATE,
-                    // nothing times them any more. A player who comes under a
-                    // cap with them would keep what the own, higher rank gave
-                    // for the whole visit, so they go here; set_level_cap
-                    // computes the resistances without them. Whoever has no cap
-                    // (offline, the host) keeps them as in the original.
+                    // In a group with a game up to 0.56.0 the clears above
+                    // leave UPDATA[7..10], the four Resist values: cast before
+                    // this GENERATE, nothing times them any more. A player who
+                    // comes under a cap with them would keep what the own,
+                    // higher rank gave for the whole visit, so they go here;
+                    // set_level_cap computes the resistances without them.
+                    // Whoever has no cap (the host) keeps them there.
                     if (auto& arriving = sys->players[std::size_t(index)]; cap.cap > 0 && arriving.stats.level_cap == 0)
                         std::fill_n(arriving.updata.begin() + 7, 4, 0);
                     sys->set_level_cap(engine, index, cap.cap, cap.grade);
@@ -1081,6 +1094,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             // 0x8030DC68: the subcommand cleanup 803108A0 (a model in SQ_ERAS
             // kept its list until now; its started sequence-dead effects go here).
             release_subcommands(engine, ram);
+            release_status(engine, ram); // 0x8030DC74
             ram.generated = false;
             ram.active = false;
             ram.seq = nullptr;

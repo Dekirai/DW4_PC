@@ -1003,9 +1003,9 @@ group and sends it; no engine derives it from a player's level
   HP and MP keep their share. Two limits stop what the values alone do not: one
   hit of a lowered guest takes at most 60 percent of an enemy's full HP, and
   their Power Down at most 40 percent of a value.
-- A Resist spell's values outlive a change of the stage in the original. A
-  player who comes under a cap leaves them behind there; without a cap they
-  stay.
+- A Resist spell's values end with the stage. In a group with a game up to
+  0.56.0 (see "Status effects" below) they outlive it as they do there; a
+  player who comes under a cap leaves them behind, without a cap they stay.
 - What the player sees hangs on `Stats::lowered()` (a level above the cap),
   never on the cap alone. The HUD shows the level played at, with "Own LV: 300"
   under it. Name tags and the second screen say "Lv 33 (300)". A line under the
@@ -1017,6 +1017,19 @@ group and sends it; no engine derives it from a player's level
   exempt one; a guest's never is.
 
 LAN and local co-op have no level sync.
+
+**Status effects.** The games of a stage group end status effects with their
+model as the original does: the icons of an enemy that leaves with HP go with
+it, and the attack delay of the metal stages (dng204, dng205) and a Resist
+spell end with the stage. Games up to 0.56.0 leave that out, and it changes
+which models exist and what a player's values are, so a group does it only when
+every member's game does (`Engine::status_release`). The own lobby writes a
+mark into the last DOWNDATA value of the player (`kStatusReleaseMark`), which
+the game itself never reads. It travels, is stored and is compared like the
+other values, so nothing changed on the wire or in the snapshot, and an earlier
+game carries it along without knowing it. As long as one present member has
+none, everyone computes what the earlier games do. In a LAN session the last
+byte of the hello and of the start says the same.
 
 Who may write where, all limits, the filter, blocks, staff commands and what
 is kept of a chat are decided by the server; the client shows the answers.

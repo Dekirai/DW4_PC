@@ -2183,6 +2183,9 @@ public:
     // icons are models of their own that only this work lists: a model erased
     // with HP left (/spawn, online_spawn.cpp) would leave them in the air.
     void end_status(Engine& engine, ModelRam& ram);
+    // 803B02F4: a model that leaves (REMOVE, a GENERATE over it) takes its
+    // status work along (Engine::status_release).
+    void release_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).
@@ -2575,6 +2578,14 @@ private:
     float random_wait_min_{}; // 80535A60: minimum of the random WAITCHECKs
     std::map<const Node*, ActionRam*> actor_owner_;
 };
+
+// Engine::status_release: the last DOWNDATA value, which the game never reads,
+// tells that this player's game ends status effects with their model. It is
+// kept, sent and compared like every other value of a player, so a game up to
+// 0.56.0 carries it along (0 for its own player) and nothing on the wire or in
+// the snapshot changes.
+inline constexpr std::size_t kStatusReleaseMark = 10;
+inline constexpr int kStatusRelease = 1;
 
 // Game-wide system state (beSystem / beNDMWGameRam script services).
 class GameSystem final : public Manager {

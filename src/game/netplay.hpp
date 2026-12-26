@@ -39,6 +39,10 @@ struct SessionStart {
     std::uint32_t rand_seed{};                                  // randomizer master seed (Cheats::rand_seed)
     std::uint8_t rand_enemies{}, rand_zones{};                  // enemy / loading zone shuffle modes
     std::vector<CardFile> card_a, card_b;
+    // Every machine's game ends status effects with their model
+    // (engine::Engine::status_release). NetSession finds it out: a game up to
+    // 0.56.0 says nothing about it and leaves it unread.
+    bool status_release{};
 };
 
 class NetSession {

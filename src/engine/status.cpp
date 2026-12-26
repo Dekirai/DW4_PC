@@ -88,6 +88,16 @@ void ModelCtrlManager::end_status(Engine& engine, ModelRam& ram) {
     st.icon.fill(-1);
 }
 
+// 803B02F4, the deactivation of beNDMWMdlPEBaseInfoWork: REMOVE (8030DC74) and
+// GENERATE let the old work go, and its last reference sends SQ_ERAS to every
+// icon it still lists. Most enemies leave with HP: a room's floor fields end the
+// waves of the room behind (GENERATER STOPREVERS), stage scripts erase families.
+// (Its other half, a player's UP / DOWN values, is in the GENERATE of
+// model_ctrl.cpp: nothing reads them in between.)
+void ModelCtrlManager::release_status(Engine& engine, ModelRam& ram) {
+    if (ram.status && engine.status_release()) end_status(engine, ram);
+}
+
 // A player's [66] / [67] are its GAMERAM DOWNDATA / UPDATA lists (803AE5F8 /
 // 803AE87C); an enemy's own lists hold 6 and 7 values.
 void ModelCtrlManager::set_down(Engine& engine, ModelRam& ram, int index, int value) {
@@ -211,6 +221,8 @@ bool ModelCtrlManager::status_command(Engine& engine, ModelRam& ram, std::string
             clear(4, "REFRACT");
             for (int i = 0; i < 11; ++i) {
                 if (ram.status->up_list) set_up(engine, ram, i, 0);
+                // (The last DOWN value is no value of the game: the mark stays.)
+                if (i == int(kStatusReleaseMark) && engine.status_release()) continue;
                 if (ram.status->down_list) set_down(engine, ram, i, 0);
             }
             if (ram.status->up_list || ram.status->down_list) apply_status_values(engine, ram);

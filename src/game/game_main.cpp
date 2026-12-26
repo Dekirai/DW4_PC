@@ -1715,6 +1715,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
         engine.cheats().rand_enemies = started.rand_enemies;
         engine.cheats().rand_zones = started.rand_zones;
+        engine.set_status_release(started.status_release);
         // Every machine plays from the same card copies.
         session_cards = std::filesystem::temp_directory_path() /
                         ("dw4_session_" + std::to_string(net.local_slot()) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3074,6 +3075,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
             engine.cheats().rand_enemies = started.rand_enemies;
             engine.cheats().rand_zones = started.rand_zones;
+            engine.set_status_release(started.status_release);
             session_cards = std::filesystem::temp_directory_path() /
                             ("dw4_session_" + std::to_string(net.local_slot()) + "_" +
                              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3115,6 +3117,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             session_cards.clear();
             own_card_name.clear();
             net.close();
+            engine.set_status_release(true);
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_own_gameplay();
@@ -3136,6 +3139,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.set_card_store(cards);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
             engine.cheats() = cheats;
+            if (net.active()) engine.set_status_release(net.start().status_release);
             if (!net.active()) apply_test_online(engine);
             if (!net.active() && !online) engine.set_extra_forms_enabled(offline_forms);
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");

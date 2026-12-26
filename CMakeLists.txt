@@ -343,6 +343,11 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_online_spawn_tests PRIVATE dw4_engine)
   target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
+  # The end of the status effects (status.cpp): with the game data, every way in which a model leaves with its icons, the
+  # values a stage leaves on a player, and a stage group with and without games that do it.
+  add_executable(dw4_status_end_tests tests/status_end_tests.cpp)
+  target_link_libraries(dw4_status_end_tests PRIVATE dw4_engine)
+  add_test(NAME status_end COMMAND dw4_status_end_tests "${DW4_TEST_DATA}")
   # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)

@@ -542,6 +542,14 @@ public:
     // online_membership.hpp). Nothing below acts while online().enabled is
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
+    // Whether the status effects end with their model as in the original
+    // (803B02F4, status.cpp), which games up to 0.56.0 leave out. It changes
+    // which models exist and what a player's values are, so several machines
+    // do it only when all of their games do: online every present player needs
+    // the mark kStatusReleaseMark, which travels with the player;
+    // a LAN session says it here from its hello (NetSession). Offline always.
+    bool status_release() const;
+    void set_status_release(bool on) { status_release_ = on; }
     // Asset availability is local. Online, every engine simulates exactly the
     // slots admitted by the relay, including clients using the fallback model.
     bool extra_forms_enabled() const { return online_.enabled ? online_.kuzuhamon != 0 : extra_forms_enabled_; }
@@ -1555,6 +1563,7 @@ private:
     int view_slot_ = 0;
     int trigger_slot_ = -1;
     bool counted_online_{};
+    bool status_release_ = true; // (set by the host program; no part of the state)
     // The online step's input: absent slots neutral and disconnected,
     // leaving ones neutral and connected, the transition steps the pads of
     // the barrier tick.
