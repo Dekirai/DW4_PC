@@ -307,6 +307,13 @@ if(BUILD_TESTING)
   target_include_directories(dw4_ghosts_tests PRIVATE src/game)
   target_link_libraries(dw4_ghosts_tests PRIVATE dw4_engine)
   add_test(NAME ghosts COMMAND dw4_ghosts_tests "${DW4_TEST_DATA}")
+  # The crown beside a crowned enemy, with the game data only: against the icon
+  # the simulation itself makes from SETRAREICON, and that the picture leaves the
+  # simulation alone.
+  add_executable(dw4_crown_icons_tests tests/crown_icons_tests.cpp src/game/crown_icons.cpp src/game/interpolation.cpp)
+  target_include_directories(dw4_crown_icons_tests PRIVATE src/game)
+  target_link_libraries(dw4_crown_icons_tests PRIVATE dw4_engine)
+  add_test(NAME crown_icons COMMAND dw4_crown_icons_tests "${DW4_TEST_DATA}")
   # The 3D weapon preview. Without game data its places and layout only. With
   # it: what the panel shows beside the real buy list (a level 50 Agumon's
   # stock, then every weapon of the table put into it), the name's size and
@@ -532,7 +539,7 @@ if(DW4_BUILD_APP)
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
-  target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp)
+  target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/crown_icons.cpp)
   include(cmake/kuzuhamon.cmake)
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)

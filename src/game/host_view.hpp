@@ -8,6 +8,7 @@
 // game_main's loop calls them with the story engine (the statements moved
 // out of run() in their order, nothing else changed).
 
+#include "crown_icons.hpp"
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
 #include "hud_charge_bar.hpp"
@@ -284,6 +285,7 @@ struct HostView {
     TeamArrows arrows;
     HudZones zones; // what the overlays take of the screen in this picture
     WeaponPreview weapon_preview; // the panel with the selected weapon's 3D model
+    CrownIcons crowns; // the crowns beside crowned enemies
     GlobalMap minimap;
     GameUpdates updates;
     // Smooth motion draws between the previous step and this one.

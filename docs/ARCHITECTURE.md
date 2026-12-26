@@ -73,6 +73,15 @@ never gets an unidentified weapon. Nothing of it enters the tick state, a
 snapshot or the wire; `[hud] weapon_preview` is a local setting only
 (DEVELOPMENT.md, "3D weapon preview").
 
+The crowns beside crowned enemies (`crown_icons.hpp`, 0.3.2) also exist in the
+picture only. In the original the enemy's GENERATE posts SETRAREICON to itself
+(8034BB48, the enemy table's RARITY) and the status work makes a model of it;
+the port never sent it. Every generated model is in the fingerprint, so sending
+it now would part a room with a member of an earlier version. `make_picture`
+adds the same icon model to the step's draw list instead, from a pass that
+changes nothing (`TraversalContext::simulate` false), at the place in the order
+where the scene draws its icons.
+
 The lobby fast travel (0.3.2, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
 (`Engine::step`'s `travel`, given by the host and kept in the step log, so save
