@@ -1,13 +1,13 @@
 # Adding playable forms
 
-## Kuzuhamon Maid Mode in 0.3.1
+## Kuzuhamon Maid Mode
 
-The game uses species 16 as an online admin test form. It is not a starter,
-a quest or an achievement requirement. An admin with an existing character
-can use `/unlockform me Kuzuhamon`, reconnect and select her at the Digi-Lab.
-Other players can see her in the lobby and in their party. Playing her
-requires the grant for that seat, even when the build contains the model.
-LAN and the offline release reject the extended test card. An online
+Species 16 is an online form. She is not a starter. Since 0.3.2 every player
+who has finished the story on Normal gets her: she stands at the Digi-Lab
+from the next *Play* on. She counts for the achievements, but no achievement
+needs her. Other players see her in the lobby and in their party. The server
+says for each seat who may play her, whether or not the build contains the
+model. LAN and the offline release refuse a card with her. An online
 development build can open an existing offline test card.
 
 Her level, EXP, skills and boosts are separate. Her starting stats and
@@ -33,8 +33,8 @@ when present at configure time. A local build may specify a different path
 with `-DDW4_KUZUHAMON_PACK=...`. For a release, generate the default input
 in the checkout that runs the build. The release script checks both native
 binaries against that input. There is no runtime file or model download.
-A source build without the model still runs the original forms. A character
-with an active grant needs the model to connect.
+A source build without the model still runs the original forms, and she can
+be played there too: she looks like Agumon, and the game says so once.
 
 The importer replaces its output only after conversion succeeds. Its
 default height of 13.965 units matches the mean height of WereGarurumon's

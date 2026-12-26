@@ -392,8 +392,8 @@ Add-Check 'protocols' $true "online $protocol (kOnlineProtocol), LAN $lanProtoco
 if ($cmakeText -notmatch '(?m)^set\(DW4_PC_RELEASE "(\d+\.\d+\.\d+)"\)') { Stop-Release "CMakeLists.txt has no 'set(DW4_PC_RELEASE ""x.y.z"")' line" }
 $release = $Matches[1]
 # A source build can run without this model. Every release from 0.3.1 on
-# must contain the same local build input on both platforms: a character that
-# may use the form cannot play online without it.
+# must contain the same local build input on both platforms: without it the
+# form looks like Agumon.
 $formFile = Join-Path $repoRoot 'local\kuzuhamon.dw4form'
 $formBytes = $null
 if (Test-Path -LiteralPath $formFile -PathType Leaf) {

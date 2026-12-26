@@ -1535,7 +1535,7 @@ online too. What each number brought:
 | 58 | party follow and BARRIER_WAIT's flag 2; nothing in the ticks changed, so 57 and 58 play together |
 | 59 | event rates of 24 bytes that belong to the stage group's difficulty and area, a boss's extra weapon, no shuffled item drops online, always fast loading, spawned monsters (19.14.1), the AFK mark (12), the level sync (6.3); snapshot 48, tick state layout 4 |
 | 60 | the extra form beside the original sixteen: the right to it for each slot in WELCOME, BARRIER_OK, JOIN and STATE_DATA, and its row in the character's record; snapshot 48 and layout 4 as before |
-| 61 | no message changed; the simulation's repairs (`Engine::repairs`): a model's status effects end with it, the last boss's mechas walk to where they merge, a drop lies in front of a barrier that only stops players; snapshot 48 and layout 4 as before |
+| 61 | no message changed its layout; the session context is the quest and its step alone, and a dungeon stays with its world (3.7); the simulation's repairs (`Engine::repairs`): a model's status effects end with it, the last boss's mechas walk to where they merge, a drop lies in front of a barrier that only stops players; the floor switch of a player who left turns on; snapshot 48 and layout 4 as before |
 
 Every change of what the simulation does with the same ticks raises the
 number, also when no message changed: machines that would compute differently
@@ -4523,8 +4523,9 @@ number of figures); it assumes none of them.
 
 ### 19.18 Protocol
 
-The session speaks protocol **59** since release 0.3.0 (`kOnlineProtocol`,
-`src/game/online_run.hpp`; 0.2.10 speaks 58, 6.12). The handshake names it; a
+The session speaks protocol **61** since release 0.3.2 (`kOnlineProtocol`,
+`src/game/online_run.hpp`; 0.3.1 speaks 60, 0.3.0 speaks 59, 6.12). The
+handshake names it; a
 server that needs a newer one answers `ERR protocol`, and the version gate
 shows "Update required" before anything else (10). The byte layouts are in the
 appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,

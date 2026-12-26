@@ -138,6 +138,13 @@ protocol 59 and LAN protocol 50. Update all clients and the server together;
 LAN needs 0.3.0 on every device. Like every release since 0.2.4 it installs
 over an earlier one as an update.
 
+**Release 0.3.1** uses game 0.56.0, versionCode 560000, arm64-v8a, online
+protocol 60 and LAN protocol 50. Update all clients and the server together.
+
+**Release 0.3.2** uses game 0.56.1, versionCode 560100, arm64-v8a, online
+protocol 61 and LAN protocol 51. Update all clients and the server together;
+LAN needs 0.3.2 on every device.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby

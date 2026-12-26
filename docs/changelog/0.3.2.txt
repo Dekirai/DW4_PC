@@ -40,6 +40,8 @@ controller menu).
 * Lexicon: kinds you have not met stay "???", and only their area is named. The bosses you have already defeated are
   in it from the start. Your earlier defeats of other enemies stand as one number at the end of the list, because
   nobody wrote down their kind.
+* If a crash or a lost connection ended your last online game, Kuzuhamon Maid Mode comes one Play later, and the chat
+  says so: what that game had not saved yet goes first.
 * Fast travel: places your story has not opened yet are not listed. In local co-op everybody travels along.
 * An unidentified weapon stays a secret until it is appraised.
 * A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
