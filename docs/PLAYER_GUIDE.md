@@ -335,13 +335,12 @@ settings.ini):
   it is (`[hud] stat_icons`, on by default).
 - *Show my value next to an item's needs*: behind "Equip. Skill Blunt Skill
   1200" stand a small person and your own value. Grey: it is enough. Orange: it
-  is not yet. Where the game's text names the wrong skill (the mauls say Bash,
-  the game checks Blunt), the right one stands before the number. "not for
-  Agumon" in orange: your present form can never use this weapon. In a shop the
-  value is that of the player who opened it. A guest who plays at a lower level
-  ([Playing with a stronger friend](#the-world)) sees their own level or skill
-  there, not the lowered one: that is what the item asks for. Nothing about the
-  items or their rules changes (`[hud] item_needs`, on by default).
+  is not yet. "not for Agumon" in orange: your present form can never use this
+  weapon. In a shop the value is that of the player who opened it. A guest who
+  plays at a lower level ([Playing with a stronger friend](#the-world)) sees
+  their own level or skill there, not the lowered one: that is what the item
+  asks for. Nothing about the items or their rules changes (`[hud] item_needs`,
+  on by default).
 - *Results after a boss*: the panel with everybody's numbers after a dungeon
   ([Results after a boss](#results-after-a-boss); `[hud] results`, on by
   default).

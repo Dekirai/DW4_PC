@@ -71,7 +71,8 @@ target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 # The comfort update (0.3.2): the lobby fast travel with its window, and what
 # an item asks of a player (read only, for the picture).
 target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
-  src/engine/equipment_needs.cpp)
+  src/engine/equipment_needs.cpp
+  src/engine/text_fixes.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -277,6 +278,12 @@ if(BUILD_TESTING)
   target_include_directories(dw4_comfort_icons_tests PRIVATE src/game src/engine)
   target_link_libraries(dw4_comfort_icons_tests PRIVATE dw4_engine)
   add_test(NAME comfort_icons COMMAND dw4_comfort_icons_tests "${DW4_TEST_DATA}")
+  # The disc's wrong English texts as they are shown (text_fixes.hpp); with the game data every weapon's description.
+  add_executable(dw4_text_fixes_tests tests/text_fixes_tests.cpp)
+  target_include_directories(dw4_text_fixes_tests PRIVATE src/engine)
+  target_compile_definitions(dw4_text_fixes_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(dw4_text_fixes_tests PRIVATE dw4_engine)
+  add_test(NAME text_fixes COMMAND dw4_text_fixes_tests "${DW4_TEST_DATA}")
   add_executable(dw4_comfort_weapons_tests tests/comfort_weapons_tests.cpp src/game/hud_weapon_window.cpp src/game/hud_panel_items.cpp
     src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
   target_include_directories(dw4_comfort_weapons_tests PRIVATE src/game)
