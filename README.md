@@ -53,6 +53,7 @@ bugs. Please [report them](#reporting-problems).
    `DW4_PC-<version>-windows-x64.zip` (not *Source code*).
 2. Extract it into a folder of its own, for example `C:\Games\DW4_PC`. Do not
    use `C:\Program Files`: the game keeps its saves and settings in its folder.
+   ([Is my download the real one?](docs/PLAYER_GUIDE.md#installing-and-updating))
 3. Start `DW4_PC.exe`. If Windows says that it protected your PC, choose *More
    info* > *Run anyway*: the program is not code-signed.
 4. Choose your disc image or your extracted folder. The game remembers it.

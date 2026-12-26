@@ -490,7 +490,7 @@ std::string ExtraFormView::missing_model(const Engine& engine) {
         const auto& player = sys->players[std::size_t(slot)];
         if (!player.joined || !engine.extra_forms_enabled(slot) || player.stats.species != extra_forms::kuzuhamon) continue;
         missing_told_ = true;
-        return std::string(extra_forms::name) + " has no model in this build and looks like Agumon here. She plays and saves as usual.";
+        return std::string(extra_forms::name) + " has no model here and looks like Agumon. She plays and saves as usual.";
     }
     return {};
 }

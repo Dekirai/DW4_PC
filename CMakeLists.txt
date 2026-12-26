@@ -709,7 +709,7 @@ if(DW4_BUILD_APP)
     src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
-  target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/crown_icons.cpp)
+  target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/form_file.cpp src/game/crown_icons.cpp)
   include(cmake/kuzuhamon.cmake)
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)
@@ -950,10 +950,10 @@ if(DW4_BUILD_APP)
     # CMPR images, the exported names read back as replacements; with
     # DW4_TEST_DATA the original documents through the engine's bindings and
     # the hashes the renderer dumped on the dng101b1 route.
-    add_executable(dw4_form_view_tests tests/form_view_tests.cpp src/game/extra_form_view.cpp src/game/form_portrait.cpp
+    add_executable(dw4_form_view_tests tests/form_view_tests.cpp src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/form_file.cpp
       src/game/ghost_figures.cpp src/game/gesture_pose.cpp src/game/gesture_table.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp)
     target_include_directories(dw4_form_view_tests PRIVATE ${stb_src_SOURCE_DIR})
-    target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine dw4_form_data)
+    target_link_libraries(dw4_form_view_tests PRIVATE dw4_engine dw4_online dw4_form_data)
     add_test(NAME form_view COMMAND dw4_form_view_tests "${DW4_TEST_DATA}")
     add_executable(dw4_texpack_tests tests/texpack_tests.cpp tools/dw4_texpack/texpack_export.cpp src/game/texture_pack.cpp src/game/texture_codec.cpp)
     target_include_directories(dw4_texpack_tests PRIVATE ${stb_src_SOURCE_DIR})

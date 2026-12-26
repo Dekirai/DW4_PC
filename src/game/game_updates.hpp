@@ -4,7 +4,9 @@
 #include "windows_update.hpp"
 #endif
 #include <chrono>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace dw4::game {
 
@@ -21,6 +23,11 @@ public:
     bool notify();
     void install();
     bool at_title = false;
+    // The program came without the extra form's model (form_file.hpp): the
+    // check on Windows gets it from the program's own release, once. The
+    // APK has it inside.
+    bool wants_figure = false;
+    std::vector<std::uint8_t> take_figure();
 
 private:
     bool enabled_ = false, notified_ = false;

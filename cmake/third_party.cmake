@@ -14,6 +14,9 @@ FetchContent_Declare(SDL3
   URL https://codeload.github.com/libsdl-org/SDL/zip/fa2c02bb6e21974a89ea9824bc53c9932abe5f9c
   URL_HASH SHA256=ab7a774d41332dc73e6cad6ed9cb14b91cb1de76497dca116be7080f069a703a
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+# (SDL asks git for its revision and gets this repository's, or none, by where
+# its folder lies: two builds of one commit would differ.)
+set(SDL_REVISION "SDL-${DW4_SDL3_VERSION}-fa2c02bb6e21" CACHE STRING "SDL's own commit" FORCE)
 if(FETCHCONTENT_SOURCE_DIR_SDL3)
   set(_dw4_sdl_version_h "${FETCHCONTENT_SOURCE_DIR_SDL3}/include/SDL3/SDL_version.h")
   set(_dw4_sdl_found "")

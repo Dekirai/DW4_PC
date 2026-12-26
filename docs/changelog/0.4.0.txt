@@ -23,6 +23,9 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
   original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
   Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.
 * In the four towns the other players stand relaxed, as your own Digimon does. Until now they stood ready to fight.
+* The programs for Windows and Android are now built by GitHub from the public source code, and you can check that yours is
+  one of them (player guide, "Is my download the real one?"). The figure of Kuzuhamon Maid Mode is a file of its own on
+  Windows, kuzuhamon.dw4form: the check for updates downloads it once, until then she looks like Agumon.
 
 ## Good to know
 * You can play one character at a time, also on two devices: the one you start last goes on, and the other game says why

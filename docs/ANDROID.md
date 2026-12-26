@@ -305,7 +305,9 @@ Gradle properties for the native build (all optional): `-Pdw4.abis=arm64-v8a`
 game prints at start), `-Pdw4.pinsFile=<file>` (`DW4_ONLINE_PINS_FILE`; by
 default the root CMakeLists.txt reads `local/online_pins.txt` of the
 checkout), `-Pdw4.requirePins=true` (`DW4_ONLINE_REQUIRE_PINS`: every APK for
-players), `-Pdw4.onlineDev=true` (`DW4_ONLINE_DEV`: test builds only,
+players), `-Pdw4.embedForm=false` (`DW4_EMBED_KUZUHAMON`: no model inside
+libmain.so; the game reads the APK's asset `kuzuhamon.dw4form`, RELEASE.md
+section 1a), `-Pdw4.onlineDev=true` (`DW4_ONLINE_DEV`: test builds only,
 "Online and LAN play since protocol 51"). `buildToolsVersion` is pinned to
 34.0.0 (AGP 8.7.3's default) and lint's release checks are off
 (`checkReleaseBuilds false`: `com.android.tools.lint:lint-gradle:31.7.3` is

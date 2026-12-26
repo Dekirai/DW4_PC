@@ -1,9 +1,11 @@
 # Releases: the Windows zip and the Android APK
 
 One release number, one commit, one protocol: a DW4_PC release is the Windows
-package and the Android APK (AYN Thor), built from the same clean commit by one
-local script, `scripts/release.ps1` (no hosted workflows, AGENTS.md). It checks
-both packages and runs the det gates before anything lands in `dist/release/`.
+package and the Android APK (AYN Thor), built from the same clean commit. The
+script `scripts/release.ps1` on the owner's PC checks both packages, signs the
+APK and runs the det gates before anything lands in `dist/release/`. It builds
+the packages itself, or takes the ones GitHub built from the public code
+(section 1a).
 Android's side of the port: [ANDROID.md](ANDROID.md). The online server is a
 separate project with releases of its own; what a release needs from it stands
 under "The protocol change" in section 2.
@@ -45,10 +47,12 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 
-From 0.3.1 on, generate `local/kuzuhamon.dw4form` in the release checkout before
-preflight. Without it a character that uses the form cannot play online in 0.3.1, and since 0.3.2 she looks like Agumon. See [the converter](../tools/forms/README.md). The game embeds the model
-in both native binaries. Keep the input out of Git and out of the file list.
-Verify that both executables contain the same model before publishing.
+A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
+the release checkout ([the converter](../tools/forms/README.md)); without it she
+looks like Agumon. It never enters Git. A build on the owner's PC compiles it
+into both programs. The programs GitHub builds read it as a file
+(section 1a). Either way it is the one file whose size and SHA-256 stand in
+`src/game/form_file.hpp`: a new model changes that line, or the preflight stops.
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
 (docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
@@ -124,6 +128,119 @@ file list says so). Nothing of a player's folder (settings, saves, logs, the
 disc) and nothing game-derived is ever in a package. The build trims the
 build machine's paths out of the programs (`cmake/trim_build_paths.cmake`),
 and `package_windows.ps1` refuses a file that names a profile folder.
+
+## 1a. Built by GitHub
+
+So that everybody can see that a download was made from the public code, GitHub
+can build it: `.github/workflows/release.yml`, started by the tag `v<release>`.
+
+| Who | Does what |
+| --- | --- |
+| GitHub, two Windows machines | Build the tag's commit with `scripts/github_build.ps1`: the tests that need no game data, `DW4_PC-<release>-windows-x64.zip`, and `DW4_PC-<release>-android-arm64-unsigned.apk`. Rights: read the code, nothing else |
+| GitHub, a third machine | Signs a record of the two files (*build provenance attestation*: repository, workflow, tag, commit, SHA-256) and puts them into a **draft** release. It runs no code of this repository |
+| The owner's PC, `release.ps1 -FromGitHub` | Checks the record, tests with the game data, det gates with GitHub's `DW4_PC.exe`, adds the model to the APK, signs it, names the files to upload |
+| The owner | Uploads them into the draft and publishes |
+
+The release key and its password never leave the owner's PC. The workflow holds
+no secret. The server's two pins are public values (every program holds them);
+the workflow reads them from the repository variable `DW4_ONLINE_PINS`
+(`<in use>,<spare>`), and as long as that variable does not exist, it builds
+nothing.
+
+**Fixed versions.** The actions by commit id; the third-party sources by SHA-256
+(`cmake/third_party.cmake`); the MSVC toolset (`-VcToolset`); NDK, CMake, build
+tools and platform by `android/app/build.gradle`; Gradle by the SHA-256 in its
+wrapper; what Gradle downloads by `android/gradle/verification-metadata.xml`. The
+machine image itself cannot be fixed: GitHub renews it weekly. Its version and
+the compiler's stand on the run's page.
+
+After a change of the Android Gradle Plugin or its Gradle, write that file anew: build an APK once online, then
+`android\gradlew-dw4.cmd --offline --write-verification-metadata sha256 assembleRelease`. Gradle may leave out files it
+had read before (it did for 18 of 322); the trial run on a branch names each of them, with its SHA-256.
+
+**The model** is not in the public code and so in no program GitHub builds. It
+goes out as a file of its own, `kuzuhamon.dw4form`:
+
+- *Windows*: beside `DW4_PC.exe`. A game that lacks it downloads it from its own
+  release (`WindowsUpdater`, with the automatic updates on), checks size and
+  SHA-256 and keeps it. That is also how an update from 0.3.2 ends with the model
+  in place: the updaters up to 0.3.2 accept a zip with exactly 17 files, so the
+  zip never holds it. A new model is a new hash: the game then fetches the new
+  file.
+- *Android*: an asset of the APK, added on the owner's PC before the signature. The
+  app needs no download for it, and the APK's signature covers it.
+- Without the file, or with another one, the game is a build without the model:
+  she looks like Agumon, and the game says so.
+
+**One release this way** (the steps of section 2, with these differences):
+
+1. The release commit is on `main` and pushed. Then the tag: `git tag v<release>`,
+   `git push origin v<release>`. The workflow starts by itself (about an hour).
+2. The owner's PC, in the checkout of that commit:
+
+       powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -WithoutServerCheck -FromGitHub
+
+   (or through the server's release command, which hands `-FromGitHub` on). It
+   needs the GitHub CLI, logged in, because only the owner sees a draft:
+   `gh auth login` once. `-Gh <gh.exe>` names one that is not on the PATH;
+   `-GitHubFolder <folder>` takes files that were downloaded by hand.
+3. The run names three files: the signed APK, `kuzuhamon.dw4form` and
+   `SHA256SUMS.txt`. Upload them into the draft. The zip, its `.sha256` and the
+   unsigned APK are there already and stay as they are. The text is
+   `CHANGELOG_<release>.txt`. Then publish as in section 2 step 4. The updaters
+   read the published release only.
+
+A run that failed, or a det gate that failed: delete the draft and the tag, mend
+the commit, tag again. Players have seen nothing.
+
+A trial without a release: *Actions* > *Release* > *Run workflow* on a branch. It
+builds and tests; the two files stay with the run for 14 days. GitHub shows that
+button only when `release.yml` is on `main` too.
+
+**The compiler.** GitHub's image `windows-2025` has Visual Studio 2026, the owner's
+PC an Insiders edition of it, and either one's newest toolset changes with the
+updates. Both have the toolset 14.44 (Visual Studio 2022 17.14) beside it, and so has
+the image `windows-2022`. The release is built with that one. That a program computes
+the same on every compiler is the rule of `cmake/sim_flags.cmake`; that this
+program does is shown for every release:
+
+- Windows: the det gate runs GitHub's own `DW4_PC.exe`, twice, and must give the
+  det pair (section 3). A package built with 14.44 gave the same pair on 26.12.2026 as
+  the ones built with 14.52 before it;
+- Android: the same NDK gives the same files, whatever the folder. The run builds the
+  APK once more on the owner's PC and compares every file with GitHub's. When one
+  differs, the run stops; `-AcceptOtherApk` goes on, and then `-Device` has to
+  show the det pair on a real device;
+- both: `math self-test: passed` at every start, and the tests on GitHub's machine.
+
+### How a player checks a download
+
+*The easy way.* On the release's page every file shows its SHA-256. The page of the
+workflow run (its link stands at the end of the release's text) shows the SHA-256
+of the files GitHub built. For `DW4_PC-<release>-windows-x64.zip` both must be the
+same. Windows shows the SHA-256 of your own download with
+
+    certutil -hashfile DW4_PC-<release>-windows-x64.zip SHA256
+
+*The strict way.* With the [GitHub CLI](https://cli.github.com):
+
+    gh attestation verify DW4_PC-<release>-windows-x64.zip --repo Dekirai/DW4_PC
+
+*Verification succeeded* means: GitHub's machines built this very file from the
+public code of this repository. The answer names the commit and the workflow.
+
+*Android.* The APK you install has two things more than the one GitHub built: the
+owner's signature, without which Android installs nothing, and the model of
+Kuzuhamon Maid Mode. So check the unsigned APK as above, and then compare the two
+(Python 3 and the source code of the release):
+
+    python tools/android/check_apk.py DW4_PC-<release>-android-arm64-unsigned.apk DW4_PC-<release>-android-arm64.apk
+
+It says that the APK holds exactly the files GitHub built and the model the public
+code names, or it names every difference.
+
+What this does not say: that the code is free of faults. It says that nothing was
+slipped in between the code and the download.
 
 ## 2. One release
 
@@ -544,6 +661,9 @@ line, the online client's version). The changelog may name both.
 | `-Jobs` | Parallel compile jobs (default 4) |
 | `-ReuseBuild` | Keep an existing build (test runs only) |
 | `-Python` | Another Python 3 |
+| `-FromGitHub`, `-GitHubFolder`, `-Gh` | Finish the release GitHub built (section 1a); the draft's files downloaded already; the GitHub CLI |
+| `-AcceptOtherApk` | (`-FromGitHub`) Go on although GitHub's APK differs from the one built here |
+| `-FormFile` | The model of Kuzuhamon Maid Mode (default `local/kuzuhamon.dw4form`) |
 
 ## 6. The pipeline's test runs (14.11.2026)
 

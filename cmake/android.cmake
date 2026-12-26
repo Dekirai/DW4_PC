@@ -96,5 +96,14 @@ function(dw4_android_game)
   # helpers pass their literal formats through a variadic lambda.)
   target_compile_options(dw4_game PRIVATE ${DW4_ANDROID_FP_FLAGS} -Wno-error=format-security)
   target_link_libraries(dw4_game PRIVATE android log)
+  # A release's build ids come from its commit. The linker's own cover the
+  # debug information too, which names the build machine's folders: the same
+  # code would get another id on every machine (docs/RELEASE.md, section 1a).
+  if(NOT "${DW4_PC_COMMIT}" STREQUAL "")
+    foreach(library dw4_game SDL3-shared)
+      string(SHA1 id "${DW4_PC_COMMIT} ${library} ${ANDROID_ABI}")
+      target_link_options(${library} PRIVATE -Wl,--build-id=0x${id})
+    endforeach()
+  endif()
 endfunction()
 cmake_language(DEFER CALL dw4_android_game)

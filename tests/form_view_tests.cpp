@@ -1,6 +1,8 @@
 // An asset-free DW4FORM1 fixture, plus a real actor and HUD when data is available.
 #include "../src/game/extra_form_view.hpp"
 #include "../src/game/form_asset.hpp"
+#include "../src/game/form_file.hpp"
+#include "../src/game/online/cloud_save.hpp"
 #include "../src/game/ghost_figures.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -15,6 +17,7 @@
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -79,6 +82,36 @@ Bytes fixture() {
         }
     }
     return out;
+}
+
+// The model as a file beside the program: only the exact file is read, and
+// anything else leaves the game without a model.
+void model_file(const Bytes& good) {
+    using namespace dw4::game;
+    namespace fs = std::filesystem;
+    check(kKuzuhamonFile.sha256.size() == 64 && kKuzuhamonFile.sha256.find_first_not_of("0123456789abcdef") == std::string_view::npos &&
+          !is_form_file(kKuzuhamonFile, good), "the released file is named by its hash");
+    const auto digest = online::sha256_hex(good);
+    const FormFile file{"model test.dw4form", good.size(), digest};
+    const auto folder = fs::temp_directory_path() / ("dw4_form_file_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directory(folder);
+    auto write = [&](const Bytes& data) {
+        std::ofstream(folder / file.name, std::ios::binary).write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+    };
+    const bool missing = read_form_file(folder, file).empty();
+    write(good);
+    const auto read = read_form_file(folder, file);
+    auto other = good;
+    other.back() ^= 1;
+    write(other);
+    const bool changed = read_form_file(folder, file).empty();
+    other.pop_back();
+    write(other);
+    const bool shorter = read_form_file(folder, file).empty();
+    fs::remove_all(folder);
+    check(missing && read_form_file(folder, file).empty(), "no file, no model");
+    check(read == good && ExtraFormView{}.load(read), "the file beside the program is the model");
+    check(changed && shorter, "a damaged file or another release's is not used");
 }
 
 void hub_figures(Engine& engine, const ExtraFormView& view) {
@@ -333,6 +366,7 @@ int main(int argc, char** argv) {
         check(!load(good), "trailing bytes");
         good.pop_back();
         check(load(good), "valid pack after failed loads");
+        model_file(good);
         if (argc > 1 && *argv[1]) actor(argv[1], view);
         std::cout << "Form renderer checks passed\n";
         return 0;

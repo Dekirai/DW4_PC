@@ -6,6 +6,7 @@ file (-PlanFile), which the online server's own release command reads. A run tha
 check here (an untracked file), so it ends with the preflight. The end of a run, which writes the changelog, manifest.json and
 SHA256SUMS.txt, runs by itself on made-up packages. Windows only.
 """
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,7 @@ public static class StandIn {
             case "adb": Console.WriteLine("List of devices attached"); return 0;
             case "java": Console.Error.WriteLine("openjdk version \"17.0.1\""); return 0;
             case "keytool": Console.WriteLine("SHA256: AA" + string.Concat(System.Linq.Enumerable.Repeat(":AA", 31))); return 0;
+            case "gh": Console.WriteLine("gh version 2.104.0 (2026-12-01)"); return all.StartsWith("auth") && File.Exists(own + ".logged-out") ? 1 : 0;
             case "vswhere": Console.WriteLine(all.Contains("installationVersion") ? "18.0" : Path.Combine(Path.GetDirectoryName(own), "vs")); return 0;
         }
         return 1;
@@ -77,7 +79,7 @@ class ReleaseRunTest(unittest.TestCase):
         tools = os.path.join(cls.base, 'tools')
         cls.home = os.path.join(cls.base, 'home')
         for path in ('sdk/platform-tools/adb.exe', 'sdk/emulator/emulator.exe', 'jdk/bin/java.exe', 'jdk/bin/keytool.exe',
-                     'x86/Microsoft Visual Studio/Installer/vswhere.exe'):
+                     'x86/Microsoft Visual Studio/Installer/vswhere.exe', 'gh/gh.exe'):
             os.makedirs(os.path.dirname(os.path.join(tools, path)), exist_ok=True)
             shutil.copyfile(exe, os.path.join(tools, path))
         write(os.path.join(tools, 'sdk', 'ndk', ndk, 'source.properties'), 'Pkg.Revision = %s\n' % ndk)
@@ -88,6 +90,7 @@ class ReleaseRunTest(unittest.TestCase):
                      vs + 'VC/Auxiliary/Build/vcvars64.bat',
                      vs + 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe'):
             write(os.path.join(tools, path))
+        cls.gh = os.path.join(tools, 'gh', 'gh.exe')
         write(os.path.join(cls.home, '.android', 'debug.keystore'), 'no key')
         write(os.path.join(cls.home, 'key', 'made-up.p12'), 'no key')
         cls.environment = dict(os.environ, USERPROFILE=cls.home, HOME=cls.home, LOCALAPPDATA=cls.home, ANDROID_HOME=os.path.join(tools, 'sdk'),
@@ -101,7 +104,7 @@ class ReleaseRunTest(unittest.TestCase):
 
         # The checkout: the files the preflight reads, with a release number, a version and a certificate of its own.
         cls.template = os.path.join(cls.base, 'template')
-        for path in ('scripts/release.ps1', 'scripts/release_notes.ps1', 'scripts/lang_rules.ps1', 'src/game/online_run.hpp', 'src/game/netplay.cpp',
+        for path in ('scripts/release.ps1', 'scripts/release_notes.ps1', 'scripts/release_github.ps1', 'scripts/lang_rules.ps1', 'src/game/online_run.hpp', 'src/game/netplay.cpp',
                      'android/app/build.gradle', 'android/build.gradle', 'android/gradle/wrapper/gradle-wrapper.properties'):
             os.makedirs(os.path.dirname(os.path.join(cls.template, path)), exist_ok=True)
             shutil.copyfile(os.path.join(ROOT, path), os.path.join(cls.template, path))
@@ -117,8 +120,12 @@ class ReleaseRunTest(unittest.TestCase):
         for release in ('0.9.0', '0.9.1'):
             write(os.path.join(cls.template, 'docs', 'changelog', release + '.txt'), 'Changelog (dd.mm.yyyy) - DW4_PC %s\n\n* one\n' % release)
         write(os.path.join(cls.template, 'local', 'online_pins.txt'), 'A%s=\nB%s=\n' % ('a' * 42, 'b' * 42))
-        # (Every release from 0.3.1 on needs the form's model: here a made-up file with its first word.)
+        # (Every release needs the form's model, the one file whose hash the code names: here a made-up one.)
+        cls.model = hashlib.sha256(b'DW4FORM1').hexdigest()
         write(os.path.join(cls.template, 'local', 'kuzuhamon.dw4form'), 'DW4FORM1')
+        text, count = re.subn(r'(kKuzuhamonFile\{"kuzuhamon\.dw4form", )\d+, "[0-9a-f]{64}"', r'\g<1>8, "%s"' % cls.model, read(ROOT, 'src', 'game', 'form_file.hpp'))
+        assert count == 1
+        write(os.path.join(cls.template, 'src', 'game', 'form_file.hpp'), text)
         for name in ('sdl3-src', 'imgui_src-src', 'pl_mpeg_src-src', 'stb_src-src', 'zstd_src-src'):
             write(os.path.join(cls.template, 'build', 'Release', '_deps', name, 'x'))
         write(os.path.join(cls.template, 'work', 'dref', 'checks', 'det.sh'))
@@ -192,6 +199,37 @@ class ReleaseRunTest(unittest.TestCase):
     def test_a_release_without_the_forms_model_stops(self):
         os.remove(os.path.join(self.repo, 'local', 'kuzuhamon.dw4form'))
         self.assertEqual(self.run_release()[0], ['Kuzuhamon model'])
+        # Another model than the one the code names: every game would refuse it.
+        write(os.path.join(self.repo, 'local', 'kuzuhamon.dw4form'), 'DW4FORM2')
+        failed, checks = self.run_release()
+        self.assertEqual(failed, ['Kuzuhamon model'])
+        self.assertIn(self.model, checks['Kuzuhamon model'])
+
+    def test_a_release_built_by_github(self):
+        run = lambda *more: self.run_release('-FromGitHub', '-Gh', self.gh, *more)
+        failed, checks = run()
+        self.assertEqual(failed, ['GitHub tag'])
+        self.assertIn('git fetch --tags', checks['GitHub tag'])
+        self.git('tag', 'v0.9.1')
+        failed, checks = run()
+        self.assertEqual(failed, [], self.output)
+        self.assertIn('the draft release v0.9.1 of Dekirai/DW4_PC', checks['GitHub files'])
+        self.assertEqual(run('-Build', '1')[0], ['GitHub tag'])
+        # Files that were downloaded by hand.
+        folder = os.path.join(self.folder, 'draft')
+        write(os.path.join(folder, 'DW4_PC-0.9.1-windows-x64.zip'))
+        failed, checks = run('-GitHubFolder', folder)
+        self.assertEqual(failed, ['GitHub files'])
+        self.assertIn('lacks DW4_PC-0.9.1-android-arm64-unsigned.apk', checks['GitHub files'])
+        write(os.path.join(folder, 'DW4_PC-0.9.1-android-arm64-unsigned.apk'))
+        self.assertEqual(run('-GitHubFolder', folder)[0], [])
+        # No GitHub CLI, or nobody is logged in: the origin could not be checked.
+        write(self.gh + '.logged-out')
+        self.addCleanup(os.remove, self.gh + '.logged-out')
+        failed, checks = run('-GitHubFolder', folder)
+        self.assertEqual(failed, ['GitHub CLI'])
+        self.assertIn('gh auth login', checks['GitHub CLI'])
+        self.assertEqual(self.run_release('-FromGitHub', '-Gh', os.path.join(folder, 'gh.exe'))[0], ['GitHub CLI'])
 
     def test_a_release_run_needs_the_comparison_with_the_server(self):
         failed, checks = self.run_release(dry=False)
@@ -248,15 +286,23 @@ class ReleaseRunTest(unittest.TestCase):
         self.assertIn("format 'dw4online-release/1'", self.output)
 
     def test_what_a_finished_run_writes(self):
+        for from_github in (False, True):
+            with self.subTest(from_github=from_github):
+                self.finished_run(from_github)
+                remove(os.path.join(self.repo, 'dist', 'release', '0.9.1'))
+
+    def finished_run(self, from_github):
         # The lines of the script from the packages' SHA-256 to the finished folder; a name they use and nothing sets fails.
         build = os.path.join(self.folder, 'build')
         for name in ('g.zip', 'g.apk', 'DW4_PC.exe'):
             write(os.path.join(build, name), 'made-up ' + name)
+        remove(os.path.join(self.folder, 'staging'))
         write(os.path.join(self.folder, 'end.ps1'), r'''
 $ErrorActionPreference = 'Stop'
 $repoRoot = '{repo}'; $build = '{build}'; $staging = '{staging}'
 $text = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'scripts\release.ps1')
-. (Join-Path $repoRoot 'scripts\release_notes.ps1')
+. (Join-Path $repoRoot 'scripts\release_notes.ps1'); . (Join-Path $repoRoot 'scripts\release_github.ps1')
+$FromGitHub = [switch]${from_github}; $form = Get-FormFile $repoRoot; $FormFile = Join-Path $repoRoot 'local\kuzuhamon.dw4form'
 $i = $text.IndexOf('$script:logFile = $null'); . ([scriptblock]::Create($text.Substring($i, $text.IndexOf('# Preflight', $i) - $i)))
 $release = '0.9.1'; $version = '0.99.1'; $versionCode = 990100; $protocol = 7; $lanProtocol = 6; $commit = '{commit}'; $branch = 'x'
 $previous = Get-Content -Raw (Join-Path $repoRoot 'dist\release\0.9.0\manifest.json') | ConvertFrom-Json; $previousProtocolValue = 1; $protocolChanged = $true
@@ -270,15 +316,20 @@ $releaseBase = Join-Path $repoRoot 'dist\release'; $outDir = Join-Path $releaseB
 Set-StrictMode -Version Latest
 $i = $text.IndexOf('    $zipSha = Get-Sha256 $zipPath'); . ([scriptblock]::Create($text.Substring($i, $text.LastIndexOf('} finally {') - $i)))
 'DONE'
-'''.replace('{repo}', self.repo).replace('{build}', build).replace('{staging}', os.path.join(self.folder, 'staging')).replace('{commit}', self.head))
+'''.replace('{repo}', self.repo).replace('{build}', build).replace('{staging}', os.path.join(self.folder, 'staging')).replace('{commit}', self.head).replace('{from_github}', str(from_github).lower()))
         result = subprocess.run([POWERSHELL, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(self.folder, 'end.ps1')],
                                 capture_output=True, timeout=120, env=self.environment, stdin=subprocess.DEVNULL)
         output = (result.stdout + result.stderr).decode('utf-8', 'replace')
         self.assertIn('DONE', output.split(), output)
         folder = os.path.join(self.repo, 'dist', 'release', '0.9.1')
-        self.assertEqual(sorted(os.listdir(folder)), ['CHANGELOG_0.9.1.txt', 'SHA256SUMS.txt', 'manifest.json'])
+        self.assertEqual(sorted(os.listdir(folder)), ['CHANGELOG_0.9.1.txt', 'SHA256SUMS.txt'] + ['kuzuhamon.dw4form'] * from_github + ['manifest.json'])
         manifest = json.loads(read(folder, 'manifest.json'))
-        zip_sha, apk_sha = [line.split()[0] for line in read(folder, 'SHA256SUMS.txt').splitlines()]
+        sums = [line.split() for line in read(folder, 'SHA256SUMS.txt').splitlines()]
+        (zip_sha, _), (apk_sha, _) = sums[:2]
+        self.assertEqual(sums[2:], [[self.model, 'kuzuhamon.dw4form']] * from_github)
+        self.assertEqual(manifest['model'], {'file': 'kuzuhamon.dw4form', 'sha256': self.model, 'size': 8} if from_github else None)
+        self.assertEqual('release.yml' in manifest['windows']['made_by'], from_github)
+        self.assertEqual('Add these files to the draft release v0.9.1' in output, from_github)
         # What the online server's release command compares with the plan and with the files.
         self.assertEqual([manifest[key] for key in ('format', 'version', 'game_version', 'test_signed', 'commit')],
                          ['dw4pc-release/3', '0.9.1', '0.99.1', False, self.head])
@@ -290,6 +341,7 @@ $i = $text.IndexOf('    $zipSha = Get-Sha256 $zipPath'); . ([scriptblock]::Creat
         self.assertRegex(notes, r'^Changelog \(\d\d\.\d\d\.\d{4}\) - DW4_PC 0\.9\.1\s')
         self.assertIn(zip_sha, notes)
         self.assertNotIn('server', notes.lower())
+        self.assertEqual(self.model in notes, from_github)
 
     def test_every_check_has_a_name(self):
         # What the online server's release command and docs/RELEASE.md rely on.

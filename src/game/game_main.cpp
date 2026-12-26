@@ -9,6 +9,7 @@
 #include "host_view.hpp"
 #include "extra_form_view.hpp"
 #include "form_asset.hpp"
+#include "form_file.hpp"
 #include "interpolation.hpp"
 #include "mods.hpp"
 #include "netplay.hpp"
@@ -1501,6 +1502,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
     dw4::game::ExtraFormView extra_forms;
     if (const auto model = dw4::game::embedded_kuzuhamon(); !model.empty())
         extra_forms.load(model);
+    else if (const auto file = dw4::game::read_form_file(program_dir()); !file.empty())
+        extra_forms.load(file);
     // Dev presentation tools of test runs (dev_present.hpp; off unless their
     // DW4_DEV_* variables are set): a fixed virtual refresh with smooth
     // motion, the window settings of a settings.ini copy, picture dumps.
@@ -1932,7 +1935,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             online.reset();
             return false;
         }
-        // (A build without the form's model plays her all the same, as her actor looks: ExtraFormView::missing_model.)
+        // (A game without the form's model plays her all the same, as her actor looks: ExtraFormView::missing_model.)
         online->link().set_kuzuhamon(0, granted);
         *online_card = online->character_card();
         // (A 409's reload gives a guest's own story anew: the store with it, for this
@@ -2172,6 +2175,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::HostView view(settings, dev);
         view.extra_forms = &extra_forms;
         view.test_run = options.smoke_frames != 0;
+        view.updates.wants_figure = !extra_forms.loaded();
         if (!view.test_run && draw) view.updates.enable(settings.auto_update);
         view.controller_log = controller_log ? &*controller_log : nullptr;
         view.draw = draw;
@@ -5897,6 +5901,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     view.updates.enable(settings.auto_update);
                     view.updates.at_title = !online && !net.active() && !title_online.active && !title_driver.covering() &&
                                             engine.stage_name() == "stagis10" && engine.stage_active() && !engine.loading();
+                    // (Reading the model takes a moment: at the title or behind a loading screen, never in play.)
+                    if (view.updates.wants_figure && (view.updates.at_title || engine.loading())) {
+                        if (const auto model = view.updates.take_figure(); !model.empty() && extra_forms.load(model)) {
+                            view.updates.wants_figure = false;
+                            ghosts.set_extra(extra_forms.ghost_playback(engine));
+                        }
+                    }
 #ifdef SDL_PLATFORM_ANDROID
                     // Android presents its own update consent. Never start the
                     // installer over gameplay, another menu or an online session.

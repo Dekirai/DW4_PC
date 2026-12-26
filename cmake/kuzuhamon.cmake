@@ -1,7 +1,13 @@
-# Local input only. A source build without the model still runs the base game.
+# Local input only. A build without the model inside reads the file a release
+# carries (src/game/form_file.hpp), and without that one she looks like Agumon.
+# DW4_EMBED_KUZUHAMON=OFF leaves a local model out: the programs GitHub builds
+# (docs/RELEASE.md) and the local builds that are compared with them.
+option(DW4_EMBED_KUZUHAMON "Compile a local Kuzuhamon Maid Mode model into the game" ON)
 set(DW4_KUZUHAMON_PACK "" CACHE FILEPATH "Local DW4FORM1 file to compile into the game (tools/forms/README.md)")
 set(dw4_form_file "${DW4_KUZUHAMON_PACK}")
-if(NOT dw4_form_file)
+if(NOT DW4_EMBED_KUZUHAMON)
+  set(dw4_form_file "")
+elseif(NOT dw4_form_file)
   file(GLOB dw4_form_file CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/local/kuzuhamon.dw4form")
 endif()
 
@@ -22,6 +28,6 @@ if(dw4_form_file)
   target_compile_definitions(dw4_form_data PUBLIC DW4_EMBEDDED_KUZUHAMON=1)
   message(STATUS "Kuzuhamon Maid Mode: embedded")
 else()
-  message(STATUS "Kuzuhamon Maid Mode: no local model")
+  message(STATUS "Kuzuhamon Maid Mode: no model inside (the game reads kuzuhamon.dw4form)")
 endif()
 target_link_libraries(dw4_game PRIVATE dw4_form_data)
