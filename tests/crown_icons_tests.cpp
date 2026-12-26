@@ -88,6 +88,12 @@ struct Rig {
     ~Rig() { engine.set_online({}); }
 
     Engine engine;
+    // For a member who joins later: the stage's load snapshot and the steps of
+    // the load.
+    std::uint64_t serial{};
+    std::vector<std::uint8_t> snapshot;
+    std::vector<std::array<PadSample, 4>> load_log;
+    bool loaded = true;
     CrownIcons crowns;
     bool with_crowns = true;
     std::uint16_t buttons{}; // the first player's pad
@@ -110,6 +116,15 @@ struct Rig {
         for (int slot = 0; slot < 4; ++slot) pads[std::size_t(slot)].connected = (present >> slot & 1) != 0;
         pads[0].buttons = buttons;
         engine.step(pads);
+        if (const auto* s = engine.stage_snapshot(); s && s->serial != serial) {
+            serial = s->serial;
+            snapshot = engine.snapshot_bytes(SnapshotForm::raw);
+            load_log.clear();
+            loaded = false;
+        } else if (!loaded) {
+            load_log.push_back(pads);
+            loaded = engine.load_end_frame() == engine.frame();
+        }
         // As the host: no picture in a held field.
         if (engine.held()) return;
         Vec4f clear;
@@ -326,6 +341,35 @@ void simulation_untouched(const std::filesystem::path& data, std::uint8_t presen
     std::cout << what << ": " << with.size() << " prints equal, " << hashes / 2 << " tick states among them\n";
 }
 
+// The game's own crowned generators (stag0102 has them for rarity 1 to 5).
+void generators(const std::filesystem::path& data) {
+    for (const int rarity : {1, 5}) {
+        Rig rig(data);
+        Packet which;
+        const std::string name = "GENE-a0" + std::to_string(rarity);
+        which.strings = {name};
+        rig.send("GENERATER", std::nullopt, -1, "START", std::move(which));
+        const ModelRam* ram = nullptr;
+        for (int i = 0; i < 900 && !ram; ++i) {
+            // (It waits for a player close by.)
+            for (const auto& radar : rig.engine.get<GeneraterManager>()->radar_waiting()) {
+                if (radar.name != name) continue;
+                auto& at = rig.models().player(0)->node->matrix;
+                at(3, 0) = radar.base.x;
+                at(3, 1) = radar.base.y;
+                at(3, 2) = radar.base.z;
+            }
+            rig.step();
+            for (const auto& r : rig.models().rams())
+                if (r->category == "ENEMY" && r->generated && r->record == kCrowned[rarity - 1]) ram = r.get();
+        }
+        check(ram != nullptr, "the crowned generator makes its enemy");
+        rig.steps(62);
+        check(rig.crowns.shown() >= 1, "a generator's crowned enemy has its crown");
+        std::cout << "generator of rarity " << rarity << ": " << rig.crowns.shown() << " crowns\n";
+    }
+}
+
 // Under the status window the crown is drawn when the simulation's own icon
 // would be: alone (the window switches layers off) and in a room (only this
 // machine's picture leaves them out).
@@ -355,6 +399,62 @@ void menus(const std::filesystem::path& data) {
         check(covered > 30, what + ": the status window hides the crown");
         check(drawn[0] == drawn[1], what + ": drawn in the same fields as the simulation's own icon");
     }
+}
+
+// A member who joins while the enemy stands there: its engine gets the group's
+// state, its picture has the crown a second later, and both go on in step.
+void joiner(const std::filesystem::path& data) {
+    std::vector<std::uint8_t> snapshot, state;
+    std::vector<std::array<PadSample, 4>> load_log;
+    std::vector<std::uint64_t> prints; // the group's from the state on
+    {
+        Rig group(data, 3, 3); // (gone before the joiner's engine: one online engine at a time)
+        group.make(0, kCrowned[3], 0);
+        for (int i = 0; i < 400 && state.empty(); ++i) {
+            group.step();
+            if (i >= 100 && group.engine.state_unsafe_reason().empty()) state = group.engine.save_tick_state();
+        }
+        check(!state.empty() && group.crowns_drawn() == 1, "the group sees the crown");
+        prints.push_back(group.engine.net_fingerprint());
+        for (int i = 0; i < 120; ++i) {
+            group.step();
+            prints.push_back(group.engine.net_fingerprint());
+        }
+        check(group.crowns_drawn() == 1, "and still does");
+        snapshot = group.snapshot;
+        load_log = group.load_log;
+    }
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_crown_icons_tests_cards");
+    engine.cheats().god = true;
+    engine.restore(decode_snapshot(snapshot));
+    if (!engine.held()) engine.traverse_scene();
+    engine.set_split_identity(1);
+    engine.set_replay(true);
+    for (const auto& pads : load_log) {
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+    }
+    engine.set_replay(false);
+    engine.apply_tick_state(state);
+    check(engine.net_fingerprint() == prints[0], "the joiner is at the group's step");
+    CrownIcons crowns;
+    std::vector<DrawItem> items;
+    FrameCamera camera;
+    Vec4f clear;
+    int first = 0;
+    for (int i = 1; i <= 120; ++i) {
+        std::array<PadSample, 4> pads{};
+        pads[0].connected = pads[1].connected = true;
+        engine.step(pads);
+        engine.render(items, camera, clear, nullptr);
+        crowns.add(engine, items, camera);
+        if (!first && crowns.shown() == 1) first = i;
+        check(engine.net_fingerprint() == prints[std::size_t(i)], "the joiner stays in step");
+    }
+    check(first >= 60 && first <= 62 && crowns.shown() == 1, "the joiner sees the crown: " + std::to_string(first));
+    std::cout << "a joiner sees the crown after " << first << " fields, 120 steps equal\n";
+    engine.set_online({});
 }
 
 void lives(const std::filesystem::path& data) {
@@ -455,7 +555,9 @@ int main(int argc, char** argv) {
         simulation_untouched(data, 3, 0, "online, the shared camera");
         simulation_untouched(data, 3, 3, "online, a camera per member");
         as_the_original(data);
+        generators(data);
         menus(data);
+        joiner(data);
         lives(data);
     } catch (const std::exception& error) {
         std::cerr << "crown_icons: " << error.what() << '\n';
