@@ -1170,10 +1170,11 @@ void messages() {
         for (int b = 0; b < 256; ++b)
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
         check(known == "INPUT LOG HEADING BARRIER BARRIER_CHOICE SPLIT SNAPSHOT SNAPHASH READY JOIN_AT NETFP STATE INTENT STORY PRESENCE RESUME "
-                       "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE WELCOME "
+                       "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE GESTURE "
+                       "RUN_TOTALS WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW",
+                       "STAFF_OP FOLLOW GESTURE_OF RUN_TOTALS_OF",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).
@@ -1586,6 +1587,28 @@ void other_messages() {
                                                 7, 2}));
 }
 
+// Protocol 62 (release 0.4.0): the members' gestures and their rows of a dungeon's result.
+void round_040_messages() {
+    const auto sent = [](const std::string& name, const w::GestureWire& m) { check(w::decode_gesture(golden(name, w::encode(m))) == m, name + " decodes"); };
+    sent("GESTURE", {2, 1, 0x102, 3, 1000});
+    sent("GESTURE stop", {0, 0, 0x102, 3, 1200});
+    const auto passed = [](const std::string& name, const w::GestureOf& m) { check(w::decode_gesture_of(golden(name, w::encode(m))) == m, name + " decodes"); };
+    passed("GESTURE_OF", {7, 1, 2, 1, 0x102, 3, 1000, 0});
+    passed("GESTURE_OF stop", {7, 1, 0, 0, 0x102, 3, 1200, 0});
+    passed("GESTURE_OF refused", {7, 1, w::GestureOf::refused, 1, 0x102, 3, 1000, w::GestureOf::too_fast});
+    // (The relay counts an op or a number it does not know and goes on: a bad gesture never costs the link.)
+    check(w::decode_gesture(unhex("63" "ff" "02010000" "03000000" "e8030000")).op == 0x63, "an unknown GESTURE op decodes");
+    const w::RunTotals row{0x102, 3, "dng103", 54321, w::RunTotals::from_start, 2, 123456, 87, 9999};
+    check(w::decode_run_totals(golden("RUN_TOTALS", w::encode(row))) == row, "RUN_TOTALS decodes");
+    const w::RunTotalsOf of{7, 1, row};
+    check(w::decode_run_totals_of(golden("RUN_TOTALS_OF", w::encode(of))) == of, "RUN_TOTALS_OF decodes");
+    check(w::encode(row).size() == 33, "RUN_TOTALS is 26 bytes and the dungeon");
+    check(throws([&] { auto bad = row; bad.players = 5; (void)w::encode(bad); }) && throws([&] { auto bad = row; bad.dungeon.clear(); (void)w::encode(bad); }),
+          "a row the relay refuses is not sent");
+    check(std::uint8_t(w::Type::gesture) == 0x21 && std::uint8_t(w::Type::run_totals) == 0x22 && std::uint8_t(w::Type::gesture_of) == 0xA1 &&
+              std::uint8_t(w::Type::run_totals_of) == 0xA5, "the numbers of protocol 62");
+}
+
 // What wire.json's "refused" lists: payloads neither decoder may take.
 void refused_payloads() {
     using Payload = std::vector<std::uint8_t>;
@@ -1594,6 +1617,8 @@ void refused_payloads() {
         {"CHAT_SEND", [](const Payload& p) { (void)w::decode_chat_send(p); }},
         {"CHOICE", [](const Payload& p) { (void)w::decode_choice(p); }},
         {"FOLLOW", [](const Payload& p) { (void)w::decode_follow(p); }},
+        {"GESTURE", [](const Payload& p) { (void)w::decode_gesture(p); }},
+        {"GESTURE_OF", [](const Payload& p) { (void)w::decode_gesture_of(p); }},
         {"HEADING", [](const Payload& p) { (void)w::decode_heading(p); }},
         {"INSTANCE_OP", [](const Payload& p) { (void)w::decode_instance_op(p); }},
         {"JOIN_REQ", [](const Payload& p) { (void)w::decode_join_req(p); }},
@@ -1602,6 +1627,8 @@ void refused_payloads() {
         {"PARTY_STATE", [](const Payload& p) { (void)w::decode_party_state(p); }},
         {"PLAN", [](const Payload& p) { (void)w::decode_plan(p); }},
         {"REPORT", [](const Payload& p) { (void)w::decode_report(p); }},
+        {"RUN_TOTALS", [](const Payload& p) { (void)w::decode_run_totals(p); }},
+        {"RUN_TOTALS_OF", [](const Payload& p) { (void)w::decode_run_totals_of(p); }},
         {"SNAPSHOT_ASK", [](const Payload& p) { (void)w::decode_snapshot_ask(p); }},
         {"STAFF_DONE", [](const Payload& p) { (void)w::decode_staff_done(p); }},
         {"STAFF_OP", [](const Payload& p) { (void)w::decode_staff_op(p); }},
@@ -1644,6 +1671,9 @@ void contract_tables() {
         {"chatTextBytes", w::kChatMaxTextBytes},
         {"chunkBytes", w::kStateChunk},
         {"frameBytes", w::kMaxFrame},
+        {"gestureBurst", w::kGestureBurst},
+        {"gestureFirstExtra", w::kGestureFirstExtra},
+        {"gestureMaxAhead", w::kGestureMaxAhead},
         {"goExpiryTicks", dw4::engine::kGoExpiryTicks},
         {"inputPads", w::kMaxInputPads},
         {"logPads", w::kMaxLogPads},
@@ -1654,6 +1684,8 @@ void contract_tables() {
         {"presenceVersion", w::kPresenceVersion},
         {"presenceWeaponChars", w::kMaxWeapon},
         {"readyCheckTicks", w::kReadyCheckTicks},
+        {"runDungeonChars", w::kRunDungeonChars},
+        {"runTotalsSeconds", w::kRunTotalsSeconds},
         {"staffEventBytes", w::kStaffEventBytes},
         {"guestLevelBytes", w::kGuestLevelBytes},
         {"stageNameChars", w::kMaxStage},
@@ -1701,6 +1733,7 @@ int main(int argc, char** argv) {
         messages();
         form_permissions();
         other_messages();
+        round_040_messages();
         refused_payloads();
         contract_tables();
         contract.finish();

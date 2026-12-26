@@ -609,7 +609,8 @@ std::string wire_name(const std::string& name, std::size_t limit) {
 void Session::send_presence(double now) {
     // PRESENCE2 to a hub that takes it: ten a second while the figure moves,
     // turns or changes its motion (the others' ghost figures walk smoothly),
-    // five while nothing changes; PRESENCE five a second to an older hub.
+    // five while nothing changes; PRESENCE five a second to an older hub. In
+    // a hub stage a gesture goes as a made-up clip name (gesture_name.hpp).
     const double since = now - presence_at_;
     if (since < (presence_v2_ ? config_.presence_moving_interval : config_.presence_interval)) return;
     if (departing_ && (engine_.load_serial() != departing_serial_ || now - departing_at_ > kDepartingLimit)) departing_ = false;
@@ -657,6 +658,17 @@ void Session::send_presence(double now) {
     p.clip = wire_name(facts.clip, w::kMaxClip);
     p.flags = std::uint8_t((facts.clip_loops ? w::Presence::loop : 0) | (facts.busy ? w::Presence::busy : 0) |
                            (away_ ? w::Presence::away : 0));
+    note_gesture(facts.gesture, now); // (one that changed without a step)
+    if (gesture_shown_.id != 0 && is_hub_stage(engine_.stage())) {
+        auto name = gesture_name({gesture_shown_.id, gesture_shown_.up, gesture_at_ms_});
+        if (!name.empty()) {
+            // A game that does not know the name draws the idle in its place:
+            // without the loop flag that idle would freeze, for every figure
+            // of the form (the flag belongs to the form's clip there).
+            p.clip = std::move(name);
+            p.flags |= w::Presence::loop;
+        }
+    }
     p.warp = warp_;
     p.weapon = wire_name(facts.weapon, w::kMaxWeapon);
     // (The clock is compared below without it.)
@@ -707,17 +719,31 @@ void Session::transmit(w::Presence p, double now) {
     if (p.version == 0) {
         send(w::Type::presence, w::encode(p, false));
     } else {
-        // PRESENCE2's clock: the step whose place this is (track_figure),
-        // the poll time after a pause without steps; always later than the
-        // last one sent (the receivers start over at a clock that goes back).
-        const double clock = now - step_at_ <= kStepStale ? step_at_ : now;
-        p.sent_ms = std::uint32_t(std::llround(clock * 1000.0));
+        // PRESENCE2's clock; always later than the last one sent (the
+        // receivers start over at a clock that goes back).
+        p.sent_ms = presence_clock(now);
         if (presence_sent_ && presence_sent_->version != 0 && std::int32_t(p.sent_ms - presence_sent_->sent_ms) <= 0)
             p.sent_ms = presence_sent_->sent_ms + 1;
         send(w::Type::presence2, w::encode_presence2(p, false));
         if (connected()) away_told_ = (p.flags & w::Presence::away) != 0; // (playing on alone without a link: not told)
     }
     presence_sent_ = std::move(p);
+}
+
+std::uint32_t Session::presence_clock(double now) const {
+    // The step whose place a packet carries (track_figure), the poll time
+    // after a pause without steps.
+    const double clock = now - step_at_ <= kStepStale ? step_at_ : now;
+    return std::uint32_t(std::llround(clock * 1000.0));
+}
+
+void Session::note_gesture(const GestureShown& shown, double now) {
+    // Once for each start and each get-up: the name must stay the same for the
+    // whole gesture, or the others' figures would start it over at every
+    // packet.
+    if (shown == gesture_shown_) return;
+    gesture_shown_ = shown;
+    if (shown.id != 0) gesture_at_ms_ = presence_clock(now);
 }
 
 void Session::track_figure(double now) {
@@ -734,6 +760,7 @@ void Session::track_figure(double now) {
         figure_known_ = false;
     }
     const auto facts = engine_.presence(slot_);
+    note_gesture(facts.gesture, now); // (here, so the start is this step's time, not the next packet's)
     if (!facts.in_stage || facts.figure_hidden) {
         figure_known_ = false;
         return;
@@ -752,7 +779,7 @@ bool Session::informational(w::Type type) noexcept {
     return type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
            type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state ||
-           type == w::Type::follow;
+           type == w::Type::follow || type == w::Type::gesture_of || type == w::Type::run_totals_of;
 }
 
 void Session::handle(const w::Frame& frame, double now) {
@@ -1048,6 +1075,8 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::party_state: on_party_state(w::decode_party_state(p), now); break;
     // Protocol 58: party follow and the knock at a START window (an undecodable one is skipped as well).
     case w::Type::follow: on_follow(w::decode_follow(p), now); break;
+    // Protocol 62: the members' gestures (drawing only). RUN_TOTALS_OF is for a later game's result panel.
+    case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;
     default: break;                  // unknown frames from a newer server are skipped
     }
 }
@@ -1084,6 +1113,17 @@ bool Session::check_kuzuhamon_grant(bool granted) {
 }
 
 void Session::on_welcome(const w::Welcome& m, double now) {
+    // (0.4.0: before anything of this WELCOME counts. The box is part of the own story's key, so with another one the own
+    // story and the stage would go to another character's.)
+    if (m.box && m.box != config_.box) {
+        log("WELCOME: box %u, but this session entered box %u: closed", unsigned(m.box), unsigned(config_.box));
+        if (transport_) transport_->close();
+        transport_.reset();
+        mode_ = Mode::closed;
+        wrong_box_ = true;
+        close_reason_ = "The server opened box " + std::to_string(m.box) + " instead of box " + std::to_string(config_.box) + ". Press Play again.";
+        return;
+    }
     const bool granted = (m.flags & w::Welcome::kuzuhamon) != 0;
     if (!check_kuzuhamon_grant(granted)) return;
     if (!hello_seen_) welcome_at_ = now;
@@ -1112,7 +1152,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
 #endif
     presence_sent_.reset();
     const auto old_own = own_key_;
-    own_box_ = m.box ? m.box : config_.box;
+    own_box_ = config_.box;
     own_key_ = std::make_pair(member_id_, own_box_);
     if (!config_.own_name.empty()) names_[member_id_] = config_.own_name;
     if (resume_after_lost_) {
@@ -1154,8 +1194,10 @@ void Session::on_welcome(const w::Welcome& m, double now) {
             state_flags_ = 0xFF;
             last_tick_at_ = now;
             flush_log(now, true);
+            gestures_after_resume();
             return;
         }
+        clear_gestures(); // (another stage group's, or nobody's)
         const Unresumed u{m.inst, m.visit, m.slot, lost_instance, restarted || (unresumed_ && unresumed_->restarted)};
         if (resyncing_ && mode_ == Mode::lost && mode_before_lost_ == Mode::catching_up) {
             // A resync's replay runs: the engine stands somewhere before the
@@ -1342,6 +1384,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
     log("barrier: decision %u to stage %s (instance %u visit %u, slot %u, %s, input delay %u, notice %u)", unsigned(ok.decision), ok.stage.c_str(),
         ok.new_inst, ok.new_visit, unsigned(ok.own_slot), ok.mode == w::Mode::sealed ? "sealed" : ok.mode == w::Mode::solo ? "solo-led" : "hub",
         unsigned(ok.delay), unsigned(ok.notice));
+    clear_gestures(); // (here and not in begin_visit: the new visit's may come before the load ends)
     inst_ = ok.new_inst;
     visit_ = ok.new_visit;
     slot_ = ok.own_slot;
@@ -1859,6 +1902,7 @@ bool Session::apply_events(bool replaying) {
             }
             engine_.set_equip_any(slot, e.equip_any);
             present_ = std::uint8_t(present_ | (1u << slot));
+            drop_gestures(slot, tick_);
             // (Its member: name_slots after this pass, by INSTANCE_INFO's row slot.)
             trace("join applied inst=%u visit=%u tick=%u slot=%d present=%x spawn=%u stamped=%u anchor=%d%s", inst_, visit_, tick_, slot,
                   unsigned(present_), unsigned(e.spawn), it->tick, anchor, replaying ? " (replay)" : "");
@@ -1884,6 +1928,7 @@ bool Session::apply_events(bool replaying) {
             engine_.remove_player(slot);
             present_ = std::uint8_t(present_ & ~(1u << slot));
             slot_members_[std::size_t(slot)] = kNoMember;
+            drop_gestures(slot, tick_ + kGestureLead); // (the last one may have been announced)
             break;
         case w::EventKind::intent: engine_.intent(slot, w::IntentKind(e.intent_kind), e.argument); break;
         case w::EventKind::home: {
@@ -2258,7 +2303,10 @@ void Session::step_done(double now) {
         trace("split inst=%u visit=%u tick=%u child=%x local=%d present=%x", inst_, visit_, executed, unsigned(split->leavers),
               split->local_leaves ? 1 : 0, unsigned(present_));
         for (int s = 0; s < 4; ++s)
-            if (!(present_ & (1u << s))) slot_members_[std::size_t(s)] = kNoMember;
+            if (!(present_ & (1u << s))) {
+                slot_members_[std::size_t(s)] = kNoMember;
+                drop_gestures(s, tick_ + kGestureLead);
+            }
         for (auto& e : events_)
             if (e.event.kind == w::EventKind::home) e.event.mask &= side;
         std::erase_if(events_, [&](const PendingEvent& e) {
@@ -2695,6 +2743,7 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
         slot_members_ = {member_id_, kNoMember, kNoMember, kNoMember};
         mode_of_instance_ = w::Mode::solo;
         engine_replaced_ = true;
+        gestures_new_engine();
         engine_.start_online(slot_, present_);
         engine_.set_split_identity(slot_);
         engine_.set_replay(false);
@@ -2957,6 +3006,7 @@ void Session::on_state(w::StateData state, double now) {
         notice("The group's state could not be loaded; you play this stage on your own.");
         if (!fallback_.empty() && engine_.restore(fallback_, nullptr, std::uint8_t(own_kuzuhamon_))) {
             engine_replaced_ = true;
+            clear_gestures();
             engine_.start_online(0, 1);
             slot_ = 0;
             present_ = 1;
@@ -2971,6 +3021,7 @@ void Session::on_state(w::StateData state, double now) {
         return;
     }
     engine_replaced_ = true;
+    gestures_new_engine();
     engine_.set_view_slot(slot_);
     trace("state purpose=%u inst=%u visit=%u slot=%u ticks=%zu forks=%zu", unsigned(state.purpose), state.inst, state.visit, unsigned(state.slot),
           state.ticks.size(), state.forks.size());
@@ -3199,6 +3250,7 @@ void Session::go_alone() {
     previous_inst_.reset();
     if (mode_ == Mode::sealed) take_pads_back();
     else own_pads_.start(tick_);
+    clear_gestures();
     resyncing_ = false;
     mode_ = Mode::solo;
     mode_of_instance_ = wire::Mode::solo;
@@ -3654,6 +3706,7 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     staff_results(true); // (before the engine is replaced: a fresh one has none)
     if (!engine_.restore(state.snapshot, nullptr, state.kuzuhamon)) return bad(w::CheckpointBadReason::decode, "snapshot");
     engine_replaced_ = true;
+    gestures_new_engine();
     ready_sent_ = false;
     // The visit's counter line from its load, as the classic path opens it (a
     // joiner's growth includes the instance's: one line, taken once, round 59b
@@ -3706,7 +3759,10 @@ bool Session::rebuild_from_checkpoint(w::StateData& state, double now) {
     // first joiner's slot missing and waited for three members for good).
     present_ = engine_.present_mask();
     for (int s = 0; s < 4; ++s)
-        if (s != slot_ && !(present_ & (1u << s))) slot_members_[std::size_t(s)] = kNoMember;
+        if (s != slot_ && !(present_ & (1u << s))) {
+            slot_members_[std::size_t(s)] = kNoMember;
+            drop_gestures(s, state.checkpoint_tick + kGestureLead);
+        }
     // At T: the ticks from T follow as a catch-up (a few, 6.13.5).
     from_checkpoint_ = true;
     load_end_ = k;

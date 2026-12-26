@@ -44,6 +44,10 @@ const char* type_name(Type type) noexcept {
     case Type::party_op: return "PARTY_OP";
     case Type::party_state: return "PARTY_STATE";
     case Type::follow: return "FOLLOW";
+    case Type::gesture: return "GESTURE";
+    case Type::gesture_of: return "GESTURE_OF";
+    case Type::run_totals: return "RUN_TOTALS";
+    case Type::run_totals_of: return "RUN_TOTALS_OF";
     case Type::plan: return "PLAN";
     case Type::choice: return "CHOICE";
     case Type::options: return "OPTIONS";
@@ -1945,6 +1949,115 @@ Follow decode_follow(std::span<const std::uint8_t> b) {
     m.name = r.str8(kChatNameBytes);
     m.stage = r.str8(kPartyStageChars);
     r.end();
+    return m;
+}
+
+// Protocol 62, release 0.4.0.
+std::vector<std::uint8_t> encode(const GestureWire& m) {
+    Writer w;
+    w.u8(m.op);
+    w.u8(m.gesture);
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.u32(m.tick);
+    return std::move(w.out);
+}
+GestureWire decode_gesture(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    GestureWire m;
+    m.op = r.u8();
+    m.gesture = r.u8();
+    m.inst = r.u32();
+    m.visit = r.u32();
+    m.tick = r.u32();
+    r.end();
+    return m;
+}
+std::vector<std::uint8_t> encode(const GestureOf& m) {
+    Writer w;
+    w.u32(m.member);
+    w.u8(m.slot);
+    w.u8(m.op);
+    w.u8(m.gesture);
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.u32(m.tick);
+    w.u8(m.reason);
+    return std::move(w.out);
+}
+GestureOf decode_gesture_of(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    GestureOf m;
+    m.member = r.u32();
+    m.slot = r.u8();
+    m.op = r.u8();
+    m.gesture = r.u8();
+    m.inst = r.u32();
+    m.visit = r.u32();
+    m.tick = r.u32();
+    m.reason = r.u8();
+    r.end();
+    if (m.slot > 3) throw WireError("GESTURE_OF slot above 3");
+    if (m.op > GestureOf::refused) throw WireError("GESTURE_OF op above 3");
+    if (m.reason > GestureOf::not_available) throw WireError("GESTURE_OF reason above 2");
+    return m;
+}
+namespace {
+void check_run_totals(const RunTotals& m) {
+    if (m.dungeon.empty() || m.dungeon.size() > kRunDungeonChars) throw WireError("RUN_TOTALS dungeon");
+    if (m.players < 1 || m.players > 4) throw WireError("RUN_TOTALS players");
+}
+void write_run_totals(Writer& w, const RunTotals& m) {
+    check_run_totals(m);
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.str8(m.dungeon);
+    w.u32(m.ticks);
+    w.u8(m.flags);
+    w.u8(m.players);
+    w.u32(m.damage);
+    w.u32(m.defeated);
+    w.u32(m.best_hit);
+}
+RunTotals read_run_totals(Reader& r) {
+    RunTotals m;
+    m.inst = r.u32();
+    m.visit = r.u32();
+    m.dungeon = r.str8(kRunDungeonChars);
+    m.ticks = r.u32();
+    m.flags = r.u8();
+    m.players = r.u8();
+    m.damage = r.u32();
+    m.defeated = r.u32();
+    m.best_hit = r.u32();
+    r.end();
+    check_run_totals(m);
+    return m;
+}
+} // namespace
+std::vector<std::uint8_t> encode(const RunTotals& m) {
+    Writer w;
+    write_run_totals(w, m);
+    return std::move(w.out);
+}
+RunTotals decode_run_totals(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    return read_run_totals(r);
+}
+std::vector<std::uint8_t> encode(const RunTotalsOf& m) {
+    Writer w;
+    w.u32(m.member);
+    w.u8(m.slot);
+    write_run_totals(w, m.row);
+    return std::move(w.out);
+}
+RunTotalsOf decode_run_totals_of(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    RunTotalsOf m;
+    m.member = r.u32();
+    m.slot = r.u8();
+    m.row = read_run_totals(r);
+    if (m.slot > 3) throw WireError("RUN_TOTALS_OF slot above 3");
     return m;
 }
 

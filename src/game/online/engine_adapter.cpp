@@ -281,6 +281,8 @@ PresenceFacts GameEngineLink::presence(int slot) const {
         }
     }
     f.weapon = player.weapons[0];
+    // (In a hub stage the session sends its name instead of the clip.)
+    if (hooks_.gesture) f.gesture = hooks_.gesture();
     return f;
 }
 

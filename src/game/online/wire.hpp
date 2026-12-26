@@ -136,6 +136,10 @@ enum class Type : std::uint8_t {
     // protocol 55 (release 0.2.6, SEAMLESS.md 6.3 "Round 026")
     chat_send = 0x1F,   // a chat line or command typed in the game (never sealed)
     staff_done = 0x20,  // the client's report of a staff operation it applied
+    // protocol 62 (release 0.4.0): presentation only, never sealed
+    gesture = 0x21,     // the own Digimon starts or stops a gesture
+    run_totals = 0x22,  // the own row of a finished dungeon's result
+    // (0x23 and 0x24 are kept for the timed runs of release 0.5.0.)
     // server -> client (0x80-0xBF)
     welcome = 0x80,
     sealed = 0x81,
@@ -178,6 +182,10 @@ enum class Type : std::uint8_t {
     // protocol 58 clients only (presentation and the own departure, never
     // sealed)
     follow = 0xA0,
+    // protocol 62 (release 0.4.0), to protocol 62 clients only
+    gesture_of = 0xA1,    // a member's gesture, or the relay's refusal of the own one
+    run_totals_of = 0xA5, // a member's row of the result
+    // (0xA2 is free. 0xA3 and 0xA4, the looks, and 0xA6, the timed runs, are kept for release 0.5.0.)
 };
 const char* type_name(Type type) noexcept;
 
@@ -1004,6 +1012,53 @@ struct Follow {
     bool operator==(const Follow&) const = default;
 };
 
+// ---- Protocol 62 (release 0.4.0): gestures (docs/SEAMLESS.md 6.3). Drawing only: never
+// sealed, never in a snapshot or a state hash.
+// GESTURE (client, 14 bytes): u8 op (GestureOp: 0 stop, 1 ends by itself, 2 stays) | u8 gesture (its number, 0 with stop)
+// | u32 inst | u32 visit | u32 tick (the step it starts or stops at).
+// GESTURE_OF (server, 20 bytes): u32 member | u8 slot | u8 op (as GESTURE; 3: refused, to the sender alone) | u8 gesture |
+// u32 inst | u32 visit | u32 tick | u8 reason (0; with op 3: 1 too fast, 2 not available).
+// Numbers 1 to 127 are everybody's (gesture_table.hpp says which of them only a lobby has), 128 and above are extras no member hears of.
+struct GestureWire {
+    std::uint8_t op{}, gesture{};
+    std::uint32_t inst{}, visit{}, tick{};
+    bool operator==(const GestureWire&) const = default;
+};
+struct GestureOf {
+    std::uint32_t member{};
+    std::uint8_t slot{}, op{}, gesture{};
+    std::uint32_t inst{}, visit{}, tick{};
+    std::uint8_t reason{};
+    static constexpr std::uint8_t refused = 3;                      // op
+    static constexpr std::uint8_t too_fast = 1, not_available = 2;  // reason
+    bool operator==(const GestureOf&) const = default;
+};
+inline constexpr std::uint32_t kGestureFirstExtra = 128; // the first number the relay passes to nobody
+inline constexpr std::uint32_t kGestureMaxAhead = 120;   // a start or stop lies at most this many steps after the relay's newest sealed tick
+inline constexpr std::uint32_t kGestureBurst = 4;        // the relay takes this many at once, then one every 2.5 s
+
+// ---- Protocol 62: the result of a dungeon. RUN_TOTALS (client): u32 inst | u32 visit | str dungeon (1-16) | u32 ticks (the
+// run's steps) | u8 flags (1: counted from its start) | u8 players (1-4) | u32 damage | u32 defeated | u32 best hit: what the
+// own Digimon did. RUN_TOTALS_OF (server): u32 member | u8 slot | the same row, to the others of the stage group. Shown in
+// the result panel only.
+struct RunTotals {
+    std::uint32_t inst{}, visit{};
+    std::string dungeon;
+    std::uint32_t ticks{};
+    std::uint8_t flags{}, players{1};
+    std::uint32_t damage{}, defeated{}, best_hit{};
+    static constexpr std::uint8_t from_start = 1;
+    bool operator==(const RunTotals&) const = default;
+};
+struct RunTotalsOf {
+    std::uint32_t member{};
+    std::uint8_t slot{};
+    RunTotals row;
+    bool operator==(const RunTotalsOf&) const = default;
+};
+inline constexpr std::size_t kRunDungeonChars = 16;
+inline constexpr std::uint32_t kRunTotalsSeconds = 10; // the relay passes on one row per member in this time
+
 // A UTF-8 text's code points; nullopt for an invalid sequence (an overlong
 // form, a surrogate, above U+10FFFF, a cut sequence), as .NET's strict decoder.
 std::optional<std::u32string> decode_utf8(std::string_view text);
@@ -1089,6 +1144,10 @@ std::vector<std::uint8_t> encode(const PartyOp&);
 std::vector<std::uint8_t> encode(const PartyState&);
 std::vector<std::uint8_t> encode(const Follow&);
 std::vector<std::uint8_t> encode(const Offer&);
+std::vector<std::uint8_t> encode(const GestureWire&);
+std::vector<std::uint8_t> encode(const GestureOf&);
+std::vector<std::uint8_t> encode(const RunTotals&); // throws on a row the other side refuses (dungeon, players)
+std::vector<std::uint8_t> encode(const RunTotalsOf&);
 std::vector<std::uint8_t> encode(const Ping&);
 std::vector<std::uint8_t> encode(const NetStat&);
 std::vector<std::uint8_t> encode(const Close&);
@@ -1146,6 +1205,10 @@ PartyOp decode_party_op(std::span<const std::uint8_t>);
 PartyState decode_party_state(std::span<const std::uint8_t>);
 Follow decode_follow(std::span<const std::uint8_t>);
 Offer decode_offer(std::span<const std::uint8_t>);
+GestureWire decode_gesture(std::span<const std::uint8_t>); // the length alone: op and number are the receiver's to check
+GestureOf decode_gesture_of(std::span<const std::uint8_t>); // throws on an op above 3, a slot above 3 and a reason above 2
+RunTotals decode_run_totals(std::span<const std::uint8_t>);
+RunTotalsOf decode_run_totals_of(std::span<const std::uint8_t>);
 Ping decode_ping(std::span<const std::uint8_t>);
 NetStat decode_netstat(std::span<const std::uint8_t>);
 Close decode_close(std::span<const std::uint8_t>);

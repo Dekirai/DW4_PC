@@ -12,6 +12,7 @@
 #include "dw4/engine/online_departure.hpp"
 #include "dw4/engine/online_story.hpp"
 #include "dw4/pad.hpp"
+#include "gesture_table.hpp"
 #include "wire.hpp"
 
 #include <array>
@@ -57,6 +58,9 @@ struct PresenceFacts {
     std::string clip;
     bool clip_loops = true;
     std::string weapon;
+    // The gesture the own figure shows (EngineHooks::gesture; id 0: none). The
+    // session puts its name with the start on its step clock in `clip`'s place.
+    GestureShown gesture;
 };
 
 // The level sync as one slot plays it now (GameSystem::Stats): the session's

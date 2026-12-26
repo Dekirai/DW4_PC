@@ -43,6 +43,8 @@ struct EngineHooks {
     // is busy: its figure stays, its tag hides). Unset: `hidden`, not busy.
     std::function<bool()> figure_hidden;
     std::function<bool()> busy;
+    // Presentation: the gesture the own figure shows (Gestures::shown). Unset: none.
+    std::function<GestureShown()> gesture;
 };
 
 // The area (1 to 4) a stage of the fields and dungeons belongs to; 0 for

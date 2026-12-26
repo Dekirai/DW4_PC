@@ -25,11 +25,17 @@
 // member whose packets stop for kStale, or that is hidden (loading, a scene,
 // a menu: an empty stage) or defeated (hp 0), has no sample. Presentation
 // only: it never touches the engine.
+//
+// A PRESENCE2 whose clip is a gesture name (gesture_name.hpp) gives a gesture
+// instead of a clip: its age is the drawn time on the sender's clock minus the
+// start in the name, so everybody sees the same moment of it, a latecomer too.
+#include "gesture_name.hpp"
 #include "wire.hpp"
 
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +57,13 @@ struct RemoteSample {
     bool loop = true, busy = false, away = false;
     float speed{};
     std::uint32_t segment{};
+    // A gesture (PRESENCE2's clip was a gesture name, gesture_name.hpp; `clip`
+    // is empty then): its id, how many frames it is old at the sample time,
+    // since how many it gets up (-1: it does not; `gesture_frame` is then the
+    // age it had at the last packet that named its start, 0 when none did).
+    int gesture{};
+    double gesture_frame{};
+    double gesture_up = -1;
 };
 
 class PresenceTracks {
@@ -78,6 +91,10 @@ private:
         double sent{};    // the sender's clock, unwrapped (PRESENCE: the arrival)
         std::uint32_t segment{};
         wire::Presence presence;
+        // The clip as a gesture name (none: a real clip, an unknown gesture, a
+        // PRESENCE); of a get-up, the gesture's age in frames when it began.
+        std::optional<GestureName> gesture;
+        double gesture_age{};
     };
     struct Track {
         std::string name;
@@ -92,6 +109,9 @@ private:
     };
     // The offset drawn at `now` (continuous in `now`).
     static double offset_at(const Track& track, double now);
+    // Reads the new packet's clip as a gesture name (`track` holds the packets
+    // before it); a made-up name never stays in `clip`.
+    static void read_gesture(const Track& track, Point& point);
     std::map<std::uint32_t, Track> tracks_;
 };
 

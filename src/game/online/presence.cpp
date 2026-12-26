@@ -1,5 +1,7 @@
 #include "presence.hpp"
 
+#include "gesture_table.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -74,8 +76,31 @@ void PresenceTracks::add(const wire::Presence& presence, const std::string& name
     }
     point.segment = track.segment;
     point.presence = presence;
+    read_gesture(track, point);
     track.points.push_back(std::move(point));
     while (track.points.size() > kPoints) track.points.pop_front();
+}
+
+void PresenceTracks::read_gesture(const Track& track, Point& point) {
+    const auto name = parse_gesture_name(point.presence.clip);
+    if (!name) return;
+    // No form has such a clip: the figure shows its idle, which must go on
+    // looping, below the gesture and where the gesture is none this game
+    // knows (a later version's, an extra).
+    point.presence.clip.clear();
+    point.presence.flags |= wire::Presence::loop;
+    const auto* row = find_gesture(name->id);
+    if (!track.v2 || !row || row->extra()) return;
+    point.gesture = name;
+    if (!name->up) return;
+    // A get-up fades in from the picture the gesture had when it was stopped:
+    // its age then, from the newest packet that names the start.
+    for (auto before = track.points.rbegin(); before != track.points.rend(); ++before) {
+        if (!before->gesture || before->gesture->id != name->id) continue;
+        if (!before->gesture->up) point.gesture_age = gesture_name_frames(*before->gesture, name->at_ms);
+        else if (*before->gesture == *name) point.gesture_age = before->gesture_age; // (the same get-up's packet before)
+        break;
+    }
 }
 
 double PresenceTracks::offset_at(const Track& track, double now) {
@@ -135,14 +160,24 @@ std::vector<RemoteSample> PresenceTracks::sample(double now) const {
         s.max_mp = last.presence.max_mp;
         s.v2 = track.v2;
         // The motion of the packet the drawn time has reached; the rest is the newest.
-        const auto& motion = t >= 1.0 ? b->presence : a->presence;
+        const Point& reached = t >= 1.0 ? *b : *a;
+        const auto& motion = reached.presence;
         s.clip = motion.clip;
         s.loop = (motion.flags & wire::Presence::loop) != 0;
+        if (reached.gesture) {
+            // The drawn time as the sender's 32-bit milliseconds: from the
+            // packet's own (`sent` is unwrapped, the name's time is not).
+            const auto past = std::int64_t(std::llround((at - reached.sent) * 1000.0));
+            const double frames = gesture_name_frames(*reached.gesture, motion.sent_ms + std::uint32_t(past));
+            s.gesture = reached.gesture->id;
+            s.gesture_frame = reached.gesture->up ? reached.gesture_age : frames;
+            if (reached.gesture->up) s.gesture_up = frames;
+        }
         s.busy = (last.presence.flags & wire::Presence::busy) != 0;
         s.away = (last.presence.flags & wire::Presence::away) != 0;
         s.weapon = last.presence.weapon;
         s.speed = a != b && b->sent > a->sent ? distance(a->presence, b->presence) / float(b->sent - a->sent) : 0.0f;
-        s.segment = (t >= 1.0 ? b : a)->segment;
+        s.segment = reached.segment;
         out.push_back(std::move(s));
     }
     return out;

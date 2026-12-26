@@ -9,6 +9,7 @@
 // guest's Card A (as Card B) are copied to every machine at the start and
 // written back to their owners when the session ends.
 #include "dw4/pad.hpp"
+#include "gesture_table.hpp"
 
 #include <array>
 #include <cstdint>
@@ -69,6 +70,8 @@ public:
     bool active() const { return role_ != Role::offline && started_; }
     int local_slot() const { return slot_; }
     bool slot_joined(int slot) const;
+    // Another machine still plays along.
+    bool others_here() const;
 
     // Input for a step (engine frame numbers, 1 = the first step).
     void submit_local(std::uint64_t frame, const PadSample& sample);
@@ -80,6 +83,12 @@ public:
     std::optional<std::uint8_t> playing_after_leave(std::uint64_t frame) const;
     // Network I/O; call every loop and while waiting.
     void poll();
+    // The own player's gesture at a step (counted as the input's frames), for
+    // the others' pictures; and what the others told since the last call. The
+    // host passes a guest's on. Drawing only: no step waits for one, and none
+    // is in a fingerprint.
+    void send_gesture(GestureOp op, int id, std::uint64_t frame);
+    std::vector<GestureMessage> take_gestures();
     // State checks every few steps; a mismatch is reported once.
     void report_fingerprint(std::uint64_t frame, std::uint64_t value);
     std::optional<std::uint64_t> desync() const { return desync_; }
@@ -106,6 +115,7 @@ private:
     std::array<bool, 4> joined_{};
     std::array<std::uint64_t, 4> left_from_{}; // frame from which a slot is gone (0 none)
     std::map<std::uint64_t, std::array<std::optional<PadSample>, 4>> inputs_;
+    std::vector<GestureMessage> gestures_; // the others', not taken yet
     std::map<std::uint64_t, std::uint64_t> fingerprints_; // host: own values
     std::map<std::uint64_t, std::uint64_t> pending_fingerprints_;
     std::optional<std::uint64_t> desync_;

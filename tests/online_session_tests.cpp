@@ -871,6 +871,108 @@ void away_without_figure() {
     check(older.hub.presence_frames == after && after <= frames + 3 && older.hub.presence2_frames == 0, "PRESENCE: nothing more once hidden");
 }
 
+// A gesture in the lobby (docs/SEAMLESS.md 12.1): PRESENCE2 names it in the
+// clip's place, the same name in every packet of it; only in a hub stage and
+// only to a hub that takes PRESENCE2.
+void presence2_gestures() {
+    World world;
+    world.hub.presence_v2 = true;
+    auto& a = world.add("kim", 1);
+    auto& b = world.add("lee", 2);
+    b.engine.figure_x = 30.0f;
+    b.engine.figure_clip_loops = false; // (a one-shot clip: its flag must not reach the made-up name)
+    // B's packets from here on: the clips, each once while it stays the same.
+    std::size_t from = 0;
+    int packets = 0;
+    std::string stage; // (of the last one)
+    bool away = false; // (of the last one)
+    const auto clips = [&] {
+        std::vector<std::string> out;
+        packets = 0;
+        for (std::size_t k = from; k < world.hub.presence2_seen.size(); ++k) {
+            const auto& p = world.hub.presence2_seen[k];
+            if (p.member != 2 || p.stage.empty()) continue;
+            ++packets;
+            stage = p.stage;
+            away = (p.flags & w::Presence::away) != 0;
+            const bool named = parse_gesture_name(p.clip).has_value();
+            check(((p.flags & w::Presence::loop) != 0) == named, "the loop flag: set for a gesture's name, the clip's own else");
+            if (out.empty() || out.back() != p.clip) out.push_back(p.clip);
+        }
+        return out;
+    };
+    const auto show = [&](const dw4::game::GestureShown& gesture, double seconds) {
+        from = world.hub.presence2_seen.size();
+        b.engine.figure_gesture = gesture;
+        world.run(seconds);
+        return clips();
+    };
+    world.run(2);
+    check(clips() == std::vector<std::string>{"waitD"}, "no gesture: the clip");
+
+    // A start: named once, at its step's time, and kept.
+    const double begun = world.now;
+    auto seen = show({3, false, 1}, 3);
+    check(seen.size() == 1 || (seen.size() == 2 && seen[0] == "waitD"), "one name for the whole gesture (" + std::to_string(seen.size()) + ")");
+    const auto start = parse_gesture_name(seen.back());
+    check(start && start->id == 3 && !start->up, "the gesture's name: " + seen.back());
+    const double late = double(start->at_ms) - begun * 1000.0;
+    check(late > -60 && late < 30, "its time is the step's (" + std::to_string(late) + " ms)");
+    check(packets >= 12 && packets <= 18, "five a second as for one that stands (" + std::to_string(packets) + " in 3 s)");
+    auto tags = a.session->remote_tags(world.now);
+    check(tags.size() == 1 && tags[0].gesture == 3 && tags[0].gesture_up < 0 && tags[0].clip.empty() && tags[0].loop, "A sees B's gesture");
+    // (Drawn 0.16 s behind, and the way over the hub.)
+    check(tags[0].gesture_frame > 155 && tags[0].gesture_frame < 180, "as old as it is (" + std::to_string(tags[0].gesture_frame) + " frames)");
+
+    // The same gesture again, its get-up, its end: a name each, the end the clip again.
+    seen = show({3, false, 2}, 1);
+    const auto again = parse_gesture_name(seen.back());
+    check(again && again->id == 3 && !again->up && again->at_ms != start->at_ms && seen.size() <= 2, "a second start has its own time");
+    seen = show({3, true, 2}, 1);
+    const auto up = parse_gesture_name(seen.back());
+    check(up && up->id == 3 && up->up && std::int32_t(up->at_ms - again->at_ms) > 900 && seen.size() <= 2, "it gets up: named with that time");
+    tags = a.session->remote_tags(world.now);
+    check(tags.size() == 1 && tags[0].gesture == 3 && tags[0].gesture_up > 40 && std::abs(tags[0].gesture_frame - 60) < 5,
+          "A sees since when, and how old it was");
+    seen = show({}, 1);
+    check(seen.back() == "waitD" && seen.size() <= 2, "over: the clip again");
+    tags = a.session->remote_tags(world.now);
+    check(tags.size() == 1 && tags[0].gesture == 0 && tags[0].clip == "waitD", "A sees B stand");
+
+    // The AFK mark and a gesture share the packet: neither takes the other away, and the mark is no new start.
+    seen = show({9, false, 3}, 1);
+    const auto resting = seen.back();
+    b.session->set_away(true);
+    seen = show({9, false, 3}, 1);
+    check(seen == std::vector<std::string>{resting} && away, "away in a gesture: the same name, with the mark");
+    tags = a.session->remote_tags(world.now);
+    check(tags.size() == 1 && tags[0].gesture == 9 && tags[0].away, "A sees both");
+    b.session->set_away(false);
+    seen = show({9, false, 3}, 1);
+    tags = a.session->remote_tags(world.now);
+    check(seen == std::vector<std::string>{resting} && !away && tags.size() == 1 && tags[0].gesture == 9 && !tags[0].away, "back: the gesture goes on");
+    seen = show({}, 1);
+    check(seen.back() == "waitD", "and ends");
+
+    // Outside a hub stage the members of the instance hear of it another way: the clip goes out.
+    bool exit = true;
+    b.input = [&exit](const fake::Client& c) -> std::uint32_t { return exit && c.engine.frame_ >= 20 ? fake::kExitButton : 0u; };
+    check(world.run_until(20, [&] { return b.engine.stage() == "stag0101" && b.session->mode() == Mode::solo; }), "B plays a field alone");
+    exit = false;
+    world.run(1);
+    seen = show({2, false, 3}, 1);
+    check(seen == std::vector<std::string>{"waitD"} && stage == "stag0101", "no gesture's name from a field");
+
+    // An older hub: PRESENCE, with no word of it.
+    World old;
+    auto& c = old.add("kim", 1);
+    old.add("lee", 2).engine.figure_gesture = {3, false, 1};
+    old.run(3);
+    check(old.hub.presence_frames > 10 && old.hub.presence2_frames == 0 && old.hub.unknown_frames == 0, "an older hub: PRESENCE only");
+    tags = c.session->remote_tags(old.now);
+    check(tags.size() == 1 && tags[0].gesture == 0 && tags[0].clip.empty(), "nothing of a gesture in it");
+}
+
 void co_arrival() {
     World world;
     world.hub.co_arrival_hold = 3.0;
@@ -6633,6 +6735,7 @@ int main(int argc, char** argv) {
         presence2_session();
         presence2_smooth();
         presence2_walk();
+        presence2_gestures();
         presence2_departure();
         std::cout << "the AFK mark\n";
         away_mark();

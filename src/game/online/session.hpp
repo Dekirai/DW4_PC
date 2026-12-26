@@ -414,6 +414,9 @@ public:
     // account took its place (another PC pressed Play), or the account may
     // not play (locked, banned, deleted): no reconnect either way.
     bool replaced() const { return close_code_ == wireCloseReplaced; }
+    // The relay opened another box than the one that was entered (0.4.0): the session is closed, and nothing that was
+    // played may go up for it.
+    bool wrong_box() const { return wrong_box_; }
     // Blocks until the relay answered the HELLO (true), refused it or the
     // connection was lost (false, closed() tells), or `timeout` seconds passed
     // (false). Frames after the answer wait for the next poll.
@@ -513,6 +516,24 @@ public:
     // The same with what the line did (the input line: a send closes it, a
     // prefix empties it, a refusal keeps the text for a fix).
     chat::Action chat_submit(std::string_view typed, double now);
+    // The gesture a typed word asked for ("/wave"), once: the host plays it
+    // (Gestures::request). Nothing of it goes out as chat.
+    std::optional<int> take_gesture_ask() { return std::exchange(gesture_ask_, std::nullopt); }
+    // ---- Protocol 62: the stage group's gestures (session_gestures.cpp;
+    // gesture_link.hpp has the loop's order). Drawing only.
+    // Whether other members see this machine's player as a figure of their own
+    // engine now: a start lies kGestureLead steps ahead then.
+    bool gestures_shared() const;
+    // The own player's start or stop at a step of this visit, between the
+    // engine's step and after_step. Also from a member who leads alone: the
+    // relay tells whoever joins later what stays. Nothing goes from a lobby or
+    // from an engine that plays on alone.
+    void send_gesture(GestureOp op, int id, std::uint32_t tick);
+    // What the other members told since the last call, the newest message of
+    // each present slot; after an engine was replaced (take_engine_replaced)
+    // all of the visit again. Nothing before the visit's engine is there.
+    std::vector<GestureMessage> take_gestures();
+
     // Tab: a name in a "/command"'s first argument (again: the next one),
     // else the next channel; returns the line. Any other key ends a run of
     // Tabs (chat_tab_reset).
@@ -715,6 +736,13 @@ private:
     // like any other, so every engine replays the same.
     PadSample menu_yield(const PadSample& local, double now);
     void on_follow(const wire::Follow& m, double now);
+    // Protocol 62 (session_gestures.cpp).
+    void on_gesture_of(const wire::GestureOf& m);
+    void tell_gesture(GestureOp op, int id, std::uint32_t tick);
+    void gestures_after_resume();
+    void gestures_new_engine();
+    void drop_gestures(int slot, std::uint32_t before);
+    void clear_gestures();
     void tick_follow(double now);
     void follow_clear();
     void follow_hide(double now);
@@ -925,16 +953,20 @@ private:
     void send_story(double now, bool at_barrier);
     // PRESENCE / PRESENCE2 (12): the figure's facts for the others' tags and
     // ghost figures; track_figure (after each live step) counts the warps and
-    // keeps PRESENCE2's step clock. hide_presence: an empty stage at once when
-    // the last one sent showed the member (it leaves its stage: a departure,
-    // a barrier, a load), so the others' tag and figure go now instead of
-    // when the last one turns stale; and again when the away flag changes
-    // while the member is hidden.
+    // keeps PRESENCE2's step clock. presence_clock: that clock at `now` in the
+    // wire's milliseconds; note_gesture: takes it once as the start of a
+    // gesture (or of its get-up) the engine link shows now. hide_presence:
+    // an empty stage at once when the last one sent showed the member (it
+    // leaves its stage: a departure, a barrier, a load), so the others' tag
+    // and figure go now instead of when the last one turns stale; and again
+    // when the away flag changes while the member is hidden.
     void send_presence(double now);
     void hide_presence(double now);
     void depart(double now);
     void transmit(wire::Presence p, double now);
     void track_figure(double now);
+    std::uint32_t presence_clock(double now) const;
+    void note_gesture(const GestureShown& shown, double now);
     void on_story_ack(const wire::StoryAck& ack);
     // A confirmed story of `owner` (STORY_ACK, BARRIER_OK): the own and / or the visit's.
     void take_story(const engine::RoomStory& story, std::pair<std::uint32_t, std::uint8_t> owner);
@@ -975,6 +1007,7 @@ private:
     Mode mode_before_lost_ = Mode::solo;
     std::string close_reason_;
     static constexpr std::uint8_t wireCloseReplaced = 4; // wire::CloseReason::replaced
+    bool wrong_box_ = false;
     std::uint8_t close_code_ = 0;                          // the relay's CLOSE reason (0: none)
     std::uint32_t member_id_ = 0;
     // The HELLO answer line out of the received bytes; returns how many of them it used.
@@ -1121,6 +1154,23 @@ private:
     // any picture rate; after kStepStale without a step, the poll time.
     static constexpr double kStepSlack = 0.05, kStepStale = 0.1;
     double step_at_ = -100;
+    // The own gesture as the lobby's presence names it: what the engine link
+    // showed last, and its start (or get-up) on the step clock, taken once so
+    // the name stays the same for the whole gesture (gesture_name.hpp).
+    GestureShown gesture_shown_;
+    std::uint32_t gesture_at_ms_ = 0;
+    // The visit's gestures (protocol 62): each slot's newest message (due: not
+    // handed to the game yet, take_gestures), and what stays of the own player.
+    struct GestureNews {
+        GestureMessage message;
+        bool due = true;
+    };
+    struct OwnGesture {
+        int id = 0;
+        std::uint32_t tick = 0;
+    };
+    std::array<std::optional<GestureNews>, 4> gesture_news_;
+    std::optional<OwnGesture> own_gesture_;
 
     // Pacing and lag (INSTANCE_INFO's and WORLD_NOTICE's lagging members).
     PaceController pace_;
@@ -1218,6 +1268,7 @@ private:
     chat::Log chat_log_;
     chat::Current chat_current_;
     chat::TabState chat_tab_;
+    std::optional<int> gesture_ask_; // take_gesture_ask
     std::vector<ChatPending> chat_pending_;
     std::uint32_t chat_req_ = 0;
     std::string chat_last_whisperer_, chat_whisper_partner_;
