@@ -15,6 +15,8 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
 * Kuzuhamon Maid Mode offline and on LAN. A character that has finished the story on Normal finds her at the Digi-Lab, also
   in saves finished before this update. The save still works on a GameCube and in older versions; her progress waits in
   the file.
+* Best times. The results after a boss now tell you when you beat your best time and by how much, and F1 > Achievements >
+  Results lists your best times on this device for each dungeon, difficulty and number of players.
 
 ## Changed
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the

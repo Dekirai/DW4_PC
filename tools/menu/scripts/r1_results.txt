@@ -1,5 +1,5 @@
 # R1: the results after a boss (DW4_MENU_PAGE=achievements, DW4_RESULTS_PREVIEW=four: a development build's
-# invented results): the list, each table and back again, by the pad.
+# invented results): the list, each table and back again, by the pad; then down the best times on this device.
 expect log + pad Odin Controller thor
 wait 3
 expect open
@@ -47,6 +47,23 @@ shot r1_06_list_end
 pad a
 expect page achievements/results/run.1
 pad b
+pad down
+expect focus best.dng101.0
+wait 40
+shot r1_07_best_times
+pad down
+expect focus best.dng101.2
+pad down
+expect focus best.dng102.0
+pad down
+expect focus best.dng102.0.random
+pad down
+pad down
+pad down
+pad down
+expect focus best.dngq1.0
+wait 40
+shot r1_08_best_times_end
 pad b
 expect page achievements
 expect focus achievements.results

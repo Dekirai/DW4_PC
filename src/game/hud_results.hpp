@@ -66,6 +66,7 @@ struct ResultsPanelLook {
     float width = 453, top = 9;
     float head = 34, row = 16;   // its height: the head, a row for each member
     float note = 10;             // and the note's line below them
+    float record = 14;           // or a new best time's
     float beside_clock = 126.5f; // the left edge when the quest clock stands (the right one stays)
     float edge = 1.4f, radius = 5.5f;
     // From the panel's left edge.
@@ -76,9 +77,9 @@ struct ResultsPanelLook {
     float column_room = 80; // the widest number or heading of a column
     // Feet of the lines, from the panel's top.
     float head_foot = 13.0f, line = 16.7f, column_foot = 27.7f, row_foot = 41.4f, row_line = 45.0f, bar_top = 32.3f, bar_height = 10.9f;
-    float note_foot = 13.0f; // under the last row's foot
+    float note_foot = 13.0f, record_foot = 15.3f; // under the last row's foot
     // The capitals' heights.
-    float cap_title = 8.9f, cap_state = 7.1f, cap_column = 6.7f, cap_row = 8.7f, cap_note = 6.4f;
+    float cap_title = 8.9f, cap_state = 7.1f, cap_column = 6.7f, cap_row = 8.7f, cap_note = 6.4f, cap_record = 8.0f;
 };
 
 // A line as the panel prints it: in the display language and without
@@ -113,10 +114,14 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
 
 // "4:52.3"; the first side quest's own clock counts whole seconds: "5:09".
 std::string results_time_text(const RunResult& result);
+std::string results_time_text(std::string_view dungeon, std::int64_t milliseconds);
 // The words behind the place: the difficulty, or run_start_text in its place.
 std::string results_state_text(const RunResult& result);
 // The line under the rows of a member who joined later, "" for none.
 std::string_view results_note_text(const RunResult& result);
+// Behind "New best time" under the rows: how much it is faster ("-0:12.4"),
+// "" for the first one.
+std::string results_gain_text(const RunResult& result);
 // For both menus: "Normal - Kim, Lee", "Normal - alone"; why there are rows
 // without numbers ("" for none); and the page before the first result.
 std::string results_line_text(const RunResult& result);
@@ -140,6 +145,9 @@ class HudResults {
 public:
     // A run ended. It replaces what still waits or stands.
     void offer(const RunResult& result, double now);
+    // The same result (its serial) with more in it, as another member's
+    // totals: what waits or stands shows it, and stands no longer for it.
+    void refresh(const RunResult& result);
     // Once a picture, before collect: whether it opens, stays or goes, by the
     // result's moment (RunMoment). `busy`: a go-along offer or a staff
     // message stands, which come first.

@@ -213,7 +213,7 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 117 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) |
+| **Achievements** | The 117 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
 | **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
@@ -1227,6 +1227,29 @@ there do not count. In Barbarian Cave it is the original's own clock.
 - **Off.** *Results after a boss* (F1 > Settings, on Android F1 > Display;
   `[hud] results`). It is only this device's picture and changes nothing in the
   game.
+
+### Best times
+
+*F1 > Achievements > Results* also lists the best times on this device, below
+the last results: a line for each dungeon and difficulty, with a time for one,
+two, three and four players. When you beat one, the panel after the boss says
+*New best time* and how much faster you were ("-0:12.4"), and the time is gold
+in the list until you close the game.
+
+A time counts when
+
+- you play the dungeon from its first floor to its end, and it was not begun
+  before you came,
+- you stay in it: a trip to the lobby or into the field ends the attempt, and
+  so does a loaded save state,
+- no cheats or rebalancing values are used, and no administrator helps.
+
+The number of players is the most there were at once, also when some of them
+left before the end. A tower counts together with the fight behind it (*Dome
+Base* ends in *Apokarimon Space*). Runs with the [randomizer](#randomizer-rebalancing-and-cheats) have
+lines of their own. The times stay in `saves/profile.dat` on this device, for
+games alone, on LAN and online alike; nobody else sees them, and they count
+with the achievements or the panel switched off, too.
 
 ## Achievements
 

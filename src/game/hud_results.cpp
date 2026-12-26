@@ -237,6 +237,10 @@ const std::deque<RunResult>* preview_results() {
                         row("Bartholomew-Johnson4", 2, false, 60123456, 10240, 65535), row("Konstantina-Mary", 3, false, 50999999, 8000, 9999)}});
         out.push_back({1, "dng201", "Cliff Dungeon", 0, 2, RunStart::from_start, RunMoment::cheer, 768900,
                        {row("Kim", 0, true, 7210, 44, 310), row("Lee", 1, true, 7210, 39, 295)}});
+        // (Two new best times: over an old one, and a first one; the lists of best_times.cpp hold them.)
+        out[0].ranked = out[1].ranked = true;
+        out[0].new_best = 292300, out[0].best_before = 304700;
+        out[1].new_best = 309000;
         return out;
     }();
     return &all;
@@ -329,6 +333,13 @@ void HudResults::offer(const RunResult& result, double now) {
     offered_ = last_ = now;
     ready_ = held_ = control_since_ = -1;
     control_off_ = moved_ = control_ = false;
+}
+
+void HudResults::refresh(const RunResult& result) {
+    if (!result_ || result.serial != result_->serial || result.rows.empty()) return;
+    result_ = result;
+    shapes_.reset(); // (made again with the next picture)
+    texts_.reset();
 }
 
 void HudResults::update(const engine::Engine& engine, const LocalSlots& slots, double now, bool busy) {
@@ -444,10 +455,16 @@ void HudResults::reset() {
 
 // ---- What stands where
 
-std::string results_time_text(const RunResult& result) {
-    std::string text = run_time_text(result.milliseconds);
-    if (result.dungeon == "dngq1") text.resize(std::min(text.size(), text.find('.')));
+std::string results_time_text(std::string_view dungeon, std::int64_t milliseconds) {
+    std::string text = run_time_text(milliseconds);
+    if (dungeon == "dngq1") text.resize(std::min(text.size(), text.find('.')));
     return text;
+}
+
+std::string results_time_text(const RunResult& result) { return results_time_text(result.dungeon, result.milliseconds); }
+
+std::string results_gain_text(const RunResult& result) {
+    return result.new_best > 0 && result.best_before > result.new_best ? "-" + results_time_text(result.dungeon, result.best_before - result.new_best) : "";
 }
 
 std::string results_state_text(const RunResult& result) {
@@ -502,7 +519,8 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
     const auto rows = result.rows.size();
     const auto note = results_note_text(result);
     const float right = 320 + look.width / 2, left = clock ? look.beside_clock : right - look.width, top = look.top;
-    l.box = {left, top, right, top + look.head + look.row * float(rows) + (note.empty() ? 0 : look.note)};
+    const bool record = result.new_best > 0;
+    l.box = {left, top, right, top + look.head + look.row * float(rows) + (record ? look.record : note.empty() ? 0 : look.note)};
 
     // One line, squeezed into `room`; from its left or to its right edge.
     const auto put = [&l](ResultsText text, float x, bool to_right, float foot, float cap, float room, ResultsInk ink) {
@@ -516,7 +534,8 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
     };
     // The head: the time at the right, then the title in its tab and the state share what is left.
     const float head = top + look.head_foot, gap = 0.45f * look.cap_title;
-    float free = put(text_of(results_time_text(result), false), right - look.time, true, head, look.cap_title, 90, ResultsInk::plain);
+    float free = put(text_of(results_time_text(result), false), right - look.time, true, head, look.cap_title, 90,
+                     record ? ResultsInk::gold : ResultsInk::plain);
     free = put(text_of("Time", true), free - gap, true, head, look.cap_title, 60, ResultsInk::plain);
     const auto title = text_of(result.title, true), state = text_of(results_state_text(result), true);
     const float room = free - 2 * gap - (left + look.text_left) - look.tab_foot - look.state_gap;
@@ -546,9 +565,17 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
                 gold[c] >> i & 1 ? ResultsInk::gold : row.counted ? ResultsInk::plain : ResultsInk::pale);
         if (i + 1 < rows) l.lines.push_back({left + look.bar_left, down + look.row_line, right - look.bar_left, down + look.row_line + 1});
     }
-    if (!note.empty())
-        put(text_of(note, true), left + look.name_left, false, top + look.row_foot + look.row * float(rows - 1) + look.note_foot, look.cap_note,
-            right - look.bar_left - (left + look.name_left), ResultsInk::pale);
+    const float below = top + look.row_foot + look.row * float(rows - 1), edge = right - look.best_hit;
+    if (record) {
+        const auto gain = results_gain_text(result);
+        const float room = gain.empty() ? 0 : look.column_room + gap;
+        const float end = put(text_of("New best time", true), left + look.name_left, false, below + look.record_foot, look.cap_record,
+                              edge - room - (left + look.name_left), ResultsInk::gold);
+        if (!gain.empty()) put(text_of(gain, false), end + 2 * gap, false, below + look.record_foot, look.cap_record, edge - end - 2 * gap, ResultsInk::gold);
+    } else if (!note.empty()) {
+        put(text_of(note, true), left + look.name_left, false, below + look.note_foot, look.cap_note, right - look.bar_left - (left + look.name_left),
+            ResultsInk::pale);
+    }
     return l;
 }
 

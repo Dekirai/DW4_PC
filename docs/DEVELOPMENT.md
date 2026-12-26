@@ -1196,9 +1196,25 @@ the engine (`observe_counts` in `game_main.cpp`).
   start" only when the first floor began with a fresh dungeon (none of the
   flags 100-299 set). The first side quest's time is the clock on its screen.
   A monster of `/spawn`, crates, turrets and poison count for nobody.
+- **The best times** (`src/game/best_times.*`): `RunResult::ranked` says
+  whether a result's time may be one: from the start, never outside the
+  dungeon, no closed `AchievementGate` in any step (cheats, rebalancing, a save
+  state, a bot) and no staff operation applied to anybody in the stage since
+  its first step (`RunStep::staff_ops`). The number of players is the most at
+  once. A time is a counter of the profile with the rule "lowest",
+  `run.<dungeon>.<difficulty>.<players>.v<rules>[.random]` in milliseconds, cut
+  to the tenth that is shown; every version since 0.2.9 writes such a line
+  back unread. `kRunRules` is the number of the rules the fights had: **a
+  release that changes the fights counts it up**, so its list begins empty and
+  the older times stay in the file. The keys never go to the server.
+- **Another member's own row** (`RunTotals`): `own_totals` is what this machine
+  can tell of a result, `take_totals` puts another member's into it;
+  `RunTracker::update` and `HudResults::refresh` show it. Nothing sends them yet.
 
 A test run prints each change of the lexicon as `[frame] lexicon KEY VALUE`,
-with `DW4_TRACE_EVENTS=1` also every result.
+with `DW4_TRACE_EVENTS=1` also every result; a new best time prints its line.
+In a build with `DW4_ONLINE_DEV`, `DW4_TEST_BEST_TIMES=1` lets a scripted walk
+with cheats set one. `dw4_best_times_tests` needs no game data.
 `dw4_run_tracker_tests` and `dw4_run_step_tests` need no game data,
 `dw4_enemy_counts_tests` hits a real enemy through the game's own scripts and
 `dw4_boss_counts_tests` every boss once (`dw4_boss_counts_tests DATA dng308b3`:
