@@ -24,6 +24,7 @@
 namespace {
 using namespace dw4::game;
 using dw4::engine::PortEvent;
+namespace extra_forms = dw4::engine::extra_forms;
 using Kind = PortEvent::Kind;
 int checks{};
 void check(bool condition, const std::string& message) {
@@ -461,6 +462,43 @@ void state_goals() {
         check(!has(unlocks_with(goal.below), goal.id), std::string("just below: ") + goal.id);
         check(has(unlocks_with(goal.at), goal.id), std::string("at the goal: ") + goal.id);
     }
+    // The extra form counts as one of eight and as one of four at 100, but is none of all sixteen: it neither stands in for one
+    // of them nor is it needed (the goals at sixteen are met without it further down).
+    const auto extra = std::size_t(extra_forms::kuzuhamon);
+    const auto with_extra = [&](int regular, int level, int its_level) {
+        return [=](P& p) {
+            for (int f = 0; f < regular; ++f) p.forms[std::size_t(f)] = true, p.form_levels[std::size_t(f)] = level;
+            p.forms[extra] = its_level > 0;
+            p.form_levels[extra] = its_level;
+        };
+    };
+    // A level counts in every reached form, not only in the one in use (here form 0 at level 1), as on the server.
+    check(!has(unlocks_with(with_extra(0, 1, 49)), "lv_50") && has(unlocks_with(with_extra(0, 1, 50)), "lv_50"), "the extra form's level, not in use");
+    check(has(unlocks_with([](P& p) { p.forms[9] = true, p.form_levels[9] = 50; }), "lv_50"), "another form's level, not in use");
+    check(!has(unlocks_with([](P& p) { p.form_levels[9] = 50; }), "lv_10"), "the level of a form nobody reached does not count");
+    check(!has(unlocks_with(with_extra(7, 1, 0)), "form_eight"), "seven forms are not eight");
+    check(has(unlocks_with(with_extra(7, 1, 1)), "form_eight"), "seven forms and the extra form are eight");
+    check(!has(unlocks_with(with_extra(3, 100, 99)), "form_four_100"), "the extra form at 99 is no fourth at 100");
+    check(has(unlocks_with(with_extra(3, 100, 100)), "form_four_100"), "the extra form is the fourth at 100");
+    {
+        const auto unlocks = unlocks_with(with_extra(15, 99, 99));
+        check(!has(unlocks, "form_all") && !has(unlocks, "form_master"), "the extra form stands in for none of the sixteen");
+        const auto all = unlocks_with(with_extra(16, 99, 99));
+        check(has(all, "form_all") && has(all, "form_master"), "all sixteen with the extra form beside them");
+    }
+    // What the page shows of it, and a profile from before it counted.
+    {
+        AchievementTracker tracker;
+        auto step = live_step();
+        with_extra(5, 1, 1)(step.players[0]);
+        see(tracker, step, {}, false);
+        const auto shown = [](const AchievementProfile& profile, const char* id) { return profile.stat(find_achievement(id)->stat); };
+        check(shown(tracker.profile(), "form_eight") == 6 && shown(tracker.profile(), "form_all") == 5, "six of eight forms, five of sixteen");
+        const auto old = AchievementProfile::parse("DW4PROFILE 1\nstat best_forms 7\nend\n");
+        check(old && shown(*old, "form_eight") == 7 && shown(*old, "form_all") == 7, "an older profile keeps its progress");
+        const auto newer = AchievementProfile::parse("DW4PROFILE 1\nstat best_forms 6\nstat best_any_forms 7\nend\n");
+        check(newer && shown(*newer, "form_eight") == 7 && shown(*newer, "form_all") == 6, "both numbers come back");
+    }
     // Another machine's player shows its state, too: not this account's.
     {
         AchievementTracker tracker;
@@ -663,6 +701,27 @@ void engine_player() {
     p.stats.skill = {1, 1, 1, 1, 1, 1, 1000, 2600, 1};
     seen = achievement_player(sys, 1);
     check(seen.best_skill == 2600 && seen.skills_1000 == 8, "the best skill, eight of nine at 1,000");
+    // The extra form, not in use: its own row, once the account has it.
+    const auto extra = std::size_t(extra_forms::kuzuhamon);
+    p.base_level[extra] = 130;
+    p.base_skill[extra] = {1, 1, 1, 1, 1, 1, 1, 1, 3500};
+    seen = achievement_player(sys, 1);
+    check(!seen.forms[extra] && seen.best_skill == 2600 && seen.skills_1000 == 8, "without the grant its row counts nowhere");
+    p.base_isuse[extra_forms::kuzuhamon] = 1;
+    seen = achievement_player(sys, 1);
+    check(seen.forms[extra] && seen.form_levels[extra] == 130 && seen.best_skill == 3500 && seen.skills_1000 == 9, "the extra form's level and skills");
+    // In use: its values are in stats, and the actor's own form (row 0) has none of them.
+    {
+        const auto before = p.stats;
+        p.stats.species = extra_forms::kuzuhamon;
+        p.stats.level = 140;
+        p.stats.skill[7] = 3600;
+        seen = achievement_player(sys, 1);
+        check(seen.form_levels[extra] == 140 && seen.form_levels[0] == 99 && seen.best_skill == 3600 && seen.species == extra_forms::kuzuhamon,
+              "the extra form in use, not its actor's row");
+        p.stats = before;
+        p.base_isuse.erase(extra_forms::kuzuhamon);
+    }
     p.base_skill[0][8] = 1000;
     check(achievement_player(sys, 1).skills_1000 == 9, "all nine");
     // Weapons in the folder and the bank; unidentified ones show no value.
@@ -687,6 +746,8 @@ void engine_player() {
     check(achievement_player(sys, 1).signature_equipped, "record 256 is form 4's, in the third socket");
     p.stats.species = 0;
     check(achievement_player(sys, 1).signature_equipped, "record 250 is form 0's");
+    p.stats.species = extra_forms::kuzuhamon;
+    check(!achievement_player(sys, 1).signature_equipped, "the extra form fights with form 0's weapons, but has no signature weapon of its own");
     p.stats.species = 7;
     check(!achievement_player(sys, 1).signature_equipped, "neither is form 7's");
     p.power_socket = {0, -1, -1};

@@ -41,8 +41,8 @@ class Engine;
 //   4 set bits       a amount, b which (0 bits, 1 bank bits, 2 X-Data), c 0
 //                    set to a, 1 add a (signed): within 0-9,999,999 (X-Data
 //                    0-9,999)
-//   5 set level      a level 1-999, b form (0-15, -1 the current one; a form
-//                    not reached: invalid), c 0 the owner's rule, 1 now: the
+//   5 set level      a level 1-999, b form (0-15, 16 the extra form, -1 the
+//                    current one; a form not reached: invalid), c 0 the owner's rule, 1 now: the
 //                    EXP set to the level's start; lower: the level at once,
 //                    skills down to its limit, the status again; higher: the
 //                    level-up at the next K.O. (now: at once, the game's
@@ -50,7 +50,8 @@ class Engine;
 //                    not ready or at 0 HP
 //   6 heal           HP and MP full (cheat_refill); presence op
 //   7 card           a card 0-49: owned (cheat_all_cards for one row)
-//   8 form           a species 0-15: reached (cheat_form, SETSHINKA)
+//   8 form           a species 0-15: reached (cheat_form, SETSHINKA); never
+//                    the extra form, which only the server's grant brings
 //   9 drop           a table id (GameSystem::item_tables: 0 conItem ..
 //                    6 abChip), b record, c count 1-5: an enemy drop's
 //                    FIND_SPACE + GENERATE in front of the slot's player
@@ -69,7 +70,7 @@ class Engine;
 //                    without the player-model check; "off" never expires
 //                    and needs no staff-safe moment (it only clears the
 //                    bit; it keeps its place in the slot's queue)
-//   13 skill         a form (0-15, -1 the current one; reached), b skill 0-8
+//   13 skill         a form (0-16, -1 the current one; reached), b skill 0-8
 //                    (Blunt .. Force), c value >= 1 (the game starts
 //                    skills at 1 and never lowers one), at most the limit of
 //                    the form's level; the current form's status again;

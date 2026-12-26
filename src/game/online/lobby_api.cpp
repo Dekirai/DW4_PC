@@ -213,8 +213,12 @@ std::optional<CharacterInfo> parse_character(const HttpResponse& response) {
     c.level = int_of(s["level"]);
     c.clears = int_of(s["clears"]);
     // (It describes the original record. Whoever plays the extra form is that one, at its own level: DW4F's byte 7, and its bytes 12
-    // to 15, big endian; character.cpp.)
-    if (flag_of((*v)["kuzuhamonUnlocked"]))
+    // to 15, big endian; character.cpp. Before the first Play of a login the server answers for a game that has not loaded the
+    // form, so without it: then "activeForm" says what Play brings.)
+    if (const auto& active = (*v)["activeForm"]; int_of(active["id"]) == engine::extra_forms::kuzuhamon && int_of(active["level"]) > 0) {
+        c.digimon = engine::extra_forms::name;
+        c.level = int_of(active["level"]);
+    } else if (flag_of((*v)["kuzuhamonUnlocked"]))
         if (const auto extra = base64_decode(text_of((*v)["extraForm"])); extra && extra->size() >= 16 && (*extra)[7] == 1) {
             const auto at = [&](std::size_t i) { return std::uint32_t((*extra)[i]); };
             c.digimon = engine::extra_forms::name;

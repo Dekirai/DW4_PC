@@ -110,6 +110,16 @@ std::string base_digest(const HttpRequest& r) {
     return (*v)["baseDigest"].str().value_or("");
 }
 
+// GM4b (character.hpp, "The staff ops an upload names").
+using Ids = std::vector<std::uint32_t>;
+Ids body_staff_ops(const HttpRequest& r) {
+    const auto v = json::parse(r.body);
+    check(v && v->find("staffOps") && (*v)["staffOps"].kind == json::Value::Kind::array, "the PUT carries staffOps (an array)");
+    Ids out;
+    for (const auto& item : (*v)["staffOps"].items) out.push_back(std::uint32_t(item.i64().value_or(0)));
+    return out;
+}
+
 std::filesystem::path fresh_folder(const char* name) {
     const auto folder = std::filesystem::temp_directory_path() /
                         ("dw4_online_character_" + std::string(name) + "_" +
@@ -345,6 +355,33 @@ void extra_form_saves() {
     check(header(pending, "If-Match") == "\"3\"" && body_record(pending) == base && recovered && recovered->record == newer,
           "the later extra-only progress is uploaded on the confirmed revision");
     check(reconnect.on_response(pending_id, answer(500, "{}")), "the newer progress stays pending");
+
+    {
+        // Staff changed only the extra form while another one is in use: the record's own bytes are as before, the save goes
+        // up all the same, with the new row and the operation's id.
+        const OnlineCard staff_card(fresh_folder("extra_form_staff"));
+        FakeHttp staff_http;
+        auto staff = make_sync(staff_card, staff_http);
+        auto resting = local;
+        resting.extra->active = false;
+        resting.bytes = base.bytes;
+        const auto resting_box = card_with_record(nullptr, resting, 0, false, 0);
+        const auto resting_put = json::parse(character_api::put_request(resting, 2, 0, {}).body);
+        check(record_of_box(resting_box, 0, true) == resting && resting_put &&
+                  staff.enter(get(2, true, (*resting_put)["extraForm"].str().value_or("")), error), "enter with the form not in use");
+        auto changed = resting;
+        changed.extra->level = 50;
+        changed.extra->exp = 500000;
+        staff.staff_applied(70);
+        staff.auto_save(changed, Why::stage_change);
+        auto [staff_id, put] = staff_http.take();
+        const auto put_data = json::parse(put.body);
+        const auto row = character_api::parse_character(get(3, true, put_data ? (*put_data)["extraForm"].str().value_or("") : ""));
+        check(body_record(put) == base && body_staff_ops(put) == Ids{70} && row && row->record.extra == changed.extra,
+              "a change of the extra form alone goes up with its operation");
+        staff.on_response(staff_id, answer(200, "{\"revision\":3}"));
+        check(staff.staff_named().empty(), "and leaves the list with it");
+    }
 
     auto revoked = make_sync(card, http);
     check(revoked.enter(answer(200, character_json(3, base, 0)), error) && !revoked.kuzuhamon_unlocked(),
@@ -1533,16 +1570,6 @@ void cloud_backup() {
     std::filesystem::remove_all(folder);
 }
 
-// GM4b (character.hpp, "The staff ops an upload names").
-using Ids = std::vector<std::uint32_t>;
-Ids body_staff_ops(const HttpRequest& r) {
-    const auto v = json::parse(r.body);
-    check(v && v->find("staffOps") && (*v)["staffOps"].kind == json::Value::Kind::array, "the PUT carries staffOps (an array)");
-    Ids out;
-    for (const auto& item : (*v)["staffOps"].items) out.push_back(std::uint32_t(item.i64().value_or(0)));
-    return out;
-}
-
 void reward_recovery() {
     const OnlineCard card(fresh_folder("reward_recovery"));
     std::string error;
@@ -1841,6 +1868,175 @@ void own_lost_write_in_a_merged_save() {
     }
 }
 
+// The server merged a staff change of the extra form alone into this game's save: the original record stays as it was sent, only the extra
+// form differs. The server names the save by both parts, and the game says for both what it holds, so neither the newer save on this PC
+// nor the change is lost.
+void extra_form_in_a_merged_save() {
+    namespace save = dw4::save;
+    const auto text_of = [](const HttpRequest& put, const char* field) {
+        const auto v = json::parse(put.body);
+        check(v.has_value(), "the PUT body is JSON");
+        return (*v)[field].str().value_or("");
+    };
+    const auto extra_of = [&](const CharacterRecord& r) { return text_of(character_api::put_request(r, 1, 0, {}), "extraForm"); };
+    const auto extra_digest = [&](const CharacterRecord& r) { return sha256_hex(base64_decode(extra_of(r)).value()); };
+    // The server's answer: `named` is the save its newest revision came from ("gameSave"), `with_extra` whether it names the extra form, too.
+    const auto entry = [&](int revision, const CharacterRecord& r, const CharacterRecord* named, bool with_extra, int reward_above = 0) {
+        const auto outside = body_record(character_api::put_request(r, 1, 0, {}));
+        std::string body = character_json(revision + reward_above, outside, 0, reward_above ? revision : 0, record_digest(r), named ? revision : 0,
+                                          named ? record_digest(*named) : "");
+        body.pop_back();
+        body += ",\"kuzuhamonUnlocked\":true,\"extraForm\":\"" + extra_of(r) + "\"";
+        if (named && with_extra) body += ",\"gameSaveExtraDigest\":\"" + extra_digest(*named) + "\"";
+        return answer(200, body + "}");
+    };
+    const auto backed_up = [](const OnlineCard& card) { return std::filesystem::exists(card.backups()); };
+    std::string error;
+    for (const bool in_use : {false, true}) {
+        const auto playing = [&](int exp, int level = 2) {
+            auto r = save::decode(make_record(43, 1).bytes);
+            if (in_use) r.digimon = "p_agumon";
+            r.base_isuse[0] = 1;
+            r.level = in_use ? level : 1;
+            r.extra = save::ExtraForm{in_use, level, exp};
+            r.extra->skill.fill(1);
+            return CharacterRecord{save::encode(r), r.extra};
+        };
+        const auto start = playing(100), sent = playing(200), newer = playing(300);
+        auto merged = playing(500000, 50);
+        merged.extra->upcnt[3] = 75;
+        check(record_digest(merged) == record_digest(sent) && extra_digest(merged) != extra_digest(sent), "only the extra form differs");
+        // Revision 10 is played, the save goes up on it; the server merged staff's change (11) into it (12).
+        const auto play = [&](const OnlineCard& card, bool answered, bool later) {
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            check(sync.enter(entry(10, start, nullptr, false), error), "enter before the change");
+            sync.auto_save(sent, CharacterSync::Why::stage_change);
+            auto [id, put] = http.take();
+            check(base_digest(put) == record_digest(start) && text_of(put, "baseExtraDigest") == extra_digest(start), "the update names both parts it holds");
+            sync.on_response(id, answered ? answer(200, "{\"revision\":12}") : answer(0, ""));
+            if (later) sync.auto_save(newer, CharacterSync::Why::leave);
+            if (answered && later)
+                check(text_of(http.take().second, "baseExtraDigest") == extra_digest(sent), "after the answer: what this game sent, not what the server holds");
+        };
+        const auto goes_up = [&](const OnlineCard& card, const HttpResponse& now, const std::string& what) {
+            // (The first Play's answer is lost as well: the second one sends the same.)
+            for (int time = 0; time < 2; ++time) {
+                FakeHttp http;
+                auto sync = make_sync(card, http);
+                check(sync.enter(now, error), what + ": enter");
+                check(!backed_up(card) && !told_saved_elsewhere(sync), what + ": not another PC's save");
+                const auto put = http.take().second;
+                check(header(put, "If-Match") == "\"12\"" && text_of(put, "extraForm") == extra_of(newer) && base_digest(put) == record_digest(sent) &&
+                          text_of(put, "baseExtraDigest") == extra_digest(sent),
+                      what + ": the newer save goes up and says what this game holds");
+            }
+        };
+        for (const bool answered : {false, true})
+            for (const int reward : {0, 1}) {
+                const OnlineCard card(fresh_folder("extra_merged"));
+                play(card, answered, true);
+                goes_up(card, entry(12, merged, &sent, true, reward), answered ? "answered" : "lost answer");
+                // It arrives, and the server's character is read again: from then on that one is what the game holds.
+                FakeHttp http;
+                auto sync = make_sync(card, http);
+                check(sync.enter(entry(12, merged, &sent, true), error), "enter once more");
+                stage_c::Script wait{http, {{"PUT", answer(200, "{\"revision\":13}")}, {"GET", entry(13, merged, &newer, true)}}, {}};
+                check(sync.settle(std::ref(wait), error) && record_of_box(*sync.card().read(), 0, true) == merged, "the merged character is played");
+                sync.auto_save(playing(500001, 50), CharacterSync::Why::stage_change);
+                check(text_of(http.take().second, "baseExtraDigest") == extra_digest(merged), "the next save is based on it");
+                std::filesystem::remove_all(card.folder());
+            }
+        {
+            // Nothing newer on this PC: the server holds it all.
+            const OnlineCard card(fresh_folder("extra_merged_same"));
+            play(card, false, false);
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            check(sync.enter(entry(12, merged, &sent, true), error) && http.sent.empty() && !backed_up(card) && sync.take_notices().empty() &&
+                      record_of_box(*card.read(), 0, true) == merged && !card.state().pending, "the lost save is known again, staff's change is played");
+            std::filesystem::remove_all(card.folder());
+        }
+        // A server that does not name the extra form, or another game's one: kept aside, as before.
+        for (const bool named : {false, true}) {
+            const OnlineCard card(fresh_folder("extra_merged_other"));
+            play(card, false, true);
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            const auto other = playing(201);
+            check(sync.enter(entry(12, merged, named ? &other : &sent, named), error) && http.sent.empty() && told_saved_elsewhere(sync) && backed_up(card),
+                  "another game's extra form: this save is kept aside");
+            std::filesystem::remove_all(card.folder());
+        }
+        // A cache that is not the state's record says nothing about what the game holds.
+        {
+            const OnlineCard card(fresh_folder("extra_merged_crash"));
+            play(card, true, true);
+            stage_c::edit_file(card, card_with_record(nullptr, playing(400), 0, true, 0));
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            check(sync.enter(entry(12, merged, &sent, true), error), "enter after the crash");
+            const auto put = http.take().second;
+            check(base_digest(put).empty() && put.body.find("baseExtraDigest") == std::string::npos, "neither digest");
+            std::filesystem::remove_all(card.folder());
+        }
+        // The recovered save names an op the server refuses: over the merge it does not go again without the id, over a save the server
+        // kept as it came it does.
+        for (const bool over_merge : {true, false}) {
+            const OnlineCard card(fresh_folder("extra_merged_op"));
+            {
+                FakeHttp http;
+                auto sync = make_sync(card, http);
+                check(sync.enter(entry(10, start, nullptr, false), error), "enter");
+                sync.auto_save(sent, CharacterSync::Why::stage_change);
+                sync.on_response(http.take().first, answer(200, "{\"revision\":12}"));
+                sync.staff_applied(80);
+                sync.auto_save(newer, CharacterSync::Why::leave);
+            }
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            check(sync.enter(entry(12, over_merge ? merged : sent, &sent, true), error), "enter");
+            sync.on_response(http.take().first, answer(422, R"({"code":"staff_op_unknown","ids":[80]})"));
+            check(over_merge ? http.sent.empty() && backed_up(card) : body_staff_ops(http.take().second).empty() && !backed_up(card),
+                  over_merge ? "over the merge: kept aside" : "over its own save: again without the id");
+            std::filesystem::remove_all(card.folder());
+        }
+    }
+    // An account without the form names none of it, nor does a new character.
+    const OnlineCard card(fresh_folder("extra_merged_none"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    check(sync.enter(answer(200, character_json(3, make_record(43, 4), 0)), error), "enter without the form");
+    sync.auto_save(make_record(43, 5), CharacterSync::Why::stage_change);
+    check(http.take().second.body.find("baseExtraDigest") == std::string::npos, "no extra form, no digest of one");
+    std::filesystem::remove_all(card.folder());
+    // The form was granted after that game's Play: the server kept a row it had of it, at rest, beside a save that named none. The lost
+    // save (12, over a staff revision) is this game's all the same, and the newer one goes up with that row.
+    const OnlineCard later(fresh_folder("extra_merged_granted"));
+    const auto plain = [](int level, bool granted) {
+        auto r = save::decode(make_record(43, level).bytes);
+        r.base_isuse[0] = 1;
+        if (granted) r.extra.emplace(save::ExtraForm{false, 40, 300000}).skill.fill(1);
+        return CharacterRecord{save::encode(r), r.extra};
+    };
+    {
+        FakeHttp web;
+        auto before = make_sync(later, web);
+        check(before.enter(answer(200, character_json(10, plain(1, false), 0)), error), "enter before the grant");
+        before.auto_save(plain(2, false), CharacterSync::Why::stage_change);
+        before.on_response(web.take().first, answer(0, ""));
+        before.auto_save(plain(3, false), CharacterSync::Why::leave);
+    }
+    const auto kept = plain(2, true);
+    FakeHttp web;
+    auto after = make_sync(later, web);
+    check(after.enter(entry(12, kept, &kept, true), error) && !told_saved_elsewhere(after) && !backed_up(later), "enter with the form");
+    const auto put = web.take().second;
+    check(header(put, "If-Match") == "\"12\"" && base_digest(put) == record_digest(kept) && text_of(put, "extraForm") == extra_of(kept) &&
+              put.body.find("baseExtraDigest") == std::string::npos, "the newer save goes up with the server's row, whose digest it never held");
+    std::filesystem::remove_all(later.folder());
+}
+
 // The pending save goes up on this game's own merged save and names an op the server refuses: it does not go again without the id, it
 // is kept aside.
 void unknown_op_above_a_merged_save() {
@@ -2045,6 +2241,7 @@ int main() {
         own_lost_write_below_a_reward();
         held_record_is_named();
         own_lost_write_in_a_merged_save();
+        extra_form_in_a_merged_save();
         unknown_op_above_a_merged_save();
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';

@@ -16,6 +16,10 @@ namespace {
 using C = AchievementCategory;
 using Kind = engine::PortEvent::Kind;
 
+// The most forms of one character, the extra form counted. ("best_forms" are
+// the disc's sixteen alone: form_all's, and what a profile had before.)
+constexpr const char* kAnyForms = "best_any_forms";
+
 // The rule list. Ids never change once released (profiles and the online
 // account key on them); titles, descriptions and goals may. A retired one
 // leaves the list and its id is never used again (lv_999, level 999); a
@@ -69,7 +73,7 @@ constexpr AchievementDef kAchievements[] = {
     // Forms.
     {"form_evolve", "Digivolution!", "Reach a form past the rookies.", C::forms},
     {"form_rookies", "Rookie Squad", "Reach all four rookie forms with one character.", C::forms},
-    {"form_eight", "Halfway Evolved", "Reach eight forms with one character.", C::forms, "best_forms", 8},
+    {"form_eight", "Halfway Evolved", "Reach eight forms with one character.", C::forms, kAnyForms, 8},
     {"form_all", "Complete Evolution", "Reach all sixteen forms with one character.", C::forms, "best_forms", 16},
     {"form_susanoomon", "Fusion of Legends", "Reach Susanoomon.", C::forms},
     {"form_master", "Form Master", "Raise all sixteen forms of one character to level 99.", C::forms, "best_forms_99", 16},
@@ -455,15 +459,15 @@ AchievementPlayer achievement_player(const engine::GameSystem& system, int slot)
     seen.techniques = int(player.wazalist.size());
 
     // Forms, their levels and the best value of each skill in any reached form.
-    const bool in_form = stats.species >= 0 && stats.species < 16;
+    const bool in_form = stats.species >= 0 && stats.species < int(seen.forms.size());
     for (const auto& [species, reached] : player.base_isuse)
-        if (species >= 0 && species < 16 && reached) seen.forms[std::size_t(species)] = true;
+        if (species >= 0 && species < int(seen.forms.size()) && reached) seen.forms[std::size_t(species)] = true;
     std::copy_n(player.base_level.begin(), seen.form_levels.size(), seen.form_levels.begin());
     std::array<int, 9> skills{};
     const auto keep_best = [&](const std::array<int, 9>& form) {
         for (std::size_t k = 0; k < skills.size(); ++k) skills[k] = std::max(skills[k], form[k]);
     };
-    for (std::size_t f = 0; f < 16; ++f)
+    for (std::size_t f = 0; f < seen.forms.size(); ++f)
         if (seen.forms[f]) keep_best(player.base_skill[f]);
     if (in_form) {
         auto& level = seen.form_levels[std::size_t(stats.species)];
@@ -495,6 +499,7 @@ AchievementPlayer achievement_player(const engine::GameSystem& system, int slot)
     for (const int index : player.power_socket)
         if (const auto* d = player.device(index); d && d->type == 0 && identified(*d)) {
             weapon = std::max(weapon, d->value);
+            // (The extra form has none of its own: the signature weapon of the form whose weapons it fights with does not count.)
             seen.signature_equipped |= in_form && signature_form(d->record) == stats.species;
         }
     for (const int index : player.main_slot)
@@ -603,6 +608,8 @@ std::optional<AchievementProfile> AchievementProfile::parse(std::string_view tex
             profile.unknown_lines.push_back(line);
         }
     }
+    // A profile from before the extra form counted has only the sixteen's number.
+    if (const auto forms = profile.stat("best_forms"); forms > profile.stat(kAnyForms)) profile.stats[kAnyForms] = forms;
     return profile;
 }
 
@@ -880,14 +887,23 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     // State rules for this machine's players.
     for (const auto& p : step.players) {
         if (!p.joined || !p.local) continue;
-        max_stat("best_level", p.level);
-        int forms = 0, forms_99 = 0, forms_100 = 0;
-        for (int f = 0; f < 16; ++f) {
-            forms += p.forms[std::size_t(f)] ? 1 : 0;
-            forms_99 += p.forms[std::size_t(f)] && p.form_levels[std::size_t(f)] >= 99 ? 1 : 0;
-            forms_100 += p.forms[std::size_t(f)] && p.form_levels[std::size_t(f)] >= 100 ? 1 : 0;
+        // (The highest level of any reached form, as the server counts it: a form can stand above the one in use.)
+        int best_level = p.level;
+        for (std::size_t f = 0; f < p.forms.size(); ++f)
+            if (p.forms[f]) best_level = std::max(best_level, p.form_levels[f]);
+        max_stat("best_level", best_level);
+        // (All sixteen forms, reached or at 99, are the disc's own sixteen.)
+        int forms = 0, any_forms = 0, forms_99 = 0, forms_100 = 0;
+        for (std::size_t f = 0; f < p.forms.size(); ++f) {
+            if (!p.forms[f]) continue;
+            const bool regular = f < std::size_t(engine::extra_forms::first);
+            ++any_forms;
+            forms += regular ? 1 : 0;
+            forms_99 += regular && p.form_levels[f] >= 99 ? 1 : 0;
+            forms_100 += p.form_levels[f] >= 100 ? 1 : 0;
         }
         max_stat("best_forms", forms);
+        max_stat(kAnyForms, any_forms);
         max_stat("best_forms_99", forms_99);
         max_stat("best_forms_100", forms_100);
         max_stat("best_skill", p.best_skill);

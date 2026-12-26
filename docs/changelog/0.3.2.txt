@@ -21,6 +21,8 @@ screen are on at first, and each can be switched off (Settings in F1, General an
 * Weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its name: in the
   Device Folder, at the Weapon Slot (also in the Digi-Lab), in the bank, in the shops, at the Appraisal Keeper, for a
   weapon upgrade and for what a loot box held. Weapon preview in the settings can show your Digimon with it.
+* Kuzuhamon Maid Mode counts for the achievements: as one of eight forms, as one of four forms at level 100, and with
+  her level and weapon skills. The two achievements for all sixteen forms do not need her.
 
 ## More on the game screen
 * A charge bar beside your portrait shows how far a held attack is charged.
@@ -53,6 +55,7 @@ screen are on at first, and each can be switched off (Settings in F1, General an
 * A game without her model (one you built yourself) no longer turns you away online: she then looks like Agumon.
 * Import a save refuses a box with her before anything is changed, because she can only be played online. The other
   boxes of the same file can still be imported.
+* The level achievements count the highest level of any of your forms, not only of the one you play.
 * The achievements call four bosses by the names the original uses: Apokarimon, MaloMyotismon, Scorpiomon and
   ShogunGekomon. What you have unlocked stays unlocked.
 * The side quests Undead Yard and Trader Hall count for the achievements when you go back to town with the goal

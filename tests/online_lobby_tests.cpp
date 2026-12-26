@@ -150,6 +150,15 @@ void api_calls() {
     check(veemon && veemon->digimon == "Veemon" && veemon->level == 31, "a form's name, not its model's");
     check(kuzuhamon && kuzuhamon->digimon == "Kuzuhamon Maid Mode" && kuzuhamon->level == 260, "the extra form in play: its own name and level");
     check(locked && locked->digimon == "Agumon" && locked->level == 31, "not without the grant");
+    // Before the first Play of a login the answer is still the one for a game without the form; Play brings it all the same.
+    const auto before_play = [&](const std::string& active) {
+        return parse_character(answer(200, R"({"revision":4,"record":"AA==","summary":{"digimon":"p_agumon","playerName":"KIM","level":31,"clears":1},)"
+                                           R"("kuzuhamonUnlocked":false,"extraForm":null,"activeForm":)" + active + "}"));
+    };
+    const auto next = before_play(R"({"id":16,"level":40})"), regular = before_play("null"), unknown = before_play(R"({"id":17,"level":40})");
+    check(next && next->digimon == "Kuzuhamon Maid Mode" && next->level == 40, "what the next Play brings");
+    check(regular && regular->digimon == "Agumon" && regular->level == 31, "a regular form in use");
+    check(unknown && unknown->digimon == "Agumon" && unknown->level == 31, "a form this build does not know");
     auto hard = *c;
     hard.clears = 3;
     check(unlocked_difficulty(hard) == 2, "a Hard clear unlocks Very Hard");
