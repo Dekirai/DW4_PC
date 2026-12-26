@@ -154,6 +154,10 @@ wrapper; what Gradle downloads by `android/gradle/verification-metadata.xml`. Th
 machine image itself cannot be fixed: GitHub renews it weekly. Its version and
 the compiler's stand on the run's page.
 
+After a change of the Android Gradle Plugin or its Gradle, write that file anew: build an APK once online, then
+`android\gradlew-dw4.cmd --offline --write-verification-metadata sha256 assembleRelease`. Gradle may leave out files it
+had read before (it did for 18 of 322); the trial run on a branch names each of them, with its SHA-256.
+
 **The model** is not in the public code and so in no program GitHub builds. It
 goes out as a file of its own, `kuzuhamon.dw4form`:
 

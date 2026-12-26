@@ -135,7 +135,7 @@ if ($Part -eq 'windows') {
     }
     $env:ANDROID_HOME = $sdk; $env:ANDROID_SDK_ROOT = $sdk
     if ($env:JAVA_HOME_17_X64) { $env:JAVA_HOME = $env:JAVA_HOME_17_X64 }
-    $arguments = @('--no-daemon', '--max-workers=1', "-Pdw4.nativeJobs=$Jobs", '-Pdw4.abis=arm64-v8a', "-Pdw4.commit=$commit", "-Pdw4.pinsFile=$pinsFile",
+    $arguments = @('--no-daemon', '--max-workers=1', '--dependency-verification', 'strict', "-Pdw4.nativeJobs=$Jobs", '-Pdw4.abis=arm64-v8a', "-Pdw4.commit=$commit", "-Pdw4.pinsFile=$pinsFile",
         '-Pdw4.requirePins=true', '-Pdw4.onlineDev=false', '-Pdw4.embedForm=false', "-Pdw4.depsDir=$DepsDir", 'assembleRelease')
     if ($Offline) { $arguments = @('--offline') + $arguments }
     $log = Join-Path $build 'android.log'
