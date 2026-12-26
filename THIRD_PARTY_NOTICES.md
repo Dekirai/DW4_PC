@@ -7,7 +7,8 @@ The source tree contains no original game executable or model files.
 
 ## Kuzuhamon Maid Mode
 
-Builds with the extra form include an adaptation of
+The file `kuzuhamon.dw4form` of a release, an APK and a program with the extra
+form inside contain an adaptation of
 [Kuzuhamon Maid Mode](https://sketchfab.com/3d-models/kuzuhamon-maid-mode-86adc1b622e540e1b42e94042b4d62b7),
 listed by [DrewsDigitalDesigns](https://sketchfab.com/drewsdigitaldesigns) as a model
 from Digimon ReArise under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

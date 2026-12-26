@@ -1249,8 +1249,9 @@ try {
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")
     if ($FromGitHub) {
-        $footer += @("* $($form.Name) (SHA-256 $(Get-Sha256 $FormFile)): the model of Kuzuhamon Maid Mode. The Windows game downloads it by itself; without",
-            '  internet put it beside DW4_PC.exe. The APK has it inside.',
+        $footer += @("* $($form.Name) (SHA-256 $(Get-Sha256 $FormFile)): the model of Kuzuhamon Maid Mode, adapted from the one listed by",
+            '  DrewsDigitalDesigns under CC BY 4.0 (THIRD_PARTY_NOTICES.md). The Windows game downloads it by itself, with the automatic',
+            '  updates on; else put it beside DW4_PC.exe. The APK has it inside.',
             "* Both programs were built by GitHub from the public code (tag v$release). How to check that: docs/RELEASE.md, ""How a player checks a download""")
     }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }

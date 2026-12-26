@@ -30,11 +30,14 @@ python tools/forms/test_import.py -v
 
 CMake embeds the file in the Windows executable and Android native library
 when present at configure time. A local build may specify a different path
-with `-DDW4_KUZUHAMON_PACK=...`. For a release, generate the default input
-in the checkout that runs the build. The release script checks both native
-binaries against that input. There is no runtime file or model download.
-A source build without the model still runs the original forms, and she can
-be played there too: she looks like Agumon, and the game says so once.
+with `-DDW4_KUZUHAMON_PACK=...`, or leave it out with
+`-DDW4_EMBED_KUZUHAMON=OFF`. A game without it inside reads
+`kuzuhamon.dw4form` beside `DW4_PC.exe`, or from the APK's assets, and takes
+only the file whose size and SHA-256 stand in `src/game/form_file.hpp`
+([how a release carries it](../../docs/RELEASE.md#1a-built-by-github)).
+Change that line with the model. Without any of them the game still runs the
+original forms, and she can be played there too: she looks like Agumon, and
+the game says so once.
 
 The importer replaces its output only after conversion succeeds. Its
 default height of 13.965 units matches the mean height of WereGarurumon's
