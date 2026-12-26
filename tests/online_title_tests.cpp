@@ -485,6 +485,10 @@ void with_data(const std::filesystem::path& data) {
                   (r.species == dw4::engine::extra_forms::kuzuhamon) == (extra == Extra::active),
               "Play's drive reaches the lobby with a character that has the extra form");
     }
+    {   // The usual one: who may play her has finished the story, so the difficulty dialog comes too.
+        const auto r = drive(data, 1, 0, 1, true, nullptr, Extra::progress);
+        check(r.reached && r.dialog && r.difficulty == 1 && r.unique == 4243u, "Play's drive with the extra form's progress and the difficulty dialog");
+    }
     // The difficulty dialog of a box with the story's end: a test run's
     // answer (Hard), and the player's (down, A) while the loading screen
     // is lifted.

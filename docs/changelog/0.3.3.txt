@@ -1,12 +1,13 @@
 Changelog (26.12.2026) - DW4_PC 0.3.3
 
 This update is optional but recommended for everyone who plays online. 0.3.2 and 0.3.3 play together online and on
-LAN, and the server needs no update. The game's own version is 0.56.2, with online protocol 61
-and LAN version 51 as in 0.3.2.
+LAN, and the server needs no update. The game's own version is 0.56.2, with online protocol 61 and LAN version 51 as in
+0.3.2.
 
 ## Repaired
-* Play takes you straight to the lobby again when your account has Kuzuhamon Maid Mode. 0.3.2 stopped at Create Digimon
-  and Call Digimon every time, as if you had no character. Your character was never gone.
+* Play takes you to the lobby with your character again. In 0.3.2 it stopped at Create Digimon and Call Digimon for
+  everyone who has finished the story on Normal, whichever Digimon they play. Your character was never gone. The
+  question for the difficulty still comes first, as before.
 * Fast travel in the lobby no longer gets stuck. If you opened a window at the very moment the picture had come back
   after a trip, the next trip never began: you stayed where you were and could not move any more.
 * The same could happen at a gate after you had opened the START menu at such a moment. That is repaired offline and in
