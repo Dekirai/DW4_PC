@@ -1,0 +1,129 @@
+{
+  "format": "dw4-online-characters/1",
+  "about": "The up to four online characters of an account (protocol 62): the bodies the server sends and takes, tested on both sides. Everything here is made up. <record> stands for the 3316 bytes in base64, <extra> for the 100 bytes of the extra form. The right to the extra form is the account's, her progress is each character's own.",
+  "kinds": ["normal"],
+  "states": ["empty", "taken", "living"],
+  "requests": {
+    "list": { "method": "GET", "path": "/online-characters" },
+    "take": { "method": "POST", "path": "/online-characters/2", "body": { "kind": "normal" } },
+    "cancel": { "method": "DELETE", "path": "/online-characters/2?character=9000000001" },
+    "erase": { "method": "POST", "path": "/online-characters/2/erase", "body": { "currentPassword": "p\"w", "character": 9000000001, "name": "KIM" } },
+    "bringBack": { "method": "POST", "path": "/online-characters/2/bring-back", "body": { "currentPassword": "p\"w", "character": 9000000001 } },
+    "look": { "method": "GET", "path": "/online-characters/2?character=9000000001" },
+    "load": { "method": "GET", "path": "/online-characters/2?character=9000000001&load=1" },
+    "history": { "method": "GET", "path": "/online-characters/2/history" },
+    "create": {
+      "method": "PUT", "path": "/online-characters/2", "ifNoneMatch": "*",
+      "body": {
+        "character": 9000000001, "record": "<record>", "playSeconds": 120,
+        "context": {
+          "players": 1, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 0, "protocol": 62,
+          "clientVersion": "0.4.0"
+        },
+        "staffOps": []
+      }
+    },
+    "update": {
+      "method": "PUT", "path": "/online-characters/2", "ifMatch": "\"7\"",
+      "body": {
+        "character": 9000000001, "record": "<record>", "extraForm": "<extra>", "playSeconds": 130,
+        "context": {
+          "players": 2, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 1, "protocol": 62,
+          "clientVersion": "0.4.0"
+        },
+        "staffOps": [41, 42],
+        "baseDigest": "abababababababababababababababababababababababababababababababab",
+        "baseExtraDigest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+      }
+    },
+    "enter": {
+      "method": "POST", "path": "/world/enter",
+      "body": { "box": 2, "character": 9000000001, "protocol": 62, "dataHash": 18446744073709551615, "clientVersion": "0.4.0" }
+    },
+    "ticket": {
+      "method": "POST", "path": "/world/ticket",
+      "body": { "box": 2, "character": 9000000001, "protocol": 62, "dataHash": 18446744073709551615, "clientVersion": "0.4.0" }
+    }
+  },
+  "answers": {
+    "list": {
+      "maxBoxes": 4,
+      "paused": false,
+      "lastBox": 2,
+      "boxes": [
+        {
+          "box": 1, "state": "living", "locked": false, "character": 12, "name": "KIM", "digimon": "p_agumon", "form": 0, "level": 34, "clears": 1,
+          "playSeconds": 45296, "createdAt": "2027-01-05T18:00:00Z", "lastPlayedAt": "2027-02-01T19:30:00Z", "lastSavedAt": "2027-02-01T21:10:05Z",
+          "revision": 210, "playing": false, "activeForm": { "id": 16, "level": 41 }
+        },
+        {
+          "box": 2, "state": "living", "locked": false, "character": 9000000001, "name": "LEE", "digimon": "p_dorumon", "form": 3, "level": 7, "clears": 0,
+          "playSeconds": 3600, "createdAt": "2027-02-02T18:00:00Z", "lastPlayedAt": "2027-02-03T18:00:00Z", "lastSavedAt": "2027-02-03T18:40:00Z",
+          "revision": 7, "playing": true, "activeForm": null
+        },
+        {
+          "box": 3, "state": "taken", "locked": false, "character": 9000000002, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
+          "playSeconds": null, "createdAt": "2027-02-03T19:00:00Z", "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
+          "activeForm": null
+        },
+        {
+          "box": 4, "state": "empty", "locked": false, "character": null, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
+          "playSeconds": null, "createdAt": null, "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
+          "activeForm": null
+        }
+      ],
+      "ended": [
+        {
+          "character": 11, "box": 4, "name": "OLD", "digimon": "p_vmon", "form": 1, "level": 20, "playSeconds": 9000, "endedAt": "2027-01-20T12:00:00Z",
+          "until": "2027-02-19T12:00:00Z"
+        }
+      ]
+    },
+    "taken": {
+      "box": 2, "state": "taken", "locked": false, "character": 9000000001, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
+      "playSeconds": null, "createdAt": "2027-02-02T18:00:00Z", "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
+      "activeForm": null
+    },
+    "look": {
+      "box": 2, "character": 9000000001, "revision": 7, "rewardBase": 0, "rewardBaseDigest": null, "gameSave": 0, "gameSaveDigest": null,
+      "gameSaveExtraDigest": null, "record": "<record>", "kuzuhamonUnlocked": false, "extraForm": null, "activeForm": { "id": 16, "level": 41 },
+      "summary": {
+        "unique": 4660, "digimon": "p_agumon", "speciesRow": 0, "playerName": "LEE", "level": 7, "highestLevel": 7, "hp": 120, "maxHp": 140,
+        "mp": 60, "maxMp": 80, "bits": 500, "bankBits": 0, "formsReached": 1, "cardsCollected": 2, "devicesHeld": 0, "clears": 0
+      },
+      "playSeconds": 3600, "flagged": false, "createdAt": "2027-02-02T18:00:00Z", "updatedAt": "2027-02-03T18:40:00Z"
+    },
+    "load": {
+      "box": 2, "character": 9000000001, "revision": 7, "rewardBase": 6,
+      "rewardBaseDigest": "abababababababababababababababababababababababababababababababab", "gameSave": 6,
+      "gameSaveDigest": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+      "gameSaveExtraDigest": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "record": "<record>",
+      "kuzuhamonUnlocked": true, "extraForm": "<extra>", "activeForm": null,
+      "summary": {
+        "unique": 4660, "digimon": "p_agumon", "speciesRow": 0, "playerName": "LEE", "level": 7, "highestLevel": 7, "hp": 120, "maxHp": 140,
+        "mp": 60, "maxMp": 80, "bits": 500, "bankBits": 0, "formsReached": 1, "cardsCollected": 2, "devicesHeld": 0, "clears": 0
+      },
+      "playSeconds": 3600, "flagged": false, "createdAt": "2027-02-02T18:00:00Z", "updatedAt": "2027-02-03T18:40:00Z"
+    },
+    "erased": {
+      "character": 9000000001, "box": 2, "name": "LEE", "digimon": "p_dorumon", "form": 3, "level": 7, "playSeconds": 3600,
+      "endedAt": "2027-02-04T12:00:00Z", "until": "2027-03-06T12:00:00Z"
+    }
+  },
+  "errors": {
+    "bring_back_expired": { "status": 409 },
+    "box_empty": { "status": 404 },
+    "box_locked": { "status": 403 },
+    "box_taken": { "status": 409 },
+    "character_missing": { "status": 422 },
+    "character_not_started": { "status": 404, "extra": { "character": 9000000001 } },
+    "character_on_hold": { "status": 503 },
+    "character_playing": { "status": 409 },
+    "character_replaced": { "status": 409 },
+    "character_started": { "status": 409 },
+    "name_mismatch": { "status": 422 },
+    "too_many_new_characters": { "status": 429, "extra": { "retryAfterSeconds": 3600 } },
+    "unknown_box": { "status": 422 },
+    "unknown_kind": { "status": 422 }
+  }
+}
