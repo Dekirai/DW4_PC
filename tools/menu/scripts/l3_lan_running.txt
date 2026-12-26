@@ -15,6 +15,7 @@ pad down
 pad down
 pad down
 pad down
+pad down
 expect page online
 pad right
 expect focus online.net_indicator
