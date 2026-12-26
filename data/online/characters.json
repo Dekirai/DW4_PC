@@ -85,8 +85,9 @@
       "activeForm": null
     },
     "look": {
-      "box": 2, "character": 9000000001, "revision": 7, "rewardBase": 0, "rewardBaseDigest": null, "gameSave": 0, "gameSaveDigest": null,
-      "gameSaveExtraDigest": null, "record": "<record>", "kuzuhamonUnlocked": false, "extraForm": null, "activeForm": { "id": 16, "level": 41 },
+      "box": 2, "character": 9000000001, "revision": 7, "rewardBase": 6,
+      "rewardBaseDigest": "abababababababababababababababababababababababababababababababab", "gameSave": 6,
+      "gameSaveDigest": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef", "gameSaveExtraDigest": null, "record": "<record>", "kuzuhamonUnlocked": false, "extraForm": null, "activeForm": { "id": 16, "level": 41 },
       "summary": {
         "unique": 4660, "digimon": "p_agumon", "speciesRow": 0, "playerName": "LEE", "level": 7, "highestLevel": 7, "hp": 120, "maxHp": 140,
         "mp": 60, "maxMp": 80, "bits": 500, "bankBits": 0, "formsReached": 1, "cardsCollected": 2, "devicesHeld": 0, "clears": 0
