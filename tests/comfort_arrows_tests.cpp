@@ -181,7 +181,7 @@ struct Screen {
 // The overlays of one picture, as hud_zones.hpp knows them.
 struct Shown {
     bool open_panel = false, quest = false, boss = false, messages = false, touch = false, state = false, group = false, chat = false;
-    bool counters = false, notice = false, panels = false;
+    bool counters = false, notice = false, panels = false, results = false;
     float boss_x = kBossBarX; // (the first side quest's bar stands at 40)
     int map = 100;            // 0 off
 };
@@ -208,6 +208,8 @@ std::vector<HudBox> taken_by(const Screen& screen, const Shown& shown) {
     if (shown.group) zones.report(HudZone::group, {middle - 0.2f * w, p.top + 0.03f * h, middle + 0.2f * w, p.top + 0.14f * h});
     if (shown.chat) zones.report(HudZone::chat, {p.left + 0.01f * w, p.top + 0.36f * h, p.left + 0.33f * w, p.top + 0.62f * h});
     if (shown.notice) zones.report(HudZone::notice, {p.left, p.top + 0.26f * h, p.right, p.top + 0.38f * h});
+    // (Four members and the line under them, the highest the results get: hud_results.hpp.)
+    if (shown.results) zones.report(HudZone::results, {left + 92 * k, p.top + 9 * k, left + 548 * k, p.top + 117 * k});
     // (The second screen's window at its first place, upper right.)
     if (shown.panels) zones.report(HudZone::panels, {p.right - 12 - std::min(330.0f, 0.5f * w), p.top + 56, p.right - 12, p.top + 56 + std::min(360.0f, 0.6f * h)});
     return zones.boxes();
@@ -238,6 +240,7 @@ void places() {
             s.open_panel = bits & 1, s.quest = bits & 2, s.boss = bits & 4, s.messages = bits & 8;
             s.touch = bits & 16, s.state = bits & 32, s.group = bits & 64, s.chat = bits & 128;
             s.counters = bits % 3 == 0, s.notice = bits % 5 == 0, s.panels = bits % 11 < 4, s.boss_x = bits % 7 < 3 ? 40.0f : kBossBarX;
+            s.results = bits % 13 < 5;
             all.push_back(s);
         }
     std::vector<TeamMark> marks(3);
@@ -293,6 +296,23 @@ void places() {
         for (const auto& p : place_marks(marks, at, wide.picture, usual, {150, 44}, {26, 26})) small += p.size != MarkSize::full;
     }
     check(small == 0, "panels and map alone: every mark with name and bar");
+    // The results after a boss beside the marks, also over an open weapon window: every member keeps his mark or its arrow.
+    Shown after;
+    after.results = true;
+    for (const bool open : {false, true})
+        for (const auto& screen : screens) {
+            after.open_panel = open; // (the weapon window or a quick panel under it all)
+            const auto taken = taken_by(screen, after);
+            const auto free_part = mark_area(screen.picture, taken);
+            const float k = screen.unit / 720;
+            int gone = 0, covered = 0;
+            for (int turn = 0; turn < 360; turn += 3)
+                for (const auto& p : place_marks(std::span(marks).first(1), std::vector<EdgeMarker>{on_border(free_part, float(turn), 100)}, screen.picture, taken, {150 * k, 44 * k}, {26 * k, 26 * k})) {
+                    gone += p.size == MarkSize::none;
+                    for (const auto& box : taken) covered += p.size != MarkSize::none && p.box.overlaps(box);
+                }
+            check(gone == 0 && covered == 0, std::string(screen.name) + ": the results leave every mark a place (" + std::to_string(gone) + " gone, " + std::to_string(covered) + " covered)");
+        }
     // A boss's bar runs nearly over the whole 4:3 part: a mark beside its middle stands under it, not on its ends.
     for (const float x : {kBossBarX, 40.0f})
         for (const auto& screen : screens) {
