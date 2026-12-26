@@ -1098,11 +1098,14 @@ your online account (see [Online play](#online-play)).
 - **Equipment.** Signature weapons, coloured weapons, weapon fusion and loot
   boxes. "Own" means the Device Folder and the bank together, at the same
   time.
+- **Levels.** The highest level of any form you have reached counts, whichever
+  one you play (from 0.3.2).
 - **Kuzuhamon Maid Mode** (from 0.3.2) counts like every other form where a
   number of forms, a level or a skill in any form is asked: *Halfway Evolved*,
   *Strong Foundation*, the level and the weapon skill entries. The two that ask
   for all sixteen forms (*Complete Evolution*, *Form Master*) mean the sixteen
-  of the original game: she stands in for none of them and is not needed.
+  of the original game: she stands in for none of them and is not needed. She
+  has no signature weapon, so Agumon's in her hand is no *Made for Each Other*.
 - **Full Circle** asks for all 13 bosses (the nine of the dungeons and
   Apocalymon, Belphemon, Lucemon and Daemon) on Hard or Very Hard without
   returning to the title. Those of the quest dungeons do not count. The game

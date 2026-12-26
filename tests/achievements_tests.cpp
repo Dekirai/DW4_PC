@@ -472,6 +472,10 @@ void state_goals() {
             p.form_levels[extra] = its_level;
         };
     };
+    // A level counts in every reached form, not only in the one in use (here form 0 at level 1), as on the server.
+    check(!has(unlocks_with(with_extra(0, 1, 49)), "lv_50") && has(unlocks_with(with_extra(0, 1, 50)), "lv_50"), "the extra form's level, not in use");
+    check(has(unlocks_with([](P& p) { p.forms[9] = true, p.form_levels[9] = 50; }), "lv_50"), "another form's level, not in use");
+    check(!has(unlocks_with([](P& p) { p.form_levels[9] = 50; }), "lv_10"), "the level of a form nobody reached does not count");
     check(!has(unlocks_with(with_extra(7, 1, 0)), "form_eight"), "seven forms are not eight");
     check(has(unlocks_with(with_extra(7, 1, 1)), "form_eight"), "seven forms and the extra form are eight");
     check(!has(unlocks_with(with_extra(3, 100, 99)), "form_four_100"), "the extra form at 99 is no fourth at 100");
@@ -742,6 +746,8 @@ void engine_player() {
     check(achievement_player(sys, 1).signature_equipped, "record 256 is form 4's, in the third socket");
     p.stats.species = 0;
     check(achievement_player(sys, 1).signature_equipped, "record 250 is form 0's");
+    p.stats.species = extra_forms::kuzuhamon;
+    check(!achievement_player(sys, 1).signature_equipped, "the extra form fights with form 0's weapons, but has no signature weapon of its own");
     p.stats.species = 7;
     check(!achievement_player(sys, 1).signature_equipped, "neither is form 7's");
     p.power_socket = {0, -1, -1};

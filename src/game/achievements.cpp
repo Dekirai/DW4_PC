@@ -498,6 +498,7 @@ AchievementPlayer achievement_player(const engine::GameSystem& system, int slot)
     for (const int index : player.power_socket)
         if (const auto* d = player.device(index); d && d->type == 0 && identified(*d)) {
             weapon = std::max(weapon, d->value);
+            // (The extra form has none of its own: the signature weapon of the form whose weapons it fights with does not count.)
             seen.signature_equipped |= in_form && signature_form(d->record) == stats.species;
         }
     for (const int index : player.main_slot)
@@ -836,7 +837,11 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     // State rules for this machine's players.
     for (const auto& p : step.players) {
         if (!p.joined || !p.local) continue;
-        max_stat("best_level", p.level);
+        // (The highest level of any reached form, as the server counts it: a form can stand above the one in use.)
+        int best_level = p.level;
+        for (std::size_t f = 0; f < p.forms.size(); ++f)
+            if (p.forms[f]) best_level = std::max(best_level, p.form_levels[f]);
+        max_stat("best_level", best_level);
         // (All sixteen forms, reached or at 99, are the disc's own sixteen.)
         int forms = 0, any_forms = 0, forms_99 = 0, forms_100 = 0;
         for (std::size_t f = 0; f < p.forms.size(); ++f) {
