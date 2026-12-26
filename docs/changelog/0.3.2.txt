@@ -1,38 +1,63 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.2
 
 The game's own version is 0.56.1. Online protocol 60 and LAN version 50, as in 0.3.1: this update is optional, and
-online and on LAN you can play with friends who still have 0.3.1. Everything new here is on at first, and each part
-can be switched off (Settings in F1, General and Display in the controller menu).
+online and on LAN you can play with friends who still have 0.3.1. The fast travel and every new picture on the game
+screen are on at first, and each can be switched off (Settings in F1, General and Display in the controller menu).
 
+## New
+* Kuzuhamon Maid Mode is now for every player who has finished the story on Normal. It has to be online, but it does
+  not matter when: you find her at the Digi-Lab from your next Play on. She starts at level 1 with EXP, skills and
+  boosts of her own.
+* Results after a boss: a panel at the top shows how long the dungeon took and, for every player, the damage, the
+  enemies defeated and the best hit. The best number of each column is gold. It goes away by itself, and the game
+  goes on below it. F1 > Achievements > Results keeps every panel until you close the game.
+* The Digimon Lexicon: every kind of enemy you meet gets an entry, 34 in all, bosses among them. It shows the enemy
+  in 3D with the original's own description in your game language, where you have met it, how many you defeated, how
+  many of those wore a crown, and for a boss how often you won. It has a page of its own in F1, in the controller
+  menu and on the website, where only you can see it.
 * Fast travel in the lobby: tap D-pad Down for a list of the keepers, shops, gates and quest givers of all three
-  areas. Choose one and you are there. Places your story has not opened yet are not listed. In local co-op
-  everybody travels along. It is not available in LAN games.
-* Online, the list has one more page, Players: it brings you to friends in your area of the lobby and to party
-  members in all three.
-* See your weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its
-  name. In the Device Folder, at the Weapon Slot and its list (also in the Digi-Lab), in the bank, when you sell,
-  in the weapon shop and the junk shop, at the Appraisal Keeper, for a weapon upgrade and for what a loot box
-  held.
-* Weapon preview (Settings in F1, Display in the controller menu): Weapon shows it alone, In hand shows your
-  Digimon with it, Off shows no panel. It is only your own picture; other players see nothing of it.
-* An unidentified weapon stays a secret until it is appraised.
+  areas. Choose one and you are there. Online, its page Players brings you to friends in your area of the lobby and
+  to party members in all three. It is not available in LAN games.
+* Weapons in 3D: beside every list with weapons a panel shows the selected one, slowly turning, with its name: in the
+  Device Folder, at the Weapon Slot (also in the Digi-Lab), in the bank, in the shops, at the Appraisal Keeper, for a
+  weapon upgrade and for what a loot box held. Weapon preview in the settings can show your Digimon with it.
+
+## More on the game screen
 * A charge bar beside your portrait shows how far a held attack is charged.
 * After you switch weapons, a small window shows your three weapons with their elements for a moment, and how many
   Mod pockets the one in your hand opens.
-* New icons in the status window, the shops and the keepers' windows: one for each stat, for BITS and for the
-  type of a weapon.
+* New icons in the status window, the shops and the keepers' windows: one for each stat, for BITS and for the type
+  of a weapon.
 * Your own value now stands next to an item's requirement, in orange when it is too low.
 * Online, arrows at the edge of the picture point to team mates outside of it.
-* New in F1 > Settings (General in the controller menu): Open fast travel does the same as the button.
-* Online, quick presses no longer get lost when the input delay changes or the last other player leaves your stage,
-  and after a short stop of your game a press no longer counts twice.
+
+## Good to know
+* Results: if you joined later, the panel says so and counts from then on. A dash stands where this game did not see
+  all of a player's run.
+* Lexicon: kinds you have not met stay "???", and only their area is named. The bosses you have already defeated are
+  in it from the start. Your earlier defeats of other enemies stand as one number at the end of the list, because
+  nobody wrote down their kind.
+* Fast travel: places your story has not opened yet are not listed. In local co-op everybody travels along.
+* An unidentified weapon stays a secret until it is appraised.
 * A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
   0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
-* The online menu shows your Digimon by its name, and for Kuzuhamon Maid Mode her own name and level.
-* A game built without the Kuzuhamon Maid Mode model no longer turns you away online: she then looks like Agumon.
-* Progress that had not reached the server when Kuzuhamon Maid Mode was unlocked or locked for you is no longer set
-  aside. Only a save that plays her stays behind while she is locked.
-* Import a save: a box with Kuzuhamon Maid Mode is refused before anything is changed, because she can only be played
-  online. The other boxes of the same file can still be imported.
+
+## Repaired
+* Online, quick presses no longer get lost when the input delay changes or the last other player leaves your stage,
+  and after a short stop of your game a press no longer counts twice.
+* After a lost connection the game goes on in more places where it used to stand still, also while you join a friend.
+  When the server no longer lets you back in, the game says so instead of trying again and again.
 * A save that did not reach the server before you closed the game no longer replaces a reward you got in the meantime,
-  and the game no longer says by mistake that you saved on another PC.
+  and it is no longer set aside when Kuzuhamon Maid Mode is unlocked for you.
+* The online menu shows your Digimon by its name, and Kuzuhamon Maid Mode with her own name and level.
+* A game without her model (one you built yourself) no longer turns you away online: she then looks like Agumon.
+* Import a save refuses a box with her before anything is changed, because she can only be played online. The other
+  boxes of the same file can still be imported.
+* The achievements call four bosses by the names the original uses: Apokarimon, MaloMyotismon, Scorpiomon and
+  ShogunGekomon. What you have unlocked stays unlocked.
+* The side quests Undead Yard and Trader Hall count for the achievements when you go back to town with the goal
+  reached, no longer as soon as you enter or trade.
+
+## Website
+* Profiles show Kuzuhamon Maid Mode as the seventeenth form, and how many kinds the player has met in the Lexicon.
+* The privacy page has changed: it says what the server keeps about online play, for how long and who sees it.

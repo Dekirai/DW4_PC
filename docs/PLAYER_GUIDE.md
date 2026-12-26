@@ -210,7 +210,7 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 117 [achievements](#achievements) |
+| **Achievements** | The 117 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) |
 | **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
@@ -874,9 +874,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Online everybody needs release 0.3.1, 0.3.2 or 0.3.3; the
-three play together. On LAN 0.3.0 works too (LAN version 50). Players on an
-earlier release need to update before joining.
+**Playing together.** Online everybody needs release 0.3.1 or 0.3.2; the two
+play together. On LAN 0.3.0 works too (LAN version 50). Players on an earlier
+release need to update before joining.
 
 ## The X-Data shop: raising values
 
@@ -974,8 +974,8 @@ math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended. A state made in a part of the lobby
 where you pressed D-pad Down (also in a window), or into which you came by
-[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2 and
-0.3.3 also loads in 0.3.0 and 0.3.1.
+[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2
+also loads in 0.3.0 and 0.3.1.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
@@ -1941,10 +1941,11 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Releases 0.3.1 to 0.3.3 use online protocol 60. All older releases,
-  including 0.3.0 (protocol 59), get "Update required". The Android version plays online, LAN and the cloud
-  backup with the same rules and the same server as the PC; its *Remember
-  me* keeps the login protected by the device's Android Keystore.
+- Releases 0.3.1 and 0.3.2 use online protocol 60. All older releases,
+  including 0.3.0 (protocol 59), get "Update required". The Android version
+  plays online, LAN and the cloud backup with the same rules and the same
+  server as the PC; its *Remember me* keeps the login protected by the
+  device's Android Keystore.
 - The game asks the server which versions it accepts. "Update required: the
   server needs a newer version of the game" means: download the newest
   release. "A newer version of the game is available. This one still works
@@ -2065,9 +2066,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.3.0 to 0.3.3 play LAN version 50, because the
+- Releases 0.3.0 to 0.3.2 play LAN version 50, because the
   [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
-  of a LAN game needs one of the four. A game of LAN version 49 (0.2.9 and 0.2.10) or
+  of a LAN game needs one of the three. A game of LAN version 49 (0.2.9 and 0.2.10) or
   older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
   together (LAN version 50, the host's 49)."

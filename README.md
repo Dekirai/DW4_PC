@@ -33,8 +33,8 @@ bugs. Please [report them](#reporting-problems).
 - **An online world** with parties, chat and friends, and direct play over LAN.
 - **German:** a fan translation comes with the game. If you own the European
   PlayStation 2 disc, you can import its German, Spanish or Italian text.
-- **Extras:** a randomizer, 117 achievements, cheats offline, texture packs and
-  mods.
+- **Extras:** the Digimon Lexicon, results after every boss, fast travel in the
+  lobby, a randomizer, 117 achievements, cheats offline, texture packs and mods.
 
 ## What you need
 
