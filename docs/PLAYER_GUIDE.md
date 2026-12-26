@@ -2189,6 +2189,15 @@ and as many of the switches there as there are players are on at the same time.
 Online, a talk in a friend's world counts for your friend's story: in your own
 world, talk to him yourself.
 
+**The switches in front of a gate do nothing.** At the Dread Note's gate they
+have no power until both waves of enemies there are defeated to the last one.
+If nobody is left to fight and they stay dark, look back along the way up: an
+enemy you ran away from waits there, and you only see it when you come near.
+The enemies you ran past count too: while many of them are still there, the
+last wave cannot come. Then stand on every switch with power at the same time,
+one player for each. When a player leaves in the middle of it, the game turns
+their switch on by itself.
+
 **Online: "does not answer", "maintenance", "Update required", "cannot play
 online".** See [Requirements and messages](#requirements-and-messages).
 

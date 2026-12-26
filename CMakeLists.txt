@@ -56,7 +56,7 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
   src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp
-  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp src/engine/online_spawn.cpp
+  src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp src/engine/online_spawn.cpp src/engine/floor_switches.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
 # "Determinism across platforms"): its own line, so branches that add engine
@@ -251,6 +251,13 @@ if(BUILD_TESTING)
   target_include_directories(dw4_story_notice_tests PRIVATE src/game)
   target_link_libraries(dw4_story_notice_tests PRIVATE dw4_engine)
   add_test(NAME story_notice COMMAND dw4_story_notice_tests "${DW4_TEST_DATA}")
+  # The four floor switches before a gate (floor_switches.hpp): their notices,
+  # and with the game data the Dread Note's gate alone, with other players and
+  # after one of them has left.
+  add_executable(dw4_floor_switches_tests tests/floor_switches_tests.cpp)
+  target_include_directories(dw4_floor_switches_tests PRIVATE src/game)
+  target_link_libraries(dw4_floor_switches_tests PRIVATE dw4_engine)
+  add_test(NAME floor_switches COMMAND dw4_floor_switches_tests "${DW4_TEST_DATA}")
   add_executable(dw4_presence_tests tests/presence_tests.cpp src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_presence_tests PRIVATE src/game include)
   add_test(NAME presence COMMAND dw4_presence_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/areas.json")

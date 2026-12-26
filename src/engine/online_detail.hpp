@@ -1,6 +1,13 @@
 #pragma once
 
-// Internal parts of online.cpp that engine.cpp uses.
+// Internal parts of the online engine.
+
+namespace dw4 {
+class Lua4Vm;
+}
+namespace dw4::engine {
+class Engine;
+}
 
 namespace dw4::engine::detail {
 
@@ -27,5 +34,10 @@ private:
 };
 // (The simulation entries' name for it from before the Android port.)
 using MxcsrGuard = FpEnvGuard;
+
+// A membership step after which only `players` are present: of the floor
+// switches the stage gave power to for more of them, the ones nobody is left
+// for go on by themselves (floor_switches.cpp).
+void release_floor_switches(Engine& engine, Lua4Vm& lua, int players);
 
 } // namespace dw4::engine::detail

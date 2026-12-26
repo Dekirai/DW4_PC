@@ -1152,6 +1152,20 @@ closes as *No* in the step after the LEAVE's tick, on every machine alike
 (`Engine::close_leaving_prompt`). The other members do not see that prompt, so
 the leader could only answer it by chance.
 
+**Floor switches that count the players.** In front of five gates (stag0101,
+stag0104, stag0202, stag0204, stag0304) the stage's script gives power to as
+many of four floor switches as there are players and turns the others on
+(`floor_switches.hpp`). It counts once, because the original's players cannot
+leave a running stage. When a membership step takes members out (a LEAVE, or
+either side of a fork) and more switches wait than members are present,
+`detail::release_floor_switches` turns on the highest ones, as the script does
+for that smaller number: SQ_ONLOOP and the script's global. If everybody who is
+left stands on theirs already, the first one goes off and on again, because the
+script looks at the four only at that moment. It keeps no state of its own:
+the globals and the models' labels are part of every snapshot and tick state.
+A defeated member or a capsule still counts, since they can be raised; giving
+up is a leave. A member who joins adds no switch, as before.
+
 **Record limits.** A tick record holds at most 255 events (u8 count), an event
 at most 65,535 bytes (u16 length); a carry is at most 65,532 bytes, because it
 becomes a JOIN event (slot, point, spawn, carry).

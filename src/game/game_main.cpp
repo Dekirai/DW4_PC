@@ -73,6 +73,7 @@
 #include "program_output.hpp"
 #include "crash_report.hpp"
 #include "story_notice.hpp"
+#include "switch_notice.hpp"
 #include "save_import_page.hpp"
 
 #include "dw4/engine/enemy_watch.hpp"
@@ -2610,6 +2611,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::ChatOverlay chat_overlay;
         dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
         dw4::game::StoryNotices story_notices;   // (the way to the Dread Note, story_notice.hpp)
+        dw4::game::SwitchNotices switch_notices; // (the floor switches before a gate, switch_notice.hpp)
         dw4::game::TravelPlayers travel_players; // (the travel window's page "Players", travel_players.hpp)
         bool go_back_b_held = false; // (round I1b: B on a GO's held loading screen, pressed once)
         bool go_back_a_held = false; // (and A on the host's question there)
@@ -2838,13 +2840,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         toasts.push_back({notice->title, notice->text, std::chrono::steady_clock::now() + std::chrono::seconds(6)});
                     }
                 }
-            // The way to the Dread Note (story_notice.hpp): the talk that opens it.
-            if (!engine.replay() && engine.stage_active() && !dw4::game::is_menu_stage(engine.stage_name()))
-                if (const auto notice = story_notices.observe(dw4::game::story_step(engine, stage_key(), !dw4::game::OverheadLabels::hidden(engine)))) {
+            // The way to the Dread Note (story_notice.hpp): the talk that opens
+            // it; and what the floor switches before a gate wait for
+            // (switch_notice.hpp).
+            if (!engine.replay() && engine.stage_active() && !dw4::game::is_menu_stage(engine.stage_name())) {
+                const bool ready = !dw4::game::OverheadLabels::hidden(engine);
+                const auto tell = [&](const std::optional<dw4::game::StoryNotice>& notice) {
+                    if (!notice) return;
                     if (options.smoke_frames) std::printf("[%d] toast %s: %s\n", frame, notice->title.c_str(), notice->text.c_str());
                     toasts.push_back({notice->title, notice->text,
                                       std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::StoryNotices::kSeconds)});
-                }
+                };
+                tell(story_notices.observe(dw4::game::story_step(engine, stage_key(), ready)));
+                tell(switch_notices.observe(dw4::game::switch_step(engine, stage_key(), ready, [&](int slot) { return view.slots(slot); })));
+            }
             // The weapon window (hud_weapon_window.hpp): an own player's switch.
             if (!engine.replay() && view.comfort(&dw4::game::ComfortOptions::weapon_window))
                 for (const auto& e : events)

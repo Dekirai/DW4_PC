@@ -638,6 +638,9 @@ void Engine::membership_changed(const OnlineRules& before) {
         online_.player_cameras = online_.present;
     }
     online_rules_changed(before);
+    // (After a LEAVE and on either side of a fork; a barrier starts a stage,
+    // whose script counts anew.)
+    if (count < std::popcount(unsigned(before.present)) && lua_ && stage_active_) detail::release_floor_switches(*this, *lua_, count);
 }
 
 PlayerCarry Engine::carry_player(int slot) const {
