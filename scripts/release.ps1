@@ -45,11 +45,19 @@
       protocols, commit, SHA-256 of the packages, the APK certificate, the det results) and SHA256SUMS.txt (the zip and
       the APK).
 
+  -FromGitHub finishes a release that GitHub built from the pushed tag (docs/RELEASE.md, "Built by GitHub"): the run
+  takes the zip and the unsigned APK of the draft release, has the GitHub CLI check that the workflow of this repository
+  built them from this commit and tag, builds the APK once more here and compares the two, adds the extra form's model to
+  the APK, and then goes on as above with GitHub's files: the tests, the signature, every check, the det gates. It says
+  at the end what to upload; it uploads nothing itself.
+
   -DryRun runs the preflight only and prints the values and the plan; nothing is built, started or written, and no
   password is asked.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -DryRun
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -WithoutServerCheck -FromGitHub
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -WithoutServerCheck -PreviousManifest <the last release's manifest.json>
 .EXAMPLE
@@ -115,6 +123,16 @@ param(
     # Keep an existing build\Release-<version> and Gradle's native release build (test runs only).
     [switch]$ReuseBuild,
     [string]$Python = '',
+    # Take the packages from the draft release GitHub built instead of building them here.
+    [switch]$FromGitHub,
+    # (-FromGitHub) The draft's files, downloaded already; empty: the GitHub CLI downloads them (a draft needs your login).
+    [string]$GitHubFolder = '',
+    # (-FromGitHub) The GitHub CLI (default: gh on the PATH).
+    [string]$Gh = '',
+    # (-FromGitHub) Go on although the APK built here differs from GitHub's; the run names the files that differ.
+    [switch]$AcceptOtherApk,
+    # The extra form's model (default local\kuzuhamon.dw4form of this checkout, else of the main worktree).
+    [string]$FormFile = '',
     # Print the release keystore's certificate digest as the line for android\release_certificate.txt (asks for the
     # keystore's password) and stop.
     [switch]$ShowCertificate
@@ -124,6 +142,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lang_rules.ps1')
 . (Join-Path $PSScriptRoot 'release_notes.ps1')
+. (Join-Path $PSScriptRoot 'release_github.ps1')
 
 if ($ShowCertificate) {
     if (-not $Keystore) { $Keystore = if ($env:DW4_RELEASE_KEYSTORE) { $env:DW4_RELEASE_KEYSTORE } else { Join-Path $env:USERPROFILE '.dw4-signing\dw4pc-release.p12' } }
@@ -391,23 +410,34 @@ Add-Check 'protocols' $true "online $protocol (kOnlineProtocol), LAN $lanProtoco
 # tag stands on another commit is taken (-Build N rebuilds a published release).
 if ($cmakeText -notmatch '(?m)^set\(DW4_PC_RELEASE "(\d+\.\d+\.\d+)"\)') { Stop-Release "CMakeLists.txt has no 'set(DW4_PC_RELEASE ""x.y.z"")' line" }
 $release = $Matches[1]
-# A source build can run without this model. Every release from 0.3.1 on
-# must contain the same local build input on both platforms: without it the
-# form looks like Agumon.
-$formFile = Join-Path $repoRoot 'local\kuzuhamon.dw4form'
+# A source build can run without this model. A release has it on both platforms, or the form looks like Agumon: compiled
+# into the programs when they are built here, as a file of its own when GitHub built them. It is one file, whose hash the
+# code names (src/game/form_file.hpp).
+$form = Get-FormFile $repoRoot
+if (-not $FormFile) { $FormFile = if ($FromGitHub) { Find-InTrees "local\$($form.Name)" } else { Join-Path $repoRoot "local\$($form.Name)" } }
+$formProblem = Get-FormFileProblem $FormFile $form
 $formBytes = $null
-if (Test-Path -LiteralPath $formFile -PathType Leaf) {
-    $formBytes = [System.Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($formFile))
-}
-if ([version]$release -ge [version]'0.3.1' -or $formBytes) {
-    Add-Check 'Kuzuhamon model' ($formBytes -and $formBytes.StartsWith('DW4FORM1', [StringComparison]::Ordinal)) 'local\kuzuhamon.dw4form (tools/forms/README.md)'
-}
+if (-not $formProblem -and -not $FromGitHub) { $formBytes = [System.Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($FormFile)) }
+Add-Check 'Kuzuhamon model' (-not $formProblem -or ($TestSign -and $FormFile -and (Test-Path -LiteralPath $FormFile))) "$(if ($formProblem) { "$formProblem " } else { "$FormFile " })(tools/forms/README.md)"
 $releaseProblem = ''
 if ($Build -eq 0 -and -not $TestSign) {
     $tag = Invoke-Capture 'git' @('-C', $repoRoot, 'rev-parse', '--verify', '--quiet', "refs/tags/v$release^{commit}")
     if ($tag.ExitCode -eq 0 -and $tag.Out.Trim() -ne $commit) { $releaseProblem = ": the tag v$release stands on $($tag.Out.Trim().Substring(0, 8)); raise DW4_PC_RELEASE" }
 }
 Add-Check 'release number' (-not $releaseProblem) "$release (DW4_PC_RELEASE in CMakeLists.txt)$releaseProblem; the game's own version stays $version"
+if ($FromGitHub) {
+    # GitHub built the tag, so the tag must be here and stand on this commit; and it builds each version once.
+    $tagged = (Invoke-Capture 'git' @('-C', $repoRoot, 'rev-parse', '--verify', '--quiet', "refs/tags/v$release^{commit}")).Out.Trim()
+    Add-Check 'GitHub tag' ($Build -eq 0 -and ($TestSign -or $tagged -eq $commit)) $(if ($Build -gt 0) { '-Build N does not go with -FromGitHub: a rebuild gets a new release number' } elseif ($tagged) { "v$release stands on $tagged" } else { "no tag v$release here (git fetch --tags)" })
+    if ($GitHubFolder) { $GitHubFolder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($GitHubFolder) }
+    $absent = @(if ($GitHubFolder) { Get-GitHubFileNames $release | Where-Object { -not (Test-Path -LiteralPath (Join-Path $GitHubFolder $_) -PathType Leaf) } })
+    Add-Check 'GitHub files' ($absent.Count -eq 0) $(if ($absent) { "$GitHubFolder lacks $($absent -join ', ')" } elseif ($GitHubFolder) { $GitHubFolder } else { "from the draft release v$release of $GitHubRepository" })
+    if (-not $Gh) { $command = Get-Command 'gh' -ErrorAction SilentlyContinue; if ($command) { $Gh = $command.Source } }
+    $ghVersion = if ($Gh -and (Test-Path -LiteralPath $Gh)) { (Invoke-Capture $Gh @('--version')).Out } else { '' }
+    $ghOk = ($ghVersion -match 'gh version (\d+\.\d+\.\d+)' -and [version]$Matches[1] -ge [version]'2.68.0')
+    $ghLogin = ($ghOk -and (Invoke-Capture $Gh @('auth', 'status')).ExitCode -eq 0)
+    Add-Check 'GitHub CLI' (($ghOk -and $ghLogin) -or ($TestSign -and $GitHubFolder)) $(if (-not $ghOk) { 'gh 2.68 or newer is needed (https://cli.github.com, or -Gh <gh.exe>)' } elseif (-not $ghLogin) { "$Gh`: not logged in ('gh auth login')" } else { $Gh })
+}
 # The online server and its tests have a repository of their own: a merge of an old branch must not bring them back, nor
 # their history.
 $serverPaths = @('server', 'tools/online_test')
@@ -704,6 +734,7 @@ Write-Host "  commit            $commit ($branch)"
 Write-Host "  game version      $version, versionCode $versionCode (build $Build)"
 Write-Host "  protocols         online $protocol, LAN $lanProtocol; previous release: $previousText"
 Write-Host "  protocol changed  $(if ($protocolChanged) { "yes ($(if ($previousProtocolValue -gt 0) { $previousProtocolValue } else { 'unknown' }) -> $protocol)" } else { 'no' })"
+if ($FromGitHub) { Write-Host "  packages          GitHub's, from $(if ($GitHubFolder) { $GitHubFolder } else { "the draft release v$release" }); the lines below name the tests and the comparison built here" }
 Write-Host "  Windows           tests: $buildDir\tests (Release, DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON); package: scripts\package_windows.ps1 -> $zipName"
 Write-Host "  Android           assembleRelease $($apkAbis -join ', '), minSdk $minSdk, targetSdk $targetSdk -> $apkName"
 Write-Host "  signing           $(if ($TestSign) { "TEST: $debugKeystore" } else { "$Keystore (alias $KeyAlias), expected certificate $releaseCert" })"
@@ -788,6 +819,10 @@ function Assert-Identity($Identity, [string]$Platform) {
     if ($Identity.DataHash -notmatch '^[0-9a-f]{16}$') { Stop-Release "det gate ${Platform}: no data_hash line" }
 }
 
+function Invoke-ApkCheck([string[]]$Arguments) {
+    $python = $pythonExe.Split('|')
+    return Invoke-Capture $python[0] (@($python | Select-Object -Skip 1) + @(Join-Path $repoRoot 'tools\android\check_apk.py') + $Arguments)
+}
 function Invoke-Adb([string]$Serial, [string[]]$Arguments, [int]$TimeoutSeconds = 600) {
     return Invoke-Capture $adb (@('-s', $Serial) + $Arguments) @{ MSYS_NO_PATHCONV = '1' } $TimeoutSeconds
 }
@@ -856,19 +891,44 @@ try {
     $packageBuildDir = Join-Path $buildDir 'win-package'
     $packageName = "DW4_PC-$release-windows-x64"
     $packageStage = Join-Path $packageBuildDir "package\$packageName"
-    $literal = { param([string]$Value) "'" + $Value.Replace("'", "''") + "'" }
-    $packageCMakeArgs = @($fetchContent) + @("-DDW4_PC_COMMIT=$commit")
-    $packageCall = "& $(& $literal (Join-Path $repoRoot 'scripts\package_windows.ps1')) -Version $(& $literal $release)" +
-        " -BuildDirectory $(& $literal $packageBuildDir) -OutputDirectory $(& $literal $staging) -PinsFile $(& $literal $PinsFile)" +
-        " -Jobs $Jobs -CMakeArgs @(" + ((@($packageCMakeArgs | ForEach-Object { & $literal $_ })) -join ', ') + ')'
-    $packageScript = Join-Path $logDir 'win_package.ps1'
-    Write-TextFile $packageScript ((@("`$ErrorActionPreference = 'Stop'", $packageCall, 'exit 0') -join "`r`n") + "`r`n")
-    Assert-IdleStep 'win_package' @((Join-CmdLine @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packageScript)))
-    $cache = Get-Content -LiteralPath (Join-Path $packageBuildDir 'CMakeCache.txt')
-    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
-        if ($cache -notcontains $expected) { Stop-Release "$packageBuildDir\CMakeCache.txt lacks $expected" }
-    }
     $zipPath = Join-Path $staging $zipName
+    if ($FromGitHub) {
+        Write-Step 'GitHub: the files of the draft release, their origin'
+        if (-not $GitHubFolder) {
+            $GitHubFolder = Join-Path $buildDir 'github'
+            New-Item -ItemType Directory -Force -Path $GitHubFolder | Out-Null
+            $download = @('release', 'download', "v$release", '--repo', $GitHubRepository, '--dir', $GitHubFolder, '--clobber')
+            foreach ($name in Get-GitHubFileNames $release) { $download += @('--pattern', $name) }
+            $r = Invoke-Capture $Gh $download @{} 1800
+            if ($r.ExitCode -ne 0) { Stop-Release "gh release download v$release`: $($r.Err.Trim())" }
+        }
+        foreach ($name in Get-GitHubFileNames $release) {
+            $file = Join-Path $GitHubFolder $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-Release "the draft release v$release has no $name" }
+            if ($TestSign) { Write-Log "   $name`: TEST, its origin was NOT checked (SHA-256 $(Get-Sha256 $file))"; continue }
+            $r = Invoke-Capture $Gh (Get-ProvenanceArguments $file $release $commit)
+            Set-Content -LiteralPath (Join-Path $logDir "provenance_$name.log") -Value ($r.Out + $r.Err) -Encoding utf8
+            if ($r.ExitCode -ne 0) { Stop-Release "$name was not built by $GitHubWorkflow from the tag v$release at $commit`: $($r.Err.Trim())" }
+            Write-Log "   $name`: built by GitHub from v$release, commit $shortCommit (SHA-256 $(Get-Sha256 $file))"
+        }
+        Copy-Item -LiteralPath (Join-Path $GitHubFolder $zipName) -Destination $zipPath
+        if (Test-Path -LiteralPath $packageStage) { Remove-Item -LiteralPath $packageStage -Recurse -Force }
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $packageStage
+        $apkFromGitHub = Join-Path $GitHubFolder (Get-GitHubFileNames $release)[1]
+    } else {
+        $literal = { param([string]$Value) "'" + $Value.Replace("'", "''") + "'" }
+        $packageCMakeArgs = @($fetchContent) + @("-DDW4_PC_COMMIT=$commit")
+        $packageCall = "& $(& $literal (Join-Path $repoRoot 'scripts\package_windows.ps1')) -Version $(& $literal $release)" +
+            " -BuildDirectory $(& $literal $packageBuildDir) -OutputDirectory $(& $literal $staging) -PinsFile $(& $literal $PinsFile)" +
+            " -Jobs $Jobs -CMakeArgs @(" + ((@($packageCMakeArgs | ForEach-Object { & $literal $_ })) -join ', ') + ')'
+        $packageScript = Join-Path $logDir 'win_package.ps1'
+        Write-TextFile $packageScript ((@("`$ErrorActionPreference = 'Stop'", $packageCall, 'exit 0') -join "`r`n") + "`r`n")
+        Assert-IdleStep 'win_package' @((Join-CmdLine @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packageScript)))
+        $cache = Get-Content -LiteralPath (Join-Path $packageBuildDir 'CMakeCache.txt')
+        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
+            if ($cache -notcontains $expected) { Stop-Release "$packageBuildDir\CMakeCache.txt lacks $expected" }
+        }
+    }
     if (-not (Test-Path -LiteralPath $zipPath)) { Stop-Release "package_windows.ps1 made no $zipPath" }
     if (-not (Test-Path -LiteralPath (Join-Path $packageStage 'DW4_PC.exe'))) { Stop-Release "no $packageStage\DW4_PC.exe" }
     $zipFiles = Get-ZipEntryNames $zipPath
@@ -881,9 +941,11 @@ try {
     foreach ($text in @($commit, $pins[0], $pins[1])) {
         if (-not (Test-BinaryContains $exeBytes $text)) { Stop-Release "DW4_PC.exe does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
     }
+    # (The game reads the model from beside the program only when it knows the hash.)
+    if (-not (Test-BinaryContains $exeBytes $form.Sha256)) { Stop-Release "DW4_PC.exe does not know the model file $($form.Name)" }
     if ($formBytes -and -not (Test-BinaryContains $exeBytes $formBytes)) { Stop-Release 'DW4_PC.exe lacks the expected Kuzuhamon model' }
     $exeBytes = $null
-    Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB (package_windows.ps1)"
+    Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB ($(if ($FromGitHub) { 'built by GitHub' } else { 'package_windows.ps1' }))"
 
     # -----------------------------------------------------------------------------------------------------------
     Write-Step 'Android: assembleRelease, signing, checks'
@@ -898,7 +960,7 @@ try {
         "set ""JAVA_HOME=$javaHome""",
         "set ""ANDROID_HOME=$sdk""",
         "set ""ANDROID_SDK_ROOT=$sdk""",
-        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true -Pdw4.onlineDev=false $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
+        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true -Pdw4.onlineDev=false -Pdw4.embedForm=$(if ($FromGitHub) { 'false' } else { 'true' }) $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
     $gradleLog = Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')
     if ($gradleLog -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
     # The online client's development override (DW4_ONLINE_DEV: a loopback test server) stays out of the APK, as the
@@ -918,6 +980,16 @@ try {
     }
     Write-Log "   native release build: DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit (Gradle's log and the CMake cache of $($apkAbis -join ', '))"
     if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
+    if ($FromGitHub) {
+        # The same commit, NDK and SDK give the same files wherever they are built (docs/RELEASE.md, "The compiler"). So the
+        # APK's program is the one the det gates of this commit speak for, and nobody changed it on GitHub's machine.
+        $r = Invoke-ApkCheck @('--same', $apkUnsigned, $apkFromGitHub)
+        Write-Log "   GitHub's APK beside the one built here: $($r.Out.Trim() -replace '\s*\n\s*', '; ')$($r.Err.Trim())"
+        if ($r.ExitCode -ne 0 -and -not $AcceptOtherApk) { Stop-Release "GitHub's APK is not the one this commit gives here (first: this PC's, second: GitHub's). -AcceptOtherApk goes on; then -Device must show the det pair on a real device" }
+        $apkUnsigned = Join-Path $buildDir 'github-apk-with-model.apk'
+        $r = Invoke-ApkCheck @('--add', $FormFile, $apkFromGitHub, $apkUnsigned)
+        if ($r.ExitCode -ne 0) { Stop-Release "the model could not be added to the APK: $($r.Err.Trim())" }
+    }
     $r = Invoke-Capture $zipalign @('-c', '-p', '4', $apkUnsigned)
     if ($r.ExitCode -ne 0) { Stop-Release "the unsigned APK is not aligned: $($r.Out)$($r.Err)" }
     $apkPath = Join-Path $staging $apkName
@@ -974,11 +1046,18 @@ try {
     $nativeCode = "native-code: " + (($apkAbis | Sort-Object | ForEach-Object { "'$_'" }) -join ' ')
     if ($badging -notmatch "(?m)^$([regex]::Escape($nativeCode))\s*$") { Stop-Release "aapt2: not '$nativeCode'" }
     $apkFiles = Get-ZipEntryNames $apkPath
-    Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' }) $apkName
+    $formAsset = "assets/$($form.Name)"
+    Test-PackageFiles ($apkFiles | Where-Object { $_ -notmatch '^(META-INF/|res/|resources\.arsc$|classes\d*\.dex$|AndroidManifest\.xml$)' -and -not ($FromGitHub -and $_ -eq $formAsset) }) $apkName
+    if ($FromGitHub) {
+        # The check a player can repeat: GitHub's files, the model, nothing else.
+        $r = Invoke-ApkCheck @($apkFromGitHub, $apkPath, '--model-sha256', (Get-Sha256 $FormFile))
+        if ($r.ExitCode -ne 0) { Stop-Release "the signed APK is not GitHub's with the model: $($r.Out.Trim())$($r.Err.Trim())" }
+        Write-Log "   $($r.Out.Trim())"
+    }
     $assets = @($apkFiles | Where-Object { $_ -like 'assets/*' })
     # (assets/lang/pal_map.tsv: the PAL import's map, checked with the packs by Test-PackagedLanguage.)
     if ($assets -notcontains 'assets/THIRD_PARTY_NOTICES.md') { Stop-Release 'the APK lacks the third-party notices' }
-    $badAssets = @($assets | Where-Object { $_ -ne 'assets/THIRD_PARTY_NOTICES.md' -and $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
+    $badAssets = @($assets | Where-Object { $_ -ne 'assets/THIRD_PARTY_NOTICES.md' -and -not ($FromGitHub -and $_ -eq $formAsset) -and $_ -notmatch '^assets/lang/([a-z]{2}(-[A-Za-z]+)?/(language\.ini|textures\.tsv|game\.tsv|[^/]+\.po)|pal_map\.tsv)$' })
     if ($badAssets.Count -gt 0) { Stop-Release "unexpected assets in the APK: $($badAssets -join ', ')" }
     if ($assets -notcontains 'assets/lang/de/game.tsv') { Stop-Release 'the APK lacks assets/lang/de/game.tsv (the fan translation)' }
     [void](Test-PackagedLanguage $apkPath $apkFiles 'assets/' $apkName)
@@ -988,6 +1067,7 @@ try {
         foreach ($text in @($commit, $pins[0], $pins[1])) {
             if (-not (Test-BinaryContains $libBytes $text)) { Stop-Release "lib/$abi/libmain.so does not carry $(if ($text -eq $commit) { 'the commit' } else { 'a server pin' })" }
         }
+        if (-not (Test-BinaryContains $libBytes $form.Sha256)) { Stop-Release "lib/$abi/libmain.so does not know the model file $($form.Name)" }
         if ($formBytes -and -not (Test-BinaryContains $libBytes $formBytes)) { Stop-Release "lib/$abi/libmain.so lacks the expected Kuzuhamon model" }
         $libBytes = $null
     }
@@ -1168,6 +1248,11 @@ try {
         "  (An older dw4_game.exe in that folder is a version before 0.2.1: delete it, and point a shortcut to DW4_PC.exe instead.)",
         "* Android, AYN Thor (Android 13): $apkName (SHA-256 $apkSha), versionCode $versionCode; certificate SHA-256 $apkCert",
         "* The game's version $version, online protocol $protocol, LAN protocol $lanProtocol; built from commit $commit")
+    if ($FromGitHub) {
+        $footer += @("* $($form.Name) (SHA-256 $(Get-Sha256 $FormFile)): the model of Kuzuhamon Maid Mode. The Windows game downloads it by itself; without",
+            '  internet put it beside DW4_PC.exe. The APK has it inside.',
+            "* Both programs were built by GitHub from the public code (tag v$release). How to check that: docs/RELEASE.md, ""How a player checks a download""")
+    }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$release.txt"
     Write-TextFile (Join-Path $staging $changelogName) ((($header + ($notes -split "`r?`n") + $footer) -join "`r`n") + "`r`n")
@@ -1183,16 +1268,17 @@ try {
         protocol = [ordered]@{ online = $protocol; lan = $lanProtocol; previous_online = $(if ($previousProtocolValue -gt 0) { $previousProtocolValue } else { $null }); changed = $protocolChanged }
         data_hash = $dataHash
         windows = [ordered]@{ file = $zipName; sha256 = $zipSha; size = (Get-Item -LiteralPath $zipPath).Length; files = $zipFiles.Count; exe = 'DW4_PC.exe'; exe_sha256 = (Get-Sha256 (Join-Path $packageStage 'DW4_PC.exe'))
-            made_by = 'scripts/package_windows.ps1' }
+            made_by = $(if ($FromGitHub) { $GitHubWorkflow } else { 'scripts/package_windows.ps1' }) }
         android = [ordered]@{ file = $apkName; sha256 = $apkSha; size = (Get-Item -LiteralPath $apkPath).Length; applicationId = $ApplicationId
             versionName = $version; versionCode = $versionCode; minSdk = [int]$minSdk; targetSdk = [int]$targetSdk; abi = $apkAbis
             permissions = $ExpectedPermissions; debuggable = $false; signature_schemes = $schemes
             certificate_sha256 = $apkCert; certificate_subject = $apkCertSubject; signing = $(if ($TestSign) { 'TEST: the debug key of the Android SDK' } else { 'the DW4_PC release key' }) }
+        model = $(if ($FromGitHub) { [ordered]@{ file = $form.Name; sha256 = (Get-Sha256 $FormFile); size = (Get-Item -LiteralPath $FormFile).Length } } else { $null })
         det = [ordered]@{ reference = "$DetFingerprints / $DetAudio"; route = 'newgame_dng101b1, 6000 frames'; results = $detResults }
         update_test = $updateResult
         compared_with = $comparison
         previous_release = $(if ($previous) { [ordered]@{ version = $previous.version; versionCode = $previous.android.versionCode; commit = $previous.commit } } else { $null })
-        tools = [ordered]@{ msvc = $vsVersion; ndk = $ndkVersion; cmake_android = $cmakeVersion; build_tools = $buildToolsVersion; compile_sdk = [int]$compileSdk
+        tools = [ordered]@{ msvc = $(if ($FromGitHub) { 'the workflow run names it' } else { $vsVersion }); ndk = $ndkVersion; cmake_android = $cmakeVersion; build_tools = $buildToolsVersion; compile_sdk = [int]$compileSdk
             jdk = $javaVersion; gradle = $gradleVersion; agp = $agpVersion }
     }
     Write-TextFile (Join-Path $staging 'manifest.json') (($manifest | ConvertTo-Json -Depth 8) + "`n")
@@ -1200,6 +1286,10 @@ try {
     # the zip's .sha256 and this file (docs/RELEASE.md 2 step 4), so `sha256sum -c SHA256SUMS.txt` beside them checks
     # every line. (LF line ends: sha256sum -c reads a CR as part of the name.)
     $sums = @("$zipSha  $zipName", "$apkSha  $apkName")
+    if ($FromGitHub) {
+        Copy-Item -LiteralPath $FormFile -Destination (Join-Path $staging $form.Name)
+        $sums += "$(Get-Sha256 $FormFile)  $($form.Name)"
+    }
     Write-TextFile (Join-Path $staging 'SHA256SUMS.txt') (($sums -join "`n") + "`n")
 
     if (Test-Path -LiteralPath $outDir) { Remove-Item -LiteralPath $outDir -Recurse -Force }
@@ -1208,6 +1298,12 @@ try {
     Write-Log ''
     Write-Log "Release $release (game $version)$(if ($TestSign) { ' (TEST)' }) in $outDir"
     Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { Write-Log ("  {0,-52} {1,12:N0} bytes" -f $_.Name, $_.Length) }
+    if ($FromGitHub) {
+        Write-Log ''
+        Write-Log "Add these files to the draft release v$release (the zip, its .sha256 and the unsigned APK are there already and stay as they are):"
+        foreach ($name in @($apkName, $form.Name, 'SHA256SUMS.txt')) { Write-Log "  $(Join-Path $outDir $name)" }
+        Write-Log "Its text: $(Join-Path $outDir $changelogName). Publish it only when the server admits online protocol $protocol."
+    }
 } finally {
     if ($startedEmulator) { Stop-Emulator }
 }
