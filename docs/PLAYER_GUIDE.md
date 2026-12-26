@@ -77,7 +77,25 @@ translation) replaces a `game.tsv` of your own there: copy yours elsewhere
 first. When the online server needs a newer version, the game says *Update
 required*.
 
+**The file `kuzuhamon.dw4form`** is the model of Kuzuhamon Maid Mode. It is not
+in the zip: the game downloads it once from its release and keeps it beside
+`DW4_PC.exe`. With the updates switched off, take it from the release's
+*Assets* and put it there yourself. Without it everything works, only she looks
+like Agumon. The Android version has it inside.
+
 **Uninstalling.** Back up `saves\`, then delete the folder.
+
+**Is my download the real one?** When the release's text ends with *Built by
+GitHub from commit ...*, GitHub made the program from the public code, and you can
+check that your file is that one:
+
+1. Open a command prompt in the folder of the zip and enter
+   `certutil -hashfile DW4_PC-<version>-windows-x64.zip SHA256`.
+2. Open the link at the end of the release's text. The page lists the SHA-256 of
+   the files GitHub built. The long number must be the same.
+
+[RELEASE.md](RELEASE.md#how-a-player-checks-a-download) has a stricter check and
+the one for Android.
 
 ### Android (AYN Thor)
 
