@@ -427,18 +427,6 @@ HitSegment HitSegment::between(const Vec3f& start, const Vec3f& end) {
     return s;
 }
 
-std::optional<HitCandidate> CollisionWorld::last_barrier(const HitSegment& segment) const {
-    std::optional<HitCandidate> last;
-    for (const auto& t : triangles_) {
-        if ((t.kind & 0x1FFu) != 4u || !group_enabled(t.group)) continue;
-        Vec3f position;
-        const float distance = triangle_hit(segment, t, position);
-        if (distance < 0.0f || (last && distance <= last->distance)) continue;
-        last = HitCandidate{position, t.normal, distance, t.info, t.child};
-    }
-    return last;
-}
-
 std::vector<HitCandidate> CollisionWorld::barriers_before(const Vec3f& position) const {
     const auto crossed = [&](const HitSegment& segment, std::uint32_t kinds) {
         Vec3f hit;

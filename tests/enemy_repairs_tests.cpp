@@ -9,7 +9,7 @@
 //             players (GeneraterManager::drop_place);
 //   open      wherever the player stands, and what lies in the room stays
 //             where the enemy fell;
-//   ledge     the barriers on ledges;
+//   ledge     what falls below a ledge stays there;
 //   fall      an enemy struck down beside such a pot.
 // The steps of a save state a game up to 0.56.0 made replay without the merge
 // and the drops' places (Engine::repairs).
@@ -387,8 +387,8 @@ void open_floor(const std::filesystem::path& data) {
     }
 }
 
-// The other barriers stand on ledges and let nobody down again: what falls
-// below comes to the player above, and stays for one who is below as well.
+// The other barriers stand on ledges ("safewall") and open when all players
+// have come there, so what falls below is not out of reach: it stays.
 void ledge(const std::filesystem::path& data) {
     int seen = 0;
     for (const char* name : {"dng205b3", "dng310f3", "dngq4b2e", "dngq6b01"}) {
@@ -410,12 +410,11 @@ void ledge(const std::filesystem::path& data) {
             if (!above || !below || !beside || above->y - below->y < 15.0f) continue; // (a niche's)
             ++here;
             const std::string where = std::string(name) + ": drop from " + text(*below);
-            stage.place(0, *above);
-            const Vec3f up = GeneraterManager::drop_place(stage.engine, *below);
-            check(up.x == above->x && up.y == above->y && up.z == above->z, where + " with the player above: to " + text(up));
-            stage.place(0, *beside);
-            const Vec3f stays = GeneraterManager::drop_place(stage.engine, *below);
-            check(stays.x == below->x && stays.y == below->y && stays.z == below->z, where + " with the player below: to " + text(stays));
+            for (const auto& player : {*above, *beside}) {
+                stage.place(0, player);
+                const Vec3f stays = GeneraterManager::drop_place(stage.engine, *below);
+                check(stays.x == below->x && stays.y == below->y && stays.z == below->z, where + " with the player at " + text(player) + ": to " + text(stays));
+            }
         }
         std::cout << "ledge: " << name << ": " << here << " parts of barriers\n";
         seen += here;

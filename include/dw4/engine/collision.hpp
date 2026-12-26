@@ -9,7 +9,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -89,16 +88,13 @@ public:
     // The tick state (tick_state_managers.cpp): the groups' switches and the
     // dynamic children's followed nodes; the query memos are forgotten.
     void tick_state(class TickArchive& a);
-    // The barriers of a stage: its upright walls that stop players and nobody
-    // else (limit, kind 4). The players' ring (limit_Circle) moves with them
-    // and does not count, no more than a door does below.
-    // The last one a segment enters from its front.
-    std::optional<HitCandidate> last_barrier(const HitSegment& segment) const;
-    // Those `position` lies right behind, with no wall of the stage between.
-    // A hit's `position` is the point of the barrier straight in front of the
-    // place, its `distance` the way there.
+    // The barriers `position` lies right behind, with no wall of the stage
+    // between: its upright walls that stop players and nobody else (limit,
+    // kind 4). A hit's `position` is the point of the barrier straight in
+    // front of the place, its `distance` the way there.
     std::vector<HitCandidate> barriers_before(const Vec3f& position) const;
-    // A wall or a barrier of the stage stops a player on this segment.
+    // A wall or a barrier of the stage stops a player on this segment. The
+    // ones that move do not count: doors, the players' ring (limit_Circle).
     bool stops_player(const HitSegment& segment) const;
     std::size_t triangle_count() const { return triangles_.size(); }
     const std::vector<CollisionTriangle>& triangles() const { return triangles_; }
