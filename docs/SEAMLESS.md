@@ -1166,6 +1166,21 @@ the globals and the models' labels are part of every snapshot and tick state.
 A defeated member or a capsule still counts, since they can be raised; giving
 up is a leave. A member who joins adds no switch, as before.
 
+Five dungeon floors do the same with `g_dbutton2` at their start: dngq1b1e,
+dngq8b1e, dng204b1, dng205b1 and dng205b2 (which switches, and the flag or
+global of each: the table in `floor_switches.cpp`). In dng205b2 the last switch
+of a single member becomes one to press (`g_dbutton1`), as the floor's start
+makes it for one player: `hit_g_dbutton2.lua` keeps the switches on behind the
+open door only for two and more, and stepping off would shut it at the next
+visit.
+
+A LAN game has no membership step: the slot of a guest who left stays joined,
+its Digimon stands there without input, and every later script still counts it.
+So from the first step that slot never sent, every machine tells its engine
+before each step who still plays (`NetSession::playing_after_leave`,
+`Engine::lan_players_left`), and at a membership-safe step the same release
+applies. Couch co-op is unchanged: its players cannot leave.
+
 **Record limits.** A tick record holds at most 255 events (u8 count), an event
 at most 65,535 bytes (u16 length); a carry is at most 65,532 bytes, because it
 becomes a JOIN event (slot, point, spawn, carry).

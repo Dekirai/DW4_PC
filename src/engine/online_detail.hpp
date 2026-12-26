@@ -35,9 +35,9 @@ private:
 // (The simulation entries' name for it from before the Android port.)
 using MxcsrGuard = FpEnvGuard;
 
-// A membership step after which only `players` are present: of the floor
-// switches the stage gave power to for more of them, the ones nobody is left
-// for go on by themselves (floor_switches.cpp).
+// Only `players` are left (a membership step; a LAN game after a guest left):
+// of the floor switches the stage gave power to for more of them, the ones
+// nobody is left for go on by themselves (floor_switches.cpp).
 void release_floor_switches(Engine& engine, Lua4Vm& lua, int players);
 
 } // namespace dw4::engine::detail

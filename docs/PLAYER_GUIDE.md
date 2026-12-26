@@ -2076,8 +2076,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   only the Digimon World 4 save travels, never other files of a card folder.
   When the session ends each owner gets its save back with what was saved.
   Players 3 and 4 play without a save of their own.
-- Save states are off; a guest that leaves plays on released, a host that
-  leaves ends the session for the others (they play on alone).
+- Save states are off; a guest that leaves plays on released (floor switches
+  that count the players no longer wait for them), a host that leaves ends the
+  session for the others (they play on alone).
 - The Android version (released with 0.2.3) computes the game
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
@@ -2194,9 +2195,11 @@ have no power until both waves of enemies there are defeated to the last one.
 If nobody is left to fight and they stay dark, look back along the way up: an
 enemy you ran away from waits there, and you only see it when you come near.
 The enemies you ran past count too: while many of them are still there, the
-last wave cannot come. Then stand on every switch with power at the same time,
-one player for each. When a player leaves in the middle of it, the game turns
-their switch on by itself.
+last wave cannot come. Then all four light up: the red ones wait, as many as
+there are players, the green ones are on already. Stand on every red switch at
+the same time, one player for each; alone there is only one. When a player
+leaves in the middle of it, online or on LAN, the game turns their switch on by
+itself, also at the dungeon doors with such switches.
 
 **Online: "does not answer", "maintenance", "Update required", "cannot play
 online".** See [Requirements and messages](#requirements-and-messages).

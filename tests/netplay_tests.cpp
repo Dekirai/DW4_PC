@@ -404,7 +404,26 @@ void guest_rejoins() {
                       where + ": player " + std::to_string(slot + 1) + "'s input" + (slot == 1 ? " (the guest that joined again)" : ""));
         }
     }
-    for (auto* machine : machines) check(!machine->desync(), "no desync");
+    for (auto* machine : machines) check(!machine->desync() && !machine->playing_after_leave(8), "no desync, everybody plays");
+    // Player 4 leaves after step 8: from step 9 on every machine counts three.
+    // Then the host: whoever is left plays on alone.
+    const auto playing = [&](NetSession& machine) {
+        for (int i = 0; i < 300 && !machine.playing_after_leave(9); ++i) {
+            for (auto* each : machines)
+                if (each->active()) each->poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return int(machine.playing_after_leave(9).value_or(0));
+    };
+    last.close();
+    check(playing(host) == 0b0111 && playing(again) == 0b0111 && playing(other) == 0b0111, "after player 4 left the other three play on, on every machine");
+    check(!host.playing_after_leave(8) && !again.playing_after_leave(8), "in the last step that player sent all four still play");
+    host.close();
+    for (int i = 0; i < 300 && again.playing_after_leave(9) != 0b0010; ++i) {
+        again.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(again.playing_after_leave(9) == 0b0010, "without the host everybody plays on alone");
     for (auto* machine : machines) machine->close();
     first.close();
 }

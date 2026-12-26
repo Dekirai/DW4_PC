@@ -673,6 +673,12 @@ public:
     // the slot plays the neutral, connected pad and its prompts and windows
     // take the leader's pad until the LEAVE applies.
     void online_mark_leaving(int slot);
+    // A LAN game (no online rules), before every step from the one on at which
+    // a player is gone, on every machine alike: the slot stays joined and its
+    // Digimon stands where it was, so every script still counts it. The slots
+    // `playing` (a bit each) are left; floor switches that wait for more
+    // players go on by themselves (floor_switches.hpp).
+    void lan_players_left(std::uint8_t playing);
     // Before a step: a port choice of a present slot (round S3 uses
     // go_without; give_up forks the defeated member off alone).
     void online_intent(int slot, IntentKind kind, int argument);

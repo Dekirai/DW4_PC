@@ -9,7 +9,8 @@
 //     of models of each enemy, and those the player ran past further back use
 //     them all (the original's rule too; ten Mecha Rogues below the Dread
 //     Note's gate are enough). Only going back helps;
-//   - several switches: they have to be on at the same time.
+//   - several switches (red ones wait, green ones are on already): they have
+//     to be on at the same time.
 //
 // Port UI (English, like story_notice.hpp); it only reads the engine.
 #include "story_notice.hpp"
@@ -101,7 +102,7 @@ public:
             return StoryNotice{"The switches have no power yet", "Defeat every enemy here first. Some may wait further back, out of sight."};
         if (due(together_steps_, together_, step.needed > 1 && step.near_waiting)) {
             const auto count = std::to_string(step.needed);
-            return StoryNotice{count + " switches, " + count + " players", "Stand on all of them at the same time, and the way opens."};
+            return StoryNotice{count + " switches, " + count + " players", "Stand on all the red ones at the same time, and the way opens."};
         }
         return std::nullopt;
     }

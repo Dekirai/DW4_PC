@@ -13,6 +13,8 @@
 //            take; three and four players; a member who joins between the
 //            waves or after them;
 //   others   the other four gates with such switches when a member leaves;
+//   floors   the five dungeon floors with switches of the same kind;
+//   lan      a LAN game whose guest has left: the slot stays joined;
 //   copies   an engine from the load's snapshot and one from a tick state stay
 //            the same as the first one when a member leaves.
 // Without the data only the rules of the notices (switch_notice.hpp).
@@ -189,6 +191,21 @@ struct Gate : Rig {
             if (i % 10 == 0)
                 for (std::size_t n = std::size_t(leave); n < out.size(); ++n) strike(*out[n], by);
             tick();
+        }
+        return false;
+    }
+    // Into any stage at its first point, until everybody has control (a board
+    // quest starts with a message that A closes).
+    bool enter_floor(const std::string& stage) {
+        engine->get<eng::PlayerPointManager>()->set_point_no(0);
+        engine->request_stage(stage);
+        tick();
+        const bool quest = stage.starts_with("dngq");
+        for (int i = 0, calm = 0; i < 4000; ++i) {
+            const std::uint32_t a = quest && !ready() && i % 40 < 3 ? b::a : 0u;
+            tick({a, a, a, a});
+            calm = ready() && lower(engine->stage_name()) == stage ? calm + 1 : 0;
+            if (calm >= 30) return true;
         }
         return false;
     }
@@ -755,71 +772,326 @@ void others(const std::filesystem::path& data) {
     }
 }
 
-// --- copies ----------------------------------------------------------------
-// A second engine of the instance: from the load's snapshot with every step
-// since, and from a tick state before the member leaves, with the same LEAVE
-// (docs/SEAMLESS.md 6.6, 6.13). The same fingerprints to the end.
-void copies(const std::filesystem::path& data) {
+// What a second engine of the instance needs: the load's snapshot, a tick
+// state taken later, what the test did at which step, the fingerprints.
+struct Taken {
+    std::string name;
+    int members = 0;
     std::vector<std::uint8_t> snapshot, state;
     std::map<std::uint64_t, std::vector<Gate::Act>> acts;
     std::map<std::uint64_t, std::uint64_t> prints;
     std::uint64_t load_end = 0, at = 0, end = 0;
     bool drawn = false;
-    {
-        Group group(data, "the first engine", 3);
-        if (!group.start()) return;
-        group.is("PPPL", "three switches for three");
-        snapshot = eng::encode_snapshot(*group.engine->stage_snapshot());
-        drawn = group.load_drawn;
-        load_end = group.engine->load_end_frame();
-        group.stand(0, 0);
-        group.stand(2, 1);
-        group.ticks(60);
-        // (As the session takes it: after a step, before its traversal.)
-        group.picture = [&] {
-            if (state.empty() && group.engine->state_safe()) {
-                state = group.engine->save_tick_state();
-                at = group.engine->frame();
-            }
-            group.engine->traverse_scene();
-        };
-        group.ticks(60);
-        group.picture = {};
-        check(!state.empty(), group.name + "a tick state");
-        check(group.leave(1), group.name + "one leaves");
-        group.opened("the other two stand there already");
-        acts = group.acts;
-        prints = group.prints;
-        end = group.engine->frame();
-        group.engine->set_online({});
+
+    void arrival(Gate& gate) {
+        snapshot = eng::encode_snapshot(*gate.engine->stage_snapshot());
+        drawn = gate.load_drawn;
+        load_end = gate.engine->load_end_frame();
     }
-    for (const bool from_state : {false, true}) {
-        const std::string name = from_state ? "from the tick state: " : "from the snapshot: ";
-        Gate copy(data, 2, 3);
-        copy.online = true;
-        copy.engine->restore(eng::decode_snapshot(snapshot));
-        if (drawn) copy.engine->traverse_scene();
-        copy.engine->set_split_identity(2);
-        int compared = 0, different = 0;
-        while (copy.engine->frame() < end) {
-            if (from_state && copy.engine->frame() == load_end) {
-                copy.engine->apply_tick_state(state);
-                copy.engine->traverse_scene();
-                check(copy.engine->frame() == at && copy.state() == "PPPL", name + "three switches wait");
+    // (As the session takes it: after a step, before its traversal.)
+    void tick_state(Gate& gate) {
+        gate.picture = [&] {
+            if (state.empty() && gate.engine->state_safe()) {
+                state = gate.engine->save_tick_state();
+                at = gate.engine->frame();
             }
-            if (const auto now = acts.find(copy.engine->frame()); now != acts.end())
+            gate.engine->traverse_scene();
+        };
+        gate.ticks(60);
+        gate.picture = {};
+        check(!state.empty(), name + "a tick state");
+    }
+    void finish(Gate& gate) {
+        acts = gate.acts;
+        prints = gate.prints;
+        end = gate.engine->frame();
+        gate.engine->set_online({});
+    }
+};
+// Both ways in have to give the same steps to the end: from the snapshot with
+// every step since, and from the tick state. `then` is what the tick state
+// holds, `last` the end.
+void replay(const std::filesystem::path& data, const Taken& taken, const std::function<bool(Gate&)>& then, const std::function<bool(Gate&)>& last) {
+    for (const bool from_state : {false, true}) {
+        const std::string name = taken.name + (from_state ? "from the tick state: " : "from the snapshot: ");
+        Gate copy(data, 2, taken.members);
+        copy.online = true;
+        copy.engine->restore(eng::decode_snapshot(taken.snapshot));
+        if (taken.drawn) copy.engine->traverse_scene();
+        copy.engine->set_split_identity(taken.members - 1);
+        int compared = 0, different = 0;
+        while (copy.engine->frame() < taken.end) {
+            if (from_state && copy.engine->frame() == taken.load_end) {
+                copy.engine->apply_tick_state(taken.state);
+                copy.engine->traverse_scene();
+                check(copy.engine->frame() == taken.at && then(copy), name + "the switches as they were");
+            }
+            if (const auto now = taken.acts.find(copy.engine->frame()); now != taken.acts.end())
                 for (const auto& what : now->second) what(copy);
             copy.tick();
-            const auto print = prints.find(copy.engine->frame());
-            if (print == prints.end()) continue;
+            const auto print = taken.prints.find(copy.engine->frame());
+            if (print == taken.prints.end()) continue;
             ++compared;
             different += copy.engine->net_fingerprint() == print->second ? 0 : 1;
         }
         check(compared > 200 && different == 0, name + std::to_string(different) + " of " + std::to_string(compared) + " steps differ");
-        check(copy.open() && copy.state() == "LLLL", name + "the gate is open");
+        check(last(copy), name + "the way is open");
         std::cout << "  " << name << compared << " steps, the same fingerprints\n";
         copy.engine->set_online({});
     }
+}
+
+// --- floors ----------------------------------------------------------------
+// The five dungeon floors whose start gives power to as many g_dbutton2 as
+// there are players.
+struct Floor {
+    const char* stage;
+    std::vector<const char*> doors;
+    std::vector<int> switches;         // all of them that have to be on
+    std::array<const char*, 2> states; // two came in: one left, both there ('.' one to press)
+    const char* next;                  // another floor of the same dungeon
+};
+const std::vector<Floor>& all_floors() {
+    static const std::vector<Floor> all{{"dngq1b1e", {"doorwall04"}, {0, 1, 2}, {"PLL", "PLP"}, "dngq1b2e"},
+                                        {"dngq8b1e", {"doorwall09", "doorwall11"}, {0, 1, 2, 3}, {"LLLP", "LLPP"}, "dngq8b2e"},
+                                        {"dng204b1", {"doorwall01"}, {0, 1}, {"PL", "PP"}, "dng204b2"},
+                                        {"dng205b1", {"doorwall08"}, {0, 1}, {"PL", "PP"}, "dng205b2"},
+                                        // (#1 is one to press then, as the start makes it for one player.)
+                                        {"dng205b2", {"doorwall07"}, {0, 1, 2, 3}, {"..L.", ".PP."}, "dng205b3"}};
+    return all;
+}
+struct OnFloor : Gate {
+    const Floor& floor;
+    std::string name;
+    OnFloor(const std::filesystem::path& data, const Floor& f, int members, bool with_members = true)
+        : Gate(data, 2, members, with_members), floor(f), name(std::string(f.stage) + ", " + std::to_string(members) + " members: ") {}
+    std::string held() {
+        std::string out;
+        for (const int i : floor.switches) {
+            const auto power = eng::switch_power(models(), "g_dbutton2", i);
+            out += power == eng::SwitchPower::waiting ? 'P' : power == eng::SwitchPower::lit ? 'L' : power == eng::SwitchPower::dark ? '-' : '.';
+        }
+        return out;
+    }
+    bool shut() {
+        for (const char* door : floor.doors)
+            if (!engine->get<eng::HitLandManager>()->child_hit(door).value_or(false)) return false;
+        return true;
+    }
+    bool unlocked(int limit = 600) {
+        const auto open = [&] {
+            for (const char* door : floor.doors)
+                if (engine->get<eng::HitLandManager>()->child_hit(door).value_or(true)) return false;
+            return true;
+        };
+        for (int i = 0; i < limit && !open(); ++i) tick();
+        return open();
+    }
+    eng::Vec3f spot(int index) {
+        const auto* held = models().find("g_dbutton2", index);
+        return place_of(held && held->generated ? *held : *models().find("g_dbutton1", index));
+    }
+    void on(int slot, int index) { place(slot, spot(index)); }
+    void beside(int slot) {
+        const auto at = spot(floor.switches.front());
+        place(slot, {at.x + 12.0f, at.y, at.z + 4.0f * float(slot)});
+    }
+    // The switches somebody has to hold down.
+    std::vector<int> waiting() {
+        std::vector<int> out;
+        const auto now = held();
+        for (std::size_t i = 0; i < now.size(); ++i)
+            if (now[i] == 'P') out.push_back(floor.switches[i]);
+        return out;
+    }
+    bool is(int members, const std::string& what) {
+        const auto now = held();
+        const std::string wanted = floor.states[std::size_t(members - 1)];
+        return check(now == wanted, name + what + ": " + now + ", expected " + wanted);
+    }
+};
+
+void floors(const std::filesystem::path& data) {
+    for (const auto& floor : all_floors()) {
+        // From four or three down to one, who opens it alone.
+        for (const int members : {4, 3, 2}) {
+            OnFloor group(data, floor, members);
+            if (!check(group.enter_floor(floor.stage), group.name + "the floor")) return;
+            // dng205b2: the switches to press, before anybody leaves.
+            if (std::string_view(floor.stage) == "dng205b2")
+                for (const int i : floor.switches)
+                    if (const auto* press = group.models().find("g_dbutton1", i); press && press->generated) {
+                        group.on(0, i);
+                        group.ticks(60);
+                    }
+            for (int slot = 0; slot < members; ++slot) group.beside(slot);
+            group.ticks(60);
+            // (A switch to press shows as none to hold.)
+            const auto at_first = group.held();
+            check(int(group.waiting().size()) == std::min(members, int(floor.switches.size())) && group.shut(), group.name + "a switch for each: " + at_first);
+            for (int left = members - 1; left >= 1; --left) {
+                check(group.leave(left), group.name + "player " + std::to_string(left + 1) + " leaves");
+                group.ticks(60);
+                const auto now = group.waiting();
+                const std::string what = std::to_string(left) + " left: " + group.held();
+                if (left > 1 || std::string_view(floor.stage) != "dng205b2")
+                    check(int(now.size()) == std::min(left, int(floor.switches.size())), group.name + what);
+                check(group.shut(), group.name + what + ", shut");
+                // One of them too few opens nothing.
+                if (left < 2) continue;
+                for (int slot = 0; slot + 1 < int(now.size()); ++slot) group.on(slot, now[std::size_t(slot)]);
+                group.ticks(120);
+                check(group.shut(), group.name + what + ", one switch free: shut");
+                for (int slot = 0; slot < left; ++slot) group.beside(slot);
+                group.ticks(120);
+            }
+            const auto last = group.waiting();
+            group.on(0, last.empty() ? 1 : last.front());
+            check(group.unlocked(), group.name + "the last one opens it alone");
+            group.ticks(120);
+            group.beside(0);
+            group.ticks(200);
+            check(group.unlocked(1), group.name + "open for good");
+            check(group.enter_floor(floor.next) && group.enter_floor(floor.stage), group.name + "out and back in");
+            check(group.unlocked(1), group.name + "still open at the next visit");
+        }
+        // Whoever is left stands on one already.
+        for (int at = 0; at < 2; ++at) {
+            OnFloor group(data, floor, 2);
+            if (!check(group.enter_floor(floor.stage), group.name + "the floor again")) return;
+            if (std::string_view(floor.stage) == "dng205b2")
+                for (const int i : {0, 3}) {
+                    group.on(0, i);
+                    group.ticks(60);
+                }
+            group.is(2, "two switches for two");
+            const auto two = group.waiting();
+            if (two.size() != 2) continue;
+            group.beside(1);
+            group.on(0, two[std::size_t(at)]);
+            group.ticks(200);
+            check(group.shut() && group.leave(1), group.name + "one stands on #" + std::to_string(two[std::size_t(at)]) + ", the other one leaves");
+            group.ticks(200);
+            if (!group.unlocked(1)) {
+                group.is(1, "one is left");
+                const auto last = group.waiting();
+                group.on(0, last.empty() ? 1 : last.front());
+            }
+            check(group.unlocked(), group.name + "it opens");
+        }
+        {
+            OnFloor both(data, floor, 2);
+            if (!check(both.enter_floor(floor.stage), both.name + "the floor for both")) return;
+            if (std::string_view(floor.stage) == "dng205b2")
+                for (const int i : {0, 3}) {
+                    both.on(0, i);
+                    both.ticks(60);
+                }
+            const auto two = both.waiting();
+            for (int slot = 0; slot < 2 && slot < int(two.size()); ++slot) both.on(slot, two[std::size_t(slot)]);
+            check(two.size() == 2 && both.unlocked(), both.name + "both together open it");
+        }
+        std::cout << "  " << floor.stage << " opens for whoever is left\n";
+    }
+    // Copies of the floor that gets another model for its last switch.
+    const auto& floor = all_floors().back();
+    Taken taken;
+    taken.members = 2;
+    {
+        OnFloor group(data, floor, 2);
+        taken.name = std::string(floor.stage) + ", ";
+        if (!check(group.enter_floor(floor.stage), group.name + "the floor, copied")) return;
+        taken.arrival(group);
+        for (const int i : {0, 3}) {
+            group.on(0, i);
+            group.ticks(60);
+        }
+        group.beside(0);
+        check(group.leave(1), group.name + "one leaves");
+        group.ticks(30);
+        taken.tick_state(group);
+        group.on(0, 1);
+        check(group.unlocked(), group.name + "open");
+        group.ticks(120);
+        taken.finish(group);
+    }
+    replay(data, taken,
+           [](Gate& copy) {
+               const auto* press = copy.models().find("g_dbutton1", 1);
+               return press && press->generated && eng::switch_power(copy.models(), "g_dbutton2", 1) == eng::SwitchPower::none;
+           },
+           [](Gate& copy) { return !copy.engine->get<eng::HitLandManager>()->child_hit("doorwall07").value_or(true); });
+}
+
+// --- lan -------------------------------------------------------------------
+// A LAN game's guest leaves: no online rules, the slot stays joined and its
+// Digimon stands there without input (netplay.cpp).
+void lan(const std::filesystem::path& data) {
+    Gate gate(data, 2, 2);
+    const std::string name = "LAN: ";
+    if (!check(gate.arrive() && gate.beaten(), name + "two beat both waves")) return;
+    gate.ticks(30);
+    check(gate.state() == "PPLL", name + "two switches for two: " + gate.state());
+    // Without a word to the engine the one that is left never opens it.
+    for (const int i : {0, 1, 0}) {
+        gate.stand(0, i);
+        gate.ticks(120);
+    }
+    check(!gate.open() && gate.state() == "PPLL", name + "one alone on one switch after the other: shut");
+    gate.aside(0);
+    gate.ticks(60);
+    const auto left = [&](int count) { // (as the game's loop: before every step)
+        for (int i = 0; i < count; ++i) {
+            gate.engine->lan_players_left(0b0001);
+            gate.tick();
+        }
+    };
+    gate.engine->lan_players_left(0b0011);
+    check(gate.state() == "PPLL", name + "both play: nothing changes");
+    left(60);
+    check(gate.state() == "PLLL" && !gate.open(), name + "the guest has left, one switch waits: " + gate.state());
+    gate.stand(0, 0);
+    left(400);
+    check(gate.open() && !gate.wall() && gate.state() == "LLLL", name + "the gate opens");
+    // A floor entered later counts the slot that is gone as well.
+    const auto& floor = all_floors()[3];
+    OnFloor later(data, floor, 2, false);
+    if (!check(later.enter_floor(floor.stage), later.name + "LAN, the floor")) return;
+    later.is(2, "LAN, the start still counts two");
+    for (int i = 0; i < 60; ++i) {
+        later.engine->lan_players_left(0b0001);
+        later.tick();
+    }
+    later.is(1, "LAN, one is left");
+    later.on(0, 0);
+    for (int i = 0; i < 400; ++i) {
+        later.engine->lan_players_left(0b0001);
+        later.tick();
+    }
+    check(later.unlocked(1), later.name + "LAN, the door opens");
+}
+
+// --- copies ----------------------------------------------------------------
+// A second engine of the instance: from the load's snapshot with every step
+// since, and from a tick state before the member leaves, with the same LEAVE
+// (docs/SEAMLESS.md 6.6, 6.13). The same fingerprints to the end.
+void copies(const std::filesystem::path& data) {
+    Taken taken;
+    taken.members = 3;
+    {
+        Group group(data, "the first engine", 3);
+        if (!group.start()) return;
+        group.is("PPPL", "three switches for three");
+        taken.arrival(group);
+        group.stand(0, 0);
+        group.stand(2, 1);
+        group.ticks(60);
+        taken.tick_state(group);
+        check(group.leave(1), group.name + "one leaves");
+        group.opened("the other two stand there already");
+        taken.finish(group);
+    }
+    replay(data, taken, [](Gate& copy) { return copy.state() == "PPPL"; }, [](Gate& copy) { return copy.open() && copy.state() == "LLLL"; });
 }
 
 } // namespace
@@ -850,6 +1122,8 @@ int main(int argc, char** argv) try {
         joining(data);
     }
     if (wants("others")) others(data);
+    if (wants("floors")) floors(data);
+    if (wants("lan")) lan(data);
     if (wants("copies")) copies(data);
     return finish("floor_switches");
 } catch (const std::exception& e) {

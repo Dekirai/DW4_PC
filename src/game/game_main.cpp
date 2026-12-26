@@ -4697,6 +4697,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     net.poll();
                     pads = net.take(net_frame);
+                    if (const auto playing = net.playing_after_leave(net_frame)) engine.lan_players_left(*playing);
                 }
                 // (The local START, before the session hands out the sealed pads:
                 // giving up counts the held button, not the sealed ticks, of
