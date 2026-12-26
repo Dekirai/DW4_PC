@@ -5,7 +5,8 @@
 // person's picture and the number, in the game's grey when it is enough and
 // in the game's own orange when it is not. No words, so it reads the same in
 // every language, but for two rare cases: the right skill's name where the
-// disc's text names another one, and "not for <form>".
+// shown text names another one (text_fixes.hpp puts the disc's wrong ones
+// right; a translation's may stay), and "not for <form>".
 //
 // Presentation only (hud_insert.hpp): the rule the simulation uses
 // (meets_equipment_requirements) is not touched and not called for a
@@ -44,9 +45,6 @@ struct NeedsText {
 // description names, -1 for none. The names are UTF-8, as they are shown.
 std::optional<NeedsText> needs_text(const engine::EquipmentNeeds& needs, int named_skill, std::string_view skill_name, std::string_view form_name,
                                     std::u16string_view not_for = kNotFor);
-// The skill the first line of an English description names ("Equip. Skill
-// Blunt Skill 1200": 0), -1 for none.
-int described_skill(std::u16string_view description);
 
 // Where `width` more font units find room beside a laid-out description:
 // behind its first line, else behind its last ("Mods:3"), never past

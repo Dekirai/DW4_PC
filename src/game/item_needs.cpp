@@ -4,6 +4,7 @@
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/text_fixes.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/i18n/game_text.hpp"
 
@@ -68,16 +69,6 @@ std::optional<NeedsText> needs_text(const engine::EquipmentNeeds& needs, int nam
     return out;
 }
 
-int described_skill(std::u16string_view description) {
-    const auto line = description.substr(0, description.find_first_of(u"\r\n"));
-    for (int skill = 0; skill < 9; ++skill) {
-        std::u16string named = u"Skill ";
-        for (const char* c = engine::weapon_skill_name(skill); *c; ++c) named.push_back(char16_t(*c));
-        if (line.find(named + u" Skill") != std::u16string_view::npos) return skill;
-    }
-    return -1;
-}
-
 std::optional<NeedsPlace> needs_place(const engine::GeometryData& g, float line_height, float max_width, float width) {
     const std::size_t quads = g.positions.size() / 4;
     if (!quads || !(line_height > 0)) return std::nullopt;
@@ -129,7 +120,7 @@ const ItemNeedsHud::Described* ItemNeedsHud::described(const engine::Engine& eng
         // Weapons and boards end in "Mods:" and their digit.
         if (row == rows_.end() && !shown_text.empty() && shown_text.back() >= u'0' && shown_text.back() <= u'9')
             row = rows_.find(shown_text.substr(0, shown_text.size() - 1));
-        if (row != rows_.end()) out = {row->second, described_skill(shown_text), line->max_width};
+        if (row != rows_.end()) out = {row->second, line->fixed_skill >= 0 ? line->fixed_skill : engine::described_skill(shown_text), line->max_width};
     }
     // (Every text set makes a new geometry: a few hundred a minute of menu.)
     if (described_.size() > 4096) described_.clear();

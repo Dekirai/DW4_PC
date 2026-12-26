@@ -9,6 +9,7 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/random.hpp"
+#include "dw4/engine/text_fixes.hpp"
 #include "dw4/motion.hpp"
 #include "dw4/sfp.hpp"
 #include "dw4/sndf.hpp"
@@ -1312,6 +1313,9 @@ public:
         int align = 0;
         const std::u16string* text = nullptr;
         float max_width = 0;
+        // The skill put in the place of a wrong one in a weapon's description
+        // (text_fixes.hpp), -1: the line shows its text's own.
+        int fixed_skill = -1;
     };
     std::optional<LineView> line_of(const GeometryData* geometry) const;
     // Round J: a journal entry's line copies made again (Engine::rerun).
@@ -1351,6 +1355,9 @@ private:
         // The alignment the text was laid out with (an ALIGN after the
         // TEXTSET shows with the next TEXTSET; a relayout keeps it so).
         int laid_align = 0;
+        // What it was laid out with names this weapon skill, not the disc
+        // text's (text_fixes.hpp), -1: no change.
+        int fixed_skill = -1;
     };
     // The member's own copies of the lines a command in its scope addresses
     // (made on first use, the same on every machine).
@@ -1364,6 +1371,9 @@ private:
     // display catalog): the translation, or the English text when there is
     // none or the font lacks one of its glyphs.
     std::u16string display_text(Engine& engine, const Line& line, const std::u16string& english, const FontImage& font, float& squeeze);
+    // Puts a wrong text of the disc right as it is shown (text_fixes.hpp):
+    // `shown` is the English text or its translation; false: nothing to do.
+    bool fix_shown(Engine& engine, Line& line, const std::u16string& english, const FontImage& font, std::u16string& shown);
     std::u16string pack_string(const Line& line, std::size_t index) const;
     void switch_line(Engine& engine, const Line& line, bool on);
     void refresh_categories(Engine& engine);
@@ -1374,6 +1384,7 @@ private:
     std::map<std::string, std::unique_ptr<FontImage>> fonts_;
     // The same fonts for translations (make_display_font; presentation only).
     std::map<std::string, std::unique_ptr<FontImage>> display_fonts_;
+    WeaponSkillTexts weapon_skill_texts_; // (fix_shown; presentation only)
     std::shared_ptr<const IgbDocument> font_document_;
     std::vector<std::shared_ptr<GeometryData>> geometry_;
 };

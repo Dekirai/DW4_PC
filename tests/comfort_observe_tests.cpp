@@ -10,6 +10,7 @@
 // section (field, refused, lobby, sign).
 #include "comfort_rig.hpp"
 #include "dw4/engine/lobby_travel.hpp"
+#include "dw4/engine/text_fixes.hpp"
 #include "hud_charge_bar.hpp"
 #include "hud_insert.hpp"
 #include "hud_weapon_window.hpp"
@@ -312,6 +313,31 @@ void lobby(const std::filesystem::path& data) {
     same_without(rig, data, "observe_lobby_plain", "lobby");
 }
 
+// A maul: the disc's description says Bash, the maul is Blunt. The line names
+// Blunt then (text_fixes.hpp), and the needs line behind it the number alone.
+void maul(const std::filesystem::path& data) {
+    Rig rig(data, "observe_maul");
+    rig.engine->flags()[4] = 1;
+    Overlay overlay(rig);
+    if (!check(rig.enter("stagml13"), "maul: the Shop Area")) return;
+    auto& p = rig.player();
+    if (!check(p.devices.size() > 1 && p.devices[1].type == 0, "maul: a second weapon")) return;
+    p.devices[1].record = 100;
+    rig.press(b::start, 120);
+    rig.press(b::a, 60);    // Equipment
+    rig.press(b::a, 60);    // Weapon Slot
+    rig.press(b::down, 40); // the second weapon
+    std::string shown;
+    for (const auto& insert : overlay.lines) {
+        const auto anchor = std::find_if(overlay.items.begin(), overlay.items.end(), [&](const DrawItem& item) { return item.node == insert.anchor; });
+        const auto view = anchor == overlay.items.end() ? std::nullopt : rig.engine->get<TextCtlManager>()->line_of(&*anchor->geometry);
+        check(view && view->text && described_skill(*view->text) == 3 && view->fixed_skill == 0, "maul: its line says Blunt in Bash's place");
+        shown += std::to_string(insert.item.geometry ? insert.item.geometry->positions.size() / 4 : 0) + " ";
+    }
+    const auto digits = std::to_string(p.stats.skill[0]).size();
+    check(shown == "1 " + std::to_string(digits) + " ", "maul: behind it the person and the own value, no second name (" + shown + ")");
+}
+
 // With two players each has his keeper's sign over the panel, in the weapon
 // window's place: the window stays away while it stands and comes again after it.
 void sign(const std::filesystem::path& data) {
@@ -413,6 +439,7 @@ int main(int argc, char** argv) {
         if (only.empty() || only == "field") field(data);
         if (only.empty() || only == "refused") refused(data);
         if (only.empty() || only == "lobby") lobby(data);
+        if (only.empty() || only == "maul") maul(data);
         if (only.empty() || only == "sign") sign(data);
     } catch (const std::exception& e) {
         check(false, std::string("stopped: ") + e.what());

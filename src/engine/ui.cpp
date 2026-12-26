@@ -1,5 +1,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/text_fixes.hpp"
+#include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/i18n/game_text.hpp"
 
 #include <algorithm>
@@ -206,7 +208,7 @@ std::optional<TextCtlManager::LineView> TextCtlManager::line_of(const GeometryDa
     if (!geometry) return std::nullopt;
     for (const auto& line : lines_)
         if (const Node* node = find_geometry(line.node); node && node->runtime_geometry.get() == geometry)
-            return LineView{line.layer, line.name, line.align, line.text ? &*line.text : nullptr, line.max_width};
+            return LineView{line.layer, line.name, line.align, line.text ? &*line.text : nullptr, line.max_width, line.fixed_skill};
     return std::nullopt;
 }
 
@@ -288,12 +290,16 @@ void TextCtlManager::layout_line(Engine& engine, Line& target, bool keep) {
     std::shared_ptr<GeometryData> geometry;
     const auto display_font = display_fonts_.find(font_it->first);
     if (!engine.display_text() || display_font == display_fonts_.end()) {
-        // The original path (no translation): bit for bit as it always was.
-        geometry = std::make_shared<GeometryData>(layout_text(font, value, target.laid_align, target.max_width));
+        // The original path (no translation): bit for bit as it always was,
+        // but for the disc's few wrong texts.
+        std::u16string fixed = value;
+        geometry = std::make_shared<GeometryData>(
+            layout_text(font, fix_shown(engine, target, value, font, fixed) ? fixed : value, target.laid_align, target.max_width));
     } else {
         const FontImage& shown_font = *display_font->second;
         float squeeze = 1.0f;
-        const std::u16string shown = display_text(engine, target, value, shown_font, squeeze);
+        std::u16string shown = display_text(engine, target, value, shown_font, squeeze);
+        fix_shown(engine, target, value, shown_font, shown);
         static const bool trace = std::getenv("DW4_TRACE_TEXT") != nullptr;
         if (trace && shown != value) engine.log("text shown " + target.layer + "/" + target.name + ": " + ascii_trace(shown));
         geometry = std::make_shared<GeometryData>(layout_text(shown_font, shown, target.laid_align, target.max_width, squeeze));
@@ -379,6 +385,30 @@ std::u16string TextCtlManager::display_text(Engine& engine, const Line& line, co
         }
     squeeze = resolved->squeeze;
     return std::move(resolved->text);
+}
+
+bool TextCtlManager::fix_shown(Engine& engine, Line& line, const std::u16string& english, const FontImage& font, std::u16string& shown) {
+    line.fixed_skill = -1;
+    // (A translation is right already: its text is another one.)
+    if (fix_full_folder(shown)) return true;
+    const int named = described_skill(english);
+    const auto* db = named < 0 ? nullptr : engine.get<DatabaseManager>();
+    if (!db) return false;
+    const auto asked = weapon_skill_texts_.asked(*db, english);
+    if (!asked) return false;
+    // The words as the shown text has them: a translation's own names of the skills.
+    const auto word = [&](int skill) {
+        std::u16string name;
+        for (const char* c = weapon_skill_name(skill); *c; ++c) name.push_back(char16_t(*c));
+        if (shown.empty() || described_skill(shown) >= 0 || !engine.display_text()) return name;
+        const auto translated = engine.display_text()->resolve(name);
+        const bool drawn = translated && std::all_of(translated->text.begin(), translated->text.end(),
+                                                     [&](char16_t c) { return font.glyphs.contains(std::uint32_t(c)); });
+        return drawn ? translated->text : name;
+    };
+    if (!swap_skill_word(shown, word(named), word(*asked))) return false;
+    line.fixed_skill = *asked;
+    return true;
 }
 
 void TextCtlManager::relayout_all(Engine& engine) {
