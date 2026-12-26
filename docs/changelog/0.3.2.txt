@@ -1,4 +1,4 @@
-Changelog (dd.mm.yyyy) - DW4_PC 0.3.2
+Changelog (26.12.2026) - DW4_PC 0.3.2
 
 This update is required for online and LAN play: everybody you play with needs 0.3.2 too. Older versions still work
 offline. The game's own version is 0.56.1, with online protocol 61 and LAN version 51. The fast travel and every new
