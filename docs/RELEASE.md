@@ -14,8 +14,8 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.56.2). It sets the APK's versionName
-and versionCode (560200), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.56.1). It sets the APK's versionName
+and versionCode (560100), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change. A client release that keeps both protocols
 raises its patch version, as 0.2.7 did with game 0.51.1.
@@ -42,11 +42,10 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.2.10 | 0.54.0 | 58 (57 admitted) | 49 | Windows zip, Android APK: party follow, `/goto`, the lone START menu makes way; 0.2.9 games keep playing |
 | 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK: a new protocol, every player updates; LAN needs 0.3.0 on every machine |
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
-| 0.3.2 | 0.56.1 | 60 | 50 | Windows zip, Android APK: an optional update that plays with 0.3.1; the comfort update and the 3D weapon preview |
-| 0.3.3 | 0.56.2 | 60 | 50 | Windows zip, Android APK: an optional update that plays with 0.3.1 and 0.3.2; the results after a boss and the Digimon Lexicon |
+| 0.3.2 | 0.56.1 | 60 | 50 | Windows zip, Android APK: an optional update that plays with 0.3.1; the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 
 From 0.3.1 on, generate `local/kuzuhamon.dw4form` in the release checkout before
-preflight: a character that may use the form cannot play online without it. See [the converter](../tools/forms/README.md). The game embeds the model
+preflight. Without it a character that uses the form cannot play online in 0.3.1, and since 0.3.2 she looks like Agumon. See [the converter](../tools/forms/README.md). The game embeds the model
 in both native binaries. Keep the input out of Git and out of the file list.
 Verify that both executables contain the same model before publishing.
 

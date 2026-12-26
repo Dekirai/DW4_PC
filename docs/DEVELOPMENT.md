@@ -721,7 +721,7 @@ switch on. ctest `comfort_*` holds the rules.
   read once per press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
 
-**Results after a boss** (0.3.3; `run_tracker.hpp` counts, `hud_results.hpp`
+**Results after a boss** (0.3.2; `run_tracker.hpp` counts, `hud_results.hpp`
 shows; `DW4_RESULTS=1`): the panel is a port HUD part like the others, but it
 must also stand while a script hides the HUD, as some bosses' ends do for a
 message after the cheer (`WN00`: the quest clock; `WN01`: the players' panels
@@ -869,7 +869,7 @@ therefore skips the opening and the closing. The extra form
   `weapon_preview` the panel against the list it stands beside (parts `shop`,
   `caption`, `alone`, `held`, `damaged`, `late`, `windows`).
 
-### The lexicon's pictures (0.3.3)
+### The lexicon's pictures (0.3.2)
 
 `lexicon_pictures.hpp`: a small picture of each kind of enemy the player has
 met, for the list, and the large turning figure of the entry that is open. No

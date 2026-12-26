@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.56.2 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.56.1 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.3")
+set(DW4_PC_RELEASE "0.3.2")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -678,7 +678,7 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
     src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
-  # The Digimon Lexicon and the results after a boss (0.3.3): the list, the
+  # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
     src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp

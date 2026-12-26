@@ -74,7 +74,7 @@ never gets an unidentified weapon. Nothing of it enters the tick state, a
 snapshot or the wire; `[hud] weapon_preview` is a local setting only
 (DEVELOPMENT.md, "3D weapon preview").
 
-The Digimon Lexicon's pictures (`lexicon_pictures.hpp`, 0.3.3) are presentation
+The Digimon Lexicon's pictures (`lexicon_pictures.hpp`, 0.3.2) are presentation
 too: `present_scene` calls their `pass` before the scene is drawn, which reads
 the engine's loaded files and nothing else of it, builds a kind's nodes in a
 scene cache of its own and lets the renderer draw them into a texture

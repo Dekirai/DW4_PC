@@ -62,7 +62,7 @@ HttpResponse answer(int status, std::string body) {
     return r;
 }
 
-// `game_save`: the newest save as a 0.3.1.1 server names it, by the record its game sent (0: a 0.3.1 server, no such fields).
+// `game_save`: the newest save as a server of 0.3.2 names it, by the record its game sent (0: a 0.3.1 server, no such fields).
 std::string character_json(int revision, const CharacterRecord& record, long long play, int reward_base = 0, const std::string& base_digest = {},
                            int game_save = 0, const std::string& game_digest = {}) {
     return "{\"revision\":" + std::to_string(revision) + ",\"record\":\"" + base64_encode(record) + "\",\"playSeconds\":" + std::to_string(play) +

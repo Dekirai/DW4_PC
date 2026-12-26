@@ -66,7 +66,7 @@ menu* shows the PC's F1 menu for one opening.
 
 ## The Lexicon
 
-Release 0.3.3: the Digimon Lexicon (`lexicon.hpp` has the book and its
+Release 0.3.2: the Digimon Lexicon (`lexicon.hpp` has the book and its
 rules) as a category of its own, on the top screen, the lower screen and as
 the PC's F1 tab *Lexicon*. Both menus show `lexicon_view.hpp`'s words.
 
