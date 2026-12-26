@@ -316,6 +316,7 @@ Nothing typed is logged.
 | `--menu-script FILE`, `DW4_MENU_SCRIPT=FILE` | the menu script (menu_script.hpp); on the PC only with `--smoke-test`; the run must draw (`--screenshot FILE`: a smoke run without it draws nothing and never builds the menu, on Android too); `waitlog MS TEXT` waits for a log line (the LAN page's) |
 | `DW4_PROFILE=FILE` | the made-up profile whose Lexicon the pages show (`tools/menu/input/lexicon_profile.txt`, `lexicon_profile_late.txt`; only read as long as `DW4_ACHIEVEMENTS` is not set) |
 | `DW4_MENU_SECTION=kind.NN` | the PC F1 *Lexicon* tab's entry of that kind (with `DW4_MENU_TAB=Lexicon`) |
+| `DW4_MENU_SECTION=best` | the PC F1 *Achievements* tab's best times in view (with `DW4_MENU_TAB=Achievements DW4_MENU_EXPAND=1`) |
 | `DW4_MENU_SECTION=LAN` | the PC F1 Online tab's *LAN game* header open and in view (with `DW4_MENU_TAB=Online`) |
 
 Log lines: `menu: <Category> > <Row> = <Value>`, `menu: <Category> > <Row>:

@@ -68,8 +68,13 @@ void words(std::string_view text) {
 }
 
 // The fastest whole runs, a line for each dungeon and difficulty.
-void best_times_table(const F1Actions& actions) {
+void best_times_table(HostView& view, const F1Actions& actions) {
     ImGui::SeparatorText("Best times on this device");
+    // (A test run's DW4_MENU_SECTION=best.)
+    if (view.menu_section == "best") {
+        ImGui::SetScrollHereY(0.0f);
+        view.menu_section.clear();
+    }
     const auto lines = best_times_shown(actions.achievements, actions.results);
     words(lines.empty() ? kNoBestTimes : kBestTimesAbout);
     if (lines.empty() || !ImGui::BeginTable("best times", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) return;
@@ -86,8 +91,11 @@ void best_times_table(const F1Actions& actions) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(line.place.c_str());
+        // (Beside the place, or below it where the column is too narrow.)
+        const auto kind = best_times_line_text(line);
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", best_times_line_text(line).c_str());
+        if (ImGui::CalcTextSize(kind.c_str()).x > ImGui::GetContentRegionAvail().x) ImGui::NewLine();
+        words(kind);
         for (int players = 1; players <= 4; ++players) {
             ImGui::TableNextColumn();
             const auto time = best_times_text(line, players);
@@ -138,10 +146,10 @@ void results_table(const RunTracker* tracker) {
 }
 } // namespace
 
-void draw_results_list(HostView&, F1Actions& actions) {
+void draw_results_list(HostView& view, F1Actions& actions) {
     if (!ImGui::CollapsingHeader(("Results (" + std::to_string(results_shown(actions.results).size()) + ")###results").c_str(), f1_tree_flags())) return;
     results_table(actions.results);
-    best_times_table(actions);
+    best_times_table(view, actions);
     ImGui::Separator();
 }
 

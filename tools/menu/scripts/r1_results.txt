@@ -49,6 +49,7 @@ expect page achievements/results/run.1
 pad b
 pad down
 expect focus best.dng101.0
+wait 40
 shot r1_07_best_times
 pad down
 expect focus best.dng101.2
@@ -61,6 +62,7 @@ pad down
 pad down
 pad down
 expect focus best.dngq1.0
+wait 40
 shot r1_08_best_times_end
 pad b
 expect page achievements

@@ -42,12 +42,15 @@ void to_edge(const RowSide& s, const std::string& text, float right, float middl
     s.list->AddText(s.font, size * s.scale, ImVec2(right - wide.x, middle - wide.y * 0.5f), colour(tone, s.alpha), text.c_str());
 }
 
-// The columns of a table's row (each `unit` wide), over its right side.
-template <std::size_t Count> void columns(Row& row, std::array<InfoLine, Count> cells, float size, float unit = 92) {
+// The columns of a table's row (each `unit` wide), over its right side. A
+// narrow screen gives them less: then all are as small as `usual` needs it.
+template <std::size_t Count> void columns(Row& row, std::array<InfoLine, Count> cells, float size, float unit = 92, const char* usual = "") {
     row.side_width = float(Count) * unit;
-    row.side = [cells = std::move(cells), size](const RowSide& s) {
-        const float wide = (s.right - s.left) / float(Count), middle = (s.top + s.bottom) * 0.5f;
-        for (std::size_t i = 0; i < cells.size(); ++i) to_edge(s, cells[i].text, s.left + wide * float(i + 1), middle, size, cells[i].tone, wide - 8 * s.scale);
+    row.side = [cells = std::move(cells), size, usual](const RowSide& s) {
+        const float wide = (s.right - s.left) / float(Count), room = wide - 8 * s.scale, middle = (s.top + s.bottom) * 0.5f;
+        const float needs = s.font->CalcTextSizeA(size * s.scale, FLT_MAX, 0.0f, usual).x;
+        const float fits = needs > room ? size * room / needs : size;
+        for (std::size_t i = 0; i < cells.size(); ++i) to_edge(s, cells[i].text, s.left + wide * float(i + 1), middle, fits, cells[i].tone, room);
     };
 }
 
@@ -61,7 +64,7 @@ void best_times_list(Builder& b) {
     std::array<InfoLine, 4> cells;
     for (int players = 1; players <= 4; ++players) cells[std::size_t(players - 1)] = {InfoTone::dim, best_times_column(players)};
     b.section("Dungeon");
-    columns(b.page.rows.back(), cells, 15, unit);
+    columns(b.page.rows.back(), cells, 15, unit, best_times_column(4));
     for (const auto& line : lines) {
         for (int players = 1; players <= 4; ++players) {
             const auto place = std::size_t(players - 1);
@@ -71,7 +74,7 @@ void best_times_list(Builder& b) {
         Row& row = b.add(RowKind::entry, "best." + line.dungeon + '.' + std::to_string(line.difficulty) + (line.randomizer ? ".random" : ""), line.place);
         row.desc = best_times_line_text(line);
         row.no_ok = true;
-        columns(row, cells, 19, unit);
+        columns(row, cells, 19, unit, "12:34.5");
     }
 }
 
