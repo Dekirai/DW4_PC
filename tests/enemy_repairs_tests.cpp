@@ -6,11 +6,15 @@
 //   entrance  Mummymon climbs out of the ground: its clip leaves one bone out
 //             (Clip::bone_track);
 //   drop      nothing an enemy drops lies behind a barrier that only stops
-//             players (GeneraterManager::drop_place).
-// The steps of a save state a game up to 0.56.0 made replay without the first
-// and the last (Engine::repairs).
-// Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|entrance|drop] (skipped
-// without the data).
+//             players (GeneraterManager::drop_place);
+//   open      wherever the player stands, and what lies in the room stays
+//             where the enemy fell;
+//   ledge     the barriers on ledges;
+//   fall      an enemy struck down beside such a pot.
+// The steps of a save state a game up to 0.56.0 made replay without the merge
+// and the drops' places (Engine::repairs).
+// Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|entrance|drop|open|ledge|fall]
+// (skipped without the data).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 
@@ -274,7 +278,7 @@ void drop(const std::filesystem::path& data) {
             const float front = (lies.x - middle.x) * t.normal.x + (lies.z - middle.z) * t.normal.z;
             check(front > 2.5f && front < 8.0f, where + ": before the barrier");
             check(std::fabs(lies.y - middle.y) < 1.0f, where + ": on the floor");
-            check(!world.last_players_wall(HitSegment::between({along(20).x, lies.y + 3, along(20).z}, {lies.x, lies.y + 3, lies.z})), where + ": the player gets there");
+            check(!world.stops_player(HitSegment::between({along(20).x, lies.y + 3, along(20).z}, {lies.x, lies.y + 3, lies.z})), where + ": the player gets there");
             const Vec3f outside = along(12), stays = GeneraterManager::drop_place(stage.engine, outside);
             check(stays.x == outside.x && stays.y == outside.y && stays.z == outside.z, std::string(name) + ": a drop on the player's side stays");
             stage.repairs = false;
@@ -291,6 +295,132 @@ void drop(const std::filesystem::path& data) {
     for (int slot = 0; slot < 2; ++slot) group.place(slot, {90, 100, -138});
     const Vec3f lies = GeneraterManager::drop_place(group.engine, {117, 100, -138});
     check(lies.x < 105.0f, "in a stage group too: at " + text(lies));
+}
+
+// The niches lie in corners of their rooms, so a line between two places of
+// the room often crosses one, and the nearest player may stand behind the
+// room's wall. Every drop in a niche is taken out into the room, wherever the
+// player stands, and every one in the room stays where it is.
+void open_floor(const std::filesystem::path& data) {
+    for (const char* name : {"dng204b2", "dng205b1", "dng206f2", "dngq2b1e", "dngq4b2e"}) {
+        Stage stage(data, name, 1);
+        for (int i = 0; i < 300; ++i) stage.step();
+        const auto& world = stage.engine.get<HitLandManager>()->world();
+        const auto line = [](const Vec3f& a, const Vec3f& b) { return HitSegment::between({a.x, a.y + 3, a.z}, {b.x, a.y + 3, b.z}); };
+        long behind = 0, around = 0, open = 0, crossing = 0;
+        int niches = 0;
+        for (int n = 0; n < 12; ++n) {
+            const auto* one = stage.model("g_dpot", n);
+            if (!one) continue;
+            const auto pot = place_of(*one->node);
+            std::vector<Vec3f> before; // its barrier, seen from the room
+            for (const auto& t : world.triangles()) {
+                const Vec3f middle{(t.a.x + t.b.x + t.c.x) / 3, pot.y, (t.a.z + t.b.z + t.c.z) / 3};
+                if ((t.kind & 0x1FFu) == 4u && std::hypot(middle.x - pot.x, middle.z - pot.z) < 30)
+                    before.push_back({middle.x + t.normal.x * 6, pot.y, middle.z + t.normal.z * 6});
+            }
+            if (before.empty()) continue;
+            ++niches;
+            // Spots on the floor round the pot (a little beside its own lines,
+            // so that none lies right on a wall and no line meets a corner exactly), and what one walks to from a
+            // place there without crossing a wall in either direction.
+            constexpr int reach = 14, side = 2 * reach + 1;
+            constexpr float cell = 4.0f;
+            const auto at = [&](int i) { return Vec3f{pot.x + 1.3f + float(i % side - reach) * cell, pot.y, pot.z + 0.8f + float(i / side - reach) * cell}; };
+            const auto walk = [&](const std::vector<Vec3f>& starts) {
+                std::vector<char> seen(std::size_t(side * side));
+                std::vector<int> next;
+                const auto reached = [&](const Vec3f& from, int i) {
+                    if (seen[std::size_t(i)] || world.stops_player(line(from, at(i))) || world.stops_player(line(at(i), from))) return;
+                    const auto land = world.check_land(at(i), 1.0f, 7.0f, 7.0f);
+                    if (!land.found || !land.in_range || std::fabs(land.position.y - pot.y) >= 1.0f) return;
+                    seen[std::size_t(i)] = 1;
+                    next.push_back(i);
+                };
+                for (const auto& start : starts)
+                    for (int i = 0; i < side * side; ++i)
+                        if (std::hypot(at(i).x - start.x, at(i).z - start.z) < cell) reached(start, i);
+                while (!next.empty()) {
+                    const int i = next.back();
+                    next.pop_back();
+                    if (i % side > 0) reached(at(i), i - 1);
+                    if (i % side < side - 1) reached(at(i), i + 1);
+                    if (i / side > 0) reached(at(i), i - side);
+                    if (i / side < side - 1) reached(at(i), i + side);
+                }
+                return seen;
+            };
+            const auto niche = walk({pot}), room = walk(before);
+            const auto in_room = [&](const Vec3f& place) {
+                for (int i = 0; i < side * side; ++i)
+                    if (room[std::size_t(i)] && std::hypot(at(i).x - place.x, at(i).z - place.z) < cell && !world.stops_player(line(place, at(i)))) return true;
+                return false;
+            };
+            for (int i = 0; i < side * side; ++i) check(!(niche[std::size_t(i)] && room[std::size_t(i)]), std::string(name) + ": the barrier is closed at " + text(at(i)));
+            for (int p = 0; p < side * side; p += 5) {
+                // (Every place with floor under both feet, the next rooms too.)
+                const auto floor = [&](float x, float z) {
+                    const auto land = world.check_land({at(p).x + x, pot.y, at(p).z + z}, 1.0f, 7.0f, 7.0f);
+                    return land.found && land.in_range;
+                };
+                if (niche[std::size_t(p)] || !floor(-3, 0) || !floor(3, 0) || !floor(0, -3) || !floor(0, 3)) continue;
+                stage.place(0, at(p));
+                for (int i = 0; i < side * side; ++i) {
+                    if (!niche[std::size_t(i)] && !room[std::size_t(i)]) continue;
+                    const Vec3f from = at(i), lies = GeneraterManager::drop_place(stage.engine, from);
+                    const std::string where = std::string(name) + ": player at " + text(at(p)) + ", drop from " + text(from) + " to " + text(lies);
+                    if (niche[std::size_t(i)]) {
+                        ++behind;
+                        around += !room[std::size_t(p)];
+                        check(in_room(lies), where + ": out of the niche, in the room");
+                    } else {
+                        ++open;
+                        crossing += world.stops_player(line(at(p), from));
+                        check(lies.x == from.x && lies.y == from.y && lies.z == from.z, where + ": in the room it stays");
+                    }
+                }
+            }
+        }
+        std::cout << "open: " << name << ": " << niches << " niches, " << behind << " drops taken out of one, " << around << " with the player elsewhere, " << open
+                  << " in the room stay, " << crossing << " of them out of the player's sight\n";
+        check(niches >= 2 && behind > 1000 && crossing > 1000, std::string(name) + ": both kinds were seen");
+    }
+}
+
+// The other barriers stand on ledges and let nobody down again: what falls
+// below comes to the player above, and stays for one who is below as well.
+void ledge(const std::filesystem::path& data) {
+    int seen = 0;
+    for (const char* name : {"dng205b3", "dng310f3", "dngq4b2e", "dngq6b01"}) {
+        Stage stage(data, name, 1);
+        for (int i = 0; i < 300; ++i) stage.step();
+        const auto& world = stage.engine.get<HitLandManager>()->world();
+        int here = 0;
+        for (const auto& t : world.triangles()) {
+            if ((t.kind & 0x1FFu) != 4u || !world.group_enabled(t.group) || std::fabs(t.normal.y) > 0.1f) continue;
+            const Vec3f middle{(t.a.x + t.b.x + t.c.x) / 3, std::min({t.a.y, t.b.y, t.c.y}), (t.a.z + t.b.z + t.c.z) / 3};
+            const auto along = [&](float d) -> std::optional<Vec3f> {
+                Vec3f at{middle.x + t.normal.x * d, middle.y, middle.z + t.normal.z * d};
+                const auto land = world.check_land(at, 1.0f, 30.0f, 60.0f);
+                if (!land.found) return std::nullopt;
+                at.y = land.position.y;
+                return at;
+            };
+            const auto above = along(10), below = along(-24), beside = along(-34);
+            if (!above || !below || !beside || above->y - below->y < 15.0f) continue; // (a niche's)
+            ++here;
+            const std::string where = std::string(name) + ": drop from " + text(*below);
+            stage.place(0, *above);
+            const Vec3f up = GeneraterManager::drop_place(stage.engine, *below);
+            check(up.x == above->x && up.y == above->y && up.z == above->z, where + " with the player above: to " + text(up));
+            stage.place(0, *beside);
+            const Vec3f stays = GeneraterManager::drop_place(stage.engine, *below);
+            check(stays.x == below->x && stays.y == below->y && stays.z == below->z, where + " with the player below: to " + text(stays));
+        }
+        std::cout << "ledge: " << name << ": " << here << " parts of barriers\n";
+        seen += here;
+    }
+    check(seen >= 10, "the ledges were found: " + std::to_string(seen));
 }
 
 // An enemy falls beside its pot, once with the repair and once without.
@@ -352,7 +482,7 @@ int main(int argc, char** argv) {
     }
     const std::string_view only = argc > 2 ? argv[2] : "";
     int failed = 0;
-    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"entrance", &entrance}, {"drop", &drop}, {"fall", &fall}}) {
+    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"entrance", &entrance}, {"drop", &drop}, {"open", &open_floor}, {"ledge", &ledge}, {"fall", &fall}}) {
         if (!only.empty() && only != name) continue;
         try {
             run(argv[1]);

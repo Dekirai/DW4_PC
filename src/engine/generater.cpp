@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
 
 namespace dw4::engine {
 namespace {
@@ -470,16 +471,39 @@ Vec3f GeneraterManager::drop_place(Engine& engine, const Vec3f& position) {
     const auto& world = hitland->world();
     // At the height of the drop, a little over its floor: the walls reach
     // from the floor up, and the player may stand higher or lower.
-    const float height = position.y + 3.0f;
-    const auto wall = world.last_players_wall(HitSegment::between({stands.x, height, stands.z}, {position.x, height, position.z}));
-    if (!wall) return position;
-    // A step in front of it. An item is picked up from less than 8 units
-    // (0x803AB6EC), so it need not lie closer than a player gets.
-    const float step = shape.width + 1.5f;
-    const Vec3f before{wall->position.x + wall->normal.x * step, position.y, wall->position.z + wall->normal.z * step};
-    const auto floor = world.check_land(before, shape.width, shape.up, shape.down);
-    if (floor.found && floor.in_range && std::abs(floor.position.y - position.y) <= 10.0f) return {before.x, floor.position.y, before.z};
-    return stands; // (no floor there: to the player)
+    const Vec3f drop{position.x, position.y + 3.0f, position.z};
+    const auto way = HitSegment::between({stands.x, drop.y, stands.z}, drop);
+    if (!world.stops_player(way)) return position; // (one walks straight to it)
+    // An item is picked up from less than 8 units (0x803AB6EC), so it need not
+    // lie closer to a barrier than a player gets.
+    const auto front = [&](const HitCandidate& wall) {
+        const float step = shape.width + 1.5f;
+        return Vec3f{wall.position.x + wall.normal.x * step, position.y, wall.position.z + wall.normal.z * step};
+    };
+    const auto floor = [&](const Vec3f& place) {
+        const auto land = world.check_land(place, shape.width, shape.up, shape.down);
+        return land.found && land.in_range && std::abs(land.position.y - position.y) <= 10.0f ? std::optional(land.position.y) : std::nullopt;
+    };
+    // In a niche: before the barrier on the player's side. The way from the
+    // player does not tell. The niches lie in corners of their rooms: it
+    // crosses one and comes out again, or meets only the walls of the room.
+    std::optional<Vec3f> place;
+    float nearest = 0.0f;
+    for (const auto& wall : world.barriers_before(drop)) {
+        const Vec3f before = front(wall);
+        const float x = before.x - stands.x, z = before.z - stands.z, away = x * x + z * z;
+        if (place && away >= nearest) continue;
+        place = before;
+        nearest = away;
+    }
+    if (place) {
+        if (const auto y = floor(*place)) return {place->x, *y, place->z};
+        return stands;
+    }
+    // Below a ledge whose barrier lets nobody down again: to the player.
+    if (stands.y - position.y <= 10.0f) return position;
+    if (const auto wall = world.last_barrier(way); !wall || floor(front(*wall))) return position;
+    return stands;
 }
 
 // The port's own, for online events only (managers.hpp, boss_reward.hpp). It
