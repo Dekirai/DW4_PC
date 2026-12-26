@@ -460,14 +460,14 @@ void Engine::online_rules_changed(const OnlineRules& before) {
     if (before.enabled != online_.enabled || shared_before != online_shared()) install_online_lua();
 }
 
-bool Engine::status_release() const {
-    if (!online_.enabled) return status_release_;
+bool Engine::repairs_allowed() const {
+    if (!online_.enabled) return repairs_;
     const auto* sys = get<GameSystem>();
     if (!sys) return false;
     for (int s = 0; s < 4; ++s) {
         const auto& player = sys->players[std::size_t(s)];
         // (Either sign counts: a JOIN and a leave set them one after the other.)
-        if ((player.joined || (online_.present & bit(s))) && player.downdata[kStatusReleaseMark] != kStatusRelease) return false;
+        if ((player.joined || (online_.present & bit(s))) && player.downdata[kRepairsMark] != kRepairs) return false;
     }
     return true;
 }

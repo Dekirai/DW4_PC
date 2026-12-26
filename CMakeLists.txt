@@ -486,8 +486,8 @@ if(BUILD_TESTING)
   add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
   set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
   # Enemies, with the game data: the last boss's three mechas merge under its saucer, Mummymon climbs out of the
-  # ground, and no drop lies behind a barrier that only stops players; the two that change the simulation only where no
-  # other machine computes the step (Engine::repairs_allowed).
+  # ground, and no drop lies behind a barrier that only stops players; the two that change the simulation only where
+  # every machine that computes the step has them (Engine::repairs_allowed).
   add_executable(dw4_enemy_repairs_tests tests/enemy_repairs_tests.cpp)
   target_link_libraries(dw4_enemy_repairs_tests PRIVATE dw4_engine)
   add_test(NAME enemy_repairs COMMAND dw4_enemy_repairs_tests "${DW4_TEST_DATA}")

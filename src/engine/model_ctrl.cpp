@@ -922,13 +922,13 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 // work: 803B02F4 clears both lists when a REMOVE or the end of
                 // the stage lets it go. The own online lobby is one engine's
                 // alone: it clears them in any case and gives the player the
-                // mark of Engine::status_release.
+                // mark of Engine::repairs_allowed.
                 const bool lobby = engine.online().enabled && Engine::hub_stage(engine.stage_name());
-                if (lobby || engine.status_release()) {
+                if (lobby || engine.repairs_allowed()) {
                     gameram.updata.fill(0);
-                    std::fill_n(gameram.downdata.begin(), kStatusReleaseMark, 0);
+                    std::fill_n(gameram.downdata.begin(), kRepairsMark, 0);
                 }
-                if (lobby) gameram.downdata[kStatusReleaseMark] = kStatusRelease;
+                if (lobby) gameram.downdata[kRepairsMark] = kRepairs;
                 sys->prepare_player(engine, ram.index);
                 // The level sync (online_level.cpp): the stage load, a JOIN, a
                 // co-arrival, standing up after a defeat and the way home all

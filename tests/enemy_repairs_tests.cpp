@@ -7,8 +7,9 @@
 //             picture only, the simulated pose stays 0.3.1's;
 //   drop      nothing an enemy drops lies behind a barrier that only stops
 //             players (GeneraterManager::drop_place).
-// The first and the last change the simulation, so they run only where no
-// other machine computes the step (Engine::repairs_allowed).
+// The first and the last change the simulation, so they run only where every
+// machine that computes the step has them (Engine::repairs_allowed): offline,
+// and in a stage group whose members' games all do.
 // Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|entrance|drop] (skipped
 // without the data).
 #include "dw4/engine/engine.hpp"
@@ -44,8 +45,9 @@ struct Stage {
     std::array<dw4::PadSample, 4> pads{};
     bool repairs{};
 
-    // online: the engine decides about the repairs, whatever the caller passes.
-    Stage(const std::filesystem::path& data, const char* stage, int players, bool with_repairs, bool online = false)
+    // online: a stage group of that many; `newer` of them play 0.3.2, whose own
+    // lobby gives the mark. It decides, whatever the caller passes.
+    Stage(const std::filesystem::path& data, const char* stage, int players, bool with_repairs, bool online = false, int newer = 0)
         : engine(data), repairs(with_repairs) {
         engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_enemy_repairs_test_cards");
         CardSetting none;
@@ -60,6 +62,7 @@ struct Stage {
         for (int i = 0; i < players; ++i) {
             sys->players[std::size_t(i)].joined = true;
             pads[std::size_t(i)].connected = true;
+            if (i < newer) sys->players[std::size_t(i)].downdata[kRepairsMark] = kRepairs;
         }
         if (online) {
             OnlineRules rules;
@@ -193,14 +196,14 @@ void merge(const std::filesystem::path& data) {
         std::cout << "merge: as 0.3.1: " << text_of(o) << '\n';
         check(o.targets_seen == std::set<int>{-1} && !o.merged, "a step without the switch is 0.3.1's: " + text_of(o));
     }
-    for (const int members : {1, 2, 4}) {
-        Stage arena(data, "stagbs04", members, true, true);
+    for (const auto& [members, newer] : {std::pair{1, 1}, {2, 2}, {4, 4}, {1, 0}, {2, 1}, {4, 3}}) {
+        Stage arena(data, "stagbs04", members, newer < members, true, newer); // (the caller's word does not count)
         const auto o = saucer(arena, 7919u);
-        std::cout << "merge: online, " << members << " present: " << text_of(o) << '\n';
-        if (members == 1)
-            check(o.merged && o.targets_seen == std::set<int>{o.corner}, "alone in an online group: repaired: " + text_of(o));
+        std::cout << "merge: online, " << newer << " of " << members << " with 0.3.2: " << text_of(o) << '\n';
+        if (newer == members)
+            check(o.merged && o.targets_seen == std::set<int>{o.corner}, "a group of 0.3.2 games: repaired: " + text_of(o));
         else
-            check(!o.merged && o.targets_seen == std::set<int>{-1}, "with others, whose version nobody knows: 0.3.1's step: " + text_of(o));
+            check(!o.merged && o.targets_seen == std::set<int>{-1}, "with a 0.3.1 game: 0.3.1's step: " + text_of(o));
     }
 }
 
@@ -317,6 +320,13 @@ void drop(const std::filesystem::path& data) {
         niches += here;
     }
     check(niches >= 40, "the barriers were found: " + std::to_string(niches));
+    // A stage group: only when every member's game has the repair.
+    for (const int newer : {2, 1}) {
+        Stage group(data, "dng206f2", 2, newer == 1, true, newer);
+        for (int slot = 0; slot < 2; ++slot) group.place(slot, {90, 100, -138});
+        const Vec3f spot{117, 100, -138}, lies = GeneraterManager::drop_place(group.engine, spot);
+        check((lies.x < 105.0f) == (newer == 2) && (newer == 2 || lies.x == spot.x), std::to_string(newer) + " of 2 members with 0.3.2: at " + text(lies));
+    }
 }
 
 // An enemy falls beside its pot, once with the repair and once without.

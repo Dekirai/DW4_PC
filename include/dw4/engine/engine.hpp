@@ -542,14 +542,6 @@ public:
     // online_membership.hpp). Nothing below acts while online().enabled is
     // off and the camera mask is 0.
     const OnlineRules& online() const { return online_; }
-    // Whether the status effects end with their model as in the original
-    // (803B02F4, status.cpp), which games up to 0.56.0 leave out. It changes
-    // which models exist and what a player's values are, so several machines
-    // do it only when all of their games do: online every present player needs
-    // the mark kStatusReleaseMark, which travels with the player;
-    // a LAN session says it here from its hello (NetSession). Offline always.
-    bool status_release() const;
-    void set_status_release(bool on) { status_release_ = on; }
     // Asset availability is local. Online, every engine simulates exactly the
     // slots admitted by the relay, including clients using the fallback model.
     bool extra_forms_enabled() const { return online_.enabled ? online_.kuzuhamon != 0 : extra_forms_enabled_; }
@@ -1048,18 +1040,17 @@ public:
     // the save state's pad log; a caller that names none leaves it closed.
     // `repairs` (0.3.2): the step may compute what 0.3.1 computed wrongly
     // (repairs_allowed). Logged the same way, so a state 0.3.1 saved replays
-    // as it was played; online the engine decides it, not the caller.
+    // as it was played; online the players' marks decide it, not the caller.
     void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = false);
     bool legacy_controls() const { return legacy_controls_; }
     // The one switch of every repair that changes the simulation while 0.3.1
-    // and 0.3.2 can play in one room: true when no other machine computes
-    // this step. Offline and with several players on one machine that is
-    // always so (the host passes true); in a LAN session never (the host
-    // passes false); online while one member is present, because the members'
-    // versions are not known to each other. The rules it follows are the
-    // same in every copy of a room, so 0.3.2 games never differ over it.
-    // Drop it with the next protocol that every member must have.
-    bool repairs_allowed() const { return repairs_allowed_; }
+    // and 0.3.2 can play in one room: true when every machine that computes
+    // this step has the repairs. Offline the host passes true to step(), in a
+    // LAN session what the hello found out (NetSession); online every present
+    // player needs the mark kRepairsMark, which travels with the player, so
+    // every copy of a room decides alike. Drop it with the next protocol that
+    // every member must have.
+    bool repairs_allowed() const;
     bool travel_allowed() const { return travel_allowed_; }
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
@@ -1571,12 +1562,11 @@ private:
     bool replay_{};
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
-    bool repairs_allowed_{}; // the same (online: from the members present)
+    bool repairs_{};         // the same (online unused: repairs_allowed)
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;
     bool counted_online_{};
-    bool status_release_ = true; // (set by the host program; no part of the state)
     // The online step's input: absent slots neutral and disconnected,
     // leaving ones neutral and connected, the transition steps the pads of
     // the barrier tick.

@@ -1004,7 +1004,7 @@ group and sends it; no engine derives it from a player's level
   hit of a lowered guest takes at most 60 percent of an enemy's full HP, and
   their Power Down at most 40 percent of a value.
 - A Resist spell's values end with the stage. In a group with a game up to
-  0.56.0 (see "Status effects" below) they outlive it as they do there; a
+  0.56.0 (6.12, "Repairs without a new number") they outlive it as there; a
   player who comes under a cap leaves them behind, without a cap they stay.
 - What the player sees hangs on `Stats::lowered()` (a level above the cap),
   never on the cap alone. The HUD shows the level played at, with "Own LV: 300"
@@ -1017,19 +1017,6 @@ group and sends it; no engine derives it from a player's level
   exempt one; a guest's never is.
 
 LAN and local co-op have no level sync.
-
-**Status effects.** The games of a stage group end status effects with their
-model as the original does: the icons of an enemy that leaves with HP go with
-it, and the attack delay of the metal stages (dng204, dng205) and a Resist
-spell end with the stage. Games up to 0.56.0 leave that out, and it changes
-which models exist and what a player's values are, so a group does it only when
-every member's game does (`Engine::status_release`). The own lobby writes a
-mark into the last DOWNDATA value of the player (`kStatusReleaseMark`), which
-the game itself never reads. It travels, is stored and is compared like the
-other values, so nothing changed on the wire or in the snapshot, and an earlier
-game carries it along without knowing it. As long as one present member has
-none, everyone computes what the earlier games do. In a LAN session the last
-byte of the hello and of the start says the same.
 
 Who may write where, all limits, the filter, blocks, staff commands and what
 is kept of a chat are decided by the server; the client shows the answers.
@@ -1478,21 +1465,34 @@ X-Data shop asks other prices there (`include/dw4/engine/boost_price.hpp`), and
 the LAN's desync check sees neither X-Data nor boosts, so the hello refuses an
 older game.
 
-**Repairs without a new number (0.3.2).** 0.3.1 and 0.3.2 speak the same
-protocol and can be in one group, and no member knows the others' versions. A
-repair that changes the simulation asks `Engine::repairs_allowed()`, the one
-switch for all of them: on offline, on for a member that is alone in its group
-(`present` and `leaving` name one slot at most), off in every other group and
-in LAN sessions. The group's rules decide it, so 0.3.2 games never differ over
-it, and with two members or more a step is the one 0.3.1 computes. What remains
-is a join between the two versions: ticks the lone leader ran before the JOIN
-are replayed by the other version, and if a repair took effect in them the
-READY check or the next STATEHASH finds it and the catch-up runs again (6.9).
-A save state logs the switch with every step, so one of 0.3.1 replays as it was
-played. Behind it are the merge point of the last boss's mechas
-(`MDLsetWorldPosTarget` with a text) and the place of a drop behind a barrier
-that only stops players (`GeneraterManager::drop_place`). The next protocol
-that every member must have drops the switch.
+**Repairs without a new number (0.3.2).** 0.3.1 (game 0.56.0) and 0.3.2
+(0.56.1) speak the same protocol and can be in one group. A repair that changes
+the simulation asks `Engine::repairs_allowed()`, the one switch for all of
+them: it is on when every machine that computes the step has the repairs.
+
+- *Online.* The own lobby, which only one engine computes, writes a mark into
+  the last DOWNDATA value of its player (`kRepairsMark`), which the game itself
+  never reads. It travels with the player and is compared like the other values,
+  so nothing changed on the wire or in the snapshot, and 0.3.1 carries it along
+  without knowing it. While one present member has none, every member computes
+  the step of 0.3.1. A heal in such a group clears the mark as it does there;
+  the next visit to the own lobby gives it back.
+- *LAN.* The last byte of the hello and of the start says the same
+  (`SessionStart::repairs`).
+- *Offline.* On. A save state logs it with every step, so one of 0.3.1 replays
+  as it was played.
+
+What remains is 0.3.1 joining a group of 0.3.2 games: it replays the ticks
+before its JOIN, and if a repair took effect in them the READY check or the next
+STATEHASH finds it and the catch-up runs again (6.9).
+
+Behind the switch are: the end of the status effects with their model (the icons
+of an enemy that leaves with HP; the attack delay of the metal stages dng204 and
+dng205 and a Resist spell's values, `ModelCtrlManager::release_status`), the
+merge point of the last boss's mechas (`MDLsetWorldPosTarget` with a text) and
+the place of a drop behind a barrier that only stops players
+(`GeneraterManager::drop_place`). The next protocol that every member must have
+drops the switch and the mark.
 
 A repair of the picture needs no switch: Mummymon's entrance is drawn in the
 original's reading of its clip, while the pose in the tick state stays the one

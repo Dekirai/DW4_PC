@@ -2204,7 +2204,7 @@ public:
     // with HP left (/spawn, online_spawn.cpp) would leave them in the air.
     void end_status(Engine& engine, ModelRam& ram);
     // 803B02F4: a model that leaves (REMOVE, a GENERATE over it) takes its
-    // status work along (Engine::status_release).
+    // status work along (Engine::repairs_allowed).
     void release_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
     // The model info has a sequence of that name (randomizer: a swapped
@@ -2612,13 +2612,13 @@ private:
     std::map<const Node*, ActionRam*> actor_owner_;
 };
 
-// Engine::status_release: the last DOWNDATA value, which the game never reads,
-// tells that this player's game ends status effects with their model. It is
+// Engine::repairs_allowed: the last DOWNDATA value, which the game never reads,
+// tells that this player's game has the repairs of 0.3.2 (game 0.56.1). It is
 // kept, sent and compared like every other value of a player, so a game up to
 // 0.56.0 carries it along (0 for its own player) and nothing on the wire or in
 // the snapshot changes.
-inline constexpr std::size_t kStatusReleaseMark = 10;
-inline constexpr int kStatusRelease = 1;
+inline constexpr std::size_t kRepairsMark = 10;
+inline constexpr int kRepairs = 1;
 
 // Game-wide system state (beSystem / beNDMWGameRam script services).
 class GameSystem final : public Manager {

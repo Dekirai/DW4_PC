@@ -300,14 +300,14 @@ void same_build() {
     }
     check(host_started && guest_started, "the session starts on both");
     check(host.local_slot() == 0 && guest.local_slot() == 1 && guest.start().stage == "stagis10", "the guest plays slot 2 from the host's start");
-    check(host.start().status_release && guest.start().status_release, "both end status effects with their model");
+    check(host.start().repairs && guest.start().repairs, "both have the repairs");
     host.close();
     guest.close();
 }
 
 // A game of the same LAN protocol from before 0.56.1 on one side: the session
-// starts, and this build's side plays the status effects as that one does.
-void guest_without_release() {
+// starts, and this build's side plays without the repairs, as that one does.
+void guest_without_repairs() {
     NetSession host;
     std::string error, status;
     check(host.host(port(), 2, 3, kHash, error, true), "the host listens (" + error + ")");
@@ -319,11 +319,11 @@ void guest_without_release() {
         check(error.empty(), "no rejection: " + error);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(started && !host.start().status_release, "a guest whose hello ends with its cards");
+    check(started && !host.start().repairs, "a guest whose hello ends with its cards");
     close_raw(guest);
     host.close();
 }
-void host_without_release() {
+void host_without_repairs() {
     const raw_socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     const sockaddr_in a = loopback(port());
     int one = 1;
@@ -365,7 +365,7 @@ void host_without_release() {
         check(error.empty(), "no rejection: " + error);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(started && guest.local_slot() == 1 && !guest.start().status_release, "a start that ends with who plays");
+    check(started && guest.local_slot() == 1 && !guest.start().repairs, "a start that ends with who plays");
     close_raw(peer);
     close_raw(listener);
     guest.close();
@@ -530,8 +530,8 @@ int main() {
         old_guest(49, "GDJEB2", "a 0.2.10 guest (LAN 49, the X-Data shop's old prices)");
         earlier_host(49);
         same_build();
-        guest_without_release();
-        host_without_release();
+        guest_without_repairs();
+        host_without_repairs();
         nobody_hosting();
         host_cancels();
         guest_rejoins();

@@ -6,7 +6,7 @@
 //  - dng204b1 ... dng205b3 and stag0201: what slows the attacks there and the
 //    values of a buff end with the stage;
 //  - a stage group: only when every member's game does it, else as games up to
-//    0.56.0 compute it.
+//    0.56.0 compute it (Engine::repairs_allowed).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -41,6 +41,7 @@ struct Rig {
     GameSystem* sys{};
     ModelCtrlManager* models{};
     std::array<PadSample, 4> pads{};
+    bool repairs = true; // (offline; online the marks decide)
 
     // members 0: offline with one player; else a stage group of that many.
     Rig(const std::filesystem::path& data, const std::string& stage, int members = 0) : engine(data) {
@@ -70,7 +71,7 @@ struct Rig {
             pads[std::size_t(s)].connected = slot(s).joined;
             if (auto* ram = slot(s).joined ? player(s) : nullptr; ram && ram->generated && ram->hp > 0) ram->muteki = 600.0f;
         }
-        engine.step(pads);
+        engine.step(pads, false, false, repairs);
         if (!engine.held()) engine.traverse_scene();
     }
     void steps(int count) {
@@ -306,21 +307,21 @@ void rooms(const std::filesystem::path& data) {
     PlayerCarry fresh;
     {
         Rig home(data, "stagml11", 1);
-        check(home.slot().downdata[kStatusReleaseMark] == kStatusRelease && home.engine.status_release(), "the lobby marks its player");
+        check(home.slot().downdata[kRepairsMark] == kRepairs && home.engine.repairs_allowed(), "the lobby marks its player");
         home.send("PLAYER", std::nullopt, 0, "ALLCLEARSTATUS");
         home.steps(2);
-        check(home.engine.status_release(), "ALLCLEARSTATUS leaves the mark");
+        check(home.engine.repairs_allowed(), "ALLCLEARSTATUS leaves the mark");
         fresh = decode_carry(encode_carry(home.engine.carry_player(0)));
-        check(fresh.slot.downdata[kStatusReleaseMark] == kStatusRelease, "the carry holds it");
+        check(fresh.slot.downdata[kRepairsMark] == kRepairs, "the carry holds it");
     }
     PlayerCarry old = fresh;
-    old.slot.downdata[kStatusReleaseMark] = 0; // (as a game up to 0.56.0 sends it)
+    old.slot.downdata[kRepairsMark] = 0; // (as a game up to 0.56.0 sends it)
 
     Rig rig(data, "dng206f1", 1);
     auto& engine = rig.engine;
-    check(!engine.status_release(), "a host without the mark");
-    rig.slot().downdata[kStatusReleaseMark] = kStatusRelease;
-    check(engine.status_release(), "a host with it");
+    check(!engine.repairs_allowed(), "a host without the mark");
+    rig.slot().downdata[kRepairsMark] = kRepairs;
+    check(engine.repairs_allowed(), "a host with it");
     rig.settle();
     const auto left = [&] {
         rig.quiet();
@@ -332,7 +333,7 @@ void rooms(const std::filesystem::path& data) {
         return rig.icons();
     };
     check(left() == 0, "alone: the icons go");
-    check(engine.online_join_player(1, fresh, 0) && engine.status_release(), "a guest with the mark");
+    check(engine.online_join_player(1, fresh, 0) && engine.repairs_allowed(), "a guest with the mark");
     rig.steps(3);
     check(left() == 0, "two new games: the icons go");
     // A member who leaves with buffs on.
@@ -343,23 +344,24 @@ void rooms(const std::filesystem::path& data) {
     rig.steps(3);
     check(rig.icons() == 0, "a member who leaves takes them along");
     // An older game in the group: every engine keeps to what that one computes.
-    check(engine.online_join_player(1, old, 0) && !engine.status_release(), "a guest without the mark");
+    check(engine.online_join_player(1, old, 0) && !engine.repairs_allowed(), "a guest without the mark");
     rig.steps(3);
     check(left() == 5, "with an older game the icons stay, as there");
     rig.slot(1).updata[8] = 40;
     rig.send("PLAYER", rig.slot(1).digimon, 1, "GENERATE");
     check(rig.slot(1).updata[8] == 40, "and a Resist value too");
     engine.online_remove_player(1);
-    check(engine.status_release(), "it leaves: the rule is back");
+    check(engine.repairs_allowed(), "it leaves: the rule is back");
     rig.steps(3);
 }
 
 // Several machines without the online mode (LAN): the host program says it.
 void lan(const std::filesystem::path& data) {
     Rig rig(data, "dng206f1");
-    check(rig.engine.status_release(), "offline");
-    rig.engine.set_status_release(false);
-    check(!rig.engine.status_release(), "an older game in the LAN session");
+    check(rig.engine.repairs_allowed(), "offline");
+    rig.repairs = false;
+    rig.step();
+    check(!rig.engine.repairs_allowed(), "an older game in the LAN session");
     rig.quiet();
     auto* ram = rig.make("e_mecha1", 0);
     rig.afflict(*ram);
