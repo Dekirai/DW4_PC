@@ -16,6 +16,7 @@
 //   pad BUTTON [hold N]         a, b, x, y, l1, r1, l2, r2, start, select, up, down, left, right,
 //                               thor-l2, thor-r2 (joystick buttons 15 / 16); held N passes (2)
 //   stick LX LY [hold N]        the left stick (-1..1, y up)
+//   cstick RX RY [hold N|stay]  the right stick; stay: tilted so until the next cstick
 //   key NAME                    up down left right enter escape backspace pageup pagedown home end delete
 //   back                        Android's Back key (SDLK_AC_BACK)
 //   f1                          the F1 key
@@ -26,7 +27,7 @@
 //   screen2                     the open F1 menu moves to the second screen (as its "Show it here")
 //   shot NAME                   NAME.bmp beside --screenshot's file (and NAME_screen2.bmp)
 //   expect focus ROW | page PATH | value ROW TEXT | setting SECTION.KEY VALUE | log TEXT
-//          | open | closed | dialog KIND
+//          | nolog TEXT | open | closed | dialog KIND   (nolog: no line since the last expect / waitlog holds TEXT)
 //   waitlog MS TEXT             until a log line since the last expect / waitlog holds TEXT
 //                               (a LAN page's "lan: ..." lines); a failed expect after MS
 //
@@ -47,12 +48,12 @@ class ConsoleMenu;
 struct HostView;
 
 struct MenuCommand {
-    enum class Kind : std::uint8_t { wait, waitms, pad, stick, key, back, f1, tap, longpress, drag, type, shot, expect, screen2, waitlog };
+    enum class Kind : std::uint8_t { wait, waitms, pad, stick, cstick, key, back, f1, tap, longpress, drag, type, shot, expect, screen2, waitlog };
     Kind kind = Kind::wait;
     int line = 0;
     std::string name;              // pad: the button; key: its name; expect: what; shot / type: the text
     std::vector<std::string> args; // expect's arguments
-    int count = 0;                 // wait / waitms / hold / drag ms; pad: -1 "down", -2 "up" (held across commands)
+    int count = 0;                 // wait / waitms / hold / drag ms; pad: -1 "down", -2 "up" (held across commands); cstick: -1 "stay"
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool lower = false;
 };

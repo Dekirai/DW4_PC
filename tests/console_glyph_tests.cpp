@@ -83,6 +83,16 @@ void script_parser() {
         check(held && held->size() == 2 && (*held)[0].count == -1 && (*held)[1].count == -2, "pad a down / up");
     }
     check(c[2].kind == MenuCommand::Kind::stick && c[2].x0 == 0.5f && c[2].y0 == -1.0f && c[2].count == 2, "stick");
+    {
+        std::string right_error;
+        const auto right = parse_menu_script("cstick 0 1 hold 9\ncstick -1 0 stay\n", right_error);
+        check(right && right->size() == 2 && (*right)[0].kind == MenuCommand::Kind::cstick && (*right)[0].y0 == 1.0f && (*right)[0].count == 9 &&
+                  (*right)[1].x0 == -1.0f && (*right)[1].count == -1,
+              "cstick, held or staying: " + right_error);
+        const auto none = parse_menu_script("expect nolog gesture 2 (Wave) starts\n", right_error);
+        check(none && none->size() == 1 && (*none)[0].name == "nolog" && (*none)[0].args == std::vector<std::string>{"gesture 2 (Wave) starts"},
+              "expect nolog TEXT keeps the text: " + right_error);
+    }
     check(c[6].kind == MenuCommand::Kind::tap && c[6].lower && c[6].x0 == 10 && c[6].y0 == 20, "tap ... lower");
     check(c[8].kind == MenuCommand::Kind::drag && c[8].count == 300 && c[8].x1 == 3, "drag");
     check(c[9].name == "hello world", "type keeps spaces");
@@ -96,7 +106,7 @@ void script_parser() {
               "waitlog MS TEXT keeps the text: " + wait_error);
     }
     for (const char* bad : {"pad q\n", "wait\n", "tap 1\n", "drag 1 2 3 4\n", "expect focus\n", "jump 3\n", "pad a hold\n", "key f13\n", "waitlog 5\n",
-                            "waitlog x lan\n"}) {
+                            "waitlog x lan\n", "stick 1 0 stay\n", "cstick 1\n", "expect nolog\n"}) {
         error.clear();
         check(!parse_menu_script(bad, error) && error.rfind("line 1: ", 0) == 0, std::string("rejected: ") + bad);
     }

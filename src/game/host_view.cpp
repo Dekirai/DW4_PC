@@ -7,6 +7,7 @@
 #include "screen2.hpp"
 #include "controls.hpp"
 #include "gc_adapter.hpp"
+#include "gesture_wheel.hpp"
 #include "ghost_figures.hpp"
 #include "online/presence.hpp"
 #include "pad_host.hpp"
@@ -107,8 +108,10 @@ namespace {
 HostView* g_ui_view = nullptr;
 
 // The controller's View / Back button opens and closes the F1 menu, unless a
-// binding gives it to a game button.
-bool back_button_free(const Settings& settings) {
+// binding gives it to a game button. While it opens the gesture wheel it opens
+// no menu, but it closes one: without a keyboard nothing else does on the PC.
+bool back_button_free(const Settings& settings, bool menu_open) {
+    if (settings.gesture_pad == GesturePad::back && !menu_open) return false;
     for (const auto& inputs : settings.pad)
         for (const auto& input : inputs)
             if (input.kind == PadInput::Kind::button && input.code == SDL_GAMEPAD_BUTTON_BACK) return false;
@@ -409,7 +412,7 @@ bool host_event(HostView& view, const SDL_Event& event) {
     }
     // (Android with the AYN Thor: its Back key opens F1, its SELECT stays a
     // game button; console_menu.hpp back_toggles_menu.)
-    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && back_button_free(settings) &&
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && back_button_free(settings, view.show_menu) &&
         back_toggles_menu(menu_platform(view), view.family_of(pad_by_id(view.gamepads, event.gbutton.which))))
         toggle_menu_by(view, "the controller's View / Back button");
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F1) toggle_menu_by(view, "F1");
@@ -549,6 +552,100 @@ std::array<HostPadInput, 4> read_live_input(HostView& view) {
     return live;
 }
 
+// The gesture wheel's look at the devices, beside read_live_input and with its
+// pads (view.gamepads in their order, so the menu script's virtual pad counts
+// where SDL plugged it in). It only reads their states: no event is taken,
+// pad_latch stays as it is.
+GestureWheelInput read_gesture_wheel_input(HostView& view, double now, std::uint64_t tick) {
+    GestureWheelInput input;
+    input.now = now;
+    input.tick = tick;
+    if (!view.window) return input;
+    const Settings& settings = view.settings;
+    constexpr std::uint32_t kPanels = pad_button::l | pad_button::r | pad_button::z | pad_button::start;
+    // (By its place on the pad: the binding spaces move only face buttons and
+    // triggers. A game control on the same button wins, on the pads that play
+    // through the bindings.)
+    const PadInput wheel_button = gesture_pad_input(settings.gesture_pad);
+    const bool clash = gesture_pad_clash(settings) != nullptr;
+    for (std::size_t i = 0; i < view.gamepads.size() && i < input.pads.size(); ++i) {
+        SDL_Gamepad* device = view.gamepads[i];
+        const PadFamily family = view.family_of(device);
+        const bool clicks = family != PadFamily::gamecube || trigger_clicks(device);
+        const GamepadState state = read_pad(device, family);
+        const MenuKeys menu = menu_keys(settings, family, state, clicks);
+        auto& pad = input.pads[i];
+        pad.button = wheel_button.kind == PadInput::Kind::button && !(clash && uses_bindings(settings, family)) &&
+                     state.buttons[std::size_t(wheel_button.code)];
+        pad.up = state.buttons[SDL_GAMEPAD_BUTTON_DPAD_UP];
+        pad.left = state.buttons[SDL_GAMEPAD_BUTTON_DPAD_LEFT];
+        pad.right = state.buttons[SDL_GAMEPAD_BUTTON_DPAD_RIGHT];
+        pad.play = menu.face_down;
+        pad.close = menu.face_right;
+        const auto axis = [&](SDL_GamepadAxis a, float sign) {
+            const float v = sign * state.axes[std::size_t(a)] / 32767.0f;
+            return std::abs(v) > kStickDeadzone ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
+        };
+        pad.aim_x = axis(SDL_GAMEPAD_AXIS_RIGHTX, 1.0f);
+        pad.aim_y = axis(SDL_GAMEPAD_AXIS_RIGHTY, -1.0f);
+        pad.panel = (pad_input(settings, family, state, clicks).buttons & kPanels) != 0;
+    }
+    // Player 1's keyboard: the game's A and B keys, its D-pad and panel keys,
+    // the wheel's own key, the digits and the direct keys.
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+    const auto down = [&](SDL_Scancode code) { return code > SDL_SCANCODE_UNKNOWN && code < SDL_SCANCODE_COUNT && keys[code]; };
+    const std::uint32_t bound = keyboard_input(settings, keys).buttons;
+    auto& first = input.pads[0];
+    first.play = first.play || (bound & pad_button::a);
+    first.close = first.close || (bound & pad_button::b);
+    first.up = first.up || (bound & pad_button::up);
+    first.left = first.left || (bound & pad_button::left);
+    first.right = first.right || (bound & pad_button::right);
+    first.panel = first.panel || (bound & kPanels);
+    input.key = !gesture_key_clash(settings) && down(settings.gesture_key);
+    for (std::size_t i = 0; i < input.digits.size(); ++i) {
+        input.digits[i] = down(SDL_Scancode(SDL_SCANCODE_1 + int(i)));
+        // (One that a game control or the chat has too stays theirs.)
+        const SDL_Scancode direct = settings.gesture_keys[i];
+        input.direct[i] = down(direct) && !gesture_key_clash(settings, direct);
+    }
+    // The mouse's way since the last pass, only while the wheel has the pointer
+    // (the way before that is dropped, so the aim starts in the middle).
+    int width = 0, height = 0;
+    float x = 0, y = 0;
+    SDL_GetWindowSize(view.window, &width, &height);
+    SDL_GetRelativeMouseState(&x, &y);
+    if (view.wheel_mouse && height > 0) {
+        input.mouse_x = x / float(height);
+        input.mouse_y = y / float(height);
+    }
+    return input;
+}
+
+void hold_gesture_mouse(HostView& view, bool on) {
+    // (A test run never touches this machine's mouse. Without the focus SDL
+    // lets go of the pointer by itself.)
+    on = on && view.window && !view.test_run;
+    if (on == view.wheel_mouse.has_value()) return;
+    if (on) {
+        std::array<float, 2> at{};
+        SDL_GetGlobalMouseState(&at[0], &at[1]);
+        SDL_SetWindowRelativeMouseMode(view.window, true);
+        SDL_GetRelativeMouseState(nullptr, nullptr); // (no jump into the window)
+        view.wheel_mouse = at;
+        return;
+    }
+    const auto at = *std::exchange(view.wheel_mouse, std::nullopt);
+    const bool focused = (SDL_GetWindowFlags(view.window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    SDL_SetWindowRelativeMouseMode(view.window, false);
+    // (Another window has the focus: the pointer is the player's there already.)
+    if (focused) SDL_WarpMouseGlobal(at[0], at[1]);
+}
+
+const char* gesture_button_clash(const HostView& view) {
+    return uses_bindings(view.settings, view.pads.player_family(0)) ? gesture_pad_clash(view.settings) : nullptr;
+}
+
 HostPadInput pad_input(const HostView& view, SDL_Gamepad* pad) { return pad_input(view.settings, view.family_of(pad), pad); }
 
 engine::PadSample live_pad_sample(const HostPadInput& live) {
@@ -663,7 +760,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
     return changed;
 }
 
-PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending) {
+PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending, const engine::PictureOverrides* overrides) {
     auto& picture = view.picture;
     // The module reload's held fields (a stage change's teardown, Engine::
     // step): the outgoing stage's managers are reset and its scene graph is
@@ -712,7 +809,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         picture.last_picture_slot = slot;
         engine.picture_previous_view = std::nullopt;
     }
-    engine.render(picture.items, picture.camera, picture.clear, &picture.shadow);
+    engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, overrides);
     view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms && engine.extra_forms_enabled()) view.extra_forms->replace(engine, picture.items, picture.shadow);
     dev_hide(view.dev, picture.items, picture.shadow);

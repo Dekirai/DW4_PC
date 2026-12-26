@@ -28,6 +28,11 @@
 // it is ready (it fades in then). A weapon name from the network is only
 // loaded as a weapon package (w_*), and at most kMaxWeapons of them are
 // kept: the one asked for longest ago goes for a new one.
+//
+// A member's gesture (gesture_pose.hpp) is a picture over the figure's idle:
+// the idle's combiner goes on below it, untouched, so the figure returns to
+// it as if nothing had been. All of a gesture follows from its age, which
+// comes with the target; only the blends in and out are the figure's own.
 #include "extra_form_view.hpp"
 #include "dw4/engine/actor.hpp"
 #include "dw4/engine/scene_graph.hpp"
@@ -47,6 +52,8 @@
 
 namespace dw4::game {
 
+class GestureForm;
+
 struct GhostTarget {
     std::uint64_t key{};         // the room member
     std::uint32_t segment{};     // changes at a jump: the figure fades over instead of gliding
@@ -57,6 +64,12 @@ struct GhostTarget {
     bool loop = true;            // the clip loops (else it holds its last picture)
     float speed{};               // units per second
     std::string weapon;          // the weapon package ("" none)
+    // The gesture the member shows (gesture_table.hpp; 0 none; `clip` is empty
+    // then), how old it is in frames (60 a second), and since how many it gets
+    // up (-1: it does not).
+    int gesture{};
+    double gesture_frame{};
+    double gesture_up = -1;
 };
 
 // The world matrix of a figure (row vectors: a point is p * M).
@@ -101,6 +114,18 @@ public:
     // in the room: their figure is ready when they come). Only a weapon
     // package name (w_ and up to 22 more of A-Z a-z 0-9 _) loads.
     void preload(int species, const std::string& weapon);
+    // The form's clips for gestures (gesture_pose.hpp): asks for its package
+    // (the figures' own: one read for both) and gives nullptr until it is
+    // parsed, or when it has none (unknown species, unreadable). Main
+    // thread; kept until this object goes. The figures here and the players'
+    // gestures (gestures.hpp) share it.
+    GestureForm* gesture_form(int species);
+    // The towns' relaxed idle and run: there the game's own model plays
+    // wait* / run* of _common/m_<form>.igb, not the p_ package's battle
+    // stance of the same names. Off (the default): p_ everywhere. The
+    // package loads once the form's figure stands; until then, and for a
+    // form or clip without one, the figure shows the p_ clip.
+    void set_relaxed(bool on);
     // The figures to show from now on (`own`: the own player, for the cap
     // to the nearest); the others fade out where they are. Empty: all fade.
     void update(std::vector<GhostTarget> targets, std::optional<engine::Vec3f> own, double now);
@@ -154,6 +179,7 @@ private:
     ProbeCosts probe_costs_{};
 #endif
     struct Model;
+    struct Town;
     struct Weapon;
     struct Figure;
     struct Job {
@@ -170,19 +196,25 @@ private:
     bool request(const std::string& path);
     void use_weapon(const std::string& name);
     Model* model(int species);
+    Town* town(int species, Model& model);
     Weapon* weapon(const std::string& name, const Model& model);
     void pose(Figure& figure, Model& model, double now);
+    void pose_gesture(Figure& figure, Model& model, double now);
 
     ExtraFormView::GhostPlayback extra_; // fresh cursor copied once per extra figure
     std::map<int, std::unique_ptr<Model>> models_;
+    std::map<int, std::unique_ptr<GestureForm>> gesture_forms_; // (nullptr: the form has none)
     std::vector<bool> forms_requested_;
     std::map<std::string, WeaponPackage, std::less<>> weapons_; // by weapon package name
     std::uint64_t tick_{};                                      // update() passes
+    bool relaxed_{};                                            // set_relaxed
     std::vector<std::unique_ptr<Figure>> figures_;
     double last_update_{}, last_draw_{};
     std::size_t drawn_{};
 
-    // The loader thread: logical paths in, parsed documents out.
+    // The loader thread: logical paths in, parsed documents out. (A form's
+    // document stays in `done_`: its figure and its gestures share it, the
+    // first of them made whenever it is asked for.)
     std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<Job> jobs_;

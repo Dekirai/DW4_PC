@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -71,6 +72,30 @@ SDL_Scancode key_code(const std::string& text) {
     if (text.empty()) return SDL_SCANCODE_UNKNOWN;
     return SDL_GetScancodeFromName(text.c_str());
 }
+
+// The controls that do nothing while the Digimon stands or walks (they only
+// move the cursors): the gesture wheel may share their buttons and keys. (The
+// D-pad's left and right change the weapon.)
+bool free_while_standing(PadKey key) {
+    return key == PadKey::dpad_up || key == PadKey::dpad_down || kKeys[std::size_t(key)].group == PadGroup::c_stick;
+}
+
+// "1,2,3": the wheel's eight places. A missing or broken entry keeps its
+// default; any number stays as it is (an id of a later version).
+std::array<int, 8> parse_places(std::string_view list, std::array<int, 8> places) {
+    for (std::size_t i = 0; i < places.size() && !list.empty(); ++i) {
+        const auto comma = std::min(list.find(','), list.size());
+        std::string_view entry = list.substr(0, comma);
+        list.remove_prefix(std::min(comma + 1, list.size()));
+        while (!entry.empty() && entry.front() == ' ') entry.remove_prefix(1);
+        while (!entry.empty() && entry.back() == ' ') entry.remove_suffix(1);
+        int id = 0;
+        const char* const end = entry.data() + entry.size();
+        if (const auto [last, error] = std::from_chars(entry.data(), end, id); error == std::errc() && last == end && id >= 0) places[i] = id;
+    }
+    return places;
+}
+constexpr std::array<int, 8> kGesturePlacesDefault{1, 2, 3, 4, 5, 6, 7, 8};
 
 bool arrow_key(SDL_Scancode code) {
     return code == SDL_SCANCODE_UP || code == SDL_SCANCODE_DOWN || code == SDL_SCANCODE_LEFT || code == SDL_SCANCODE_RIGHT;
@@ -151,6 +176,47 @@ const char* chat_key_clash(const Settings& settings) {
         for (const SDL_Scancode key : settings.keys[i])
             if (key != SDL_SCANCODE_UNKNOWN && key == settings.chat_key) return kKeys[i].name;
     return nullptr;
+}
+
+const char* gesture_pad_id(GesturePad pad) {
+    switch (pad) {
+    case GesturePad::off: break;
+    case GesturePad::dpad_up: return "dpad_up";
+    case GesturePad::left_stick: return "left_stick";
+    case GesturePad::right_stick: return "right_stick";
+    case GesturePad::back: return "back";
+    }
+    return "";
+}
+
+PadInput gesture_pad_input(GesturePad pad) {
+    switch (pad) {
+    case GesturePad::off: break;
+    case GesturePad::dpad_up: return {PadInput::Kind::button, SDL_GAMEPAD_BUTTON_DPAD_UP};
+    case GesturePad::left_stick: return {PadInput::Kind::button, SDL_GAMEPAD_BUTTON_LEFT_STICK};
+    case GesturePad::right_stick: return {PadInput::Kind::button, SDL_GAMEPAD_BUTTON_RIGHT_STICK};
+    case GesturePad::back: return {PadInput::Kind::button, SDL_GAMEPAD_BUTTON_BACK};
+    }
+    return {};
+}
+
+const char* gesture_pad_clash(const Settings& settings) {
+    const PadInput button = gesture_pad_input(settings.gesture_pad);
+    if (button.kind == PadInput::Kind::none) return nullptr;
+    for (std::size_t i = 0; i < kPadKeyCount; ++i)
+        if (!free_while_standing(PadKey(i)) && std::find(settings.pad[i].begin(), settings.pad[i].end(), button) != settings.pad[i].end())
+            return kKeys[i].name;
+    return nullptr;
+}
+
+const char* gesture_key_clash(const Settings& settings) { return gesture_key_clash(settings, settings.gesture_key); }
+
+const char* gesture_key_clash(const Settings& settings, SDL_Scancode key) {
+    if (key == SDL_SCANCODE_UNKNOWN) return nullptr;
+    for (std::size_t i = 0; i < kPadKeyCount; ++i)
+        if (!free_while_standing(PadKey(i)) && std::find(settings.keys[i].begin(), settings.keys[i].end(), key) != settings.keys[i].end())
+            return kKeys[i].name;
+    return key == settings.chat_key ? "Chat key" : nullptr;
 }
 
 const char* pad_group_name(PadGroup group) {
@@ -438,12 +504,26 @@ Settings Settings::parse(IniFile document) {
         for (std::size_t i = 0; i < settings.chat_phrases.size(); ++i)
             settings.chat_phrases[i] = ini.get_or("chat", "phrase" + std::to_string(i + 1), "");
     }
+    // [gestures]: an empty key or pad is off; a name this build does not know
+    // keeps the default.
+    if (const auto name = ini.get("gestures", "key"))
+        if (const SDL_Scancode key = key_code(*name); key != SDL_SCANCODE_UNKNOWN || name->empty()) settings.gesture_key = key;
+    if (auto name = ini.get("gestures", "pad")) {
+        std::transform(name->begin(), name->end(), name->begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        for (const GesturePad pad : {GesturePad::off, GesturePad::dpad_up, GesturePad::left_stick, GesturePad::right_stick, GesturePad::back})
+            if (*name == gesture_pad_id(pad)) settings.gesture_pad = pad;
+    }
+    settings.gesture_show_others = ini.get_bool("gestures", "show_others", settings.gesture_show_others);
+    settings.gesture_wheel = parse_places(ini.get_or("gestures", "wheel", ""), kGesturePlacesDefault);
+    for (std::size_t i = 0; i < settings.gesture_keys.size(); ++i)
+        settings.gesture_keys[i] = key_code(ini.get_or("gestures", "key" + std::to_string(i + 1), ""));
+    settings.gesture_hint_seen = ini.get_bool("gestures", "hint_seen", settings.gesture_hint_seen);
     if (const int port = ini.get_int("lan", "port", settings.lan_port); port >= 1024 && port <= 65535) settings.lan_port = port;
     if (const auto address = ini.get("lan", "address"); address && address->size() <= 255) settings.lan_address = *address;
     settings.screen2_mode = ini.get_or("screen2", "mode", "auto") == "off" ? Screen2Mode::off : Screen2Mode::automatic;
     {
         const std::string tab = ini.get_or("screen2", "tab", screen2_tab_id(settings.screen2_tab));
-        for (const Screen2Tab t : {Screen2Tab::online, Screen2Tab::status, Screen2Tab::menu, Screen2Tab::chat})
+        for (const Screen2Tab t : {Screen2Tab::online, Screen2Tab::status, Screen2Tab::menu, Screen2Tab::chat, Screen2Tab::gestures})
             if (tab == screen2_tab_id(t)) settings.screen2_tab = t;
     }
     settings.screen2_overlay = ini.get_bool("screen2", "overlay", settings.screen2_overlay);
@@ -582,6 +662,23 @@ void Settings::store() {
     for (std::size_t i = 0; i < chat_phrases.size(); ++i)
         if (const std::string key = "phrase" + std::to_string(i + 1); !chat_phrases[i].empty() || ini_.get("chat", key))
             ini_.set("chat", key, chat_phrases[i]);
+    // [gestures]: a key once it is not its default (or is in the file), the
+    // seen hint only while it is true.
+    {
+        const auto keep = [this](const std::string& key, bool changed, const std::string& value) {
+            if (changed || ini_.get("gestures", key)) ini_.set("gestures", key, value);
+        };
+        keep("key", gesture_key != SDL_SCANCODE_B, key_text(gesture_key));
+        keep("pad", gesture_pad != GesturePad::dpad_up, gesture_pad_id(gesture_pad));
+        keep("show_others", !gesture_show_others, gesture_show_others ? "true" : "false");
+        std::string places;
+        for (const int id : gesture_wheel) places += (places.empty() ? "" : ",") + std::to_string(id);
+        keep("wheel", gesture_wheel != kGesturePlacesDefault, places);
+        for (std::size_t i = 0; i < gesture_keys.size(); ++i)
+            keep("key" + std::to_string(i + 1), gesture_keys[i] != SDL_SCANCODE_UNKNOWN, key_text(gesture_keys[i]));
+        if (gesture_hint_seen) ini_.set_bool("gestures", "hint_seen", true);
+        else if (ini_.remove("gestures", "hint_seen")) ini_.remove_section_if_empty("gestures");
+    }
     if (lan_port != 52040 || ini_.get("lan", "port")) ini_.set_int("lan", "port", lan_port);
     if (!lan_address.empty() || ini_.get("lan", "address")) ini_.set("lan", "address", lan_address);
     if (!data.empty()) ini_.set("data", "path", data.string());
@@ -616,6 +713,7 @@ const char* screen2_tab_id(Screen2Tab tab) {
     case Screen2Tab::online: return "online";
     case Screen2Tab::menu: return "menu";
     case Screen2Tab::chat: return "chat";
+    case Screen2Tab::gestures: return "gestures";
     case Screen2Tab::status: break;
     }
     return "status";

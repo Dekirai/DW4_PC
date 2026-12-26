@@ -3,6 +3,7 @@
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
+#include "online_detail.hpp"
 #include "playable_forms.hpp"
 
 #include <algorithm>
@@ -3178,6 +3179,11 @@ const std::vector<std::pair<std::string, std::string>>* WeaponManager::labels(st
     return found != labels_.end() ? &found->second : nullptr;
 }
 
+void WeaponManager::picture_parts(int player, std::vector<const Node*>& out) const {
+    if (const auto found = attached_.find(player); found != attached_.end())
+        for (const auto& node : found->second.nodes) out.push_back(node.get());
+}
+
 // ===========================================================================
 // ACTION2 (802F1794 dispatch, 802F1510 loop, 802F16CC update)
 // ===========================================================================
@@ -3346,6 +3352,18 @@ const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_
     }
     evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
     return &ram.peek;
+}
+
+const std::vector<Mat4>* ActionManager::peek_locals(const Node& actor, std::int64_t world_time) {
+    // (Asked for between the steps, outside Engine::render: a clip nobody
+    // sampled yet is decoded here and stays in the database the simulation
+    // samples too, SEAMLESS.md 6.12.)
+    const detail::MxcsrGuard mxcsr;
+    const ActorPose* pose = peek_pose(actor, world_time);
+    if (!pose || pose->bind_pose) return nullptr;
+    const auto& ram = *actor_owner_.find(&actor)->second;
+    const auto& locals = pose == &ram.pose ? ram.locals : ram.peek_locals;
+    return locals.empty() ? nullptr : &locals;
 }
 
 bool ActionManager::drawn(const Node* node) const {

@@ -76,12 +76,16 @@ inline constexpr const char* kGlobalOff = "Global chat is off (F1 > Settings > O
 inline constexpr const char* kCharacters = "That line has a character the game can't show.";
 inline constexpr const char* kTooLong = "That line is too long.";
 inline constexpr const char* kNotSent = "Not sent.";
+// After a typed /help (session_chat.cpp): the server's list does not know the
+// gestures' words, they never reach it.
+inline constexpr const char* kGestureHelp = "/gesture <name> plays a gesture.";
 
 enum class Action : std::uint8_t {
     none,        // nothing to do (an empty line)
     send,        // CHAT_SEND `channel` / `target` / `text`
     set_channel, // a prefix without text: the line's channel is `current` now
-    local        // a system line (`system`) and nothing sent
+    local,       // a system line (`system`) and nothing sent
+    gesture      // "/gesture wave" or "/wave": `gesture` is asked for, nothing sent and no line
 };
 struct Parsed {
     Action action = Action::none;
@@ -90,13 +94,17 @@ struct Parsed {
     std::string text;   // cleaned (a command: the whole line with its slash)
     Current current;    // the input line's channel after this line
     std::string system; // Action::local's line
+    int gesture = 0;    // Action::gesture's id (gesture_table.hpp)
     std::string label;  // the label of the line as typed
 };
 // A typed line: a plain line goes to the current channel; /l, /s (the place's
 // channel), /i, /p, /w <name> (also /tell), /r, /notice, /g (also /global:
-// never the line's channel, only a line with text); any other "/..." is a
-// command for the relay (/help, the moderation and GM commands). Prefixes
-// in any case. The characters and the length are checked before sending.
+// never the line's channel, only a line with text); "/gesture <word>" and a
+// gesture's word alone ("/wave", gesture_table.hpp) ask this machine for a
+// gesture: nothing is sent, so no chat limit counts it and a muted player may
+// use it; any other "/..." is a command for the relay (/help, the moderation
+// and GM commands). Prefixes in any case. The characters and the length are
+// checked before sending.
 // A command's quotes reach the relay as the ASCII '"' (0.2.6 GM4b: the GM
 // commands take an item's "name" in quotes, the server resolves it): the
 // console keyboard's closing quote U+201D is folded into it.

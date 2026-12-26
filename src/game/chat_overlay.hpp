@@ -61,6 +61,8 @@ public:
     // CH4: the lower screen (or the overlay) shows the Chat tab: with
     // [chat] box=auto the box shows new lines only, briefly.
     void set_lower_chat(bool on) { lower_chat_ = on; }
+    // The gesture wheel is open: the box draws at about a third of its strength.
+    void set_dimmed(bool on) { dimmed_ = on; }
 #ifdef DW4_ONLINE_DEV
     // Dev builds (DW4_CHAT_PREVIEW=idle|typing|notice|faded): the box with sample
     // lines and no session, for the placement's hidden screenshots.
@@ -84,6 +86,7 @@ private:
     bool swallow_ = false; // the opening key's own text (same pass)
     double full_until_ = 0; // a shortcut could not fit the complete code
     bool lower_chat_ = false;
+    bool dimmed_ = false;
     HudBox box_, notice_box_;
 };
 

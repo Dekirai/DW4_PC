@@ -1,5 +1,6 @@
 #include "ghost_figures.hpp"
 
+#include "gesture_pose.hpp"
 #include "overhead_labels.hpp"
 #include "presence_data.hpp"
 
@@ -104,6 +105,15 @@ float ghost_camera_alpha(const Vec3f& eye, const Vec3f& centre, std::optional<Ve
     return alpha;
 }
 
+// The form's model of the towns (_common/m_<form>.igb): only its clips are
+// used, on the p_ model.
+struct GhostFigures::Town {
+    std::shared_ptr<const IgbDocument> document;
+    std::unique_ptr<AnimationDatabase> database; // (none: unusable, p_ as everywhere)
+    std::vector<int> bone;                       // per bone of the p_ skeleton its bone here
+    std::vector<int> own;                        // ... and back (-1: p_ has none)
+};
+
 struct GhostFigures::Model {
     std::shared_ptr<const IgbDocument> document;
     std::unique_ptr<SceneCache> cache;
@@ -112,6 +122,8 @@ struct GhostFigures::Model {
     std::unique_ptr<AnimationDatabase> database;
     std::string idle, run; // SQ_WAIT's and SQ_WALK's clips of the first weapon label
     std::vector<Node*> actors;
+    std::unique_ptr<Town> town; // set_relaxed, once its package is in
+    bool floor_ready{};         // GestureForm::prepare_floor is through
     bool failed{};
 };
 
@@ -138,9 +150,28 @@ struct GhostFigures::Figure {
     double born{};        // the figure's clock starts here
     MotionState motion;
     bool started{};
-    ActorPose pose;
-    std::vector<Mat4> locals;
-    ExtraFormView::GhostPlayback extra;
+    bool in_town{};       // `motion` runs in the towns' database (Model::town)
+    std::string idle;     // the wait clip of the last real clip the member showed ("waitG"; empty: none yet)
+    ActorPose pose;       // what is drawn
+    std::vector<Mat4> locals, town_locals; // the motion's bone locals: in the p_ skeleton; in the towns'
+
+    // The gesture: what the target says, as of `seen` ...
+    int gesture{};
+    double gesture_frame{}, gesture_up = -1;
+    double seen{};
+    // ... and what the last pose made of it. `shown`: the gesture (0: none);
+    // `late`: it was first shown in its middle, at `began`, and blends in.
+    int shown{};
+    double shown_frame{}, shown_up = -1;
+    bool late{};
+    double began{};
+    bool weapon_hidden{};
+    // The last picture that was not the motion's own (bone locals; empty: it
+    // was), and a blend away from such a picture that runs since `fade_at`.
+    std::vector<Mat4> last, from;
+    double fade_at{};
+    int fade_frames{};
+    ExtraFormView::GhostPlayback extra; // the extra form's own playback (it shows no gesture)
 };
 
 namespace {
@@ -151,6 +182,18 @@ int driver(int species) {
 }
 
 std::string package(const std::string& name) { return "_common/" + name + ".igb"; }
+
+constexpr double kFramesPerSecond = 60000.0 / 1001.0;
+constexpr double kLateFrames = 2.0; // a gesture first shown later than this in its own time blends in (kGestureLateBlend)
+constexpr int kFloorPoses = 4;      // floor curve poses a draw works ahead, for one form
+
+// "waitS" for "waitS" and "runS"; empty for any other clip.
+std::string idle_of(std::string_view clip) {
+    const auto stance = clip.starts_with("wait") ? clip.substr(4) : clip.starts_with("run") ? clip.substr(3) : std::string_view();
+    return stance.size() == 1 && std::string_view("DSAG").find(stance[0]) != std::string_view::npos ? "wait" + std::string(stance) : std::string();
+}
+// The clips the towns' models have in their own, relaxed form.
+bool town_clip(std::string_view clip) { return clip.starts_with("wait") || clip.starts_with("run"); }
 
 // A weapon package name (the weapon table's MODEL column: w_sword01,
 // w_common01): anything else from the network is not loaded.
@@ -305,6 +348,29 @@ void GhostFigures::use_weapon(const std::string& name) {
     weapons_.emplace(name, std::move(entry));
 }
 
+GestureForm* GhostFigures::gesture_form(int species) {
+    if (species == engine::extra_forms::kuzuhamon) return nullptr; // (its own playback draws it: no gesture)
+    if (const auto found = gesture_forms_.find(species); found != gesture_forms_.end()) return found->second.get();
+    const auto* form = form_by_species(species);
+    if (!form) return nullptr;
+    preload(species, {});
+    const auto path = package(form->model);
+    std::shared_ptr<const IgbDocument> document;
+    {
+        std::lock_guard lock(mutex_);
+        if (const auto found = done_.find(path); found != done_.end()) document = found->second;
+        else if (!failed_.contains(path)) return nullptr; // still loading
+    }
+    // (Its own database, on this thread as the figures' models: model().)
+    std::unique_ptr<GestureForm> made;
+    if (document) made = std::make_unique<GestureForm>(species, std::move(document));
+    if (made && !made->valid()) made.reset();
+    if (!made) std::fprintf(stderr, "ghosts: %s has no clips for gestures\n", path.c_str());
+    return gesture_forms_.emplace(species, std::move(made)).first->second.get();
+}
+
+void GhostFigures::set_relaxed(bool on) { relaxed_ = on; }
+
 int GhostFigures::shown() const {
     // Members, not figures: a form change or a jump fades one figure over
     // into another of the same member. A figure still on the screen counts,
@@ -348,10 +414,9 @@ GhostFigures::Model* GhostFigures::model(int species) {
             model->failed = true;
             return models_.emplace(species, std::move(model)).first->second.get();
         }
-        auto found = done_.find(path);
+        const auto found = done_.find(path);
         if (found == done_.end()) return nullptr; // still loading
-        document = std::move(found->second);
-        done_.erase(found);
+        document = found->second; // (kept: gesture_form makes its own database from it)
     }
     // The nodes, the animation database and the clips, on this thread (the
     // GeometryData of a first traversal too: their serials are not atomic).
@@ -385,6 +450,49 @@ GhostFigures::Model* GhostFigures::model(int species) {
     if (model->idle.empty() || !model->database->has_clip(model->idle)) model->idle = model->database->first_clip_name();
     if (model->run.empty() || !model->database->has_clip(model->run)) model->run = model->idle;
     return models_.emplace(species, std::move(model)).first->second.get();
+}
+
+GhostFigures::Town* GhostFigures::town(int species, Model& model) {
+    if (model.town) return model.town->database ? model.town.get() : nullptr;
+    // Asked for only here, once the figure itself is there: it never waits
+    // for this one.
+    const std::string name = form_by_species(species)->model;
+    const auto path = package("m_" + name.substr(2));
+    std::shared_ptr<const IgbDocument> document;
+    if (!request(path)) return nullptr;
+    {
+        std::lock_guard lock(mutex_);
+        if (const auto found = done_.find(path); found != done_.end()) document = found->second;
+        else if (!failed_.contains(path)) return nullptr; // still loading
+    }
+    auto town = std::make_unique<Town>();
+    if (document) {
+        town->document = document;
+        // (The model has the same name in both packages: "p_agumon".)
+        if (const auto action = find_info(*document, "beAction2Info", name))
+            if (const auto db = action.ref(8)) town->database = std::make_unique<AnimationDatabase>(db);
+    }
+    if (town->database) {
+        // Bone by name: the two skeletons are the same but for the hip's rest
+        // height (and a chin bone only the towns' Agumon has), and a clip
+        // evaluated in its own database brings that height with it.
+        const auto& own = model.database->skeleton().names;
+        const auto& names = town->database->skeleton().names;
+        const auto places = [](const std::vector<std::string>& of, const std::vector<std::string>& in) {
+            std::vector<int> out;
+            for (const auto& bone : of) {
+                const auto found = std::find(in.begin(), in.end(), bone);
+                out.push_back(found == in.end() ? -1 : int(found - in.begin()));
+            }
+            return out;
+        };
+        town->bone = places(own, names);
+        town->own = places(names, own);
+        if (std::find(town->bone.begin(), town->bone.end(), -1) != town->bone.end()) town->database.reset();
+    }
+    if (!town->database) std::fprintf(stderr, "ghosts: %s has no clips for this form: the battle stance shows in the towns\n", path.c_str());
+    model.town = std::move(town);
+    return model.town->database ? model.town.get() : nullptr;
 }
 
 GhostFigures::Weapon* GhostFigures::weapon(const std::string& name, const Model& model) {
@@ -477,6 +585,11 @@ void GhostFigures::update(std::vector<GhostTarget> targets, std::optional<Vec3f>
         f.loop = t.loop;
         f.speed = t.speed;
         f.weapon = t.weapon;
+        if (auto idle = idle_of(t.clip); !idle.empty()) f.idle = std::move(idle);
+        f.gesture = t.gesture;
+        f.gesture_frame = t.gesture_frame;
+        f.gesture_up = t.gesture_up;
+        f.seen = now;
     }
     for (auto& figure : figures_) {
         const auto* m = model(figure->species);
@@ -500,13 +613,33 @@ void GhostFigures::pose(Figure& f, Model& m, double now) {
     // fade still runs, from the pose drawn last).
     const auto time = std::int64_t((now - f.born) * 1e9);
     std::string clip = f.clip;
-    if (clip.empty() || !m.database->has_clip(clip)) clip = f.speed > kWalkSpeed ? m.run : m.idle;
+    if (clip.empty() || !m.database->has_clip(clip)) {
+        // (A gesture stands on the stance the member had, also when he is
+        // pushed or carried meanwhile.)
+        if (f.speed > kWalkSpeed && f.gesture == 0) clip = m.run;
+        else clip = f.clip.empty() && !f.idle.empty() && m.database->has_clip(f.idle) ? f.idle : m.idle;
+    }
+    Town* relaxed = relaxed_ && town_clip(clip) ? town(f.species, m) : nullptr;
+    if (relaxed && !relaxed->database->clip(clip)) relaxed = nullptr;
+    AnimationDatabase& database = relaxed ? *relaxed->database : *m.database;
+    const bool other_package = f.started && f.in_town != (relaxed != nullptr);
     auto& motion = f.motion;
-    if (!f.started || clip != motion.clip) {
+    if (!f.started || clip != motion.clip || other_package) {
         if (!f.started) {
             motion = MotionState{};
-        } else if (motion.layered()) {
-            motion.previous_pose = f.locals;
+        } else if (motion.layered() || other_package) {
+            // (The pose drawn last, in the skeleton the new clip runs in: a
+            // clip of one package cannot play on in the other's combiner.)
+            if (relaxed && !f.locals.empty()) {
+                const auto& rest = database.skeleton().constant_translation;
+                motion.previous_pose.assign(relaxed->own.size(), Mat4{});
+                for (std::size_t b = 0; b < relaxed->own.size(); ++b) {
+                    if (relaxed->own[b] >= 0) motion.previous_pose[b] = f.locals[std::size_t(relaxed->own[b])];
+                    else motion.previous_pose[b] = engine::bone_track_matrix({.translation = rest[b]});
+                }
+            } else {
+                motion.previous_pose = f.locals;
+            }
             motion.previous_clip.clear();
             motion.previous_fresh = false;
             motion.hidden = false;
@@ -522,13 +655,95 @@ void GhostFigures::pose(Figure& f, Model& m, double now) {
         motion.clock = engine::StateClock{};
         motion.fresh = true;
         f.started = true;
+        f.in_town = relaxed != nullptr;
     }
     // (The loop mode belongs to the clip in every database: the wait and run
-    // clips loop, a one-shot clip holds its last picture.)
-    m.database->set_looping(clip, f.clip.empty() || f.loop);
+    // clips loop, a one-shot clip holds its last picture. The member's flag
+    // is for the clip it named, not for the idle in an unknown one's place.)
+    database.set_looping(clip, clip != f.clip || f.loop);
     motion.update(time);
-    engine::evaluate_pose(*m.database, motion, time, f.pose, f.locals);
+    if (relaxed && engine::motion_locals(database, motion, time, f.town_locals)) {
+        f.locals.resize(relaxed->bone.size());
+        for (std::size_t b = 0; b < f.locals.size(); ++b) f.locals[b] = f.town_locals[std::size_t(relaxed->bone[b])];
+        engine::pose_from_locals(m.database->skeleton(), f.locals, f.pose);
+    } else if (relaxed) {
+        MotionState plain; // (an unreadable clip there: the p_ package's)
+        plain.clip = clip;
+        engine::evaluate_pose(*m.database, plain, time, f.pose, f.locals);
+    } else {
+        engine::evaluate_pose(database, motion, time, f.pose, f.locals);
+    }
     motion.evaluated();
+    pose_gesture(f, m, now);
+}
+
+void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
+    // Over the motion's pose of this moment (f.locals, which stays the
+    // motion's own: its blends start from it): the member's gesture, or the
+    // way back from one.
+    f.weapon_hidden = false;
+    if (f.gesture == 0 && f.shown == 0 && f.from.empty() && f.last.empty()) return;
+    const auto& own = m.database->skeleton();
+    const auto* row = find_gesture(f.gesture);
+    GestureForm* form = row && !f.locals.empty() ? gesture_form(f.species) : nullptr;
+    GestureSpot spot;
+    bool asked = false;
+    if (form) {
+        // (A figure that fades out hears nothing any more: it goes on by itself.)
+        const double unheard = f.leaving ? std::max(0.0, now - f.seen) * kFramesPerSecond : 0.0;
+        spot.id = f.gesture;
+        spot.weapon_class = gesture_weapon_class(f.idle);
+        spot.up = f.gesture_up >= 0 ? f.gesture_up + unheard : -1.0;
+        spot.frame = f.gesture_up >= 0 ? f.gesture_frame : f.gesture_frame + unheard;
+        // One that ended by itself goes back to the idle now, not when the
+        // member's next packet says so; so does a stop without a get-up.
+        const auto& shape = gesture_shape(*row, f.species, spot.weapon_class);
+        const GestureClipKeys keys = [form](std::string_view clip) { return form->keys(clip); };
+        asked = !(spot.up >= 0 ? gesture_up_moment(shape, spot.weapon_class, spot.frame, spot.up, keys)
+                               : gesture_moment(shape, spot.weapon_class, spot.frame, keys))
+                     .over;
+        if (!m.floor_ready) m.floor_ready = form->prepare_floor(1);
+    }
+    const auto fade = [&f, now](int frames) {
+        f.from = std::move(f.last);
+        f.last.clear();
+        f.fade_at = now;
+        f.fade_frames = frames;
+    };
+    if (asked) {
+        // The same one going on, or getting up now; else a new start (also of
+        // the same gesture: its age fell back).
+        const bool goes_on = f.shown == spot.id && (spot.up >= 0 || (f.shown_up < 0 && spot.frame + kLateFrames >= f.shown_frame));
+        if (!goes_on) {
+            fade(kGestureLateBlend);
+            f.late = (spot.up >= 0 ? spot.up : spot.frame) > kLateFrames;
+            f.began = now;
+        }
+        f.shown_frame = spot.frame;
+        f.shown_up = spot.up;
+    } else if (f.shown != 0) {
+        fade(f.speed > kWalkSpeed || f.clip.starts_with("run") ? kGestureWalkBlend : kGestureEndBlend);
+    }
+    f.shown = asked ? spot.id : 0;
+    // What the gesture lies on: the motion, or the way to it from the picture before.
+    std::vector<Mat4> mixed;
+    if (!f.from.empty()) {
+        const double part = (now - f.fade_at) * kFramesPerSecond / double(f.fade_frames);
+        if (part < 1.0 && f.from.size() == f.locals.size()) mixed = mix_locals(f.from, f.locals, float(std::max(part, 0.0)));
+        else f.from.clear();
+    }
+    if (asked) {
+        if (f.late) spot.weight = float(std::clamp((now - f.began) * kFramesPerSecond / double(kGestureLateBlend), 0.0, 1.0));
+        GesturePicture picture;
+        if (gesture_picture(*form, spot, own, mixed.empty() ? f.locals : mixed, picture)) {
+            f.pose = std::move(picture.pose);
+            f.last = std::move(picture.locals);
+            f.weapon_hidden = row->weapon_hidden;
+            return;
+        }
+    }
+    if (!mixed.empty()) engine::pose_from_locals(own, mixed, f.pose);
+    f.last = std::move(mixed);
 }
 
 void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shadow, const engine::FrameCamera& camera,
@@ -553,6 +768,7 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
     const double dt = last_draw_ > 0 ? std::clamp(now - last_draw_, 0.0, 0.25) : 0.0;
     last_draw_ = now;
     std::vector<DrawItem> opaque, blended;
+    bool floor_worked = false;
 #ifdef DW4_GHOST_PROBE
     // The half rate: the figures beyond the nearest probe_full_ keep the pose
     // of their last draw every second draw (alternating between figures).
@@ -585,6 +801,13 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
 #else
         pose(f, *m, now);
 #endif
+        // The floor curves ahead of the first gesture: one form a draw, a few
+        // poses (its first ones decode the mesh).
+        if (!m->floor_ready && !floor_worked)
+            if (auto* form = gesture_form(f.species)) {
+                m->floor_ready = form->prepare_floor(kFloorPoses);
+                floor_worked = true;
+            }
         const float height = form_label_height(f.species);
         if (eye) {
             const Vec3f centre{f.position.x, f.position.y + height * 0.5f, f.position.z};
@@ -597,7 +820,7 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         if (alpha <= 0.004f) continue;
         const Mat4 world = ghost_matrix(f.position, f.yaw);
         const auto time = std::int64_t((now - f.born) * 1e9);
-        Weapon* arms = f.weapon.empty() ? nullptr : weapon(f.weapon, *m);
+        Weapon* arms = f.weapon.empty() || f.weapon_hidden ? nullptr : weapon(f.weapon, *m);
         if (arms && arms->failed) arms = nullptr;
         // The weapon's parts hang under the actors for this traversal only
         // (the nodes are this form's, shared by its figures).
@@ -689,6 +912,12 @@ std::vector<std::string> GhostFigures::describe() const {
                       f->position.z, f->yaw, f->motion.clip.empty() ? "-" : f->motion.clip.c_str(), f->speed, f->alpha, f->camera,
                       f->leaving ? " leaving" : "", f->weapon.empty() ? "" : (" weapon=" + f->weapon).c_str());
         lines.emplace_back(line);
+        if (f->in_town) lines.back() += " town";
+        if (f->shown != 0) {
+            std::snprintf(line, sizeof line, " gesture=%d frame=%.0f", f->shown, f->shown_frame);
+            lines.back() += line;
+            if (f->shown_up >= 0) lines.back() += " up=" + std::to_string(int(f->shown_up));
+        }
     }
     return lines;
 }

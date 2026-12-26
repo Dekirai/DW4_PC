@@ -17,6 +17,7 @@
 #include "settings.hpp"
 #include "weapon_preview_look.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -84,6 +85,19 @@ void set_chat_system_lines(Target t, bool on);
 void set_chat_scale(Target t, int percent);           // 100-200
 void set_chat_global(Target t, bool on);
 void set_chat_key(Target t, SDL_Scancode key);
+// ---- The gestures' [gestures] (gesture_wheel.hpp)
+// The wheel's key (SDL_SCANCODE_UNKNOWN: none); a place that had it as its own
+// key loses it.
+void set_gesture_key(Target t, SDL_Scancode key);
+void set_gesture_pad(Target t, GesturePad pad);
+void set_gesture_show_others(Target t, bool on);
+// The gesture of a place (0-7, clockwise from the top). One that another place
+// has swaps the two; an unknown id changes nothing.
+void set_gesture_place(Target t, std::size_t place, int id);
+// A place's own key (SDL_SCANCODE_UNKNOWN: none); another place that had it
+// loses it.
+void set_gesture_direct_key(Target t, std::size_t place, SDL_Scancode key);
+void reset_gesture_wheel(Target t); // the places only: the first eight gestures again
 void set_discord(Target t, bool on);
 // ---- Controls
 void set_prompts(Target t, std::optional<PadFamily> family); // nullopt: automatic

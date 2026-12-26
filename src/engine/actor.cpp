@@ -304,4 +304,14 @@ bool evaluate_pose(AnimationDatabase& database, const MotionState& motion, std::
     return true;
 }
 
+void pose_from_locals(const Skeleton& skeleton, const std::vector<Mat4>& locals, ActorPose& pose) {
+    pose.skeleton = &skeleton;
+    pose.bone_world.assign(skeleton.names.size(), Mat4{});
+    for (std::size_t b = 0; b < locals.size() && b < pose.bone_world.size(); ++b) {
+        const int p = skeleton.parent[b];
+        pose.bone_world[b] = (p >= 0 && std::size_t(p) < b) ? locals[b] * pose.bone_world[std::size_t(p)] : locals[b];
+    }
+    pose.bind_pose = false;
+}
+
 } // namespace dw4::engine

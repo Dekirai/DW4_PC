@@ -44,6 +44,16 @@ struct Settings;
 // The control whose keyboard keys include the [chat] key (online that key
 // opens the chat line, not the control), nullptr when none.
 const char* chat_key_clash(const Settings& settings);
+// The game control that has the gesture wheel's button or key, which wins over
+// the wheel ("B"; nullptr: none). The D-pad's up and down and the C-stick do
+// not count: they have no use while the Digimon stands or walks, and D-pad up
+// is the wheel's default button. For the key also the chat's ("Chat key").
+// (The button's is about the bindings: a controller that does not play through
+// them has no clash, pad_family.hpp uses_bindings.)
+const char* gesture_pad_clash(const Settings& settings);
+const char* gesture_key_clash(const Settings& settings);
+// The same for another key, a place's own ([gestures] key1 to key8).
+const char* gesture_key_clash(const Settings& settings, SDL_Scancode key);
 // Adds the control to a pad's host input (button bit or stick direction).
 void press(PadKey key, HostPadInput& input);
 
@@ -94,7 +104,13 @@ enum class ThorStyle : std::uint8_t { automatic, standard, xbox };
 enum class Screen2Mode : std::uint8_t { automatic, off };
 // [screen2] tab: the panel the second screen shows (the last one chosen).
 // (chat: CH4, the chat's tab while a world session runs.)
-enum class Screen2Tab : std::uint8_t { online, status, menu, chat };
+// (gestures: the gestures' large buttons, gesture_ui.hpp; new tabs come last.)
+enum class Screen2Tab : std::uint8_t { online, status, menu, chat, gestures };
+// [gestures] pad: the controller button that opens the gesture wheel, by its
+// place on the pad and not through the [gamepad] bindings. off: only the key.
+enum class GesturePad : std::uint8_t { off, dpad_up, left_stick, right_stick, back };
+const char* gesture_pad_id(GesturePad pad);           // "dpad_up", ..., "" for off
+PadInput gesture_pad_input(GesturePad pad);           // the SDL button; none for off
 // [menu] pause_unfocused's default (the owner's decision of 14.11.2026): on
 // Android, where the notification shade or the quick settings take the
 // controller while the game stays on the screen, the game pauses; on the PC
@@ -233,6 +249,19 @@ struct Settings {
     // default): with the lower screen's Chat tab showing, the box above shows
     // only new lines, briefly.
     std::array<std::string, 16> chat_phrases{};
+    // [gestures] (gesture_wheel.hpp): the wheel's key and controller button
+    // (either may be off), whether other players' gestures show, the wheel's
+    // eight places (gesture ids clockwise from the top; an id this version
+    // does not know leaves the place empty and stays in the file), a direct
+    // key per place (none by default; one that is also a game control's key
+    // stays the control's), and whether the hint was shown once.
+    // The section is written only once something in it is not the default.
+    SDL_Scancode gesture_key = SDL_SCANCODE_B;
+    GesturePad gesture_pad = GesturePad::dpad_up;
+    bool gesture_show_others = true;
+    std::array<int, 8> gesture_wheel{1, 2, 3, 4, 5, 6, 7, 8};
+    std::array<SDL_Scancode, 8> gesture_keys{};
+    bool gesture_hint_seen = false;
     // [discord] Rich Presence (discord_presence.hpp) and the application id.
     static constexpr const char* kDiscordClientId = "1560921673354453093";
     bool discord = true;

@@ -82,6 +82,11 @@ std::optional<std::vector<MenuCommand>> parse_menu_script(std::string_view text,
             if (w.size() < 3 || !number(w[1], c.x0) || !number(w[2], c.y0)) return bad("stick LX LY [hold N]");
             c.kind = MenuCommand::Kind::stick;
             if (!hold(3, 2)) return bad("stick LX LY [hold N]");
+        } else if (cmd == "cstick") {
+            if (w.size() < 3 || !number(w[1], c.x0) || !number(w[2], c.y0)) return bad("cstick RX RY [hold N | stay]");
+            c.kind = MenuCommand::Kind::cstick;
+            if (w.size() == 4 && w[3] == "stay") c.count = -1;
+            else if (!hold(3, 2)) return bad("cstick RX RY [hold N | stay]");
         } else if (cmd == "key") {
             if (w.size() != 2 || !listed(kKeys, w[1])) return bad("key needs a key name");
             c.kind = MenuCommand::Kind::key;
@@ -128,9 +133,9 @@ std::optional<std::vector<MenuCommand>> parse_menu_script(std::string_view text,
             c.args.assign(w.begin() + 2, w.end());
             const std::size_t n = c.args.size();
             const bool ok = ((c.name == "focus" || c.name == "page" || c.name == "dialog") && n == 1) || (c.name == "value" && n >= 1) ||
-                            (c.name == "setting" && n == 2) || (c.name == "log" && n >= 1) || ((c.name == "open" || c.name == "closed") && n == 0);
-            if (!ok) return bad("expect focus ROW | page PATH | value ROW TEXT | setting SECTION.KEY VALUE | log TEXT | open | closed | dialog KIND");
-            if (c.name == "log") c.args = {line.substr(line.find("log") + 4)};
+                            (c.name == "setting" && n == 2) || ((c.name == "log" || c.name == "nolog") && n >= 1) || ((c.name == "open" || c.name == "closed") && n == 0);
+            if (!ok) return bad("expect focus ROW | page PATH | value ROW TEXT | setting SECTION.KEY VALUE | log TEXT | nolog TEXT | open | closed | dialog KIND");
+            if (c.name == "log" || c.name == "nolog") c.args = {line.substr(line.find("log") + 4)};
             if (c.name == "value" && n >= 2) {
                 // (The text: everything after the row's id.)
                 const auto id_at = line.find(c.args[0], line.find("value") + 5);

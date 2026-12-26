@@ -159,6 +159,9 @@ struct HostView {
     // button is up (the B that closed it must not also cancel the game's menu).
     std::vector<SDL_Gamepad*> gamepads;
     bool pad_latch = false;
+    // Where the pointer was on the desktop when the gesture wheel took the
+    // mouse (hold_gesture_mouse; none: the pointer is free).
+    std::optional<std::array<float, 2>> wheel_mouse;
     // The controllers' families and the device player 1 used last
     // (pad_family.hpp; the prompts follow it).
     PromptTracker pads;
@@ -308,7 +311,8 @@ struct HostView {
 // else sees it); else ImGui, quit, the window's size, controllers coming
 // and going, the View button and F1 (the menu), F11 (fullscreen).
 bool host_event(HostView& view, const SDL_Event& event);
-// The F1 menu opens or closes (F1, the controller's View / Back button).
+// The F1 menu opens or closes (F1, the controller's View / Back button unless a
+// binding or the gesture wheel has it).
 void toggle_menu(HostView& view);
 // ... with the input in the log ("menu: open (the Back key)").
 void toggle_menu_logged(HostView& view, const char* input);
@@ -351,7 +355,9 @@ enum class PictureMade { kept, drawn, traversed };
 // The draw list of this pass (drawn: view.picture.items, which the caller
 // may still add 2D items to), or without pictures the traversal of it; a
 // field the running update covers (Engine::held) keeps the last picture.
-PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending);
+// `overrides`: the gestures' poses (gestures.hpp), for the picture alone.
+PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending,
+                         const engine::PictureOverrides* overrides = nullptr);
 // Every OpenGL object again in the context that is current now (a lost one
 // before it: Android's return from the background, a reset of the driver);
 // throws when it cannot. forget_graphics: the context is gone for good, no
@@ -361,6 +367,10 @@ void forget_graphics(HostView& view);
 // The menus' part of rebuild_graphics (ImGui's backend and the console
 // menu's pictures): all there is to make again before the game runs.
 void restart_menu_graphics();
+
+// gesture_pad_clash for the device player 1 uses (nullptr also for a controller
+// that does not play through the bindings).
+const char* gesture_button_clash(const HostView& view);
 
 // What present_scene drew, for the ImGui frame and the dumps after it.
 struct PresentedScene {

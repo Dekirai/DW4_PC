@@ -26,6 +26,8 @@ ImU32 im_colour(std::uint32_t rgba, float alpha) {
 // panel, below the quest timer. Rows of 14 / 480 of the height at scale 100.
 constexpr float kBoxFoot = 0.62f;
 constexpr float kRowOf480 = 14.0f;
+// The box's strength while the gesture wheel is open.
+constexpr float kDimmed = 0.34f;
 
 // The label's colour (the channel the line goes to).
 std::uint32_t label_colour(const std::string& label) {
@@ -231,6 +233,7 @@ void ChatOverlay::close(SDL_Window* window) {
 void ChatOverlay::submit(online::Session& session, double now, SDL_Window* window) {
     switch (session.chat_submit(line_.text(), now)) {
     case chat::Action::none:
+    case chat::Action::gesture: // (the host plays it: Session::take_gesture_ask)
         line_.clear();
         close(window);
         break;
@@ -273,6 +276,8 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     const float foot = std::round(display.y * kBoxFoot);
     const float input_height = typing ? row * 2 + pad : 0;
     const auto measure = [&](std::u32string_view run) { return ink.width(run); };
+    // (Behind the open gesture wheel the box steps back; never while typing.)
+    const float strength = dimmed_ && !typing ? kDimmed : 1.0f;
 
     chat::BoxInput in;
     in.mode = chat::parse_box_mode(settings.chat_box);
@@ -302,11 +307,11 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     if (view.visible) {
         float strongest = 0;
         for (const auto& r : view.rows) strongest = std::max(strongest, r.alpha);
-        const float panel = typing || scroll_ > 0 ? 0.86f : 0.64f * strongest;
+        const float panel = (typing || scroll_ > 0 ? 0.86f : 0.64f * strongest) * strength;
         // (The game's message windows: a dark blue, translucent.)
         draw->AddRectFilled(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x101A38FFu, panel), row * 0.3f);
         if (typing || scroll_ > 0)
-            draw->AddRect(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x8CA0D2FFu, 0.7f), row * 0.3f, std::max(1.0f, row / 14));
+            draw->AddRect(ImVec2(left, top), ImVec2(left + width, foot), im_colour(0x8CA0D2FFu, 0.7f * strength), row * 0.3f, std::max(1.0f, row / 14));
         float y = top + pad;
         for (const auto& r : view.rows) {
             const std::uint32_t colour = chat::line_colour(*r.line);
@@ -314,15 +319,15 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
             const auto text = std::u32string_view(r.text);
             const auto prefix = text.substr(0, r.name);
             ImVec2 at{left + pad, std::round(y + (row - ink.px) * 0.5f)};
-            ink.row(draw, prefix, at, im_colour(name, r.alpha), true);
+            ink.row(draw, prefix, at, im_colour(name, r.alpha * strength), true);
             at.x += ink.width(prefix);
-            ink.row(draw, text.substr(r.name), at, im_colour(colour, r.alpha), true);
+            ink.row(draw, text.substr(r.name), at, im_colour(colour, r.alpha * strength), true);
             y += row;
         }
         if (scroll_ > 0) {
             const ChatInk hint{font, std::round(ink.px * 0.85f)};
             constexpr auto more = U"More below / PageDown";
-            hint.row(draw, more, {left + width - pad - hint.width(more), y}, im_colour(0xB9C9E4FFu, 1.0f));
+            hint.row(draw, more, {left + width - pad - hint.width(more), y}, im_colour(0xB9C9E4FFu, strength));
         }
     }
     if (typing) {
@@ -369,10 +374,10 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
             const std::u32string text(marker.begin(), marker.end());
             const float w = ink.width(text) + 2 * pad;
             const float y = view.visible ? foot + pad * 0.5f : foot - row - pad;
-            draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.75f), row * 0.3f);
+            draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.75f * strength), row * 0.3f);
             box_ = view.visible ? HudBox{box_.left, box_.top, std::max(box_.right, left + w), y + row + pad * 0.5f}
                                 : HudBox{left, y, left + w, y + row + pad * 0.5f};
-            ink.row(draw, text, {left + pad, y + row * 0.1f + pad * 0.25f}, im_colour(0xFFA0D2FFu, 1.0f), true);
+            ink.row(draw, text, {left + pad, y + row * 0.1f + pad * 0.25f}, im_colour(0xFFA0D2FFu, strength), true);
         }
     }
 }

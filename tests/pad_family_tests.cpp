@@ -170,6 +170,13 @@ void binding_spaces() {
     sticks.axes[SDL_GAMEPAD_AXIS_RIGHTY] = -32767;
     const auto in = gamecube_input(sticks);
     check(in.stick.x > 0.99f && in.c_stick.y > 0.99f, "GC main stick and C-stick");
+    // Which pads the bindings speak for (the gesture wheel's button asks).
+    Settings layout;
+    for (const PadFamily family : {PadFamily::generic, PadFamily::ps5, PadFamily::switch_pro, PadFamily::thor, PadFamily::keyboard})
+        check(uses_bindings(layout, family), "every other device plays through the bindings");
+    check(!uses_bindings(layout, PadFamily::gamecube), "a GameCube pad on the original layout does not");
+    layout.gamecube_layout = GameCubeLayout::bindings;
+    check(uses_bindings(layout, PadFamily::gamecube), "on the bindings layout it does");
     // The GameCube pad on the bindings layout: its own labels in the binding space.
     check(game(PadFamily::gamecube, NintendoLayout::by_label, pressed({SDL_GAMEPAD_BUTTON_WEST})) == pad_button::b, "GC B through bindings");
     check(binding_button(SDL_GAMEPAD_BUTTON_WEST, PadFamily::gamecube, NintendoLayout::by_label) == SDL_GAMEPAD_BUTTON_EAST, "GC B capture");

@@ -1,0 +1,64 @@
+# G1: the gesture wheel by a pad in a running game (dng101b1): held, aimed and let go; tapped, stepped and played;
+# closed without a choice; let go without an aim while held (nothing plays); walking ends a gesture that stays.
+# (The wheel's place 1 is the top one, the others go on clockwise.)
+expect log + pad Odin Controller thor
+wait 40
+expect open
+pad start
+wait 8
+expect closed
+# (The stage starts at frame 4100; a button held since before opens no wheel.)
+wait 4300
+# ---- held: the right stick aims, letting go plays
+pad up down
+waitlog 5000 gesture wheel opens, player 1
+cstick 0.7 0.7 stay
+wait 20
+shot g1_00_held_wave
+pad up up
+cstick 0 0 stay
+waitlog 5000 gesture 2 (Wave) starts, slot 0
+wait 40
+shot g1_01_wave
+waitlog 20000 gesture 2 ends, slot 0
+# ---- tapped: it stays open, the D-pad steps, A plays
+pad up
+waitlog 5000 gesture wheel opens, player 1
+wait 30
+shot g1_02_tapped
+pad right
+pad right
+pad right
+shot g1_03_stepped_dance
+pad a
+waitlog 5000 gesture 3 (Dance) starts, slot 0
+# ---- a gesture that stays ends when its player walks
+wait 60
+stick 0 1 hold 12
+waitlog 5000 gesture 3 ends, slot 0
+wait 60
+# ---- tapped, then B: nothing plays
+pad up
+waitlog 5000 gesture wheel opens, player 1
+wait 30
+pad right
+pad b
+wait 90
+expect nolog starts, slot
+# ---- held long without an aim: nothing plays either (the wheel's hold is a quarter of a real second)
+pad up down
+waitlog 5000 gesture wheel opens, player 1
+waitms 500
+expect nolog gesture wheel closes
+pad up up
+wait 90
+expect nolog starts, slot
+# ---- the wheel works again
+pad up down
+waitlog 5000 gesture wheel opens, player 1
+cstick -1 0 stay
+wait 10
+pad up up
+cstick 0 0 stay
+waitlog 5000 gesture 7 (Fist Up) starts, slot 0
+waitlog 20000 gesture 7 ends, slot 0

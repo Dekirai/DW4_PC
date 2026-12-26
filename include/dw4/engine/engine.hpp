@@ -513,6 +513,18 @@ std::vector<std::uint8_t> encode_snapshot_as(const StageSnapshot& snapshot, std:
 // The snapshot layout version (kSnapshotVersion; protocols follow it).
 std::uint32_t snapshot_version();
 
+// What a host shows instead of the simulated picture (the gestures,
+// src/game/gestures.hpp): a parameter of Engine::render, never kept in the
+// engine and never given to a simulating pass, so the run with one has the
+// same states as the run without. While one is given, the picture is a pass
+// of its own that changes nothing (every node on its peek path), after the
+// step's traversal.
+struct PictureOverrides {
+    std::array<const ActorPose*, 4> poses{}; // a player slot's pose (its skeleton is the slot's model's); nullptr: the engine's
+    std::vector<const Node*> hidden;         // subtrees this picture leaves out, their shadows too (WeaponManager::picture_parts)
+    bool any() const { return poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty(); }
+};
+
 class Engine {
 public:
     explicit Engine(const std::filesystem::path& data_root);
@@ -1067,7 +1079,9 @@ public:
     travel::PlayersLink* travel_players() const { return travel_players_; }
     // Collect the draw list for the current state.
     // `shadow` (optional) receives the projected-shadow light and casters.
-    void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow = nullptr);
+    // `overrides` (optional): PictureOverrides, for this picture alone.
+    void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow = nullptr,
+                const PictureOverrides* overrides = nullptr);
     // The scene traversal of render(..., shadow) without the draw lists, for
     // pictures that are not shown (test runs, catch-up steps, save state
     // replays). The traversal advances animation clocks, motion combiners,
@@ -1404,7 +1418,11 @@ private:
     void update_managers();
     // The frame's camera, clear colour and traversal context (render,
     // traverse_scene); `out` null: no draw items.
-    TraversalContext frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color);
+    // `overrides`: a picture pass's only, never given to a simulating one.
+    TraversalContext frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color,
+                                   const PictureOverrides* overrides = nullptr);
+    // A picture pass's hidden subtrees: picture_hidden_roots and the host's.
+    void hide_in_picture(TraversalContext& context, const PictureOverrides* overrides);
     // Per-slot cameras (OnlineRules::player_cameras): the simulation pass
     // culled against the union of the member cameras (no draw items), once
     // per step, and the frame and world time it last ran on.
@@ -1651,7 +1669,7 @@ private:
         int operator()(Engine& engine) const;
     };
     void tick_exit(TickArchive& a);
-    std::vector<const Node*> picture_hidden_; // render(): picture_hidden_roots
+    std::vector<const Node*> picture_hidden_; // render(): hide_in_picture, filled anew for each picture
     std::vector<std::pair<const Node*, Vec3f>> picture_shifts_; // render(): picture_map_shifts
     std::vector<Lua4Value> stage_change_port(std::span<const Lua4Value> args);
     bool gatedisc_fork();

@@ -139,6 +139,9 @@ inline constexpr std::int16_t kGameCubeTriggerFallback = 24000;
 // The GameCube pad on the original layout: A, B, X, Y, Z, Start, the D-pad,
 // L and R at their click, the main stick and the C-stick, 1:1.
 HostPadInput gamecube_input(const GamepadState& state, bool clicks = true);
+// Whether a pad of this family plays through the [gamepad] bindings (a
+// GameCube pad on the original layout does not).
+bool uses_bindings(const Settings& settings, PadFamily family);
 
 // ---- What a binding is on the device
 // The physical controls the prompts draw. Face buttons are named by what

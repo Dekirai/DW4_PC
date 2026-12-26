@@ -1938,7 +1938,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
     }
     if (modal == ModalKind::confirm && st.confirm) {
         const Confirm& c = *st.confirm;
-        const float cw = std::min(0.7f * W, U(640)), pad = U(20);
+        // (Four buttons need more of a narrow screen.)
+        const float cw = std::min((c.buttons.size() > 3 ? 0.92f : 0.7f) * W, U(640)), pad = U(20);
         const float wrap = cw - pad * 2;
         float ch = pad + ink.size(22, c.title, wrap).y + U(10) + ink.size(16, c.text, wrap).y;
         for (const auto& note : c.notes) ch += U(6) + ink.size(16, note.text, wrap).y;

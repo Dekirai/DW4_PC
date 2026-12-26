@@ -2214,7 +2214,7 @@ bool Engine::main_lobby() const {
     return stage == "stagml02" || stage == "stagml11" || stage == "stagml12" || stage == "stagml13";
 }
 
-TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color) {
+TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color, const PictureOverrides* overrides) {
     clear_color = {0, 0, 0, 1};
     if (auto* bk = get<BkColorManager>()) clear_color = bk->color();
     if (auto* cam = get<CameraManager>()) cam->frame_camera(*this, camera);
@@ -2233,10 +2233,36 @@ TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& 
     context.output = out;
     context.frame = frame_;
     if (auto* models = get<ModelCtrlManager>()) models->install_actor_hook(*this, context);
-    if (auto* actions = get<ActionManager>())
+    if (auto* actions = get<ActionManager>()) {
         context.actor_pose = [this, actions](const Node& actor, bool traversed) {
             return traversed ? actions->pose_for(actor, time_) : actions->peek_pose(actor, time_);
         };
+        if (overrides) {
+            // A picture with poses of its own (PictureOverrides): the actors
+            // of those players' models, resolved once for this pass. Every
+            // detail level is one of them, and so is the actor the shadow
+            // proxy copies its pose from (copy_model asks with the player's
+            // own actor). Only the peek path takes them. A pose made for
+            // another skeleton than the model's present one (its form or
+            // its stage changed since) is left out.
+            std::vector<std::pair<const Node*, const ActorPose*>> given;
+            if (const auto* sys = get<GameSystem>())
+                for (int slot = 0; slot < 4; ++slot) {
+                    const auto* pose = overrides->poses[std::size_t(slot)];
+                    const auto* ram = pose ? actions->find(sys->players[std::size_t(slot)].digimon, slot) : nullptr;
+                    if (!ram || !ram->database || pose->skeleton != &ram->database->skeleton()) continue;
+                    for (const auto* actor : ram->actors)
+                        if (actor) given.emplace_back(actor, pose);
+                }
+            if (!given.empty())
+                context.actor_pose = [simulated = std::move(context.actor_pose), given = std::move(given)](const Node& actor, bool traversed) {
+                    if (!traversed)
+                        for (const auto& [node, pose] : given)
+                            if (node == &actor) return pose;
+                    return simulated(actor, traversed);
+                };
+        }
+    }
     Mat4 inverse_view;
     if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};
     return context;
@@ -2322,7 +2348,15 @@ void Engine::watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool c
     traverse(&global_root_, context);
 }
 
-void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow) {
+// What this picture leaves out: this machine's own rules (picture_hidden_roots)
+// and what the host hides (PictureOverrides::hidden).
+void Engine::hide_in_picture(TraversalContext& context, const PictureOverrides* overrides) {
+    picture_hidden_roots(picture_hidden_);
+    if (overrides) picture_hidden_.insert(picture_hidden_.end(), overrides->hidden.begin(), overrides->hidden.end());
+    if (!picture_hidden_.empty()) context.picture_hidden = &picture_hidden_;
+}
+
+void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow, const PictureOverrides* overrides) {
     const detail::MxcsrGuard mxcsr;
     out.clear();
     // VISetBlack (0x803162E0): a rebooting console shows black.
@@ -2340,7 +2374,7 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
         // step's view of this camera, set by the host).
         if (union_frame_ != frame_ || union_time_ != time_) traverse_union();
         PassTimer timer{traversal_ns[3], traversal_count[3]};
-        TraversalContext context = frame_context(&out, camera, clear_color);
+        TraversalContext context = frame_context(&out, camera, clear_color, overrides);
         FrameCamera local = context.cull_camera;
         if (auto* cameras = get<CameraManager>()) cameras->frame_camera(*this, local, picture_slot());
         context.cull_camera = local;
@@ -2351,8 +2385,7 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
         if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};
         // A multi-member instance: other members' item name lines and exit
         // prompts are not this machine's (picture_hidden_roots).
-        picture_hidden_roots(picture_hidden_);
-        if (!picture_hidden_.empty()) context.picture_hidden = &picture_hidden_;
+        hide_in_picture(context, overrides);
         // The floor map centred on this machine's member (picture_map_shifts).
         picture_map_shifts(picture_shifts_);
         if (!picture_shifts_.empty()) context.picture_shifts = &picture_shifts_;
@@ -2364,18 +2397,19 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
         }
         return;
     }
-    if (online_.enabled && scoped_picture_filter()) {
+    if ((online_.enabled && scoped_picture_filter()) || overrides) {
         // A member's own window or scene with the shared camera (a solo
         // instance, SEAMLESS.md 5.3): the step's simulation traversal as
         // traverse_scene() runs it, then this machine's picture without the
         // other members' window copies and the layers its own window hides,
-        // which changes nothing (every node on its peek path).
+        // which changes nothing (every node on its peek path). The same way
+        // for a picture with overrides (a gesture shows; also offline): the
+        // simulation pass never gets to see them.
         traverse_scene();
         PassTimer timer{traversal_ns[3], traversal_count[3]};
-        TraversalContext context = frame_context(&out, camera, clear_color);
+        TraversalContext context = frame_context(&out, camera, clear_color, overrides);
         context.simulate = false;
-        picture_hidden_roots(picture_hidden_);
-        if (!picture_hidden_.empty()) context.picture_hidden = &picture_hidden_;
+        hide_in_picture(context, overrides);
         traverse(&global_root_, context);
         std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
         if (shadow) {

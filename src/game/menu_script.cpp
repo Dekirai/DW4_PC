@@ -127,6 +127,14 @@ bool MenuScript::expect(Host& host, const MenuCommand& c) {
         fail(c, "no log line with '" + a[0] + "'");
         return false;
     }
+    if (c.name == "nolog") {
+        for (const auto& line : menu_log_since(log_mark_)) {
+            if (line.find(a[0]) == std::string::npos) continue;
+            fail(c, "a log line with '" + a[0] + "': " + line);
+            return false;
+        }
+        return true;
+    }
     return false;
 }
 
@@ -221,6 +229,11 @@ void MenuScript::update(Host& host) {
         for (const auto& [n, button] : map)
             if (name == n) SDL_SetJoystickVirtualButton(joystick_, button, down);
     };
+    const auto set_stick = [&](float x, float y) {
+        const bool right = c.kind == MenuCommand::Kind::cstick;
+        SDL_SetJoystickVirtualAxis(joystick_, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, std::int16_t(std::clamp(x, -1.0f, 1.0f) * 32767.0f));
+        SDL_SetJoystickVirtualAxis(joystick_, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, std::int16_t(std::clamp(-y, -1.0f, 1.0f) * 32767.0f));
+    };
     switch (c.kind) {
     case MenuCommand::Kind::wait:
         done = ++passes_ > c.count;
@@ -234,6 +247,7 @@ void MenuScript::update(Host& host) {
         break;
     case MenuCommand::Kind::pad:
     case MenuCommand::Kind::stick:
+    case MenuCommand::Kind::cstick:
         if (!joystick_) {
             fail(c, "no virtual pad");
             done = true;
@@ -245,20 +259,19 @@ void MenuScript::update(Host& host) {
             done = true;
             break;
         }
+        if (c.kind == MenuCommand::Kind::cstick && c.count < 0) {
+            set_stick(c.x0, c.y0); // ("cstick 1 0 stay")
+            done = true;
+            break;
+        }
         if (phase_ == 0) {
             if (c.kind == MenuCommand::Kind::pad) set_button(c.name, true);
-            else {
-                SDL_SetJoystickVirtualAxis(joystick_, SDL_GAMEPAD_AXIS_LEFTX, std::int16_t(std::clamp(c.x0, -1.0f, 1.0f) * 32767.0f));
-                SDL_SetJoystickVirtualAxis(joystick_, SDL_GAMEPAD_AXIS_LEFTY, std::int16_t(std::clamp(-c.y0, -1.0f, 1.0f) * 32767.0f));
-            }
+            else set_stick(c.x0, c.y0);
             phase_ = 1;
             passes_ = 0;
         } else if (phase_ == 1 && ++passes_ >= c.count) {
             if (c.kind == MenuCommand::Kind::pad) set_button(c.name, false);
-            else {
-                SDL_SetJoystickVirtualAxis(joystick_, SDL_GAMEPAD_AXIS_LEFTX, 0);
-                SDL_SetJoystickVirtualAxis(joystick_, SDL_GAMEPAD_AXIS_LEFTY, 0);
-            }
+            else set_stick(0, 0);
             phase_ = 2;
         } else if (phase_ == 2) {
             done = true;

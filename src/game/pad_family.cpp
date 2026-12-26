@@ -257,6 +257,10 @@ HostPadInput gamecube_input(const GamepadState& raw, bool clicks) {
     return gamepad_input(defaults, state);
 }
 
+bool uses_bindings(const Settings& settings, PadFamily family) {
+    return family != PadFamily::gamecube || settings.gamecube_layout != GameCubeLayout::original;
+}
+
 const char* face_name(Face face) {
     switch (face) {
     case Face::none: return "";

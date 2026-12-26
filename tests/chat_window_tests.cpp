@@ -20,6 +20,12 @@
 #include <tuple>
 
 // What the chat's drawing asks of the host's window.
+// The second screen's Gestures tab (gesture_page.cpp) needs the whole host: this program opens the chat's alone.
+namespace dw4::game {
+struct GestureUi;
+void draw_gesture_buttons(GestureUi&) {}
+} // namespace dw4::game
+
 namespace dw4::game {
 ButtonPrompts* ButtonPrompts::active_prompts() { return nullptr; }
 void prompt_text(std::string_view text, bool, std::uint32_t) { ImGui::TextUnformatted(text.data(), text.data() + text.size()); }

@@ -3,7 +3,9 @@
 // the camera fade, and with the game data (argument 1) a form's figure end to
 // end: loaded in the background, faded in, posed (idle, then running),
 // drawn with its shadow proxy, faded near the camera without showing its
-// inside, a form change and a jump faded over, the cap of nine.
+// inside, a form change and a jump faded over, the cap of nine; a member's
+// gesture over its idle and back, and the towns' relaxed idle.
+#include "gesture_pose.hpp"
 #include "ghost_figures.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
@@ -11,7 +13,10 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -260,6 +265,326 @@ void weapons(const std::string& data) {
           "at most kMaxWeapons weapon packages (" + std::to_string(most) + ", " + std::to_string(most_requested) + " packages asked for)");
     check(draw(ghosts, camera, clock.now).size() == armed, "the sword a figure holds is never dropped");
 }
+// ---- gestures and the towns' idle
+
+constexpr double kPicture = 1001.0 / 60000.0;
+
+dw4::engine::FrameCamera watching() {
+    dw4::engine::FrameCamera camera;
+    camera.view = dw4::engine::look_at({100, 80, 250}, {100, 10, 50}, {0, 1, 0});
+    camera.projection = dw4::engine::perspective(0.8f, 4.0f / 3.0f, 1.0f, 4000.0f);
+    return camera;
+}
+
+GhostTarget standing(int species) {
+    GhostTarget t;
+    t.key = 3;
+    t.position = {100, 0, 50};
+    t.species = species;
+    t.clip = "waitD";
+    return t;
+}
+
+// The form's package read and parsed: from here on a figure depends on the
+// given times alone.
+GestureForm* load(GhostFigures& ghosts, const dw4::MountedResources& resources, int species) {
+    ghosts.set_resources(resources);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!ghosts.gesture_form(species) && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return ghosts.gesture_form(species);
+}
+
+// The figure's picture at `now`: the bone matrices its mesh is skinned with.
+std::vector<Mat4> picture(GhostFigures& ghosts, const GhostTarget& target, double now) {
+    ghosts.update({target}, std::nullopt, now);
+    std::vector<Mat4> bones;
+    for (const auto& i : draw(ghosts, watching(), now))
+        if (i.palette && i.palette->size() > 1) bones.insert(bones.end(), i.palette->begin(), i.palette->end());
+    return bones;
+}
+// The largest difference of two pictures' matrices (turns: up to 2, places: in units).
+float difference(const std::vector<Mat4>& a, const std::vector<Mat4>& b) {
+    if (a.size() != b.size() || a.empty()) return std::numeric_limits<float>::infinity();
+    float most = 0;
+    for (std::size_t k = 0; k < a.size(); ++k)
+        for (std::size_t i = 0; i < 16; ++i) most = std::max(most, std::abs(a[k].m[i] - b[k].m[i]));
+    return most;
+}
+bool says(const GhostFigures& ghosts, const std::string& text) {
+    const auto lines = ghosts.describe();
+    return lines.size() == 1 && lines[0].find(text) != std::string::npos;
+}
+
+void shared_package(const dw4::MountedResources& resources) {
+    // The gestures' clips first, then the figure.
+    GhostFigures first;
+    check(!first.gesture_form(0), "no resources yet: no clips");
+    auto* form = load(first, resources, 0);
+    check(form && form->valid() && form->species() == 0, "Agumon's clips for gestures");
+    first.update({standing(0)}, std::nullopt, 1.0);
+    check(first.loaded_forms() == 1 && first.requested_packages() == 1, "the figure takes the same package: one request");
+    check(first.gesture_form(0) == form, "and they are kept");
+    check(!first.gesture_form(-1) && !first.gesture_form(16) && first.requested_packages() == 1, "an unknown form asks for nothing");
+    // The figure first, then the clips.
+    GhostFigures second;
+    second.set_resources(resources);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (double now = 1.0; second.loaded_forms() == 0 && std::chrono::steady_clock::now() < deadline; now += 0.01) {
+        second.update({standing(0)}, std::nullopt, now);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(second.loaded_forms() == 1 && second.gesture_form(0) && second.requested_packages() == 1, "the other way round: there at once, one request");
+}
+
+void gestures(const dw4::MountedResources& resources) {
+    // Three times the same member: one only stands, one shows the gesture
+    // from its start, one comes to it in the middle.
+    GhostFigures still, early, late;
+    for (auto* g : {&still, &early, &late}) check(load(*g, resources, 0) != nullptr, "Agumon's package loaded");
+    GhostTarget a = standing(0), b = a, c = a;
+    double now = 100.0;
+    std::vector<Mat4> of_still, of_early, of_late, before;
+    const auto pass = [&] {
+        now += kPicture;
+        before = of_early;
+        of_still = picture(still, a, now);
+        of_early = picture(early, b, now);
+        of_late = picture(late, c, now);
+    };
+    const auto show = [](GhostTarget& t, int gesture, double frame, double up = -1) {
+        t.gesture = gesture;
+        t.gesture_frame = frame;
+        t.gesture_up = up;
+        t.clip = gesture ? "" : "waitD"; // (as PresenceTracks gives it)
+    };
+    for (int k = 0; k < 30; ++k) pass();
+    check(difference(of_early, of_still) == 0 && difference(of_late, of_still) == 0, "all three stand alike");
+    // Wave (2).
+    for (int k = 0; k <= 70; ++k) {
+        show(b, 2, k);
+        if (k >= 60) show(c, 2, k);
+        pass();
+        if (k == 40) {
+            check(difference(of_early, of_still) > 0.1f, "the gesture shows (" + std::to_string(difference(of_early, of_still)) + ")");
+            check(says(early, "gesture=2 frame=40") && says(early, "clip=waitD"), "over its idle, which goes on");
+        }
+        if (k == 60) check(difference(of_late, of_still) < 1e-3f, "one that comes in its middle starts from the idle");
+        if (k == 70) check(difference(of_late, of_early) < 1e-2f, "and shows the same picture after its blend");
+    }
+    // Its end: from the last picture back to the idle.
+    show(b, 0, 0);
+    show(c, 0, 0);
+    pass();
+    check(difference(of_early, before) < 0.05f, "the way back starts at the last picture (" + std::to_string(difference(of_early, before)) + ")");
+    for (int k = 0; k < 5; ++k) pass();
+    check(difference(of_early, of_still) > 0.02f, "half way back");
+    for (int k = 0; k < kGestureEndBlend; ++k) pass();
+    check(difference(of_early, of_still) == 0 && difference(of_late, of_still) == 0, "then the idle, as if nothing had been");
+    check(!says(early, "gesture="), "no gesture left");
+    // Walking off: a shorter way.
+    for (int k = 0; k <= 40; ++k) {
+        show(b, 2, k);
+        pass();
+    }
+    show(b, 0, 0);
+    a.clip = b.clip = "runD";
+    a.speed = b.speed = 120;
+    for (int k = 0; k < 3; ++k) pass();
+    check(difference(of_early, of_still) > 0.02f, "a blend into the walk");
+    for (int k = 0; k < kGestureWalkBlend; ++k) pass();
+    check(difference(of_early, of_still) == 0, "the walk after its frames");
+    a = b = standing(0);
+    for (int k = 0; k < 20; ++k) pass();
+    // One whose member never says it is over ends by itself.
+    for (int k = 100; k < 320; ++k) {
+        show(b, 2, k);
+        pass();
+        if (k == 120) check(difference(of_early, of_still) > 0.02f, "still waving");
+    }
+    check(difference(of_early, of_still) == 0 && !says(early, "gesture="), "over by itself: the idle");
+    // The same again: its age falls back.
+    show(b, 2, 0);
+    pass();
+    check(says(early, "gesture=2 frame=0"), "a second start of the same gesture");
+    for (int k = 1; k <= 100; ++k) {
+        show(b, 2, k <= 50 ? k : k - 51);
+        pass();
+    }
+    check(says(early, "gesture=2 frame=49") && difference(of_early, of_still) > 0.1f, "and a third, while the second still runs");
+    show(b, 0, 0);
+    for (int k = 0; k < 20; ++k) pass();
+    // Help! (8) stays and gets up; Dance (3) has no get-up: it blends back at once.
+    for (const int id : {8, 3}) {
+        for (int k = 0; k < 20; ++k) {
+            show(b, id, 200 + k);
+            pass();
+        }
+        check(difference(of_early, of_still) > 0.1f, "it stays");
+        for (int k = 0; k < 150; ++k) {
+            show(b, id, 220, k);
+            pass();
+            if (k == 5) check(says(early, " up=5") == (id == 8), "getting up only where there is a way");
+            if (k == 20 && id == 3) check(difference(of_early, of_still) == 0, "without one the idle, after the blend");
+        }
+        check(difference(of_early, of_still) == 0, "up again: the idle");
+        show(b, 0, 0);
+        pass();
+    }
+    // A number this version does not know: the member stands.
+    for (int k = 0; k < 20; ++k) {
+        show(b, 77, k);
+        pass();
+        check(difference(of_early, of_still) == 0, "an unknown gesture shows nothing");
+    }
+    // A member that leaves meanwhile fades out in its gesture, then is gone.
+    for (int k = 0; k < 20; ++k) {
+        show(b, 2, k);
+        pass();
+    }
+    for (int k = 0; k < 30; ++k) {
+        early.update({}, std::nullopt, now += kPicture);
+        draw(early, watching(), now);
+    }
+    check(!early.active(), "gone after its fade");
+}
+
+void hidden_weapon(const dw4::MountedResources& resources) {
+    GhostFigures ghosts;
+    check(load(ghosts, resources, 0) != nullptr, "Agumon's package loaded");
+    double now = 100.0;
+    auto t = standing(0);
+    struct Count {
+        std::size_t items{}, casters{};
+        bool operator==(const Count&) const = default;
+    };
+    const auto count = [&](int passes) {
+        Count n;
+        for (int k = 0; k < passes; ++k) {
+            now += kPicture;
+            if (t.gesture) t.gesture_frame += 1;
+            ghosts.update({t}, std::nullopt, now);
+            dw4::engine::ShadowFrame shadow;
+            shadow.active = true;
+            n.items = draw(ghosts, watching(), now, &shadow).size();
+            n.casters = shadow.casters.size();
+        }
+        return n;
+    };
+    const auto bare = count(40);
+    t.weapon = "w_sword01";
+    auto armed = bare;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (armed.items == bare.items && std::chrono::steady_clock::now() < deadline) {
+        armed = count(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(armed.items > bare.items, "the sword is drawn");
+    const auto show = [&](int gesture) {
+        t.gesture = gesture;
+        t.gesture_frame = 0;
+        t.clip = gesture ? "" : "waitD";
+    };
+    show(2);
+    check(find_gesture(2)->weapon_hidden && count(10) == bare, "Wave: no sword, none in its shadow either");
+    show(1);
+    check(!find_gesture(1)->weapon_hidden && count(10) == armed, "Victory: with the sword");
+    show(2);
+    count(5);
+    show(0);
+    check(count(1) == armed, "the sword is back with the gesture's end");
+}
+
+void relaxed_idle(const dw4::MountedResources& resources) {
+    GhostFigures plain, town;
+    for (auto* g : {&plain, &town}) check(load(*g, resources, 0) != nullptr, "Agumon's package loaded");
+    town.set_relaxed(true);
+    double now = 100.0;
+    auto t = standing(0);
+    std::vector<Mat4> of_plain, of_town;
+    const auto pass = [&](int passes) {
+        for (int k = 0; k < passes; ++k) {
+            now += kPicture;
+            of_plain = picture(plain, t, now);
+            of_town = picture(town, t, now);
+        }
+    };
+    pass(2); // (the first one only begins the fade in)
+    check(town.drawn() == 1 && difference(of_town, of_plain) == 0, "the figure shows at once, as elsewhere until the towns' package is in");
+    check(town.requested_packages() == 2 && plain.requested_packages() == 1, "one package more, only in a town");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!says(town, " town") && std::chrono::steady_clock::now() < deadline) {
+        pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(says(town, " town") && says(town, "clip=waitD"), "then the idle of the towns' model");
+    pass(20);
+    check(difference(of_town, of_plain) > 0.1f, "another stand than the battle stance (" + std::to_string(difference(of_town, of_plain)) + ")");
+    // A gesture lies on it as on any idle, and goes back to it.
+    t.gesture = 2;
+    t.clip.clear();
+    for (int k = 0; k < 40; ++k) {
+        t.gesture_frame = k;
+        pass(1);
+    }
+    check(says(town, " town") && says(town, "gesture=2"), "a gesture over the towns' idle");
+    t = standing(0);
+    pass(20);
+    check(says(town, " town") && difference(of_town, of_plain) > 0.1f, "and back to it");
+    t.clip = "runD";
+    t.speed = 120;
+    pass(20);
+    check(says(town, " town") && says(town, "clip=runD"), "the towns' run");
+    // Any other clip is the p_ package's: the same as elsewhere, once the blend into it is through.
+    t.clip = "guardD";
+    t.speed = 0;
+    pass(20);
+    check(!says(town, " town") && difference(of_town, of_plain) < 1e-3f, "a clip the towns' model has not: as elsewhere");
+    town.set_relaxed(false);
+    t.clip = "waitD";
+    pass(20);
+    check(!says(town, " town") && difference(of_town, of_plain) < 1e-3f, "off: the battle stance");
+}
+
+// Packages that cannot be read: the towns' one leaves the figure as it is
+// elsewhere, the form's own one leaves no figure and no gestures; neither is
+// asked for again.
+void broken_packages(dw4::MountedResources resources) {
+    const auto folder = std::filesystem::temp_directory_path() /
+                        ("dw4_ghosts_tests_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Remove {
+        const std::filesystem::path& folder;
+        ~Remove() {
+            std::error_code ignored;
+            std::filesystem::remove_all(folder, ignored);
+        }
+    } remove{folder};
+    std::filesystem::create_directories(folder / "_common");
+    for (const char* name : {"m_agumon.igb", "p_vmon.igb"}) std::ofstream(folder / "_common" / name, std::ios::binary) << "not a package";
+    GhostFigures plain, town;
+    check(load(plain, resources, 0) != nullptr, "Agumon's package loaded");
+    resources.set_overrides({folder});
+    check(load(town, resources, 0) != nullptr, "Agumon's package loaded");
+    town.set_relaxed(true);
+    double now = 100.0;
+    const auto t = standing(0);
+    for (int k = 0; k < 100; ++k) {
+        now += kPicture;
+        const auto elsewhere = picture(plain, t, now), here = picture(town, t, now);
+        if (k > 0) // (the first pass only begins the fade in)
+            check(difference(here, elsewhere) == 0 && !says(town, " town"), "no towns' package: the battle stance, all the time");
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(town.requested_packages() == 2, "asked for once");
+    auto veemon = standing(1);
+    for (int k = 0; k < 100; ++k) {
+        now += kPicture;
+        town.update({veemon}, std::nullopt, now);
+        draw(town, watching(), now);
+        check(!town.gesture_form(1), "no clips for gestures");
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    check(town.loaded_forms() == 1 && town.drawn() == 0 && town.requested_packages() == 3, "no figure, asked for once");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -270,6 +595,12 @@ int main(int argc, char** argv) {
         if (argc > 1 && argv[1] && *argv[1]) {
             figures(argv[1]);
             weapons(argv[1]);
+            const auto resources = dw4::MountedResources::open(argv[1]);
+            shared_package(resources);
+            gestures(resources);
+            hidden_weapon(resources);
+            relaxed_idle(resources);
+            broken_packages(resources);
         } else {
             std::cout << "(no game data: the figure checks are skipped)\n";
         }

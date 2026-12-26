@@ -20,6 +20,8 @@ expect focus online.follow_popup
 pad down
 expect focus online.chat
 pad down
+expect focus online.gestures
+pad down
 expect focus online.lan
 key enter
 wait 2

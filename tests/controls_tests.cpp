@@ -268,6 +268,154 @@ void second_screen() {
     check(s.screen2_tab == Screen2Tab::chat && std::string(screen2_tab_id(Screen2Tab::chat)) == "chat", "[screen2] tab=chat read");
     s.store();
     check(s.ini().get_or("screen2", "tab", "") == "chat", "[screen2] tab=chat written");
+    // The Gestures tab.
+    s = parsed("[screen2]\ntab=gestures\n");
+    check(s.screen2_tab == Screen2Tab::gestures && std::string(screen2_tab_id(Screen2Tab::gestures)) == "gestures", "[screen2] tab=gestures read");
+    s.store();
+    check(s.ini().get_or("screen2", "tab", "") == "gestures", "[screen2] tab=gestures written");
+}
+std::string text_of(const char* name) { return name ? name : ""; }
+// The gesture wheel's button and key against the game's controls: which one
+// has it wins, but the controls without a use while the Digimon stands (D-pad
+// up and down, the C-stick) do not count. With the default bindings (D-pad up
+// is bound to "D-pad up") nothing clashes, else the wheel would never open.
+void gesture_clashes() {
+    const Settings fresh;
+    check(fresh.gesture_key == SDL_SCANCODE_B && fresh.gesture_pad == GesturePad::dpad_up, "gestures: B and D-pad up by default");
+    check(fresh.pad[std::size_t(PadKey::dpad_up)][0] == gesture_pad_input(fresh.gesture_pad), "D-pad up is bound to the game's D-pad up");
+    check(!gesture_pad_clash(fresh) && !gesture_key_clash(fresh), "gestures: no clash with the default bindings (the wheel opens)");
+    for (const GesturePad pad : {GesturePad::off, GesturePad::dpad_up, GesturePad::left_stick, GesturePad::right_stick, GesturePad::back}) {
+        Settings s;
+        s.gesture_pad = pad;
+        check(!gesture_pad_clash(s), std::string("gestures: every button is free by default: " + std::string(gesture_pad_id(pad))).c_str());
+    }
+    check(gesture_pad_input(GesturePad::off) == PadInput{}, "gestures: off has no button");
+    check(gesture_pad_input(GesturePad::left_stick) == PadInput{PadInput::Kind::button, SDL_GAMEPAD_BUTTON_LEFT_STICK} &&
+              gesture_pad_input(GesturePad::right_stick) == PadInput{PadInput::Kind::button, SDL_GAMEPAD_BUTTON_RIGHT_STICK} &&
+              gesture_pad_input(GesturePad::back) == PadInput{PadInput::Kind::button, SDL_GAMEPAD_BUTTON_BACK},
+          "gestures: the buttons");
+    for (std::size_t i = 0; i < kPadKeyCount; ++i) {
+        const auto control = PadKey(i);
+        const bool shared = control == PadKey::dpad_up || control == PadKey::dpad_down || pad_key_group(control) == PadGroup::c_stick;
+        const std::string expected = shared ? "" : pad_key_name(control);
+        // The button on that control alone, in any of its slots.
+        Settings s;
+        s.gesture_pad = GesturePad::left_stick;
+        s.pad[i][2] = gesture_pad_input(GesturePad::left_stick);
+        check(text_of(gesture_pad_clash(s)) == expected, ("gestures: the wheel's button is also " + std::string(pad_key_name(control))).c_str());
+        s.gesture_pad = GesturePad::off;
+        check(!gesture_pad_clash(s), "gestures: no button, no clash");
+        // ... and the key.
+        s = Settings();
+        s.keys[i][2] = SDL_SCANCODE_B;
+        check(text_of(gesture_key_clash(s)) == expected, ("gestures: the wheel's key is also " + std::string(pad_key_name(control))).c_str());
+        s.gesture_key = SDL_SCANCODE_UNKNOWN;
+        check(!gesture_key_clash(s), "gestures: no key, no clash");
+    }
+    // D-pad up bound to something else is a clash.
+    Settings s;
+    s.pad[std::size_t(PadKey::stick_up)][0] = {PadInput::Kind::button, SDL_GAMEPAD_BUTTON_DPAD_UP};
+    check(text_of(gesture_pad_clash(s)) == "Stick up", "gestures: a D-pad that walks keeps its button");
+    // The keys' own names, and the chat's key.
+    s.gesture_key = SDL_SCANCODE_J;
+    check(text_of(gesture_key_clash(s)) == "X", "gestures: J is X");
+    s.gesture_key = SDL_SCANCODE_UP;
+    check(!gesture_key_clash(s), "gestures: the up arrow only moves cursors");
+    s.gesture_key = SDL_SCANCODE_LEFT;
+    check(text_of(gesture_key_clash(s)) == "D-pad left", "gestures: the left arrow changes the weapon");
+    s.gesture_key = SDL_SCANCODE_KP_8;
+    check(!gesture_key_clash(s), "gestures: the keypad's 8 only moves a cursor");
+    // Any other key by the same rule (a place's own key).
+    check(text_of(gesture_key_clash(s, SDL_SCANCODE_J)) == "X" && text_of(gesture_key_clash(s, s.chat_key)) == "Chat key" &&
+              !gesture_key_clash(s, SDL_SCANCODE_G) && !gesture_key_clash(s, SDL_SCANCODE_UNKNOWN),
+          "gestures: a direct key's clash");
+    s.gesture_key = s.chat_key;
+    check(text_of(gesture_key_clash(s)) == "Chat key", "gestures: the chat's key");
+    // (Two keys that are off are not the same key.)
+    s.chat_key = s.gesture_key = SDL_SCANCODE_UNKNOWN;
+    check(!gesture_key_clash(s), "gestures: no key is no chat key");
+}
+// settings.ini [gestures]: nothing in a file without it, a change written and
+// read back, off values, places this version does not know.
+void gestures_section() {
+    const auto has_section = [](const Settings& s) { return s.ini().text().find("[gestures]") != std::string::npos; };
+    const std::array<int, 8> places{1, 2, 3, 4, 5, 6, 7, 8};
+    Settings s = parsed("[window]\nwidth=1280\n");
+    check(s.gesture_key == SDL_SCANCODE_B && s.gesture_pad == GesturePad::dpad_up && s.gesture_show_others && s.gesture_wheel == places &&
+              s.gesture_keys == std::array<SDL_Scancode, 8>{} && !s.gesture_hint_seen,
+          "[gestures] defaults");
+    s.store();
+    check(!has_section(s), "[gestures] the defaults are not written into a file without it");
+    {
+        // A file as an older version wrote it stays byte for byte.
+        const std::string before = s.ini().text();
+        Settings old = parsed(before.c_str());
+        old.store();
+        check(old.ini().text() == before, "[gestures] an old file stays as it was");
+    }
+    // Everything changed, there and back.
+    s.gesture_key = SDL_SCANCODE_G;
+    s.gesture_pad = GesturePad::right_stick;
+    s.gesture_show_others = false;
+    s.gesture_wheel = {8, 7, 6, 5, 4, 3, 2, 12};
+    s.gesture_keys[0] = SDL_SCANCODE_F6;
+    s.gesture_keys[7] = SDL_SCANCODE_KP_5;
+    s.gesture_hint_seen = true;
+    s.store();
+    check(s.ini().get_or("gestures", "key", "") == "G" && s.ini().get_or("gestures", "pad", "") == "right_stick" &&
+              s.ini().get_or("gestures", "show_others", "") == "false" && s.ini().get_or("gestures", "wheel", "") == "8,7,6,5,4,3,2,12" &&
+              s.ini().get_or("gestures", "key1", "") == "F6" && s.ini().get_or("gestures", "key8", "") == "Keypad 5" &&
+              s.ini().get_or("gestures", "hint_seen", "") == "true",
+          "[gestures] changes are written");
+    check(!s.ini().get("gestures", "key2") && !s.ini().get("gestures", "key7"), "[gestures] the direct keys without one are not");
+    const Settings back = parsed(s.ini().text().c_str());
+    check(back.gesture_key == s.gesture_key && back.gesture_pad == s.gesture_pad && !back.gesture_show_others && back.gesture_wheel == s.gesture_wheel &&
+              back.gesture_keys == s.gesture_keys && back.gesture_hint_seen,
+          "[gestures] read back");
+    // One change alone writes one line.
+    s = parsed("");
+    s.gesture_hint_seen = true;
+    s.store();
+    check(has_section(s) && s.ini().get("gestures", "hint_seen") && !s.ini().get("gestures", "key") && !s.ini().get("gestures", "pad") &&
+              !s.ini().get("gestures", "show_others") && !s.ini().get("gestures", "wheel"),
+          "[gestures] only what is not the default");
+    s.gesture_hint_seen = false;
+    s.store();
+    check(!has_section(s), "[gestures] a hint not seen is no line, and no section");
+    // Off: an empty value. Once written the keys stay, also back at the default.
+    s = parsed("[gestures]\nkey=\npad=\n");
+    check(s.gesture_key == SDL_SCANCODE_UNKNOWN && s.gesture_pad == GesturePad::off, "[gestures] an empty key and pad are off");
+    s.store();
+    check(s.ini().get("gestures", "key") && s.ini().get_or("gestures", "key", "x").empty() && s.ini().get("gestures", "pad") &&
+              s.ini().get_or("gestures", "pad", "x").empty(),
+          "[gestures] off stays off");
+    s.gesture_key = SDL_SCANCODE_B;
+    s.gesture_pad = GesturePad::dpad_up;
+    s.store();
+    check(s.ini().get_or("gestures", "key", "") == "B" && s.ini().get_or("gestures", "pad", "") == "dpad_up", "[gestures] on again");
+    s = parsed("");
+    s.gesture_key = SDL_SCANCODE_UNKNOWN;
+    s.gesture_pad = GesturePad::off;
+    s.store();
+    const Settings off = parsed(s.ini().text().c_str());
+    check(off.gesture_key == SDL_SCANCODE_UNKNOWN && off.gesture_pad == GesturePad::off, "[gestures] off is written and read back");
+    // Names nobody knows keep the defaults; letter case does not matter.
+    s = parsed("[gestures]\nkey=Nonsense\npad=elbow\nshow_others=maybe\nkey3=Nonsense\n");
+    check(s.gesture_key == SDL_SCANCODE_B && s.gesture_pad == GesturePad::dpad_up && s.gesture_show_others && s.gesture_keys[2] == SDL_SCANCODE_UNKNOWN,
+          "[gestures] unknown values keep the defaults");
+    check(parsed("[gestures]\npad=Left_Stick\n").gesture_pad == GesturePad::left_stick, "[gestures] pad in any letter case");
+    for (const GesturePad pad : {GesturePad::off, GesturePad::dpad_up, GesturePad::left_stick, GesturePad::right_stick, GesturePad::back})
+        check(parsed((std::string("[gestures]\npad=") + gesture_pad_id(pad) + "\n").c_str()).gesture_pad == pad, "[gestures] every pad name reads back");
+    // The places: an unknown id stays in the file, a missing or broken entry
+    // is that place's default.
+    s = parsed("[gestures]\nwheel=1,2,200,0,5,9999,7,8\n");
+    check(s.gesture_wheel == std::array<int, 8>{1, 2, 200, 0, 5, 9999, 7, 8}, "[gestures] unknown ids are kept as they are");
+    s.store();
+    check(s.ini().get_or("gestures", "wheel", "") == "1,2,200,0,5,9999,7,8", "[gestures] ... also in the file");
+    check(parsed("[gestures]\nwheel= 3 , x ,,-1, 9b, 10\n").gesture_wheel == std::array<int, 8>{3, 2, 3, 4, 5, 10, 7, 8},
+          "[gestures] broken and missing places are the defaults");
+    check(parsed("[gestures]\nwheel=\n").gesture_wheel == places && parsed("[gestures]\nwheel=8,7,6,5,4,3,2,1,12,11\n").gesture_wheel == std::array<int, 8>{8, 7, 6, 5, 4, 3, 2, 1},
+          "[gestures] an empty and a too long list");
 }
 // CH4: [chat] phrase1..16 (empty: the defaults, not written) and box=auto.
 void chat_phrases() {
@@ -368,6 +516,8 @@ int main() {
         migration();
         menu_size();
         second_screen();
+        gesture_clashes();
+        gestures_section();
         chat_phrases();
         focus_pause();
         lan_section();

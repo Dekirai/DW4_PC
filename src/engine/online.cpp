@@ -296,6 +296,9 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the crash report (crash_report.hpp): no handler at all, and a test run's crash on purpose (it ends the
         // program; the simulation never sees either)
         "DW4_NO_CRASH_HANDLER", "DW4_TEST_CRASH",
+        // a gesture of a test run (game_main.cpp, gestures.hpp: the picture's poses alone; the simulation's Digimon
+        // stands, and that the fingerprints stay the same is the point of the test): ID[:FRAME[:SLOT]],...
+        "DW4_GESTURE",
         // round S1 test tools (game_main.cpp)
         "DW4_SNAPSHOT_DUMP", "DW4_PAD_LOG", "DW4_EXTRA_RENDERS", "DW4_EXTRA_WIDEN", "DW4_EXTRA_PREVIOUS",
         "DW4_CAM_CHECK",

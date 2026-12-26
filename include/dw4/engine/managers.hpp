@@ -2307,6 +2307,9 @@ public:
     void clear_stage(Engine& engine) override;
     bool command(Engine& engine, Ram& ram, std::string_view command, Packet& packet) override;
     const std::vector<std::pair<std::string, std::string>>* labels(std::string_view weapon) const;
+    // The nodes GENERATE hung the player's weapon parts under (read only,
+    // presentation: PictureOverrides::hidden), appended to `out`.
+    void picture_parts(int player, std::vector<const Node*>& out) const;
     void tick_structure(TickArchive& archive) override;
 
 private:
@@ -2563,6 +2566,10 @@ public:
     // evaluated yet shows as the combiner update would restart it now (on a
     // copy), so the margin holds its first picture until the first traversal.
     const ActorPose* peek_pose(const Node& actor, std::int64_t world_time);
+    // The bone locals peek_pose's pose of `actor` has at `world_time`, in its
+    // database's skeleton (read only for the game as peek_pose is; valid until
+    // the next evaluation); nullptr without an action or a clip.
+    const std::vector<Mat4>* peek_locals(const Node& actor, std::int64_t world_time);
     // GETAPPEARANCELIST (802F1870): the action of a model (its igActor nodes
     // and animation database with the skeleton).
     const ActionRam* find(std::string_view name, int index) const;

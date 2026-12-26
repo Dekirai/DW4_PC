@@ -1,24 +1,26 @@
 #pragma once
 
-// The second screen's panels (docs/ANDROID.md, phase E): three tabs, Online
+// The second screen's panels (docs/ANDROID.md, phase E): the tabs Online
 // (the account lobby's state, the world's counts, the friends online, the
 // running instance and its members), Status (the party: every joined player's
-// form, level, HP, MP and EXP, read from the running game) and Menu (the F1
-// menu, opened there by touch on demand). One set of ImGui code for both
-// platforms and both forms:
+// form, level, HP, MP and EXP, read from the running game), Chat (while a world
+// session runs), Gestures (the wheel's eight as large buttons, gesture_ui.hpp)
+// and Menu (the F1 menu, opened there by touch on demand). One set of ImGui
+// code for both platforms and both forms:
 //
 // - on Android with a second display (the AYN Thor's lower screen) they fill
 //   that display, drawn by a second ImGui context into the display's own
 //   surface after the game's swap (screen2_android.cpp);
 // - on the PC, and on Android without a second display (none, switched off,
 //   video out, [screen2] mode=off), they are an overlay window over the game
-//   with the Online and Status tabs (the Menu is F1 itself there), off until
+//   with the same tabs but the Menu (that is F1 itself there), off until
 //   the player turns it on in F1 > Settings > Second screen ([screen2]
 //   overlay), so a PC player sees nothing new unless he opens it.
 //
 // Presentation only: the panels read the engine's GameSystem after a step
 // (as the overhead name tags do), the lobby and the session's facts; nothing
-// here reaches the simulation, a save state or a fingerprint.
+// here reaches the simulation, a save state or a fingerprint (a gesture is a
+// picture too).
 #include "draw_digest.hpp"
 #include "hud_zones.hpp"
 #include "online_ui.hpp"
@@ -37,6 +39,7 @@ class Engine;
 namespace dw4::game {
 
 class OverheadLabels;
+struct GestureUi;
 
 // ---- What the panels show (the host fills it every frame)
 
@@ -58,6 +61,9 @@ struct Screen2Status {
     std::string area;            // "Death Valley: Humid Cave"; empty on the menus
     std::string difficulty;      // "Normal" ...
     std::vector<Screen2Player> party;
+    // The Gestures tab's buttons (gesture_ui.hpp), offline too; the tab shows
+    // while this is set. A tap sets GestureUi::play.
+    GestureUi* gestures = nullptr;
 };
 // The joined local players (GameSystem::players) and the online members the
 // name tags know in this stage (OverheadLabels::remote_players). `own_slot`:

@@ -1,5 +1,7 @@
 #include "chat.hpp"
 
+#include "gesture_table.hpp"
+
 #include <algorithm>
 #include <array>
 
@@ -43,10 +45,32 @@ std::string room_label(const Context& context) {
 // The prefixes whose argument is text, not a name (Tab cycles nothing there).
 bool text_prefix(std::string_view word) {
     return word == "/l" || word == "/s" || word == "/i" || word == "/p" || word == "/r" || word == "/notice" || word == "/g" ||
-           word == "/global" || word == "/help";
+           word == "/global" || word == "/help" || word == "/gesture";
 }
 // The channel prefixes (the line's label follows them).
-bool known_prefix(std::string_view word) { return (text_prefix(word) && word != "/help") || word == "/w" || word == "/tell"; }
+bool known_prefix(std::string_view word) {
+    return (text_prefix(word) && word != "/help" && word != "/gesture") || word == "/w" || word == "/tell";
+}
+
+// What the chat can draw of a text (broken UTF-8: its ASCII characters).
+std::string drawn(std::string_view utf8) {
+    std::u32string out;
+    if (const auto text = wire::decode_utf8(utf8)) {
+        for (const char32_t c : *text)
+            if (drawable(c)) out.push_back(c);
+    } else {
+        for (const char c : utf8)
+            if (static_cast<unsigned char>(c) < 0x80 && drawable(char32_t(c))) out.push_back(char32_t(c));
+    }
+    return clean(wire::encode_utf8(out));
+}
+
+// The gesture of a word in any case: 0 for none (and for an extra, which this
+// version cannot play).
+int gesture_of(std::string_view word) {
+    const GestureRow* row = find_gesture(word);
+    return row && !row->extra() ? int(row->id) : 0;
+}
 } // namespace
 
 std::span<const char32_t> charset() { return kCharset; }
@@ -114,6 +138,28 @@ Parsed parse(std::string_view typed, const Context& context, const Current& curr
         p.text = std::string(text);
         return p;
     };
+    if (t.front() == '/') {
+        // The gestures: this machine's alone, so before the rules of a line
+        // that is sent.
+        const auto [first, rest] = split_word(t);
+        const auto play = [&](std::string_view word) {
+            p.gesture = gesture_of(word);
+            if (p.gesture) p.action = Action::gesture;
+            return p.gesture != 0;
+        };
+        if (lower(first) == "/gesture") {
+            if (rest.empty()) return local("Gestures: " + gesture_codes());
+            // (The label as the wheel shows it, too: "/gesture Shadow Box".)
+            std::string joined(rest);
+            joined.erase(std::remove(joined.begin(), joined.end(), ' '), joined.end());
+            if (play(joined)) return p;
+            const std::string word = drawn(rest);
+            if (word.empty()) return local(kCharacters);
+            return local("No gesture called \"" + word + "\". Type /gesture for the list.");
+        }
+        // ("/wave hello" is no gesture's word: the relay answers it.)
+        if (rest.empty() && play(first.substr(1))) return p;
+    }
     // (Before anything is sent or changed: every character drawable.)
     if (!drawable(t)) return local(kCharacters);
     if (t.front() != '/') {

@@ -159,6 +159,10 @@ bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::
 // bone locals (empty when the motion has no clip to sample).
 bool evaluate_pose(AnimationDatabase& database, const MotionState& motion, std::int64_t time, ActorPose& pose,
                    std::vector<Mat4>& locals);
+// The bone matrices of finished bone locals (evaluate_pose's second half):
+// `pose` gets `skeleton` and one world matrix per bone. For poses that are
+// put together outside a combiner (the gestures' pictures).
+void pose_from_locals(const Skeleton& skeleton, const std::vector<Mat4>& locals, ActorPose& pose);
 // Seconds the clip's enbaya source samples for a state `local` ns after its
 // start (801E52FC -> 801E4FE8): a looping clip wraps at its duration, a clip
 // played once holds at duration - 1/30 s.

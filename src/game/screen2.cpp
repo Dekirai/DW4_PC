@@ -1,6 +1,7 @@
 #include "screen2.hpp"
 
 #include "app_paths.hpp"
+#include "gesture_ui.hpp"
 #include "host_view.hpp"
 #include "menu_choices.hpp"
 #include "menu_ops.hpp"
@@ -190,6 +191,12 @@ void online_panel(const Screen2Online& online, Screen2Place place, Screen2Menu* 
         if (!lobby->in_world()) {
             ImGui::TextDisabled("%s", lobby->play_label().c_str());
             online_page("Play...");
+            // (Release 0.4.0: the page itself opens where the menu is shown, by touch too.)
+            if (menu && lobby->shows_boxes() && ImGui::Button("Your characters...")) {
+                if (!lobby->busy()) lobby->go(online::Screen::characters);
+                menu->ask = menu->here || !menu->open ? Screen2Menu::Ask::open : Screen2Menu::Ask::move_here;
+                menu->tab = "Online";
+            }
         }
     }
     if (lobby->busy() && !lobby->busy_text().empty()) ImGui::TextDisabled("%s", lobby->busy_text().c_str());
@@ -305,6 +312,8 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
     const int slot = place == Screen2Place::lower ? 0 : 1;
     const bool chat = online.chat && online.chat->chat.active;
     if (!chat && wanted == Screen2Tab::chat) wanted = Screen2Tab::online;
+    // (The Gestures tab while the host gives its buttons, offline too: else Status.)
+    if (!status.gestures && wanted == Screen2Tab::gestures) wanted = Screen2Tab::status;
     // The F1 menu opened on this screen shows on the Menu tab.
     if (menu && menu->open && menu->here) wanted = Screen2Tab::menu;
     const bool select = wanted != drawn;
@@ -331,6 +340,7 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
             const std::string name = (fresh > 0 && drawn != Screen2Tab::chat ? "Chat (" + std::to_string(fresh) + ")" : std::string("Chat")) + "###chat";
             tab(name.c_str(), Screen2Tab::chat);
         }
+        if (status.gestures) tab(kGesturesTitle, Screen2Tab::gestures);
         if (menu) tab("Menu", Screen2Tab::menu);
         ImGui::EndTabBar();
     }
@@ -366,6 +376,10 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
             if (online.chat->chat_font) ImGui::PopFont();
             g_chat_seen[slot] = online.chat->chat.last_seq;
         }
+        break;
+    case Screen2Tab::gestures:
+        // (A tap plays a gesture and nothing else: no menu opens, nothing pauses.)
+        if (status.gestures) draw_gesture_buttons(*status.gestures);
         break;
     }
     g_chat_shown[slot] = chat && shown == Screen2Tab::chat;
@@ -431,9 +445,9 @@ void settings_screen2_section(Settings& settings, bool& settings_changed, std::s
             ops::set_screen2_mode({settings, settings_changed, ops::no_effects()}, mode == 1 ? Screen2Mode::off : Screen2Mode::automatic);
         const Screen2Display display = screen2_display();
         if (settings.screen2_mode == Screen2Mode::off)
-            ImGui::TextDisabled("The panels (Status, Online, Menu) are not shown on a second screen.");
+            ImGui::TextDisabled("The panels (Status, Online, Gestures, Menu) are not shown on a second screen.");
         else if (display.surface)
-            ImGui::TextDisabled("Now on display %d \"%s\", %d x %d at %d dpi: the Status, Online and Menu tabs, by touch.", display.id,
+            ImGui::TextDisabled("Now on display %d \"%s\", %d x %d at %d dpi: the Status, Online, Gestures and Menu tabs, by touch.", display.id,
                                 display.name.c_str(), display.width, display.height, display.dpi);
         else if (display.found)
             ImGui::TextDisabled("Display %d \"%s\" found; its picture is not ready.", display.id, display.name.c_str());
@@ -447,7 +461,7 @@ void settings_screen2_section(Settings& settings, bool& settings_changed, std::s
 #ifdef SDL_PLATFORM_ANDROID
     ImGui::TextDisabled("A small window with the second screen's tabs, while no second screen shows them.");
 #else
-    ImGui::TextDisabled("A small window with the party's HP and MP and the online state, as the AYN Thor's lower screen shows them.");
+    ImGui::TextDisabled("A small window with the party's HP and MP, the online state and the gestures, as the AYN Thor's lower screen shows them.");
 #endif
     ImGui::PopTextWrapPos();
 }

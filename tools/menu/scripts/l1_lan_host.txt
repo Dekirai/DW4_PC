@@ -23,6 +23,8 @@ expect focus online.follow_popup
 pad down
 expect focus online.chat
 pad down
+expect focus online.gestures
+pad down
 expect focus online.lan
 shot l1_00_online
 key enter
