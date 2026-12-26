@@ -121,7 +121,7 @@ The decisions that still explain the client:
 | sealed | a stage group with two or more members: the server fixes each tick (all pads and events), and every machine executes sealed ticks only |
 | barrier | the park after the barrier tick until the answer (NEW, JOIN, DISSOLVE, co-arrival) and the story arrive |
 | co-arrival | members who enter a new stage group together with its first members: they are spawned in the load step, before any stage script runs (6.7) |
-| session context | the temporary values that shape a stage's setup beyond the story (quest flags and counters, 3.7); members play together only with an equal context |
+| session context | the board quest in play and its own step (3.7); members play together only with an equal context, and without a quest it is the same for everybody |
 | fork (split) | one stage group becomes two at a frame that the simulation decides; each side despawns the other side's players |
 | join | a member enters a running stage group by a state and a replay, then a JOIN event spawns its player |
 | own window, own scene | a member's status window or local scene (an NPC talk, a map recorder): it runs in the simulation for that member alone, pauses nothing for the others and shows only on its machine; the status window of a member alone in its group is the original's and pauses (5.3) |
@@ -211,7 +211,7 @@ of who meets whom is in 19.6.3, 19.7 and 19.9):
 4. **NEW**: the group's own engine continues into the stage (slot 0 refilled,
    3.6). Its snapshot at the load step is the base of the visit. A NEW next to
    a group of the same stage carries a notice, and the loading screen says why
-   ("... is on another quest", "... group is full", "... has been there too
+   ("... is on a quest", "... group is full", "... has been there too
    long to catch up").
 
 **While the answer waits**, BARRIER_WAIT comes about once a second with a
@@ -282,38 +282,64 @@ compares the file with the engine's tables (`session_value_tables()`,
 
 | Class | Values | Online rule |
 | --- | --- | --- |
-| context (22) | flags 63, 64, 71, 72, 376-381, 384-389, 409, 424, 508, 571; COUNTER 2; flag folder 11 | hashed (`Engine::session_context_hash`) and sent with HEADING, BARRIER and STATE; members play together only with equal hashes |
-| personal (64) | GATESTAGE and its point (read only by `stagML11_m1__start.lua` and `mate02.lua`, set by the gate disc and the quest boards); the 63 flags only hub stages write and no joinable stage reads (lobby talks, shops, the quest boards' 572-575, the lobby's derived 900-937 and others) | kept aside in the member's carry at a join, written back into its engine at DISSOLVE: a gate disc return never leads to a stranger's stage, a lobby talk never comes back from another member's lobby |
-| instance (289) | every other temporary flag (the dungeon flags 100-299, lever and gate flags) and COUNTER 0 and 3-6 (quest dungeon timers and counters) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them; nothing merges them |
+| context (12) | flags 376-381 (the board quest in play) and 384-389 (that quest's own step: its boss, gate or trade) | one number (`Engine::session_context_hash`): 0 without a quest, else twice the quest's number (1-6) plus 1 once its step is done; sent with HEADING, BARRIER, STATE and PLAN; members play together only with equal numbers |
+| personal (67) | GATESTAGE and its point (read only by `stagML11_m1__start.lua` and `mate02.lua`, set by the gate disc and the quest boards); the 63 flags only hub stages write and no joinable stage reads (lobby talks, shops, the quest boards' 572-575, the lobby's derived 900-937 and others); 63, 64 and 508, which a joinable stage reads too | kept aside in the member's carry at a join, written back into its engine at DISSOLVE and when it goes on alone: a gate disc return never leads to a stranger's stage, a lobby talk never comes back from another member's lobby |
+| instance (296) | every other temporary flag (the dungeon flags 100-299, lever and gate flags, 409, 424 and 571, which follow the quest), COUNTER 0 and 2-6 and flag folder 11 (the quest's item) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them; nothing merges them. COUNTER 2 and the dungeon flags also belong to a world: see *The dungeon of a world* |
 
 **The census.** It takes the temporary values (the flags `gameStart.lua`
 clears minus the story set it restores, the never-merged 0, 508, 611 and
-900-937, COUNTER 0 and 2-6, folder 11, GATESTAGE) and classes them by where
-they are written and read. *Context*: written by a hub program and read by a
-joinable stage, or written by both and read back by a hub (409, 424, 571, 384,
-388: the quest state the lobby reads on the return). *Personal*: GATESTAGE and
-every value no joinable stage writes or reads. *Instance*: the rest. COUNTER 2
-is context because the dungeons' first floors compare it at load and every
-field's game over script reads it to clear the right quest. Flag 503 (the
-training) is no temporary: it is story (8.8).
+900-937, COUNTER 0 and 2-6, folder 11, GATESTAGE) and finds where they are
+written and read. A value only hub stages use is *personal*, a value no hub
+program writes is *instance*. What a hub program writes and a joinable stage
+reads (or both write and a hub reads back) can differ between two members who
+arrive at the same stage: the census has a list that says for each of these 22
+values which class it belongs to and why, and stops at one the list does not
+name.
+
+**Why only the quest is a context (0.3.2).** Up to 0.3.1 all 22 were hashed, and
+friends of whom neither was on a quest read "is on another quest" and got a
+stage group each. Three kinds of values did that, and none of them belongs to a
+quest:
+
+- **COUNTER 2** is the number of the dungeon the group is in. Every dungeon's
+  first floor writes it at its load and compares it there, to decide whether the
+  dungeon flags 100-299 start anew; the game over scripts read it. No way out of
+  a dungeon clears it, only loading the save does (and taking a quest). So after
+  any dungeon two members had different contexts until both had loaded again. It
+  goes with the dungeon flags: instance.
+- **508, 63 and 64** belong to one character: 508 says that the first game over
+  still has to be explained (set at the first visit of the lobby, cleared by the
+  first game over or the first dungeon boss, never by loading), 63 and 64 are an
+  errand taken from a Digi-Elf, done in stag0202 or stag0302. They are personal.
+  Because fields use them, FLGset in a shared stage writes them for every present
+  slot (`Engine::online_personal_flag_set`), and a stage two or more members
+  enter together has them set when one of the members has: the errand's enemy is
+  there for everybody. A member who joins a running stage changes nothing in it.
+- **71 and 72**, stag0401's levers, are values like flag 56: instance.
+
+409, 424 and 571 follow the quest; 424 and 571 also differ after a report with a
+full inventory, which kept two members of one quest apart. The own step stays in
+the context: with it stag0401 has other gates open, and a member without it
+would take over a boss somebody else defeated, or lose its own.
 
 **Why a context.** stag0401 is both the area-4 story field and the start of
 every board quest. The quest boards set 409 plus 376-379, 571 and 424 and
 COUNTER 2; `stag0401_m1__start.lua` builds gates, blocks and the quest
 teleporter from 376-381 and 385-387. A quest player and a story player in one
 stage group would each get the wrong stage. So they play apart; two players on
-the same quest share one.
+the same quest share one. A quest's lobby gate leads only to stag0401 point 3, so
+elsewhere in the story nobody meets a quest.
 
 **Personal values in the engine.** The engine keeps every present slot's
 personal values (`PersonalSession`, in the snapshot's online block): a
 joiner's and a co-arrival's come from its carry; SYSsetGateStage writes the
-engine-wide GATESTAGE and the personal one of every present slot; DISSOLVE
-writes the own slot's values back into the engine-wide ones. The context hash
-treats an absent flag or counter like 0, because FLGisOn creates zero entries.
+engine-wide GATESTAGE and the personal one of every present slot, FLGset does
+the same for 63, 64 and 508; DISSOLVE writes the own slot's values back into the
+engine-wide ones, and so does a NEW that leaves one member alone.
 
-**Arrival context.** A stage's own load scripts may change a context value:
-every dungeon's first floor sets COUNTER 2 at its load
-(`dng101b1_m1__start.lua`). So a running group reports another context than
+**Arrival context.** A stage's own load scripts may change a context value: the
+first floor of quest 2's dungeon sets that quest's step at its load
+(`dngq2b1e_m1__first.lua`). So a running group may report another context than
 its members arrived with. For this the client marks the end of the load:
 STATE's flag *load ended* (8, since protocol 47) goes out with the first STATE
 after the visit's load end K, joinable or not. An arrival is then compared
@@ -323,6 +349,28 @@ The values of the instance class travel with the engine line. That is an
 inherent result of seamless play: a member who pulled the lever in stag0301
 (flag 56) and then joins a friend's group in stag0302 adopts that group's
 state.
+
+**The dungeon of a world (0.3.2).** COUNTER 2 and the flags 100-299 are more
+than levers: with flag 119 on, the Humid Cave has no boss, and with it no key
+item, until a first floor clears the flags, which it only does when COUNTER 2
+names another dungeon. Taken home from a host who has beaten the cave they
+would close the guest's own story, and a guest's own would do the same to the
+host. So they stay with their world, like the story:
+
+- A guest's arrival in somebody else's instance (the NEW with a *replace*,
+  19.30.4, also the own load a JOIN keeps as its fallback) sets the own state
+  aside in the client (`GameEngineLink`, `DungeonState`) and starts without
+  one. A JOIN or co-arrival then takes the group's, as before.
+- The DISSOLVE home gives the own state back, exactly as it was left
+  (`BarrierResult::own_dungeon`). A step from one host straight to the next
+  keeps the first one set aside.
+- A gate disc used in a host's dungeon leads the lobby's return mat to a later
+  floor, and no later floor clears flags. If the own last dungeon is another
+  one, that dungeon starts anew: COUNTER 2 names it, without flags. The same
+  holds for a guest whose first stage in an instance is a later floor.
+- A board quest comes home with its member, and so does its dungeon (COUNTER 2
+  is 900 plus the number of the quest in play): the game over of quests 2 and 6
+  asks COUNTER 2 whether it ends the quest.
 
 ## 4. Cameras and simulation
 
@@ -1907,8 +1955,7 @@ changes them at the same step. The MXCSR guard compares only the control bits
 The calls and how they behave (ctest `online`, `tests/online_tests.cpp`):
 
 - **Queries.** `pending_stage()`, `membership_safe()`, `joinable()`,
-  `hub_stage()`, `session_context_hash()` (FNV-1a over the context values,
-  absent = 0), `personal_session(slot)`, `leader()` (the lowest present slot
+  `hub_stage()`, `session_context_hash()` (3.7: 0 without a board quest), `personal_session(slot)`, `leader()` (the lowest present slot
   that is not leaving), `trigger_slot()`, `pad_reader_slot()`,
   `snapshot_bytes(raw or canonical)`, `net_fingerprint()`.
 - **Input.** An online step masks the pads (absent slots neutral and
@@ -3352,9 +3399,9 @@ server.
 | Where | Text |
 | --- | --- |
 | Home screen | "Play: \<form> Lv \<n> (Box \<b>)", "Settings", "Account", "Log out", "Online now: \<n> players, \<m> instances" |
-| Prompt | "\<area>: \<stage>", "Your ping: \<n> ms", "\<host>'s instance", "(party)", "(friend)", "\<stage of the host>", "Here (\<n>)", "New instance", "Public", "Friends", "Private", "Same story point", "Boss fight", "Host reconnecting", "Full", "Arriving now", "Other quest", "Story not here yet", "Too long to catch up", "{A} Choose   Left/Right visibility   {X} Details   {B} Back" (on the loading screen "{B} Back to the lobby"; with the keyboard "Enter: Choose", "Backspace: Back" and "Backspace: Back to the lobby") |
+| Prompt | "\<area>: \<stage>", "Your ping: \<n> ms", "\<host>'s instance", "(party)", "(friend)", "\<stage of the host>", "Here (\<n>)", "New instance", "Public", "Friends", "Private", "Same story point", "Boss fight", "Host reconnecting", "Full", "Arriving now", "Plays apart (quest)", "Story not here yet", "Too long to catch up", "{A} Choose   Left/Right visibility   {X} Details   {B} Back" (on the loading screen "{B} Back to the lobby"; with the keyboard "Enter: Choose", "Backspace: Back" and "Backspace: Back to the lobby") |
 | Prompt, its line about a row | "\<host>'s instance is full now.", "Couldn't join \<host>: the instance has ended.", "Couldn't join \<host>: it is not open to you any more." |
-| Prompt, second step (19.35) | "\<host>'s instance - \<host> is in \<stage>", "Go to \<host>", "Enter at \<stage>", "(boss fight: waits)", "(reconnecting: waits)", "(busy: waits)", "(other quest)", "(too far to catch up)", "(saving)" |
+| Prompt, second step (19.35) | "\<host>'s instance - \<host> is in \<stage>", "Go to \<host>", "Enter at \<stage>", "(boss fight: waits)", "(reconnecting: waits)", "(busy: waits)", "(other quest)", "(on a later floor)", "(too far to catch up)", "(saving)" |
 | Loading | "Joining \<host>...", "Joining...", "Waiting for \<name>...", "Waiting for \<name>'s floor...", "{B} Back to the lobby", "End the instance for everyone?   {A} Yes   {B} No", "Loading your story...", "Connection lost, reconnecting..." |
 | Arrival | "New instance (\<visibility>).  {MENU} Online menu", "You joined \<host>'s instance. \<host> is in \<stage>.  Leave: {MENU} Online menu" (an arrival nobody chose), "\<host> is in \<stage>." (after a chosen row), "You arrived together with \<host>: you're a guest in \<host>'s story.", "You're a guest in \<host>'s story (\<story point>). Your level, items and Digimon stay yours." (lowered by the level sync: "You play at level \<n> here. Your own level \<m> and your items stay yours."; with items above the limit alone: "Your level and items stay yours, but strong items and X-Data boosts count only up to about level \<n> here."), "You joined \<name> and \<name>." |
 | Go along | 19.30.6 |
@@ -3616,7 +3663,7 @@ the client needs only:*
   exceptions are in [PLAYER_GUIDE.md](PLAYER_GUIDE.md)).
 - Each row has a state. Selectable: *joinable*, *boss fight* (a question
   follows), *loading*, *arriving* ("Arriving now"). Greyed with their word:
-  *host away* ("Host reconnecting"), *full*, *other quest*, *story not here
+  *host away* ("Host reconnecting"), *full*, *plays apart (quest)*, *story not here
   yet*, *too long to catch up*. A greyed row may be marked but not chosen.
 - A row can be gone, full or closed by the time the player presses A: 19.7.7.
 
@@ -3800,11 +3847,12 @@ The load step then does, in this order:
 1. what every DISSOLVE does: the others despawned, the own player to slot 0
    alone, all personal values, the view slot, the fallback (7.3); boxes opened
    in the field stay personal;
-2. the **story subset replaced**, not merged: every story flag of
+2. a guest's own last dungeon back in place of the host's (3.7);
+3. the **story subset replaced**, not merged: every story flag of
    `include/dw4/engine/online_story.hpp` (phase one-hot, the persistent flags
    with 503, the difficulty copies), the folder's K0-K10 and COUNTER 1 and 7
    take the own confirmed story's values;
-3. the modes and cheats of the global state become the member's own again
+4. the modes and cheats of the global state become the member's own again
    (19.8.7), as far as the stage load at the parked barrier has not already
    needed them: those are set back at the park, before the module reload.
 
@@ -3929,9 +3977,20 @@ the host's count. When the engine reads them:
 
 #### 19.8.8 Quests (question 35)
 
-- The quest in play is part of the session context (3.7: the flags the quest
-  boards set, COUNTER 2). Only equal contexts meet, so everybody in a stage
-  group is on the same quest.
+- The quest in play and its own step are the session context (3.7). Only equal
+  contexts meet, so everybody in a stage group is on the same quest, or nobody
+  is on one.
+- **Said before the trip (0.3.2).** The gate form lists an instance with a
+  friend or a party member in it that a quest keeps apart, greyed: "Plays apart
+  (quest)", with "Quest: \<name>" in place of the story label (", further on" or
+  ", not as far" when both are on the same quest). A stranger's is not listed.
+  With nobody at the arrival's stage the host's own stage group counts as well as
+  the context the instance began with: two at the same step meet although the
+  host's instance began before it.
+  Where no gate form opens the loading screen says it: "\<name> is on a quest;
+  you play this stage on your own.", or for a member on a quest "You are on a
+  quest, and \<name> is not at the same point of it; you play this stage on your
+  own."
 - At home the member's own story returns, its own quest state included.
 - Helping in a quest without progressing the own story is a later mode: not
   built.
@@ -3980,7 +4039,7 @@ the host is in the instance, instead of at the entrance they walked into.
 
 **What the second step's word means** (OPTIONS, `travel`): 0 Go to is possible,
 1 a boss fight (waits), 2 the host is reconnecting (waits), 3 busy (waits), 4
-another quest, 5 too long to catch up, 6 in a hub or save room. The game shows
+another quest or a dungeon's later floor, 5 too long to catch up, 6 in a hub or save room. The game shows
 the words of 19.35; the picture may be a moment old, so the real answer is the
 barrier's.
 
@@ -4062,11 +4121,12 @@ present player into the arena. Nothing sets the lock in a game
 4, the *boss fight* words and the boss question stay in the code and in the
 layouts, tested with a set flag only.
 
-**A host on a dungeon's later floor reads "other quest".** A dungeon's first
-floor sets COUNTER 2 to the dungeon's number in its start.lua (dng101b1: 101),
-which is a context value (3.7). Whoever comes from the lobby has not run it, so
-the contexts differ and *Go to* is greyed as "(other quest)"; *Enter at* and the
-go-along (19.30) lead there. A first floor is open.
+**A host on a dungeon's later floor reads "on a later floor".** *Go to* reaches
+a field or a dungeon's first floor; for a host on a later floor the relay
+answers state 4, and the game's word says why (the row itself can be entered and
+the host's stage is a later floor). *Enter at* and the go-along (19.30) lead
+there. Up to 0.3.1 this came from COUNTER 2 in the context and read "(other
+quest)".
 
 #### 19.9.4 Races
 
@@ -4808,6 +4868,8 @@ round:
 - in the load step, at the top of `apply_barrier`, before the 503 rule and
   before `begin_stage_load` takes the snapshot: the story subset replaced with
   the host's;
+- the own last dungeon set aside, and the host's world entered without one
+  (3.7);
 - the session context stays the group's, the personal values stay the member's
   own, as at any NEW.
 
@@ -5134,7 +5196,7 @@ row's step in the same window, headed "\<host>'s instance - \<host> is in
 | 1 boss fight | "(boss fight: waits)" | yes, the join waits |
 | 2 reconnecting | "(reconnecting: waits)" | yes, the join waits |
 | 3 busy | "(busy: waits)" | yes, the join waits |
-| 4 other quest | "(other quest)" | no |
+| 4 other quest | "(other quest)"; "(on a later floor)" for a host on a dungeon's later floor | no |
 | 5 too long | "(too far to catch up)" | no |
 | 6 hub | "(saving)" | no |
 

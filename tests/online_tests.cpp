@@ -539,6 +539,7 @@ void carries_and_barriers() {
     barrier.story->flags[5] = 1;
     barrier.story->revision = 7;
     barrier.dropped.flags = {300};
+    barrier.own_dungeon = DungeonState{101, {{119, 1}}, "dng101b2", 1};
     barrier.rules.enabled = true;
     barrier.rules.scoped_scenes = true;
     barrier.rules.equip_any = 0b0100;
@@ -548,7 +549,7 @@ void carries_and_barriers() {
     check(bb.decision == Decision::new_instance && bb.slot_map == barrier.slot_map && bb.own_slot == 1, "the barrier's decision and slots");
     check(bb.co_arrivals.size() == 1 && bb.co_arrivals[0].first == 2 && bb.co_arrivals[0].second.slot.digimon == "p_vmon", "co-arrivals");
     check(bb.story && bb.story->flags[5] == 1 && bb.story->revision == 7 && bb.dropped.flags == barrier.dropped.flags, "story fields");
-    check(bb.rules == barrier.rules, "rules");
+    check(bb.rules == barrier.rules && bb.own_dungeon == barrier.own_dungeon, "rules, the own dungeon");
     check(encode_barrier(bb) == b, "barrier bytes are stable");
     auto broken = b;
     broken[8] = 9; // the decision byte after magic and version
@@ -567,7 +568,8 @@ void carries_and_barriers() {
 void session_tables() {
     std::ifstream file(kSource / "data/online/session_values.txt");
     check(bool(file), "data/online/session_values.txt is readable");
-    std::set<int> context_flags, context_counters, context_folders, personal_flags;
+    std::set<int> context_flags, personal_flags;
+    int context_others = 0;
     bool gatestage_personal = false;
     std::string line;
     while (std::getline(file, line)) {
@@ -578,16 +580,14 @@ void session_tables() {
         in >> cls >> kind;
         if (kind != "gatestage") in >> index;
         if (cls == "context" && kind == "flag") context_flags.insert(index);
-        if (cls == "context" && kind == "counter") context_counters.insert(index);
-        if (cls == "context" && kind == "folder") context_folders.insert(index);
+        if (cls == "context" && kind != "flag") ++context_others;
         if (cls == "personal" && kind == "flag") personal_flags.insert(index);
         if (cls == "personal" && kind == "gatestage") gatestage_personal = true;
     }
     const auto& t = session_value_tables();
     auto as_set = [](const std::vector<std::int32_t>& v) { return std::set<int>(v.begin(), v.end()); };
     check(as_set(t.context_flags) == context_flags, "context flags match the census file");
-    check(as_set(t.context_counters) == context_counters, "context counters match the census file");
-    check(as_set(t.context_folders) == context_folders, "context folder entries match the census file");
+    check(context_others == 0, "no counter and no folder entry is a context value");
     check(as_set(t.personal_flags) == personal_flags, "personal flags match the census file");
     check(gatestage_personal, "GATESTAGE is personal");
 }
@@ -764,23 +764,100 @@ void rules_pad_redirect() {
 }
 
 void rules_context_hash() {
+    // Two friends of whom neither was on a quest read "is on
+    // another quest". Without a board quest the context is the same for
+    // everybody, whatever a dungeon, a lobby errand, a lever, a first game
+    // over still to come or a finished quest left behind.
     Engine engine{dw4::MountedResources{}};
     const auto base = engine.session_context_hash();
-    engine.flags()[63] = 0; // FLGisOn made an entry
-    check(engine.session_context_hash() == base, "an absent context flag hashes like 0");
+    auto* sys = engine.get<GameSystem>();
+    engine.counters()[2] = 101; // the Humid Cave's first floor; only loading the save clears it
+    check(engine.session_context_hash() == base, "the dungeon last visited (COUNTER 2) keeps nobody apart");
+    for (const int flag : {508, 63, 64, 71, 72}) {
+        engine.flags()[flag] = 1;
+        check(engine.session_context_hash() == base, "flag " + std::to_string(flag) + " keeps nobody apart");
+    }
+    for (const int flag : {384, 385, 386, 387, 388, 389, 409, 424, 571}) engine.flags()[flag] = 1;
+    sys->flag_folder[11] = 1;
+    engine.counters()[2] = 908;
+    check(engine.session_context_hash() == base, "nor does anything a quest that no longer runs left behind");
     engine.flags()[150] = 1; // a dungeon flag: instance class
-    check(engine.session_context_hash() == base, "instance values are not in the context");
-    engine.flags()[24] = 1; // a lobby flag: personal
-    check(engine.session_context_hash() == base, "personal values are not in the context");
-    engine.flags()[376] = 1; // quest 1
-    const auto quest = engine.session_context_hash();
-    check(quest != base, "a quest flag changes the context");
-    engine.counters()[2] = 902;
-    check(engine.session_context_hash() != quest, "COUNTER 2 is in the context");
-    engine.counters()[2] = 0;
-    check(engine.session_context_hash() == quest, "COUNTER 2 = 0 hashes like absent");
-    engine.get<GameSystem>()->flag_folder[11] = 1;
-    check(engine.session_context_hash() != quest, "folder 11 is in the context");
+    engine.flags()[24] = 1;  // a lobby flag: personal
+    check(engine.session_context_hash() == base, "instance and personal values are not in the context");
+    check(base == 0, "no quest: 0");
+    // On a quest: the quest's number and its own step, nothing else.
+    std::set<std::uint64_t> seen{base};
+    for (int quest = 1; quest <= 6; ++quest) {
+        for (int k = 376; k <= 389; ++k) engine.flags()[k] = 0;
+        engine.flags()[375 + quest] = 1;
+        const auto on = engine.session_context_hash();
+        check(on == std::uint64_t(2 * quest) && seen.insert(on).second, "quest " + std::to_string(quest) + " is a context of its own");
+        for (const int flag : {409, 424, 571, 508, 63}) engine.flags()[flag] ^= 1;
+        engine.counters()[2] = 900 + quest;
+        sys->flag_folder[11] ^= 1;
+        engine.flags()[quest == 6 ? 384 : 384 + quest] = 1; // (another quest's step)
+        check(engine.session_context_hash() == on, "two on quest " + std::to_string(quest) + " meet");
+        engine.flags()[383 + quest] = 1;
+        check(seen.insert(engine.session_context_hash()).second, "quest " + std::to_string(quest) + ": who has done its step plays apart");
+    }
+}
+
+// 3.7, the three personal values a field uses as well (63, 64, 508): a member
+// with an errand and one without enter a stage together, play on, one is left
+// alone, and both come home with what is theirs.
+void rules_field_personal() {
+    Engine engine{dw4::MountedResources{}};
+    auto* sys = engine.get<GameSystem>();
+    sys->players[0] = sample_player("p_agumon", 5);
+    sys->gate_stage_name = "stag0101";
+    engine.flags()[508] = 0;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 0b0001;
+    engine.set_online(rules);
+    PlayerCarry guest;
+    guest.slot = sample_player("p_dorumon", 9);
+    guest.slot.joined = true;
+    guest.personal.gate_stage_name = "stag0302";
+    guest.personal.gate_stage_no = 2;
+    guest.personal.flags = {{24, 1}, {63, 1}, {508, 1}};
+    guest = decode_carry(encode_carry(guest));
+    std::array<PadSample, 4> pads{};
+    const auto go = [&](const char* stage, const BarrierResult& barrier) {
+        engine.request_stage(stage);
+        engine.set_barrier(barrier);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
+        check(!engine.barrier_set(), std::string("the barrier into ") + stage + " applied");
+    };
+    const auto is = [&](int flag) { return engine.flags().count(flag) ? int(engine.flags()[flag]) : 0; };
+    BarrierResult together;
+    together.decision = Decision::new_instance;
+    together.slot_map = {0, -1, -1, -1};
+    together.co_arrivals.push_back({1, guest});
+    together.own_slot = 1;
+    together.rules.enabled = true;
+    go("stag0202", together);
+    check(engine.session_context_hash() == 0, "no quest");
+    check(is(63) == 1 && is(64) == 0 && is(508) == 1, "the errand and the explanation are on for both who enter together");
+    check(!engine.personal_session(0).flags.count(63) || engine.personal_session(0).flags.at(63) == 0, "slot 0 still has no errand of its own");
+    check(is(24) == 0, "a lobby flag stays with its member");
+    // The errand ends in the field (gene05's FLGset): for everybody who is there.
+    engine.flags()[63] = 0;
+    engine.online_personal_flag_set(63, 0);
+    engine.online_personal_flag_set(150, 1); // (not one of the three)
+    check(engine.personal_session(1).flags.at(63) == 0 && !engine.personal_session(1).flags.count(150), "the member's own errand is done too");
+    // Slot 0 leaves, slot 1 goes on alone and is slot 0 there: its own values, not those of the group it joined.
+    engine.online_remove_player(0);
+    BarrierResult alone;
+    alone.decision = Decision::new_instance;
+    alone.slot_map = {-1, 0, -1, -1};
+    alone.own_slot = 0;
+    alone.rules.enabled = true;
+    go("stag0201", alone);
+    check(engine.online().present == 1 && sys->players[0].digimon == "p_dorumon", "one member goes on");
+    check(sys->gate_stage_name == std::optional<std::string>("stag0302") && sys->gate_stage_no == 2 && is(24) == 1 && is(508) == 1 && is(63) == 0,
+          "alone again: the own gate stage, lobby flags and explanation");
+    engine.set_online(OnlineRules{});
 }
 
 void rules_guards() {
@@ -1054,6 +1131,137 @@ void return_mat_of_a_guest() {
         if (c.kept) check(sys->gate_stage_name == std::optional<std::string>(c.gate) && sys->gate_stage_no == 2, what + ": kept");
         else check(!sys->gate_stage_name && !engine.personal_session(0).gate_stage_name, what + ": forgotten");
         engine.set_online(OnlineRules{});
+    }
+}
+
+// 3.7: the dungeon a member was in last (COUNTER 2 and the dungeon flags
+// 100-299) belongs to a world, as the story does. A guest neither takes the
+// host's home (a cleared cave stayed cleared there: no boss, no key item) nor
+// brings its own along, and finds its own as it left it.
+void dungeon_of_the_own_world() {
+    namespace o = dw4::game::online;
+    namespace w = o::wire;
+    using Flags = std::map<int, int>;
+    struct World {
+        int number;
+        Flags flags;
+    };
+    std::array<PadSample, 4> pads{};
+    struct Member {
+        Engine engine{dw4::MountedResources{}};
+        o::EngineHooks hooks;
+        std::unique_ptr<o::GameEngineLink> link;
+        GameSystem* sys = engine.get<GameSystem>();
+        Member() {
+            sys->players[0] = sample_player("p_agumon", 30);
+            hooks.engine = [this]() -> Engine& { return engine; };
+            link = std::make_unique<o::GameEngineLink>(hooks, o::RoomSettings{});
+            link->start_online(0, 0b0001);
+        }
+        ~Member() { engine.set_online(OnlineRules{}); }
+        void set(const World& world) { // (what a stage's scripts or a JOIN's snapshot leave in the engine)
+            for (int f = 100; f < 300; ++f) engine.flags().erase(f);
+            for (const auto& [flag, value] : world.flags) engine.flags()[flag] = std::uint8_t(value);
+            engine.counters()[2] = world.number;
+        }
+        bool holds(const World& world) {
+            for (int f = 100; f < 300; ++f) {
+                const auto found = engine.flags().find(f);
+                const auto expected = world.flags.find(f);
+                if ((found == engine.flags().end() ? 0 : int(found->second)) != (expected == world.flags.end() ? 0 : expected->second)) return false;
+            }
+            return engine.counters()[2] == world.number;
+        }
+    };
+    RoomStory story;
+    story.flags[std::size_t(story::phase_flags()[6])] = 1;
+    story.revision = 3;
+    const auto go = [&](Member& m, const char* stage, w::Decision decision, w::StoryMode mode, std::uint32_t wid) {
+        w::BarrierOk ok;
+        ok.decision = decision;
+        ok.slot_map = {0, -1, -1, -1};
+        ok.mode = decision == w::Decision::dissolve ? w::Mode::hub : w::Mode::solo;
+        ok.story_mode = mode;
+        ok.story = story::encode_story(story);
+        ok.story_revision = story.revision;
+        ok.wid = wid;
+        m.engine.request_stage(stage);
+        m.link->set_barrier(ok);
+        for (int i = 0; i < 40 && m.engine.barrier_set(); ++i) m.engine.step(pads);
+        check(!m.engine.barrier_set(), std::string("dungeon: the barrier into ") + stage + " applied");
+    };
+    const auto visit = [&](Member& m, const char* stage, std::uint32_t wid) { go(m, stage, w::Decision::new_instance, w::StoryMode::replace, wid); };
+    const auto home = [&](Member& m) { go(m, "stagml11", w::Decision::dissolve, w::StoryMode::replace, 0); };
+    const World beaten{101, {{102, 1}, {119, 1}}}; // the Humid Cave without its boss
+    const World none{0, {}};
+    const World started{205, {{101, 1}, {110, 1}, {280, 1}}}; // on the way through another dungeon
+    {
+        Member m;
+        visit(m, "stag0101", 7);
+        m.set(beaten); // (joined the host there)
+        home(m);
+        check(m.holds(none), "dungeon: the host's cleared cave stays with the host");
+        go(m, "stag0101", w::Decision::new_instance, w::StoryMode::merge, 8);
+        m.set(beaten);
+        go(m, "stagml11", w::Decision::dissolve, w::StoryMode::merge, 0);
+        check(m.holds(beaten), "dungeon: the own cave stays cleared for its host");
+    }
+    {
+        Member m;
+        m.set(started);
+        visit(m, "stag0201", 7);
+        check(m.holds(none), "dungeon: the own dungeon does not come along into the host's world");
+        visit(m, "stag0101", 9); // (another host's, without a stop at home)
+        m.set(beaten);
+        home(m);
+        check(m.holds(started), "dungeon: the own one is there again as it was left");
+        m.set(none);
+        home(m);
+        check(m.holds(none), "dungeon: given back once");
+    }
+    {
+        // The gate disc used in the host's dungeon: the lobby's return mat
+        // leads to that later floor, which clears no flags itself.
+        for (const bool own : {false, true}) {
+            Member m;
+            m.set(own ? World{102, {{130, 1}}} : started);
+            m.sys->gate_stage_name = "GateOff";
+            m.sys->gate_stage_no = -1;
+            visit(m, "stag0102", 7);
+            m.set({102, {{101, 1}, {150, 1}}});
+            m.sys->gate_stage_name = "dng102b3";
+            m.sys->gate_stage_no = 1;
+            home(m);
+            check(m.sys->gate_stage_name == std::optional<std::string>("dng102b3"), "dungeon: the gate disc's floor");
+            check(m.holds(own ? World{102, {{130, 1}}} : World{102, {}}),
+                  own ? "dungeon: the own run of that dungeon" : "dungeon: a new run of that dungeon, not the flags of another one");
+        }
+        Member m;
+        m.sys->gate_stage_name = "dng102b2"; // the own gate disc, before the visit
+        m.set(started);
+        visit(m, "stag0101", 7);
+        m.set(beaten);
+        home(m);
+        check(m.holds(started), "dungeon: an own gate disc from before changes nothing");
+        visit(m, "dng102b2", 7);
+        check(m.holds({102, {}}), "dungeon: a guest who enters a later floor first starts that dungeon");
+    }
+    {
+        // A board quest comes home with its member, and its dungeon with it:
+        // the game over of quests 2 and 6 asks COUNTER 2 whether it ends the quest.
+        Member m;
+        for (const int flag : {377, 385, 409}) m.engine.flags()[flag] = 1;
+        const World quest{902, {{105, 1}}};
+        m.set(quest);
+        visit(m, "stag0401", 7);
+        check(m.holds(quest), "dungeon: the running quest's own comes along");
+        home(m);
+        check(m.holds(quest) && m.engine.session_context_hash() == 5, "dungeon: and home again");
+        for (const int flag : {377, 385, 409}) m.engine.flags()[flag] = 0;
+        visit(m, "stag0101", 7);
+        m.set(beaten);
+        home(m);
+        check(m.holds(quest), "dungeon: a finished quest's is one like any other");
     }
 }
 
@@ -4073,6 +4281,67 @@ void crowned_enemy(const std::filesystem::path& data) {
     engine.set_online(OnlineRules{});
 }
 
+// 3.7, dungeon_of_the_own_world with the game's scripts: a guest meets a host
+// who has beaten the Humid Cave, goes home and walks into the own cave. Its
+// boss is there (dng101b2's mat g08 starts Blossomon unless flag 119 is on).
+void own_cave_after_a_visit(const std::filesystem::path& data) {
+    namespace o = dw4::game::online;
+    namespace w = o::wire;
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    auto* sys = engine.get<GameSystem>();
+    sys->direct_start = true;
+    sys->players[0].joined = true;
+    sys->players[0].digimon = "p_agumon";
+    o::EngineHooks hooks;
+    hooks.engine = [&]() -> Engine& { return engine; };
+    o::GameEngineLink link(hooks, {});
+    link.start_online(0, 0b0001);
+    RoomStory story;
+    story.flags[1] = 1;
+    story.revision = 1;
+    const auto go = [&](const char* stage, w::Decision decision, w::StoryMode mode, std::uint32_t wid) {
+        w::BarrierOk ok;
+        ok.decision = decision;
+        ok.slot_map = {0, -1, -1, -1};
+        ok.mode = decision == w::Decision::dissolve ? w::Mode::hub : w::Mode::solo;
+        ok.story_mode = mode;
+        ok.story = story::encode_story(story);
+        ok.story_revision = story.revision;
+        ok.wid = wid;
+        engine.request_stage(stage);
+        link.set_barrier(ok);
+        for (int i = 0; i < 40 && engine.barrier_set(); ++i) host_step(engine, {}, nullptr);
+        for (int i = 0; i < 1800 && !(engine.stage_active() && engine.joinable()) && !(engine.stage_active() && Engine::hub_stage(stage)); ++i)
+            host_step(engine, {}, nullptr);
+        for (int i = 0; i < 300; ++i) host_step(engine, {}, nullptr);
+        check(!engine.barrier_set() && engine.stage_active() && engine.stage_name() == stage, std::string("own cave: in ") + stage);
+    };
+    go("stag0101", w::Decision::new_instance, w::StoryMode::replace, 7);
+    engine.counters()[2] = 101; // the host's engine, which a JOIN takes over
+    engine.flags()[119] = 1;
+    go("stagml11", w::Decision::dissolve, w::StoryMode::replace, 0);
+    go("dng101b1", w::Decision::new_instance, w::StoryMode::merge, 8);
+    check(engine.counters()[2] == 101, "own cave: the first floor names the cave");
+    go("dng101b2", w::Decision::new_instance, w::StoryMode::merge, 8);
+    std::optional<Vec3f> mat;
+    for (const auto& box : engine.get<MatCtrlManager>()->mat_boxes())
+        if (box.name == "matg08") mat = Vec3f{(box.min.x + box.max.x) / 2, 10, (box.min.z + box.max.z) / 2};
+    check(mat.has_value(), "own cave: the boss's mat");
+    std::ostringstream at;
+    at << "V<" << mat->x << ',' << mat->y << ',' << mat->z << ">/V<0,90,0>";
+    place_member(engine, 0, at.str().c_str());
+    const auto boss = [&] {
+        const auto* ram = engine.get<ModelCtrlManager>()->find("e_blosso", 0);
+        return ram && ram->generated;
+    };
+    int waited = 0;
+    for (; waited < 1200 && !boss(); ++waited) host_step(engine, {}, nullptr);
+    check(boss(), "own cave: its boss waits for the member (flag 119 is " + std::to_string(int(engine.flags()[119])) + ")");
+    std::cout << "  own cave after a visit: Blossomon after " << waited << " frames on its mat\n";
+    engine.set_online(OnlineRules{});
+}
+
 // The relay keeps stepping through the original pause. A JOIN first
 // requested under START waits, the next START belongs to just one player,
 // and after a LEAVE solo pause works again even if the owner disconnects.
@@ -4389,6 +4658,9 @@ void data_scenarios(const std::filesystem::path& data) {
         solo_status(data);
         defeat_in_status(data);
         return;
+    } else if (only && std::string_view(only) == "cave") {
+        own_cave_after_a_visit(data);
+        return;
     } else if (only && std::string_view(only) == "rows") {
         own_weapon_rows(data);
         return;
@@ -4399,6 +4671,7 @@ void data_scenarios(const std::filesystem::path& data) {
     defeat_in_status(data);
     own_weapon_rows(data);
     home_with_data(data);
+    own_cave_after_a_visit(data);
     cross_stage_restore(data);
     travel_joins(data);
     // 0. The floor map and its cursors (fix-dungeon-minimap), offline and in a
@@ -4968,11 +5241,13 @@ int main(int argc, char** argv) {
         rules_input_masking();
         rules_pad_redirect();
         rules_context_hash();
+        rules_field_personal();
         rules_guards();
         rules_replay_and_split_without_players();
         barrier_without_data();
         dissolve_through_the_link();
         return_mat_of_a_guest();
+        dungeon_of_the_own_world();
         story_at_the_barrier();
         world_paths_without_data();
         restore_with_rules();

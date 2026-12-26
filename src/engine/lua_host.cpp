@@ -460,6 +460,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto& value = flags()[flag];
         const int before = value;
         value = to_int(arg(1)) ? 1 : 0;
+        online_personal_flag_set(flag, value);
         port_flag_changed(*this, flag, before, value); // observe-only (port_events.hpp)
         return {};
     }

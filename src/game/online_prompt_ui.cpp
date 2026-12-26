@@ -33,7 +33,7 @@ const char* state_word(w::RowState s) {
     case w::RowState::host_away: return "Host reconnecting";
     case w::RowState::full: return "Full";
     case w::RowState::arriving: return "Arriving now";
-    case w::RowState::other_quest: return "Other quest"; // (unused before a quest's name is on the wire: 19.5.6 "Quest: <name>")
+    case w::RowState::other_quest: return "Plays apart (quest)"; // (a friend's; the story label names the quest, 19.8.8)
     case w::RowState::story_not_here: return "Story not here yet";
     case w::RowState::too_long: return "Too long to catch up";
     }

@@ -1407,9 +1407,14 @@ void Session::take_decision(const w::BarrierOk& ok) {
         const bool named = !names.empty();
         const bool many = ok.names.size() > 1;
         switch (ok.notice) {
-        case w::Notice::other_context:
-            notice((named ? names + (many ? " are" : " is") : std::string("The group is")) + " on another quest; you play this stage on your own.");
+        case w::Notice::other_context: {
+            // (3.7: without a quest of the own it is theirs that keeps them apart, and says so; on a quest theirs may be another one,
+            // none, or the same at another step.)
+            const std::string who = named ? names + (many ? " are" : " is") : std::string("the group is");
+            if (engine_.session_context_hash() == 0) notice((named ? who : "The group is") + " on a quest; you play this stage on your own.");
+            else notice("You are on a quest, and " + who + " not at the same point of it; you play this stage on your own.");
             break;
+        }
         case w::Notice::full: notice((named ? names + "'s group" : std::string("The group")) + " is full; you play this stage on your own."); break;
         case w::Notice::too_long:
             notice((named ? names + (many ? " have" : " has") : std::string("The group has")) +
@@ -2596,7 +2601,7 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
             // stage group there when nobody of the instance is left: "Kim
             // went on to B2." while the offer is still open deeper, else
             // "Kim left B1 before you arrived."; a decision with its own
-            // notice, another quest there, says only that).
+            // notice, a quest there, says only that).
             if (ok.decision == w::Decision::new_instance && ok.wid != 0 && ok.notice == w::Notice::none) {
                 const auto floor = [&](const std::string& stage) { return config_.floor_name ? config_.floor_name(stage) : stage_title(stage); };
                 const std::string name = go_first_name(find_go_offer(go_offer_));

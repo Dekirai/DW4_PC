@@ -111,17 +111,42 @@ std::uint64_t Engine::mxcsr_repairs() { return detail::g_mxcsr_repairs.load(std:
 const SessionValueTables& session_value_tables() {
     static const SessionValueTables tables = [] {
         SessionValueTables t;
-        t.context_flags = {63, 64, 71, 72, 376, 377, 378, 379, 380, 381, 384, 385, 386, 387, 388, 389, 409, 424, 508, 571};
-        t.context_counters = {2};
-        t.context_folders = {11};
-        t.personal_flags = {24,  25,  26,  27,  28,  29,  30,  31,  32,  33,  34,  85,  328, 336, 352, 364,
-                            374, 375, 415, 416, 417, 418, 419, 420, 475, 477, 478, 480, 572, 573, 574, 575,
+        t.context_flags = {376, 377, 378, 379, 380, 381, 384, 385, 386, 387, 388, 389};
+        t.personal_flags = {24,  25,  26,  27,  28,  29,  30,  31,  32,  33,  34,  63,  64,  85,  328, 336, 352, 364,
+                            374, 375, 415, 416, 417, 418, 419, 420, 475, 477, 478, 480, 508, 572, 573, 574, 575,
                             594, 611, 908, 909, 910, 912, 913, 914, 915, 916, 917, 918, 919, 920, 921, 922,
                             923, 924, 925, 926, 927, 928, 929, 930, 931, 932, 933, 934, 935, 936, 937};
         return t;
     }();
     return tables;
 }
+
+namespace {
+// The board quests' flags and, eight on, their own steps (3.7).
+constexpr std::int32_t kQuestFlag = 376;
+constexpr std::int32_t kQuestStep = 384;
+constexpr int kQuests = 6;
+// Personal values a joinable stage reads and writes too: the two errands of
+// the lobby's Digi-Elves (stag0202, stag0302) and the first game over's
+// explanation.
+constexpr std::array<std::int32_t, 3> kFieldPersonal{63, 64, 508};
+// The dungeon a world was in last (3.7): COUNTER 2 names it ("dng101b2": 101,
+// quest 1's: 901), the flags 100-299 are its doors, chests and bosses.
+constexpr std::int32_t kDungeonCounter = 2;
+constexpr std::int32_t kDungeonFlags = 100, kDungeonFlagsEnd = 300;
+constexpr std::int32_t kQuestDungeons = 900;
+
+// The number of a story dungeon's stage; 0 for every other stage.
+std::int32_t dungeon_number(std::string_view stage) {
+    if (stage.size() < 6 || !stage.starts_with("dng")) return 0;
+    std::int32_t number = 0;
+    for (const char c : stage.substr(3, 3)) {
+        if (c < '0' || c > '9') return 0;
+        number = number * 10 + (c - '0');
+    }
+    return number;
+}
+} // namespace
 
 const std::vector<std::string_view>& online_forbidden_env() {
     static const std::vector<std::string_view> names = {
@@ -497,27 +522,17 @@ int Engine::pad_reader_slot(int index, int trigger) const {
 }
 
 std::uint64_t Engine::session_context_hash() const {
-    const auto& tables = session_value_tables();
-    Fnv h;
-    for (const auto flag : tables.context_flags) {
+    // Only what a board quest changes in a stage keeps members
+    // apart. The dungeon last visited (COUNTER 2), a lobby errand or a first
+    // game over still to come do not, and neither does anything a finished
+    // quest left behind.
+    const auto on = [&](std::int32_t flag) {
         const auto found = flags_.find(flag);
-        h.value(flag);
-        h.value(std::uint8_t(found != flags_.end() ? found->second : 0));
-    }
-    for (const auto counter : tables.context_counters) {
-        const auto found = counters_.find(counter);
-        h.value(counter);
-        h.value(std::int32_t(found != counters_.end() ? found->second : 0));
-    }
-    const auto* sys = get<GameSystem>();
-    for (const auto entry : tables.context_folders) {
-        std::uint8_t value = 0;
-        if (sys)
-            if (const auto found = sys->flag_folder.find(entry); found != sys->flag_folder.end()) value = found->second;
-        h.value(entry);
-        h.value(value);
-    }
-    return h.h;
+        return found != flags_.end() && found->second != 0;
+    };
+    for (int quest = 0; quest < kQuests; ++quest)
+        if (on(kQuestFlag + quest)) return std::uint64_t(2 * (quest + 1) + (on(kQuestStep + quest) ? 1 : 0));
+    return 0;
 }
 
 PersonalSession Engine::personal_session(int slot) const {
@@ -541,6 +556,76 @@ void Engine::online_gate_stage_set() {
             personal_[std::size_t(s)]->gate_stage_name = sys->gate_stage_name;
             personal_[std::size_t(s)]->gate_stage_no = sys->gate_stage_no;
         }
+}
+
+void Engine::online_personal_flag_set(std::int32_t flag, std::uint8_t value) {
+    if (!online_.enabled || std::find(kFieldPersonal.begin(), kFieldPersonal.end(), flag) == kFieldPersonal.end()) return;
+    for (int s = 0; s < 4; ++s)
+        if ((online_.present & bit(s)) && personal_[std::size_t(s)]) personal_[std::size_t(s)]->flags[flag] = value;
+}
+
+void Engine::take_personal(const PersonalSession& own) {
+    if (auto* sys = get<GameSystem>()) {
+        sys->gate_stage_name = own.gate_stage_name;
+        sys->gate_stage_no = own.gate_stage_no;
+    }
+    for (const auto flag : session_value_tables().personal_flags) {
+        if (const auto found = own.flags.find(flag); found != own.flags.end()) flags_[flag] = found->second;
+        else flags_.erase(flag);
+    }
+}
+
+DungeonState Engine::dungeon_state() const {
+    DungeonState state;
+    if (const auto found = counters_.find(kDungeonCounter); found != counters_.end()) state.number = found->second;
+    state.flags.insert(flags_.lower_bound(kDungeonFlags), flags_.lower_bound(kDungeonFlagsEnd));
+    if (const auto* sys = get<GameSystem>()) {
+        state.gate_stage_name = sys->gate_stage_name;
+        state.gate_stage_no = sys->gate_stage_no;
+    }
+    return state;
+}
+
+void Engine::take_dungeon(std::int32_t number, const std::map<std::int32_t, std::uint8_t>& flags) {
+    flags_.erase(flags_.lower_bound(kDungeonFlags), flags_.lower_bound(kDungeonFlagsEnd));
+    flags_.insert(flags.begin(), flags.end());
+    if (number || counters_.count(kDungeonCounter)) counters_[kDungeonCounter] = number;
+}
+
+void Engine::take_own_dungeon(const DungeonState& own) {
+    // A gate disc used out there leads to a later floor, which clears nothing
+    // itself: that dungeon starts anew when the own last one is another.
+    const auto* sys = get<GameSystem>();
+    const bool gate_kept = !sys || (sys->gate_stage_name == own.gate_stage_name && sys->gate_stage_no == own.gate_stage_no);
+    const auto gate = gate_kept || !sys->gate_stage_name ? 0 : dungeon_number(*sys->gate_stage_name);
+    if (gate && gate != own.number) take_dungeon(gate, {});
+    else take_dungeon(own.number, own.flags);
+}
+
+bool Engine::on_quest_dungeon() const {
+    const auto quest = std::int32_t(session_context_hash() / 2);
+    const auto found = counters_.find(kDungeonCounter);
+    return quest && found != counters_.end() && found->second == kQuestDungeons + quest;
+}
+
+void Engine::settle_personal() {
+    if (std::popcount(unsigned(online_.present)) < 2) {
+        // (One member goes on alone: the engine-wide values may still be
+        // those of the group it joined.)
+        for (int s = 0; s < 4; ++s)
+            if ((online_.present & bit(s)) && personal_[std::size_t(s)]) take_personal(PersonalSession(*personal_[std::size_t(s)]));
+        personal_ = {};
+        return;
+    }
+    // (Members who enter a stage together: an errand one of them took is on
+    // for all, so it is not lost by playing it with friends.)
+    for (const auto flag : kFieldPersonal) {
+        std::uint8_t any = 0;
+        for (const auto& personal : personal_)
+            if (personal)
+                if (const auto found = personal->flags.find(flag); found != personal->flags.end()) any |= found->second;
+        if (any || flags_.count(flag)) flags_[flag] = any;
+    }
 }
 
 void Engine::online_forget_gate_stage(int slot) {
@@ -928,13 +1013,9 @@ void Engine::apply_barrier() {
             sys->bit_chips[std::size_t(own)] = {};
         }
         sys->players[0].joined = true;
-        // The member's own personal values come back (3.7).
-        sys->gate_stage_name = personal.gate_stage_name;
-        sys->gate_stage_no = personal.gate_stage_no;
-        for (const auto flag : session_value_tables().personal_flags) {
-            if (const auto found = personal.flags.find(flag); found != personal.flags.end()) flags_[flag] = found->second;
-            else flags_.erase(flag);
-        }
+        take_personal(personal); // the member's own come back (3.7)
+        // (A board quest comes home with the member, and its dungeon with it.)
+        if (b.own_dungeon && !on_quest_dungeon()) take_own_dungeon(*b.own_dungeon);
         personal_ = {};
         split_identity_ = 0;
         rules.present = 1;
@@ -985,6 +1066,9 @@ void Engine::apply_barrier() {
         rules.present = 0;
         for (int s = 0; s < 4; ++s)
             if (sys->players[std::size_t(s)].joined) rules.present |= bit(s);
+        // A guest enters the host's world: the dungeon of its own does not come
+        // along, no more than its story does (3.7).
+        if (b.story_mode == StoryMode::replace && !on_quest_dungeon()) take_dungeon(dungeon_number(pending_stage_), {});
         break;
     }
     case Decision::join:
@@ -1007,7 +1091,7 @@ void Engine::apply_barrier() {
     // (The stage's boxes were cleared with the module reset: every member's
     // box camera starts with SETBOXCAMERA's first run.)
     membership_changed(OnlineRules{});
-    if (std::popcount(unsigned(online_.present)) < 2) personal_ = {};
+    settle_personal();
 }
 
 void Engine::apply_room_story(const RoomStory& story) {
@@ -1148,6 +1232,8 @@ std::uint64_t Engine::net_fingerprint() {
     }
     h.value(net_fingerprint_cameras(*this));
     h.value(session_context_hash());
+    if (const auto* sys = get<GameSystem>())
+        if (const auto item = sys->flag_folder.find(11); item != sys->flag_folder.end()) h.value(item->second); // (the quest's item)
     // The members' own windows and scenes (5.3): their programs, pad and
     // layer switches, the copies made and the scoped demo works.
     if (const auto* windows = get<SubWindowManager>()) h.value(windows->own_windows_hash());

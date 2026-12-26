@@ -211,7 +211,8 @@ inline bool apply(StoryValues& values, const RoomStory& room, const StoryKeys& d
 // NEW: the host's). The phase flags, every persistent flag (503 included),
 // every difficulty's copies of the phase, the working set and the keys,
 // keys 0-10 and the additive counters take the story's values; everything
-// else (the session context, the personal values, temporary flags) stays.
+// else (the session context, the personal values, temporary flags) stays;
+// the dungeon goes with the story (DungeonState), apart from this.
 // Only keys whose value changes are touched (an absent key reads 0).
 void replace(std::map<std::int32_t, std::uint8_t>& flags, std::map<std::int32_t, std::uint8_t>& folder,
              std::map<std::int32_t, std::int32_t>& counters, const RoomStory& story);

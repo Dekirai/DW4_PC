@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <sstream>
+#include <utility>
 
 namespace dw4::game::online {
 
@@ -503,7 +504,11 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     if (ok.decision == wire::Decision::dissolve) {
         apply_room_modes(settings_, engine);
         apply_room_cheats(settings_, engine.cheats());
+        result.own_dungeon = std::exchange(own_dungeon_, std::nullopt);
     } else if (ok.story_mode == wire::StoryMode::replace && ok.wid != 0) {
+        // (The own dungeon as the own settings: 3.7. From one host straight to
+        // the next one the engine holds the first host's.)
+        if (!own_dungeon_) own_dungeon_ = engine.dungeon_state();
         const auto host = from_wire(ok.settings);
         apply_room_modes(host, engine);
         apply_room_cheats(host, engine.cheats());
@@ -665,6 +670,7 @@ bool GameEngineLink::after_live_step() {
     // (The character select wrote DIFFICULTY before GAMESTART, 0x803687D4;
     // gameStart.lua runs a few steps later, once the card worker is gone.)
     engine.apply_room_story(*room_story_);
+    own_dungeon_.reset();
     // Round I1a (19.8.7): the original difficulty dialog's choice stays and
     // is the own difficulty from here; the camera and light mode are the own
     // Online > Settings.
