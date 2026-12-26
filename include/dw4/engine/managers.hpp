@@ -1782,8 +1782,8 @@ public:
     // leaves it there whatever stands round it (802FCC44 passes the model's
     // translation to GENERATE unchecked), also in the niches round the pots of
     // zone 2's dungeons, whose barrier lets the enemies in and no player. The
-    // port takes a drop behind such a wall to its near side, seen from the
-    // nearest living player.
+    // port takes a drop out of such a niche, to the side of the nearest living
+    // player. Every other one stays where the enemy fell.
     static Vec3f drop_place(Engine& engine, const Vec3f& position);
 private:
     // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <optional>
 
 namespace dw4::engine {
 namespace {
@@ -470,15 +471,28 @@ Vec3f GeneraterManager::drop_place(Engine& engine, const Vec3f& position) {
     const auto& world = hitland->world();
     // At the height of the drop, a little over its floor: the walls reach
     // from the floor up, and the player may stand higher or lower.
-    const float height = position.y + 3.0f;
-    const auto wall = world.last_players_wall(HitSegment::between({stands.x, height, stands.z}, {position.x, height, position.z}));
-    if (!wall) return position;
-    // A step in front of it. An item is picked up from less than 8 units
-    // (0x803AB6EC), so it need not lie closer than a player gets.
-    const float step = shape.width + 1.5f;
-    const Vec3f before{wall->position.x + wall->normal.x * step, position.y, wall->position.z + wall->normal.z * step};
-    const auto floor = world.check_land(before, shape.width, shape.up, shape.down);
-    if (floor.found && floor.in_range && std::abs(floor.position.y - position.y) <= 10.0f) return {before.x, floor.position.y, before.z};
+    const Vec3f drop{position.x, position.y + 3.0f, position.z};
+    if (!world.stops_player(HitSegment::between({stands.x, drop.y, stands.z}, drop))) return position; // (one walks straight to it)
+    // Before the barrier on the player's side. The way from the player does not
+    // tell whether the drop is in a niche. The niches lie in corners of their
+    // rooms: it crosses one and comes out again, or meets only the walls of the
+    // room. (The other barriers, the "safewall"s on ledges, open as soon as all
+    // players stand before them: what falls below stays there.)
+    std::optional<Vec3f> place;
+    float nearest = 0.0f;
+    for (const auto& wall : world.barriers_before(drop)) {
+        // An item is picked up from less than 8 units (0x803AB6EC), so it need
+        // not lie closer to the barrier than a player gets.
+        const float step = shape.width + 1.5f;
+        const Vec3f before{wall.position.x + wall.normal.x * step, position.y, wall.position.z + wall.normal.z * step};
+        const float x = before.x - stands.x, z = before.z - stands.z, away = x * x + z * z;
+        if (place && away >= nearest) continue;
+        place = before;
+        nearest = away;
+    }
+    if (!place) return position;
+    const auto floor = world.check_land(*place, shape.width, shape.up, shape.down);
+    if (floor.found && floor.in_range && std::abs(floor.position.y - position.y) <= 10.0f) return {place->x, floor.position.y, place->z};
     return stands; // (no floor there: to the player)
 }
 

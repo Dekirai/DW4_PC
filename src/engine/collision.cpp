@@ -427,16 +427,35 @@ HitSegment HitSegment::between(const Vec3f& start, const Vec3f& end) {
     return s;
 }
 
-std::optional<HitCandidate> CollisionWorld::last_players_wall(const HitSegment& segment) const {
-    std::optional<HitCandidate> last;
+std::vector<HitCandidate> CollisionWorld::barriers_before(const Vec3f& position) const {
+    const auto crossed = [&](const HitSegment& segment, std::uint32_t kinds) {
+        Vec3f hit;
+        return std::any_of(triangles_.begin(), triangles_.end(), [&](const CollisionTriangle& t) {
+            return (t.kind & kinds) && group_enabled(t.group) && triangle_hit(segment, t, hit) >= 0.0f;
+        });
+    };
+    std::vector<HitCandidate> found;
     for (const auto& t : triangles_) {
-        if ((t.kind & 0x1FFu) != 4u || !group_enabled(t.group)) continue;
-        Vec3f position;
-        const float distance = triangle_hit(segment, t, position);
-        if (distance < 0.0f || (last && distance <= last->distance)) continue;
-        last = HitCandidate{position, t.normal, distance, t.info, t.child};
+        if ((t.kind & 0x1FFu) != 4u || !group_enabled(t.group) || std::fabs(t.normal.y) > 0.1f) continue;
+        const float way = t.normal.x * (t.a.x - position.x) + t.normal.z * (t.a.z - position.z);
+        if (!(way > 0.0f)) continue;
+        // (Its box and not the triangle: a barrier is two of them, and the
+        // point may lie on the edge between.)
+        const Vec3f before{position.x + t.normal.x * way, position.y, position.z + t.normal.z * way};
+        const auto within = [](float v, float a, float b, float c) { return v >= std::min({a, b, c}) - 0.01f && v <= std::max({a, b, c}) + 0.01f; };
+        if (!within(before.x, t.a.x, t.b.x, t.c.x) || !within(before.y, t.a.y, t.b.y, t.c.y) || !within(before.z, t.a.z, t.b.z, t.c.z)) continue;
+        // Nothing between, whichever way it faces: behind the wall of a room
+        // the barrier of the next one is no concern of the place.
+        if (crossed(HitSegment::between(position, before), 6u) || crossed(HitSegment::between(before, position), 2u)) continue;
+        found.push_back({before, t.normal, way, t.info, t.child});
     }
-    return last;
+    return found;
+}
+
+bool CollisionWorld::stops_player(const HitSegment& segment) const {
+    Vec3f hit;
+    return std::any_of(triangles_.begin(), triangles_.end(),
+                       [&](const CollisionTriangle& t) { return (t.kind & 6u) && group_enabled(t.group) && triangle_hit(segment, t, hit) >= 0.0f; });
 }
 
 void CollisionWorld::query(std::span<const HitSegment> segments, const Vec3f& minimum, const Vec3f& maximum,
