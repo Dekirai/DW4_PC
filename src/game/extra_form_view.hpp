@@ -21,7 +21,7 @@ public:
     bool load(std::span<const std::uint8_t> data);
     bool loaded() const { return !parts_.empty(); }
     void replace(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow);
-    // A build without the model plays the form as it is, only with its
+    // A game without the model plays the form as it is, only with its
     // actor's figure. The line that says so, once, when the first player here
     // is that form; empty otherwise.
     std::string missing_model(const engine::Engine& engine);

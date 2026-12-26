@@ -198,9 +198,13 @@ bool windows_x64(std::string_view file) {
            nt.OptionalHeader.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
 }
 
-Files unpack(const Asset& asset, const std::string& body) {
+void verify(const Asset& asset, const std::string& body) {
     require(body.size() == asset.bytes && body.size() <= kMaxZip && sha256(body) == asset.digest,
             "Update verification failed. Please try again later.");
+}
+
+Files unpack(const Asset& asset, const std::string& body) {
+    verify(asset, body);
     const std::string_view zip = body;
     auto word = [&](std::size_t at) -> std::uint32_t {
         require(at + 2 <= zip.size(), kInvalidZip);
@@ -356,6 +360,29 @@ void install(const fs::path& root, const std::string& release, const std::array<
     }
 }
 
+// The zip never holds the extra form's model: it is built from the public
+// code alone, and the updaters up to 0.3.2 refuse a zip with one more file.
+// So whoever has it not yet, after such an update or a first install, gets it
+// from the running program's own release. The code names its size and hash.
+Asset figure_asset(const std::string& release, const game::FormFile& file) {
+    version(release);
+    const auto tag = "v" + release;
+    return {tag, "/Dekirai/DW4_PC/releases/download/" + tag + "/" + file.name, std::string(file.sha256), file.bytes};
+}
+
+// For the next starts. In a folder without write access this run still plays
+// with the bytes it has.
+bool save_figure(const fs::path& root, const game::FormFile& file, const std::string& body) {
+    const auto target = root / file.name, pending = root / (std::string(file.name) + ".tmp");
+    HANDLE f = CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD written{};
+    const bool ok = WriteFile(f, body.data(), DWORD(body.size()), &written, nullptr) && written == body.size() && FlushFileBuffers(f);
+    if (CloseHandle(f) && ok && MoveFileExW(pending.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    DeleteFileW(pending.c_str());
+    return false;
+}
+
 fs::path game_folder() {
     std::wstring name(32768, L'\0');
     const auto n = GetModuleFileNameW(nullptr, name.data(), DWORD(name.size()));
@@ -388,7 +415,15 @@ bool WindowsUpdater::ready() const {
     return !checking_.load() && !files_.empty();
 }
 
-void WindowsUpdater::start(std::string release) {
+std::vector<std::uint8_t> WindowsUpdater::take_figure() {
+    if (!figure_ready_.load()) return {};
+    auto bytes = std::move(figure_);
+    figure_.clear();
+    figure_ready_.store(false);
+    return bytes;
+}
+
+void WindowsUpdater::start(std::string release, const game::FormFile* figure) {
     if (checking_.load() || !files_.empty()) return;
     try {
         root_ = game_folder();
@@ -397,7 +432,20 @@ void WindowsUpdater::start(std::string release) {
         release_ = std::move(release);
         checking_.store(true);
         report("Checking GitHub for updates...");
-        worker_ = std::jthread([this](std::stop_token stop) {
+        if (figure_ready_.load()) figure = nullptr; // (here already, not taken yet)
+        worker_ = std::jthread([this, figure](std::stop_token stop) {
+            // On its own: without it the game plays on, and the next check asks again.
+            if (figure) try {
+                const auto asset = figure_asset(release_, *figure);
+                const auto body = fetch(stop, &asset);
+                verify(asset, body);
+                const bool saved = save_figure(root_, *figure, body);
+                std::fprintf(stderr, "%s downloaded%s\n", figure->name, saved ? "" : " (it could not be saved in the game folder)");
+                figure_.assign(body.begin(), body.end());
+                figure_ready_.store(true);
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "%s: %s\n", figure->name, error.what());
+            }
             try {
                 const auto asset = select_asset(fetch(stop), release_);
                 if (asset) {

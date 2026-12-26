@@ -115,6 +115,13 @@ if (dw4Commit) {
     releaseArguments << "-DDW4_PC_COMMIT=${dw4Commit}".toString()
 }
 
+// -Pdw4.embedForm=false leaves a local model of the extra form out
+// (DW4_EMBED_KUZUHAMON, cmake/kuzuhamon.cmake): the APK GitHub builds, to
+// which scripts/release.ps1 adds the model as an asset before it signs.
+if (((project.findProperty('dw4.embedForm') ?: 'true') as String) == 'false') {
+    releaseArguments << '-DDW4_EMBED_KUZUHAMON=OFF'
+}
+
 // The native build's parallel jobs, capped with -Pdw4.nativeJobs=N (CMake
 // job pools for compiling and linking); unset: Ninja's default.
 def nativeJobs = (project.findProperty('dw4.nativeJobs') ?: '0') as int

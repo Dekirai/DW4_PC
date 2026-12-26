@@ -273,6 +273,34 @@ void two_copies(const Files& files) {
     check(read(game.root / kGame) == mock_exe() && !fs::exists(path), "a lock file left behind does not block");
 }
 
+// The extra form's model comes on its own, from the running program's release.
+void figure(const Files& files) {
+    const dw4::game::FormFile file{"figure.dw4form", 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    const auto asset = figure_asset("0.4.0", file);
+    check(asset.tag == "v0.4.0" && asset.path == "/Dekirai/DW4_PC/releases/download/v0.4.0/figure.dw4form" && asset.bytes == 3,
+          "the running release's own file");
+    rejected([&] { figure_asset("0.4.0/../v9.9.9", file); }, "no foreign release");
+    verify(asset, "abc");
+    for (const auto* body : {"abd", "ab", "abcd", ""}) rejected([&] { verify(asset, body); }, "only the file the code names");
+
+    // An update by an older game, whose package has no such file, then this game's download.
+    const Installation game;
+    game.update(files);
+    check(!fs::exists(game.root / file.name), "no package carries the model");
+    check(save_figure(game.root, file, "abc") && read(game.root / file.name) == "abc", "the model is in place");
+    write(game.root / file.name, "damaged");
+    check(save_figure(game.root, file, "abc") && read(game.root / file.name) == "abc" &&
+          !fs::exists(game.root / "figure.dw4form.tmp"), "a wrong file is replaced");
+    const auto before = tree(game.root);
+    HANDLE held = CreateFileW((game.root / file.name).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    check(held != INVALID_HANDLE_VALUE && !save_figure(game.root, file, "xyz"), "a file in use stays");
+    CloseHandle(held);
+    check(tree(game.root) == before && !save_figure(game.root / "missing", file, "abc"), "a failed write leaves nothing behind");
+    // The next update leaves it alone: it is no file of the package.
+    install(game.root, "0.4.0", image_id(game.root), files);
+    check(read(game.root / file.name) == "abc", "the model stays through later updates");
+}
+
 } // namespace
 
 int main() {
@@ -282,11 +310,12 @@ int main() {
         apply(files);
         leftovers(files);
         two_copies(files);
+        figure(files);
         WindowsUpdater updater;
         updater.start("0.2.9");
         check(updater.status().find("DW4_PC.exe") != std::string::npos, "non-installed tools stay offline");
         updater.finish(false);
-        check(!updater.ready(), "no update pending after cancellation");
+        check(!updater.ready() && updater.take_figure().empty(), "no update pending after cancellation");
         std::cout << checks << " Windows update checks passed\n";
         return 0;
     } catch (const std::exception& e) {

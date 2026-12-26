@@ -18,7 +18,8 @@ PDB path; DW4_PC.exe is a Windows (GUI) program and needs no C++ runtime DLL.
 project version, is not changed. Player packages need the server's certificate pins (DW4_ONLINE_REQUIRE_PINS=ON):
 -CMakeArgs "-DDW4_ONLINE_PINS=<in use>,<spare>", else -PinsFile, else local/online_pins.txt. Every run passes both pin
 variables (CMake cache variables: a value of an earlier run in the same -BuildDirectory never stays), and a content rule
-checks that DW4_PC.exe holds exactly the pins of that source. -NoPins makes a test package without any pins (not even
+checks that DW4_PC.exe holds exactly the pins of that source. -VcToolset picks an installed MSVC toolset (for example
+14.44; default: Visual Studio's own newest). -NoPins makes a test package without any pins (not even
 local/online_pins.txt's), whose game plays offline and over LAN only. The summary names the pins and their source.
 
 .EXAMPLE
@@ -31,6 +32,7 @@ param(
     [string]$PinsFile = '',
     [switch]$NoPins,
     [string[]]$CMakeArgs = @(),
+    [ValidatePattern('^(\d+\.\d+)?$')][string]$VcToolset = '',
     [ValidateRange(1, 64)][int]$Jobs = 4,
     [switch]$AllowDirty,
     [switch]$Force
@@ -87,7 +89,8 @@ $vsRoot = & $vswherePath -latest -prerelease -products '*' -requires Microsoft.V
 if (-not $vsRoot) { throw 'Visual Studio C++ tools were not found.' }
 New-Item -ItemType Directory -Force $buildDirectory | Out-Null
 $environmentScript = Join-Path $buildDirectory 'compiler-env.cmd'
-@('@echo off', "call `"$(Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat')`" >nul 2>nul", 'if errorlevel 1 exit /b %errorlevel%', 'set') |
+$toolset = if ($VcToolset) { " -vcvars_ver=$VcToolset" } else { '' }
+@('@echo off', "call `"$(Join-Path $vsRoot 'VC\Auxiliary\Build\vcvars64.bat')`"$toolset >nul 2>nul", 'if errorlevel 1 exit /b %errorlevel%', 'set') |
     Set-Content -LiteralPath $environmentScript -Encoding ascii
 $compilerEnvironment = & $env:ComSpec /d /c $environmentScript
 if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the Visual Studio compiler environment.' }
@@ -98,6 +101,8 @@ foreach ($line in $compilerEnvironment) {
 }
 $cmakeExe = Join-Path $vsRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 if (-not (Test-Path -LiteralPath $cmakeExe)) { $cmakeExe = (Get-Command cmake -ErrorAction Stop).Source }
+if ($VcToolset -and [string]$env:VCToolsVersion -notlike "$VcToolset.*") { throw "MSVC toolset $VcToolset is not installed (Visual Studio took '$env:VCToolsVersion')." }
+Write-Host "MSVC toolset $env:VCToolsVersion"
 
 # Configure and build the release game (and dw4_catalog). Both pin variables are passed on every run (the review of 0.2.1:
 # they are CMake cache variables, so a test server's pin from an earlier run's -CMakeArgs or another -PinsFile stayed in a

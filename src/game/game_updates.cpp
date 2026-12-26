@@ -36,7 +36,7 @@ void GameUpdates::enable(bool enabled) {
 void GameUpdates::check() {
     if (!enabled_) return;
 #ifdef _WIN32
-    windows_.start(DW4_RELEASE_VERSION);
+    windows_.start(DW4_RELEASE_VERSION, wants_figure ? &kKuzuhamonFile : nullptr);
 #elif defined(__ANDROID__)
     UpdateActivity a;
     if (const auto method = a.method("startGameUpdate", "(Ljava/lang/String;)V")) {
@@ -66,6 +66,14 @@ std::string GameUpdates::status() const {
     }
 #endif
     return "Updates are unavailable on this build.";
+}
+
+std::vector<std::uint8_t> GameUpdates::take_figure() {
+#ifdef _WIN32
+    return windows_.take_figure();
+#else
+    return {};
+#endif
 }
 
 bool GameUpdates::ready() const {

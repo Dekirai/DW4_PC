@@ -91,6 +91,8 @@ public:
 
     explicit GhostFigures(ExtraFormView::GhostPlayback extra = {});
     ~GhostFigures();
+    // The extra form's model came in later: the figures made from now on have it.
+    void set_extra(ExtraFormView::GhostPlayback extra) { extra_ = std::move(extra); }
     GhostFigures(const GhostFigures&) = delete;
     GhostFigures& operator=(const GhostFigures&) = delete;
 

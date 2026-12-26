@@ -1371,6 +1371,11 @@ void settings_updates_section(HostView& view) {
     if (ImGui::Button("Check now")) view.updates.check();
     ImGui::EndDisabled();
     if (!view.test_run) ImGui::TextWrapped("%s", view.updates.status().c_str());
+#ifdef _WIN32
+    if (view.extra_forms && !view.extra_forms->loaded())
+        ImGui::TextWrapped("%s, the model of Kuzuhamon Maid Mode, is not here: she looks like Agumon. The check for updates "
+                           "downloads it, or put the file from the release page beside DW4_PC.exe.", kKuzuhamonFile.name);
+#endif
 }
 
 // The comfort update's switches of one section (the table in comfort_options.hpp).
