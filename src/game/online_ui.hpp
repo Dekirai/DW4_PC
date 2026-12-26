@@ -26,8 +26,9 @@ struct ImFont;
 
 namespace dw4::game {
 
-// Under the randomizer of the online settings (online::online_settings).
-inline constexpr const char* kLootShuffleNote = "Item drops are not shuffled online for now.";
+// In place of the online settings' randomizer (online::online_settings).
+inline constexpr const char* kOnlineRandomizerNote =
+    "There is no randomizer online for now. It comes back in a later version, as a choice when you make a new Digimon.";
 
 // The running world session as this machine's session sees it (the relay's
 // INSTANCE_INFO and the own stage group), filled by the host every frame.
@@ -186,8 +187,6 @@ struct OnlineUiState {
     // Online > Settings (round I1a): the online preferences' form, filled
     // from the server's when the screen opens.
     int set_visibility = 0, set_camera = 0, set_light = 1;
-    int rand_seed = 0, rand_enemies = 0, rand_zones = 0;
-    bool rand_drops = false; // (kept as the account has it; online_settings leaves it out of every game)
     bool settings_filled = false;
     bool leave_asked = false;            // "Go offline?" on the playing screen
     int leave_prompt_frame = -10;        // the last frame the playing screen showed "Go offline?" (its buttons take the focus when it opens)
@@ -334,8 +333,6 @@ void wipe_character_forms(OnlineUiState& s); // erase and bring back: nothing ty
 std::string online_clears_text(int clears);
 const char* online_difficulty_name(int difficulty);
 const char* online_visibility_name(int visibility);
-const char* online_enemy_mode_name(int mode);
-const char* online_zone_mode_name(int mode);
 
 // The screens of the lobby (the body of the F1 Online tab and of the title's
 // online screens). `live`: the running world session (nullptr when none).

@@ -10,6 +10,8 @@
 namespace dw4::game::online {
 
 RoomSettings online_settings(RoomSettings s) {
+    s.rand_seed = 0;
+    s.rand_enemies = s.rand_zones = 0;
     s.rand_drops = false;
     return s;
 }
@@ -104,7 +106,7 @@ void apply_room_modes(const RoomSettings& s, engine::Engine& engine) {
 void apply_room_cheats(const RoomSettings& s, engine::Cheats& cheats) {
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
-    const bool on = online_settings(s).randomizer();
+    const bool on = s.rand_seed != 0 && (s.rand_enemies != 0 || s.rand_zones != 0); // (never shuffled item drops)
     cheats.rand_seed = on ? s.rand_seed : 0;
     cheats.rand_enemies = std::uint8_t(on ? s.rand_enemies : 0);
     cheats.rand_zones = std::uint8_t(on ? s.rand_zones : 0);

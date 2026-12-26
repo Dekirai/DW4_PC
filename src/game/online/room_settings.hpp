@@ -43,11 +43,11 @@ struct RoomSettings {
     bool operator==(const RoomSettings&) const = default;
 };
 
-// The settings a game online runs with: never shuffled item drops, until the
-// loot rule of release 0.5.0. The choice stays in the online preferences.
-// The relay does the same with the settings of a BARRIER (RoomSettings.Online):
-// a host's engine starts with its own, the guests' engines with the relay's,
-// so one side alone would part them.
+// What this machine plays with online from the account's preferences: no
+// randomizer (release 0.4.0: it will belong to a character, not to a host's
+// setting). A guest never comes here: its engine takes the settings of the
+// BARRIER_OK as they are, so it plays what its host plays, also the
+// randomizer an earlier release's host still has.
 RoomSettings online_settings(RoomSettings settings);
 
 std::string settings_json(const RoomSettings& settings);
@@ -56,7 +56,7 @@ std::optional<RoomSettings> settings_from_json(const json::Value& value);
 std::string settings_hash_text(const RoomSettings& settings, std::uint32_t protocol, std::uint64_t data_hash);
 std::uint64_t settings_hash(const RoomSettings& settings, std::uint32_t protocol, std::uint64_t data_hash);
 // The engine's cheats for the room: no cheats, no rebalancing and the room's
-// randomizer (online_settings). Set after every online engine construction;
+// randomizer without shuffled item drops. Set after every online engine construction;
 // fast loading is the engine's own online rule (engine::online_cheats).
 void apply_room_cheats(const RoomSettings& settings, engine::Cheats& cheats);
 // Round I1a (docs/SEAMLESS.md 19.8.7): the settings block of protocol 49 and

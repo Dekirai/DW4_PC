@@ -11,7 +11,6 @@
 
 #include "presence_data.hpp"
 
-#include "dw4/engine/randomizer.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -35,8 +34,6 @@ const ImVec4 kAccent(1.0f, 0.85f, 0.3f, 1.0f);
 constexpr float kLabelWidth = 150.0f;
 
 const char* kDifficulties[] = {"Normal", "Hard", "Very Hard"};
-const char* kEnemyModes[] = {"Off", "Every enemy on its own", "One family per wave"};
-const char* kZoneModes[] = {"Off", "Dungeon entrances within an area"};
 
 void copy(char* buffer, std::size_t size, const std::string& text) { std::snprintf(buffer, size, "%s", text.c_str()); }
 template <std::size_t N> void copy(char (&buffer)[N], const std::string& text) { copy(buffer, N, text); }
@@ -636,10 +633,6 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
             s.set_visibility = online::api::visibility_index(prefs->default_visibility);
             s.set_camera = prefs->settings.camera_mode;
             s.set_light = prefs->settings.light_mode;
-            s.rand_seed = int(prefs->settings.rand_seed);
-            s.rand_enemies = prefs->settings.rand_enemies;
-            s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
-            s.rand_drops = prefs->settings.rand_drops;
             s.settings_filled = true;
         } else {
             ImGui::TextDisabled("Loading...");
@@ -662,20 +655,7 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
             if (ImGui::Selectable(light_mode_name(m), s.set_light == m)) s.set_light = m;
         ImGui::EndCombo();
     }
-    if (ImGui::TreeNode("Randomizer (in the instances you host)")) {
-        label_cell("Seed (0: off)");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::InputInt("##rand_seed", &s.rand_seed);
-        s.rand_seed = std::max(0, s.rand_seed);
-        label_cell("Enemies");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::Combo("##rand_enemies", &s.rand_enemies, kEnemyModes, 3);
-        label_cell("Loading zones");
-        ImGui::SetNextItemWidth(-1);
-        ImGui::Combo("##rand_zones", &s.rand_zones, kZoneModes, 2);
-        wrapped_disabled(kLootShuffleNote);
-        ImGui::TreePop();
-    }
+    wrapped_disabled(kOnlineRandomizerNote);
     wrapped_disabled("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty "
                      "is your character's: you choose it at the Game Start. Online there are no cheats and no rebalancing, "
                      "and every stage loads fast.");
@@ -685,10 +665,6 @@ void settings_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
         prefs.default_visibility = online::api::visibility_key(s.set_visibility);
         prefs.settings.camera_mode = s.set_camera;
         prefs.settings.light_mode = s.set_light;
-        prefs.settings.rand_seed = std::uint32_t(s.rand_seed);
-        prefs.settings.rand_enemies = s.rand_enemies;
-        prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;
-        prefs.settings.rand_drops = s.rand_drops;
         lobby.save_settings(prefs);
         s.settings_filled = false;
     }
@@ -1707,8 +1683,6 @@ std::string online_play_time(std::int64_t seconds) { return play_time(seconds); 
 std::string online_clears_text(int clears) { return clears_text(clears); }
 const char* online_difficulty_name(int difficulty) { return kDifficulties[std::clamp(difficulty, 0, 2)]; }
 const char* online_visibility_name(int visibility) { return kVisibilities[std::clamp(visibility, 0, 2)]; }
-const char* online_enemy_mode_name(int mode) { return kEnemyModes[std::clamp(mode, 0, 2)]; }
-const char* online_zone_mode_name(int mode) { return kZoneModes[std::clamp(mode, 0, 1)]; }
 
 bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& value) {
     const auto number = [&](int& out, int lo, int hi) {
@@ -1744,7 +1718,6 @@ bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& val
     else if (f == "settings.visibility") return number(s.set_visibility, 0, 2) && (s.settings_filled = true);
     else if (f == "settings.camera") return number(s.set_camera, 0, 1) && (s.settings_filled = true);
     else if (f == "settings.light") return number(s.set_light, 0, 1) && (s.settings_filled = true);
-    else if (f == "settings.seed") return number(s.rand_seed, 0, 2147483647) && (s.settings_filled = true);
     else if (f == "leave.asked") return flag(s.leave_asked);
     else if (f == "leave_instance.asked") return flag(s.leave_instance_asked);
     else return false;

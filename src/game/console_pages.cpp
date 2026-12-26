@@ -27,7 +27,6 @@
 
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/managers.hpp"
-#include "dw4/engine/randomizer.hpp"
 #include "dw4/save_import.hpp"
 
 #include <imgui.h>
@@ -1631,10 +1630,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
             s.set_visibility = online::api::visibility_index(prefs->default_visibility);
             s.set_camera = prefs->settings.camera_mode;
             s.set_light = prefs->settings.light_mode;
-            s.rand_seed = int(prefs->settings.rand_seed);
-            s.rand_enemies = prefs->settings.rand_enemies;
-            s.rand_zones = prefs->settings.rand_zones ? 1 : 0;
-            s.rand_drops = prefs->settings.rand_drops;
             s.settings_filled = true;
         } else {
             b.info("Loading...");
@@ -1645,18 +1640,7 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
     b.choice("online.settings.camera", "Camera", {camera_mode_name(0), camera_mode_name(1)}, std::clamp(s.set_camera, 0, 1),
              [&s](int i) { s.set_camera = i; });
     b.choice("online.settings.light", "Light", {light_mode_name(0), light_mode_name(1)}, std::clamp(s.set_light, 0, 1), [&s](int i) { s.set_light = i; });
-    b.section("Randomizer (in the instances you host)");
-    Row& seed = b.add(RowKind::number, "online.settings.seed", "Seed (0: off)");
-    seed.text = std::to_string(std::max(0, s.rand_seed));
-    seed.min = 0;
-    seed.max = 2147483647.0;
-    seed.max_length = 10;
-    seed.commit = [&s](const std::string& text) { s.rand_seed = int(std::clamp(std::strtoll(text.c_str(), nullptr, 10), 0LL, 2147483647LL)); };
-    b.choice("online.settings.enemies", "Enemies", {online_enemy_mode_name(0), online_enemy_mode_name(1), online_enemy_mode_name(2)},
-             std::clamp(s.rand_enemies, 0, 2), [&s](int i) { s.rand_enemies = i; });
-    b.choice("online.settings.zones", "Loading zones", {online_zone_mode_name(0), online_zone_mode_name(1)}, std::clamp(s.rand_zones, 0, 1),
-             [&s](int i) { s.rand_zones = i; });
-    b.info(kLootShuffleNote);
+    b.info(kOnlineRandomizerNote);
     b.info("Your settings count at home and in every instance you host; as a guest you play with the host's. The difficulty is your "
            "character's: you choose it at the Game Start. Online there are no cheats and no rebalancing, and every "
            "stage loads fast.");
@@ -1665,10 +1649,6 @@ void lobby_settings(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
          prefs.default_visibility = online::api::visibility_key(s.set_visibility);
          prefs.settings.camera_mode = s.set_camera;
          prefs.settings.light_mode = s.set_light;
-         prefs.settings.rand_seed = std::uint32_t(std::max(0, s.rand_seed));
-         prefs.settings.rand_enemies = s.rand_enemies;
-         prefs.settings.rand_zones = s.rand_zones ? engine::randomizer::kZoneRuleCurrent : 0;
-         prefs.settings.rand_drops = s.rand_drops;
          lobby.save_settings(prefs);
          s.settings_filled = false;
      }).locked = !wait.empty() ? wait : !s.settings_filled ? std::string("Wait for the settings to load.") : std::string();

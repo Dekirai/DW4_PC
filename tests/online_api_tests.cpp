@@ -94,13 +94,20 @@ void settings() {
     check(cheats.fast_loading, "the room's settings leave the engine's fast loading alone (engine::online_cheats)");
     cheats.fast_loading = false;
     check(cheats.drop_seed == 0, "no shuffled item drops online");
-    check(!online_settings(s).rand_drops && online_settings(s).randomizer(), "the other options stay on");
+    // The own preferences bring no randomizer since 0.4.0, whatever the account still has; the modes stay.
+    const auto own = online_settings(s);
+    check(!own.randomizer() && own.rand_seed == 0 && own.rand_enemies == 0 && own.rand_zones == 0 && !own.rand_drops && own.camera_mode == s.camera_mode &&
+              own.light_mode == s.light_mode && own.difficulty == s.difficulty,
+          "no randomizer from the own preferences");
+    dw4::engine::Cheats hosts;
+    apply_room_cheats(own, hosts);
+    check(hosts.rand_seed == 0 && hosts.rand_enemies == 0 && hosts.rand_zones == 0 && hosts.drop_seed == 0, "a host's engine plays the original's");
     // A seed with nothing but the item drops: the original game.
     RoomSettings loot = off;
     loot.rand_drops = true;
     cheats.drop_seed = 77; // (left over from an offline game)
     apply_room_cheats(loot, cheats);
-    check(loot.randomizer() && !online_settings(loot).randomizer() && cheats.rand_seed == 0 && cheats.drop_seed == 0, "item drops alone are no randomizer online");
+    check(loot.randomizer() && cheats.rand_seed == 0 && cheats.drop_seed == 0, "item drops alone are no randomizer online");
     apply_room_cheats(RoomSettings{}, cheats);
     check(cheats.original(), "default room settings: the original game");
 }
