@@ -4843,6 +4843,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (The lobby fast travel's permission for this step, logged with it.)
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
+                engine.set_lan_game(net.active());
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 if (online) {

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.56.1 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.56.2 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.3.2")
+set(DW4_PC_RELEASE "0.3.3")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -800,7 +800,7 @@ if(DW4_BUILD_APP)
       src/game/presence_data.cpp)
     target_include_directories(dw4_lobby_travel_tests PRIVATE src/game)
     target_link_libraries(dw4_lobby_travel_tests PRIVATE dw4_engine SDL3::SDL3)
-    foreach(section rules places arrive buttons window signs states couch)
+    foreach(section rules places arrive buttons window signs ways quick states couch)
       add_test(NAME lobby_travel_${section} COMMAND dw4_lobby_travel_tests "${DW4_TEST_DATA}" ${section})
     endforeach()
     # The LAN page of both F1 menus (lan_page.hpp): the address and port rules,

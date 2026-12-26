@@ -1,0 +1,16 @@
+Changelog (26.12.2026) - DW4_PC 0.3.3
+
+This update is optional but recommended for everyone who uses the fast travel in the lobby. 0.3.2 and 0.3.3 play
+together online and on LAN, and the server needs no update. The game's own version is 0.56.2, with online protocol 61
+and LAN version 51 as in 0.3.2.
+
+## Repaired
+* Fast travel in the lobby no longer gets stuck. If you opened a window at the very moment the picture had come back
+  after a trip, the next trip never began: you stayed where you were and could not move any more.
+* The same could happen at a gate after you had opened the START menu at such a moment. That is repaired offline and in
+  the online lobby. In online dungeons and in LAN games it follows with the next required update, because 0.3.2 and
+  0.3.3 have to work out the same steps there.
+
+## Good to know
+* If you are stuck in 0.3.2, close the game and start it again.
+* Android: 0.3.3 installs over 0.3.2 and keeps your files. Never uninstall to update.

@@ -15,6 +15,7 @@
 #include "dw4/resources.hpp"
 
 #include <array>
+#include <bit>
 #include <span>
 #include <random>
 #include <cstdint>
@@ -1059,6 +1060,15 @@ public:
     // effects end with their model, the last boss's mechas find their merge
     // point, no drop lies behind a barrier that only stops players.
     bool repairs() const { return repairs_; }
+    // Whether another machine computes this step too, now or later: a LAN
+    // game (the host says so before every step) and online every stage outside
+    // the hubs, also for a member alone there (somebody who joins replays its
+    // steps). Those machines may run different releases of one protocol, so a
+    // repair that came without a new number stays out of such steps (0.3.3:
+    // the frozen action, ModelCtrlManager's OFFREEZE). It can hold everywhere
+    // from the next number on.
+    void set_lan_game(bool on) { lan_game_ = on; }
+    bool steps_shared() const { return lan_game_ || scenes_scoped() || std::popcount(online_.present) > 1; }
     bool travel_allowed() const { return travel_allowed_; }
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
@@ -1581,6 +1591,7 @@ private:
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
     bool repairs_ = true;    // the same
+    bool lan_game_ = false;  // set_lan_game
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;

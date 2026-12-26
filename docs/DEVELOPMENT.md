@@ -744,8 +744,9 @@ four spots each stand in one table in `lobby_travel.cpp`. With an empty table
 `travel::offered()` is false: the button does nothing, and the menus and the
 hint leave it out. ctest `lobby_travel_*` needs `DW4_TEST_DATA`: it holds the
 story rules against the disc scripts' conditions, stands on every spot in every
-story state, arrives at every place, and checks the button, the window, the
-keepers' signs, save states and couch co-op. `tools/menu/comfort.sh BUILD OUTDIR
+story state, arrives at every place, goes every way inside each part, opens the
+window at every step around the end of a trip, and checks the button, the window,
+the keepers' signs, save states and couch co-op. `tools/menu/comfort.sh BUILD OUTDIR
 travel` plays it in the game; the online scenario CF2 travels by places and by
 players.
 

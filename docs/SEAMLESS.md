@@ -6,7 +6,7 @@ online. The full design is kept with the server project. The section numbers
 are the same in both, because comments in the code cite them; a section that
 concerns the server alone keeps its heading and one line here.*
 
-This text describes protocol 61 (release 0.3.2). Release 0.3.1 speaks 60: the same
+This text describes protocol 61 (releases 0.3.2 and 0.3.3). Release 0.3.1 speaks 60: the same
 messages, without the simulation's repairs of 0.3.2. Release 0.3.0 speaks
 59: it has no extra form (6.12). Release 0.2.10 speaks 58: its event rates have
 8 bytes, its snapshot is version 47, an instance's host may shuffle the item
@@ -1509,8 +1509,8 @@ decides for them.
 `src/game/online_run.hpp`), the LAN protocol (`netplay.cpp`) and the snapshot
 version change with every simulation change. The server names the newest and
 the oldest protocol it takes in `GET /status`; an older client shows "Update
-required" before it enters. This text describes protocol 61, that of release
-0.3.2; release 0.3.1 speaks 60, whose engine computes a few things otherwise
+required" before it enters. This text describes protocol 61, that of releases
+0.3.2 and 0.3.3; release 0.3.1 speaks 60, whose engine computes a few things otherwise
 (below); release 0.3.0 speaks 59, without the extra form; release 0.2.10
 speaks 58, with event rates of 8 bytes (EXP, bits, drops,
 blue) in BARRIER_OK and BONUS, snapshot 47, and the randomizer's item drops
@@ -1539,7 +1539,8 @@ online too. What each number brought:
 
 Every change of what the simulation does with the same ticks raises the
 number, also when no message changed: machines that would compute differently
-must never meet.
+must never meet. A repair that has to go out sooner stays out of every step
+another machine computes (`Engine::steps_shared`, 0.3.3).
 
 The LAN version is a number of its own (`netplay.cpp`): 51 since 0.3.2, for the
 same repairs as protocol 61. 50 came with 0.3.0: the X-Data shop asks other

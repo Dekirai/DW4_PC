@@ -1170,7 +1170,17 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
     if (command == "ONFREEZE" || command == "OFFREEZE") {
         ram.frozen = command == "ONFREEZE" && ram.generated;
         if (command == "ONFREEZE") close_panel(); // 0x8030E168
-        if (ram.generated) {
+        // (A model that went to SQ_ERAS in the very step a window froze the
+        // stage is removed while it is open. Its action has to thaw all the
+        // same: still frozen, it would hold the model's next life at its first
+        // frame, and with it whatever waits for that life's end: a lobby trip
+        // or a gate waits for the fade.)
+        const auto thaw = [&] {
+            const auto* actions = command == "OFFREEZE" && engine.repairs() && !engine.steps_shared() ? engine.get<ActionManager>() : nullptr;
+            const auto* action = actions ? actions->find(ram.info_name, ram.index) : nullptr;
+            return action && action->frozen;
+        };
+        if (ram.generated || thaw()) {
             Packet p;
             engine.messenger().send(engine, "ACTION", ram.info_name, ram.index, std::string(command), p);
         }
