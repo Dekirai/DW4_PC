@@ -2,6 +2,7 @@
 // Without game data: which texts are changed and which are not. With it
 // (argument 1 or DW4_TEST_DATA), headless, through the game's own text lines:
 //  - the disk shop's "folder is full" message in every hub with a disk shop;
+//  - the "Your Device Folder is full" of a quest dungeon's trade;
 //  - every weapon's description names the skill the weapon asks for, trains
 //    and counts for the damage, in English and with the German catalog,
 //    while the line keeps the disc's text;
@@ -27,6 +28,10 @@ void words() {
     const auto folder = [](std::u16string text) { return fix_full_folder(text) ? text : std::u16string(u"-"); };
     check(folder(u"My folder if full. ") == u"My folder is full. " && folder(u"A Folder if full.") == u"A Folder is full.", "the full folder's word");
     for (const char16_t* text : {u"", u"My folder is full.", u"See if full.", u"Ask if it is full.", u"folder if fully", u"The folder if"}) check(folder(text) == u"-", "no other text");
+
+    const auto yours = [](std::u16string text) { return fix_your_folder(text) ? text : std::u16string(u"-"); };
+    check(yours(u"Hey!\nYou're Device Folder is full.") == u"Hey!\nYour Device Folder is full.", "the trade's full folder");
+    for (const char16_t* text : {u"", u"You're full.", u"Your Device Folder is full.", u"You're Device Folder", u"You're the best!"}) check(yours(text) == u"-", "no other text of the kind");
 
     const auto swap = [](std::u16string text, std::u16string_view named, std::u16string_view asked) { return swap_skill_word(text, named, asked) ? text : std::u16string(u"-"); };
     check(swap(u"Equip. Skill Bash Skill 9\nBash it\nMods:", u"Bash", u"Blunt") == u"Equip. Skill Blunt Skill 9\nBash it\nMods:", "the first line's word, and only there");
@@ -83,6 +88,18 @@ void full_folder(Rig& rig, const char* stage) {
     auto right = line->source;
     check(fix_full_folder(right) && drawn_as(engine, *line, right), where + "\"is full\" is drawn");
     check(!drawn_as(engine, *line, line->source), where + "\"if full\" is not");
+}
+
+// The same for the trade of quest 5's dungeon, whose words stand here as on the disc.
+void trade_folder(Rig& rig) {
+    auto& engine = *rig.engine;
+    TextWindow window;
+    const std::u16string source = u"Hey!\nYou're Device Folder is full.", right = u"Hey!\nYour Device Folder is full.";
+    window.textset(engine, "STWINFONT29", "font000", source);
+    const auto line = shown(engine, "STWINFONT29", "font000");
+    if (!check(line.has_value(), "the trade's message is on its line")) return;
+    check(line->source.find(u"You're Device") != std::u16string::npos, "the trade's line keeps the disc's text");
+    check(drawn_as(engine, *line, right) && !drawn_as(engine, *line, source), "\"Your Device Folder\" is drawn");
 }
 
 std::u16string wide(const char* text) {
@@ -171,6 +188,7 @@ int main(int argc, char** argv) {
         rig.engine->flags()[4] = 1;
         if (check(rig.enter("stagml12"), "the Central Area starts")) {
             full_folder(rig, "stagml12");
+            trade_folder(rig);
             weapons(rig, "English");
             const auto catalog = german();
             if (check(catalog != nullptr, "the German catalog")) {

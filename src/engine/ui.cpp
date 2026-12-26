@@ -390,7 +390,7 @@ std::u16string TextCtlManager::display_text(Engine& engine, const Line& line, co
 bool TextCtlManager::fix_shown(Engine& engine, Line& line, const std::u16string& english, const FontImage& font, std::u16string& shown) {
     line.fixed_skill = -1;
     // (A translation is right already: its text is another one.)
-    if (fix_full_folder(shown)) return true;
+    if (fix_full_folder(shown) || fix_your_folder(shown)) return true;
     const int named = described_skill(english);
     const auto* db = named < 0 ? nullptr : engine.get<DatabaseManager>();
     if (!db) return false;

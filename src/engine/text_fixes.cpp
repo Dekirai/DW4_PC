@@ -34,6 +34,14 @@ bool fix_full_folder(std::u16string& text) {
     return true;
 }
 
+bool fix_your_folder(std::u16string& text) {
+    constexpr std::u16string_view slip = u"You're Device Folder is full";
+    const auto at = text.find(slip);
+    if (at == std::u16string::npos) return false;
+    text.replace(at, slip.find(u' '), u"Your");
+    return true;
+}
+
 bool swap_skill_word(std::u16string& text, std::u16string_view named, std::u16string_view asked) {
     if (named.empty() || asked.empty() || named == asked) return false;
     const auto line = first_line(text);
