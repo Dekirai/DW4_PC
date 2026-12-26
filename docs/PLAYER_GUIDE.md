@@ -1235,11 +1235,16 @@ there do not count. In Barbarian Cave it is the original's own clock.
   it, and an attack does not close it. The START menu, a talk, the next stage
   or a new boss closes it at once, and so does a click or tap on it, or B while
   nobody can move yet. A server notice or an offer to go along comes first.
-- **Joined later.** *Since you joined* stands in the difficulty's place, and
-  everything counts from that moment. A dash stands where this game did not
-  see all of a player since then: they came after you, left for a while or were
-  on another floor, or your game lost sync with the group and had to catch up.
-  Nothing is gold while a dash stands.
+- **Online every game tells its own numbers** (from 0.4.0): the others' rows
+  come from their own games, so everybody sees the same table, also when you
+  were on different floors. The longest time counts. Behind the name of
+  somebody who came later stands *joined later*.
+- **A dash** stands for a player whose game does not tell its numbers (0.3.2)
+  and of whom this game did not see the whole run: they came later, left for a
+  while or were on another floor, or your game lost sync with the group and had
+  to catch up. Nothing is gold while a dash stands. If nobody tells you the
+  numbers from before you came, *Since you joined* stands in the difficulty's
+  place, and everything counts from that moment.
 - **Again.** *F1 > Achievements > Results* keeps every table until you close
   the game.
 - **Off.** *Results after a boss* (F1 > Settings, on Android F1 > Display;

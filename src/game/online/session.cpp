@@ -1075,8 +1075,9 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::party_state: on_party_state(w::decode_party_state(p), now); break;
     // Protocol 58: party follow and the knock at a START window (an undecodable one is skipped as well).
     case w::Type::follow: on_follow(w::decode_follow(p), now); break;
-    // Protocol 62: the members' gestures (drawing only). RUN_TOTALS_OF is for a later game's result panel.
+    // Protocol 62: the members' gestures and their rows of a dungeon's result (drawing only).
     case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;
+    case w::Type::run_totals_of: on_run_totals_of(w::decode_run_totals_of(p)); break;
     default: break;                  // unknown frames from a newer server are skipped
     }
 }

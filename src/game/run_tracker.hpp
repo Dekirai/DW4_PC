@@ -47,6 +47,8 @@ struct RunRow {
     bool counted = false;
     std::int64_t damage{}, defeated{}, best_hit{};
     std::uint64_t id = 0; // who it is (RunMember::id)
+    bool late = false;    // its own machine came later than the run (joined_later says when that shows)
+    bool told = false;    // the numbers are its own machine's (take_totals)
     bool operator==(const RunRow&) const = default;
 };
 
@@ -82,6 +84,10 @@ struct RunResult {
     std::int64_t best_before = 0; // the one of before, 0: none
 };
 
+// "joined later" belongs behind the row's name: the table is a whole run's, and
+// this member was not there from its start.
+bool joined_later(const RunResult& result, const RunRow& row);
+
 // The rows whose number is the best of its column (bit: the row's index),
 // all of them when several have it. 0: nothing is marked, because there is
 // only one row, a row without numbers, or nobody has any.
@@ -111,7 +117,11 @@ struct RunTotals {
 // What this machine tells the others of a result; nullopt unless exactly one player is its own.
 std::optional<RunTotals> own_totals(const RunResult& result);
 // Another member's totals take the place of what was counted for them here,
-// and the longest clock is the group's. False, and nothing changes: another
+// and the longest clock is the group's. From a member who was there from the
+// start a machine that joined later gets the whole time: the table is that
+// run's then, the own row the one that joined later (joined_later), and what
+// was counted here for a member who tells nothing is not enough any more: "-".
+// False, and nothing changes: another
 // dungeon's, or nobody's here but the own player's. RunTracker::update and
 // HudResults::refresh then show the result.
 bool take_totals(RunResult& result, const RunTotals& totals);

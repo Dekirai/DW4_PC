@@ -7,6 +7,7 @@
 #include "online_achievements.hpp"
 #include "online_fake_hub.hpp"
 #include "run_step.hpp"
+#include "run_totals_link.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -357,6 +358,133 @@ void resync_in_a_run() {
     check(result->milliseconds == std::int64_t(last - first + 1) * 1001 / 60, "the time goes on through the resync");
 }
 
+// Everybody's own row at the end of a run (RUN_TOTALS): Kim hosts from the
+// start, Lee and Sam join later, and Sam has an older game that tells nothing.
+void rows_of_the_others() {
+    using Kind = dw4::engine::PortEvent::Kind;
+    World world;
+    world.hub.suggested_delay = 6;
+    world.hub.no_run_totals = {3};
+    world.hub.shape_ok = [](std::uint32_t member, w::BarrierOk& ok) {
+        ok.wid = 7;
+        ok.host = ok.owner = 1;
+        ok.arrival = member == 1 ? w::Arrival::new_instance : w::Arrival::auto_join;
+        if (member != 1) ok.story_mode = w::StoryMode::replace;
+    };
+    struct Player {
+        fake::Client* client = nullptr;
+        Machine machine;
+        RunTracker tracker;
+        RunTotalsLink link;
+        std::vector<dw4::engine::PortEvent> events;
+        std::optional<RunResult> result, told;
+        bool old_game = false;
+        void step(double now) {
+            if (!client->session->own_step() || client->engine.stage() != "stag0101") return;
+            machine.step.stage_serial = client->session->visits();
+            auto seen = machine.see(client->session.get());
+            seen.tick = client->engine.frame_;
+            auto ended = tracker.observe(seen, std::exchange(events, {}));
+            if (ended) result = ended;
+            if (old_game) return;
+            if (auto rows = link.step(*client->session, ended ? &*ended : nullptr, now)) told = rows, (void)tracker.update(*rows);
+        }
+    };
+    Player kim, lee, sam;
+    sam.old_game = true;
+    const auto play = [&](Player& player, const char* name, std::uint32_t id) {
+        player.client = &world.add(name, id);
+        player.client->stepped = [&player, &world](fake::Client&) { player.step(world.now); };
+        for (int slot = 0; slot < 3; ++slot) player.machine.join(slot, u"Save", slot + 1 == int(id));
+    };
+    const auto hit = [](int slot, int hp, const char* model = "e_goburi", bool fell = false) {
+        dw4::engine::PortEvent e{Kind::damage_dealt, slot, hp, hp, model};
+        e.last = fell;
+        return e;
+    };
+    play(kim, "kim", 1);
+    check(world.run_until(20, [&] { return kim.client->engine.stage() == "stag0101" && kim.client->session->mode() == on::Mode::solo; }), "Kim hosts");
+    kim.events = {hit(0, 100)};
+    world.run(1);
+    play(lee, "lee", 2);
+    check(world.run_until(30, [&] { return lee.client->session->mode() == on::Mode::sealed; }), "Lee joined");
+    play(sam, "sam", 3);
+    check(world.run_until(30, [&] { return sam.client->session->mode() == on::Mode::sealed; }), "Sam joined");
+    // The instance's list names the slots.
+    for (const std::uint32_t to : {1u, 2u, 3u}) {
+        constexpr auto here = std::uint8_t(w::InstanceMember::connected | w::InstanceMember::same_group);
+        w::InstanceInfo i;
+        i.wid = 7;
+        i.host = 1;
+        i.area = "death_valley";
+        i.members = {{1, "dng101b1", 5, here, 0}, {2, "dng101b1", 5, here, 1}, {3, "dng101b1", 5, here, 2}};
+        i.taken = 3;
+        i.role = to == 1 ? w::Role::host : w::Role::guest;
+        world.hub.send(to, w::Type::instance_info, w::encode(i), world.now);
+    }
+    world.run(0.5);
+    // Everybody sees the same blows; the last one is Lee's.
+    const std::vector<dw4::engine::PortEvent> blows{hit(0, 10), hit(1, 20), hit(2, 30), hit(1, 7, "e_blosso", true), {Kind::boss_defeated, -1, 0, 0, "blosso"}};
+    kim.events = lee.events = sam.events = blows;
+    check(world.run_until(5, [&] { return kim.result && lee.result && sam.result && kim.told && lee.told; }), "the boss fell, the rows came");
+    world.run(1);
+    check(world.hub.run_totals.size() == 2 && !sam.told, "each new game told its row once, the old one none");
+    const auto& mine = *kim.told;
+    check(!kim.result->rows[1].counted && !kim.result->rows[2].counted, "alone Kim's game knows only its own row");
+    check(mine.rows.size() == 3 && mine.rows[0].damage == 110 && !joined_later(mine, mine.rows[0]), "Kim's own row is untouched");
+    check(mine.rows[1].counted && mine.rows[1].damage == 27 && mine.rows[1].defeated == 1 && mine.rows[1].best_hit == 20 && joined_later(mine, mine.rows[1]),
+          "Lee's row from Lee's game, joined later");
+    check(!mine.rows[2].counted && mine.rows[2].damage == 0, "Sam's stays a dash");
+    check(mine.milliseconds == kim.result->milliseconds && mine.start == RunStart::from_start, "the longest clock is Kim's own");
+    const auto& theirs = *lee.told;
+    check(lee.result->start == RunStart::since_joined && lee.result->milliseconds < kim.result->milliseconds, "alone Lee's game knows the time since the join");
+    check(theirs.milliseconds == mine.milliseconds && theirs.start == RunStart::from_start && !theirs.ranked, "told, it is the whole run's, and no best time");
+    check(theirs.rows.size() == 3, "three rows");
+    for (std::size_t i = 0; i < 3; ++i)
+        check(theirs.rows[i].counted == mine.rows[i].counted && theirs.rows[i].damage == mine.rows[i].damage && theirs.rows[i].defeated == mine.rows[i].defeated &&
+                  theirs.rows[i].best_hit == mine.rows[i].best_hit && joined_later(theirs, theirs.rows[i]) == joined_later(mine, mine.rows[i]),
+              "both tables are the same, row " + std::to_string(i + 1));
+    check(kim.tracker.results().front().rows == mine.rows, "the list has it too");
+
+    // Broken or stale ones change nothing.
+    kim.told.reset();
+    const auto stale = [&](const std::string& what, const auto& change) {
+        w::RunTotalsOf row{2, 1, world.hub.run_totals.back().second};
+        row.row.inst = kim.client->session->inst();
+        row.row.visit = std::uint32_t(kim.client->session->visit());
+        change(row);
+        world.hub.send(1, w::Type::run_totals_of, w::encode(row), world.now);
+        world.run(0.2);
+        check(!kim.told && kim.client->session->mode() == on::Mode::sealed, what);
+    };
+    stale("another instance's", [](w::RunTotalsOf& m) { ++m.row.inst; });
+    stale("another visit's", [](w::RunTotalsOf& m) { ++m.row.visit; });
+    stale("the own row", [](w::RunTotalsOf& m) { m.member = 1, m.slot = 0; });
+    stale("another dungeon's", [](w::RunTotalsOf& m) { m.row.dungeon = "dng105"; });
+    stale("nobody's", [](w::RunTotalsOf& m) { m.member = 9, m.slot = 3; });
+}
+
+// A row that comes before the own result waits for it, for a while; numbers above the wire's are cut.
+void rows_that_wait() {
+    RunResult result;
+    result.dungeon = "dng101";
+    result.milliseconds = 60'000;
+    result.rows = {{"Kim", 0, true, true, 5, 1, 5, 1}, {"Lee", 1, false, false, 0, 0, 0, 2}};
+    const RunTotals row{2, "dng101", 3600, true, 2, 9, 2, 4};
+    RunTotalsLink early;
+    check(!early.take({row}, nullptr, 100) && !early.take({}, nullptr, 110), "no result yet");
+    const auto taken = early.take({}, &result, 120);
+    check(taken && taken->rows[1].counted && taken->rows[1].damage == 9 && !early.take({}, nullptr, 121), "with the result, once");
+    RunTotalsLink forgotten;
+    check(!forgotten.take({row}, nullptr, 100) && !forgotten.take({}, &result, 131), "a row nobody waited for goes");
+    check(!forgotten.take({row}, nullptr, 162) && forgotten.take({row}, &result, 163).has_value(), "and so does an old result");
+    RunTotals huge{2, "dng101", 1ll << 40, false, 9, 1ll << 33, -4, 1ll << 32};
+    const auto wire = run_totals_wire(huge);
+    check(wire.ticks == 0xFFFFFFFFu && wire.damage == 0xFFFFFFFFu && wire.defeated == 0 && wire.best_hit == 0xFFFFFFFFu && wire.players == 4 && wire.flags == 0,
+          "cut to the wire's numbers");
+    check(run_totals_of_wire({2, 1, run_totals_wire(row)}) == row, "there and back");
+}
+
 } // namespace
 
 // What administrators did for anybody in the stage; a refused one helped nobody.
@@ -384,6 +512,8 @@ int main() {
         last_step_counts();
         story_of_a_visit();
         resync_in_a_run();
+        rows_of_the_others();
+        rows_that_wait();
         std::cout << "run_step: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

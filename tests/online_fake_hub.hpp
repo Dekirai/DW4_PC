@@ -1090,6 +1090,18 @@ public:
         }
         for (const auto& [slot, id] : it->second.slots) tell_gesture(id, m, g.op, g.gesture, g.tick, now);
     }
+    // RUN_TOTALS, as DW4Online.Relay/World/Gestures.cs passes it on: to the
+    // others of the stage group whose game knows it. All that came: run_totals.
+    std::vector<std::pair<std::string, w::RunTotals>> run_totals;
+    std::set<std::uint32_t> no_run_totals; // members with an older game
+    void on_run_totals(Member& m, w::RunTotals row, double now) {
+        run_totals.emplace_back(m.name, row);
+        const auto it = instances.find(m.inst);
+        if (it == instances.end() || it->second.hub || row.visit != it->second.visit || (row.inst != m.inst && (m.parent_inst == 0 || row.inst != m.parent_inst))) return;
+        row.inst = m.inst;
+        for (const auto& [slot, id] : it->second.slots)
+            if (id != m.id && !no_run_totals.contains(id)) send(id, w::Type::run_totals_of, w::encode(w::RunTotalsOf{m.id, std::uint8_t(m.slot), row}), now);
+    }
     std::map<std::uint32_t, std::uint32_t> welcome_wid;
     std::uint8_t welcome_box = 1; // the box every WELCOME names
     std::set<std::uint32_t> wid_forgotten; // members whose next WELCOME is not resumable (the relay restarted, or the link was away too long)
@@ -2324,6 +2336,7 @@ public:
         }
         case w::Type::party_op: party_ops.emplace_back(id, w::decode_party_op(f.payload)); break;
         case w::Type::gesture: on_gesture(m, w::decode_gesture(f.payload), now); break;
+        case w::Type::run_totals: on_run_totals(m, w::decode_run_totals(f.payload), now); break;
         case w::Type::statehash: statehashes.emplace_back(m.name, w::decode_statehash(f.payload)); break;
         case w::Type::checkpoint: {
             const auto c = w::decode_checkpoint(f.payload);

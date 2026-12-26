@@ -129,6 +129,8 @@ std::string results_line_text(const RunResult& result);
 // line that holds the time as well.
 std::string results_line_text(const RunResult& result, const std::function<bool(const std::string&)>& fits);
 std::string_view results_dash_text(const RunResult& result);
+// Behind the name of a member who came later than the run (joined_later).
+inline constexpr const char* kResultsJoinedLater = "joined later";
 inline constexpr const char* kNoResults = "No results yet. They come after a dungeon's boss and stay here until the program closes.";
 // A member's colour, as the HUD's own order has it (R, G, B; 0..1).
 std::array<float, 3> results_slot_colour(int slot);

@@ -117,7 +117,7 @@ void results_table(Builder& b, const RunResult& result) {
         const auto cell = [&](std::int64_t number, std::uint8_t gold) {
             return member.counted ? InfoLine{gold >> i & 1 ? InfoTone::ok : InfoTone::normal, run_number_text(number)} : InfoLine{InfoTone::dim, "-"};
         };
-        Row& row = b.info(member.name, InfoTone::normal);
+        Row& row = b.info(member.name + (joined_later(result, member) ? std::string(", ") + kResultsJoinedLater : ""), InfoTone::normal);
         columns<3>(row, {cell(member.damage, best.damage), cell(member.defeated, best.defeated), cell(member.best_hit, best.best_hit)}, 19);
         // (The member's colour in the margin before the name.)
         row.side = [numbers = std::move(row.side), c = results_slot_colour(member.slot)](const RowSide& s) {

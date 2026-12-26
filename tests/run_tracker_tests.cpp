@@ -719,6 +719,27 @@ void totals() {
     couch.rows = {{"Kim", 0, true, true, 1, 1, 1, 1}, {"Lee", 1, true, true, 1, 1, 1, 2}};
     check(!own_totals(couch) && !own_totals(RunResult{}), "several players on one machine tell nobody");
 
+    // Who joined later: the table is the whole run's as soon as somebody who
+    // saw all of it tells, whoever tells first; a member who tells nothing
+    // (an older game) has only been seen since then.
+    for (const bool host_first : {true, false}) {
+        RunResult late;
+        late.dungeon = "dng101";
+        late.start = RunStart::since_joined;
+        late.milliseconds = time_of(600);
+        late.rows = {{"Kim", 0, false, true, 50, 1, 9, 11}, {"Lee", 1, true, true, 40, 2, 8, 12, true}, {"Sam", 2, false, true, 30, 3, 7, 13}, {"Rin", 3, false, false, 0, 0, 0, 14}};
+        const RunTotals host{11, "dng101", 3600, true, 4, 500, 10, 99}, other{14, "dng101", 300, false, 4, 5, 0, 5};
+        check(take_totals(late, host_first ? host : other), "the first row");
+        check(host_first || (late.start == RunStart::since_joined && !joined_later(late, late.rows[1]) && !joined_later(late, late.rows[3])), "nobody saw all of it yet");
+        check(take_totals(late, host_first ? other : host), "the second row");
+        check(late.start == RunStart::from_start && late.milliseconds == time_of(3600) && late.rows[0].damage == 500 && !joined_later(late, late.rows[0]),
+              "the host's whole run and time");
+        check(joined_later(late, late.rows[1]) && late.rows[1].damage == 40, "the own row stays, joined later");
+        check(!late.rows[2].counted && late.rows[2].damage == 0 && !joined_later(late, late.rows[2]), "an older game's member: what was seen since is not the run");
+        check(late.rows[3].counted && late.rows[3].damage == 5 && joined_later(late, late.rows[3]), "another who joined later");
+        check(run_best(late).damage == 0, "no half comparison");
+    }
+
     RunTracker tracker;
     check(!tracker.update(kim), "a result that is not kept");
     Game game;

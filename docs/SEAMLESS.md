@@ -1100,8 +1100,14 @@ the new messages. The bytes are in `data/online/wire.json`, the types in
   ticks u32 | flags u8 (1: counted from the start of the run) | players u8 (1
   to 4) | damage u32 | defeated u32 | best hit u32: the sender's own row of a
   finished dungeon, at most one in 10 s. RUN_TOTALS_OF (server 0xA5): member
-  u32 | slot u8 | the same row, to the others of the stage group. This release
-  neither sends nor shows it.
+  u32 | slot u8 | the same row, to the others of the stage group. The game
+  (`run_totals_link.hpp`) sends its row in the step the run ends in and lets
+  each row that comes take the place of what it counted for that member itself
+  (`take_totals`): every table of the group is the same then, with the longest
+  clock and *joined later* behind who came later. A row waits up to 30 s for
+  the own result. A member whose game tells none (protocol 61) keeps what this
+  machine saw of the whole run, or a dash. Shown only: nothing of it reaches the
+  simulation, the server's counters or another member's best times.
 - Free after this: client 0x25-0x3F, server 0xA2 and 0xA7-0xBF. Kept for
   release 0.5.0: client 0x23 and 0x24 and server 0xA6 (timed runs), server
   0xA3 and 0xA4 (looks).

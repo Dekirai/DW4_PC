@@ -1,5 +1,5 @@
 // Protocol 62 (docs/SEAMLESS.md 6.3 "Round 040", 12.2): the stage group's
-// gestures. The session carries them between the game (gesture_link.hpp) and
+// gestures, and the members' rows of a dungeon's result. The session carries them between the game (gesture_link.hpp) and
 // the relay and remembers what a new engine or a new connection has to be told
 // again. It looks at no figure and touches no engine: nothing here is
 // simulation, nothing of it is in a pad, a snapshot or a fingerprint.
@@ -63,6 +63,25 @@ void Session::gestures_after_resume() {
     else tell_gesture(GestureOp::stop, 0, tick_);
 }
 
+void Session::send_run_totals(w::RunTotals row) {
+    // (Nobody else is in this stage group. Without a connection a group stands still: no run ends then.)
+    if (!gestures_shared()) return;
+    row.inst = inst_;
+    row.visit = visit_;
+    trace("run_totals %s ticks=%u damage=%u defeated=%u best=%u inst=%u visit=%u at=%u", row.dungeon.c_str(), row.ticks, row.damage, row.defeated, row.best_hit,
+          inst_, visit_, tick_);
+    send(w::Type::run_totals, w::encode(row));
+}
+
+void Session::on_run_totals_of(w::RunTotalsOf m) {
+    if (hub_ || m.row.inst == 0 || m.row.inst != inst_ || m.row.visit != visit_ || int(m.slot) == slot_ || m.member == member_id_) return;
+    trace("run_totals_of member=%u %s ticks=%u damage=%u defeated=%u best=%u at=%u", m.member, m.row.dungeon.c_str(), m.row.ticks, m.row.damage, m.row.defeated,
+          m.row.best_hit, tick_);
+    // (Its newest alone, and never more than the instance has members.)
+    std::erase_if(run_totals_, [&](const w::RunTotalsOf& other) { return other.member == m.member; });
+    if (run_totals_.size() < 4) run_totals_.push_back(std::move(m));
+}
+
 // Another engine takes this one's place in the same visit (a resync), before
 // tick_ counts anew: what the own player showed went with the old one, and the
 // new one has not heard of the others' yet.
@@ -84,6 +103,7 @@ void Session::drop_gestures(int slot, std::uint32_t before) {
 void Session::clear_gestures() {
     gesture_news_ = {};
     own_gesture_.reset();
+    run_totals_.clear();
 }
 
 } // namespace dw4::game::online

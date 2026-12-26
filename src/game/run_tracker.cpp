@@ -64,6 +64,8 @@ std::string run_time_text(std::int64_t milliseconds) {
     return text;
 }
 
+bool joined_later(const RunResult& result, const RunRow& row) { return row.late && result.start == RunStart::from_start; }
+
 std::string run_number_text(std::int64_t value) {
     std::string text = std::to_string(std::max<std::int64_t>(0, value));
     for (std::size_t at = text.size(); at > 3; at -= 3) text.insert(at - 3, ",");
@@ -86,6 +88,13 @@ bool take_totals(RunResult& result, const RunTotals& totals) {
     row->damage = std::max<std::int64_t>(0, totals.damage);
     row->defeated = std::max<std::int64_t>(0, totals.defeated);
     row->best_hit = std::max<std::int64_t>(0, totals.best_hit);
+    row->late = !totals.from_start;
+    row->told = true;
+    if (totals.from_start && result.start == RunStart::since_joined) {
+        result.start = RunStart::from_start;
+        for (auto& other : result.rows)
+            if (!other.own && !other.told) other.counted = false, other.damage = other.defeated = other.best_hit = 0;
+    }
     result.milliseconds = std::max(result.milliseconds, milliseconds_of(totals.steps));
     return true;
 }
@@ -190,6 +199,7 @@ void RunTracker::finish(const RunStep& step, const Run& run, RunMoment moment) {
         row.own = total.own;
         row.id = total.id;
         row.counted = total.whole;
+        row.late = total.own && run.start == RunStart::since_joined;
         if (total.whole) row.damage = total.damage, row.defeated = total.defeated, row.best_hit = total.best_hit;
         result.rows.push_back(std::move(row));
     }

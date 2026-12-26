@@ -17,6 +17,8 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
   the file.
 * Best times. The results after a boss now tell you when you beat your best time and by how much, and F1 > Achievements >
   Results lists your best times on this device for each dungeon, difficulty and number of players.
+* Online the results after a boss show everybody's numbers from their own game: the table is the same for the whole group,
+  also when you were on different floors. For a friend with 0.3.2 a dash may stand.
 
 ## Changed
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the

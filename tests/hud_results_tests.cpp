@@ -367,6 +367,16 @@ void rows_without_numbers() {
     l = results_layout(split, false, look, fake_text);
     check(results_note_text(split).empty() && near(l.box.height(), 98), "a split group: the dash alone");
     check(word(l, u"NORMAL") && results_state_text(split) == "Normal", "its own run is whole");
+    // Told by the others' games: the whole run's table, and who came later says so behind the name.
+    auto told = joined;
+    told.start = RunStart::from_start;
+    for (auto& row : told.rows) row.counted = true;
+    told.rows[2].late = true;
+    l = results_layout(told, false, look, fake_text);
+    check(word(l, u"JOINED LATER") && word(l, u"NORMAL") && near(word(l, u"JOINED LATER")->foot, word(l, u"Sam")->foot), "behind the name, in its line");
+    check(results_note_text(told).empty() && near(l.box.height(), 34 + 3 * 16) && apart(l), "nothing on anything else");
+    told.rows[2].name = "Maximilian the Great and more";
+    check(!word(results_layout(told, false, look, fake_text), u"JOINED LATER"), "a name that fills the line keeps it");
     joined.rows.resize(1);
     joined.rows[0].counted = true;
     check(results_note_text(joined).empty(), "alone there is nothing to explain");

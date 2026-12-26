@@ -533,6 +533,11 @@ public:
     // each present slot; after an engine was replaced (take_engine_replaced)
     // all of the visit again. Nothing before the visit's engine is there.
     std::vector<GestureMessage> take_gestures();
+    // The own row of a dungeon's result, once at its end, to the others of the
+    // stage group (run_totals_link.hpp; the session fills in the visit), and
+    // theirs since the last call. Shown only.
+    void send_run_totals(wire::RunTotals row);
+    std::vector<wire::RunTotalsOf> take_run_totals() { return std::exchange(run_totals_, {}); }
 
     // Tab: a name in a "/command"'s first argument (again: the next one),
     // else the next channel; returns the line. Any other key ends a run of
@@ -738,6 +743,7 @@ private:
     void on_follow(const wire::Follow& m, double now);
     // Protocol 62 (session_gestures.cpp).
     void on_gesture_of(const wire::GestureOf& m);
+    void on_run_totals_of(wire::RunTotalsOf m);
     void tell_gesture(GestureOp op, int id, std::uint32_t tick);
     void gestures_after_resume();
     void gestures_new_engine();
@@ -1171,6 +1177,7 @@ private:
     };
     std::array<std::optional<GestureNews>, 4> gesture_news_;
     std::optional<OwnGesture> own_gesture_;
+    std::vector<wire::RunTotalsOf> run_totals_; // the visit's rows, one of each member
 
     // Pacing and lag (INSTANCE_INFO's and WORLD_NOTICE's lagging members).
     PaceController pace_;

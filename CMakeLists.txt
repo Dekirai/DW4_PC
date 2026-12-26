@@ -533,7 +533,7 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_hud_results_scene_tests PRIVATE dw4_engine)
   add_test(NAME hud_results_scene COMMAND dw4_hud_results_scene_tests "${DW4_TEST_DATA}")
   # What they read of the engine and the online session after a step (src/game/run_step.cpp), against the fake hub.
-  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/run_tracker.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
+  add_executable(dw4_run_step_tests tests/run_step_tests.cpp src/game/run_step.cpp src/game/run_totals_link.cpp src/game/run_tracker.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp
     src/game/online_achievements.cpp src/game/achievement_view.cpp src/game/achievements.cpp src/game/lexicon.cpp src/game/lexicon_data.cpp)
   target_link_libraries(dw4_run_step_tests PRIVATE dw4_online)
   add_test(NAME run_step COMMAND dw4_run_step_tests)
@@ -791,7 +791,7 @@ if(DW4_BUILD_APP)
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
     src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
-    src/game/run_tracker.cpp src/game/run_step.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp
+    src/game/run_tracker.cpp src/game/run_step.cpp src/game/run_totals_link.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp
     src/game/best_times.cpp)
   if(WIN32)
     # (setupapi, winusb: the GameCube adapter in Wii U mode, gc_adapter.cpp;

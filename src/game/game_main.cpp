@@ -70,6 +70,7 @@
 #include "map_markers.hpp"
 #include "best_times.hpp"
 #include "run_step.hpp"
+#include "run_totals_link.hpp"
 #include "run_tracker.hpp"
 #include "online/cpu_gate.hpp"
 #include "dw4/engine/sim_selftest.hpp"
@@ -2715,6 +2716,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconTexts lexicon_texts;
         dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
+        dw4::game::RunTotalsLink run_totals; // (online: every member's own row of the result)
         // DW4_TEST_BEST_TIMES=1 in a development build's test run: a scripted
         // walk with cheats may set a best time.
 #ifdef DW4_ONLINE_DEV
@@ -2938,7 +2940,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             auto run = dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded);
             run.assisted = last_gate != dw4::game::AchievementGate::open && !best_times_test;
             run.randomizer = randomized();
-            if (auto result = run_tracker.observe(run, events)) {
+            auto result = run_tracker.observe(run, events);
+            if (result) {
                 // The best times of this device (best_times.hpp), online too: saved at once.
                 if (dw4::game::keep_best_time(achievements.profile(), *result)) {
                     run_tracker.update(*result);
@@ -2948,6 +2951,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 view.results.offer(*result, view.hud_clock(engine));
             }
+            // Online the own row goes to the others, and theirs take the place of what was counted for them here.
+            if (online)
+                if (const auto told = run_totals.step(online->session(), result ? &*result : nullptr, steady_seconds())) {
+                    run_tracker.update(*told);
+                    view.results.refresh(*told);
+                    if (options.smoke_frames) {
+                        std::printf("[%d] result %u with the others' rows: %s, %s\n", frame, told->serial, told->dungeon.c_str(), dw4::game::run_time_text(told->milliseconds).c_str());
+                        for (const auto& row : told->rows)
+                            std::printf("[%d]   %s%s%s: %s\n", frame, row.name.c_str(), row.own ? " (own)" : "", dw4::game::joined_later(*told, row) ? ", joined later" : "",
+                                        row.counted ? (std::to_string(row.damage) + " " + std::to_string(row.defeated) + " " + std::to_string(row.best_hit)).c_str() : "-");
+                    }
+                }
         };
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {

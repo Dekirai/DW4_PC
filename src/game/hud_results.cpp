@@ -520,6 +520,8 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
     const auto note = results_note_text(result);
     const float right = 320 + look.width / 2, left = clock ? look.beside_clock : right - look.width, top = look.top;
     const bool record = result.new_best > 0;
+    // (A group's clock may be longer than the own one that set the best time.)
+    const bool record_time = record && result.milliseconds / 100 * 100 <= result.new_best;
     l.box = {left, top, right, top + look.head + look.row * float(rows) + (record ? look.record : note.empty() ? 0 : look.note)};
 
     // One line, squeezed into `room`; from its left or to its right edge.
@@ -535,7 +537,7 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
     // The head: the time at the right, then the title in its tab and the state share what is left.
     const float head = top + look.head_foot, gap = 0.45f * look.cap_title;
     float free = put(text_of(results_time_text(result), false), right - look.time, true, head, look.cap_title, 90,
-                     record ? ResultsInk::gold : ResultsInk::plain);
+                     record_time ? ResultsInk::gold : ResultsInk::plain);
     free = put(text_of("Time", true), free - gap, true, head, look.cap_title, 60, ResultsInk::plain);
     const auto title = text_of(result.title, true), state = text_of(results_state_text(result), true);
     const float room = free - 2 * gap - (left + look.text_left) - look.tab_foot - look.state_gap;
@@ -557,8 +559,14 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
         const auto& row = result.rows[i];
         const float down = top + look.row * float(i), foot = down + look.row_foot;
         l.bars.push_back({{left + look.bar_left, down + look.bar_top, left + look.bar_left + look.bar_width, down + look.bar_top + look.bar_height}, row.slot});
-        put(text_of(row.name, false), left + look.name_left, false, foot, look.cap_row, columns[0] - look.column_room - 4 - (left + look.name_left),
-            ResultsInk::plain);
+        const float names_end = columns[0] - look.column_room - 4;
+        const float name_end = put(text_of(row.name, false), left + look.name_left, false, foot, look.cap_row, names_end - (left + look.name_left), ResultsInk::plain);
+        // (Behind a long name it is squeezed a little; behind a longer one only the menus have it.)
+        if (joined_later(result, row)) {
+            auto mark = text_of(kResultsJoinedLater, true);
+            const float room = names_end - name_end - gap;
+            if (mark.width * look.cap_state * 0.7f <= room) put(std::move(mark), name_end + gap, false, foot, look.cap_state, room, ResultsInk::pale);
+        }
         const std::array<std::int64_t, 3> numbers{row.damage, row.defeated, row.best_hit};
         for (std::size_t c = 0; c < columns.size(); ++c)
             put(text_of(row.counted ? run_number_text(numbers[c]) : std::string("-"), false), columns[c], true, foot, look.cap_row, look.column_room,

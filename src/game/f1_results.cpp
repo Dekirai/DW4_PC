@@ -47,6 +47,10 @@ void table(const RunResult& result) {
         ImGui::Dummy(ImVec2(wide, high));
         ImGui::SameLine();
         ImGui::TextUnformatted(row.name.c_str());
+        if (joined_later(result, row)) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", kResultsJoinedLater);
+        }
         const std::array<std::int64_t, 3> numbers{row.damage, row.defeated, row.best_hit};
         const std::array<std::uint8_t, 3> gold{best.damage, best.defeated, best.best_hit};
         for (std::size_t c = 0; c < numbers.size(); ++c) {
