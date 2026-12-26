@@ -194,7 +194,8 @@ A run that failed, or a det gate that failed: delete the draft and the tag, mend
 the commit, tag again. Players have seen nothing.
 
 A trial without a release: *Actions* > *Release* > *Run workflow* on a branch. It
-builds and tests; the two files stay with the run for 14 days.
+builds and tests; the two files stay with the run for 14 days. GitHub shows that
+button only when `release.yml` is on `main` too.
 
 **The compiler.** GitHub's image `windows-2025` has Visual Studio 2026, the owner's
 PC an Insiders edition of it, and either one's newest toolset changes with the
