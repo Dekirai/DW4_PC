@@ -308,6 +308,10 @@ std::optional<std::string> parse_ticket(const HttpResponse& response) {
     return t;
 }
 
+std::string other_protocol_text(int protocol) {
+    return "The server runs another version of the game's online protocol (this game's is " + std::to_string(protocol) + "): the game or the server needs an update.";
+}
+
 std::string problem_text(const HttpResponse& response) {
     if (response.status == 0) return response.error.empty() ? std::string("no answer from the server") : response.error;
     if (const auto v = json::parse(response.body)) {

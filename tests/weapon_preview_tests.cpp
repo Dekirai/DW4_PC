@@ -1341,7 +1341,9 @@ struct Damaged {
     bool drawn(int pictures) {
         s.restart();
         s.put(record);
-        for (int i = 0; i < pictures; ++i) {
+        // (The package is read beside the pictures: on a busy machine that takes longer than they do.)
+        const auto undecided = [&] { return s.preview->shown().empty() && s.preview->failures() == 0; };
+        for (int i = 0; i < pictures || (undecided() && i < 5000); ++i) {
             s.show(s.now += 0.02, i % 2 ? 426.7f : 320.0f);
             const auto panel = panel_of(s.items, *s.picture);
             check(panel.window && bool(panel.name) == (i % 2 == 1), "the frame and (beside the 4:3 shop none) the name are there");

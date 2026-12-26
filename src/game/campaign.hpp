@@ -56,6 +56,9 @@ public:
     // answers talk choices with their first entry). Only a due checkpoint
     // save comes before it; an empty action hands back to the objectives.
     void set_errand(const std::string& stage, const std::string& action);
+    // The place on the card (0-3) of the character a segment run calls at the
+    // title: an online character of a box above 1 does not lie on the first.
+    void set_card_place(int place) { card_place_ = place; }
 
 private:
     // The driver's controls for the next frame (update lets go of them while
@@ -322,6 +325,7 @@ private:
         bool story_done = false;       // flag 86 reported
         bool finished = false;         // DW4_CAMPAIGN_STOP: the run's work is done
     };
+    int card_place_ = 0;
     Segment segment_;
     std::string errand_stage_, errand_action_; // set_errand (empty: none)
     void checkpoint_update(engine::Engine& engine, int frame);

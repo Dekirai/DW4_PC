@@ -286,6 +286,8 @@ public:
     static int type_frames(std::string_view line);
     bool load(const std::filesystem::path& file, std::string& error);
     bool active() const { return !steps_.empty(); }
+    // Where the online character lies on its card (CampaignBot::set_card_place).
+    void set_card_place(int place) { card_place_ = place; }
     bool finished() const { return cursor_ >= steps_.size(); }
     const std::vector<Step>& steps() const { return steps_; }
     // The names load() accepts (an unknown action or condition fails the load).
@@ -310,6 +312,7 @@ private:
     std::string last_stage_;
     std::string traced_prompt_;
     std::unique_ptr<CampaignBot> campaign_;
+    int card_place_ = 0;
     std::unique_ptr<ExploreBot> explorer_;
     // The route of goto / mat / wander.
     std::vector<engine::Vec3f> route_;

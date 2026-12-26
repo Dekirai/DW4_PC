@@ -2,6 +2,7 @@
 
 #include "dw4/engine/online.hpp"
 
+#include "api.hpp"
 #include "level_sync_text.hpp"
 #include "pad_wire.hpp"
 #include "machine_words.hpp"
@@ -436,8 +437,7 @@ std::size_t Session::read_hello(double now) {
             // (ERR ticket for a member that comes back: the server does not take this running game again. After a trade on
             // the website it holds an old character; Play loads it anew.)
             close_reason_ = code == "ticket" && member_id_ != 0 ? std::string(kLoadAgainText)
-                            : code == "protocol" ? "The server runs another version of the game's online protocol (this game's is " +
-                                                     std::to_string(config_.protocol) + "): the game or the server needs an update."
+                            : code == "protocol" ? api::other_protocol_text(int(config_.protocol))
                                                : "The relay refused the connection (" + code + ").";
             return inbox_.size();
         }

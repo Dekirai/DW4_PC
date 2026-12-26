@@ -430,6 +430,13 @@ void list_missing() {
     h.pass();
     check(lobby.screen() == Screen::home && !lobby.take_ready() && lobby.error() == lobby.characters_error() && !h.queue->sent_path("POST", "/world/enter"),
           "Play does not guess: " + lobby.error());
+    // A server from before the four boxes knows no such address: the line says that the two do not fit.
+    HttpResponse older;
+    older.status = 404;
+    check(characters_api::list_failed_text(older, 62) == "The server runs another version of the game's online protocol (this game's is 62): the game or the server needs an update.",
+          characters_api::list_failed_text(older, 62));
+    older.body = R"({"code":"closed","detail":"Not now."})";
+    check(characters_api::list_failed_text(older, 62) == "Could not load your characters: Not now.", characters_api::list_failed_text(older, 62));
     h.list_fails = false;
     h.last_box = 2;
     lobby.play();

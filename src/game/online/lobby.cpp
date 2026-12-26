@@ -377,7 +377,7 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
             return;
         }
         if (auto list = characters_api::parse_list(response)) use_characters(std::move(*list));
-        else characters_error_ = "Could not load your characters: " + (response.ok() ? std::string("the answer cannot be read.") : problem());
+        else characters_error_ = characters_api::list_failed_text(response, config_.protocol);
         // (Play before the list was here waits for it.)
         if (start_ && screen_ == Screen::starting && !in_flight(Call::characters) && !in_flight(Call::take) && !in_flight(Call::enter)) {
             if (characters_) start_request();

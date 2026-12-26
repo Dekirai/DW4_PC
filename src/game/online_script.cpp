@@ -506,6 +506,7 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         // (errand: the campaign bot's step ACTION in STAGE, by default the
         // stage the step began in; campaign: its own objectives.)
         if (!campaign_) campaign_ = std::make_unique<CampaignBot>();
+        campaign_->set_card_place(card_place_);
         if (step.action == "errand") campaign_->set_errand(step.args.size() > 1 ? step.args[1] : step_stage_, step.args.empty() ? "" : step.args[0]);
         else campaign_->set_errand("", "");
         const auto c = campaign_->update(engine, models ? models->player(0) : nullptr, frame);

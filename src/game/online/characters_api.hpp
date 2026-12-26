@@ -78,6 +78,10 @@ HttpRequest history_request(int box);
 
 // Nothing for another answer, a list without its four boxes, or a character without a number.
 std::optional<List> parse_list(const HttpResponse& response);
+// The line for a player whose list did not come. A server from before online
+// protocol 62 does not know the address (404 without a code of ours): the two do
+// not fit, and that is what the line says.
+std::string list_failed_text(const HttpResponse& response, int protocol);
 std::optional<Box> parse_box(const HttpResponse& response);     // take, bring-back
 std::optional<Ended> parse_ended(const HttpResponse& response); // erase
 

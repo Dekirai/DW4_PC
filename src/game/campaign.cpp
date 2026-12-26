@@ -4,6 +4,7 @@
 
 #include "dw4/pad.hpp"
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/save_menu.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -7164,7 +7165,6 @@ void CampaignBot::checkpoint_forget() {
 // (DW4_CAMPAIGN_LOAD), the title calling the saved character. nullopt: the
 // usual boot inputs.
 std::optional<CampaignBot::Output> CampaignBot::checkpoint_boot(engine::Engine& engine, int frame) {
-    (void)engine;
     const int t = frame - stage_frame_;
     Output out;
     if (stage_ == "stagis12") {
@@ -7176,6 +7176,14 @@ std::optional<CampaignBot::Output> CampaignBot::checkpoint_boot(engine::Engine& 
         static const auto presses = load_presses();
         for (const auto& press : presses)
             if (t >= press.at && t < press.at + 3) out.buttons |= press.button;
+        // The card's four boxes (0 1 / 2 3) take the input: to the place first.
+        const auto* panels = engine.get<engine::LoadIntf2Manager>();
+        const auto panel = panels ? panels->panel(0) : std::nullopt;
+        if ((out.buttons & pad_button::a) && panel && panel->state == 7 && panel->sub == 1 && panel->detail == 3 && panel->box_step == 0 &&
+            panel->box_cursor != card_place_) {
+            const int at = std::clamp(panel->box_cursor, 0, 3);
+            out.buttons = card_place_ / 2 != at / 2 ? (at / 2 == 0 ? pad_button::down : pad_button::up) : (at % 2 == 0 ? pad_button::right : pad_button::left);
+        }
         return out;
     }
     return std::nullopt;

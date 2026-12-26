@@ -2395,6 +2395,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (!options.online_script.empty()) {
             std::string error;
             if (!online_script.load(options.online_script, error)) throw std::runtime_error("online script: " + error);
+            if (online && online->character()) online_script.set_card_place(online->character()->box());
         }
         auto& items = view.picture.items;
         auto& shadow = view.picture.shadow;

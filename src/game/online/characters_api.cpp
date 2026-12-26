@@ -2,6 +2,7 @@
 
 #include "api.hpp"
 #include "json.hpp"
+#include "lobby_api.hpp"
 #include "machine_words.hpp"
 
 #include "dw4/engine/extra_forms.hpp"
@@ -95,6 +96,11 @@ HttpRequest history_request(int box) {
     HttpRequest r;
     r.path = address(box, "/history");
     return r;
+}
+
+std::string list_failed_text(const HttpResponse& response, int protocol) {
+    if (response.status == 404 && api::problem_of(response).code.empty()) return api::other_protocol_text(protocol);
+    return "Could not load your characters: " + (response.ok() ? std::string("the answer cannot be read.") : api::problem_of(response).text);
 }
 
 std::optional<List> parse_list(const HttpResponse& response) {

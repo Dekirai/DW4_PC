@@ -100,7 +100,7 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
     const auto list_response = http.wait(http.submit(chars::list_request()));
     const auto list = chars::parse_list(list_response);
     if (!list || options.box < 1 || options.box > chars::kBoxes) {
-        error = "Loading your characters failed: " + (list ? "there is no box " + std::to_string(options.box) : api::problem_text(list_response));
+        error = list ? "There is no box " + std::to_string(options.box) + "." : chars::list_failed_text(list_response, int(kOnlineProtocol));
         return std::nullopt;
     }
     std::int64_t character = list->boxes[std::size_t(options.box - 1)].character;
