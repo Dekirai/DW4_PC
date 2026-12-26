@@ -792,6 +792,14 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_draw_digest_tests PRIVATE src/game)
     target_link_libraries(dw4_draw_digest_tests PRIVATE imgui)
     add_test(NAME draw_digest COMMAND dw4_draw_digest_tests)
+    # The chat in the F1 menu and in the panels over the game through ImGui: every way to open and leave its
+    # Write field and its on-screen keyboard, and who has the keys and the mouse afterwards (no window, no server).
+    add_executable(dw4_chat_window_tests tests/chat_window_tests.cpp src/game/online_ui.cpp src/game/chat_overlay.cpp src/game/screen2.cpp
+      src/game/menu_ops.cpp src/game/menu_choices.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp
+      src/game/pad_family.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp src/game/hud_zones.cpp src/game/lan_page.cpp)
+    target_include_directories(dw4_chat_window_tests PRIVATE src/game)
+    target_link_libraries(dw4_chat_window_tests PRIVATE dw4_engine dw4_online imgui SDL3::SDL3)
+    add_test(NAME chat_window COMMAND dw4_chat_window_tests)
     # Controller families: classification, binding spaces, prompt pictures,
     # the prompts in the game's text lines (laid out by the engine's
     # layout_text), settings migration (no device), and detection through

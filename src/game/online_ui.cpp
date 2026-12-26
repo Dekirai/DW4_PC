@@ -578,6 +578,15 @@ void starting(online::OnlineLobby& lobby) {
     if (button("Back", !lobby.busy())) lobby.back();
 }
 
+// The chat's Write field at `place` takes the keyboard next (its item is
+// drawn later). Called where a button was pressed: with a controller the
+// chat's own keyboard opens, with the mouse or the keyboard the field types.
+void ask_write(OnlineUiState& s, ChatPlace place) {
+    const bool mouse = ImGui::IsMouseReleased(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    s.chat_write_focus = place;
+    s.chat_write_pad = !mouse && GImGui->NavInputSource == ImGuiInputSource_Gamepad;
+}
+
 // The player card (round I1b, 19.5.2 / 19.5.4 / 19.16) of the member chosen
 // on the Instance page: *Whisper* and *Block* (CH4: the chat's line and
 // "/block"), *Report* with the fixed list of reasons (no free text; CH4
@@ -653,7 +662,7 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
     focus();
     if (button("Whisper", !lobby.busy())) {
         s.chat_ask.whisper = who->name;
-        s.chat_write_focus = true;
+        ask_write(s, ChatPlace::menu);
         s.card_member = 0;
     }
     // P2: Invite to party (greyed with the reason when the relay would refuse).
@@ -1016,13 +1025,31 @@ void chat_send(OnlineUiState& s, const std::string& text) {
     s.chat_ask.send.push_back(text);
 }
 
+// The chat's own keyboard closes, its text back in the Write field.
+void close_chat_keys(OnlineUiState& s) {
+    if (!s.chat_keys_open) return;
+    std::snprintf(s.chat_write, sizeof s.chat_write, "%s", s.chat_keys.text().c_str());
+    s.chat_keys_open = s.chat_keys_focus = false;
+    // (Its popup too, whichever window is drawn now.)
+    const auto& open = GImGui->OpenPopupStack;
+    for (int i = 0; i < open.Size; ++i)
+        if (open[i].PopupId == s.chat_keys_popup) {
+            ImGui::ClosePopupToLevel(i, true);
+            break;
+        }
+    s.chat_keys_popup = 0;
+}
+
 // The chat's own on-screen keyboard (a modal): chat::Keys' grid, the
 // controller's D-pad moves through it as ImGui's navigation does, A presses,
 // X deletes, Y switches the capitals, START sends, B closes (the text goes
-// back into the Write field). The mouse clicks the keys too.
+// back into the Write field, the cursor on it: it does not type by itself,
+// or the controller's A that opened the keyboard would open it again). The
+// mouse clicks the keys too, a click beside them closes it.
 void chat_keys_popup(OnlineUiState& s) {
     if (!s.chat_keys_open) return;
     auto& k = s.chat_keys;
+    s.chat_keys_popup = ImGui::GetID("##chatkeys");
     if (!ImGui::IsPopupOpen("##chatkeys")) ImGui::OpenPopup("##chatkeys");
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
@@ -1076,28 +1103,40 @@ void chat_keys_popup(OnlineUiState& s) {
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)) k.toggle_shift();
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false)) send = true;
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && ImGui::IsMousePosValid() &&
+        !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+        close = true;
     prompt_text_disabled("{OK} Type     {DEL} Delete     {OPT} Capitals     {START} Send     {BACK} Close");
     if (send || close) {
         if (send) {
             chat_send(s, k.text());
             k.clear();
         }
-        std::snprintf(s.chat_write, sizeof s.chat_write, "%s", k.text().c_str());
-        s.chat_keys_open = false;
-        s.chat_write_focus = true;
-        ImGui::CloseCurrentPopup();
+        close_chat_keys(s);
     }
     ImGui::EndPopup();
 }
 
 } // namespace
 
-void draw_chat_section(OnlineUiState& s, bool touch) {
+void online_menu_closed(OnlineUiState& s) {
+    close_chat_keys(s);
+    s.keyboard.open = false;
+    s.keyboard.target = nullptr;
+    s.chat_write_focus = ChatPlace::none;
+    s.chat_card_step = 0;
+    s.chat_card_focus = false;
+    if (ImGui::GetCurrentContext() && GImGui->OpenPopupStack.Size > 0) ImGui::ClosePopupToLevel(0, false);
+}
+
+void draw_chat_section(OnlineUiState& s, ChatPlace place) {
     namespace chat = online::chat;
+    const bool touch = place != ChatPlace::menu;
     const ChatFacts& f = s.chat;
     if (!f.active) {
         s.chat_card_member = 0;
-        s.chat_keys_open = false;
+        s.chat_write_focus = ChatPlace::none;
+        close_chat_keys(s);
         return;
     }
     if (!touch) ImGui::SeparatorText("Chat");
@@ -1177,7 +1216,7 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
             if (button("Whisper##chatcard")) {
                 s.chat_ask.whisper = s.chat_card_name;
                 s.chat_card_member = 0;
-                s.chat_write_focus = true;
+                ask_write(s, place);
             }
             const std::string* party_grey = nullptr;
             if (s.party.active) {
@@ -1234,14 +1273,19 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
     }
     const float send_w = ImGui::CalcTextSize("Send").x + ImGui::GetStyle().FramePadding.x * 2;
     ImGui::SetNextItemWidth(-(send_w + ImGui::GetStyle().ItemSpacing.x));
-    if (s.chat_write_focus) {
+    if (s.chat_write_focus == place) {
         ImGui::SetKeyboardFocusHere();
-        s.chat_write_focus = false;
+        s.chat_write_focus = ChatPlace::none;
+        s.chat_write_frame = ImGui::GetFrameCount();
     }
     const bool entered = ImGui::InputTextWithHint("##chatwrite", f.label.c_str(), s.chat_write, sizeof s.chat_write,
                                                   ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCharFilter, chat_char_filter);
+    // (A focus asked for: whoever asked. ImGui calls each of them the last
+    // device that moved its cursor.)
+    const bool asked = ImGui::GetFrameCount() - s.chat_write_frame <= 2;
     if (!touch && ImGui::IsItemActivated() &&
-        (GImGui->ActiveIdSource == ImGuiInputSource_Gamepad || ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) || ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp))) {
+        (asked ? s.chat_write_pad
+               : GImGui->ActiveIdSource == ImGuiInputSource_Gamepad || ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) || ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp))) {
         ImGui::ClearActiveID();
         s.chat_keys.open(s.chat_write);
         s.chat_keys_open = s.chat_keys_focus = true;
@@ -1250,7 +1294,11 @@ void draw_chat_section(OnlineUiState& s, bool touch) {
     if (ImGui::Button("Send##chat") || entered) {
         chat_send(s, s.chat_write);
         s.chat_write[0] = 0;
-        if (entered) s.chat_write_focus = true;
+        // (The next line at once; not over the running game, whose keys the field holds.)
+        if (entered && place != ChatPlace::overlay) {
+            s.chat_write_focus = place;
+            s.chat_write_pad = false;
+        }
     }
     // Like quick phrases, each button sends once and leaves the draft alone.
     const float available = ImGui::GetContentRegionAvail().x;

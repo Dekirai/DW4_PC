@@ -5893,6 +5893,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
                 }
+                if (!show_menu && menu_shown_before) dw4::game::online_menu_closed(online_ui);
                 menu_shown_before = show_menu;
                 // The console menu: opened (the one-shots), closed (its modals
                 // lost), and once per pass player 1's buttons and the keys.
@@ -6325,7 +6326,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // Write, the quick phrases) while a world session runs.
                         // P2: the Party section above it (the chat design 6).
                         if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
-                        if (online_ui.chat.active) dw4::game::draw_chat_section(online_ui);
+                        dw4::game::draw_chat_section(online_ui); // (without a session: closes what one left open)
                         if (online_font) ImGui::PopFont();
                         // The LAN page under the online screens (offline): a
                         // header, closed until opened (DW4_MENU_EXPAND opens it,

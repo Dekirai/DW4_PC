@@ -1790,10 +1790,10 @@ online). The page shows the chat log with the time of each line,
 the channel (on the PC the channel buttons; in Android's menu Left / Right),
 **Write** and the **quick phrases**. A on Write opens the chat's own
 on-screen keyboard: the D-pad moves, A types, X deletes, Y switches the
-capitals, START sends, B closes and keeps what you typed; its pages hold
-letters, symbols and accented letters (only characters the game's font can
-show). X on Write in Android's menu, or the **Quick phrases** entry (a
-button on the PC), lists 16 short lines ("Hello!",
+capitals, START sends, B closes and keeps what you typed (on the PC a click
+beside it does the same); its pages hold letters, symbols and accented letters
+(only characters the game's font can show). X on Write in Android's menu, or
+the **Quick phrases** entry (a button on the PC), lists 16 short lines ("Hello!",
 "Thanks!", "Need help?", "Follow me", ...); A sends one into the channel. You
 can change them in settings.ini (`[chat] phrase1` to `phrase16`; a phrase
 like `/g Anyone around?` goes to Global).
