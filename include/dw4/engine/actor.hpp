@@ -27,8 +27,8 @@ struct Clip {
     std::string name;
     std::int64_t duration{}; // ns
     EnbayaClip channels;
-    std::vector<int> track_bone;     // bone ordinal per track
-    std::vector<bool> use_sample_translation; // per bone
+    std::vector<int> bone_track;     // track per bone, -1: the clip leaves the bone out
+    std::vector<bool> use_sample_translation; // per track
     bool valid{};
 };
 

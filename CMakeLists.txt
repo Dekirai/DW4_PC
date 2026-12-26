@@ -71,7 +71,8 @@ target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 # The comfort update (0.3.2): the lobby fast travel with its window, and what
 # an item asks of a player (read only, for the picture).
 target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
-  src/engine/equipment_needs.cpp)
+  src/engine/equipment_needs.cpp
+  src/engine/text_fixes.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -277,6 +278,12 @@ if(BUILD_TESTING)
   target_include_directories(dw4_comfort_icons_tests PRIVATE src/game src/engine)
   target_link_libraries(dw4_comfort_icons_tests PRIVATE dw4_engine)
   add_test(NAME comfort_icons COMMAND dw4_comfort_icons_tests "${DW4_TEST_DATA}")
+  # The disc's wrong English texts as they are shown (text_fixes.hpp); with the game data every weapon's description.
+  add_executable(dw4_text_fixes_tests tests/text_fixes_tests.cpp)
+  target_include_directories(dw4_text_fixes_tests PRIVATE src/engine)
+  target_compile_definitions(dw4_text_fixes_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(dw4_text_fixes_tests PRIVATE dw4_engine)
+  add_test(NAME text_fixes COMMAND dw4_text_fixes_tests "${DW4_TEST_DATA}")
   add_executable(dw4_comfort_weapons_tests tests/comfort_weapons_tests.cpp src/game/hud_weapon_window.cpp src/game/hud_panel_items.cpp
     src/game/hud_zones.cpp src/game/stat_art.cpp src/game/game_font.cpp)
   target_include_directories(dw4_comfort_weapons_tests PRIVATE src/game)
@@ -355,6 +362,11 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_online_spawn_tests PRIVATE dw4_engine)
   target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
+  # The end of the status effects (status.cpp): with the game data, every way in which a model leaves with its icons, the
+  # values a stage leaves on a player, a stage group, and an older game's save state.
+  add_executable(dw4_status_end_tests tests/status_end_tests.cpp)
+  target_link_libraries(dw4_status_end_tests PRIVATE dw4_engine)
+  add_test(NAME status_end COMMAND dw4_status_end_tests "${DW4_TEST_DATA}")
   # The rates of an online event inside the engine (BonusRates): finds, drops, pickups and EXP in stag0101 (game data).
   add_executable(dw4_online_event_tests tests/online_event_tests.cpp)
   target_link_libraries(dw4_online_event_tests PRIVATE dw4_engine)
@@ -485,6 +497,12 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_boss_counts_tests PRIVATE dw4_engine)
   add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
   set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
+  # Enemies, with the game data: the last boss's three mechas merge under its saucer, Mummymon climbs out of the
+  # ground, and no drop lies behind a barrier that only stops players.
+  add_executable(dw4_enemy_repairs_tests tests/enemy_repairs_tests.cpp)
+  target_link_libraries(dw4_enemy_repairs_tests PRIVATE dw4_engine)
+  add_test(NAME enemy_repairs COMMAND dw4_enemy_repairs_tests "${DW4_TEST_DATA}")
+  set_tests_properties(enemy_repairs PROPERTIES SKIP_REGULAR_EXPRESSION "enemy_repairs: skipped")
   # The lexicon's pictures (src/game/lexicon_pictures.cpp, gl_renderer.cpp draw_figure): with the game data and a hidden
   # window all 34 kinds, the cache folder, the turning figure, the renderer's state before and after, a lost context, the
   # time of one picture; once more with an OpenGL ES 3.0 context (Android's). --pictures FOLDER writes them as files.
@@ -797,6 +815,14 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_draw_digest_tests PRIVATE src/game)
     target_link_libraries(dw4_draw_digest_tests PRIVATE imgui)
     add_test(NAME draw_digest COMMAND dw4_draw_digest_tests)
+    # The chat in the F1 menu and in the panels over the game through ImGui: every way to open and leave its
+    # Write field and its on-screen keyboard, and who has the keys and the mouse afterwards (no window, no server).
+    add_executable(dw4_chat_window_tests tests/chat_window_tests.cpp src/game/online_ui.cpp src/game/chat_overlay.cpp src/game/screen2.cpp
+      src/game/menu_ops.cpp src/game/menu_choices.cpp src/game/settings.cpp src/game/graphics_options.cpp src/game/controls.cpp
+      src/game/pad_family.cpp src/game/overhead_labels.cpp src/game/presence_data.cpp src/game/hud_zones.cpp src/game/lan_page.cpp)
+    target_include_directories(dw4_chat_window_tests PRIVATE src/game)
+    target_link_libraries(dw4_chat_window_tests PRIVATE dw4_engine dw4_online imgui SDL3::SDL3)
+    add_test(NAME chat_window COMMAND dw4_chat_window_tests)
     # Controller families: classification, binding spaces, prompt pictures,
     # the prompts in the game's text lines (laid out by the engine's
     # layout_text), settings migration (no device), and detection through

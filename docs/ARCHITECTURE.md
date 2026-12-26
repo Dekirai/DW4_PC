@@ -352,7 +352,12 @@ plus the status effect chances and times of both directions (E2P*/P2E*).
 `status.cpp` is the beNDMWMdlPEBase status work of players and enemies: the
 status commands (803AEBB4), the per-model update after control with named
 model timers (803ACD88), the sequence-change check that breaks sleep and stun
-(803AE1A4) and the status icons (803ACB30).
+(803AE1A4) and the status icons (803ACB30). The icons are models of their own
+that only this work lists. When its model leaves (REMOVE, a GENERATE over it,
+the end of the stage) the work is let go, and its deactivation (803B02F4) erases
+the icons and clears a player's UPDATA and DOWNDATA lists. Games up to 0.56.0
+left that out; the steps of a save state one of them made replay without it
+(`Engine::repairs`).
 
 `SoundManager` follows the beAsmSound2 command handler (80314F14): a stage's
 beSoundInfo lists its sounds (type 1 BGM, 2 ambience, 3/4 sound effects) and

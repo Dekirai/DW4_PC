@@ -1192,6 +1192,7 @@ struct LoggedStep {
     bool drawn{};
     bool legacy_controls{};
     bool travel{}; // the lobby fast travel could open in it (travel_host.hpp)
+    bool repairs = true; // false: a game up to 0.56.0 made it (Engine::repairs)
 };
 
 struct SaveState {
@@ -1208,6 +1209,7 @@ struct SaveState {
 // recorded before weapon cycling, even after loading and saving again.
 // v3 only for what 0.3.1 could not replay (travel_host.hpp).
 using dw4::game::kStateFileTravel;
+using dw4::game::kStepRepairs;
 using dw4::game::kStepTravel;
 
 bool write_state_file(const std::filesystem::path& path, const SaveState& state) {
@@ -1233,7 +1235,8 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
             a.io(pad.right.y);
             a.io(pad.buttons);
         }
-        std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0);
+        std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0) |
+                             (step.repairs ? kStepRepairs : 0);
         a.io(flags);
     }
     std::uint64_t fingerprint = state.fingerprint;
@@ -1281,6 +1284,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
             step.drawn = (flags & 1) != 0;
             step.legacy_controls = version == 1 || (flags & 2) != 0;
             step.travel = version >= kStateFileTravel && (flags & kStepTravel) != 0;
+            step.repairs = (flags & kStepRepairs) != 0;
         }
         a.io(state.fingerprint);
         std::int32_t frame = 0;
@@ -3010,7 +3014,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto replay_started = std::chrono::steady_clock::now();
             std::chrono::steady_clock::duration audio_time{};
             for (const auto& step : state.inputs) {
-                engine.step(step.pads, step.legacy_controls, step.travel);
+                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     sound->render(scratch.data(), std::size_t(step_samples(engine.frame()))); // music position
@@ -5893,6 +5897,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
                 }
+                if (!show_menu && menu_shown_before) dw4::game::online_menu_closed(online_ui);
                 menu_shown_before = show_menu;
                 // The console menu: opened (the one-shots), closed (its modals
                 // lost), and once per pass player 1's buttons and the keys.
@@ -6325,7 +6330,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // Write, the quick phrases) while a world session runs.
                         // P2: the Party section above it (the chat design 6).
                         if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
-                        if (online_ui.chat.active) dw4::game::draw_chat_section(online_ui);
+                        dw4::game::draw_chat_section(online_ui); // (without a session: closes what one left open)
                         if (online_font) ImGui::PopFont();
                         // The LAN page under the online screens (offline): a
                         // header, closed until opened (DW4_MENU_EXPAND opens it,

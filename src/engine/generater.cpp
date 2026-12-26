@@ -417,7 +417,7 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         engine.messenger().send(engine, "MODELCTRL", model, -1, "FIND_SPACE", find);
         if (find.ints.empty()) return;
         Packet generate;
-        generate.vectors.push_back(position);
+        generate.vectors.push_back(drop_place(engine, position));
         generate.ints = {record, table_id};
         engine.messenger().send(engine, "MODELCTRL", model, find.ints[0], "GENERATE", generate);
         engine.log("drop " + table + " #" + std::to_string(record) + " (" + model + ")");
@@ -453,6 +453,34 @@ int nearest_living(const ModelCtrlManager& models, const GameSystem& sys, const 
     return nearest;
 }
 } // namespace
+
+Vec3f GeneraterManager::drop_place(Engine& engine, const Vec3f& position) {
+    if (!engine.repairs()) return position;
+    const auto* sys = engine.get<GameSystem>();
+    const auto* models = engine.get<ModelCtrlManager>();
+    auto* hitland = engine.get<HitLandManager>();
+    if (!sys || !models || !hitland) return position;
+    const int slot = nearest_living(*models, *sys, position);
+    if (slot < 0) return position;
+    const auto* player = models->player(slot);
+    const auto& m = player->node->matrix;
+    const Vec3f stands{m(3, 0), m(3, 1), m(3, 2)};
+    HitLandManager::DeliveryShape shape{2.5f, 400.0f, 1.0f, 7u};
+    if (const auto own = hitland->delivery_shape(player->info_name, player->index)) shape = *own;
+    const auto& world = hitland->world();
+    // At the height of the drop, a little over its floor: the walls reach
+    // from the floor up, and the player may stand higher or lower.
+    const float height = position.y + 3.0f;
+    const auto wall = world.last_players_wall(HitSegment::between({stands.x, height, stands.z}, {position.x, height, position.z}));
+    if (!wall) return position;
+    // A step in front of it. An item is picked up from less than 8 units
+    // (0x803AB6EC), so it need not lie closer than a player gets.
+    const float step = shape.width + 1.5f;
+    const Vec3f before{wall->position.x + wall->normal.x * step, position.y, wall->position.z + wall->normal.z * step};
+    const auto floor = world.check_land(before, shape.width, shape.up, shape.down);
+    if (floor.found && floor.in_range && std::abs(floor.position.y - position.y) <= 10.0f) return {before.x, floor.position.y, before.z};
+    return stands; // (no floor there: to the player)
+}
 
 // The port's own, for online events only (managers.hpp, boss_reward.hpp). It
 // runs after drop(), so the game's draws and its key item stay as they are and

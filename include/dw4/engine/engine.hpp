@@ -1038,8 +1038,14 @@ public:
     // `travel` (0.3.2): the lobby fast travel's window may open in this step
     // (lobby_travel.hpp). Like legacy_controls a property of the step, kept in
     // the save state's pad log; a caller that names none leaves it closed.
-    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false);
+    // `repairs` is false only for a step of a save state a game up to 0.56.0
+    // made: it replays as that game computed it (repairs()).
+    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = true);
     bool legacy_controls() const { return legacy_controls_; }
+    // The simulation's repairs of 0.3.2 hold in every step played: the status
+    // effects end with their model, the last boss's mechas find their merge
+    // point, no drop lies behind a barrier that only stops players.
+    bool repairs() const { return repairs_; }
     bool travel_allowed() const { return travel_allowed_; }
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
@@ -1551,6 +1557,7 @@ private:
     bool replay_{};
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
+    bool repairs_ = true;    // the same
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;

@@ -29,6 +29,9 @@ inline bool travel_step(bool on, bool lan, bool lobby, int members, const std::a
 // A save state file's step flags byte: 1 drawn, 2 legacy controls, and from
 // version 3 on this one.
 inline constexpr std::uint8_t kStepTravel = 4;
+// In every version: the step ran with the repairs of 0.3.2 (Engine::repairs).
+// 0.3.1 wrote none, so its states replay as they were played.
+inline constexpr std::uint8_t kStepRepairs = 8;
 inline constexpr std::uint32_t kStateFileVersion = 2, kStateFileTravel = 3; // written as usual; the newest one read
 // 0.3.1 reads up to version 2 and must refuse what it cannot replay: a step
 // with the permission, or a stage that was entered at an arrival point only

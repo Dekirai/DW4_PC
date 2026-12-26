@@ -165,6 +165,10 @@ struct PartyAsk {
     std::uint32_t follow_id = 0;         // ... of this offer
 };
 
+// Where the chat section shows: the F1 menu, the panels' window over the
+// running game, the Thor's lower screen. (none: nowhere.)
+enum class ChatPlace : std::uint8_t { none, menu, overlay, lower };
+
 // The form fields and the selection (kept across frames; the test-run script
 // fills them too, so a screenshot shows a filled form).
 struct OnlineUiState {
@@ -254,11 +258,18 @@ struct OnlineUiState {
     char chat_write[484]{};
     online::chat::Keys chat_keys;
     bool chat_keys_open = false, chat_keys_focus = false;
+    unsigned chat_keys_popup = 0;         // (its ImGui popup)
     bool chat_phrases_open = false;
     std::uint32_t chat_card_member = 0;
     std::string chat_card_name;
     int chat_card_step = 0;
-    bool chat_card_focus = false, chat_write_focus = false;
+    bool chat_card_focus = false;
+    // The place whose Write field takes the keyboard next (Whisper on a card;
+    // Enter in the F1 menu's field), and whether a controller asked for it:
+    // the chat's own keyboard opens then.
+    ChatPlace chat_write_focus = ChatPlace::none;
+    bool chat_write_pad = false;
+    int chat_write_frame = -10;           // ... the frame the field was asked to
     bool chat_stick[2] = {true, true};    // the log (F1, second screen) follows new lines while it shows its end
     // P2: the Party section's facts (in) and requests (out); its Invite
     // field; the question open on the PC and the lower screen (1 Leave, 2
@@ -328,10 +339,18 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
 // CH4: the F1 Online tab's Chat section while a world session runs (the
 // log, the card of a line's sender, the channel buttons, Write with the
 // chat's own on-screen keyboard on a controller, the quick phrases).
-// `touch`: the second screen's Chat tab (the Thor's lower screen, the
+// `place`: the second screen's Chat tab too (the Thor's lower screen, the
 // overlay): the log fills the panel, the phrases always show, Write takes
-// the system keyboard (Android's, with its suggestions: normal text).
-void draw_chat_section(OnlineUiState& state, bool touch = false);
+// the system keyboard (Android's, with its suggestions: normal text). Enter
+// in the overlay's Write sends and gives the keyboard back to the game, as
+// the chat's own line does. Without a session it draws nothing and closes
+// what the last one left open.
+void draw_chat_section(OnlineUiState& state, ChatPlace place = ChatPlace::menu);
+// The F1 menu closed (every way it can): the on-screen keyboards, an open
+// question and a focus nobody took go with it, the text typed so far stays
+// in its field. ImGui keeps the popups of a window that is not drawn any
+// more: a keyboard left open would hold the mouse and the keys unseen.
+void online_menu_closed(OnlineUiState& state);
 // P2: the Party section (the chat design 6) while a world session runs: (on
 // the lower screen) the open invite with Accept and Decline (the PC has it
 // in the playing screen's Party invite box), the members (leader mark, where they are,

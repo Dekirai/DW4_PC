@@ -45,7 +45,19 @@ screen are on at first, and each can be switched off (Settings in F1, General an
   0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
 
 ## Repaired
+* The last boss, first form: the three mechas it calls with its saucer now walk to the saucer and merge there.
+* The slower attacks from Sand Labyrinth and Ancient Ruins end when you leave the area. Until now they stayed
+  until you restarted the game. The values of a Resist spell end with the area too.
+* The status icons of enemies no longer stay in the air when a wave of enemies leaves, and your own icons show again.
 * Crowned enemies show their crown again, as in the original: a small crown beside them, in the colour of their rank.
+* Mummymon climbs out of the ground when it appears. Before, you saw only its hands and feet, and then the body popped up.
+* What enemies drop behind the barriers around the power-up pots now lands in front of the barrier, where you can reach
+  it. The original leaves it behind the barrier.
+* 25 hammers and axes (the mauls) now name the skill they really use: Blunt instead of Bash. They always trained Blunt.
+* The disk shop says "The disk folder is full" instead of "if full".
+* The chat's on-screen keyboard in F1 closes for good. With a controller it opened again each time you closed it, and it
+  could come back the next time you opened F1.
+* In the Chat tab of the panels over the game, Enter sends your line and gives the keys back to the game.
 * Online, quick presses no longer get lost when the input delay changes or the last other player leaves your stage,
   and after a short stop of your game a press no longer counts twice.
 * After a lost connection the game goes on in more places where it used to stand still, also while you join a friend.

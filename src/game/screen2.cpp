@@ -362,7 +362,7 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
             // (P2: the party as a header above the chat, as the F1 Online tab's Party section.)
             if (online.chat->chat_font) ImGui::PushFont(online.chat->chat_font, 16.0f);
             draw_party_section(*online.chat, true);
-            draw_chat_section(*online.chat, true);
+            draw_chat_section(*online.chat, place == Screen2Place::lower ? ChatPlace::lower : ChatPlace::overlay);
             if (online.chat->chat_font) ImGui::PopFont();
             g_chat_seen[slot] = online.chat->chat.last_seq;
         }

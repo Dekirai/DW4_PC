@@ -1003,9 +1003,8 @@ group and sends it; no engine derives it from a player's level
   HP and MP keep their share. Two limits stop what the values alone do not: one
   hit of a lowered guest takes at most 60 percent of an enemy's full HP, and
   their Power Down at most 40 percent of a value.
-- A Resist spell's values outlive a change of the stage in the original. A
-  player who comes under a cap leaves them behind there; without a cap they
-  stay.
+- A Resist spell's values end with the stage, with a cap and without one, as in
+  the original (`status.cpp`, 803B02F4).
 - What the player sees hangs on `Stats::lowered()` (a level above the cap),
   never on the cap alone. The HUD shows the level played at, with "Own LV: 300"
   under it. Name tags and the second screen say "Lv 33 (300)". A line under the
